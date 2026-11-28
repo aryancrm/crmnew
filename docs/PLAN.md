@@ -2709,6 +2709,80 @@ history sits beside the books (BIR never reads it); "sales" and "owed" are count
 differently on different pages; payroll's release posts no journal; tender bonds and retentions
 are not in the books; Books has no second person approving (held off on purpose).
 
+## 31. The Rx MedReps' screens on the HQ base (plan, 28 Nov 2026)
+
+Aryan, 28 Nov: "align the Prescription business's MedReps' screens: does doctor dispense and
+referral come or not; open every option in their sidebar, press every button, then plan what
+repeats and what is extra, how the data flows to Javed's screens and the field visits, how a
+MedRep's area is decided, which HQ they work in; then work on their screen. The organisation
+chart (URO, Bone Care) is gone: the hierarchy is built on the Headquarters."
+
+**Walked** as Marwin Dy (TAFT) on a copy of the local data (nothing pressed reached the real
+data): every sidebar item and the buttons in each. Home (about 25 buttons), New order (all five
+parts, a test order placed: Doctor order, one medicine, no prescription with the reason, payment
+to follow), My orders, My doctors (put a doctor in Tier 1), My prescriptions, Patient care groups
+(Enrol a group), All my customers (Add doctor), My day (Start working: where, which town, who
+with), Pick whom to visit and the visit (objective, I'm here, met, outcome, close), Tour plan (a
+day's window), My expenses, My samples & gifts (Ask for samples), My score, Sales performance, My
+phone calls, Medicines & stock, Me (Leave & forms, payslips, documents, To decide, Complaints),
+Messages.
+
+**How the data reaches Javed** (seen on the copy): the test order (Source "Doctor order") showed
+at once on his Home's Orders by person (TAFT: 1 order, Dispense 1, at Management) and on
+Headquarters, TAFT → Doctor dispense (the doctor, 1 order, ₱20,000.40); a "Patient order referred by
+doctor" with the doctor named, or a guarantee letter, goes to Referral; anything else to Others.
+Marwin's Start working showed on Javed's Home (The field today: 1 started); visits go to Field
+visits (Team today, Visits report). What is *sold* counts only from the invoice, after
+Management approves.
+
+**How a MedRep's area is decided**: by the HQ Javed puts them in (Headquarters → Change person).
+The HQ's territory is their area; a customer they add joins that HQ by itself (the test doctor came
+in as TAFT); their orders and visits count for that HQ. Moved to another HQ, they leave its
+customers to whoever works it next. Not settable on any screen yet: the towns inside an HQ (empty
+for every RX HQ); and the order form's Headquarter list is written in the code, copied from the
+old hub (CEBU, COMMONWEALTH … TAFT, TMC ORTIGAS: no SL NORTH, SL SOUTH, CEBU NORTH or CEBU SOUTH).
+
+**The old chart**: its boxes went on 27-28 Nov (PLAN 256); the one trace left, the empty "Uro &
+Onco Care" channel row, is removed (migration 0171, only when nothing points at it). No screen of
+the MedRep shows URO or Bone Care any more.
+
+**What is wrong or extra** (to fix, one screen at a time, each shown to Aryan):
+1. **New order's General part**: Sub-division says "MD Telesales" (MD Telesales is the Online desk
+   now) and the Headquarter is picked from the code's old list. → The HQ is the MedRep's own, filled
+   by itself (TAFT); no Sub-division for RX Business. Management's edit step reads the same.
+2. **Source**: 13 choices, other channels' among them (Hospital PO, Distributor order, Bidding
+   Order, B2C Order, Digital Marketing). → For an Rx MedRep: Doctor dispense (the doctor buys),
+   Doctor referral (a patient the doctor sent: the doctor named), the guarantee letters, then
+   Patient referred by a patient and Emergency purchase. A referral without the doctor named
+   reaches no doctor's list on Headquarters (question 53).
+3. **My prescriptions = Javed's TAFT**: it shows two totals; Javed, pressing TAFT, sees the two
+   lists of doctors (referral, dispense) with each one's orders, value, pending and whole history.
+   → The MedRep's page shows the very same lists for their HQ.
+4. **Zoho-style names**: "RX | TAFT" on the Home and the order form, "RX | Marwin Dy" on Sales
+   performance. → "TAFT", "TAFT · Marwin Dy" (no Zoho name on any screen).
+5. **Names without their HQ**: Start working's "anyone working with you" and the visit's "Working
+   with". → "NCL · Gienel Carlos".
+6. **Small faults**: the Home's "Cancelled" tile opens all orders; My score's head says "Rx CHC ·
+   Rx CHC"; My doctors says "No order yet" for a doctor whose order waits at Management; the Home's
+   customers "See all" opens a second page also called My doctors, which says "the customers of
+   these cities are yours" with no city named.
+
+**What repeats** (proposed cuts; nothing lost, each thing one press away):
+- The doctors are listed on four pages: My doctors (tiers), the Home's "See all" page (also "My
+  doctors"), My day's "KOLs" page and All my customers. → Keep My doctors and All my customers;
+  "See all" and KOLs open My doctors.
+- The Home has two "My KPIs" (sales against target on top; the scorecard below, the same as My
+  score), three order blocks (the day's invoiced orders, "My orders · Today", "Orders · Today") and
+  two period pickers. → One KPI block (sales, with "Open my score"), one orders block.
+- "Log a call" in the menu opens My day (the visits), while My phone calls has its own "Log a call"
+  for phone calls: one name, two things. → The menu's says "My day".
+- My day's tiles repeat the menu (Tour plan, My orders, Expenses, My KPIs…): kept, it is the
+  phone's home, where the menu is folded away.
+
+**Order of work**, each shown before the next: (1) New order's General part and Source; (2) My
+prescriptions as Javed's TAFT; (3) the Home's repeats; (4) the doctors' pages; (5) names and the
+small faults.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -2858,6 +2932,12 @@ are not in the books; Books has no second person approving (held off on purpose)
     typed two or three ways counts two or three times (EAST AVE: at least 33 such). Keep counting
     as Zoho typed them (27 Nov: leave Zoho's typed names), or count only doctor records with a PRC
     number?
+52. **Care groups** (section 31): "enrolled by the Rx CHC, answered by MD Telesales". MD Telesales is
+    the Online desk now (Mary Jane, Rachelle): do they answer the care groups, or do care groups go?
+53. **A referral's doctor** (section 31): make the doctor's name required on a "Patient order
+    referred by doctor", so every referral reaches the HQ's doctor list?
+54. **The towns inside an HQ** (section 31): should Javed set them on Headquarters, so a customer
+    the Online desk or the Admin adds from that town falls in that HQ?
 
 ## 14. Change log
 
@@ -4447,3 +4527,4 @@ are not in the books; Books has no second person approving (held off on purpose)
 - 28 Nov (279): **A head's page titles say what his menu says**: Javed's Whole business (it said "My team") and Doctors & patients (it said "Customers"), as Business orders already did; each other head's the same way (B2B's Accounts, Hospital's Whole division and Division orders).
 - 28 Nov (280), Aryan: "how many times have I told you: delete all the data there is; we will put the data in properly later" (as on 26 and 27 Nov). **On this computer the data is emptied** (`apps/api/scripts/empty-data.ts`: every table named as staying or going, the going ones emptied in one step; checks first, `--apply` writes; the copy before is `.data/pg.before-empty-2026-11-28`): 2.1 million rows gone, among them every order, bill, payment and return, every customer and doctor, Zoho's history (sales and Books), visits, calls, care groups, tenders, attendance, leave, scores, notifications, chats, and the 12 leads (the demo's, made by the demo people on 15-16 Nov, all lost). **Kept**: the people and their sign-ins, seats, HQs and teams, HR's records, the targets, the medicines with prices, offers and the stock on the shelves (with its log, batches, suppliers, warehouses, purchases), Books' accounts and tax setup, holidays, settings, the number series, the connected pages and mail. All 19 data checks fine before and after. The local server no longer makes demo data when it starts (SEED_DEMO off for `crmnew-api` in `.claude/launch.json`: with the tables empty it would have made them again). The live server is untouched: its real Leads & Enquiries stay, the rest on Aryan's word after a backup.
 - 28 Nov (281), Aryan: "Javed has two teams: one goes to the hospitals, the other sits in the office at the computer and processes the orders from Facebook Messenger and the website. MD Telesales' Mary Jane and Rachelle do the Online desk's work; doctor dispense and doctor referral are not theirs" (16.3). Their own screen was already the Online desk (Leads & enquiries, Inbox, With PAP, Refills due, My orders, Patients, My numbers; New lead). **On Javed's Headquarters an ON SITE HQ shows the Online desk, not doctors**: pressing Rachelle or Mary Jane shows the month's enquiries and website orders they took (each counted for whoever worked the HQ on the day it came in), how many became orders, are open or were lost, how many wait for a reply now, where they came from (Messenger, the websites, calls…) and the latest, an ordered one opening its order (`/api/headquarters/:seat/online`, a test beside the HQ's). The page and the channel's line say so ("Press a person to see their enquiries"). Still showing doctors' ways for them, next on his word: the Home's Orders by person (Referral, Dispense columns on their rows).
+- 28 Nov (282), Aryan: "align the Prescription business's MedReps' screens; press every button first, then plan"; "by URO I meant the organisation chart (URO, Bone Care), which I removed: the hierarchy is on the Headquarters now"; "the towns inside TAFT: hard-coded, or can I set them?". **Walked** every page and button of an Rx MedRep (Marwin Dy, TAFT) on a copy of the local data, a test doctor, order, field day and visit included; **the plan is section 31** (how the data reaches Javed, how a MedRep's area follows the HQ, six things to fix, four repeats, the order of work) with questions 52-54. **The old chart's last trace removed**: the empty "Uro & Onco Care" channel row (migration 0171, only when nothing points at it). Answer on the towns: the HQs are Javed's to make on Headquarters; the order form's Headquarter list and the towns inside an HQ are not on any screen yet (section 31, 1 and question 54).
