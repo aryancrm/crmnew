@@ -6,15 +6,14 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, requestMemo, rows } from "../db/index";
-import { salesBatch, salesByPerson } from "../kpis/invoices";
+import { firstOrderSql, invoicesSql, salesBatch, salesByPerson } from "../kpis/invoices";
 import { DEFAULT_SCHEDULE, isWorkDay } from "../hr/work-time";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import type { CompanyScores, Me, MyScore, ScoreCard, ScoreDispute, TeamNeed, TeamScores } from "../types";
-import { myCustomers } from "../mr/day";
-import { classAsks, listedDoctors, tierAsks } from "../mr/tiers";
+import { askedToSee } from "../field/visits";
 import { doctorsByPerson } from "../rx/doctors";
 import { incrementOf, type Recipe, RECIPES, scoreOf } from "./recipes";
 import { companyKey } from "../companies/context";
@@ -135,7 +134,6 @@ export async function measure(
     lastCustomers: number;
     cameBack: number;
     enquiries: number;
-    converted: number;
     orders: number;
     cancelled: number;
   }>(
@@ -155,12 +153,10 @@ export async function measure(
           where ${mine} and i.status <> 'cancelled' and i.issued_on between ${prevFirst}::date and (${first}::date - 1)
             and exists (select 1 from invoice n where n.customer_id = i.customer_id and n.status <> 'cancelled'
               and n.issued_on between ${first}::date and ${upTo}::date))::int as "cameBack",
+        -- Every enquiry that came to them this month: whether the month has anything to score. NBD
+        -- counts its own way (newBusiness, below).
         (select count(*) from lead l where l.assigned_to = ${personId}
           and (l.first_contact_at at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)::int as enquiries,
-        (select count(*) from lead l where l.assigned_to = ${personId} and l.customer_id is not null
-          and (l.first_contact_at at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date
-          and (select min(n.issued_on) from invoice n where n.customer_id = l.customer_id and n.status <> 'cancelled')
-            between ${first}::date and ${upTo}::date)::int as converted,
         (select count(*) from sales_order o where ${mine} and o.status <> 'draft'
           and (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)::int as orders,
         (select count(*) from sales_order o where ${mine} and o.status = 'cancelled'
@@ -197,8 +193,15 @@ export async function measure(
   notes.hrr = notes.crr = r.lastCustomers ? `${r.cameBack} of last month's ${r.lastCustomers} bought again` : "No customers last month";
   values.nzsd = workedSoFar > 0 ? Math.min(100, (daysWithInvoice / workedSoFar) * 100) : null;
   notes.nzsd = `${daysWithInvoice} of ${workedSoFar} working days with an invoice`;
-  values.nbd = r.enquiries > 0 ? (r.converted / r.enquiries) * 100 : null;
-  notes.nbd = r.enquiries ? `${r.converted} of ${r.enquiries} new enquiries ordered` : "No new enquiries yet";
+  // NBD, only on a card that has it (the B2C card and MD Telesales'; the Rx CHC's NBD is its new
+  // doctors, below): new customers, a first order invoiced (decision 7), of the new enquiries.
+  if (recipe.key !== "rx" && recipe.kpis.some((kpi) => kpi.key === "nbd")) {
+    const nbd = await newBusiness(db, personId, first, upTo);
+    values.nbd = nbd.enquiries > 0 ? (nbd.customers / nbd.enquiries) * 100 : null;
+    notes.nbd = nbd.enquiries
+      ? `${nbd.customers} new customer${nbd.customers === 1 ? "" : "s"} (a first order invoiced) from ${nbd.enquiries} new enquir${nbd.enquiries === 1 ? "y" : "ies"}`
+      : "No new enquiries yet";
+  }
   values.ocr = r.orders > 0 ? (r.cancelled / r.orders) * 100 : null;
   notes.ocr = r.orders ? `${r.cancelled} of ${r.orders} orders cancelled` : "No orders yet";
   if (recipe.key === "rx") {
@@ -296,6 +299,38 @@ export async function measure(
 
 /** The plain figures behind a month's card, for the coaches' screens. */
 export type MonthFacts = { sales: number; target: number | null; owed: number; workedSoFar: number; daysWithInvoice: number };
+
+/** NBD's two numbers for a person from `first` to `upTo` (29 Nov, decision 7: "New customers" are a
+ *  first order invoiced; the full check: "5 of 7 new enquiries ordered" counted Rosa twice, her refill
+ *  enquiry too, and a returning patient of Marwin's as new business). The new enquiries: those that
+ *  came to them in the days, each customer once (an enquiry with no customer yet is one); an enquiry
+ *  from a customer who had already ordered before it came (an order here not cancelled, or Zoho's
+ *  history) is not new, a refill or a returning patient. The new customers: of those enquiries'
+ *  customers, the ones whose first order ever was invoiced in the days, by the very test My KPIs'
+ *  "New customers" counts with (kpis/invoices.ts firstOrderSql), each once. */
+async function newBusiness(db: Database, personId: number, first: string, upTo: string): Promise<{ enquiries: number; customers: number }> {
+  const came = sql`(l.first_contact_at at time zone 'Asia/Manila')::date`;
+  const fresh = await rows<{ leadId: number; customerId: number | null }>(
+    db,
+    sql`select l.id::int as "leadId", l.customer_id::int as "customerId" from lead l
+      where l.assigned_to = ${personId} and ${came} between ${first}::date and ${upTo}::date
+        and not (l.customer_id is not null and (
+          exists (select 1 from sales_order e where e.customer_id = l.customer_id and e.status not in ('draft', 'cancelled')
+            and e.created_at < l.first_contact_at)
+          or exists (select 1 from past_order p where p.customer_id = l.customer_id and p.status <> 'void' and p.ordered_on < ${came})
+          or exists (select 1 from book_doc b where b.customer_id = l.customer_id and b.kind = 'invoice' and b.zoho_id is not null
+            and b.status not in ('draft', 'void') and b.doc_date < ${came})))`,
+  );
+  const customers = [...new Set(fresh.flatMap((one) => (one.customerId ? [one.customerId] : [])))];
+  const enquiries = customers.length + fresh.filter((one) => !one.customerId).length;
+  if (!customers.length) return { enquiries, customers: 0 };
+  const [won] = await rows<{ n: number }>(
+    db,
+    sql`select count(distinct x.customer_id)::int as n from (${invoicesSql(first, upTo)}) x
+      where x.customer_id in (${sql.join(customers.map((id) => sql`${id}`), sql`, `)}) and ${firstOrderSql}`,
+  );
+  return { enquiries, customers: won?.n ?? 0 };
+}
 
 /** A lead's month: the average of the cards of the people in the seats under them (not other
  *  leads, so a head's number isn't counted twice). */
@@ -414,9 +449,6 @@ async function leadMeasure(db: Database, personId: number, month: string, upTo: 
 async function fieldMeasure(db: Database, personId: number, month: string, upTo: string) {
   const first = firstOf(month);
   const today = todayManila();
-  const mine = myCustomers(personId, upTo);
-  const seenIn = sql`(select count(*) from visit d where d.customer_id = c.id and d.person_id = ${personId} and d.status = 'done'
-    and d.day between ${first}::date and ${upTo}::date)`;
   // A planned visit counts once its day is past or it is no longer waiting.
   const due = sql`v.person_id = ${personId} and not v.unplanned and v.day between ${first}::date and ${upTo}::date
     and (v.day < ${today}::date or v.status <> 'planned')`;
@@ -428,10 +460,9 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
     db,
     sql`with k as materialized (
         -- Who is counted, and how often each is asked to be seen: a doctor on their list by his
-        -- tier, any other customer on their field lists by a visit class (none: not counted).
-        select c.id, (t.tier is not null) as tiered, coalesce(${tierAsks(sql`t.tier`)}, ${classAsks(sql`c.visit_class`)}) as asks, ${seenIn} as seen
-        from customer c left join ${listedDoctors(sql`${personId}`, first, upTo)} t on t.customer_id = c.id
-        where c.active and (t.customer_id is not null or (${mine} and c.visit_class is not null)))
+        -- tier, any other customer on their field lists by a visit class (none: not counted). One
+        -- rule with the Visits report, Field this month and Javed's Field tab (field/visits.ts).
+        select * from ${askedToSee(sql`${personId}`, first, upTo)} a)
       select
         (select count(*)::int from field_day d where d.person_id = ${personId} and d.day between ${first}::date and ${upTo}::date) as days,
         (select count(*)::int from visit v where v.person_id = ${personId} and v.status = 'done' and v.day between ${first}::date and ${upTo}::date) as calls,

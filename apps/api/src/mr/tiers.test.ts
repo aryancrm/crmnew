@@ -70,6 +70,9 @@ describe("an Rx CHC's doctor tiers decide how visits count (29 Nov, decision 10)
     const classed = await add("Dr. Class A", "doctor", "A"); // on no list: class A asks four
     const hospital = await add("Tier Test Hospital", "hospital", "B"); // class B asks twice
     const later = await add("Dr. Listed Later", "doctor", "C");
+    // No tier, no class: nobody asked how often to see him, so he is counted nowhere (29 Nov, the
+    // full check: the Visits report counted every customer looked after, the card only these).
+    const unclassed = await add("Dr. Unclassed", "doctor", null);
     for (const [doctor, tier] of [
       [one, 1],
       [two, 2],
@@ -78,7 +81,7 @@ describe("an Rx CHC's doctor tiers decide how visits count (29 Nov, decision 10)
       expect((await post("joy", "/api/rx/doctors", { customerId: doctor, tier })).status).toBe(200);
     await db.execute(sql`insert into field_day (person_id, day, work_type, cities) values (${joy?.id}, ${today}::date, 'hq', '{Cebu City}')
       on conflict (person_id, day) do nothing`);
-    for (const customer of [one, three, classed, hospital, later])
+    for (const customer of [one, three, classed, hospital, later, unclassed])
       await db.execute(
         sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
           values (${joy?.id}, ${customer}, ${today}::date, 'done', now(), now(), ${joy?.id})`,
@@ -110,7 +113,8 @@ describe("an Rx CHC's doctor tiers decide how visits count (29 Nov, decision 10)
       await rows<{ n: number }>(
         db,
         sql`select count(*)::int as n from customer c where c.active and c.kind in ('doctor', 'hospital', 'drugstore', 'distributor')
-          and c.area_id = ${joy?.area} and c.visit_class is not null and c.id not in (${one}, ${two}, ${three}, ${classed}, ${hospital}, ${later})`,
+          and c.area_id = ${joy?.area} and c.visit_class is not null
+          and c.id not in (${one}, ${two}, ${three}, ${classed}, ${hospital}, ${later}, ${unclassed})`,
       )
     )[0]?.n as number;
     const score = await get<MyScore>("joy", "/api/scores");
@@ -124,8 +128,23 @@ describe("an Rx CHC's doctor tiers decide how visits count (29 Nov, decision 10)
     // The Rx card's coverage gate counts the same list.
     expect(score.card?.kpis.find((k) => k.key === "ccf")?.note).toContain("of the 3 doctors on my list");
 
-    // The Visits report (the lead's and the head's Field this month): put on the list in Tier 1,
-    // Listed Later's one visit is no longer enough (class C said once).
+    // The Visits report (the lead's and the head's Field this month, Javed's Field tab) counts by
+    // the very rule of the card (29 Nov, the full check: it said Marwin 0 of 10 beside his card's 0
+    // of 4): the same customers asked to be seen, the same seen as often as asked.
+    const report = await get<FieldReport>("admin", "/api/field/report");
+    const row = report.people.find((person) => person.personId === joy?.id);
+    expect(row?.customers).toBe(counted);
+    expect(row?.seenEnough).toBe(2);
+    expect(report.totals.customers).toBe(report.people.reduce((sum, person) => sum + person.customers, 0));
+    expect(report.totals.seenEnough).toBe(report.people.reduce((sum, person) => sum + person.seenEnough, 0));
+    // The month's days picked on the report's range say the same for her.
+    expect(
+      (await get<FieldReport>("admin", `/api/field/report?from=${today.slice(0, 7)}-01&to=${today}`)).people.find(
+        (person) => person.personId === joy?.id,
+      ),
+    ).toMatchObject({ customers: counted, seenEnough: 2 });
+
+    // Put on the list in Tier 1, Listed Later's one visit is no longer enough (class C said once).
     const enough = async () =>
       (await get<FieldReport>("admin", "/api/field/report")).people.find((person) => person.personId === joy?.id)?.seenEnough ?? -1;
     const before = await enough();

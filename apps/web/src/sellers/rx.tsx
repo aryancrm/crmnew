@@ -312,34 +312,38 @@ export function RxDoctorsPage() {
       if (one.customerId) money.set(one.customerId, { ...(money.get(one.customerId) ?? { referral: null, dispense: null }), [way]: one.month });
   const month = new Date(`${(hq.data?.month ?? data.today.slice(0, 7))}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
   const waysOf = (doctor: Doctor): Ways => money.get(doctor.customerId) ?? { referral: null, dispense: null };
-  // A doctor's tier: 1, 2 or 3, or off the list (the table's and the phone's).
-  const tierButtons = (doctor: Doctor) => (
-    <div className="inline-flex gap-1">
-      {([1, 2, 3] as const).map((one) => (
-        <button
-          key={one}
-          type="button"
-          disabled={action.busy}
-          onClick={() => doctor.tier !== one && setTier(doctor.customerId, one)}
-          title={doctor.tier === one ? `In Tier ${one}` : `Put in Tier ${one}`}
-          className={`size-7 rounded-md text-[12px] font-bold ring-1 ${doctor.tier === one ? "bg-brand text-white ring-brand" : "text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-        >
-          {one}
-        </button>
-      ))}
-      {doctor.tier && (
-        <button
-          type="button"
-          disabled={action.busy}
-          onClick={() => setTier(doctor.customerId, null)}
-          title="Take off my list"
-          className="ml-1 rounded-md px-2 text-[11.5px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-        >
-          Remove
-        </button>
-      )}
-    </div>
-  );
+  // A doctor's tier: 1, 2 or 3, or off the list (the table's and the phone's). Only an Rx CHC keeps
+  // the list: a lead or head reading his own day sees the tier, no buttons that would be refused.
+  const tierButtons = (doctor: Doctor) =>
+    !data.keepsList ? (
+      <span className="text-[12px] font-semibold text-slate-600 tabular-nums">{doctor.tier ?? "—"}</span>
+    ) : (
+      <div className="inline-flex gap-1">
+        {([1, 2, 3] as const).map((one) => (
+          <button
+            key={one}
+            type="button"
+            disabled={action.busy}
+            onClick={() => doctor.tier !== one && setTier(doctor.customerId, one)}
+            title={doctor.tier === one ? `In Tier ${one}` : `Put in Tier ${one}`}
+            className={`size-7 rounded-md text-[12px] font-bold ring-1 ${doctor.tier === one ? "bg-brand text-white ring-brand" : "text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
+          >
+            {one}
+          </button>
+        ))}
+        {doctor.tier && (
+          <button
+            type="button"
+            disabled={action.busy}
+            onClick={() => setTier(doctor.customerId, null)}
+            title="Take off my list"
+            className="ml-1 rounded-md px-2 text-[11.5px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+          >
+            Remove
+          </button>
+        )}
+      </div>
+    );
   const visitsWord = (doctor: Doctor) =>
     doctor.nextVisit ? `next ${dayLabel(doctor.nextVisit, data.today)}` : doctor.lastVisit ? `last ${dayLabel(doctor.lastVisit, data.today)}` : "never visited";
   const orderWords = (doctor: Doctor) =>

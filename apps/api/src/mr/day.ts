@@ -25,14 +25,13 @@ import {
   seatNow,
   textArray,
 } from "./access";
-import { lookedAfterBy } from "../field/visits";
+import { onFieldList } from "../field/visits";
 import { cardColumns, cardFrom, type CardSql, toCard } from "./cards";
 import { myKindCounts } from "./clients";
 
-/** The customers (alias c) of the field's kinds a person looks after, on the field's lists. */
-export const myCustomers = (personId: number, today: string) =>
-  sql`c.active and c.kind in ('doctor', 'hospital', 'drugstore', 'distributor') and ${lookedAfterBy(sql`${personId}`, today)}
-    and not exists (select 1 from customer_field f0 where f0.customer_id = c.id and f0.off_list)`;
+/** The customers (alias c) of the field's kinds a person looks after, on the field's lists (one rule
+ *  with the Field work card and the Visits report, field/visits.ts onFieldList). */
+export const myCustomers = (personId: number, today: string) => onFieldList(sql`${personId}`, today);
 import {
   type DayEvent,
   type DayReport,

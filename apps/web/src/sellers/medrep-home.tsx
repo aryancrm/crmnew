@@ -338,6 +338,10 @@ export function MedrepHome() {
       <PeriodBox
         colours
         title="My orders"
+        // With no picker of its own (an Rx CHC's follows My KPIs) the period is said on a phone too:
+        // the title's "· Today" hid below 640 px, so "Total submitted 9" read like the month (29 Nov,
+        // the full check). With the picker, its pressed tab says it.
+        short={followsKpis ? `My orders · ${periodWord}` : undefined}
         picker={!followsKpis}
         word={followsKpis ? periodWord : undefined}
         period={period}

@@ -37,7 +37,11 @@ async function mySeat(db: Database, me: Me, today: string): Promise<{ id: number
 }
 
 export async function rxDay(db: Database, me: Me): Promise<RxDay> {
-  if (me.role !== "medrep" || me.channel?.code !== "RX") throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
+  // Anyone in the prescription business reads his own day: an Rx CHC's, and a lead's or head's own
+  // (29 Nov, the full check: Javed's "My own day" from Team today was refused, its MY DOCTORS tile
+  // had no number). Only his own: every row below is his (his seat's list, his customers, his visits,
+  // his cases); changing a list stays the Rx CHC's (setTier).
+  if (me.channel?.code !== "RX") throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
   const today = todayManila();
   const first = `${today.slice(0, 7)}-01`;
   const prevFirst = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
@@ -127,6 +131,8 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
   return {
     today,
     seatId: seat?.id ?? null,
+    // As setTier allows it: only the Rx CHC keeps the list.
+    keepsList: me.role === "medrep",
     tiers: ([1, 2, 3] as const).map((tier) => {
       const inTier = listed.filter((doctor) => doctor.tier === tier);
       return {

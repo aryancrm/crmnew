@@ -593,8 +593,25 @@ export type TeamToday = {
     report: "open" | "sent" | "seen" | null;
     /** Absent days in the day's month so far, as View attendance and Who's working count them (28 Nov). */
     absent: number;
+    /** Why they are not due at work that day, when they haven't started it: a rest day (off their
+     *  schedule), a holiday (their town's too) or approved leave, as Who's working reads the day
+     *  (29 Nov); null when they are due (or started). */
+    off: "rest" | "holiday" | "leave" | null;
   }[];
-  totals: { people: number; started: number; planned: number; done: number; missed: number; bookedAmount: number; reportsToSee: number };
+  /** visits: all the day's visits (the tour plan's and those added on the day), as each row and the
+   *  day's visits list count them; planned: the tour plan's only. off: the people not due at work
+   *  that day (a rest day, a holiday, leave) who didn't start it, left out of the day's attendance. */
+  totals: {
+    people: number;
+    started: number;
+    planned: number;
+    visits: number;
+    done: number;
+    missed: number;
+    bookedAmount: number;
+    reportsToSee: number;
+    off: number;
+  };
   /** plansMonth: the month (YYYY-MM) of the oldest tour plan waiting, null when none waits. */
   waiting: { reports: number; judge: number; plans: number; plansMonth: string | null; deviations: number; expenses: number };
   /** SEFMED's dashboard: the app's clients, closed calls today / this week / this month, the
