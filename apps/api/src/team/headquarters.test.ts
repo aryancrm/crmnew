@@ -309,6 +309,13 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     ]);
     expect(data.latest.find((one) => one.stands === "ordered")).toMatchObject({ orderId: order?.id, orderCode: order?.code });
     expect(data.latest.find((one) => one.stands === "lost")).toMatchObject({ websiteOrder: true, label: "2MG website" });
+    // On the Home's Orders by person the Online desk HQ has no doctor's way: its order is the Online
+    // desk's, by where it came from (28 Nov, PLAN 31).
+    const ways = (await (await get("rosa", "/api/team/ways")).json()) as OrderWays;
+    const line = ways.people.find((one) => one.seatId === seatId);
+    expect(line).toMatchObject({ online: true, orders: 1, referral: { orders: 0 }, dispense: { orders: 0 }, others: { orders: 1 } });
+    expect(line?.from).toEqual([{ label: "Messenger", orders: 1, value: 50000 }]);
+    expect(ways.others.list.find((one) => one.source === "Online desk")).toMatchObject({ orders: 1 });
     // Not the sellers', and not another team's HQ.
     expect((await get("joy", `/api/headquarters/${seatId}/online`)).status).toBe(404);
     expect((await get("daniel", `/api/headquarters/${seatId}/online`)).status).toBe(404);

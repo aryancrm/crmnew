@@ -20,13 +20,16 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { GL_SOURCES } from "../rx/doctors";
-import type { Me, OrderWays } from "../types";
+import { SOURCE_LABEL } from "../online/rules";
+import type { LeadSource, Me, OrderWays } from "../types";
 import { hqOf } from "./headquarters";
 import { teamSeats } from "./service";
 
 /** The order form's sources that are a doctor's (the hub's words, Zoho's too). */
 export const DISPENSE = "Doctor order";
 export const REFERRAL = "Patient order referred by doctor";
+/** The Online desk's orders among the rest (28 Nov, PLAN 31). */
+export const ONLINE_DESK = "Online desk";
 
 const LEADS = ["team_lead", "manager", "ceo", "admin"];
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -80,24 +83,26 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
       terms: string | null;
       days: number | null;
       day: string;
+      leadSource: LeadSource | null;
     }>(
       db,
       sql`select o.seat_id::int as seat, coalesce(nullif(trim(o.source), ''), 'Not said') as source, o.total::float8 as total,
           o.customer_id::int as buyer, case when o.doctor_id is not null then 'c' || o.doctor_id::text end as doctor,
-          o.order_type as type, o.payment_terms as terms, o.payment_days::int as days, to_char(${placed}, 'YYYY-MM-DD') as day
+          o.order_type as type, o.payment_terms as terms, o.payment_days::int as days, to_char(${placed}, 'YYYY-MM-DD') as day,
+          coalesce((select l.source from lead l where l.id = o.lead_id), (select l.source from lead l where l.order_id = o.id limit 1)) as "leadSource"
         from sales_order o
         where o.seat_id in (${seats}) and o.status not in ('draft', 'cancelled') and ${placed} between ${from}::date and ${to}::date
         union all
         select zs.seat_id::int, coalesce(nullif(trim(p.source), ''), 'Not said'), p.total::float8, p.customer_id::int,
           case when nullif(trim(p.doctor), '') is not null then 'z' || lower(trim(p.doctor)) end,
-          null, c.payment_terms, c.payment_days::int, to_char(p.ordered_on, 'YYYY-MM-DD')
+          null, c.payment_terms, c.payment_days::int, to_char(p.ordered_on, 'YYYY-MM-DD'), null
         from past_order p join zoho_seller zs on zs.name = p.seller left join customer c on c.id = p.customer_id
         where zs.seat_id in (${seats}) and p.status <> 'void' and p.ordered_on between ${from}::date and ${to}::date`,
     ),
     // Each selling seat with its HQ and who works it now, for the person's line.
-    rows<{ seatId: number; area: string | null; person: string | null; personId: number | null }>(
+    rows<{ seatId: number; area: string | null; person: string | null; personId: number | null; online: boolean }>(
       db,
-      sql`select s.id::int as "seatId", a.name as area, p.name as person, p.id::int as "personId"
+      sql`select s.id::int as "seatId", a.name as area, p.name as person, p.id::int as "personId", s.module = 'online' as online
         from seat s left join area a on a.id = s.area_id
           left join lateral (select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder'
             and x.starts_on <= ${today}::date and (x.ends_on is null or x.ends_on >= ${today}::date) order by x.starts_on desc limit 1) h on true
@@ -117,10 +122,12 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
       hq: hqOf(seat.area, seat.person),
       person: seat.person,
       personId: seat.personId,
+      online: seat.online,
       ...part(),
       referral: part(),
       dispense: part(),
       others: part(),
+      from: [],
     });
   const pay = (into: ReturnType<typeof payment>, terms: string | null, days: number | null, value: number) => {
     if (terms === "advance") add(into.prepaid, value);
@@ -142,6 +149,23 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
     const person = order.seat !== null ? byPerson.get(order.seat) : undefined;
     if (person) add(person, order.total);
     const gl = (GL_SOURCES as readonly string[]).includes(order.source) || order.type === "gl";
+    // An Online desk HQ's orders (MD Telesales' ON SITE: Messenger and the websites) are no doctor's
+    // way (Aryan, 28 Nov: "doctor dispense and doctor referral are not theirs"): the rest, as "Online
+    // desk", and on its person's line by where each came from.
+    if (person?.online) {
+      add(result.others, order.total);
+      const desk = others.get(ONLINE_DESK) ?? part();
+      add(desk, order.total);
+      others.set(ONLINE_DESK, desk);
+      add(person.others, order.total);
+      const label = order.leadSource ? (SOURCE_LABEL[order.leadSource] ?? order.leadSource) : order.source === "Not said" ? "Other" : order.source;
+      const at = person.from.find((one) => one.label === label);
+      if (at) {
+        at.orders += 1;
+        at.value += order.total;
+      } else person.from.push({ label, orders: 1, value: order.total });
+      continue;
+    }
     if (order.source === DISPENSE) {
       add(result.dispense, order.total);
       if (order.buyer !== null) dispenseDoctors.add(order.buyer);
@@ -168,6 +192,7 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
   result.referral.pay.terms.byDays.sort((a, b) => a.days - b.days);
   result.dispense.pay.terms.byDays.sort((a, b) => a.days - b.days);
   result.others.list = [...others].map(([source, figures]) => ({ source, ...figures })).sort((a, b) => b.value - a.value);
+  for (const one of byPerson.values()) one.from.sort((a, b) => b.orders - a.orders || a.label.localeCompare(b.label));
   result.people = [...byPerson.values()].sort((a, b) => b.value - a.value || a.hq.localeCompare(b.hq));
   return result;
 }

@@ -6373,9 +6373,13 @@ export type OrderWays = {
     hq: string;
     person: string | null;
     personId: number | null;
+    /** An Online desk HQ (MD Telesales' ON SITE): no doctor's way; its orders by where they came from. */
+    online: boolean;
     referral: OrderWaysPart;
     dispense: OrderWaysPart;
     others: OrderWaysPart;
+    /** An Online desk HQ's orders by where they came from (Messenger, a website…); empty for a field HQ. */
+    from: { label: string; orders: number; value: number }[];
   })[];
 };
 

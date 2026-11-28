@@ -9,6 +9,7 @@
 
 import type { OrderWays, OrderWaysPart, OrderWaysPay, TeamBoard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { exactPeso, shortPeso } from "../ceo";
@@ -236,11 +237,22 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {data.people.map((one) => {
+          {[...data.people.filter((one) => !one.online), ...data.people.filter((one) => one.online)].map((one, at, all) => {
             const stages = stagesOf(one.seatId);
             const open = stages ? STAGES.filter(([key]) => stages[key] > 0) : [];
+            // The Online desk's HQs come last, under their own line (Aryan, 28 Nov: MD Telesales' Jane and
+            // Rachelle do the Online desk's work, no doctor dispense or referral): where their orders came from.
+            const firstOnline = one.online && !all[at - 1]?.online;
             return (
-              <tr key={one.seatId} onClick={openRow(`/my-team/seat/${one.seatId}`)} className="cursor-pointer hover:bg-slate-50">
+              <Fragment key={one.seatId}>
+              {firstOnline && (
+                <tr className="bg-slate-50/70">
+                  <td colSpan={7} className="px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:px-5">
+                    Online desk · orders from Messenger and the websites
+                  </td>
+                </tr>
+              )}
+              <tr onClick={openRow(`/my-team/seat/${one.seatId}`)} className="cursor-pointer hover:bg-slate-50">
                 <td className="px-4 py-2.5 sm:px-5">
                   <Link
                     to={`/my-team/seat/${one.seatId}`}
@@ -255,9 +267,17 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                 <td className="px-3 py-2.5 text-right font-semibold text-slate-900 tabular-nums" title={exactPeso(one.value)}>
                   {one.value ? shortPeso(one.value) : "—"}
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{one.referral.orders || "—"}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{one.dispense.orders || "—"}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{one.others.orders || "—"}</td>
+                {one.online ? (
+                  <td colSpan={3} className="px-3 py-2.5 text-right text-[12px] text-slate-600">
+                    {one.from.length ? one.from.map((from) => `${from.label} ${from.orders}`).join(" · ") : "—"}
+                  </td>
+                ) : (
+                  <>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{one.referral.orders || "—"}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{one.dispense.orders || "—"}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{one.others.orders || "—"}</td>
+                  </>
+                )}
                 <td className="px-3 py-2.5 pr-4 text-[12px] sm:pr-5">
                   {open.length ? (
                     <span className="flex flex-wrap gap-1">
@@ -272,6 +292,7 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                   )}
                 </td>
               </tr>
+              </Fragment>
             );
           })}
         </tbody>
