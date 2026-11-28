@@ -4,7 +4,7 @@
 // months under 60: the improvement plan), the money owed by age with the biggest owers, and the
 // score questions waiting for an answer.
 
-import type { CareGroups, Collections, District, RxField, TeamScores } from "@2mg/api/types";
+import type { Collections, District, RxField, TeamScores } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { HandCoins, MessageSquareWarning, UserRoundX } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -14,7 +14,6 @@ import { placeOf } from "../company/sales-tree";
 import { shortPeso } from "../ceo";
 import { CARD, useOpenOnPress } from "../ui";
 import { B2cDeskCard } from "../online/b2c-home";
-import { GroupsGlance, WaitingGroups } from "../sellers/care-groups";
 import { RxFieldTable } from "../sellers/rx";
 import { BiddingCard } from "../sellers/tenders";
 import { useHqNames, withHq } from "./hq-name";
@@ -285,30 +284,21 @@ function Questions({ data }: { data: TeamScores }) {
   );
 }
 
-/** The Sales Coach of MD Telesales: the groups waiting and the 15 minutes kept (the team's
- *  people against their targets follow on the Home). */
+/** The Sales Coach of MD Telesales: the Online desk now (the team's people against their targets
+ *  follow on the Home). No care groups (Aryan, 28 Nov: "not needed, remove it"). */
 export function TelesalesCoachHome({ unit = null }: { unit?: number | null } = {}) {
-  const groups = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups"), refetchInterval: 30_000 });
-  return (
-    <>
-      <B2cDeskCard unit={unit} />
-      {groups.data && <GroupsGlance data={groups.data} />}
-      {groups.data && <WaitingGroups data={groups.data} />}
-    </>
-  );
+  return <B2cDeskCard unit={unit} />;
 }
 
-/** The Country Mentor (Prescription business): the field team, the care groups, people at risk
+/** The Country Mentor (Prescription business): the field team, people at risk
  *  and money (telesales' people against their targets follow on the Home). */
 export function RxMentorHome() {
   const field = useQuery({ queryKey: ["rx", "field"], queryFn: () => api<RxField>("/api/rx/field") });
-  const groups = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups"), refetchInterval: 60_000 });
   const scores = useQuery({ queryKey: ["scores", "team", ""], queryFn: () => api<TeamScores>("/api/scores/team") });
   const money = useQuery({ queryKey: ["my", "collections", "all"], queryFn: () => api<Collections>("/api/my/collections?all=1") });
   return (
     <>
       {field.data && <RxFieldTable data={field.data} />}
-      {groups.data && <GroupsGlance data={groups.data} />}
       <B2cDeskCard />
       <div className="grid gap-3 lg:grid-cols-2">
         {scores.data && <AtRisk data={scores.data} />}

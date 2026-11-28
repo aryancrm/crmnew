@@ -173,6 +173,20 @@ describe("an order's Division", () => {
     const detail = await read<OrderDetail>("rhea", `/api/orders/${((await placed.json()) as { id: number }).id}`);
     expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
 
+    // A referral names its doctor (28 Nov, PLAN 31).
+    const referral = {
+      customerId: doctor,
+      division: "RX Business",
+      type: "no_po",
+      source: "Patient order referred by doctor",
+      noRxReason: "Coming with the delivery",
+      items: [{ medicineId: medicine, qty: 1, priceKind: "doctor" }],
+    };
+    const unnamed = await post("rhea", "/api/orders", referral);
+    expect(unnamed.status).toBe(400);
+    expect(((await unnamed.json()) as { error: { field: string } }).error.field).toBe("doctorId");
+    expect((await post("rhea", "/api/orders", { ...referral, doctorId: doctor })).status).toBe(200);
+
     // My doctors counts the doctor's order from the moment it is placed, waiting at Management too
     // (it said "No order yet" until the invoice, 28 Nov, PLAN 31).
     const day = await read<RxDay>("rhea", "/api/rx/day");

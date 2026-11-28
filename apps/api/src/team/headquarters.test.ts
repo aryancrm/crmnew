@@ -317,4 +317,13 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     await db.execute(sql`update sales_order set status = 'cancelled' where id = ${order?.id}`);
     await db.execute(sql`update seat set module = ${was?.module}, works = ${was?.works ?? null} where id = ${seatId}`);
   });
+  it("lets the head set the towns an HQ covers; a team lead only sees them (28 Nov, PLAN 31)", async () => {
+    const joy = (await people()).find((one) => one.name === "Joy");
+    const seatId = joy?.seatId as number;
+    expect((await send("rosa", "POST", `/api/headquarters/${seatId}/towns`, { towns: [" Manila ", "Pasay", "manila", ""] })).status).toBe(200);
+    expect((await hqs()).find((one) => one.seatId === seatId)?.towns).toEqual(["Manila", "Pasay"]);
+    expect((await send("lara", "POST", `/api/headquarters/${seatId}/towns`, { towns: ["Makati"] })).status).toBe(403);
+    expect((await send("rosa", "POST", `/api/headquarters/${seatId}/towns`, { towns: [] })).status).toBe(200);
+    expect((await hqs()).find((one) => one.seatId === seatId)?.towns).toEqual([]);
+  });
 });

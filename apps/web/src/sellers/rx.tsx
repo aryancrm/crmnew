@@ -4,15 +4,14 @@
 // calls: red, then yellow, then the green behind on visits), the tiers in one line and the PAP
 // applications.
 
-import type { CareGroups, RxDay, RxField } from "@2mg/api/types";
+import type { RxDay, RxField } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HeartHandshake, Phone, Route, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { CARD, count, dayLabel, PageHead, PageState, Problem, useAction } from "../ui";
-import { EnrolDialog } from "./care-groups";
-import { RxBusinessCard } from "./rx-business";
+import { RxWaysLine } from "./rx-business";
 import { EmptyState } from "../no-results";
 
 type Doctor = RxDay["doctors"][number];
@@ -51,8 +50,8 @@ export function RxHome() {
   const route = routeOf(data.doctors);
   return (
     <>
-      {/* Their prescriptions this month, the doctors writing, the letters (19 Nov). */}
-      <RxBusinessCard />
+      {/* Their prescriptions this month in one line; My prescriptions has the whole (28 Nov, PLAN 31). */}
+      <RxWaysLine />
       <section aria-label="My doctors at a glance" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {data.tiers.map((tier) => (
           <Link key={tier.tier} to="/rx/doctors" className={`${CARD} block px-4 py-3 hover:bg-slate-50`}>
@@ -128,56 +127,10 @@ export function RxHome() {
           </ol>
         )}
       </section>
-      <RxGroups />
     </>
   );
 }
 
-/** The Rx CHC's care groups: waiting for telesales, quiet 14 days (follow up), enrol a new one. */
-function RxGroups() {
-  const query = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups") });
-  const [enrolling, setEnrolling] = useState(false);
-  const data = query.data;
-  if (!data) return null;
-  const quiet = data.rows.filter((row) => row.state === "quiet14" || row.state === "quiet30");
-  const waiting = data.rows.filter((row) => row.state === "waiting" || row.state === "late");
-  return (
-    <section className={`${CARD} min-w-0`}>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-        <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <Users className="size-4 text-slate-500" /> Patient Care Groups
-        </h3>
-        <span className="flex items-center gap-3 text-[12px] text-slate-500">
-          {data.counts.enrolledToday} new today · {data.counts.active} active
-          <button type="button" onClick={() => setEnrolling(true)} className="rounded-lg bg-brand px-2 py-1 text-[12px] font-semibold text-white">
-            Enrol a group
-          </button>
-        </span>
-      </header>
-      {waiting.length === 0 && quiet.length === 0 ? (
-        <EmptyState title="Every group is answered and active.">Groups waiting for first contact, or gone quiet, show here.</EmptyState>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {waiting.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[13px]">
-              <span className="truncate font-semibold text-slate-900">{row.doctor}</span>
-              <span className={`text-[12px] font-semibold ${row.state === "late" ? "text-rose-700" : "text-amber-700"}`}>
-                Waiting for MD Telesales · {row.waitingMinutes} min
-              </span>
-            </li>
-          ))}
-          {quiet.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[13px]">
-              <span className="truncate font-semibold text-slate-900">{row.doctor}</span>
-              <span className="text-[12px] font-semibold text-amber-700">Quiet {row.quietDays} days: follow up</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {enrolling && <EnrolDialog onClose={() => setEnrolling(false)} />}
-    </section>
-  );
-}
 
 export function RxDoctorsPage() {
   const queries = useQueryClient();

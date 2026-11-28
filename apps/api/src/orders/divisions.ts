@@ -231,6 +231,10 @@ export function termsOfLabel(label: string): {
 }
 
 /** Where an order came from: the hub's Source list, asked on every order the field places. */
+/** A doctor's referral: a patient the doctor sent. Its doctor is named, always (Aryan, 28 Nov: "on a
+ *  referral order the doctor's name must be put"), so it counts on the HQ's doctor list. */
+export const REFERRAL_SOURCE = "Patient order referred by doctor";
+
 export const ORDER_SOURCES = [
   "Doctor order",
   "Patient order referred by doctor",

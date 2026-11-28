@@ -19,6 +19,7 @@ import {
   PAP_DIVISIONS,
   PAP_PROGRAMS,
   PAYMENT_TERMS,
+  REFERRAL_SOURCE,
   RX_DIVISIONS,
   SUB_DIVISIONS,
   subDivisionOfArea,
@@ -121,7 +122,7 @@ const PARTS = [
 const partOf = (missing: string): number =>
   missing === "Division"
     ? 1
-    : ["Customer", "Delivery address", "Source", "Customer remarks", "Date needed"].includes(missing)
+    : ["Customer", "Delivery address", "Source", "The doctor who sent them", "Customer remarks", "Date needed"].includes(missing)
       ? 2
       : ["At least one medicine", "Why the price is different", "SC / PWD ID number"].includes(missing)
         ? 3
@@ -984,6 +985,8 @@ export function OrderNew({
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
         ...(address.trim() ? [] : ["Delivery address"]),
         ...(source ? [] : ["Source"]),
+        // A referral names its doctor (Aryan, 28 Nov, PLAN 31).
+        ...(source === REFERRAL_SOURCE && !doctor ? ["The doctor who sent them"] : []),
         ...(note.trim() ? [] : ["Customer remarks"]),
         ...(expectedOn ? [] : ["Date needed"]),
         ...(lines.length ? [] : ["At least one medicine"]),
@@ -2026,7 +2029,7 @@ export function OrderNew({
             )}
           </label>
           <div className="col-span-2 flex flex-col gap-1">
-            <Label text="Doctor (if any)" />
+            <Label text={source === REFERRAL_SOURCE ? "Doctor who sent them" : "Doctor (if any)"} needed={source === REFERRAL_SOURCE} />
             {doctor ? (
               <div className="flex items-center justify-between gap-2 rounded-[10px] border border-slate-200 bg-slate-50 px-3 py-2 text-[13px]">
                 <span className="font-medium text-slate-900">{doctor.name}</span>
@@ -2090,9 +2093,9 @@ export function OrderNew({
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
             )}
-            {/* A referral counts on the HQ's doctor list only with its doctor named (28 Nov, PLAN 31). */}
-            {source === "Patient order referred by doctor" && !doctor && !action.at("doctorId") && (
-              <span className="text-xs text-amber-700">Name the doctor who sent them: a referral with no doctor named shows on no doctor's list.</span>
+            {/* A referral names its doctor (Aryan, 28 Nov, PLAN 31): it counts on the HQ's doctor list. */}
+            {source === REFERRAL_SOURCE && !doctor && !action.at("doctorId") && (
+              <span className="text-xs text-amber-700">A referral order names the doctor who sent them.</span>
             )}
           </div>
           <label className="col-span-2 flex flex-col gap-1">

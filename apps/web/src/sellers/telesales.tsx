@@ -1,25 +1,21 @@
-// The top of an MD Telesales' Home (Rx Team & Training Playbook): the care groups waiting for
-// first contact (15 minutes), and the refills coming due (in two days or due now) with what each
+// The top of an MD Telesales' Home (Rx Team & Training Playbook): the refills coming due (in two days or due now) with what each
 // patient took last time and the buttons to call and to order.
 
-import type { CareGroups, Reorders } from "@2mg/api/types";
+import type { Reorders } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Phone, Pill, ShoppingCart } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { CARD, dayLabel } from "../ui";
-import { WaitingGroups } from "./care-groups";
 import { EmptyState } from "../no-results";
 
 export function TelesalesDay() {
-  const groups = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups"), refetchInterval: 30_000 });
   const soon = useQuery({ queryKey: ["reorders", "soon", null, null], queryFn: () => api<Reorders>("/api/my/reorders?state=soon") });
   const due = useQuery({ queryKey: ["reorders", "due", null, null], queryFn: () => api<Reorders>("/api/my/reorders?state=due") });
   const refills = [...(due.data?.rows ?? []), ...(soon.data?.rows ?? [])].slice(0, 8);
   return (
     <>
-      {groups.data && <WaitingGroups data={groups.data} />}
       <section className={`${CARD} min-w-0`}>
         <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-3">
           <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">

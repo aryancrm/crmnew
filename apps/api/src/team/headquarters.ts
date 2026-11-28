@@ -95,11 +95,12 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     manager: string | null;
     login: string | null;
     module: string;
+    towns: string[] | null;
     sellers: string[] | null;
   }>(
     db,
     sql`select s.id::int as "seatId", u.id::int as "unitId", u.name as unit, coalesce(u.sort, 0)::int as "unitSort", a.name as area, s.title,
-        p.id::int as "personId", p.name as person, to_char(h.starts_on, 'YYYY-MM-DD') as since, s.login, s.module,
+        p.id::int as "personId", p.name as person, to_char(h.starts_on, 'YYYY-MM-DD') as since, s.login, s.module, a.cities as towns,
         array(select z.name from zoho_seller z where z.seat_id = s.id) as sellers,
         (select count(*) from customer c where c.area_id = s.area_id and c.active)::int as customers,
         (select pe.name from seat l join seat_holder lh on lh.seat_id = l.id and lh.kind = 'holder' and lh.ends_on is null
@@ -243,6 +244,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
       title: one.title,
       login: one.login,
       online: one.module === "online",
+      towns: one.towns ?? [],
       personId: one.personId,
       person: one.person,
       since: one.since,

@@ -6274,6 +6274,8 @@ export type Headquarters = {
       /** An Online desk HQ (MD Telesales' ON SITE, 28 Nov): its work is the enquiries from Messenger
        *  and the websites, not doctors; pressing it shows HqOnline. */
       online: boolean;
+      /** The towns it covers, set by the head (28 Nov, PLAN 31). */
+      towns: string[];
       personId: number | null;
       /** Who works it now; null when it is empty. */
       person: string | null;

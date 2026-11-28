@@ -1,6 +1,7 @@
-// The head's HQs on the Headquarters page (Aryan, 28 Nov: "do you think the Admin should make the HQs
-// and not Javed?"; his plan's phase 4, PLAN 264): a new HQ in a channel, who works an HQ (someone put
-// in, moved from another HQ, or nobody), its new name, and closing an empty one. Each says what it
+// The head's HQs, on their own page, Edit HQs (Aryan, 28 Nov: "do you think the Admin should make the
+// HQs and not Javed?"; his plan's phase 4, PLAN 264; apart from Headquarters since 28 Nov, PLAN 31): a
+// new HQ in a channel, who works an HQ (someone put in, moved from another HQ, or nobody), its new
+// name, the towns it covers, and closing an empty one. Each says what it
 // does to the people in it before it is saved: who is left without an HQ, which HQ is left empty, and
 // the sign-in ID the person uses from today (it goes with the HQ; their password stays their own).
 
@@ -9,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
+import { TownPicker } from "../mr/towns";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
 
 type Channel = Headquarters["channels"][number];
@@ -171,15 +173,27 @@ function NewHqDialog({ channel, onClose, onMade }: { channel: Channel; onClose: 
 }
 
 /** The picked HQ's buttons: who works it, its name, closing it when empty. */
-export function HqTools({ hq, onClosed }: { hq: Hq; onClosed: () => void }) {
-  const [open, setOpen] = useState<"person" | "rename" | "close" | null>(null);
+export function HqTools({
+  hq,
+  onClosed,
+  others = [],
+}: {
+  hq: Hq;
+  onClosed: () => void;
+  /** The channel's other HQs with their towns: a town another HQ covers too is said. */
+  others?: { hq: string; towns: string[] }[];
+}) {
+  const [open, setOpen] = useState<"person" | "rename" | "towns" | "close" | null>(null);
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-1.5">
       <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("person")}>
         {hq.person ? "Change person" : "Put someone in"}
       </Button>
       <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("rename")}>
         Rename
+      </Button>
+      <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("towns")}>
+        Towns
       </Button>
       {!hq.person && (
         <Button small variant="danger" className="border border-rose-200" onClick={() => setOpen("close")}>
@@ -188,6 +202,7 @@ export function HqTools({ hq, onClosed }: { hq: Hq; onClosed: () => void }) {
       )}
       {open === "person" && <PersonDialog hq={hq} onClose={() => setOpen(null)} />}
       {open === "rename" && <RenameDialog hq={hq} onClose={() => setOpen(null)} />}
+      {open === "towns" && <TownsDialog hq={hq} others={others} onClose={() => setOpen(null)} />}
       {open === "close" && (
         <CloseDialog
           hq={hq}
@@ -287,6 +302,44 @@ function RenameDialog({ hq, onClose }: { hq: Hq; onClose: () => void }) {
         </Field>
         <Problem message={action.general(["name"])} />
         <Footer busy={action.busy} label="Rename" onClose={onClose} />
+      </form>
+    </Dialog>
+  );
+}
+
+/** The towns an HQ covers (Aryan, 28 Nov, PLAN 31: "Javed sets the towns inside each HQ"): a customer
+ *  added from one of them by someone with no HQ falls in it, and its MedRep gets them first when they
+ *  start the day. A town another HQ covers too is said: such a town places no customer by itself. */
+function TownsDialog({ hq, others, onClose }: { hq: Hq; others: { hq: string; towns: string[] }[]; onClose: () => void }) {
+  const saved = useSaved();
+  const action = useAction();
+  const [towns, setTowns] = useState<string[]>(hq.towns);
+  const shared = towns
+    .map((town) => ({ town, with: others.filter((one) => one.towns.some((t) => t.toLowerCase() === town.toLowerCase())).map((one) => one.hq) }))
+    .filter((one) => one.with.length > 0);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const done = await action.run(async () => {
+      await api(`/api/headquarters/${hq.seatId}/towns`, { method: "POST", body: { towns } });
+    });
+    if (done) {
+      await saved();
+      onClose();
+    }
+  }
+
+  return (
+    <Dialog title={`${hq.hq}'s towns`} sub="The towns this HQ covers. A customer added from one falls in it; its MedRep sees them first." onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TownPicker value={towns} onChange={setTowns} />
+        {shared.length > 0 && (
+          <p className="text-[12px] text-amber-700">
+            Also in another HQ: {shared.map((one) => `${one.town} (${one.with.join(", ")})`).join("; ")}. A shared town places no customer by itself.
+          </p>
+        )}
+        <Problem message={action.general(["towns"])} />
+        <Footer busy={action.busy} label="Save towns" onClose={onClose} />
       </form>
     </Dialog>
   );

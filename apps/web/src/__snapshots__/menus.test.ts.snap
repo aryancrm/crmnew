@@ -1421,11 +1421,6 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
               "label": "My patients",
               "to": "/my/area",
             },
-            {
-              "icon": "Users",
-              "label": "Care groups",
-              "to": "/care-groups",
-            },
           ],
           "icon": "Users",
           "label": "Patients",
@@ -2117,11 +2112,6 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
               "icon": "Stethoscope",
               "label": "My prescriptions",
               "to": "/rx/business",
-            },
-            {
-              "icon": "Users",
-              "label": "Patient care groups",
-              "to": "/care-groups",
             },
             {
               "icon": "BuildingComplex",

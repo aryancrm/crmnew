@@ -71,6 +71,7 @@ import {
   divisionsOf,
   isPatientType,
   NO_SUB_DIVISION,
+  REFERRAL_SOURCE,
   subDivisionOfArea,
   termsOfLabel,
 } from "./divisions";
@@ -2053,6 +2054,9 @@ async function saveVersion(
   );
 }
 
+/** A referral without its doctor (28 Nov, PLAN 31). */
+const NAME_THE_DOCTOR = "Name the doctor who sent them: a referral order always names its doctor.";
+
 export async function placeOrder(
   db: Database,
   me: Me,
@@ -2071,6 +2075,7 @@ export async function placeOrder(
     if (doctor?.kind !== "doctor")
       throw new Refusal(400, "invalid", "Pick a doctor from your doctors.", "doctorId");
   }
+  if (input.source === REFERRAL_SOURCE && !input.doctorId) throw new Refusal(400, "invalid", NAME_THE_DOCTOR, "doctorId");
 
   // A senior's or PWD's own order: its ID is typed on the form (a case's is on its papers).
   const relief = await checkedRelief(input, !options.reliefFromCase);
@@ -2783,10 +2788,11 @@ export async function reviseOrder(
       note: string | null;
       division: string | null;
       subDivision: string | null;
+      source: string | null;
       team: boolean;
     }>(
       tx,
-      sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId",
+      sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId", o.source,
           o.code, o.delivery_fee::int as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
           o.payment_days::int as "paymentDays", ${day("o.expected_on")} as "expectedOn", o.delivery_address as "deliveryAddress",
           o.receiver, o.receiver_phone as "receiverPhone", o.customer_po as "customerPo", o.note, o.division, o.sub_division as "subDivision",
@@ -2794,6 +2800,10 @@ export async function reviseOrder(
         from sales_order o where o.id = ${id} for update of o`,
     );
     if (!order) throw new Refusal(404, "not_found", "That order doesn't exist.");
+    // A referral names its doctor when its MedRep fixes it too (28 Nov, PLAN 31); Management's change of
+    // the lines keeps the order's doctor as it is (an older referral may have none).
+    if (by !== "management" && (input.source ?? order.source) === REFERRAL_SOURCE && !input.doctorId)
+      throw new Refusal(400, "invalid", NAME_THE_DOCTOR, "doctorId");
     if (by === "management" ? !orderActions(me, order).approve : !orderActions(me, order).resubmit)
       throw new Refusal(
         409,

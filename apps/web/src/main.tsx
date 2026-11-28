@@ -64,6 +64,7 @@ import { CompanyMapPage } from "./company/map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
+import { HqEditPage } from "./team/hq-edit";
 import { SalesVsTargetPage } from "./team/sales-target";
 import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
@@ -105,7 +106,6 @@ import { TeamScoresPage } from "./team/team-scores";
 import { CollectionsPage } from "./sellers/collections";
 import { HuddlePage } from "./sellers/huddle";
 import { AccountsPage, B2bTeamPage, ProspectsPage } from "./sellers/b2b";
-import { CareGroupsPage } from "./sellers/care-groups";
 import { MtChainsPage, MtListingsPage } from "./sellers/mt";
 import { WorkLogPage, WorkLogsPage } from "./hr/work-log";
 import { PipelinePage, RegistrationsPage, RegulatoryReportPage } from "./regulatory/regulatory";
@@ -321,7 +321,6 @@ createRoot(root).render(
             <Route path="huddle" element={<HuddlePage />} />
             <Route path="rx/doctors" element={<RxDoctorsPage />} />
             <Route path="rx/field" element={<RxFieldPage />} />
-            <Route path="care-groups" element={<CareGroupsPage />} />
             <Route path="b2b/prospects" element={<ProspectsPage />} />
             <Route path="b2b/accounts" element={<AccountsPage />} />
             <Route path="b2b/team" element={<B2bTeamPage />} />
@@ -349,6 +348,7 @@ createRoot(root).render(
             <Route path="company/map" element={<CompanyMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
+            <Route path="headquarters/edit" element={<HqEditPage />} />
             <Route path="sales-vs-target" element={<SalesVsTargetPage />} />
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />

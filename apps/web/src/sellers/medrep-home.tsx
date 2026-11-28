@@ -320,7 +320,8 @@ export function MedrepHome() {
 
       {/* What came from which Division this month (Aryan, 19 Nov: every MedRep's screen says what
           they brought from which channel); each opens those orders. */}
-      {(mine.data?.byDivision.length ?? 0) > 0 && (
+      {/* An Rx CHC's orders are all RX Business: no chips that only ever say so (28 Nov, PLAN 31). */}
+      {!rx && (mine.data?.byDivision.length ?? 0) > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-xs font-semibold text-slate-500">
             {mine.data?.sales.month} by Division
@@ -562,7 +563,8 @@ export function MedrepHome() {
           </section>
           )}
 
-          <MyOrdersNow />
+          {/* An Rx CHC's orders waiting are in My orders above, and My orders' tabs (28 Nov, PLAN 31). */}
+          {!rx && <MyOrdersNow />}
 
           {hospital && !/bidding/i.test(me.title ?? "") && <HuddleCard />}
           {!hospital && <ToCollectPanel />}

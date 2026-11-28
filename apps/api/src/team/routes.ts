@@ -8,7 +8,7 @@ import { teamAccounts } from "./accounts";
 import { teamBoard, territories } from "./service";
 import { orderWays } from "./ways";
 import { doctorHistory, headquarters, hqDoctors, myHqDoctors, teamHqs } from "./headquarters";
-import { addHq, closeHq, hqPeople, renameHq, setHqPerson } from "./hq-change";
+import { addHq, closeHq, hqPeople, renameHq, setHqPerson, setHqTowns } from "./hq-change";
 import { hqOnline } from "./hq-online";
 import { salesVsTarget } from "./sales-target";
 
@@ -56,6 +56,11 @@ export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   });
   app.post("/api/headquarters/:id/person", async (c) => {
     await setHqPerson(db, c.get("me"), idParam(c), await readBody(c, z.object({ personId: personId.nullable() })));
+    return c.json({ ok: true });
+  });
+  // The towns an HQ covers, the head's to set (28 Nov, PLAN 31).
+  app.post("/api/headquarters/:id/towns", async (c) => {
+    await setHqTowns(db, c.get("me"), idParam(c), await readBody(c, z.object({ towns: z.array(z.string().max(80)).max(60) })));
     return c.json({ ok: true });
   });
   app.post("/api/headquarters/:id/close", async (c) => {

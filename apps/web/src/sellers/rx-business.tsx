@@ -9,12 +9,13 @@
 import type { HqDoctor, MyHqDoctors, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
 import { DoctorWays, History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
-import { CARD, PageHead, PageState } from "../ui";
+import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
 
 const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
@@ -53,6 +54,37 @@ export function RxBusinessCard({ unit = null }: { unit?: number | null }) {
   const query = useRx(unit);
   if (!query.data || (query.data.ways.orders === 0 && query.data.doctors.length === 0)) return null;
   return <Business data={query.data} compact />;
+}
+
+/** An Rx CHC's Home: the month's two doctor ways in one line (Aryan, 28 Nov, PLAN 31: the Home's
+ *  card repeated My prescriptions); pressed anywhere, My prescriptions opens with the whole of it. */
+export function RxWaysLine() {
+  const query = useRx();
+  const open = useOpenOnPress();
+  const w = query.data?.ways;
+  if (!w) return null;
+  return (
+    <section
+      aria-label="My prescriptions this month"
+      onClick={open("/rx/business")}
+      className={`${CARD} flex cursor-pointer flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-slate-50`}
+    >
+      <span className="text-sm font-bold text-slate-900">My prescriptions · this month</span>
+      <span className="inline-flex items-center gap-1.5 text-[13px] text-slate-700">
+        <span className="size-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
+        Doctor referral <b className="text-slate-900 tabular-nums" title={exactPeso(w.referral.value)}>{shortPeso(w.referral.value)}</b>
+        <span className="text-slate-500">· {count(w.referral.orders, "order")}</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5 text-[13px] text-slate-700">
+        <span className="size-2.5 rounded-full bg-teal-600" aria-hidden="true" />
+        Doctor dispense <b className="text-slate-900 tabular-nums" title={exactPeso(w.dispense.value)}>{shortPeso(w.dispense.value)}</b>
+        <span className="text-slate-500">· {count(w.dispense.orders, "order")}</span>
+      </span>
+      <Link to="/rx/business" className="ml-auto text-xs font-semibold text-emerald-700 hover:underline">
+        Open
+      </Link>
+    </section>
+  );
 }
 
 function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean; own?: boolean }) {

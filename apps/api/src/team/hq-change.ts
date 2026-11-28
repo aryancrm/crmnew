@@ -12,6 +12,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
+import { textArray } from "../mr/access";
 import { change, closeSeatIn, endHoldingIn, fillSeatIn, inForce, makeSeat } from "../org/service";
 import type { Role } from "../people/roles";
 import type { HqPeople, Me, SeatWorks } from "../types";
@@ -252,6 +253,25 @@ export async function renameHq(db: Database, me: Me, seatId: number, input: { na
     if (hqOf(now.area, now.person) === hq) return;
     const territory = await territoryFor(tx, now.channelId, prefixOf(now.area), hq, { seatId, areaId: now.areaId }, today);
     await tx.execute(sql`update area set name = ${territory.name} where id = ${now.areaId}`);
+  });
+}
+
+/** The towns an HQ covers (Aryan, 28 Nov: "Javed sets the towns inside each HQ"): a customer added
+ *  from one of them by someone with no HQ of their own (the Admin, Management) falls in that HQ, when
+ *  no other HQ names the town too; the HQ's MedRep gets them first when they start the day. Typed
+ *  as the head writes them, each once, forty at most. */
+export async function setHqTowns(db: Database, me: Me, seatId: number, input: { towns: string[] }): Promise<void> {
+  const seat = await hqSeat(db, seatId, todayManila());
+  await mustChange(db, me, seat.unitId);
+  const byKey = new Map<string, string>();
+  for (const typed of input.towns) {
+    const town = typed.replace(/\s+/g, " ").trim();
+    if (town && !byKey.has(town.toLowerCase())) byKey.set(town.toLowerCase(), town);
+  }
+  const towns = [...byKey.values()];
+  if (towns.length > 40) throw new Refusal(400, "invalid", "Forty towns at most.", "towns");
+  await change(db, async (tx) => {
+    await tx.execute(sql`update area set cities = ${textArray(towns)} where id = ${seat.areaId}`);
   });
 }
 

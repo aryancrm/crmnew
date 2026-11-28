@@ -272,7 +272,7 @@ const numbersFolder = (first: MenuItem[] = [], score = true): MenuItem =>
 const callsLink: MenuItem = { to: "/calls", label: "My calls", icon: PhoneCall };
 const collectionsLink: MenuItem = { to: "/collections", label: "Collections", icon: HandCoins };
 const salesLink: MenuItem = { to: "/sales-performance", label: "Sales performance", icon: TrendingUp };
-const careGroupsLink = (label: string): MenuItem => ({ to: "/care-groups", label, icon: Users });
+// No Care groups anywhere (Aryan, 28 Nov: "I never understood care groups; not needed, remove it").
 /** A tender's road from posting to payment: the bidding coachee's and Government Bidding's. */
 const tendersFolder: MenuItem = folder(
   "Tenders",
@@ -533,7 +533,6 @@ const reportsApp: Space = {
         { to: "/to-call", label: "Customers to call", icon: PhoneCall, badge: "refills" },
         { to: "/collections", label: "Collections", icon: HandCoins },
         { to: "/huddle", label: "Evening huddles", icon: Megaphone },
-        { to: "/care-groups", label: "Care groups", icon: Users },
         { to: "/rx/field", label: "Rx field team", icon: Stethoscope },
         { to: "/b2b/team", label: "B2B team", icon: Building2 },
         { to: "/clidp/team", label: "CLIDP", icon: FileText },
@@ -995,7 +994,7 @@ function ownDesk(me: Me): Space {
             home,
             { ...toCallLink(me, "Refills"), icon: Pill },
             ordersLink("My orders"),
-            folder("Patients", Users, [myCustomersLink(me, Users), careGroupsLink("Care groups")], "Patients"),
+            folder("Patients", Users, [myCustomersLink(me, Users)], "Patients"),
             callsLink,
             numbersFolder(),
           ]),
@@ -1005,8 +1004,7 @@ function ownDesk(me: Me): Space {
       // the orders and hold the sales targets; the CHC builds the doctors.
       if (me.channel?.code === "RX")
         return {
-          // My orders right under "Log a call" (Aryan, 19 Nov); Care groups (the doctor's patients
-          // the CHC enrols for MD Telesales) with the doctors.
+          // My orders right under "Log a call" (Aryan, 19 Nov); no Care groups (28 Nov).
           ...desk([
             home,
             ordersLink("My orders"),
@@ -1016,7 +1014,6 @@ function ownDesk(me: Me): Space {
               [
                 { to: "/rx/doctors", label: "My doctors", icon: Stethoscope },
                 { to: "/rx/business", label: "My prescriptions", icon: Stethoscope },
-                careGroupsLink("Patient care groups"),
                 // The doctors' tiers above plan the route; this is every customer, hospitals and KBLs too.
                 customersLink("All my customers", Building2),
               ],
@@ -1253,7 +1250,6 @@ function ownDesk(me: Me): Space {
               ],
               "Team",
             ),
-            { to: "/care-groups", label: "Care groups", icon: Users, short: "Groups" },
             // Prescription sales merged into Headquarters (Aryan, 28 Nov: "they repeat"; PLAN 263).
             { to: "/to-call", label: "Refills due", icon: Pill, badge: "refills", short: "Refills" },
             // A coach who leads RX Business's field CHCs too (Honey, 19 Nov's sheet): their visits.
@@ -1341,7 +1337,6 @@ function ownDesk(me: Me): Space {
             // today, as the sheet, with Targets and Sales performance a press away), Scorecards and
             // Calls. Every one shows the same numbers.
             { to: "/my-team", label: "Whole business", icon: Users, teams: true },
-            { to: "/care-groups", label: "Care groups", icon: Users, short: "Groups" },
             { to: "/sales-vs-target", label: "Sales vs target", icon: Target, short: "Sales" },
             { to: "/team-scores", label: "Scorecards", icon: Gauge, short: "Scores" },
             { to: "/collections", label: "Collections", icon: HandCoins },

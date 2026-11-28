@@ -17,7 +17,6 @@ import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
 import { CARD, Dialog, PageHead, PageState, useOpenOnPress } from "../ui";
-import { HqTools, NewHq } from "./hq-change";
 import { ON_SITE, withHq } from "./hq-name";
 
 const day = (value: string) =>
@@ -87,6 +86,13 @@ export function HeadquartersPage() {
         title="Headquarters"
         sub="Each HQ and who works it. Press a person for their doctors, or for the Online desk's enquiries (MD Telesales)."
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          {/* Changing the HQs is apart, on its own page (Aryan, 28 Nov, PLAN 31): this page only shows. */}
+          {data.channels.some((one) => one.canChange) && (
+            <Link to="/headquarters/edit" className={`${CARD} inline-flex h-10 items-center px-3 text-sm font-semibold text-emerald-700 hover:bg-slate-50`}>
+              Edit HQs
+            </Link>
+          )}
           <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
             <button type="button" aria-label="Month before" onClick={() => goTo(shiftMonth(data.month, -1))} className={arrow}>
               <ChevronLeft className="size-4" />
@@ -96,6 +102,7 @@ export function HeadquartersPage() {
               <ChevronRight className="size-4" />
             </button>
           </nav>
+          </div>
         }
       />
 
@@ -127,24 +134,16 @@ export function HeadquartersPage() {
                   {channel.name}
                   {channel.manager && <span className="text-[13px] font-normal text-slate-500"> · Manager: {channel.manager}</span>}
                 </h2>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-[12.5px] text-slate-500">
-                    {count(channel.hqs.length, "HQ")} · {shortPeso(channel.sold)} sold in {monthName(data.month).split(" ")[0]}
-                  </span>
-                  {channel.canChange && <NewHq channel={channel} onMade={setPicked} />}
-                </div>
+                <span className="text-[12.5px] text-slate-500">
+                  {count(channel.hqs.length, "HQ")} · {shortPeso(channel.sold)} sold in {monthName(data.month).split(" ")[0]}
+                </span>
               </header>
 
               <Row hqs={channel.hqs} picked={picked} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
 
               {chosen?.online ? (
                 // MD Telesales' ON SITE people work the Online desk, not doctors (Aryan, 28 Nov).
-                <OnlineWork
-                  hq={chosen}
-                  month={asked}
-                  monthWord={monthWord}
-                  tools={channel.canChange ? <HqTools hq={chosen} onClosed={() => setPicked(null)} /> : null}
-                />
+                <OnlineWork hq={chosen} month={asked} monthWord={monthWord} />
               ) : chosen ? (
                 <Doctors
                   hq={chosen}
@@ -157,7 +156,6 @@ export function HeadquartersPage() {
                       ? (rx.data.people.find((one) => one.seatId === chosen.seatId) ?? { prescribers: 0, newPrescribers: 0 })
                       : null
                   }
-                  tools={channel.canChange ? <HqTools hq={chosen} onClosed={() => setPicked(null)} /> : null}
                 />
               ) : (
                 <p className="border-t border-slate-100 px-5 py-3 text-[12.5px] text-slate-500">
@@ -224,7 +222,6 @@ function Doctors({
   monthWord,
   onDoctor,
   counts,
-  tools,
 }: {
   hq: Hq;
   month: string;
@@ -233,8 +230,6 @@ function Doctors({
   onDoctor: (doctor: HqDoctor) => void;
   /** This month's doctors of the HQ (the running month only). */
   counts: { prescribers: number; newPrescribers: number } | null;
-  /** The head's buttons: who works it, its name, closing it. */
-  tools?: React.ReactNode;
 }) {
   const query = useQuery({
     queryKey: ["headquarters", hq.seatId, "doctors", month],
@@ -250,7 +245,6 @@ function Doctors({
           counts ? ` · ${count(counts.prescribers, "doctor")} wrote this month, ${counts.newPrescribers} new` : ""
         }`}
       />
-      {tools}
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their doctors couldn't be read." : "Reading their doctors…"}</p>
       ) : (
@@ -323,7 +317,7 @@ const STANDS: Record<HqOnline["latest"][number]["stands"], { word: string; tone:
  *  and Rachelle do the Online desk's work, no doctor dispense, no doctor referral"): the month's
  *  enquiries and website orders its person took, where they came from, where they stand, the
  *  latest; one that became an order opens it. */
-function OnlineWork({ hq, month, monthWord, tools }: { hq: Hq; month: string; monthWord: string | null; tools?: React.ReactNode }) {
+function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord: string | null }) {
   const query = useQuery({
     queryKey: ["headquarters", hq.seatId, "online", month],
     queryFn: () => api<HqOnline>(`/api/headquarters/${hq.seatId}/online${month ? `?month=${month}` : ""}`),
@@ -334,7 +328,7 @@ function OnlineWork({ hq, month, monthWord, tools }: { hq: Hq; month: string; mo
   return (
     <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
       <HqHeader hq={hq} monthWord={monthWord} more={data ? ` · ${count(data.cases, "enquiry", "enquiries")} ${when}` : ""} />
-      {tools}
+      
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their enquiries couldn't be read." : "Reading their enquiries…"}</p>
       ) : (
