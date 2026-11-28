@@ -61,7 +61,13 @@ export async function rxBusiness(db: Database, me: Me): Promise<RxBusiness> {
     ways: await waysOf(db, [], today.slice(0, 7)),
   };
   if (!seatIds.length) return empty;
-  const seats = ids(seatIds);
+  // The doctors' figures are the field's (RX Business): an office seat's orders, MD Telesales' Online
+  // desk, are no doctor's way and never rank a doctor (28 Nov, review; PLAN 32). How the orders
+  // came (ways, below) still reads every seat.
+  const fieldIds = (
+    await rows<{ id: number }>(db, sql`select id::int as id from seat where id in (${ids(seatIds)}) and module <> 'online'`)
+  ).map((one) => one.id);
+  const seats = ids(fieldIds.length ? fieldIds : [0]);
   const placed = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   // Every order that came through a doctor on these seats (a doctor bought it, or is named on it).
   const rx = doctorOrders(seats);

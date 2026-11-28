@@ -76,8 +76,8 @@ async function namesTaken(tx: Runner, channelId: number, exceptSeat: number | nu
 }
 
 /** The territory's name for an HQ: "RX | MAKATI"; an on-site HQ's "B2C | ON SITE", numbered when
- *  the channel has more ("B2C | ON SITE | 2"). A name another HQ of the channel has is refused; the
- *  territory of a closed HQ of that name is opened again by a new HQ (its customers come back). */
+ *  the channel has more ("B2C | ON SITE | 2"). A name another HQ of the channel has is refused; a
+ *  closed HQ of that name is opened again (addHq: the same HQ, its customers and orders with it). */
 async function territoryFor(
   tx: Runner,
   channelId: number,
@@ -219,24 +219,48 @@ export async function addHq(
       throw new Refusal(400, "invalid", "This team has no HQ yet to make a new one like: its first is made on the company tree.", "unitId");
     const person = input.personId ? await pick(tx, me, input.personId, today) : null;
     const territory = await territoryFor(tx, model.channelId, prefixOf(model.area), hq, null, today);
-    const areaId =
-      territory.reuse ??
-      (
-        await rows<{ id: number }>(
+    // A closed HQ of this name opens again as the same HQ (Codex's review, 28 Nov: a new one would
+    // part it from its earlier orders): its seat comes back with its orders, targets, doctors' list
+    // and sign-in ID, and its territory with its customers. Its sign-in ID is kept unless another
+    // HQ took it meanwhile; then it gets the next free one.
+    const [closed] = territory.reuse
+      ? await rows<{ id: number }>(
           tx,
-          sql`insert into area (channel_id, name) values (${model.channelId}, ${territory.name}) returning id::int as id`,
+          sql`select s.id::int as id from seat s
+            where s.area_id = ${territory.reuse} and not s.active and not s.lead and s.module in ('medrep', 'online')
+            order by s.closed_at desc nulls last, s.id desc limit 1`,
         )
-      )[0]?.id ??
-      null;
-    const seatId = await makeSeat(tx, {
-      unitId: input.unitId,
-      title: model.title,
-      module: model.module,
-      works: model.works,
-      lead: false,
-      reportsToSeatId: model.reportsTo,
-      areaId,
-    });
+      : [];
+    let seatId: number;
+    if (closed) {
+      seatId = closed.id;
+      await tx.execute(
+        sql`update seat set active = true, closed_at = null, unit_id = ${input.unitId}, title = ${model.title},
+            module = ${model.module}, works = ${model.works}, reports_to_seat_id = nullif(${model.reportsTo}::bigint, ${seatId}::bigint),
+            login = case when exists (select 1 from seat o where o.active and o.id <> ${seatId} and lower(o.login) = lower(seat.login))
+              then null else login end
+          where id = ${seatId}`,
+      );
+    } else {
+      const areaId =
+        territory.reuse ??
+        (
+          await rows<{ id: number }>(
+            tx,
+            sql`insert into area (channel_id, name) values (${model.channelId}, ${territory.name}) returning id::int as id`,
+          )
+        )[0]?.id ??
+        null;
+      seatId = await makeSeat(tx, {
+        unitId: input.unitId,
+        title: model.title,
+        module: model.module,
+        works: model.works,
+        lead: false,
+        reportsToSeatId: model.reportsTo,
+        areaId,
+      });
+    }
     if (person) await moveIn(tx, me, seatId, person, hq, today);
     return { seatId };
   });

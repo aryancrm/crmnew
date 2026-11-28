@@ -368,7 +368,7 @@ function CloseDialog({ hq, onClose, onClosed }: { hq: Hq; onClose: () => void; o
       <form onSubmit={submit} className="flex flex-col gap-4">
         <p className="text-[13px] text-slate-700">
           {hq.hq} goes off the Headquarters page. Its {hq.customers.toLocaleString("en-PH")} customer{hq.customers === 1 ? "" : "s"} and its
-          sales history stay under its name; a new HQ called {hq.hq} opens it again.
+          sales history stay under its name; making an HQ called {hq.hq} again opens it as it was, with its orders and sign-in ID.
         </p>
         <Problem message={action.problem?.message} />
         <Footer busy={action.busy} label="Close HQ" onClose={onClose} danger />

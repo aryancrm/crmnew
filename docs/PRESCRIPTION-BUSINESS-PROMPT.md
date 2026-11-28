@@ -21,7 +21,8 @@ managed by **Honey Cordero** (Sales Coach):
   - **Doctor referral**: the doctor refers a patient, and the patient buys from us. A referral
     order must always name the doctor who sent the patient.
 - A guarantee-letter order (DSWD, PCSO, Office of the President…) is just a way a patient pays,
-  so it counts as a referral.
+  so it counts as a referral. The MedRep hands such a patient to PAP (the guarantee-letter desk)
+  with the doctor who sent them; PAP places the order, and it names that doctor.
 
 | HQ | Person | Login |
 |---|---|---|
@@ -61,8 +62,9 @@ Aryan asks for that exact change. When he speaks loosely, map his words onto the
 4. **One number everywhere**: sales against a target are counted from invoices, without VAT. The
    same figure must show on every page.
 5. **No care groups** anywhere (removed; Aryan never wanted them).
-6. **Every order is approved by Management.** A patient's order needs a prescription, or a reason
-   why there is none.
+6. **Every order is approved by Management.** Whenever a patient buys, the prescription goes with
+   the order: there is no "why there is none" for a patient (Aryan, 17 Nov). Only a doctor's own
+   order (dispense) may say why it has no prescription.
 7. **Screens**: a whole row or card opens when pressed anywhere, not only its name; every page that
    opens has a way back; nothing shows twice (check what repeats before adding anything); remove
    clutter, but never remove something useful.

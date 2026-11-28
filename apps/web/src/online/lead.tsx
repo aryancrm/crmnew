@@ -34,7 +34,6 @@ import {
   Mail,
   MapPin,
   MessageCircle,
-  Pencil,
   Phone,
   Plus,
   Trash2,
@@ -330,6 +329,12 @@ export function LeadPage() {
                     From {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
                   </span>
                 )}
+                {/* The doctor who sent the patient: the order PAP places names them (28 Nov). */}
+                {lead.doctor && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700" title="The doctor who sent the patient: the order names them">
+                    Sent by {lead.doctor}
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
                   <span className="text-slate-400">{lead.desk === "pap" ? "MedRep" : "Owner"}</span>
@@ -416,17 +421,7 @@ export function LeadPage() {
                     </span>
                   </span>
                 )}
-                {data.can.work && (
-                  <button
-                    type="button"
-                    onClick={() => setEditing("all")}
-                    aria-haspopup="dialog"
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                  >
-                    <Pencil className="size-3" />
-                    {lead.phone || lead.city ? "Edit details" : "Add phone & city"}
-                  </button>
-                )}
+                {/* No second "Edit details" here: Case details above opens the same (Codex's review, 28 Nov). */}
               </div>
               {!lost && (
                 <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-slate-700">

@@ -62,6 +62,13 @@ const STEP_LINE: { key: DeskStep; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 
+/** The Home's figures that open the desk, in their words. */
+const ONLY: Record<string, string> = {
+  waiting: "Waiting for a reply (yours or nobody's)",
+  prospects: "New prospects waiting for a reply",
+  quoted: "Quoted, not ordered",
+};
+
 export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const pap = desk === "pap";
   const me = useMe().data;
@@ -73,6 +80,8 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const who = params.get("who") ?? "";
   const type = params.get("type") ?? "";
   const q = params.get("q") ?? "";
+  // What a Home figure counted, when it opened the desk (Codex's review, 28 Nov).
+  const only = Object.hasOwn(ONLY, params.get("only") ?? "") ? (params.get("only") as string) : "";
   const view: DeskView =
     params.get("view") === "table" ? "table" : params.get("view") === "board" ? "board" : "cards";
   const sort = deskSortOf(params.get("sort"));
@@ -115,6 +124,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
     q,
     shown: shown ? String(shown) : "",
     desk: pap ? "pap" : "",
+    only,
   }).toString();
   const query = useQuery({
     queryKey: ["leads", "desk", search],
@@ -178,6 +188,17 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
       </div>
 
       <div className="mt-4 space-y-4">
+        {/* Only what the Home's figure counted, with the way back to every enquiry. */}
+        {only && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+            <span>
+              {ONLY[only]} · {count(data.total)}
+            </span>
+            <button type="button" onClick={() => set({ only: "", queue: "" })} className="font-semibold underline underline-offset-2">
+              Show all enquiries
+            </button>
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <div
             role="tablist"

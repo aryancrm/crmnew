@@ -443,4 +443,44 @@ describe("PAP cases", () => {
     expect((await post("fiona", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(403);
     expect((await post("paula", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(400);
   });
+
+  it("the doctor who sent a guarantee-letter patient goes with the case to PAP's order", async () => {
+    // Codex's review for Aryan, 28 Nov: a guarantee letter is a referral's, and a referral names its
+    // doctor. An Rx CHC can't hand the patient over without them (here Ryan, moved to RX for it).
+    const [doctor] = await rows<{ id: number; name: string }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Dr. Nilo Ramos', 'doctor', 'Pasay', (select id from person where name = 'Ryan'))
+        returning id::int as id, name`,
+    );
+    const [ryan] = await rows<{ id: number; channelId: number }>(
+      db,
+      sql`select id::int as id, channel_id::int as "channelId" from person where name = 'Ryan'`,
+    );
+    await db.execute(sql`update person set channel_id = (select id from channel where code = 'RX') where id = ${ryan?.id}`);
+    const without = await post("ryan", "/api/leads/hand-to-pap", { name: "Lito Cruz", agency: "dswd" });
+    expect(without.status).toBe(400);
+    expect(((await without.json()) as { error: { field?: string } }).error.field).toBe("doctorId");
+    const handed = await post("ryan", "/api/leads/hand-to-pap", { name: "Lito Cruz", phone: "0918 222 3333", agency: "dswd", doctorId: doctor?.id });
+    expect(handed.status, await handed.clone().text()).toBe(200);
+    await db.execute(sql`update person set channel_id = ${ryan?.channelId} where id = ${ryan?.id}`);
+    const id = ((await handed.json()) as { id: number }).id;
+    expect((await lead("paula", id)).lead.doctor).toBe(doctor?.name);
+
+    // PAP works it to the order: the order names the doctor and counts for Ryan.
+    await post("paula", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] });
+    for (const kind of ["gl_letter", "rx", "valid_id", "med_cert"]) await file("paula", id, kind);
+    await post("paula", `/api/leads/${id}/gl`, {
+      appliedOn: todayManila(),
+      letterNo: "DSWD-202",
+      amount: medicine.price,
+      letterOn: todayManila(),
+      expiresOn: shift(30),
+      verify: true,
+    });
+    const placed = await post("paula", `/api/leads/${id}/order`);
+    expect(placed.status, await placed.clone().text()).toBe(200);
+    const orderId = ((await placed.json()) as { id: number }).id;
+    const order = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);
+    expect(order.order).toMatchObject({ medrep: "Ryan", doctorId: doctor?.id, doctor: doctor?.name });
+  });
 });

@@ -153,9 +153,14 @@ export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs),
               <dl className="mt-2 grid grid-cols-2 gap-2 text-center">
                 {(
                   [
-                    ["Quoted, not ordered", data.orders.quoted, "/leads"],
-                    ["With Management or Finance", data.orders.atFinance, "/orders?stage=finance"],
-                    ["Packing or on the way", data.orders.toShip, "/orders?stage=dispatch"],
+                    // Each opens what it counted (Codex's review, 28 Nov): their own orders, these statuses.
+                    ["Quoted, not ordered", data.orders.quoted, "/leads?queue=all&only=quoted"],
+                    [
+                      "With Management or Finance",
+                      data.orders.atFinance,
+                      "/orders?statuses=pending_approval,finance_check,ready_for_invoice&own=1&show=With+Management+or+Finance",
+                    ],
+                    ["Packing or on the way", data.orders.toShip, "/orders?statuses=ready_for_dispatch,packing,shipped&own=1&show=Packing+or+on+the+way"],
                     ["Day-3 check-ins due", data.orders.day3, ""],
                   ] as const
                 ).map(([label, value, to]) => (

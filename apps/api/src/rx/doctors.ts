@@ -24,7 +24,13 @@ export function doctorOrders(seats?: SQL): SQL {
   const placed = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   return sql`(
       select o.seat_id as seat, coalesce(d.name, c.name) as doctor, lower(trim(coalesce(d.name, c.name))) as dkey, ${placed} as day,
-        o.total::float8 as total, coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end) as doctor_id, o.source as way,
+        o.total::float8 as total, coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end) as doctor_id,
+        -- A guarantee letter's order is a referral's whatever its Source says (as Orders by person
+        -- counts it): an order PAP places from a handed-over case has no Source (Codex's review, 28 Nov).
+        case when o.order_type = 'gl' and coalesce(o.source, '') not in ('Doctor order', 'Patient order referred by doctor', ${sql.join(
+          GL_SOURCES.map((one) => sql`${one}`),
+          sql`, `,
+        )}) then 'Patient order referred by doctor' else o.source end as way,
         o.customer_id as buyer, 'crm' as origin, o.id as ref, o.code as code, o.status as status
       from sales_order o join customer c on c.id = o.customer_id left join customer d on d.id = o.doctor_id
       where o.status not in ('draft', 'cancelled') and (o.doctor_id is not null or c.kind = 'doctor') ${crmSeats}

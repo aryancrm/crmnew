@@ -121,7 +121,8 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(waiting.length),
         green: waiting.length === 0,
         action: waiting.length ? "Answer every one before the refill list: a customer waiting = lost sales." : "All answered.",
-        to: "/leads",
+        // Each figure opens what it counted (Codex's review, 28 Nov): they opened every open case.
+        to: "/leads?queue=all&only=waiting",
       },
       {
         key: "prospects",
@@ -129,7 +130,7 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(prospects),
         green: prospects === 0,
         action: prospects ? "New prospects first: they have the shortest patience. Log each one's contact before 9:00." : "Every prospect answered.",
-        to: "/leads",
+        to: "/leads?queue=all&only=prospects",
       },
       {
         key: "refills",
@@ -137,7 +138,8 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(refills),
         green: true,
         action: refills ? "Call or message every one before 12:00 noon: no filtering." : "No refill due today or in two days.",
-        to: "/to-call?state=soon",
+        // Due now first (the list counts those due now and soon; each has its tab there).
+        to: due.rows.length ? "/to-call?state=due" : "/to-call?state=soon",
       },
       {
         key: "invoice",
@@ -153,7 +155,7 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(c.uncoded),
         green: c.uncoded === 0,
         action: c.uncoded ? "Code every cancellation's reason before 9:00." : "Every cancellation coded.",
-        to: "/orders?stage=all",
+        to: "/orders?statuses=cancelled&own=1&show=My+cancelled+orders",
       },
       {
         key: "late",
@@ -161,7 +163,7 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(lateToday),
         green: lateToday === 0,
         action: lateToday >= LATE_ALARM ? "Three or more: your coach is told today." : lateToday ? "Keep every first reply within 15 minutes." : "Every reply in time.",
-        to: "/leads",
+        to: "/leads?queue=all&only=waiting",
       },
     ],
     waiting,

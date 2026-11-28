@@ -2453,6 +2453,8 @@ export type LeadCase = {
     desk: "online" | "pap";
     /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in. */
     cameFrom: { id: number; name: string; channel: string | null } | null;
+    /** The doctor who sent the patient (a guarantee letter an Rx CHC handed over): the order names them. */
+    doctor: string | null;
     state: "open" | "lost";
     lostReason: string | null;
     firstContactAt: string;

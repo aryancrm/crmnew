@@ -209,6 +209,10 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         page: Number(c.req.query("page")) || 1,
         seat: Number(c.req.query("seat")) || undefined,
         division: c.req.query("division") || undefined,
+        from: c.req.query("from") || undefined,
+        to: c.req.query("to") || undefined,
+        statuses: c.req.query("statuses") || undefined,
+        own: c.req.query("own") === "1",
       }),
     ),
   );

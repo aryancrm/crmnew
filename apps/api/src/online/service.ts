@@ -7,7 +7,7 @@
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { refillOf, setRefill } from "../customers/reorders";
-import { phoneKey } from "../customers/service";
+import { areaFor, areaOfCity, phoneKey } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { invoiceState } from "../finance/rules";
 import { orderMoney } from "../finance/service";
@@ -120,6 +120,8 @@ type LeadRow = {
   originPersonId: number | null;
   originName: string | null;
   originChannel: string | null;
+  doctorId: number | null;
+  doctorName: string | null;
   state: "open" | "lost";
   lostReason: string | null;
   orderId: number | null;
@@ -173,6 +175,9 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
     where oh.person_id = l.origin_person_id and oh.starts_on <= (now() at time zone 'Asia/Manila')::date
       and (oh.ends_on is null or oh.ends_on >= (now() at time zone 'Asia/Manila')::date)
     order by (oh.kind = 'holder') desc, os.lead desc, oh.starts_on, oh.id limit 1) as "originChannel",
+  -- The doctor who sent the patient (a guarantee letter handed to PAP): their order names them.
+  (select d.id from customer d where d.id = l.doctor_id and d.kind = 'doctor' and d.active)::int as "doctorId",
+  (select d.name from customer d where d.id = l.doctor_id) as "doctorName",
   l.state, l.lost_reason as "lostReason", l.order_id::int as "orderId", ${iso("l.first_contact_at")} as "firstContactAt",
   to_char(l.first_contact_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "firstDay", (l.opened_at is null) as unopened,
   coalesce(maker.name, case l.chat_channel when 'messenger' then 'Messenger' when 'email' then 'Email' else 'System' end) as "createdBy",
@@ -368,6 +373,10 @@ export async function leadDesk(
     shown?: number;
     /** online (the default): the Online desk's cases; pap: the patient-assistance cases. */
     desk?: string;
+    /** What a B2C CHC's Home counted, when one of its figures opened the desk (Codex's review,
+     *  28 Nov): waiting (for a reply, theirs or nobody's), prospects (of those, not yet a
+     *  customer), quoted (theirs, quoted and not ordered). */
+    only?: string;
   },
 ): Promise<LeadDesk> {
   const desk = filter.desk === "pap" ? "pap" : "online";
@@ -395,6 +404,15 @@ export async function leadDesk(
   if (handedOnly) where.push(sql`l.origin_person_id = ${me.id}`);
   if (filter.source && filter.source in SOURCE_LABEL) where.push(sql`l.source = ${filter.source}`);
   if (filter.who === "mine") where.push(sql`l.assigned_to = ${me.id}`);
+  // The same words as the Home's figures (b2c/service), so the list is what the figure said.
+  const waiting = sql`l.state = 'open' and l.awaiting_reply and l.last_inbound_at is not null and (l.assigned_to = ${me.id} or l.assigned_to is null)`;
+  if (filter.only === "waiting") where.push(waiting);
+  if (filter.only === "prospects") where.push(sql`${waiting} and l.customer_id is null`);
+  if (filter.only === "quoted")
+    where.push(
+      sql`l.assigned_to = ${me.id} and l.state = 'open' and l.quote_lines <> '[]'::jsonb
+        and not exists (select 1 from sales_order o where o.lead_id = l.id and o.status <> 'cancelled')`,
+    );
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5)) {
     const like = `%${word.replace(/[%_\\]/g, "\\$&")}%`;
     const digits = word.replace(/\D/g, "");
@@ -902,6 +920,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       canvass: row.canvass,
       desk: row.desk,
       cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel } : null,
+      doctor: row.doctorName ? row.doctorName : null,
       state: row.state,
       lostReason: row.lostReason,
       firstContactAt: row.firstContactAt,
@@ -1221,21 +1240,40 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
 export async function handToPap(
   db: Database,
   me: Me,
-  input: { name: string; phone?: string | null; patientName?: string | null; agency: string; request?: string | null; city?: string | null; address?: string | null },
+  input: {
+    name: string;
+    phone?: string | null;
+    patientName?: string | null;
+    agency: string;
+    request?: string | null;
+    city?: string | null;
+    address?: string | null;
+    doctorId?: number | null;
+  },
 ): Promise<number> {
   allow(me, HAND_OVER_ROLES, "hand a patient to PAP");
   if (isPapRep(me)) throw new Refusal(400, "invalid", "You are PAP: start the PAP case yourself.");
   const name = input.name.trim();
   if (!name) throw new Refusal(400, "invalid", "Type the patient's name.", "name");
   if (!input.agency) throw new Refusal(400, "invalid", "Pick the agency that gives the letter.", "agency");
+  // The doctor who sent the patient goes with the case to its order (Codex's review, 28 Nov): an Rx
+  // CHC's guarantee-letter patient is a doctor's referral, and a referral names its doctor (PLAN 31).
+  // The Online desk's patients are no doctor's (PLAN 32); anyone else may name one.
+  const doctorId = me.role === "online" ? null : (input.doctorId ?? null);
+  if (!doctorId && me.role === "medrep" && me.channel?.code === "RX")
+    throw new Refusal(400, "invalid", "Name the doctor who sent them: a guarantee letter's patient is a doctor's referral.", "doctorId");
   return db.transaction(async (tx) => {
+    const [doctor] = doctorId
+      ? await rows<{ name: string }>(tx, sql`select name from customer where id = ${doctorId} and kind = 'doctor' and active`)
+      : [];
+    if (doctorId && !doctor) throw new Refusal(400, "invalid", "Pick a doctor from your doctors.", "doctorId");
     const pap = await papPerson(tx);
     if (!pap) throw new Refusal(409, "not_now", "Nobody is on PAP yet. Ask the Admin to seat the PAP person.");
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into lead (desk, source, name, patient_name, phone, phone_key, city, address, road, agency, request, assigned_to, origin_person_id, created_by, opened_at)
+      sql`insert into lead (desk, source, name, patient_name, phone, phone_key, city, address, road, agency, request, assigned_to, origin_person_id, created_by, opened_at, doctor_id)
         values ('pap', 'referral', ${name}, ${clean(input.patientName) ?? name}, ${formatPhone(input.phone ?? "")}, ${phoneKey(input.phone ?? "")},
-          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${clean(input.request)}, ${pap.id}, ${me.id}, ${me.id}, null)
+          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${clean(input.request)}, ${pap.id}, ${me.id}, ${me.id}, null, ${doctorId})
         returning id::int as id`,
     );
     const id = made?.id as number;
@@ -1243,7 +1281,13 @@ export async function handToPap(
       sql`with next as (update counter set value = value + 1 where name = 'lead' returning value)
         update lead set code = 'ENQ-' || lpad(next.value::text, 5, '0') from next where lead.id = ${id}`,
     );
-    await note(tx, id, me, "status", `Handed to PAP by ${me.name}: ${pap.name} works it, the sale stays with ${me.name}.`);
+    await note(
+      tx,
+      id,
+      me,
+      "status",
+      `Handed to PAP by ${me.name}${doctor ? `, sent by ${doctor.name}` : ""}: ${pap.name} works it, the sale stays with ${me.name}.`,
+    );
     return id;
   });
 }
@@ -1810,18 +1854,26 @@ async function patientOf(
       city: string | null;
       address: string | null;
       buyer: BuyerBusiness | null;
+      originArea: number | null;
+      origin: number | null;
     }>(
       tx,
       sql`select customer_id::int as "customerId", name, patient_name as patient, phone, phone_key as key, email, city, address,
-          buyer_kind as buyer from lead where id = ${id} for update`,
+          buyer_kind as buyer, origin_person_id::int as origin,
+          (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea"
+        from lead where id = ${id} for update`,
     );
     if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
     if (lead.customerId) return lead.customerId;
+    // A new customer joins its seller's HQ, as one added by hand does (PLAN 258; Codex's review,
+    // 28 Nov: a patient made from an enquiry had no HQ): whoever handed the case to PAP (their sale),
+    // else the agent working it (the Online desk's ON SITE), else the one HQ naming its city.
+    const areaId = lead.origin ? (lead.originArea ?? (await areaOfCity(tx, lead.city))) : await areaFor(tx, me, lead.city);
     if (lead.buyer) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, payment_terms, review, added_by)
-          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city},
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, review, added_by)
+          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId},
             ${pays === "advance" ? "advance" : "cod"}, 'to_review', ${me.id})
           returning id::int as id`,
       );
@@ -1855,8 +1907,8 @@ async function patientOf(
     if (!customerId) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, payment_terms, review, added_by)
-          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, 'advance', 'to_review', ${me.id})
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, review, added_by)
+          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId}, 'advance', 'to_review', ${me.id})
           returning id::int as id`,
       );
       customerId = made?.id as number;
@@ -1942,6 +1994,8 @@ export async function orderFromLead(
       type: row.buyerKind ? null : row.road === "gl" ? "gl" : relief ? "senior_pwd" : "patient",
       // A guarantee letter's number and amount, as the case has them.
       ...(row.road === "gl" ? { glNumber: row.glLetterNo ?? null, glAmount: row.glAmount ?? null } : {}),
+      // The doctor who sent the patient, when the case was handed over with one (Codex's review, 28 Nov).
+      ...(row.doctorId ? { doctorId: row.doctorId } : {}),
       items: row.quoteLines.map((line) => ({
         medicineId: line.medicineId,
         qty: line.qty,

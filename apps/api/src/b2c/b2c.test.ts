@@ -5,7 +5,7 @@ import { migrate } from "../db/migrate";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { B2cDay, B2cTeam } from "../types";
+import type { B2cDay, B2cTeam, LeadDesk } from "../types";
 import { seedB2cTeam } from "./seed";
 
 const PASSWORD = "test-password-1";
@@ -43,6 +43,12 @@ describe("the B2C channel", () => {
     // Only Mae's own patients, not every patient of the company.
     expect(day.refills.map((row) => row.name).sort()).toEqual(["Manuel Ocampo", "Teresa Villanueva"]);
     expect((await get("ryan", "/api/b2c/day")).status).toBe(403);
+    // Each figure opens what it counted (Codex's review, 28 Nov): the enquiries waiting for a reply.
+    const waiting = day.pulse.find((one) => one.key === "waiting");
+    expect(waiting?.to).toBe("/leads?queue=all&only=waiting");
+    const desk = (await (await get("mae", "/api/leads?queue=all&only=waiting")).json()) as LeadDesk;
+    expect(desk.cards.map((card) => card.name).sort()).toEqual(day.waiting.map((row) => row.name).sort());
+    expect(desk.total).toBe(Number(waiting?.value));
   });
 
   it("the coach sees each B2C CHC's desk now; a seller can't", async () => {

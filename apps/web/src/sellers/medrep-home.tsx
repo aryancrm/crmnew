@@ -50,13 +50,25 @@ const NEWS: Record<StockNews["kind"], { label: string; style: string }> = {
   note: { label: "Note", style: "bg-slate-100 text-slate-700" },
 };
 
-const useMine = (stage: MyOrderStage = "all", page = 1, unit: string | null = null, division: string | null = null) =>
+const shortDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" });
+/** "on 28 Nov", "from 1 Nov to 28 Nov". */
+const rangeWords = (from: string | null, to: string | null) =>
+  from && to && from === to ? `on ${shortDay(from)}` : [from ? `from ${shortDay(from)}` : null, to ? `to ${shortDay(to)}` : null].filter(Boolean).join(" ");
+
+/** The days and statuses a Home's figure counted, when it opened My orders (28 Nov, review). */
+type Picked = { from: string | null; to: string | null; statuses: string | null; own?: boolean };
+const NONE: Picked = { from: null, to: null, statuses: null };
+const pickedQuery = (picked: Picked) =>
+  `${picked.from ? `&from=${picked.from}` : ""}${picked.to ? `&to=${picked.to}` : ""}${picked.statuses ? `&statuses=${picked.statuses}` : ""}${picked.own ? "&own=1" : ""}`;
+
+const useMine = (stage: MyOrderStage = "all", page = 1, unit: string | null = null, division: string | null = null, picked: Picked = NONE) =>
   useQuery({
-    queryKey: ["orders", "mine", stage, page, unit, division],
+    queryKey: ["orders", "mine", stage, page, unit, division, picked.from, picked.to, picked.statuses, Boolean(picked.own)],
     queryFn: () =>
       api<MyOrders>(
         withUnit(
-          `/api/orders/mine?stage=${stage}&page=${page}${division ? `&division=${encodeURIComponent(division)}` : ""}`,
+          `/api/orders/mine?stage=${stage}&page=${page}${division ? `&division=${encodeURIComponent(division)}` : ""}${pickedQuery(picked)}`,
           unit,
         ),
       ),
@@ -166,6 +178,17 @@ export function MedrepHome() {
   const bidding = me.channel?.code === "BID";
   const data = kpis.data;
   const sales = mine.data?.sales;
+  // The period's days, for the figures' links: each opens the very orders it counted (28 Nov, review).
+  const monthShown = pickedMonth || today.slice(0, 7);
+  const periodFrom = period === "month" ? `${monthShown}-01` : (data?.day ?? today);
+  const periodTo =
+    period === "month"
+      ? monthShown < today.slice(0, 7)
+        ? new Date(Date.UTC(Number(monthShown.slice(0, 4)), Number(monthShown.slice(5, 7)), 0)).toISOString().slice(0, 10)
+        : today
+      : (data?.day ?? today);
+  const ordersOf = (statuses: string, show: string) =>
+    `/orders?from=${periodFrom}&to=${periodTo}&statuses=${statuses}&show=${encodeURIComponent(show)}`;
   // A month gone by is said by its name ("October"); else the usual words.
   const periodWord =
     pickedMonth && pickedMonth !== today.slice(0, 7)
@@ -273,27 +296,27 @@ export function MedrepHome() {
             label: "Total submitted",
             value: data?.submitted,
             sub: data ? peso(data.submittedValue) : null,
-            to: "/orders?stage=all",
+            to: ordersOf("placed", "Orders submitted"),
           },
           {
             label: "Pending validation",
             value: data?.pending,
             sub: "Management or Finance",
-            to: "/orders?stage=management",
+            to: ordersOf("pending_approval,finance_check,ready_for_invoice,on_hold,exception", "Pending validation"),
           },
           {
             label: "In fulfilment",
             value: data?.fulfilment,
             sub: "packing or on the way",
-            to: "/orders?stage=dispatch",
+            to: ordersOf("ready_for_dispatch,packing,shipped", "In fulfilment"),
           },
           {
             label: "Completed",
             value: data?.completed,
             sub: data ? peso(data.completedValue) : null,
-            to: "/orders?stage=delivered",
+            to: ordersOf("completed", "Completed"),
           },
-          { label: "Cancelled", value: data?.cancelled, to: "/orders?stage=cancelled" },
+          { label: "Cancelled", value: data?.cancelled, to: ordersOf("cancelled", "Cancelled") },
           { label: "New customers", value: data?.newCustomers, sub: "added by you" },
         ]}
       >
@@ -769,8 +792,16 @@ export function MyOrdersPage() {
   const page = Number(params.get("page")) || 1;
   const unit = useTeamUnit();
   const division = params.get("division");
-  const mine = useMine(stage, page, unit, division);
+  // A Home's figure opens exactly what it counted: its days and its statuses (28 Nov, review).
+  const picked: Picked = { from: params.get("from"), to: params.get("to"), statuses: params.get("statuses"), own: params.get("own") === "1" };
+  const shown = params.get("show");
+  const mine = useMine(stage, page, unit, division, picked);
   const data = mine.data;
+  const clearPicked = () => {
+    const next = new URLSearchParams(params);
+    for (const key of ["from", "to", "statuses", "own", "show", "page"]) next.delete(key);
+    setParams(next, { replace: true });
+  };
   const team = me?.role === "team_lead" || me?.role === "manager";
   // A head's banner names the page as his menu does (Javed's and Subir's "Business orders").
   const menuName = headsMenuName(me, "/orders");
@@ -791,6 +822,18 @@ export function MyOrdersPage() {
       {team && (
         <div className="mt-4">
           <TeamSwitch />
+        </div>
+      )}
+      {/* What a Home's figure opened: its orders only, with the way back to them all (28 Nov). */}
+      {(picked.from || picked.to || picked.statuses || picked.own) && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+          <span>
+            {shown ?? "The orders"}
+            {(picked.from || picked.to) && ` · placed ${rangeWords(picked.from, picked.to)}`} · {count(data.total)}
+          </span>
+          <button type="button" onClick={clearPicked} className="font-semibold underline underline-offset-2">
+            Show all {team ? "the team's" : "my"} orders
+          </button>
         </div>
       )}
       {/* What came from which Division this month (Aryan, 19 Nov: a MedRep may bring another
@@ -960,8 +1003,8 @@ export function MyOrdersPage() {
         {data.cards.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white">
             {team && none ? (
-              <EmptyState title="No order placed in this CRM yet for your team.">
-                This month's earlier orders (from Zoho) are on your Home, under How the orders came and Orders by person.
+              <EmptyState title="Your team has no orders here yet.">
+                New orders appear here as soon as someone on your team places one.
               </EmptyState>
             ) : (
               <EmptyState title="No order here.">Orders in this tab show here. Try another tab.</EmptyState>

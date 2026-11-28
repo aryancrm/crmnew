@@ -327,7 +327,8 @@ function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord
   const when = monthWord ? `in ${monthWord}` : "this month";
   return (
     <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
-      <HqHeader hq={hq} monthWord={monthWord} more={data ? ` · ${count(data.cases, "enquiry", "enquiries")} ${when}` : ""} />
+      {/* The month's enquiries are counted once, in the Online desk box below (28 Nov, review). */}
+      <HqHeader hq={hq} monthWord={monthWord} />
       
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their enquiries couldn't be read." : "Reading their enquiries…"}</p>

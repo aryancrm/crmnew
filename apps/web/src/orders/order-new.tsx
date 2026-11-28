@@ -1175,6 +1175,10 @@ export function OrderNew({
           phone={picked?.phone ?? ""}
           city={picked?.city ?? ""}
           address={picked?.address ?? ""}
+          doctor={doctor}
+          // An Rx CHC's guarantee-letter patient is a doctor's referral: it names the doctor (Codex's
+          // review, 28 Nov); the Online desk's patients are no doctor's (PLAN 32).
+          doctorWay={me?.role === "online" ? "none" : me?.role === "medrep" && me.channel?.code === "RX" ? "needed" : "optional"}
           onClose={() => setHanding(false)}
           onDone={(id) => navigate(`/leads/${id}`)}
         />
@@ -1190,15 +1194,8 @@ export function OrderNew({
           </Link>
         </div>
       )}
+      {/* One way back: the page's own (the shell's ‹), not a second arrow here (28 Nov, review). */}
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Back"
-          className="grid size-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-        >
-          <ArrowLeft className="size-5" />
-        </button>
         <div className="min-w-0 flex-1">
           <h1 className="text-[28px] font-semibold tracking-tight text-ink">
             {sentBack
@@ -3030,6 +3027,8 @@ function HandToPapDialog({
   phone: firstPhone,
   city,
   address,
+  doctor: firstDoctor,
+  doctorWay,
   onClose,
   onDone,
 }: {
@@ -3037,6 +3036,8 @@ function HandToPapDialog({
   phone: string;
   city: string;
   address: string;
+  doctor: { id: number; name: string } | null;
+  doctorWay: "needed" | "optional" | "none";
   onClose: () => void;
   onDone: (id: number) => void;
 }) {
@@ -3045,6 +3046,15 @@ function HandToPapDialog({
   const [phone, setPhone] = useState(firstPhone);
   const [agency, setAgency] = useState("");
   const [request, setRequest] = useState("");
+  // The doctor who sent the patient: their order names them (Codex's review, 28 Nov).
+  const [doctor, setDoctor] = useState(firstDoctor);
+  const [findDoctor, setFindDoctor] = useState("");
+  const doctors = useQuery({
+    queryKey: ["customers", "doctors", findDoctor.trim()],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(findDoctor.trim())}`),
+    enabled: doctorWay !== "none" && !doctor && findDoctor.trim().length >= 1,
+  });
+  const doctorMissing = doctorWay === "needed" && !doctor;
   const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
   const label = "mb-1 block text-xs font-semibold text-slate-600";
   return (
@@ -3069,6 +3079,55 @@ function HandToPapDialog({
             ))}
           </select>
         </label>
+        {doctorWay !== "none" && (
+          <div>
+            <span className={label}>{doctorWay === "needed" ? "Doctor who sent them *" : "Doctor who sent them (if any)"}</span>
+            {doctor ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                <span className="font-medium text-slate-900">{doctor.name}</span>
+                <button
+                  type="button"
+                  aria-label="Take the doctor off"
+                  onClick={() => setDoctor(null)}
+                  className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  className={field}
+                  value={findDoctor}
+                  onChange={(event) => setFindDoctor(event.target.value)}
+                  placeholder="Search a doctor"
+                  aria-label="Search a doctor"
+                />
+                {findDoctor.trim() && (doctors.data?.rows ?? []).length > 0 && (
+                  <ul className="mt-1 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    {(doctors.data?.rows ?? []).slice(0, 6).map((row) => (
+                      <li key={row.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDoctor({ id: row.id, name: row.name });
+                            setFindDoctor("");
+                          }}
+                          className="w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                        >
+                          <span className="font-semibold text-slate-900">{row.name}</span>
+                          {row.specialty && <span className="text-slate-500"> · {row.specialty}</span>}
+                          {codeOf(row) && <span className="ml-1.5 font-mono text-[11px] text-slate-400">{codeOf(row)}</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+            {doctorMissing && <span className="mt-1 block text-xs text-amber-700">A guarantee letter's patient is a doctor's referral: name the doctor.</span>}
+          </div>
+        )}
         <label>
           <span className={label}>Medicines and how many</span>
           <textarea className={field} rows={3} value={request} onChange={(event) => setRequest(event.target.value)} />
@@ -3080,11 +3139,19 @@ function HandToPapDialog({
           </button>
           <button
             type="button"
-            disabled={action.busy || !name.trim() || !agency}
+            disabled={action.busy || !name.trim() || !agency || doctorMissing}
             onClick={() =>
               void action.run(async () => {
                 const made = await api<{ id: number }>("/api/leads/hand-to-pap", {
-                  body: { name: name.trim(), phone: phone.trim() || null, agency, request: request.trim() || null, city: city || null, address: address || null },
+                  body: {
+                    name: name.trim(),
+                    phone: phone.trim() || null,
+                    agency,
+                    request: request.trim() || null,
+                    city: city || null,
+                    address: address || null,
+                    doctorId: doctorWay === "none" ? null : (doctor?.id ?? null),
+                  },
                 });
                 onDone(made.id);
               })

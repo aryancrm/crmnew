@@ -1237,7 +1237,7 @@ const MY_STAGES: Record<Exclude<MyOrderStage, "all">, SQL> = {
 export async function myOrders(
   db: Database,
   me: Me,
-  filter: { stage?: string; page?: number; seat?: number; division?: string },
+  filter: { stage?: string; page?: number; seat?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean },
 ): Promise<MyOrders> {
   const stage: MyOrderStage =
     filter.stage && filter.stage in MY_STAGES ? (filter.stage as MyOrderStage) : "all";
@@ -1247,8 +1247,32 @@ export async function myOrders(
   const scope = filter.seat ? sql`${seen(me)} and o.seat_id = ${filter.seat}` : seen(me);
   // One Division picked (the split by Division on top): the list and its counts read only it.
   const division = divisionOf(filter.division);
-  const scoped = division ? sql`${scope} and o.division = ${division}` : scope;
-  const where = stage === "all" ? scoped : sql`${scoped} and ${MY_STAGES[stage]}`;
+  // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
+  // Online desk otherwise works every case's order, 28 Nov, Codex's review).
+  const ownScope = filter.own ? sql`${scope} and (o.medrep_id = ${me.id} or o.raised_by = ${me.id})` : scope;
+  const byDivisionScope = division ? sql`${ownScope} and o.division = ${division}` : ownScope;
+  // The days the orders were placed, when a Home's figure opens them (28 Nov, review: a tile counted
+  // the day's orders and opened every order): the counts and the list read only those days.
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  const from = DAY.test(filter.from ?? "") ? (filter.from as string) : null;
+  const to = DAY.test(filter.to ?? "") ? (filter.to as string) : null;
+  const placedOn = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
+  const scoped =
+    from || to
+      ? sql`${byDivisionScope} ${from ? sql`and ${placedOn} >= ${from}::date` : sql``} ${to ? sql`and ${placedOn} <= ${to}::date` : sql``}`
+      : byDivisionScope;
+  // The statuses a Home's figure counted (Pending validation: Management or Finance), else the tab's.
+  const statuses = (filter.statuses ?? "")
+    .split(",")
+    .map((one) => one.trim())
+    .filter((one): one is OrderStatus => one in STATUS_LABEL);
+  const where = filter.statuses === "placed"
+    ? sql`${scoped} and o.status <> 'draft'`
+    : statuses.length
+    ? sql`${scoped} and o.status in (${sql.join(statuses.map((one) => sql`${one}`), sql`, `)})`
+    : stage === "all"
+      ? scoped
+      : sql`${scoped} and ${MY_STAGES[stage]}`;
   const thisMonth = sql`date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')`;
   const placed = sql`o.status not in ('draft', 'cancelled')`;
   const [counts, held, sales, found, byDivision] = await Promise.all([

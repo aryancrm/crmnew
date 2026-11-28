@@ -10,7 +10,7 @@ import { HeartHandshake, Phone, Route, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { CARD, count, dayLabel, PageHead, PageState, Problem, useAction } from "../ui";
+import { CARD, count, dayLabel, PageHead, PageState, Problem, useAction, useOpenOnPress } from "../ui";
 import { RxWaysLine } from "./rx-business";
 import { EmptyState } from "../no-results";
 
@@ -136,6 +136,7 @@ export function RxDoctorsPage() {
   const queries = useQueryClient();
   const query = useRxDay();
   const action = useAction();
+  const openRow = useOpenOnPress();
   const [picked, setShow] = useState<"listed" | "others" | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="your doctors" />;
@@ -208,7 +209,8 @@ export function RxDoctorsPage() {
               </tr>
             )}
             {shown.map((doctor) => (
-              <tr key={doctor.customerId} className="hover:bg-slate-50/60">
+              // The whole row opens the doctor (28 Nov, review); the tier buttons keep their own job.
+              <tr key={doctor.customerId} onClick={openRow(`/customers/${doctor.customerId}`)} className="cursor-pointer hover:bg-slate-50/60">
                 <td className="px-4 py-2.5">
                   <Link to={`/customers/${doctor.customerId}`} className="font-semibold text-slate-900 hover:underline">
                     {doctor.name}

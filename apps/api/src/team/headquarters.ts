@@ -149,7 +149,8 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
       sql`select x.seat::int as "seatId", x.way, x.dkey, x.doctor, x.buyer::int as buyer, to_char(x.day, 'YYYY-MM-DD') as day,
           x.total::float8 as total, x.doctor_id::int as "doctorId"
         from ${doctorOrders(hqSeats)} x
-        where x.day between ${yearAgo}::date and ${day}::date and x.way in ('Doctor order', 'Patient order referred by doctor')`,
+        where x.day between ${yearAgo}::date and ${day}::date
+          and (x.way in ('Doctor order', 'Patient order referred by doctor') or x.way in (${sql.join(LETTER_SOURCES.map((one) => sql`${one}`), sql`, `)}))`,
     ),
     rows<{ seatId: number; hospitalId: number }>(
       db,
@@ -189,7 +190,8 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
   const doctorsOf = (seatId: number) => {
     const mine = doctorRows.filter((one) => one.seatId === seatId);
     const dispense = mine.filter((one) => one.way === "Doctor order");
-    const referral = mine.filter((one) => one.way === "Patient order referred by doctor");
+    // A guarantee letter's order is a referral's (its doctor counts, 28 Nov, review).
+    const referral = mine.filter((one) => wayOfSource(one.way) === "referral");
     const month = (list: typeof mine) => list.filter((one) => one.day >= first);
     const hospitals = new Set(areaHospitals.filter((one) => one.seatId === seatId).map((one) => one.hospitalId));
     for (const one of mine) {

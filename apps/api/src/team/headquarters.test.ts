@@ -235,10 +235,23 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     expect((await hqs()).find((one) => one.seatId === kim?.seatId)?.person).toBe("Kim");
     expect((await send("rosa", "POST", `/api/headquarters/${seatId}/close`)).status).toBe(200);
     expect((await hqs()).some((one) => one.seatId === seatId)).toBe(false);
-    // Making it again opens its territory again (its customers come back with it).
-    expect((await send("rosa", "POST", "/api/headquarters", { unitId, name: "Makati City" })).status).toBe(201);
+    // Making it again opens the same HQ again (Codex's review, 28 Nov): its seat, with its orders,
+    // targets and sign-in ID, and its territory, with its customers.
+    const again = await send("rosa", "POST", "/api/headquarters", { unitId, name: "Makati City" });
+    expect(again.status).toBe(201);
+    expect(((await again.json()) as { seatId: number }).seatId).toBe(seatId);
+    expect((await hqs()).find((one) => one.seatId === seatId)).toMatchObject({ hq: "MAKATI CITY", login: makati?.login });
     const [areas] = await rows<{ n: number }>(db, sql`select count(*)::int as n from area where name = 'RX | MAKATI CITY'`);
     expect(areas?.n).toBe(1);
+    // Closed again, and its sign-in ID given to another HQ meanwhile: it opens with the next free one.
+    expect((await send("rosa", "POST", `/api/headquarters/${seatId}/close`)).status).toBe(200);
+    const pasig = await send("rosa", "POST", "/api/headquarters", { unitId, name: "Pasig" });
+    const pasigSeat = ((await pasig.json()) as { seatId: number }).seatId;
+    await db.execute(sql`update seat set login = ${makati?.login} where id = ${pasigSeat}`);
+    expect((await send("rosa", "POST", "/api/headquarters", { unitId, name: "Makati City" })).status).toBe(201);
+    const reopened = (await hqs()).find((one) => one.seatId === seatId);
+    expect(reopened?.login).toMatch(/^[a-z]+\d+$/);
+    expect(reopened?.login).not.toBe(makati?.login);
   });
 
   it("keeps an on-site HQ ON SITE whoever works it, or nobody", async () => {
