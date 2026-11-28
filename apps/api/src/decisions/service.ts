@@ -166,7 +166,8 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
     add(mine, { key: "my-returns", label: "Returns you asked for, not done", count: own.returns, to: "/returns", kind: "orders" });
     add(mine, { key: "my-expenses", label: "Your field expenses waiting", count: own.expenses, to: "/visits/expenses", kind: "people" });
     add(mine, { key: "my-plan", label: "Your tour plan waiting", count: own.plans, to: "/field/plan", kind: "people" });
-    add(mine, { key: "my-seats", label: "Your asks for people", count: own.seats, to: "/people?tab=requests", kind: "people" });
+    // The ask box on the team's page lists them and where each stands (a lead can't open /people).
+    add(mine, { key: "my-seats", label: "Your asks for people", count: own.seats, to: "/my-team?ask=seat", kind: "people" });
     add(mine, { key: "my-samples", label: "Samples & gifts you asked for", count: own.samplesAsked, to: "/me/samples", kind: "people" });
     // On the way to the rep: theirs to mark received.
     add(forMe, { key: "samples:receive", label: "Samples & gifts to mark received", count: own.samplesComing, to: "/me/samples", kind: "people" });

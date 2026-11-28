@@ -507,7 +507,12 @@ export function MyTeamPage() {
   const query = useBoard(unit, params.get("from"), params.get("to"));
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
-  const [asking, setAsking] = useState<"seat" | "region" | "area" | null>(null);
+  // "Your asks for people" (To decide) opens the ask box, which lists what was asked and where it
+  // stands; it opened the company's teams page, which a lead may not see (28 Nov).
+  const askedFor = params.get("ask");
+  const [asking, setAsking] = useState<"seat" | "region" | "area" | null>(
+    askedFor === "seat" || askedFor === "region" || askedFor === "area" ? askedFor : null,
+  );
   // The chart: boxes of teams (a big view), or every person (a team's own view).
   const [chartAll, setChartAll] = useState<boolean | null>(null);
   const navigate = useNavigate();
