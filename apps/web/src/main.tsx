@@ -77,15 +77,10 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
-<<<<<<< HEAD
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
-=======
 import { ReimbursementsPage } from "./finance/reimbursements";
 import { PayrollGlPage } from "./finance/payroll-gl";
-import { OwedReport } from "./finance/owed";
-import { CollectPage } from "./finance/collect";
->>>>>>> 7ffcf05 (Add Phase 2 Finance automations (reimbursements, payroll GL, bank rules))
 import { DeskPersonPage } from "./desk/person";
 import { DeskReportPage } from "./desk/report";
 import { PayRatesPage, PayrollMonthPage, PayrollPage } from "./hr/payroll";
@@ -212,24 +207,12 @@ createRoot(root).render(
           <Route path="/books" element={<BooksShell />}>
             <Route index element={<BooksIndex />} />
             <Route path="home" element={<BooksHome />} />
-<<<<<<< HEAD
-            <Route path="finance/checks" element={<InBooks><OrdersToCheck key="books-finance" desk="finance" /></InBooks>} />
-            {/* Finance's own pages inside Books, the same pages as on Finance's menu (29 Nov, Finance
-                rebuilt): Customers Owe is Money to collect by customer, CRM Payments Money received,
-                Refunds Owed and Returns the one Refunds & returns. */}
-            <Route path="finance/owed" element={<InBooks><ByCustomer><MoneyToCollectPage /></ByCustomer></InBooks>} />
-            <Route path="finance/invoices" element={<InBooks><Invoices /></InBooks>} />
-            <Route path="finance/payments" element={<InBooks><MoneyReceivedPage /></InBooks>} />
-            <Route path="finance/refunds" element={<InBooks><RefundsAndReturns key="books-refunds" start="refunds" /></InBooks>} />
-            <Route path="finance/returns" element={<InBooks><RefundsAndReturns key="books-returns" start="all" /></InBooks>} />
-=======
             <Route path="finance/checks" element={<Navigate to="/finance" replace />} />
             <Route path="finance/owed" element={<Navigate to="/owed" replace />} />
             <Route path="finance/invoices" element={<Navigate to="/invoices" replace />} />
             <Route path="finance/payments" element={<Navigate to="/payments" replace />} />
             <Route path="finance/refunds" element={<Navigate to="/refunds" replace />} />
             <Route path="finance/returns" element={<Navigate to="/returns" replace />} />
->>>>>>> 844eab1 (Unify Finance workspace and merge Bills/Invoices one-ups)
             <Route path="vendors/new" element={<NewVendorPage />} />
             <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
             <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />

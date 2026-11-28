@@ -74,6 +74,8 @@ describe("Finance's menu, the agreed shape (29 Nov)", () => {
       ["Refunds & returns", "/returns", "refunds"],
       ["Bills to pay", "/purchases/bills?view=open", null],
       ["Team figures", "/desk/team", null],
+      ["MedRep reimbursements", "/finance/reimbursements", null],
+      ["Payroll to Books", "/finance/payroll", null],
       ["Books", "/books/home", null],
       ["BIR & Tax", "/books/bir/readiness", null],
     ]);
@@ -106,6 +108,8 @@ describe("Finance's menu, the agreed shape (29 Nov)", () => {
         ["Refunds & returns", "/returns", "refunds"],
         ["Bills to pay", "/purchases/bills?view=open", null],
         ["Finance team figures", "/desk/team?desk=finance", null],
+        ["MedRep reimbursements", "/finance/reimbursements", null],
+        ["Payroll to Books", "/finance/payroll", null],
       ]);
       expect(app?.groups[1]?.title).toBe("Books");
       const every = allItems(spaceFor(me, "/").groups.flatMap((group) => group.items));
