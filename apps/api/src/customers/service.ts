@@ -114,6 +114,22 @@ export function phoneKey(phone: string | null | undefined): string | null {
   return digits.slice(-10);
 }
 
+/** A search typed as a phone number the way the screens show one ("0917 000 4411", "0917-000-4411",
+ *  "+63 917 000 4411", "(02) 8123 4567"): its digits as one, when the search has nothing else and at
+ *  least seven of them (29 Nov, the full check: the groups were looked for one by one, and "000"
+ *  alone matched names only, so a number typed with spaces found nobody). Null for any other search. */
+export function typedPhone(q: string): string | null {
+  const text = q.trim();
+  if (!/^\+?[\d\s().-]+$/.test(text)) return null;
+  const digits = text.replace(/\D/g, "");
+  return digits.length >= 7 ? digits : null;
+}
+
+/** What a typed phone's digits are looked for in a customer's phone key (the number's last ten
+ *  digits): all ten of a whole number; of part of one, what was typed without the 0 or the +63 in
+ *  front, which the key leaves out ("0917 000" finds 0917 000 4411). */
+export const phoneSearchKey = (digits: string) => (digits.length >= 10 ? digits.slice(-10) : digits.replace(/^(63|0)/, ""));
+
 const maskPhone = (phone: string | null) => {
   const digits = (phone ?? "").replace(/\D/g, "");
   return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : null;
@@ -254,8 +270,16 @@ const lookedAfter = sql`
     ) k order by k.area_id, k.rank, k.starts_on desc nulls last, k.holding desc nulls last, k.name) u on u.area_id = c.area_id
   left join (select distinct on (l.customer_id) l.customer_id, p.id, p.name, ch.code as channel from lead l join person p on p.id = l.assigned_to
       left join channel ch on ch.id = p.channel_id
-    where l.customer_id is not null order by l.customer_id, l.first_contact_at desc) d on d.customer_id = c.id and u.id is null`;
-const under = sql`coalesce(u.id, d.id)`;
+    where l.customer_id is not null order by l.customer_id, l.first_contact_at desc) d on d.customer_id = c.id and u.id is null
+  -- A lead's or a head's own customer (no HQ, added by them: their own line, 28 Nov) is under them
+  -- (29 Nov, the full check: Javed's two read "Under: Nobody yet" and were on no chip of the pick).
+  left join (select p.id, p.name, ch.code as channel from person p left join channel ch on ch.id = p.channel_id
+      where p.active and p.role in ('team_lead', 'manager')) ol on ol.id = c.added_by and c.area_id is null and u.id is null and d.id is null`;
+const under = sql`coalesce(u.id, d.id, ol.id)`;
+
+/** The lead or head whose own line a customer (alias `c`) is on: added by them, in no HQ (28 Nov). */
+const ownLineOf = sql`(case when c.area_id is null then (select p.name from person p
+  where p.id = c.added_by and p.active and p.role in ('team_lead', 'manager')) end)`;
 
 // ---------------------------------------------------------------- reading
 
@@ -302,7 +326,10 @@ export async function listCustomers(
 ): Promise<CustomerList> {
   const today = todayManila();
   const page = Math.max(1, filter.page ?? 1);
-  const words = (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  // A phone number typed with spaces is one number, every digit of it (typedPhone); any other
+  // search is its words, each found somewhere.
+  const phone = typedPhone(filter.q ?? "");
+  const words = phone ? [phone] : (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
   const conditions: SQL[] = [sql`c.active`, seen(me)];
   if (filter.kind) conditions.push(sql`c.kind = ${filter.kind}`);
   if (filter.review) conditions.push(sql`c.review = 'to_review'`);
@@ -321,7 +348,7 @@ export async function listCustomers(
     const prc = prcKey(word);
     conditions.push(
       digits.length >= 4
-        ? sql`(lower(c.name) like ${like} or c.phone_key like ${`%${digits.slice(-10)}%`} or lower(c.code) like ${like}
+        ? sql`(lower(c.name) like ${like} or c.phone_key like ${`%${phone ? phoneSearchKey(digits) : digits.slice(-10)}%`} or lower(c.code) like ${like}
                ${prc ? sql`or (c.kind = 'doctor' and ${prcOf(sql`c.licence_no`)} like ${`%${prc}%`})` : sql``})`
         : sql`(lower(c.name) like ${like} or lower(coalesce(c.city, '')) like ${like} or lower(c.code) like ${like}
                or lower(coalesce(c.specialty, '')) like ${like})`,
@@ -346,6 +373,7 @@ export async function listCustomers(
             -- A patient with no area is looked after by whoever works their latest enquiry.
             (select a2.name from lead l join person a2 on a2.id = l.assigned_to
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
+            ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
             ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit"
           from customer c
@@ -372,11 +400,11 @@ export async function listCustomers(
       // name: the same rows as naming the channel on every customer, which worked it out 90,000
       // times (22 Nov).
       sql`${team(me)} select x.id, x.name, ${shownChannel(sql`x.id`, sql`x.code`)} as channel, x.area, x.count, x.none from (
-          select ${under}::int as id, coalesce(u.name, d.name) as name,
-            coalesce(u.channel, d.channel) as code, u.area, count(*)::int as count,
+          select ${under}::int as id, coalesce(u.name, d.name, ol.name) as name,
+            coalesce(u.channel, d.channel, ol.channel) as code, u.area, count(*)::int as count,
             (${under} is null) as none
           from customer c ${lookedAfter} where ${everyRep}
-          group by ${under}, coalesce(u.name, d.name), coalesce(u.channel, d.channel), u.area) x
+          group by ${under}, coalesce(u.name, d.name, ol.name), coalesce(u.channel, d.channel, ol.channel), u.area) x
         order by x.count desc, x.name`,
     ),
     rows<CustomerList["summary"]>(

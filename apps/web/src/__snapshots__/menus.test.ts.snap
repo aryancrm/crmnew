@@ -1745,7 +1745,7 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
         },
         {
           "icon": "HeartHandshake",
-          "label": "With PAP",
+          "label": "My patients with PAP",
           "to": "/pap",
         },
         {

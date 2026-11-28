@@ -595,6 +595,8 @@ export type CustomerRow = {
   manager: string | null;
   /** Who works the patient's latest enquiry at the Online desk. */
   deskOwner: string | null;
+  /** A lead's or head's own customer (no HQ, added by them: their own line, 28 Nov): that lead. */
+  ownLine?: string | null;
   /** Their own orders: this CRM's (not drafts or cancelled) and Zoho's history (29 Nov: one count on
    *  the list, the table, /doctors and their own page). */
   orders: number;
@@ -6109,8 +6111,11 @@ export type Reorders = {
     /** The medicines of their latest order. */
     lastItems: string | null;
   }[];
-  /** For a lead or above: per area, how its customers stand. */
-  areas: { areaId: number | null; area: string; seller: string | null; due: number; late: number; atRisk: number; lost: number; ok: number }[];
+  /** For a lead or above: per area, how its customers stand. By seller (29 Nov, decision 9): each
+   *  seller's list (whoever sold the customer's last order; one with no order here stays with their
+   *  HQ's seat), its HQ (`area`; "Own line" for a lead's own, no `areaId`), whose it is (`sellerId`),
+   *  and its Next refills (`handSet`, the days set by hand, as that seller's own tab counts them). */
+  areas: { areaId: number | null; area: string; seller: string | null; sellerId?: number | null; handSet?: number; due: number; late: number; atRisk: number; lost: number; ok: number }[];
   /** Whose customers these are: the seat's area, the teams led, the online desk, the company. */
   scope: { label: string; detail: string };
   /** How many of them have a next refill set by hand that still counts: the Next refills tab

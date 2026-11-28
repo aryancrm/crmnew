@@ -2,14 +2,14 @@
 // Hospitals, Doctors, Patients, Customers and a MedRep's "My area"; the API decides which
 // customers the person sees. Search and paging are done by the server.
 
-import type { CustomerKind, CustomerList, CustomerRow, MyArea } from "@2mg/api/types";
+import type { CustomerKind, CustomerList, CustomerRow, Me, MyArea } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Landmark, MapPin, Plus, Search, Stethoscope, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { headsMenuName } from "../menus";
+import { allItems, headsMenuName, spaceFor } from "../menus";
 import { EmptyState, NoResults } from "../no-results";
 import { shortPeso } from "../ceo";
 import { CustomerDialog } from "./dialog";
@@ -19,6 +19,25 @@ import { Button, count, dayLabel, PageState, manilaDay } from "../ui";
 import { Figure } from "../home/figures";
 import { initials } from "../look";
 import { hqName, withHq } from "../team/hq-name";
+
+/** What the person's own menu calls the customers page ("All patients", "Patients & doctors",
+ *  "Doctors & patients"); none when their menu has no link to it. */
+export const customersMenuName = (me: Me | null | undefined): string | undefined =>
+  me
+    ? (headsMenuName(me, "/customers") ??
+      allItems(spaceFor(me, "/customers").groups.flatMap((group) => group.items)).find((item) => item.to === "/customers" && !item.children)?.label)
+    : undefined;
+
+/** A customers list's title, which the way back from a customer's page says too: a seller's own
+ *  area in their words; else the kind picked ("Patients"), else what the person's menu calls the
+ *  page, else a field seller's "All my customers" or plain "Customers". */
+export function listTitle(me: Me | null | undefined, list: { mine?: boolean; kindPlural?: string }): string {
+  if (list.mine) return seatWords(me).myCustomers === "My hospitals" || me?.channel?.code === "RX" ? "All my customers" : seatWords(me).myCustomers;
+  // An Rx CHC's whole list is "All my customers", as his menu names it (29 Nov, the walk: his
+  // All my customers' "Table" opened a second page titled "My doctors" listing every kind).
+  const fieldSeller = me?.role === "medrep" && (me.channel?.code === "RX" || me.works === "field");
+  return list.kindPlural ?? customersMenuName(me) ?? (fieldSeller ? "All my customers" : "Customers");
+}
 
 /** The pattern of the tiles' lines (heights in %): low ticks with a few tall lines, as the wave. */
 const TILE_WAVE = [22, 22, 30, 22, 55, 30, 22, 22, 70, 40, 22, 30, 22, 85, 45, 22, 22, 35, 60, 22, 22, 30, 22, 22];
@@ -87,15 +106,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const kindLabel = data.kinds.find((entry) => entry.key === picked);
   // A hospital seat's "My hospitals" is its board (accreditation, formulary, buying); this list
   // has every customer of the area, doctors and patients too, so it says so (22 Nov).
-  // An Rx CHC's whole list is "All my customers", as his menu names it (29 Nov, the walk: his
-  // All my customers' "Table" opened a second page titled "My doctors" listing every kind).
-  const fieldSeller = me?.role === "medrep" && (me.channel?.code === "RX" || me.works === "field");
-  const title = mine
-    ? seatWords(me).myCustomers === "My hospitals" || me?.channel?.code === "RX"
-      ? "All my customers"
-      : seatWords(me).myCustomers
-    : // A head's list is named as his menu names it (Javed's "Doctors & patients", 28 Nov).
-      (kindLabel?.plural ?? headsMenuName(me, "/customers") ?? (fieldSeller ? "All my customers" : "Customers"));
+  // The list is named as the person's menu names it (Javed's "Doctors & patients", 28 Nov; 29 Nov,
+  // the full check: the Online desk's "All patients" and Honey's "Patients & doctors" opened a
+  // page titled "Customers").
+  const title = listTitle(me, { mine, kindPlural: kindLabel?.plural });
   /** Where this list is: a customer opened from it comes back here (29 Nov). */
   const here = `${location.pathname}${location.search}`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
@@ -234,7 +248,8 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           <Figure
             label="Ordered this month"
             value={count(data.summary.orderedThisMonth)}
-            sub={`of ${count(data.summary.all)} ${plural}`}
+            // "of 1 customer" (29 Nov, the full check: it said "0 of 1 customers").
+            sub={`of ${count(data.summary.all)} ${data.summary.all === 1 ? (kindLabel?.label ?? "customer").toLowerCase() : plural}`}
             to={hrefWith({ ordered: "month", quiet: "", review: "", medrep: "", q: "", owes: "" })}
           />
           <Figure
@@ -441,7 +456,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           ))}
         </fieldset>
         {!mine && (data.byRep.length > 1 || medrep) && (
-          <div className="basis-full border-t border-slate-100 pt-2.5">
+          // Never wider than the screen (29 Nov, the full check: the chips row made the page 1,318 px
+          // on a 375 phone, 1,581 px at 1366): the row scrolls inside its own box on a phone, and
+          // wraps onto more lines on a wider screen.
+          <div className="min-w-0 basis-full border-t border-slate-100 pt-2.5 sm:[&_fieldset>div]:flex-wrap">
             <RepStrip
               // Each person's HQ on hover, never the territory's whole name (28 Nov).
               reps={data.byRep.map((rep) => ({ ...rep, area: rep.area ? hqName(rep.area, rep.name) : null }))}
@@ -551,6 +569,11 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                           <div className="font-medium text-slate-800">{row.deskOwner}</div>
                           <div className="text-[11px] text-slate-500">Online desk</div>
                         </>
+                      ) : row.ownLine ? (
+                        // A lead's or head's own customer (no HQ, added by them): their own line.
+                        <div className="font-medium text-slate-800">
+                          {row.ownLine} <span className="font-normal text-slate-400">· own line</span>
+                        </div>
                       ) : (
                         <span className="text-slate-400">{withHq(row.hq, "Nobody yet")}</span>
                       )}
@@ -725,6 +748,10 @@ function CustomerCard({
             ) : row.deskOwner ? (
               <div className="truncate font-semibold text-slate-800">
                 {row.deskOwner} <span className="font-normal text-slate-400">· Online desk</span>
+              </div>
+            ) : row.ownLine ? (
+              <div className="truncate font-semibold text-slate-800">
+                {row.ownLine} <span className="font-normal text-slate-400">· own line</span>
               </div>
             ) : (
               <div className="text-slate-400">{withHq(row.hq, "Nobody yet")}</div>

@@ -1,12 +1,12 @@
 // Customers to call: who is due to reorder against their own usual gap (this CRM's orders and
 // the old system's), who is late, at risk or lost, biggest last order first. A seller sees their
-// customers; a lead or above also sees per area whose customers are slipping.
+// customers; a lead or above also sees, seller by seller, whose customers are slipping.
 // Each customer is on the list of whoever sold their last order (Aryan, 29 Nov, decision 9: the
 // Online desk's sales on the Online desk's, a MedRep's on his). "Next refills" (29 Nov, Aryan: "a
 // separate Next refill tab where you could see whose refill is coming") lists the days set by hand
 // (on the order form, the case or their page), the soonest first, each with Call and Log the call.
 
-import type { NextRefills, Reorders, ReorderState } from "@2mg/api/types";
+import type { Me, NextRefills, Reorders, ReorderState } from "@2mg/api/types";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Phone, PhoneCall } from "lucide-react";
 import { useState } from "react";
@@ -19,7 +19,7 @@ import { shortPeso } from "../ceo";
 import { LogCall } from "../sellers/calls";
 import { CARD, count, dayLabel, daysBetween, Dialog, PageHead, PageState, Tabs } from "../ui";
 import { EmptyState } from "../no-results";
-import { hqName } from "../team/hq-name";
+import { hqName, withHq } from "../team/hq-name";
 
 /** The tabs: the days set by hand first, then the states against the usual gap. */
 type Tab = ReorderState | "next";
@@ -44,6 +44,13 @@ const STATE_SUB: Record<ReorderState, string> = {
   at_risk: "Past 2.5 times their usual gap, or 90 days and late.",
   lost: "No order in 180 days and far past their gap (last two years only).",
 };
+
+/** The page's title, which the way back from a customer says too. Opened on the patients alone (the
+ *  Home's "Patients' refills", 28 Nov, the walk: it said "Doctors to call" over a list of patients):
+ *  whose refills these are. An Rx CHC's list holds his patients too now (decision 9): named as his
+ *  menu names it, the Online desk's words ("Refills due"), not "Doctors to call". */
+export const toCallTitle = (me: Me | null | undefined, kind: string | null): string =>
+  kind === "patient" ? "Patients' refills" : me?.role === "medrep" && me.channel?.code === "RX" ? "Refills due" : seatWords(me).toCall;
 
 /** The line under an empty tab's "No one here." (Aryan, 26 Nov): what would show there, and when. */
 const EMPTY_SUB: Record<ReorderState, string> = {
@@ -96,14 +103,14 @@ export function ToCallPage() {
   };
   const of = (key: ReorderState | "ok") => data.counts.find((one) => one.state === key);
   const picked = area ? data.areas.find((one) => String(one.areaId) === area) : null;
-  const areaName = picked ? hqOf(picked.area, picked.seller) : null;
+  // The line opened, by its HQ and its seller ("ON SITE · Rachelle Upao": two Online desk seats are
+  // both ON SITE).
+  const areaName = picked ? withHq(hqOf(picked.area, picked.seller), picked.seller ?? "Empty seat") : null;
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead
-        // Opened on the patients alone (the Home's "Patients' refills", 28 Nov, the walk: it said
-        // "Doctors to call" over a list of patients): the title says whose refills these are.
-        title={kind === "patient" ? "Patients' refills" : rxField ? "Refills due" : words.toCall}
+        title={toCallTitle(me, kind)}
         tags={
           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
             {areaName ?? data.scope.label}
@@ -228,12 +235,17 @@ export function ToCallPage() {
       </div>
       )}
       {data.areas.length > 0 && !area && (
+        // A line for each seller's list (decision 9: whoever sold the customer's last order), its HQ
+        // pressed opens that list; a lead's own line apart (29 Nov, the full check: the lines were
+        // the customers' HQs, so a patient the Online desk sold counted on Marwin's).
         <section className={`${CARD} overflow-x-auto`}>
           <h2 className="border-b border-slate-100 px-4 py-3 text-[14px] font-semibold text-slate-900">By seller: whose customers are slipping</h2>
           <table className="w-full text-[13px]">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-                <th className="px-4 py-2">Area</th>
+                <th className="px-4 py-2">HQ · seller</th>
+                {/* The days set by hand on the line's list: the seller's own Next refills tab. */}
+                <th className="px-3 py-2 text-right">{NEXT_LABEL}</th>
                 <th className="px-3 py-2 text-right">On time</th>
                 <th className="px-3 py-2 text-right">Due</th>
                 <th className="px-3 py-2 text-right">Late</th>
@@ -243,10 +255,23 @@ export function ToCallPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.areas.map((row) => (
-                <tr key={row.areaId ?? "none"} className="hover:bg-slate-50/60">
+                // The whole line opens its list, wherever it is pressed (a lead's own line has no HQ
+                // to open: its customers are in the list above).
+                <tr
+                  key={`${row.areaId ?? "none"}-${row.sellerId ?? row.seller ?? ""}`}
+                  className={`hover:bg-slate-50/60 ${row.areaId ? "cursor-pointer" : ""}`}
+                  onClick={row.areaId ? () => set("area", String(row.areaId)) : undefined}
+                >
                   <td className="px-4 py-2">
                     {row.areaId ? (
-                      <button type="button" className="font-semibold text-slate-900 hover:underline" onClick={() => set("area", String(row.areaId))}>
+                      <button
+                        type="button"
+                        className="font-semibold text-slate-900 hover:underline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          set("area", String(row.areaId));
+                        }}
+                      >
                         {hqOf(row.area, row.seller)}
                       </button>
                     ) : (
@@ -254,6 +279,7 @@ export function ToCallPage() {
                     )}
                     <div className="text-[11.5px] text-slate-400">{row.seller ?? (row.areaId ? "Empty seat" : "Old customers not placed on a seat yet")}</div>
                   </td>
+                  <td className="px-3 py-2 text-right text-emerald-700 tabular-nums">{count(row.handSet ?? 0)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{count(row.ok)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{count(row.due)}</td>
                   <td className="px-3 py-2 text-right text-amber-700 tabular-nums">{count(row.late)}</td>
@@ -321,7 +347,8 @@ function NextRefillsList({
                     <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-slate-500">
                       <span className="capitalize">{row.kind}</span>
                       {row.city && <span>{row.city}</span>}
-                      {!own && row.seller && <span>{row.seller}</span>}
+                      {/* Whose list it is (decision 9), after its HQ: "ON SITE · Rachelle Upao". */}
+                      {!own && row.seller && <span>{withHq(hqOf(row.area, row.seller), row.seller)}</span>}
                       {row.lastItems && <span className="text-slate-600">Last: {row.lastItems}</span>}
                     </div>
                   </div>
