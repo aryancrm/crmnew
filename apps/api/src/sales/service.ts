@@ -7,7 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
-import { stuckNow } from "../orders/clock";
+import { stuckNow, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
 import { creditedTo, inForce } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
@@ -465,6 +465,8 @@ export async function ceoHome(
           count(*) filter (where status in ('on_hold', 'exception'))::int as "onHold",
           count(*) filter (where o.status in ('pending_approval', 'finance_check', 'ready_for_invoice') and ${stuckNow()})::int as stuck,
           (max(extract(epoch from now() - coalesce(submitted_at, created_at)) / 3600) filter (where status = 'pending_approval'))::int as "oldestHours",
+          -- The same wait in office hours, as Speed and the heads' Homes count it (29 Nov: one rule).
+          (max(${waitedAt(sql`o.status`, sql`coalesce(o.status_since, o.submitted_at, o.created_at)`)}) filter (where o.status = 'pending_approval'))::int as "oldestMinutes",
           count(*) filter (where status not in ('draft', 'cancelled') and (coalesce(submitted_at, created_at) at time zone 'Asia/Manila')::date = ${today}::date)::int as today
         from sales_order o`,
     ),
@@ -528,6 +530,7 @@ export async function ceoHome(
     onHold: 0,
     stuck: 0,
     oldestHours: null,
+    oldestMinutes: null,
     today: 0,
   };
   const shelf = stock[0] ?? { medicines: 0, out: 0, low: 0, expiring: 0, value: null };

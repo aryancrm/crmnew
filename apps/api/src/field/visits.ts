@@ -14,6 +14,7 @@ import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
+import { classAsks, tierAsks, tierOf } from "../mr/tiers";
 import type { Role } from "../people/roles";
 import type {
   FieldDay,
@@ -440,11 +441,13 @@ export async function fieldReport(
         count(v.id) filter (where v.status = 'done' and v.check_in_place is null)::int as "noPlace",
         (select count(*)::int from customer c where c.active and c.kind in ('doctor', 'hospital', 'drugstore')
           and ${lookedAfterBy(sql`p.id`, today)}) as customers,
+        -- Seen as often as asked: a doctor on the person's Rx CHC list as his tier asks, any other
+        -- by the class (29 Nov, decision 10: one doctor reads the same as on My doctors and My score).
         (select count(*)::int from customer c where c.active and c.kind in ('doctor', 'hospital', 'drugstore')
           and ${lookedAfterBy(sql`p.id`, today)}
           and (select count(*) from visit d where d.customer_id = c.id and d.person_id = p.id and d.status = 'done'
             and d.day between ${monthStart}::date and ${monthEnd}::date)
-            >= case c.visit_class when 'A' then 4 when 'B' then 2 else 1 end) as "seenEnough",
+            >= coalesce(${tierAsks(tierOf(sql`p.id`, sql`c.id`, monthStart, monthEnd))}, ${classAsks(sql`c.visit_class`)})) as "seenEnough",
         (select vp.status from visit_plan vp where vp.person_id = p.id and vp.month = ${monthStart}::date) as plan,
         (select coalesce(sum(coalesce(x.approved_amount, x.amount)), 0)::int from field_expense x where x.person_id = p.id
           and x.status = 'approved' and x.day between ${from}::date and ${to}::date) as spent,

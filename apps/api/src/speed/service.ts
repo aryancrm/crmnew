@@ -9,7 +9,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day } from "../inventory/service";
-import { limitAt, waitedAt } from "../orders/clock";
+import { limitAt, passMinutes, waitedAt } from "../orders/clock";
 import { LATE_AFTER as LIMITS } from "../orders/late";
 import { ledUnits } from "../org/service";
 import type { Role } from "../people/roles";
@@ -99,9 +99,9 @@ export async function speedReport(
       db,
       sql`with passed as (
           select st.order_id, ${STEP_OF} as step, st.left_at, st.how,
-            -- A desk's time in working minutes (an order left overnight isn't slow), the road's on the clock.
-            case when st.status = 'shipped' then extract(epoch from st.left_at - st.entered_at) / 60
-              else work_minutes(st.entered_at, st.left_at) end as minutes,
+            -- A desk's time in working minutes (an order left overnight isn't slow), the road's on the
+            -- clock: the one rule the team pages' "Time at each desk" counts with too (29 Nov).
+            ${passMinutes(sql`st.status`, sql`st.entered_at`, sql`st.left_at`)} as minutes,
             (select e.by_person from order_event e where e.order_id = st.order_id
               and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
               order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person

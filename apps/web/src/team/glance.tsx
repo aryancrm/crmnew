@@ -168,7 +168,7 @@ export function OrdersNowCard({
           empty space under it; one story with the boxes beside it). */}
       {head && board.stepTimes.length > 0 && (
         <div className="mt-5 border-t border-slate-100 pt-4">
-          <div className="mb-2 text-xs font-semibold text-slate-600">Time at each desk · average, orders that moved on</div>
+          <div className="mb-2 text-xs font-semibold text-slate-600">Time at each desk · average in office hours, orders that moved on</div>
           <DeskTimes board={board} />
         </div>
       )}
@@ -196,11 +196,12 @@ function DeskTimes({ board }: { board: TeamBoard }) {
 }
 
 /** Time at each desk in a card of its own: Javed's Home has it in his Sales tab, the orders now in
- *  their box at the top (28 Nov, the design); the CEO's Orders right now keeps it under its ring. */
+ *  their box at the top (28 Nov, the design); the CEO's Orders right now keeps it under its ring.
+ *  In office hours, each order once, as Speed counts (Aryan, 29 Nov): the road's on the clock. */
 export function DeskTimesCard({ board }: { board: TeamBoard }) {
   if (board.stepTimes.length === 0) return null;
   return (
-    <GlanceCard title="Time at each desk" note="average, orders that moved on">
+    <GlanceCard title="Time at each desk" note="average in office hours, as Speed · orders that moved on" to={`/speed?from=${board.from}&to=${board.to}`}>
       <DeskTimes board={board} />
     </GlanceCard>
   );

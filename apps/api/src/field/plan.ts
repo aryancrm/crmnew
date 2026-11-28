@@ -1,10 +1,12 @@
 // A MedRep's month of visits as one plan: every customer they look after visited as often as its
-// class asks (A 4, B 2, C 1, D 1; no class yet, once), spread over the month's working days left
+// class asks (A 4, B 2, C 1, D 1; no class yet, once), an Rx CHC's listed doctor as his tier asks
+// (Tier 1 four, Tier 2 twice, Tier 3 once; 29 Nov, decision 10), spread over the month's working days left
 // (leave and holidays off). The MedRep makes it and sends it to their team lead, who approves it
 // or sends it back with a word; the plan never stops the day's work. The team lead sets each
 // customer's class; the MedRep pins a clinic from a check-in there.
 
 import { decidePlan as decideTourPlan, sendPlan as sendTourPlan } from "../mr/plan";
+import { listedDoctors, TIER_VISITS } from "../mr/tiers";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
@@ -92,20 +94,24 @@ export async function fieldPlan(
   const [plan, days, customers, perDay, isLead] = await Promise.all([
     planOf(db, personId, month),
     monthDays(db, personId, month),
+    // An Rx CHC's doctors on their list come first, by tier, each asked for as his tier says (29
+    // Nov, decision 10: one doctor reads the same here as on My doctors); every doctor on the list
+    // is here, also one outside the area.
     rows<Omit<VisitPlanPage["customers"][number], "needed">>(
       db,
-      sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city, c.visit_class as "visitClass",
+      sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city, c.visit_class as "visitClass", t.tier,
           count(v.id) filter (where v.status = 'planned')::int as planned,
           count(v.id) filter (where v.status = 'done')::int as done,
           count(v.id) filter (where v.status in ('skipped', 'missed'))::int as skipped,
           (select to_char(max(d.day), 'YYYY-MM-DD') from visit d where d.customer_id = c.id and d.status = 'done') as "lastVisit"
         from customer c
+        left join ${listedDoctors(sql`${personId}`, first, last)} t on t.customer_id = c.id
         left join visit v on v.customer_id = c.id and v.person_id = ${personId}
           and v.day between ${first}::date and ${last}::date
         where c.active and c.kind in ('doctor', 'hospital', 'drugstore', 'distributor')
-          and ${lookedAfterBy(sql`${personId}`, today)}
-        group by c.id
-        order by coalesce(c.visit_class, 'E'), c.name`,
+          and (${lookedAfterBy(sql`${personId}`, today)} or t.customer_id is not null)
+        group by c.id, t.tier
+        order by coalesce(t.tier, 9), coalesce(c.visit_class, 'E'), c.name`,
     ),
     rows<{ day: string; planned: number; done: number }>(
       db,
@@ -115,7 +121,7 @@ export async function fieldPlan(
     ),
     leads(db, me, personId),
   ]);
-  const withNeeds = customers.map((one) => ({ ...one, needed: visitsNeeded(one.visitClass) }));
+  const withNeeds = customers.map((one) => ({ ...one, needed: one.tier ? TIER_VISITS[one.tier] : visitsNeeded(one.visitClass) }));
   const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !me.viewedBy;
   const open = !plan || plan.status === "draft" || plan.status === "sent_back";
   const current = month >= today.slice(0, 7);

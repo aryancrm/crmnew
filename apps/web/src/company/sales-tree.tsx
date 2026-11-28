@@ -165,6 +165,8 @@ export function SalesTreePage({
   });
   const [open, setOpen] = useState<Set<string> | "all" | null>(null);
   const [headsOnly, setHeadsOnly] = useState(false);
+  // "See all 13 HQs" (Aryan, 29 Nov): the tree as it was before it was pressed, to go back to.
+  const [seeAll, setSeeAll] = useState<{ open: Set<string> | "all" | null; headsOnly: boolean } | null>(null);
   // The seats that don't sell (Finance, Dispatch, HR, IT…) are on the same tree: shown when asked,
   // and always while positions are edited, so everyone's place is set here (Aryan, 23 Nov).
   const [everyone, setEveryone] = useState(!embedded && params.get("all") === "1");
@@ -392,7 +394,31 @@ export function SalesTreePage({
       </div>
 
       <div className="relative min-h-0 flex-1">
-        <Canvas key={`${look}:${everyone}`} embedded={embedded}>
+        <Canvas
+          key={`${look}:${everyone}`}
+          embedded={embedded}
+          // The chart opens readable (28 Nov); this button fits every HQ it holds in view, each box
+          // open down to them, and pressed again puts the tree back as it was (29 Nov).
+          seeAll={
+            tree.figures.territories > 0
+              ? {
+                  count: tree.figures.territories,
+                  on: seeAll !== null,
+                  toggle: () => {
+                    if (seeAll) {
+                      setOpen(seeAll.open);
+                      setHeadsOnly(seeAll.headsOnly);
+                      setSeeAll(null);
+                    } else {
+                      setSeeAll({ open, headsOnly });
+                      setOpen("all");
+                      setHeadsOnly(false);
+                    }
+                  },
+                }
+              : null
+          }
+        >
           {look === "tree" ? <TreeBox node={tree} {...props} /> : <ChartTop node={tree} {...props} />}
         </Canvas>
         {selected && (
@@ -440,21 +466,40 @@ function Legend({ color, children }: { color: string; children: ReactNode }) {
   );
 }
 
-/** The space the tree sits on: drag to move it, the wheel or − / + to zoom, Fit to see it all. */
-function Canvas({ children, embedded = false }: { children: ReactNode; embedded?: boolean }) {
+/** The space the tree sits on: drag to move it, the wheel or − / + to zoom, Fit to see it all, and
+ *  "See all 13 HQs" (Aryan, 29 Nov: "all 11 should show, or a See all option comes and then the 11
+ *  show"): every box open down to the HQs, all of them in view; pressed again, as it opened. */
+function Canvas({
+  children,
+  embedded = false,
+  seeAll = null,
+}: {
+  children: ReactNode;
+  embedded?: boolean;
+  seeAll?: { count: number; on: boolean; toggle: () => void } | null;
+}) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 40, y: 40, scale: 0.85 });
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
-  const fit = () => {
+  /** All of it in view, never smaller than `floor`. "See all" (`under`) goes smaller, so every HQ
+   *  fits, and starts under the buttons (on a phone they take two rows and covered the top). */
+  const fitAt = (floor: number, under = false) => {
     const box = outer.current?.getBoundingClientRect();
     const content = inner.current;
     if (!box || !content) return;
     const width = content.scrollWidth;
     const height = content.scrollHeight;
-    const scale = Math.max(0.2, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - 80) / height)));
-    setView({ scale, x: (box.width - width * scale) / 2, y: Math.max(24, (box.height - height * scale) / 2) });
+    const top = under ? (bar.current?.offsetHeight ?? 40) + 24 : 40;
+    const scale = Math.max(floor, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - top - 40) / height)));
+    setView({
+      scale,
+      x: (box.width - width * scale) / 2,
+      y: under ? top + Math.max(0, (box.height - top - 16 - height * scale) / 2) : Math.max(24, (box.height - height * scale) / 2),
+    });
   };
+  const fit = () => fitAt(0.2);
   // On a Home (embedded) it opens readable: as wide as the space, never smaller than half, from the
   // top, the rest a drag away (it opened at a third to fit every HQ, too small to read, 28 Nov);
   // Fit still shows it all.
@@ -466,12 +511,14 @@ function Canvas({ children, embedded = false }: { children: ReactNode; embedded?
     const scale = Math.max(0.6, Math.min(1, (box.width - 80) / width));
     setView({ scale, x: Math.max(24, (box.width - width * scale) / 2), y: 24 });
   };
-  // Fitted when it opens, once its boxes are drawn.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only once, on opening
+  // Fitted when it opens, once its boxes are drawn; and each time "See all" is pressed: every HQ in
+  // view, or back as it opened.
+  const all = Boolean(seeAll?.on);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on opening and when "See all" changes
   useEffect(() => {
-    const timer = setTimeout(embedded ? fitWidth : fit, 60);
+    const timer = setTimeout(() => (all ? fitAt(0.1, true) : embedded ? fitWidth() : fit()), 60);
     return () => clearTimeout(timer);
-  }, []);
+  }, [all]);
   const zoomAt = (factor: number, cx?: number, cy?: number) =>
     setView((now) => {
       const box = outer.current?.getBoundingClientRect();
@@ -521,7 +568,7 @@ function Canvas({ children, embedded = false }: { children: ReactNode; embedded?
       >
         {children}
       </div>
-      <div className="absolute top-4 left-4 flex items-center gap-2">
+      <div ref={bar} className="pointer-events-none absolute top-4 right-4 left-4 flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto">
         <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
           <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
             <Minus className="size-4" />
@@ -534,6 +581,21 @@ function Canvas({ children, embedded = false }: { children: ReactNode; embedded?
         <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
           Fit
         </button>
+        {seeAll && (
+          // Plain and in sight, with the tree's own count of HQs (29 Nov).
+          <button
+            type="button"
+            aria-pressed={seeAll.on}
+            onClick={seeAll.toggle}
+            className={`h-10 rounded-xl border px-4 text-sm font-semibold whitespace-nowrap shadow-sm ${
+              seeAll.on
+                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+                : "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
+            }`}
+          >
+            {seeAll.on ? "Back to readable size" : `See all ${seeAll.count} HQ${seeAll.count === 1 ? "" : "s"}`}
+          </button>
+        )}
         {embedded && <span className="hidden text-[12px] text-slate-500 sm:inline">Drag to move · Ctrl + scroll or pinch to zoom</span>}
       </div>
     </div>

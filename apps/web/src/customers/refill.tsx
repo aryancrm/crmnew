@@ -72,14 +72,18 @@ export function RefillCard({
               {dayLabel(next)} <span className="font-normal text-slate-500">· {fromNow(next, today)}</span>
             </div>
           ) : (
-            <div className="font-semibold text-slate-500">No order yet</div>
+            // An order with no day set and none suggested (29 Nov: a MedRep's order has its next
+            // refill set by hand, never worked out): "Not set yet", not "No order yet".
+            <div className="font-semibold text-slate-500">{refill.lastOn ? "Not set yet" : "No order yet"}</div>
           )}
           <div className="text-[12px] text-slate-500">
             {refill.setOn
               ? `Set by ${refill.setBy ?? "someone"}${refill.setAt ? ` on ${dayLabel(refill.setAt, today)}` : ""}${refill.note ? ` · ${refill.note}` : ""}`
-              : refill.lastOn
+              : refill.lastOn && refill.suggestedOn && next
                 ? `Suggested: last order ${dayLabel(refill.lastOn, today)} + their usual ${refill.usual} days${refill.orders < 2 ? " (one order: a month)" : ""}`
-                : "Set once they order."}
+                : refill.lastOn
+                  ? `Last order ${dayLabel(refill.lastOn, today)}: set the day their medicines run out.`
+                  : "Set once they order."}
           </div>
         </div>
         {refill.canSet && refill.lastOn && !open && (

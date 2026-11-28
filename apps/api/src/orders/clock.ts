@@ -10,6 +10,13 @@ export const waitedAt = (status: SQL, since: SQL): SQL =>
   sql`(case when ${status} = 'shipped' then extract(epoch from now() - ${since}) / 60
     else work_minutes(${since}, now()) end)`;
 
+/** Minutes an order spent at a step it has left (an order_step's pass): a desk's in working minutes
+ *  (an order left overnight isn't slow), the road's on the clock. Speed's rule, and the one the
+ *  team pages' "Time at each desk" counts with (Aryan, 29 Nov: "as Speed does", one rule on both). */
+export const passMinutes = (status: SQL, entered: SQL, left: SQL): SQL =>
+  sql`(case when ${status} = 'shipped' then extract(epoch from ${left} - ${entered}) / 60
+    else work_minutes(${entered}, ${left}) end)`;
+
 /** The limit at a step with this status (null where no desk is timed). */
 export const limitAt = (status: SQL): SQL =>
   sql`(case ${status} when 'pending_approval' then ${LATE_AFTER.management}::int

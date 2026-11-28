@@ -81,7 +81,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         sub={`${mine ? "" : `${named(data.person.id, data.person.name)} · `}${status ? `${PLAN_WORDS[status]}${data.plan.revision ? ` · revision ${data.plan.revision}` : ""}` : "Not made yet"}`}
         actions={
           <span className="flex items-center gap-1">
-            {/* The same plan seen by customer: how many visits each one's class asks for, and "Make my plan". */}
+            {/* The same plan seen by customer: how many visits each one's tier or class asks for, and "Make my plan". */}
             <Link
               to={`/field/plan?${new URLSearchParams({ view: "customers", ...(person ? { person } : {}), month: data.month.slice(0, 7) })}`}
               className="rounded-lg px-2 py-1 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50"

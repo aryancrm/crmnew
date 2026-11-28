@@ -1,10 +1,11 @@
 // A team lead's (or a head's) team, read from the seats under them in the company's tree, for the
 // days picked (this month unless chosen): six figures in plain words, everyone in one table right
-// under them (Team performance, 28 Nov), sales day by day, where the orders stand now, the team as
-// a chart, one card per team (division) and per person, who sold most, the medicines that sold,
-// customers by kind (each opening its list), how long orders wait at each step, and what needs the
-// lead now. A seat opens its own page, whose tiles open what they count. The CEO and the Admin open
-// any box (?unit=).
+// under them (Team performance, 28 Nov; the low scores in it since 29 Nov, Aryan: "fold the plain
+// lists into one table, keep every picture"), sales day by day, where the orders stand now, the
+// team as a chart ("See all 13 HQs"), one card per team (division) and per person, who sold most,
+// the medicines that sold, customers by kind (each opening its list), how long orders wait at each
+// step (office hours, as Speed), and what needs the lead now. A seat opens its own page, whose
+// tiles open what they count. The CEO and the Admin open any box (?unit=).
 
 import type {
   CustomerList,
@@ -47,6 +48,7 @@ import { placesOrders, useMe } from "../auth";
 import { headsMenuName } from "../menus";
 
 import { counted, exactPeso, shortPeso } from "../ceo";
+import { took } from "../desk/speed";
 import { dayHeading, PRIMARY_SM } from "../look";
 import { span, waited } from "../orders/parts";
 import { AskForPersonDialog } from "../org/areas-requests";
@@ -277,7 +279,7 @@ function PersonCard({ seat, pace, to, walk }: { seat: TeamSeatCard; pace: number
       <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[10px] text-slate-500">
         {seat.area && <span>{counted(seat.customers, "customer")}</span>}
         {seat.newCustomers > 0 && (
-          <span className="text-emerald-700">+{seat.newCustomers} new</span>
+          <span className="text-emerald-700">+{seat.newCustomers} added</span>
         )}
         {seat.lastOrderAt && <span>last order {waited(seat.lastOrderAt)} ago</span>}
         {seat.owed > 0 && (
@@ -413,8 +415,12 @@ function Needs({
               </span>
             </span>
             {need.since && need.kind !== "overdue" && (
-              <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">
-                {waited(need.since)}
+              // A late or sent-back order's wait in office hours, as Speed counts it (29 Nov).
+              <span
+                className="shrink-0 text-[11px] text-slate-400 tabular-nums"
+                title={need.minutes != null ? "Office hours (Mon–Sat 7 AM–4 PM, holidays out), as Speed counts" : undefined}
+              >
+                {need.minutes != null ? took(need.minutes) : waited(need.since)}
               </span>
             )}
           </Link>
@@ -436,26 +442,36 @@ const KIND_WORD: Record<string, string> = {
 // ---- Team performance (the hub's table) ----
 
 /** Person by person, the hub's Team performance: today, the days picked, the target and how much
- *  of it is reached, what waits, what is owed; each opens their own page (read-only). */
+ *  of it is reached, what waits, what is owed; each opens their own page (read-only). The low
+ *  scores are in it (Aryan, 29 Nov: "fold the plain lists into one table"; they were a list of
+ *  their own beside Who sold most): a person with one is marked, "Low scores" shows only them with
+ *  what is low, each opening their scorecard. */
 function PerformanceTable({
   seats,
   units,
   pace,
   seatHref,
+  low,
+  onlyLow,
 }: {
   seats: TeamSeatCard[];
   units: { id: number; name: string }[];
   pace: number;
   seatHref: (seatId: number) => string;
+  /** The score needs (below 60, a gate failing, the improvement plan due) by seat. */
+  low: Map<number, TeamNeed[]>;
+  onlyLow: boolean;
 }) {
   const unitName = new Map(units.map((one) => [one.id, one.name]));
   // A press anywhere on a row opens the person's page, not only their name (28 Nov, PLAN 271).
   const open = useOpenOnPress();
   const rows = seats
-    .filter((seat) => seat.person)
+    .filter((seat) => seat.person && (!onlyLow || low.has(seat.seatId)))
     .sort((a, b) => b.sold - a.sold || b.today - a.today);
   if (!rows.length)
-    return (
+    return onlyLow ? (
+      <EmptyState title="No low score.">Nobody is below 60, failing a gate or due an improvement plan.</EmptyState>
+    ) : (
       <EmptyState title="No one in these seats yet.">
         Each person's month shows here: what they sold, what waits and what is owed.
       </EmptyState>
@@ -483,6 +499,9 @@ function PerformanceTable({
             const tone = TONE[toneOf(seat.sold, seat.target, pace)];
             const stopped = seat.stages.held + seat.stages.sentBack;
             const hq = hqOfSeat(seat);
+            const scores = low.get(seat.seatId) ?? [];
+            // Their own scorecard, as the low scores' list opened it.
+            const scorecard = seat.person ? `/my/score?person=${seat.person.id}` : "/team-scores";
             return (
               <tr key={seat.seatId} onClick={open(seatHref(seat.seatId))} className="cursor-pointer hover:bg-slate-50">
                 <td>
@@ -492,7 +511,26 @@ function PerformanceTable({
                   <Link to={seatHref(seat.seatId)} className="font-semibold text-slate-900 hover:underline">
                     {hq ?? seat.person?.name}
                   </Link>
+                  {scores.length > 0 && !onlyLow && (
+                    <Link
+                      to={scorecard}
+                      title={scores.map((one) => one.why).join(" · ")}
+                      className="ml-1.5 inline-flex rounded-full bg-rose-50 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                    >
+                      Low score
+                    </Link>
+                  )}
                   <span className="block text-[11px] text-slate-500">{hq ? `${seat.person?.name} · ${seat.title}` : seat.title}</span>
+                  {onlyLow &&
+                    scores.map((one) => (
+                      <Link
+                        key={one.why}
+                        to={scorecard}
+                        className="mt-0.5 block max-w-72 text-[11.5px] leading-snug font-semibold whitespace-normal text-rose-700 hover:underline"
+                      >
+                        {one.why}
+                      </Link>
+                    ))}
                 </td>
                 <td className="whitespace-nowrap text-slate-600">{unitName.get(seat.unitId) ?? "—"}</td>
                 <td className="num" title={exactPeso(seat.today)}>
@@ -533,9 +571,27 @@ function PerformanceTable({
 // ---- The page ----
 
 export function MyTeamPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const unit = params.get("unit");
   const query = useBoard(unit, params.get("from"), params.get("to"));
+  // Team performance shows everyone, or only the low scores (?people=low), which were a list of
+  // their own (29 Nov); in the address, so a way back keeps it.
+  const onlyLow = params.get("people") === "low";
+  const tableAt = useRef<HTMLElement>(null);
+  const showLow = (on: boolean, scroll = false) => {
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        if (on) next.set("people", "low");
+        else next.delete("people");
+        return next;
+      },
+      { replace: true },
+    );
+    if (scroll) tableAt.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  // "See all 13 HQs" on the chart (29 Nov): on, with the chart's look before it, to go back to.
+  const [allHqs, setAllHqs] = useState<{ before: boolean | null } | null>(null);
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
   // "Your asks for people" (To decide) opens the ask box, which lists what was asked and where it
@@ -569,12 +625,18 @@ export function MyTeamPage() {
     );
   const deskTeam = data.seats.some((seat) => /management|finance|dispatch|inventory|pharmac/i.test(`${seat.moduleLabel} ${seat.title}`));
   const kinds = (kind: TeamNeed["kind"]) => data.needs.filter((need) => need.kind === kind).length;
+  // The low scores are in Team performance (29 Nov): by seat for the table; the list beside Who sold
+  // most keeps the stuck orders, late payments and empty seats.
+  const lowBySeat = new Map<number, TeamNeed[]>();
+  for (const need of data.needs)
+    if (need.kind === "score" && need.seatId !== null) lowBySeat.set(need.seatId, [...(lowBySeat.get(need.seatId) ?? []), need]);
+  const lowPeople = data.seats.filter((seat) => seat.person && lowBySeat.has(seat.seatId)).length;
+  const otherNeeds = data.needs.filter((need) => need.kind !== "score");
   // The list's title says what it holds (28 Nov: "Stuck in your team" stood over low scores only).
   const needWords = [
     kinds("sent_back") + kinds("held") + kinds("late") ? "stuck orders" : null,
     kinds("overdue") ? "late payments" : null,
     kinds("vacant") ? "empty seats" : null,
-    kinds("score") ? "low scores" : null,
   ].filter((one): one is string => Boolean(one));
   const needList = needWords.length > 1 ? `${needWords.slice(0, -1).join(", ")} and ${needWords[needWords.length - 1]}` : (needWords[0] ?? "");
   const needTitle =
@@ -608,6 +670,12 @@ export function MyTeamPage() {
   const showEveryone = everyone ?? own.every((seat) => seat.lead);
   const people = showEveryone || !deep ? data.seats : own;
   const showAll = chartAll ?? !(deep || data.seats.length > 24);
+  // Every seat on the chart while "See all" is on: the HQs are the seats with one, never a lead's
+  // (the company tree's count, so the button says the same number as the tree's).
+  const chartWhole = allHqs !== null || showAll;
+  // A phone's frame is narrow: "See all" puts each box's HQs one under another there.
+  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+  const hqCount = data.seats.filter((seat) => seat.area && !seat.lead).length;
   const whole = me?.role === "ceo" || me?.role === "admin";
   const places = placesOrders(me);
   const rootLead = data.seats.find((seat) => data.rootIds.includes(seat.unitId) && seat.lead);
@@ -873,17 +941,48 @@ export function MyTeamPage() {
       {/* Everyone in one table, right under the six figures, the charts after it (28 Nov, the flow:
           it sat below the charts, the team chart and the cards). Only its place changed. */}
       {selling && (
-        <Panel
-          title="Team performance"
-          note={`${data.seats.filter((seat) => seat.person && seat.today > 0).length} of ${data.seats.filter((seat) => seat.person).length} sold today · ${rangeWords}`}
-        >
-          <PerformanceTable
-            seats={data.seats}
-            units={data.units}
-            pace={pace}
-            seatHref={seatHref}
-          />
-        </Panel>
+        <section ref={tableAt} className="scroll-mt-4">
+          <Panel
+            title="Team performance"
+            note={`${data.seats.filter((seat) => seat.person && seat.today > 0).length} of ${data.seats.filter((seat) => seat.person).length} sold today · ${rangeWords}`}
+          >
+            {/* Everyone, or only the low scores, with what is low (29 Nov: their own list folded in). */}
+            {lowPeople > 0 && (
+              <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold" role="tablist" aria-label="Who">
+                  {(
+                    [
+                      [false, `Everyone (${data.seats.filter((seat) => seat.person).length})`],
+                      [true, `Low scores (${lowPeople})`],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={onlyLow === value}
+                      onClick={() => showLow(value)}
+                      className={`rounded-md px-2.5 py-1 ${onlyLow === value ? `bg-white shadow-sm ${value ? "text-rose-700" : "text-slate-900"}` : "text-slate-500 hover:text-slate-800"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {onlyLow ? "Below 60 this month, a gate failing or an improvement plan due · press one for their scorecard" : "A red mark opens their scorecard"}
+                </span>
+              </div>
+            )}
+            <PerformanceTable
+              seats={data.seats}
+              units={data.units}
+              pace={pace}
+              seatHref={seatHref}
+              low={lowBySeat}
+              onlyLow={onlyLow && lowPeople > 0}
+            />
+          </Panel>
+        </section>
       )}
 
       {selling && (
@@ -935,8 +1034,11 @@ export function MyTeamPage() {
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setChartAll(value)}
-                  className={`rounded-md px-2.5 py-1 ${showAll === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                  onClick={() => {
+                    setAllHqs(null);
+                    setChartAll(value);
+                  }}
+                  className={`rounded-md px-2.5 py-1 ${chartWhole === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
                 >
                   {label}
                 </button>
@@ -946,8 +1048,28 @@ export function MyTeamPage() {
           </span>
         }
       >
-        <ZoomBox height={showAll ? 560 : 420}>
-          <TeamChart board={data} seatHref={seatHref} unitHref={unitHref} compact={!showAll} />
+        {/* Opens readable; "See all 13 HQs" puts every HQ in view, pressed again back as it was
+            (Aryan, 29 Nov: "all 11 should show, or a See all option comes and then the 11 show"). */}
+        <ZoomBox
+          height={allHqs !== null && narrow ? 700 : chartWhole ? 560 : 420}
+          readable
+          view={chartWhole ? "everyone" : "teams"}
+          seeAll={
+            hqCount > 0
+              ? {
+                  count: hqCount,
+                  on: allHqs !== null,
+                  toggle: () => {
+                    if (allHqs) {
+                      setChartAll(allHqs.before);
+                      setAllHqs(null);
+                    } else setAllHqs({ before: chartAll });
+                  },
+                }
+              : null
+          }
+        >
+          <TeamChart board={data} seatHref={seatHref} unitHref={unitHref} compact={!chartWhole} stacked={allHqs !== null ? (narrow ? 1 : 4) : 0} />
         </ZoomBox>
       </Panel>
 
@@ -993,13 +1115,12 @@ export function MyTeamPage() {
               kinds("late") && `${kinds("late")} late`,
               kinds("overdue") && `${kinds("overdue")} unpaid`,
               kinds("vacant") && `${kinds("vacant")} empty`,
-              kinds("score") && `${kinds("score")} low score${kinds("score") === 1 ? "" : "s"}`,
             ]
               .filter(Boolean)
               .join(" · ")}
           >
             <Needs
-              needs={data.needs}
+              needs={otherNeeds}
               seatHref={seatHref}
               hqOf={(seatId) => {
                 const seat = data.seats.find((one) => one.seatId === seatId);
@@ -1007,6 +1128,19 @@ export function MyTeamPage() {
               }}
               personOf={(seatId) => data.seats.find((one) => one.seatId === seatId)?.person?.id ?? null}
             />
+            {/* The low scores were listed here; they are in Team performance now (29 Nov), a press away. */}
+            {lowPeople > 0 && (
+              <button
+                type="button"
+                onClick={() => showLow(true, true)}
+                className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg border border-rose-100 bg-rose-50/60 px-3 py-2 text-left text-[12.5px] text-rose-800 hover:bg-rose-50"
+              >
+                <span>
+                  <b className="font-semibold">{counted(lowPeople, "low score")}</b> · in Team performance, with what is low
+                </span>
+                <span className="shrink-0 font-semibold">Show them →</span>
+              </button>
+            )}
           </Panel>
         </div>
       )}
@@ -1069,7 +1203,8 @@ export function MyTeamPage() {
               color="bg-violet-500"
             />
           </Panel>
-          <Panel title="Time at each step" note="Average, for orders that moved on">
+          {/* Office hours, as Speed counts them (Aryan, 29 Nov): the road's on the clock. */}
+          <Panel title="Time at each step" note="Average in office hours, for orders that moved on">
             {data.stepTimes.length ? (
               <Bars
                 rows={(["management", "finance", "dispatch", "road"] as const)
@@ -1253,7 +1388,7 @@ export function TeamSeatPage() {
         stopped
           ? `${stopped} order${stopped === 1 ? "" : "s"} stopped (on hold or sent back): see why below.`
           : "Nothing stopped.",
-        `${seat.newCustomers} new customer${seat.newCustomers === 1 ? "" : "s"} in these days.`,
+        `${seat.newCustomers} customer${seat.newCustomers === 1 ? "" : "s"} added in these days.`,
         seat.owed
           ? `${shortPeso(seat.owed)} owed by their customers${seat.overdue ? `, ${shortPeso(seat.overdue)} of it past due` : ""}.`
           : "Their customers owe nothing.",
@@ -1425,9 +1560,12 @@ export function TeamSeatPage() {
           tint="bg-sky-50 text-sky-700"
           label="Delivered"
           value={count(seat.delivered)}
+          // How long in office hours, as Speed counts it (29 Nov): the road's on the clock.
           note={
             seat.oldest
-              ? `Oldest open ${waited(seat.oldest.since)} ${STEP_SHORT[seat.oldest.status] ?? ""}`
+              ? `Oldest open ${seat.oldest.minutes != null ? took(seat.oldest.minutes) : waited(seat.oldest.since)} ${STEP_SHORT[seat.oldest.status] ?? ""}${
+                  seat.oldest.minutes != null && seat.oldest.status !== "shipped" ? " (office hours)" : ""
+                }`
               : "Nothing waiting"
           }
           // Its tab, "Delivered this month", counts what this tile does when the days are this month's.
@@ -1438,7 +1576,7 @@ export function TeamSeatPage() {
           tint="bg-violet-50 text-violet-700"
           label="Customers"
           value={count(seat.customers)}
-          note={`+${seat.newCustomers} new`}
+          note={`+${seat.newCustomers} added`}
           onPress={() => openTab({ tab: "customers", stage: null, counted: null })}
         />
         <Tile

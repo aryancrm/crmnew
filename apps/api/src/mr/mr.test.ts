@@ -482,6 +482,24 @@ describe("expenses", () => {
     expect((await send("daniel", "/api/mr/expenses/rates", { rates: [{ workType: "hq", perDiem: 250, ta: 150 }] })).status).toBe(403);
     await ok("sarla", "/api/mr/expenses/rates", { rates: [{ workType: "hq", perDiem: 250, ta: 150 }] });
   });
+
+  it("offers no MedRep the Country Mentor head; a lead keeps it, and an expense already filed under it stays (29 Nov, decision 14)", async () => {
+    const heads = (await read<ExpenseMonth>("ryan", "/api/mr/expenses")).heads;
+    expect(heads.find((one) => one.code === "country_mentor")).toMatchObject({ name: "Country Mentor", offered: false });
+    expect(heads.find((one) => one.code === "er_meals")?.offered).toBe(true);
+    const refused = await form("ryan", "/api/mr/expenses", { day: today(), head: "country_mentor", amount: "300" }, BILL);
+    expect(refused.status).toBe(400);
+    // The team lead's list keeps it, and a lead may file under it.
+    expect((await read<ExpenseMonth>("daniel", "/api/mr/expenses")).heads.find((one) => one.code === "country_mentor")?.offered).toBe(true);
+    const filed = await form("daniel", "/api/mr/expenses", { day: today(), head: "country_mentor", amount: "300" }, BILL);
+    expect(filed.status, await filed.clone().text()).toBe(200);
+    // A MedRep's expense filed under it before keeps its head and its name.
+    await db.execute(
+      sql`insert into field_expense (person_id, day, head, amount, status) values (${ids.ryan}, ${today()}::date, 'country_mentor', 12300, 'pending')`,
+    );
+    const mine = await read<ExpenseMonth>("ryan", "/api/mr/expenses");
+    expect(mine.rows.find((one) => one.head === "country_mentor")).toMatchObject({ headName: "Country Mentor", claimed: 12300 });
+  });
 });
 
 describe("the tour plan", () => {

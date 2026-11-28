@@ -1027,6 +1027,11 @@ function ownDesk(me: Me): Space {
               "Doctors",
             ),
             fieldFolder("Calls", "My doctor calls"),
+            // His refills, as the Online desk has them in its menu (Aryan, 29 Nov: "do the same for
+            // the MedRep"): his doctors and the patients whose last order he sold (decision 9), with
+            // the Next refills tab of the days set by hand on his orders (decision 17). After Calls,
+            // so the phone's bottom bar keeps Home, Orders, Doctors and Calls.
+            { to: "/to-call", label: "Refills due", icon: Pill, badge: "refills", short: "Refills" },
             // What his customers owe, Collections' one split (29 Nov, the walk: the Home's "To
             // collect" opened nothing and Collections was in no menu).
             folder("My numbers", Gauge, [{ to: "/my/score", label: "My score", icon: Gauge }, salesLink, collectionsLink], "Numbers"),

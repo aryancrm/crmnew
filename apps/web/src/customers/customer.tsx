@@ -72,6 +72,7 @@ import {
   peso,
   timeLabel,
   useAction,
+  useOpenOnPress,
   manilaDay,
 } from "../ui";
 
@@ -193,6 +194,8 @@ export function Customer() {
   );
   const refillFirst = work.seller === "phone" && Boolean(refillCard);
   const doctorsFirst = customer.kind === "hospital" && (work.seller === "field" || work.seller === "lead");
+  // A doctor's patients, right beside what he bought (29 Nov, decision 8).
+  const sentPart: [string, ReactNode][] = data.sent ? [["sent", <SentPatients key="sent" data={data} />]] : [];
   // A customer known only from before this CRM: what they were given, at what price, their old
   // orders, invoices and payments come first (Aryan, 23 Nov: the office opened Zoho's Sales for
   // exactly this); the two empty "no orders yet" panels would only hide them.
@@ -201,9 +204,11 @@ export function Customer() {
       ? [
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
+          ...sentPart,
         ]
       : [
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
+          ...sentPart,
           ["medicines", <Medicines key="medicines" data={data} />],
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
         ];
@@ -448,6 +453,16 @@ export function Customer() {
         )}
         <Glance
           title={patient ? "Their medicines and money" : "Their buying"}
+          // A doctor's patients beside what he bought, a press away (29 Nov, decision 8): the
+          // figure is the panel's and My prescriptions' referral row's.
+          actions={
+            data.sent && data.sent.year.orders > 0 ? (
+              <a href="#sent" className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-[12px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100">
+                <HeartHandshake className="size-3.5" aria-hidden="true" />
+                Patients he sent: {peso(data.sent.year.value)} · {count(data.sent.year.orders)} {data.sent.year.orders === 1 ? "order" : "orders"}, 12 months
+              </a>
+            ) : undefined
+          }
           tiles={[
             // The old system's orders count in the big number (26 Nov: "Orders 0 · ₱0" read as a new
             // customer though they had bought three times); the small line says how many were there.
@@ -655,6 +670,125 @@ function Orders({ data, before }: { data: CustomerPage; before?: number }) {
         </details>
       )}
     </SectionPanel>
+  );
+}
+
+/** The patients a doctor sent (Aryan, 29 Nov, decision 8: "a doctor's own page shows the patients
+ *  he sent, beside what he bought, with their money"): the orders naming him as the doctor who sent
+ *  the patient, a guarantee letter's among them, as My prescriptions' and Headquarters' "Doctor
+ *  referral" rows count them (this month, the last 12 months, not paid yet: their figures), each
+ *  HQ's part when more than one; each order with its patient, its HQ, its value and where its money
+ *  stands. A row opens its order; the patient's name opens the patient. */
+function SentPatients({ data }: { data: CustomerPage }) {
+  const open = useOpenOnPress();
+  const sent = data.sent;
+  if (!sent) return null;
+  const here = `/customers/${data.customer.id}`;
+  const monthName = new Date(`${sent.month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
+  const orders = (n: number) => `${count(n)} ${n === 1 ? "order" : "orders"}`;
+  // Where an order's money stands, in the words of a doctor's history (29 Nov).
+  const state = (order: NonNullable<CustomerPage["sent"]>["orders"][number]) =>
+    order.orderId !== null && !order.invoiced
+      ? { word: "not invoiced yet", tone: "text-slate-500" }
+      : order.pending >= 100
+        ? { word: `${peso(order.pending)} not paid yet`, tone: "font-semibold text-amber-700" }
+        : order.orderId !== null
+          ? { word: "paid", tone: "text-emerald-700" }
+          : null;
+  return (
+    // The head's "Patients he sent" lands here.
+    <div id="sent" className="scroll-mt-24">
+      <SectionPanel icon={HeartHandshake} title={`Patients he sent · ${orders(sent.year.orders)} in 12 months`} flush>
+        {sent.year.orders === 0 ? (
+          <div className="p-4 sm:p-5">
+            <div className="rounded-xl border border-dashed border-slate-200">
+              <EmptyState title="No patient sent in the last 12 months.">
+                An order naming him as the doctor who sent the patient shows here, with its money.
+              </EmptyState>
+            </div>
+          </div>
+        ) : (
+          <>
+            <dl className="grid grid-cols-3 border-b border-slate-100">
+              <div className="min-w-0 border-r border-slate-100 px-3 py-3 sm:px-4">
+                <dt className="text-[11px] leading-tight font-semibold text-slate-500">{monthName}</dt>
+                <dd className="mt-0.5 text-[15px] font-bold tracking-tight text-slate-900 tabular-nums sm:text-lg">{peso(sent.thisMonth.value)}</dd>
+                <div className="text-[11px] text-slate-500">{orders(sent.thisMonth.orders)}</div>
+              </div>
+              <div className="min-w-0 border-r border-slate-100 px-3 py-3 sm:px-4">
+                <dt className="text-[11px] leading-tight font-semibold text-slate-500">Last 12 months</dt>
+                <dd className="mt-0.5 text-[15px] font-bold tracking-tight text-slate-900 tabular-nums sm:text-lg">{peso(sent.year.value)}</dd>
+                <div className="text-[11px] text-slate-500">
+                  {orders(sent.year.orders)} · {count(sent.year.patients)} {sent.year.patients === 1 ? "patient" : "patients"}
+                </div>
+              </div>
+              <div className="min-w-0 px-3 py-3 sm:px-4">
+                <dt className="text-[11px] leading-tight font-semibold text-slate-500">Not paid yet</dt>
+                <dd
+                  className={`mt-0.5 text-[15px] font-bold tracking-tight tabular-nums sm:text-lg ${sent.pending >= 100 ? "text-amber-700" : "text-slate-900"}`}
+                >
+                  {peso(sent.pending >= 100 ? sent.pending : 0)}
+                </dd>
+                {/* What waits for approval isn't invoiced yet: apart, never in "not paid yet". */}
+                <div className="text-[11px] text-slate-500">{sent.waiting > 0 ? `${peso(sent.waiting)} more not invoiced yet` : "invoiced, unpaid"}</div>
+              </div>
+            </dl>
+            {sent.hqs.length > 1 && (
+              <p className="border-b border-slate-100 px-4 py-2 text-[12px] text-slate-600 sm:px-5">
+                Through{" "}
+                {sent.hqs
+                  .map((one) => `${one.hq ?? one.person ?? "no HQ"} ${peso(one.value)} (${orders(one.orders)})`)
+                  .join(" · ")}
+              </p>
+            )}
+            <ul className="divide-y divide-slate-100">
+              {sent.orders.map((order) => {
+                const money = state(order);
+                return (
+                  // The patient's name whole, the order's value and where it stands on the right,
+                  // on a phone too (one card a row).
+                  <li
+                    key={`${order.code}-${order.day}`}
+                    onClick={order.orderId ? open(`/orders/${order.orderId}`) : undefined}
+                    className={`flex items-start gap-3 px-4 py-3 sm:px-5 ${order.orderId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      {order.patientId && order.patient ? (
+                        <Link
+                          to={`/customers/${order.patientId}`}
+                          state={{ from: here }}
+                          className="text-sm font-semibold break-words text-emerald-800 hover:underline"
+                        >
+                          {order.patient}
+                        </Link>
+                      ) : (
+                        <span className="text-sm font-semibold text-slate-700">{order.patient ?? "—"}</span>
+                      )}
+                      <div className="text-[11.5px] text-slate-500">
+                        {order.code} · {day(order.day)}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {[order.letter ? "Guarantee letter" : "Referral", order.hq, order.person].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                      <span className="text-sm font-semibold text-slate-900 tabular-nums">{peso(order.value)}</span>
+                      <span className={`${PILL} max-w-[9.5rem] bg-sky-50 text-right leading-tight whitespace-normal text-sky-700`}>{order.status}</span>
+                      {money && <span className={`text-[11.5px] ${money.tone}`}>{money.word}</span>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        {sent.older.orders > 0 && (
+          <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] text-slate-500 sm:px-5">
+            {orders(sent.older.orders)} ({peso(sent.older.value)}) before {day(sent.since)}: not in the figures above.
+          </p>
+        )}
+      </SectionPanel>
+    </div>
   );
 }
 

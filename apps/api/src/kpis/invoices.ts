@@ -39,6 +39,25 @@ export function invoicesSql(from: string, to: string): SQL {
 }
 
 
+/** An invoice of invoicesSql (alias `x`) that is its customer's first order ever: "New customers"
+ *  (Aryan, 29 Nov, decision 7: a first invoiced order, on every page that shows a figure of that
+ *  name; a figure counting customers added is "Customers added"). This CRM's invoice whose order is
+ *  the customer's first (no earlier order here, nor a Zoho order or invoice before it); a Zoho
+ *  invoice that is the customer's first invoice ever, with no order here before it. The same test
+ *  My KPIs counts with (kpis/service.ts) and lists (orders/my-kpis.ts). */
+export const firstOrderSql = sql`((x.source = 'crm'
+    and not exists (select 1 from sales_order e where e.customer_id = x.customer_id and e.id <> x.order_id
+      and e.status not in ('draft', 'cancelled') and (e.created_at < x.order_at or (e.created_at = x.order_at and e.id < x.order_id)))
+    and not exists (select 1 from past_order p where p.customer_id = x.customer_id and p.status <> 'void'
+      and p.ordered_on < (x.order_at at time zone 'Asia/Manila')::date)
+    and not exists (select 1 from book_doc b where b.customer_id = x.customer_id and b.kind = 'invoice' and b.zoho_id is not null
+      and b.status not in ('draft', 'void') and b.doc_date < (x.order_at at time zone 'Asia/Manila')::date))
+  or (x.source = 'zoho'
+    and not exists (select 1 from book_doc b where b.customer_id = x.customer_id and b.kind = 'invoice' and b.zoho_id is not null
+      and b.status not in ('draft', 'void') and b.voided_at is null and (b.doc_date < x.day or (b.doc_date = x.day and b.id < x.id)))
+    and not exists (select 1 from sales_order e where e.customer_id = x.customer_id and e.status not in ('draft', 'cancelled')
+      and (e.created_at at time zone 'Asia/Manila')::date < x.day)))`;
+
 export type PersonSales = { personId: number; sales: number; withVat: number; invoices: number; days: string[] };
 
 /** Each person's sales in the days as My KPIs counts them (without VAT, with VAT, how many

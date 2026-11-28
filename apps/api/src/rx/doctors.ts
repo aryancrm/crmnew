@@ -146,3 +146,55 @@ export function doctorsByPerson(db: Database, first: string, upTo: string): Prom
     return new Map(found.map(({ personId, ...month }) => [personId, month]));
   });
 }
+
+/** What is still not paid on orders from doctorOrders, and whether each is invoiced (29 Nov,
+ *  decision 8: a doctor's own page shows the patients he sent with the very money My
+ *  prescriptions' row and Headquarters show). The same two readings as Headquarters' lists
+ *  (team/headquarters.ts doctorOrdersWithPending): this CRM's open invoices less what was paid; a
+ *  Zoho order's invoices in the books (tied to it by its number) at their balance. Invoiced: this
+ *  CRM's order once its invoice is made, a Zoho order once the books hold an invoice for it or Zoho
+ *  says it was invoiced or delivered. Keyed `${origin}:${ref}`. */
+export async function doctorOrderMoney(
+  db: Database,
+  orders: { origin: "crm" | "zoho"; ref: number; status: string }[],
+): Promise<Map<string, { pending: number; invoiced: boolean }>> {
+  const out = new Map<string, { pending: number; invoiced: boolean }>();
+  if (!orders.length) return out;
+  const crm = orders.filter((one) => one.origin === "crm").map((one) => one.ref);
+  const zoho = orders.filter((one) => one.origin === "zoho").map((one) => one.ref);
+  const list = (ids: number[]) => (ids.length ? sql.join(ids.map((id) => sql`${id}`), sql`, `) : sql`0`);
+  const [owed, billed] = await Promise.all([
+    rows<{ origin: string; ref: number; pending: number }>(
+      db,
+      sql`select 'crm' as origin, i.order_id::int as ref, sum(i.total - i.paid)::float8 as pending from invoice i
+          where i.order_id in (${list(crm)}) and i.status = 'open' and i.total > i.paid group by i.order_id
+        union all
+        select 'zoho', p.id::int, sum(round(inv.balance * inv.fx_rate))::float8 from past_order p
+          join book_doc so on so.kind = 'sales_order' and so.number = p.code
+          join book_link l on l.to_doc = so.id or l.from_doc = so.id
+          join book_doc inv on inv.id = (case when l.to_doc = so.id then l.from_doc else l.to_doc end) and inv.kind = 'invoice'
+          where p.id in (${list(zoho)}) and inv.balance > 0 and inv.status not in ('void', 'draft') and inv.voided_at is null
+          group by p.id`,
+    ),
+    rows<{ origin: string; ref: number }>(
+      db,
+      sql`select 'crm' as origin, i.order_id::int as ref from invoice i where i.order_id in (${list(crm)}) and i.status <> 'cancelled'
+        union
+        select 'zoho', p.id::int from past_order p
+          join book_doc so on so.kind = 'sales_order' and so.number = p.code
+          join book_link l on l.to_doc = so.id or l.from_doc = so.id
+          join book_doc inv on inv.id = (case when l.to_doc = so.id then l.from_doc else l.to_doc end) and inv.kind = 'invoice'
+          where p.id in (${list(zoho)}) and inv.status not in ('void', 'draft') and inv.voided_at is null`,
+    ),
+  ]);
+  const pendingOf = new Map(owed.map((one) => [`${one.origin}:${one.ref}`, one.pending]));
+  const invoicedKeys = new Set(billed.map((one) => `${one.origin}:${one.ref}`));
+  for (const one of orders) {
+    const key = `${one.origin}:${one.ref}`;
+    out.set(key, {
+      pending: pendingOf.get(key) ?? 0,
+      invoiced: invoicedKeys.has(key) || (one.origin === "zoho" && ["invoiced", "partially_invoiced", "closed", "fulfilled"].includes(one.status)),
+    });
+  }
+  return out;
+}

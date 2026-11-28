@@ -8,15 +8,22 @@
 //
 // The next refill a person set (Aryan, 19 Nov): the one who took the order types the day the
 // medicines run out, and that day counts in place of the usual gap until the customer's next order.
+// It is asked on the order form too (29 Nov, decision 17: "Next refill", typed by the seller, never
+// suggested), and the hand-set days have their own list, soonest first ("Next refills").
+//
+// Whose list a customer is on (Aryan, 29 Nov, decision 9: "the Online desk's orders' refills go to
+// the Online desk, the MedRep's to the MedRep"): whoever sold their last order here. One customer
+// is on one list.
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, onlineDesk, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
+import type { Runner } from "../inventory/service";
 import { rxTelesales } from "../org/boxes";
-import { inForce, ledUnits } from "../org/service";
+import { creditedTo, inForce, ledUnits } from "../org/service";
 import { countBothOrders } from "../rx/doctors";
-import type { CustomerKind, Me, Refill, Reorders, ReorderState } from "../types";
+import type { CustomerKind, Me, NextRefills, Refill, Reorders, ReorderState } from "../types";
 import { CUSTOMER_ADD_ROLES, seen, team } from "./service";
 
 export const REORDER_STATES: ReorderState[] = ["soon", "due", "late", "at_risk", "lost"];
@@ -52,17 +59,13 @@ const refillCtes = (who: SQL, today: string) => sql`days as (
           else 'ok' end as state
       from q where ${today}::date - q.last <= 730)`;
 
-export async function reorders(
-  db: Database,
-  me: Me,
-  asked: { state?: string; kind?: string; area?: number },
-): Promise<Reorders> {
+/** Whose customers a person's list holds, worked out once for Customers to call and Next refills:
+ *  the `mine` CTE (with `team` and the refill CTEs after it) and what was asked. */
+function listOf(me: Me, asked: { kind?: string; area?: number }, today: string) {
   // The sellers' and their heads' list: a seller, a lead or head, the online desk, the CEO and
   // the Admin. Management, Finance and the warehouse have their own work.
   if (!["medrep", "online", "team_lead", "manager", "ceo", "admin"].includes(me.role))
     throw new Refusal(403, "not_allowed", "Customers to call is the sellers' and their heads' list.");
-  const today = todayManila();
-  const state = REORDER_STATES.find((one) => one === asked.state) ?? "due";
   const online = onlineDesk(me);
   const kind = (["hospital", "doctor", "patient", "drugstore", "distributor", "government"] as const).find((one) => one === asked.kind);
   // Patients are the online desk's; everyone else's list is the buying businesses and doctors.
@@ -86,41 +89,70 @@ export async function reorders(
         or exists (select 1 from sales_order o where o.customer_id = c.id and (o.medrep_id = ${me.id} or o.raised_by = ${me.id}))
         or exists (select 1 from lead l where l.customer_id = c.id and l.assigned_to = ${me.id}))`
     : sql`true`;
-
+  // Whose list a customer is on (Aryan, 29 Nov, decision 9: "the Online desk's orders' refills go to
+  // the Online desk, the MedRep's to the MedRep"): whoever sold their last order here, the person
+  // holding that order's seat today (as every page credits a sale). A seller's list keeps their own
+  // customers unless someone else sold the last order, and adds every customer whose last order they
+  // sold, of any kind (an Rx CHC's patients too); a lead's and a head's, their people's. One customer
+  // is on one list. A customer with no order here (Zoho's history only) stays where it was.
+  const seller = me.role === "medrep" || online;
+  const lead = me.role === "team_lead" || me.role === "manager";
+  const soldHere = seller ? sql`ls.seller = ${me.id}` : lead ? sql`ls.seller in (select id from team)` : null;
+  const mineIs: SQL = soldHere
+    ? sql`((${kindIs} and ${ownIs} and ${seen(me)} and (ls.seller is null or ${soldHere}))
+        or (${soldHere} and ${seller ? (kind ? sql`c.kind = ${kind}` : sql`true`) : kindIs}))`
+    : sql`(${kindIs} and ${ownIs} and ${seen(me)})`;
   const base = sql`${team(me)},
-    mine as (select c.id from customer c where c.active and ${kindIs} and ${areaIs} and ${ownIs} and ${seen(me)}),
+    last_sale as (select distinct on (o.customer_id) o.customer_id as cid, ${creditedTo(today)} as seller
+      from sales_order o where o.status not in ('draft', 'cancelled')
+      order by o.customer_id, coalesce(o.submitted_at, o.created_at) desc, o.id desc),
+    mine as (select c.id from customer c left join last_sale ls on ls.cid = c.id where c.active and ${areaIs} and ${mineIs}),
     ${refillCtes(sql`select id from mine`, today)}`;
+  return { base, kind, online };
+}
 
-  const [counts, list, areas, scope] = await Promise.all([
+/** A list's rows (alias `st` joined to `c` and `a`), as Customers to call and Next refills show them. */
+const rowColumns = (today: string) => sql`c.id::int as "customerId", c.name, c.kind, c.city, c.phone, a.name as area,
+    (select p.name from seat x join seat_holder h on h.seat_id = x.id and h.kind = 'holder' and ${inForce("h", today)}
+       join person p on p.id = h.person_id where x.area_id = c.area_id and x.active and not x.lead
+     order by h.starts_on desc limit 1) as seller,
+    to_char(st.last, 'YYYY-MM-DD') as "lastOn", st.orders, round(st.usual)::int as usual, st.since,
+    to_char(st.last + st.want::int, 'YYYY-MM-DD') as "expectedOn",
+    to_char(st."setOn", 'YYYY-MM-DD') as "setOn", case when st."setOn" is not null then c.refill_note end as "refillNote",
+    -- The field's visits (Aryan, 19 Nov: "which hospitals has he visited?"): the last one done, by
+    -- whom, and the next one planned.
+    (select to_char(v.day, 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'done' order by v.day desc, v.id desc limit 1) as "lastVisitOn",
+    (select p.name from visit v join person p on p.id = v.person_id where v.customer_id = c.id and v.status = 'done' order by v.day desc, v.id desc limit 1) as "lastVisitBy",
+    (select to_char(v.day, 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'planned' and v.day >= ${today}::date order by v.day limit 1) as "nextVisitOn",
+    case when st."setOn" is not null then (select p.name from person p where p.id = c.refill_set_by) end as "setBy", coalesce(st."lastTotal", 0)::float8 as "lastTotal",
+    -- What they took last time: this CRM's latest order, else the old system's.
+    coalesce(
+      (select string_agg(m.name || coalesce(' ' || m.strength, '') || ' × ' || i.qty, ', ' order by i.id)
+         from order_item i join medicine m on m.id = i.medicine_id
+        where i.order_id = (select o.id from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')
+          order by coalesce(o.submitted_at, o.created_at) desc limit 1)),
+      (select string_agg(pi.name || ' × ' || pi.qty, ', ' order by pi.id) from past_order_item pi
+        where pi.past_order_id = (select p.id from past_order p where p.customer_id = c.id and p.status <> 'void'
+          order by p.ordered_on desc, p.id desc limit 1))
+    ) as "lastItems"`;
+
+export async function reorders(
+  db: Database,
+  me: Me,
+  asked: { state?: string; kind?: string; area?: number },
+): Promise<Reorders> {
+  const today = todayManila();
+  const state = REORDER_STATES.find((one) => one === asked.state) ?? "due";
+  const { base, kind, online } = listOf(me, asked, today);
+
+  const [counts, list, areas, scope, hand] = await Promise.all([
     rows<{ state: ReorderState | "ok"; n: number; value: number }>(
       db,
       sql`${base} select state, count(*)::int as n, coalesce(sum("lastTotal"), 0)::float8 as value from st group by state`,
     ),
     rows<Reorders["rows"][number]>(
       db,
-      sql`${base} select c.id::int as "customerId", c.name, c.kind, c.city, c.phone, a.name as area,
-          (select p.name from seat x join seat_holder h on h.seat_id = x.id and h.kind = 'holder' and ${inForce("h", today)}
-             join person p on p.id = h.person_id where x.area_id = c.area_id and x.active and not x.lead
-           order by h.starts_on desc limit 1) as seller,
-          to_char(st.last, 'YYYY-MM-DD') as "lastOn", st.orders, round(st.usual)::int as usual, st.since,
-          to_char(st.last + st.want::int, 'YYYY-MM-DD') as "expectedOn",
-          to_char(st."setOn", 'YYYY-MM-DD') as "setOn", case when st."setOn" is not null then c.refill_note end as "refillNote",
-          -- The field's visits (Aryan, 19 Nov: "which hospitals has he visited?"): the last one done, by
-          -- whom, and the next one planned.
-          (select to_char(v.day, 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'done' order by v.day desc, v.id desc limit 1) as "lastVisitOn",
-          (select p.name from visit v join person p on p.id = v.person_id where v.customer_id = c.id and v.status = 'done' order by v.day desc, v.id desc limit 1) as "lastVisitBy",
-          (select to_char(v.day, 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'planned' and v.day >= ${today}::date order by v.day limit 1) as "nextVisitOn",
-          case when st."setOn" is not null then (select p.name from person p where p.id = c.refill_set_by) end as "setBy", coalesce(st."lastTotal", 0)::float8 as "lastTotal",
-          -- What they took last time: this CRM's latest order, else the old system's.
-          coalesce(
-            (select string_agg(m.name || coalesce(' ' || m.strength, '') || ' × ' || i.qty, ', ' order by i.id)
-               from order_item i join medicine m on m.id = i.medicine_id
-              where i.order_id = (select o.id from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')
-                order by coalesce(o.submitted_at, o.created_at) desc limit 1)),
-            (select string_agg(pi.name || ' × ' || pi.qty, ', ' order by pi.id) from past_order_item pi
-              where pi.past_order_id = (select p.id from past_order p where p.customer_id = c.id and p.status <> 'void'
-                order by p.ordered_on desc, p.id desc limit 1))
-          ) as "lastItems"
+      sql`${base} select ${rowColumns(today)}
         from st join customer c on c.id = st.cid left join area a on a.id = c.area_id
         where st.state = ${state}
         order by st."lastTotal" desc nulls last, st.since desc limit 200`,
@@ -141,6 +173,8 @@ export async function reorders(
             group by c.area_id, a.name order by count(*) filter (where st.state in ('late', 'at_risk')) desc, a.name limit 100`,
         ),
     scopeOf(db, me, today, online),
+    // The Next refills tab's count: the days set by hand that still count (29 Nov, decision 17).
+    rows<{ n: number }>(db, sql`${base} select count(*)::int as n from st where st."setOn" is not null`),
   ]);
   const of = (key: ReorderState | "ok") => counts.find((row) => row.state === key);
   return {
@@ -151,7 +185,28 @@ export async function reorders(
     rows: list,
     areas,
     scope,
+    handSet: hand[0]?.n ?? 0,
   };
+}
+
+/** GET /api/my/next-refills (29 Nov, Aryan: "there was a separate Next refill tab where you could see
+ *  whose refill is coming; do the same for the MedRep"): the customers of the same list whose next
+ *  refill was set by hand (on the order form, the case or their page) and still counts, the soonest
+ *  first; a day already passed with no order since comes first. */
+export async function nextRefills(db: Database, me: Me, asked: { kind?: string; area?: number }): Promise<NextRefills> {
+  const today = todayManila();
+  const { base, online } = listOf(me, asked, today);
+  const [list, scope] = await Promise.all([
+    rows<NextRefills["rows"][number]>(
+      db,
+      sql`${base} select ${rowColumns(today)}
+        from st join customer c on c.id = st.cid left join area a on a.id = c.area_id
+        where st."setOn" is not null
+        order by st."setOn", c.name, c.id limit 200`,
+    ),
+    scopeOf(db, me, today, online),
+  ]);
+  return { today, scope, rows: list };
 }
 
 /** Whose customers the list is, in the person's own words: their seat's area, the teams they
@@ -246,19 +301,35 @@ export async function setRefill(
   input: { on: string | null; note?: string | null },
 ): Promise<void> {
   allow(me, REFILL_ROLES, "set the next refill");
-  const today = todayManila();
   const [seenIt] = await rows<{ id: number }>(
     db,
     sql`${team(me)} select c.id::int as id from customer c where c.id = ${customerId} and c.active and ${seen(me)}`,
   );
   if (!seenIt) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
-  if (input.on !== null) {
-    if (input.on < today) throw new Refusal(400, "invalid", "That day has passed. Pick a day from today on.", "on");
-    const limit = new Date(`${today}T00:00:00Z`);
-    limit.setUTCFullYear(limit.getUTCFullYear() + 1);
-    if (input.on > limit.toISOString().slice(0, 10))
-      throw new Refusal(400, "invalid", "Pick a day within a year.", "on");
-  }
+  await keepRefill(db, me, customerId, input);
+}
+
+/** The day typed for a next refill, checked: from today on, within a year. `field` names where it
+ *  was typed (the customer's page "on", the order form "nextRefill.on"). */
+export function checkRefillDay(on: string, field = "on", today = todayManila()): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) throw new Refusal(400, "invalid", "Pick the day.", field);
+  if (on < today) throw new Refusal(400, "invalid", "That day has passed. Pick a day from today on.", field);
+  const limit = new Date(`${today}T00:00:00Z`);
+  limit.setUTCFullYear(limit.getUTCFullYear() + 1);
+  if (on > limit.toISOString().slice(0, 10)) throw new Refusal(400, "invalid", "Pick a day within a year.", field);
+}
+
+/** Writes a customer's next refill as set by hand by `me` (or clears it, with no day): the
+ *  customer's page, the case, and the order form on placing (29 Nov, decision 17), which calls it
+ *  inside its own transaction once the customer is known to be theirs. */
+export async function keepRefill(
+  db: Runner,
+  me: Me,
+  customerId: number,
+  input: { on: string | null; note?: string | null },
+  field = "on",
+): Promise<void> {
+  if (input.on !== null) checkRefillDay(input.on, field);
   const note = input.note?.trim().slice(0, 200) || null;
   await db.execute(
     input.on === null

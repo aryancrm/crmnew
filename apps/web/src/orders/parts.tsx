@@ -131,6 +131,12 @@ const WHY: Partial<Record<OrderAction, { title: string; button: string; hint: st
     button: "Cancel order",
     hint: "It stops for good and is kept. Management can bring it back later (Restore) while no money was given back on it.",
   },
+  // The MedRep's own order back before Management acts on it (Aryan, 29 Nov, decision 13).
+  withdraw: {
+    title: "Withdraw your order",
+    button: "Withdraw",
+    hint: "Management hasn't acted on it yet: it leaves their queue and is cancelled with your reason. Nothing is deleted: it stays under your cancelled orders. To order again, place a new one.",
+  },
   resume: {
     title: "Take off hold",
     button: "Take off hold",

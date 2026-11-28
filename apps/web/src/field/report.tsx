@@ -132,7 +132,8 @@ export function FieldReportPage() {
           <div className="mt-1 text-xs text-slate-500">over {t.fieldDays} days in the field</div>
         </div>
         <div className={`${CARD} p-4`}>
-          <div className="text-xs font-semibold text-slate-500">Seen as their class asks</div>
+          {/* An Rx CHC's listed doctor as his tier asks, any other by the class (29 Nov, decision 10). */}
+          <div className="text-xs font-semibold text-slate-500">Seen as their tier or class asks</div>
           <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">
             {t.seenEnough}
             <span className="text-sm font-medium text-slate-500"> of {t.customers}</span>

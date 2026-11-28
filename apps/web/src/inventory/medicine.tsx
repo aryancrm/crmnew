@@ -149,7 +149,17 @@ export function Medicine() {
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
         title={medicineLabel(medicine.name, medicine.strength)}
-        tags={<StatusPill row={{ status: data.status, expiringSoon }} />}
+        tags={
+          <>
+            <StatusPill row={{ status: data.status, expiringSoon }} />
+            {/* Archived, never deleted: off every list, its history kept (29 Nov, decision 15). */}
+            {!medicine.active && (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                Archived · off the lists
+              </span>
+            )}
+          </>
+        }
         // One way back: the bar above the title already goes to Medicines & stock (29 Nov, the walk:
         // "Back" and "All medicines" both went there).
         sub={medicine.sku ?? medicine.code}
@@ -194,6 +204,8 @@ export function Medicine() {
                   : "Room temperature",
             ],
             ["VAT", VAT[medicine.vat]],
+            // Never given as a sample (an antimicrobial; a non-medicine, 29 Nov, decision 15).
+            ["Samples", medicine.noSamples ? "Never given as a sample (still sold, still a gift)" : null],
             // The low-stock level shows once, beside the stock it is compared with (28 Nov, the walk:
             // it was here and in the figures below).
           ]}

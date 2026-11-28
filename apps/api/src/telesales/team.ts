@@ -10,6 +10,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
+import { firstOrderSql, invoicesSql } from "../kpis/invoices";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import type { Me, TelesalesTeam } from "../types";
@@ -65,16 +66,20 @@ export async function telesalesTeam(db: Database, me: Me): Promise<TelesalesTeam
             and (n.customer_id = k.customer_id or (k.customer_id is null and n.customer_text = k.customer_text))))::int as "callbacksDue",
         (select count(*) from ord where ord.seat = s.id and ord.day between ${first}::date and ${today}::date)::int as orders,
         (select count(*) from month m where m.seat = s.id)::int as customers,
-        -- New: the customer's first order or invoice with the company, by anyone, is this month.
+        -- New customers (Aryan, 29 Nov, decision 7: a first invoiced order, as My KPIs counts it): the
+        -- customers whose first order ever was invoiced this month from the seat (it was: whose first
+        -- order was placed this month).
+        (select count(distinct x.customer_id) from (${invoicesSql(first, today)}) x where x.seat_id = s.id and ${firstOrderSql})::int as "newCustomers",
+        -- Repeat: who ordered this month and before it too (an order or invoice before the 1st).
         (select count(*) from month m where m.seat = s.id
-          and not exists (select 1 from sales_order o where o.customer_id = m.customer and o.status not in ('draft', 'cancelled') and ${placed} < ${first}::date)
-          and not exists (select 1 from past_order po where po.customer_id = m.customer and po.status <> 'void' and po.ordered_on < ${first}::date)
+          and (exists (select 1 from sales_order o where o.customer_id = m.customer and o.status not in ('draft', 'cancelled') and ${placed} < ${first}::date)
+          or exists (select 1 from past_order po where po.customer_id = m.customer and po.status <> 'void' and po.ordered_on < ${first}::date)
           -- The sales view's two halves asked one by one (this CRM's invoices, Zoho's), each by its
           -- own index on the customer: the same answer as "no sale_invoice before", which read every
           -- Zoho invoice for every customer (13 seconds of this screen's 16, 22 Nov).
-          and not exists (select 1 from invoice i where i.customer_id = m.customer and i.status <> 'cancelled' and i.issued_on < ${first}::date)
-          and not exists (select 1 from book_doc d where d.customer_id = m.customer and d.kind = 'invoice' and d.zoho_id is not null
-            and d.status not in ('draft', 'void') and d.doc_date < ${first}::date))::int as "newCustomers",
+          or exists (select 1 from invoice i where i.customer_id = m.customer and i.status <> 'cancelled' and i.issued_on < ${first}::date)
+          or exists (select 1 from book_doc d where d.customer_id = m.customer and d.kind = 'invoice' and d.zoho_id is not null
+            and d.status not in ('draft', 'void') and d.doc_date < ${first}::date)))::int as "repeatCustomers",
         coalesce((select sum(i.total) from sale_invoice i where i.seat_id = s.id and i.status <> 'cancelled'
           and i.issued_on between ${first}::date and ${today}::date), 0)::float8 as sold,
         coalesce((select sum(i.total - i.paid) from sale_invoice i where i.seat_id = s.id and i.status = 'open' and i.total > i.paid), 0)::float8 as owed,
@@ -97,7 +102,7 @@ export async function telesalesTeam(db: Database, me: Me): Promise<TelesalesTeam
       orders: sum("orders"),
       conversion: callsMonth ? Math.round((sum("ordered") / callsMonth) * 100) : null,
       newCustomers: sum("newCustomers"),
-      repeatCustomers: sum("customers") - sum("newCustomers"),
+      repeatCustomers: sum("repeatCustomers"),
       sold: sum("sold"),
       owed: sum("owed"),
       stopped: sum("stopped"),

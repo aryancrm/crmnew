@@ -138,6 +138,7 @@ export function TeamChart({
   seatHref,
   unitHref,
   compact = false,
+  stacked = 0,
 }: {
   board: TeamBoard;
   seatHref: (seatId: number) => string;
@@ -145,6 +146,10 @@ export function TeamChart({
   unitHref?: (unitId: number) => string;
   /** Boxes only: for the whole company or a whole business. */
   compact?: boolean;
+  /** Each box's HQs in rows of this many under its lead, not all side by side, so every HQ fits in
+   *  view at a size that reads ("See all 13 HQs", Aryan, 29 Nov: a row of 13 fitted the frame at a
+   *  third, too small to read); one a row on a phone. */
+  stacked?: number;
 }) {
   const ids = new Set(board.units.map((unit) => unit.id));
   const tops = board.units.filter((unit) => unit.parentId === null || !ids.has(unit.parentId));
@@ -189,11 +194,25 @@ export function TeamChart({
     const kids = board.units.filter((one) => one.parentId === unit.id && under(one.id).length > 0);
     const below = (
       <>
-        {members.map((seat) => (
-          <li key={seat.seatId}>
-            <SeatBox seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+        {stacked > 0 && members.length > 1 ? (
+          // In rows under the box's lead, as the Home's chart lists a coach's people.
+          <li key="members">
+            <div
+              className="inline-grid gap-1.5 border-l-2 border-slate-200 pl-2"
+              style={{ gridTemplateColumns: `repeat(${Math.min(stacked, Math.ceil(Math.sqrt(members.length)))}, max-content)` }}
+            >
+              {members.map((seat) => (
+                <SeatBox key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+              ))}
+            </div>
           </li>
-        ))}
+        ) : (
+          members.map((seat) => (
+            <li key={seat.seatId}>
+              <SeatBox seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+            </li>
+          ))
+        )}
         {kids.map((kid) => (
           <li key={`u${kid.id}`}>{node(kid)}</li>
         ))}

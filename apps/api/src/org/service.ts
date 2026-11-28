@@ -1422,7 +1422,10 @@ const CHANNEL_KINDS: Record<string, string[]> = {
 async function claimCustomers(tx: Runner, areaId: number, cities: string[]): Promise<void> {
   if (!cities.length) return;
   await tx.execute(
+    // A lead's or head's own customer (no HQ, their own line: Aryan, 28 Nov) stays theirs when an
+    // area's towns change (29 Nov: a town change pulled them back into the town's HQ).
     sql`update customer set area_id = ${areaId} where area_id is null
+      and not exists (select 1 from person p where p.id = customer.added_by and p.role in ('team_lead', 'manager'))
       and lower(city) = any(string_to_array(${cities.map((city) => city.toLowerCase()).join("|")}, '|'))
       and kind = any(string_to_array(coalesce((select case c.code ${sql.raw(
         Object.entries(CHANNEL_KINDS)

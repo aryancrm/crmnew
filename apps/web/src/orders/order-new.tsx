@@ -344,6 +344,13 @@ const paperRank = (kind: PaperKind, patient: boolean) =>
 /** Today's date in Manila, as the API counts days. */
 const manilaToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+/** The next refill's quick days, as the Online desk's case offers them (customers/refill.tsx). */
+const REFILL_DAYS = [15, 30, 60, 90] as const;
+const plusDays = (day: string, days: number) => {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 const centavos = (text: string) => Math.round(Number(text.replace(/[,₱\s]/g, "")) * 100);
 const monthYear = (day: string) =>
   new Intl.DateTimeFormat("en-PH", {
@@ -517,6 +524,10 @@ export function OrderNew({
   const [glNumber, setGlNumber] = useState("");
   const [glAmount, setGlAmount] = useState("");
   const [paymentTerm, setPaymentTerm] = useState("");
+  // "Next refill" (Aryan, 29 Nov, decision 17: "keep it manual, no system rhythm"): the day typed by
+  // the seller, never suggested, and a note; on placing it is the customer's refill set by hand.
+  const [refillOn, setRefillOn] = useState("");
+  const [refillNote, setRefillNote] = useState("");
   // How the terms are given: from the list, as a number of days, or as a date to pay by.
   const [termMode, setTermMode] = useState<"list" | "__days" | "__date">("list");
   // A lead ordering in a MedRep's name books it under that MedRep's channel and area.
@@ -892,14 +903,22 @@ export function OrderNew({
   const medicines = catalogue.data?.rows ?? [];
   const byId = useMemo(() => new Map(medicines.map((row) => [row.id, row])), [medicines]);
   const stockOf = (id: number) => stock.data?.medicines.find((row) => row.id === id);
+  // A patient buys (their own order, or one for one patient through a hospital or a doctor): the
+  // patient's price, or "Other price" with its reason (Aryan, 29 Nov, decision 11: "why say the
+  // distributor price separately? We give the patient some other price: it goes in Other price, and
+  // only there a reason must be written"). The Distributor, Doctor, Hospital and Drugstore prices
+  // aren't offered; the patients' offers and a running promo stay. The API keeps the same rule.
+  const patientPrices = isPatientType(orderType) || picked?.kind === "patient" || patientOrder;
+  /** Whose prices and offers the lines take: the patient's on a patient's order. */
+  const buyerKind: string | null = patientPrices ? "patient" : (picked?.kind ?? null);
   /** The offer running for this buyer on a medicine: one for their kind first, else every
    *  buyer's (the server picks the same). */
   const offerOf = (row: CatalogueRow) =>
-    (row.offers ?? []).find((one) => picked && one.buyerKind === picked.kind) ??
+    (row.offers ?? []).find((one) => buyerKind && one.buyerKind === buyerKind) ??
     (row.offers ?? []).find((one) => one.buyerKind === null) ??
     null;
   const pricesOf = (row: CatalogueRow) => {
-    const usual = picked ? USUAL[picked.kind] : "";
+    const usual = patientPrices ? "patient" : picked ? USUAL[picked.kind] : "";
     const offer = offerOf(row);
     const options = [
       // An offer's own price (the Christmas offers' "customer pays") comes first.
@@ -907,7 +926,7 @@ export function OrderNew({
         ? [{ kind: "offer", label: offer.name, amount: offer.price }]
         : []),
       ...(catalogue.data?.buyerTypes ?? [])
-        .filter((type) => row.prices[type.key] !== undefined)
+        .filter((type) => row.prices[type.key] !== undefined && (!patientPrices || type.key === "patient"))
         .map((type) => ({
           kind: type.key as string,
           label: type.label,
@@ -935,6 +954,23 @@ export function OrderNew({
     const row = byId.get(line.medicineId);
     return row ? (pricesOf(row).find((option) => option.kind === line.priceKind)?.amount ?? 0) : 0;
   };
+  // A line at a price no longer offered (the order became a patient's after its medicines were
+  // added): it moves to the first one offered, the patient's price (29 Nov, decision 11).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when whose prices they are changes
+  useEffect(() => {
+    if (!catalogue.data) return;
+    setLines((all) => {
+      let moved = false;
+      const now = all.map((line) => {
+        const row = byId.get(line.medicineId);
+        const options = row ? pricesOf(row) : [];
+        if (!row || !options.length || options.some((option) => option.kind === line.priceKind)) return line;
+        moved = true;
+        return { ...line, priceKind: options[0]?.kind ?? line.priceKind };
+      });
+      return moved ? now : all;
+    });
+  }, [patientPrices, buyerKind, catalogue.data, lines.length]);
   // Any order whose buyer shows a senior citizen's or PWD's ID takes their price (Aryan, 17 Nov).
   const withRelief = Boolean(relief);
   // An SC/PWD line: the lowest of the law's price (the patient price less VAT and 20%), a promo
@@ -1084,6 +1120,9 @@ export function OrderNew({
   const proofNote = noProofNote.trim() || (!noProof && orderTerms === "cod" ? "Pays on delivery" : "");
   const paysOnDelivery = !noProof && orderTerms === "cod";
   const forPatient = isPatientType(orderType) || picked?.kind === "patient" || patientOrder;
+  // "Next refill" is asked on a patient's order and a doctor's own buying (29 Nov, decision 17), on a
+  // new order (not a fix, nor Management's change).
+  const refillAsked = !fixId && !management && Boolean(picked && (picked.kind === "patient" || picked.kind === "doctor"));
   // What a sent-back order already has on file counts (its prescription stays on the order).
   const onFile = new Set((fixing.data?.papers ?? []).map((paper) => paper.kind));
   // The papers Management named when it sent the order back, not on the order yet.
@@ -1210,6 +1249,8 @@ export function OrderNew({
     let id = 0;
     const body: OrderInput = {
       customerId: customerId ?? 0,
+      // The day the seller typed for their next refill (decision 17), on a new order only.
+      nextRefill: refillAsked && refillOn ? { on: refillOn, note: refillNote.trim() || null } : null,
       ...(forWhom.data?.can ? { medrepId } : {}),
       items: lines.filter((line) => !(line.free && offerTakes(line.medicineId))).map((line) => ({
         medicineId: line.medicineId,
@@ -2336,8 +2377,9 @@ export function OrderNew({
         aside={
           picked ? (
             <span className="text-[11px] text-ink-2">
-              {catalogue.data.buyerTypes.find((type) => type.key === USUAL[picked.kind])?.label}{" "}
-              prices first
+              {patientPrices
+                ? "The patient's price, or Other price with why"
+                : `${catalogue.data.buyerTypes.find((type) => type.key === USUAL[picked.kind])?.label ?? ""} prices first`}
             </span>
           ) : undefined
         }
@@ -2350,7 +2392,7 @@ export function OrderNew({
 
         <MedicineFinder
           id="order-medicine"
-          buyer={(picked ? USUAL[picked.kind] : "patient") as BuyerType}
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : "patient") as BuyerType}
           catalogue={{ ...catalogue.data, rows: medicines }}
           taken={lines.map((line) => line.medicineId)}
           takenWhy="Already on the order"
@@ -2556,6 +2598,8 @@ export function OrderNew({
           const each = eachOf(line);
           const below = line.lower && each < list;
           const option = pricesOf(row).find((item) => item.kind === line.priceKind);
+          // A patient's order (not SC/PWD's: the law sets that price) offers "Other price" (decision 11).
+          const otherTile = patientPrices && !withRelief;
           return (
             <div key={line.key} className={`${BOX} flex flex-col gap-3`}>
               <div className="flex justify-between gap-3">
@@ -2629,13 +2673,17 @@ export function OrderNew({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {pricesOf(row).map((item) => {
-                    const on = line.priceKind === item.kind;
+                    // A patient's "Other price" is a choice of its own (decision 11): while it is
+                    // picked, the list price under it isn't.
+                    const on = line.priceKind === item.kind && !(otherTile && line.lower);
                     return (
                       <button
                         key={item.kind}
                         type="button"
                         aria-pressed={on}
-                        onClick={() => change(line.key, { priceKind: item.kind })}
+                        onClick={() =>
+                          change(line.key, { priceKind: item.kind, ...(otherTile ? { lower: false, given: "", reason: "" } : {}) })
+                        }
                         className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${on ? "border-2 border-brand bg-emerald-50" : "border border-slate-200 bg-white hover:border-slate-300"}`}
                       >
                         <span
@@ -2649,6 +2697,26 @@ export function OrderNew({
                       </button>
                     );
                   })}
+                  {/* A patient's order: the patient's price, or Other price with its reason (Aryan,
+                      29 Nov, decision 11), in place of the other kinds' lists. */}
+                  {otherTile && pricesOf(row).length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={line.lower}
+                      onClick={() =>
+                        change(line.key, {
+                          lower: true,
+                          given: line.given || String(listOf(line) / 100),
+                        })
+                      }
+                      className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${line.lower ? "border-2 border-amber-500 bg-amber-50" : "border border-dashed border-slate-300 bg-white hover:border-slate-400"}`}
+                    >
+                      <span className={`block text-[10px] ${line.lower ? "font-semibold text-amber-900" : "text-slate-500"}`}>Other price</span>
+                      <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
+                        {line.lower && line.given.trim() ? peso(centavos(line.given)) : "Type it"}
+                      </span>
+                    </button>
+                  )}
                   {pricesOf(row).length === 0 && (
                     <span className="text-xs text-rose-700">
                       No price set for this medicine yet. Ask Management.
@@ -2709,20 +2777,26 @@ export function OrderNew({
                 <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-amber-900">
-                      {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
-                      {option ? `the ${option.label.toLowerCase()} price` : "these"}
+                      {otherTile
+                        ? `Other price · the patient's price is ${peso(list)}`
+                        : (
+                          <>
+                            {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
+                            {option ? `the ${option.label.toLowerCase()} price` : "these"}
+                          </>
+                        )}
                     </span>
                     <button
                       type="button"
                       onClick={() => change(line.key, { lower: false, given: "", reason: "" })}
                       className="text-[11px] font-medium text-amber-800 hover:underline"
                     >
-                      Use the price
+                      {otherTile ? "Use the patient's price" : "Use the price"}
                     </button>
                   </div>
                   <label className="flex flex-col gap-1">
                     <span className="text-[11px] text-amber-900">
-                      {orderType === "po" ? "Their PO price (₱ each)" : "You gave it at (₱ each)"}
+                      {orderType === "po" ? "Their PO price (₱ each)" : otherTile ? "The patient pays (₱ each)" : "You gave it at (₱ each)"}
                     </span>
                     <input
                       inputMode="decimal"
@@ -2735,12 +2809,12 @@ export function OrderNew({
                     <div className="text-xs text-rose-700">{lineError(index, "unitPrice")}</div>
                   )}
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-amber-900">Why</span>
+                    <span className="text-[11px] text-amber-900">{otherTile ? "Why (needed)" : "Why"}</span>
                     <input
                       value={line.reason}
                       onChange={(event) => change(line.key, { reason: event.target.value })}
                       className={FIELD}
-                      placeholder="e.g. Hospital asked to match their last order"
+                      placeholder={otherTile ? "e.g. the price the doctor promised the patient" : "e.g. Hospital asked to match their last order"}
                     />
                   </label>
                   {lineError(index, "reason") && (
@@ -2766,7 +2840,7 @@ export function OrderNew({
                       {relief?.kind === "pwd" ? "PWD" : "Senior citizen"} price {peso(each)}{" "}
                       (patient price {peso(reliefBase(line))}, no VAT, 20% off)
                     </span>
-                  ) : (
+                  ) : otherTile ? null : (
                     <button
                       type="button"
                       onClick={() =>
@@ -2807,6 +2881,68 @@ export function OrderNew({
             </div>
           );
         })}
+        {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
+            the order; keep it manual in the MedRep's order too"): the case's own question, in its
+            words, empty until the seller types it. Optional. */}
+        {refillAsked && (
+          <div className={`${BOX} flex flex-col gap-2`}>
+            <div className="text-[12px] font-semibold tracking-wide text-slate-500 uppercase">Follow-up · next refill</div>
+            <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
+            <div className="flex flex-wrap gap-1.5">
+              {REFILL_DAYS.map((days) => {
+                const day = plusDays(manilaToday(), days);
+                return (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => setRefillOn(day)}
+                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${refillOn === day ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100"}`}
+                  >
+                    {days} days
+                  </button>
+                );
+              })}
+            </div>
+            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
+              Day
+              <input
+                type="date"
+                aria-label="Next refill day"
+                // The case's own fields (customers/refill.tsx), so both questions look alike.
+                className="field h-9 w-auto"
+                min={manilaToday()}
+                value={refillOn}
+                onChange={(event) => setRefillOn(event.target.value)}
+              />
+              {refillOn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefillOn("");
+                    setRefillNote("");
+                  }}
+                  className="text-[12px] font-medium text-slate-500 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </label>
+            {action.at("nextRefill.on") && <div className="text-xs text-rose-700">{action.at("nextRefill.on")}</div>}
+            <input
+              className="field h-9"
+              aria-label="Next refill note"
+              placeholder="Note (optional), e.g. 30 tablets, 1 a day"
+              maxLength={200}
+              value={refillNote}
+              onChange={(event) => setRefillNote(event.target.value)}
+            />
+            <div className="text-[11px] text-slate-500">
+              {refillOn
+                ? `Their next refill: ${dayLabel(refillOn)}. It is kept on ${picked?.name ?? "the customer"} once the order is placed, and shows on your refills.`
+                : "Optional. Set it and it shows on your refills, their page and My doctors."}
+            </div>
+          </div>
+        )}
       </Part>
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
@@ -3150,6 +3286,9 @@ export function OrderNew({
                   // The doctor who sent them, or who is named on it (28 Nov: the window left it out).
                   ...(doctor ? ([[source === REFERRAL_SOURCE ? "Sent by" : "Doctor", doctor.name]] as const) : []),
                   ["Date needed", expectedOn ? dayLabel(expectedOn) : ""],
+                  ...(refillAsked && refillOn
+                    ? ([["Next refill", `${dayLabel(refillOn)}${refillNote.trim() ? ` · ${refillNote.trim()}` : ""}`]] as const)
+                    : []),
                   ["Deliver to", address],
                   [
                     "Documents",

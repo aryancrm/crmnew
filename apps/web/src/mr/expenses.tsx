@@ -80,7 +80,8 @@ export function MrExpensesPage() {
         )}
         <select aria-label="Head" className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={head} onChange={(event) => setHead(event.target.value)}>
           <option value="">All</option>
-          {data.heads.filter((one) => one.active).map((one) => (
+          {/* The heads in use, and any the month's lines were filed under (an old one keeps its name). */}
+          {data.heads.filter((one) => one.active || data.rows.some((row) => row.head === one.code)).map((one) => (
             <option key={one.code} value={one.code}>{one.name}</option>
           ))}
         </select>
@@ -197,7 +198,8 @@ function AddExpense({ data, onClose }: { data: ExpenseMonth; onClose: () => void
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const heads = data.heads.filter((one) => one.active && !one.allowance);
+  // The heads this person may add ("Country Mentor" is no MedRep's head, 29 Nov, decision 14).
+  const heads = data.heads.filter((one) => (one.offered ?? one.active) && !one.allowance);
   const needsBill = heads.find((one) => one.code === head)?.needsBill ?? true;
   return (
     <Dialog title="Add expense" onClose={onClose} busy={action.busy}>

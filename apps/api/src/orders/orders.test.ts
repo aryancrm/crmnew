@@ -271,10 +271,11 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
     const noPo = await place("ryan", { customerId: hospital, items: [line()], type: "no_po" });
     detail = await order("ryan", noPo.body.id);
     expect(detail.paperList.find((row) => row.kind === "po")?.needed).toBe(false);
-    // A patient's type for a hospital: an order for one patient, their prescription and ID asked.
+    // A patient's type for a hospital: an order for one patient, their prescription and ID asked;
+    // the patient's price (29 Nov, decision 11).
     const forPatient = await place("ryan", {
       customerId: hospital,
-      items: [line()],
+      items: [line({ priceKind: "patient" })],
       type: "patient",
       patientName: "Lito Ramos",
     });
@@ -306,9 +307,10 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
   });
 });
 
-describe("a guarantee letter's amount (Aryan, 19 Nov)", () => {
-  it("is written when the letter is in, by the order's MedRep, Management or Finance", async () => {
-    const gl = { customerId: hospital, items: [line()], type: "gl", patientName: "Lito Ramos", source: "DSWD" };
+describe("a guarantee letter's amount (Aryan, 19 Nov; only PAP writes it, 29 Nov)", () => {
+  it("is written when the letter is in, by PAP (here the Admin); the order's MedRep sees it", async () => {
+    // A guarantee letter's order is a patient's: the patient's price (29 Nov, decision 11).
+    const gl = { customerId: hospital, items: [line({ priceKind: "patient" })], type: "gl", patientName: "Lito Ramos", source: "DSWD" };
     // A seller doesn't place it himself: a guarantee letter is PAP's work (22 Nov), and the server
     // says so as the form does. (Here the Admin places it for him, so the letter's amount is tried.)
     expect((await place("ryan", gl)).status).toBe(403);
@@ -318,14 +320,16 @@ describe("a guarantee letter's amount (Aryan, 19 Nov)", () => {
     const id = made.body.id;
     expect((await order("ryan", id)).order.glAmount).toBeNull();
     expect((await post("jane", `/api/orders/${id}/gl`, { amount: 100 })).status).not.toBe(200);
-    const wrote = await post("ryan", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
+    // The seller sees it and can't change it (decision 12, 29 Nov: it was his to write).
+    expect((await post("ryan", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 })).status).toBe(403);
+    const wrote = await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
     const detail = await order("fiona", id);
-    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Ryan" });
+    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Admin" });
     expect(detail.events.some((event) => event.message.includes("DSWD-2026-0042"))).toBe(true);
     // Not on another kind of order.
     const other = await place("ryan", { customerId: hospital, items: [line()], type: "no_po" });
-    expect((await post("ryan", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
+    expect((await post("admin", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
   });
 });
 

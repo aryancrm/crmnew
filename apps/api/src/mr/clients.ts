@@ -22,6 +22,9 @@ import { customerOrders, lastVisits } from "./visits";
 import { notify } from "../notify/service";
 import { customerCalls } from "../calls/service";
 import { countBothOrders } from "../rx/doctors";
+import { inForce } from "../org/service";
+import { hqOf } from "../team/hq-name";
+import { TIER_VISITS } from "./tiers";
 import {
   CATEGORIES,
   CLIENT_KINDS,
@@ -215,13 +218,30 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
       ${clientFrom} where c.id = ${id}`,
   );
   if (!found) throw new Refusal(404, "not_found", "No such customer.");
-  const [history, orders, owed, calls, phone] = await Promise.all([
+  const today = todayManila();
+  const [history, orders, owed, calls, phone, tiers] = await Promise.all([
     lastVisits(db, id),
     customerOrders(db, id, 10),
     moneyOf(db, [id]),
     rows<{ n: number }>(db, sql`select count(*)::int as n from visit where customer_id = ${id} and status = 'done'`),
     // The phone calls logged on this customer count as calls too (29 Nov, C2: calls/service.ts).
     customerCalls(db, me, id),
+    // A doctor's tier on each Rx CHC list holding him: it decides his visits a month (29 Nov,
+    // decision 10), with what the list's holder closed this month (as My doctors counts it).
+    known.kind === "doctor"
+      ? rows<{ seatId: number; tier: 1 | 2 | 3; area: string | null; person: string | null; done: number; mine: boolean }>(
+          db,
+          sql`select l.seat_id::int as "seatId", l.tier::int as tier, a.name as area, hp.name as person,
+              (select count(*)::int from visit v where v.customer_id = ${id} and v.person_id = hp.id and v.status = 'done'
+                and v.day >= ${`${today.slice(0, 7)}-01`}::date) as done,
+              exists (select 1 from seat_holder h where h.seat_id = l.seat_id and h.person_id = ${me.id} and ${inForce("h", today)}) as mine
+            from doctor_list l join seat s on s.id = l.seat_id left join area a on a.id = s.area_id
+              left join lateral (select p.id, p.name from seat_holder h join person p on p.id = h.person_id
+                where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", today)} order by h.starts_on desc, h.id desc limit 1) hp on true
+            where l.customer_id = ${id} and l.ended_at is null
+            order by 6 desc, l.tier, l.seat_id`,
+        )
+      : Promise.resolve([]),
   ]);
   const member = (access === "mr" || access === "lead") && !me.viewedBy;
   const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
@@ -234,6 +254,7 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
     owed: { total: money?.owed ?? 0, overdue: money?.overdue ?? 0 },
     calls: (calls[0]?.n ?? 0) + phone.count,
     phoneCalls: phone.count,
+    tiers: tiers.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.person) : null, visits: TIER_VISITS[one.tier] })),
     can: {
       profile: member || (lead && !me.viewedBy),
       category: lead && !me.viewedBy,

@@ -628,7 +628,17 @@ function ProfileDialog({ data, onClose }: { data: ClientPage; onClose: () => voi
         </Label>
         {text("prefTime", "Preferred time", "9–11 AM")}
         <Label text="Visits a month" error={action.at("visitsAMonth")}>
-          <input type="number" min={0} max={31} className={FIELD} value={input.visitsAMonth ?? ""} onChange={(event) => patch({ visitsAMonth: event.target.value === "" ? null : Number(event.target.value) })} />
+          {/* A doctor on an Rx CHC's list: his tier decides it (29 Nov, decision 10), changed on My doctors. */}
+          {data.tiers?.length ? (
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
+              {data.tiers
+                .map((one) => `${one.visits} a month: Tier ${one.tier}${one.mine ? "" : ` on ${[one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`}`)
+                .join("; ")}
+              . The tier decides it; it is changed on My doctors.
+            </p>
+          ) : (
+            <input type="number" min={0} max={31} className={FIELD} value={input.visitsAMonth ?? ""} onChange={(event) => patch({ visitsAMonth: event.target.value === "" ? null : Number(event.target.value) })} />
+          )}
         </Label>
         <div className="sm:col-span-2">
           <Problem message={action.general(["category", "firmId", "qualification", "firmType", "contactPerson", "zone", "prefDays", "prefTime", "visitsAMonth"])} />
@@ -699,10 +709,24 @@ export function FieldPanel({ data }: { data: ClientPage }) {
       )}
       <div className="grid gap-2 text-[13px] sm:grid-cols-2">
         <Info label="Best day / time">{[c.prefDays.map((d) => DAY_WORDS[d as keyof typeof DAY_WORDS] ?? d).join(", "), c.prefTime].filter(Boolean).join(" · ") || "Not set yet"}</Info>
-        {/* Calls in all: the visits closed and the phone calls logged on the customer (29 Nov, C2). */}
+        {/* Calls in all: the visits closed and the phone calls logged on the customer (29 Nov, C2).
+            A doctor on an Rx CHC's list: his tier decides his visits a month, as My doctors, the
+            tour plan and My score count them (29 Nov, decision 10); the one looking's own first. */}
         <Info label="Visits a month">
-          {c.visitsAMonth ?? "—"} · {data.calls} {data.calls === 1 ? "call" : "calls"} in all
-          {data.phoneCalls ? ` (${data.phoneCalls} by phone)` : ""}
+          {data.tiers?.length ? (
+            data.tiers.map((one) => (
+              <span key={one.seatId} className="block">
+                {one.visits} (Tier {one.tier}
+                {one.mine ? "" : ` on ${[one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`}) · {one.done} done this month
+              </span>
+            ))
+          ) : (
+            <span className="block">{c.visitsAMonth ?? "—"}</span>
+          )}
+          <span className="block text-[12px] text-slate-500">
+            {data.calls} {data.calls === 1 ? "call" : "calls"} in all
+            {data.phoneCalls ? ` (${data.phoneCalls} by phone)` : ""}
+          </span>
         </Info>
         <Info label="Place">{c.pin ? <a className="text-sky-700 hover:underline" href={directions(c)} target="_blank" rel="noreferrer">Pinned · directions</a> : "Not pinned yet (pinned from a check-in)"}</Info>
         {c.contactPerson && <Info label="Contact person">{c.contactPerson}</Info>}

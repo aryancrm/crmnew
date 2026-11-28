@@ -285,12 +285,14 @@ export const FIELD: Recipe = {
       key: "calls", label: "Calls a field day", how: "Calls closed ÷ field days (days with Start working)", weight: 30, unit: "count", better: "high",
       bands: countBands(30, [8, 6, 4, 2]),
     },
+    // An Rx CHC's doctors on their list count by their tier, the tier winning over a class (Aryan,
+    // 29 Nov, decision 10: one doctor reads the same here and on My doctors).
     {
-      key: "coverage", label: "Coverage · classed customers seen", how: "Customers with a visit class (A–D) seen at least once this month ÷ all of them", weight: 25, unit: "%", better: "high",
+      key: "coverage", label: "Coverage · customers seen (tier or class)", how: "Customers with a visit class (A–D), and the doctors on an Rx CHC's list, seen at least once this month ÷ all of them", weight: 25, unit: "%", better: "high",
       bands: pctBands(25),
     },
     {
-      key: "frequency", label: "Frequency · seen as often as the class asks", how: "Classed customers seen A 4, B 2, C and D once this month ÷ all of them", weight: 20, unit: "%", better: "high",
+      key: "frequency", label: "Frequency · seen as often as the tier or class asks", how: "Seen this month as often as asked: class A 4, B 2, C and D once; a listed doctor by his tier (Tier 1 four, Tier 2 twice, Tier 3 once) ÷ all of them", weight: 20, unit: "%", better: "high",
       bands: pctBands(20),
     },
     {

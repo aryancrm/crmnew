@@ -4,6 +4,7 @@
 // company as eight summaries, each opening its app; the channels against their targets; and
 // what needs the CEO now. One read, `/api/ceo/home`.
 
+import { minutesWords } from "../mr/parts";
 import type { CeoAlert, CeoHome as Data, MoneySummary, PaceTone } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -461,7 +462,8 @@ export function CeoHomePage() {
         <OrdersBox
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",
-            orders.oldestHours ? `oldest ${orders.oldestHours}h` : null,
+            // In office hours, as Speed and the heads' Homes say it (29 Nov: one rule).
+            orders.oldestMinutes ? `oldest ${minutesWords(orders.oldestMinutes)} in office hours` : orders.oldestHours ? `oldest ${orders.oldestHours}h` : null,
             orders.stuck ? `${num(orders.stuck)} stuck over 2 days` : null,
           ]
             .filter(Boolean)

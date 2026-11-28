@@ -99,25 +99,33 @@ describe("the month's days", () => {
 });
 
 describe("Orders right now", () => {
-  const now = Date.parse("2026-11-28T16:00:00Z");
-  const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
-  it("says what waits for a decision, the oldest and the late ones", () => {
+  // The oldest open order's wait as Speed counts it (29 Nov): the board's, in office hours at a desk
+  // (it was the plain clock's "oldest 12h" for an order left overnight), on the clock on the road.
+  it("says what waits for a decision, the oldest in office hours and the late ones", () => {
     const board = {
       stagesNow: { management: 8, finance: 3, dispatch: 1, road: 0, held: 0, sentBack: 0 },
-      seats: [
-        seat({ seatId: 1, oldest: { status: "pending_approval", since: hoursAgo(12) } }),
-        seat({ seatId: 2, oldest: { status: "finance_check", since: hoursAgo(3) } }),
-        // On hold is stopped, not open at a step: not the oldest open order.
-        seat({ seatId: 3, oldest: { status: "on_hold", since: hoursAgo(90) } }),
-      ],
+      oldestOpen: { status: "pending_approval" as const, since: "2026-11-27T22:00:00Z", minutes: 200 },
       needs: [{ kind: "late" }, { kind: "overdue" }] as TeamBoard["needs"],
     };
-    expect(ordersNowLine(board, now)).toEqual({ line: "11 waiting for a decision · oldest 12h · 1 late", late: 1, decide: 11 });
+    expect(ordersNowLine(board)).toEqual({ line: "11 waiting for a decision · oldest 3h 20m in office hours · 1 late", late: 1, decide: 11 });
+  });
+
+  it("says the road's wait on the clock", () => {
+    const board = {
+      stagesNow: { management: 0, finance: 0, dispatch: 0, road: 2, held: 0, sentBack: 0 },
+      oldestOpen: { status: "shipped" as const, since: "2026-11-26T08:00:00Z", minutes: 52 * 60 },
+      needs: [],
+    };
+    expect(ordersNowLine(board).line).toBe("Nothing waiting for a decision · oldest 2d 4h on the road");
   });
 
   it("says so when nothing waits", () => {
-    const board = { stagesNow: { management: 0, finance: 0, dispatch: 2, road: 0, held: 0, sentBack: 0 }, seats: [], needs: [] };
-    expect(ordersNowLine(board, now).line).toBe("Nothing waiting for a decision");
+    const board = { stagesNow: { management: 0, finance: 0, dispatch: 2, road: 0, held: 0, sentBack: 0 }, oldestOpen: null, needs: [] };
+    expect(ordersNowLine(board).line).toBe("Nothing waiting for a decision");
+    // A wait under a minute of office hours (an order placed at night) says no age.
+    expect(ordersNowLine({ ...board, oldestOpen: { status: "pending_approval", since: "2026-11-28T14:00:00Z", minutes: 0 } }).line).toBe(
+      "Nothing waiting for a decision",
+    );
   });
 
   it("names the desks with nothing in one line", () => {

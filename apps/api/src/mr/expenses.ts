@@ -71,7 +71,10 @@ export async function expenseMonth(
     ),
     rows<ExpenseMonth["heads"][number]>(
       db,
-      sql`select code, name, allowance, needs_bill as "needsBill", active from field_expense_head order by sort`,
+      // Offered to the one looking: "Country Mentor" is no MedRep's head (29 Nov, decision 14).
+      sql`select code, name, allowance, needs_bill as "needsBill", active,
+          (active and (for_medreps or ${me.role} <> 'medrep')) as offered
+        from field_expense_head order by sort`,
     ),
     access === "mr"
       ? Promise.resolve([] as { id: number; name: string }[])
@@ -155,8 +158,10 @@ export async function addExpense(
   checkFile(file);
   const [head] = await rows<{ code: string; name: string; allowance: string | null; needsBill: boolean }>(
     db,
-    sql`select code, name, allowance, needs_bill as "needsBill" from field_expense_head where code = ${input.head} and active`,
+    sql`select code, name, allowance, needs_bill as "needsBill" from field_expense_head where code = ${input.head} and active
+      and (for_medreps or ${me.role} <> 'medrep')`,
   );
+  // A head the person isn't offered ("Country Mentor" for a MedRep, 29 Nov) is refused as none.
   if (!head) throw new Refusal(400, "invalid", "Pick the expense head.", "head");
   if (head.allowance) throw new Refusal(400, "invalid", `${head.name} comes with the day worked: claim it on its line.`, "head");
   if (head.needsBill && !file) throw new Refusal(400, "invalid", "Attach the photo of the bill.", "file");

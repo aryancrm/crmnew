@@ -5,7 +5,7 @@
 //    (head-home.tsx), each tab holding the cards below that its number is about;
 // 6. the last six months by the doctor's two ways and the Online desk;
 // 7. the doctors: this month and last, new, came back, and who ordered last month and not yet this;
-// 8. the field this month, each person: visits, a day, seen as their class asks, the tour plan;
+// 8. the field this month, each person: visits, a day, seen as their tier or class asks, the tour plan;
 // 9. the Online desk's month: enquiries, first replies in 15 minutes, orders, lost and why (the
 //    enquiries with their tabs, on their own page and in the Online desk tab);
 // 10. the guarantee letters of the team's patients and what the agencies still owe;
@@ -137,6 +137,7 @@ function Small({
   value,
   tone = "text-slate-900",
   to,
+  state,
   onPick,
   picked = false,
 }: {
@@ -144,6 +145,8 @@ function Small({
   value: string;
   tone?: string;
   to?: string;
+  /** What the page opened is told (where it was opened from, for its way back). */
+  state?: unknown;
   onPick?: () => void;
   picked?: boolean;
 }) {
@@ -156,7 +159,7 @@ function Small({
   const box = `block min-w-0 rounded-lg px-3 py-2 text-left ${picked ? "bg-slate-100 ring-1 ring-slate-300" : "bg-slate-50"}`;
   if (to)
     return (
-      <Link to={to} className={`${box} hover:bg-slate-100`}>
+      <Link to={to} state={state} className={`${box} hover:bg-slate-100`}>
         {body}
       </Link>
     );
@@ -185,6 +188,7 @@ function Card({
   children: ReactNode;
 }) {
   const open = useOpenOnPress();
+  const location = useLocation();
   return (
     <section
       aria-labelledby={id}
@@ -196,7 +200,8 @@ function Card({
           {title}
         </h2>
         {link && (
-          <Link to={link.to} className={LINK}>
+          // The page opened knows where it came from, as when the card itself is pressed (29 Nov).
+          <Link to={link.to} state={{ from: `${location.pathname}${location.search}` }} className={LINK}>
             {link.label}
           </Link>
         )}
@@ -310,7 +315,7 @@ export function FieldMonthCard({ inTab = false }: { inTab?: boolean } = {}) {
     <Card id="field-month" title="Field this month" link={{ to: "/field/report", label: "Visits report" }} to="/field/report">
       {!inTab && (
         <p className="mt-0.5 text-[11.5px] text-slate-500">
-          {counted(data.totals.done, "visit")} done · {count(data.totals.seenEnough)} of {counted(data.totals.customers, "customer")} seen as their class asks
+          {counted(data.totals.done, "visit")} done · {count(data.totals.seenEnough)} of {counted(data.totals.customers, "customer")} seen as their tier or class asks
         </p>
       )}
       <div className="mt-2 overflow-x-auto">
@@ -513,17 +518,28 @@ export function OnlineEnquiries({
 }
 
 /** Point 10: the team's guarantee-letter patients and the agencies' money. */
+/** The team's guarantee-letter cases, as the card counts them: the head reads his people's cases,
+ *  PAP works them (Aryan, 29 Nov: "Yes"). Each count opens the very cases it counted. */
+const LETTERS = "/pap?queue=all&only=gl";
 export function LettersCard() {
   const query = useQuery({ queryKey: ["team", "letters"], queryFn: () => api<TeamLetters>("/api/team/letters") });
+  const location = useLocation();
+  const from = { from: `${location.pathname}${location.search}` };
   const data = query.data;
   if (!data || data.preparing + data.applied + data.letterIn + data.ordered === 0) return null;
   return (
-    <Card id="letters" title="Guarantee letters">
+    <Card id="letters" title="Guarantee letters" link={{ to: LETTERS, label: "Their cases" }} to={LETTERS}>
       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Small label="papers being readied" value={count(data.preparing)} />
-        <Small label="waiting for the letter" value={count(data.applied)} />
-        <Small label="letter in, to order" value={count(data.letterIn)} tone={data.letterIn ? "text-amber-700" : "text-slate-900"} />
-        <Small label="ordered" value={count(data.ordered)} />
+        <Small label="papers being readied" value={count(data.preparing)} to={`${LETTERS}_preparing`} state={from} />
+        <Small label="waiting for the letter" value={count(data.applied)} to={`${LETTERS}_applied`} state={from} />
+        <Small
+          label="letter in, to order"
+          value={count(data.letterIn)}
+          tone={data.letterIn ? "text-amber-700" : "text-slate-900"}
+          to={`${LETTERS}_letter`}
+          state={from}
+        />
+        <Small label="ordered" value={count(data.ordered)} to={`${LETTERS}_ordered`} state={from} />
       </div>
       <p className="mt-2 text-[12px] text-slate-600">
         {counted(data.orders, "letter order")} billed {shortPeso(data.billed)} ·{" "}

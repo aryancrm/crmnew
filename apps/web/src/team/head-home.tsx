@@ -12,7 +12,6 @@ import type {
   Collections,
   FieldReport,
   Me,
-  OrderStatus,
   OrderWays,
   RxBusiness,
   SalesVsTarget,
@@ -41,6 +40,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { counted, exactPeso, monthName, shortPeso } from "../ceo";
+import { took } from "../desk/speed";
 import type { Node } from "../company/sales-tree";
 import { MyKpis } from "../kpis/my-kpis";
 import { CARD, count, dayLabel, peso, useOpenOnPress } from "../ui";
@@ -115,30 +115,22 @@ export const DESKS: { key: keyof TeamBoard["stagesNow"]; label: string; colour: 
   { key: "sentBack", label: "Sent back", colour: "#fbbf24", to: "/orders?stage=sent_back", none: "sent back", stopped: true },
 ];
 
-/** The steps an order is open at, as the board counts it (Management, Finance, Dispatch, the road):
- *  not on hold or sent back. */
-const OPEN_STEPS: OrderStatus[] = ["pending_approval", "finance_check", "ready_for_invoice", "ready_for_dispatch", "packing", "shipped"];
-
 /** The team's orders in the CEO Home's kind of line (Aryan, 28 Nov, PLAN 274): how many wait for a
- *  decision (at Management or Finance), how long the oldest open order has stood at its step, and
- *  how many are late at their desk (the board's late: past the desk's own time). A part with nothing
- *  in it is left out. `now` is the moment it is said. */
-export function ordersNowLine(
-  board: Pick<TeamBoard, "stagesNow" | "seats" | "needs">,
-  now: number,
-): { line: string; late: number; decide: number } {
+ *  decision (at Management or Finance), how long the oldest open order (at a desk or on the road)
+ *  has stood at its step, and how many are late at their desk (the board's late: past the desk's
+ *  own time). The oldest counts as Speed does (Aryan, 29 Nov: "one rule on both"): a desk's wait in
+ *  office hours, the hours that mark it late, the road's on the clock; in Speed's words. A part with
+ *  nothing in it is left out. */
+export function ordersNowLine(board: Pick<TeamBoard, "stagesNow" | "needs" | "oldestOpen">): { line: string; late: number; decide: number } {
   const decide = board.stagesNow.management + board.stagesNow.finance;
-  const since = board.seats.flatMap((seat) =>
-    seat.oldest && OPEN_STEPS.includes(seat.oldest.status) ? [Date.parse(seat.oldest.since)] : [],
-  );
-  const oldest = since.length ? Math.round((now - Math.min(...since)) / 3_600_000) : 0;
+  const oldest = board.oldestOpen;
   const late = board.needs.filter((need) => need.kind === "late").length;
   return {
     late,
     decide,
     line: [
       decide ? `${count(decide)} waiting for a decision` : "Nothing waiting for a decision",
-      oldest > 0 ? `oldest ${oldest}h` : null,
+      oldest && oldest.minutes >= 1 ? `oldest ${took(oldest.minutes)}${oldest.status === "shipped" ? " on the road" : " in office hours"}` : null,
       late ? `${count(late)} late` : null,
     ]
       .filter(Boolean)
@@ -397,7 +389,7 @@ export function RxHeadHome({
       <>
         <PanelHead
           title="Field"
-          words={`${thisMonth} so far: each person's visits, a day, the customers seen as their class asks, the tour plan`}
+          words={`${thisMonth} so far: each person's visits, a day, the customers seen as their tier or class asks, the tour plan`}
         />
         <FieldMonthCard inTab />
       </>
@@ -556,7 +548,7 @@ function OrdersBox({ board }: { board: TeamBoard | undefined }) {
     );
   const stages = board.stagesNow;
   const open = board.totals.waiting + board.totals.stopped;
-  const { line, late, decide } = ordersNowLine(board, Date.now());
+  const { line, late, decide } = ordersNowLine(board);
   const tone: BoxTone = late || board.totals.stopped ? "bad" : decide ? "warn" : "good";
   const shown = DESKS.filter((desk) => stages[desk.key] > 0);
   const none = DESKS.filter((desk) => stages[desk.key] === 0).map((desk) => desk.none);

@@ -2164,6 +2164,13 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "to": "/field",
         },
         {
+          "badge": "refills",
+          "icon": "Pill",
+          "label": "Refills due",
+          "short": "Refills",
+          "to": "/to-call",
+        },
+        {
           "children": [
             {
               "icon": "Gauge",

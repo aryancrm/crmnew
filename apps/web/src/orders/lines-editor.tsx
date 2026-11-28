@@ -55,7 +55,11 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
   const { order } = data;
   const queries = useQueryClient();
   const action = useAction();
-  const kind = PRICE_OF[order.customerKind] ?? "hospital";
+  // A patient's order (their own, or one patient's through a hospital or a doctor) is priced from the
+  // patient's list only; another price is typed with its remark (Aryan, 29 Nov, decision 11).
+  const patientOrder =
+    order.customerKind === "patient" || order.patientOrder || ["patient", "senior_pwd", "gl"].includes(order.type ?? "");
+  const kind = patientOrder ? "patient" : (PRICE_OF[order.customerKind] ?? "hospital");
   const catalogue = useQuery({
     queryKey: ["inventory", "medicines"],
     queryFn: () => api<Catalogue>("/api/inventory/medicines"),
@@ -322,8 +326,9 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
                           onChange={(event) => priceKindOf(line, event.target.value)}
                           className="h-6 rounded border border-slate-200 bg-white px-1 text-[11px]"
                         >
-                          {Object.entries(rowOf(line.medicineId)?.prices ?? {}).map(
-                            ([at, price]) => (
+                          {Object.entries(rowOf(line.medicineId)?.prices ?? {})
+                            .filter(([at]) => !patientOrder || at === "patient" || at === line.priceKind)
+                            .map(([at, price]) => (
                               <option key={at} value={at}>
                                 {labelOf(at)} {peso(price as number)}
                               </option>

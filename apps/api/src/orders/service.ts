@@ -5,7 +5,8 @@ import { peopleUnder, seatsUnder } from "../org/scope";
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
-import { customerDetail, missingOf } from "../customers/service";
+import { checkRefillDay, keepRefill } from "../customers/reorders";
+import { CUSTOMER_MANAGE_ROLES, customerDetail, missingOf } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { dispatchCounts, putBack } from "../dispatch/service";
 import {
@@ -22,7 +23,7 @@ import { Refusal } from "../http";
 import { buyerLabel, todayManila } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inventory/service";
 import { notify } from "../notify/service";
-import { reliefPrice, SOURCE_LABEL } from "../online/rules";
+import { PAP_CHANNEL, reliefPrice, SOURCE_LABEL } from "../online/rules";
 import { inForce, loginDomain } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { releaseOrderPoints } from "../points/service";
@@ -295,6 +296,15 @@ const restorableSql = sql`(o.status = 'cancelled' and o.lead_id is null and coal
   and not exists (select 1 from sales_return r where r.order_id = o.id)
   and not exists (select 1 from lead l where l.order_id = o.id)
   and not exists (select 1 from channel ch where ch.id = o.channel_id and ch.code = 'PAP'))`;
+/** Management has acted on an order (alias `o`) that waits for it (Aryan, 29 Nov, decision 13: the
+ *  MedRep withdraws his own order "before Management acts"): a check approved, its papers read by
+ *  hand, changed by Management, asked about up the line, held, or approved before. */
+const actedSql = sql`(exists (select 1 from order_check k where k.order_id = o.id)
+  or o.papers_checked_at is not null
+  or exists (select 1 from order_version v where v.order_id = o.id and v.kind = 'changed')
+  or exists (select 1 from order_ask a where a.order_id = o.id)
+  or exists (select 1 from order_step st where st.order_id = o.id and st.status in ('on_hold', 'exception'))
+  or exists (select 1 from order_event e where e.order_id = o.id and e.stage = 'approved'))`;
 /** Not yet with Dispatch: waiting for Management or Finance, or stopped before Dispatch. */
 const beforeDispatch = (order: { status: OrderStatus; heldFrom: OrderStatus | null }) =>
   ["pending_approval", "finance_check", "ready_for_invoice"].includes(order.status) ||
@@ -1486,6 +1496,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       restorable: boolean;
       paidIn: boolean;
       team: boolean;
+      /** Management has acted on it (decision 13: no withdrawing then). */
+      acted: boolean;
       waitingSince: string | null;
       waitingBy: string | null;
       licenceOwner: string | null;
@@ -1536,7 +1548,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           from lead gc where gc.order_id = o.id and gc.road = 'gl' order by gc.id desc limit 1) as "glClaim",
         o.gl_number as "glNumber", o.gl_amount::int as "glAmount", (select gp.name from person gp where gp.id = o.gl_set_by) as "glSetBy",
         ${restorableSql} as restorable, ${paidInSql} as "paidIn", ${iso("o.waiting_stock_at")} as "waitingSince",
-        (select wp.name from person wp where wp.id = o.waiting_stock_by) as "waitingBy"
+        (select wp.name from person wp where wp.id = o.waiting_stock_by) as "waitingBy", ${actedSql} as acted
       from sales_order o ${rowJoins}
       join person raiser on raiser.id = o.raised_by
       left join channel ch on ch.id = o.channel_id
@@ -1612,6 +1624,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     restorable,
     paidIn,
     team: inTeam,
+    acted,
     waitingSince,
     waitingBy,
     licenceOwner,
@@ -1632,6 +1645,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     approverId,
     restorable,
     team: inTeam,
+    acted,
     gl: order.type === "gl",
   };
   const can = orderActions(me, who);
@@ -1769,6 +1783,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         !(held && order.heldFrom === "finance_check"),
       waitStock: can.hold && (await shortLines(db, id)).length > 0,
       undoConfirm: orderCan(me).finance && Boolean(undoable),
+      // Only PAP writes a guarantee letter's number and amount (29 Nov, decision 12).
+      glLetter: order.type === "gl" && order.status !== "cancelled" && writesGl(me),
     },
   };
 }
@@ -1816,6 +1832,9 @@ async function checkedLines(
   keptRelief?: Map<number, KeptRelief>,
   /** The buyer's kind: the offers running for it (Buy X Take Y, a special price) apply. */
   buyer: CustomerKind | null = null,
+  /** A patient buys (their own order, or one for one patient through a hospital or a doctor): a
+   *  line is the patient's price, or another price with its reason (29 Nov, decision 11). */
+  patient = false,
 ) {
   if (input.items.length === 0)
     throw new Refusal(400, "invalid", "Add at least one medicine.", "items");
@@ -1949,6 +1968,35 @@ async function checkedLines(
         reason: best.why,
         free: false,
         relief: true,
+      };
+    }
+    // A patient's order takes the patient's price, or another price with its reason (Aryan, 29 Nov,
+    // decision 11: "why say the distributor price separately? We give the patient some other price:
+    // it goes in Other price, and only there a reason must be written"). The Distributor, Doctor,
+    // Hospital and Drugstore lists aren't a patient's: a line sent at one of them is read against
+    // the patient's price, as an other price, and needs its reason. A running promo or offer
+    // carries its own reason, as before.
+    if (patient && !["patient", "promo", "offer"].includes(item.priceKind)) {
+      const patientList = prices.find((row) => row.medicineId === item.medicineId && row.kind === "patient")?.amount;
+      const given = item.unitPrice ?? listPrice;
+      const other = patientList === undefined || given !== patientList;
+      if (other && !reason)
+        throw new Refusal(
+          400,
+          "invalid",
+          patientList === undefined
+            ? `${medicine.name} has no patient price: say why it is given at ${peso(given)} (Other price).`
+            : `${medicine.name}: a patient pays the patient's price, ${peso(patientList)}. For ${peso(given)}, use Other price and say why.`,
+          `items.${index}.reason`,
+        );
+      return {
+        ...item,
+        priceKind: patientList === undefined ? item.priceKind : "patient",
+        listPrice: patientList ?? listPrice,
+        unitPrice: given,
+        reason: other ? reason : null,
+        free: false,
+        relief: false,
       };
     }
     const unitPrice = item.unitPrice ?? listPrice;
@@ -2221,8 +2269,17 @@ export async function placeOrder(
   }
   if (input.source === REFERRAL_SOURCE && !input.doctorId) throw new Refusal(400, "invalid", NAME_THE_DOCTOR, "doctorId");
 
+  // "Next refill" (29 Nov, decision 17): optional; a day from today, within a year, checked first.
+  const nextRefill = input.nextRefill?.on
+    ? { on: input.nextRefill.on, note: clean(input.nextRefill.note)?.slice(0, 200) ?? null }
+    : null;
+  if (nextRefill) checkRefillDay(nextRefill.on, "nextRefill.on");
   // A senior's or PWD's own order: its ID is typed on the form (a case's is on its papers).
   const relief = await checkedRelief(input, !options.reliefFromCase);
+  // A patient buys (their own order, or one for one patient through a hospital or a doctor): the
+  // patient's price, or another with its reason; the patients' offers (29 Nov, decision 11).
+  const patientPrices =
+    customer.kind === "patient" || (input.type ? isPatientType(input.type) : Boolean(input.patientOrder));
   const lines = await checkedLines(
     db,
     input,
@@ -2230,7 +2287,8 @@ export async function placeOrder(
     relief,
     Boolean(options.reliefFromCase),
     undefined,
-    customer.kind,
+    patientPrices ? "patient" : customer.kind,
+    patientPrices,
   );
   const division = divisionPicked(input.division);
   const deliveryFee = Math.max(0, Math.round(options.deliveryFee ?? 0));
@@ -2424,6 +2482,19 @@ export async function placeOrder(
       "created",
     );
     if (manages) await logEvent(tx, id, me, "status", "Approved when placed.", "approved");
+    // "Next refill" typed on the form (Aryan, 29 Nov, decision 17): the customer's refill, set by
+    // hand by the one who placed it (never suggested); it shows on their page, My doctors, the route
+    // and the seller's refills (decision 9: whoever sold the last order).
+    if (nextRefill) {
+      await keepRefill(tx, me, customer.id, nextRefill, "nextRefill.on");
+      await logEvent(
+        tx,
+        id,
+        me,
+        "note",
+        `Next refill: ${new Date(`${nextRefill.on}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}${nextRefill.note ? ` (${nextRefill.note})` : ""}, set by ${me.name}.`,
+      );
+    }
     // A bidding order may say which award it delivers (19 Nov): the tender keeps it as its order.
     if (input.tenderId) {
       const [linked] = await rows<{ step: string; code: string }>(
@@ -2498,13 +2569,14 @@ export async function actOnOrder(
       paidIn: boolean;
       team: boolean;
       inScope: boolean;
+      acted: boolean;
     }>(
       tx,
       sql`select o.id::int as id, o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", ${approverSql} as "approverId", o.held_from as "heldFrom",
           o.held_role as "heldRole", o.payment_terms as terms, o.code, o.lead_id::int as "leadId", o.finance_check as "financeCheck",
           ${takeBackSql} as "takeBack", (select p.name from person p where p.id = o.approved_by) as "approvedBy",
           o.approved_at is not null as approved, ${restorableSql} as restorable, ${paidInSql} as "paidIn",
-          ${inTeamSql(me)} as team, ${inApprovalScopeSql(me)} as "inScope"
+          ${inTeamSql(me)} as team, ${inApprovalScopeSql(me)} as "inScope", ${actedSql} as acted
         from sales_order o where o.id = ${id} for update of o`,
     );
     if (!order) throw new Refusal(404, "not_found", "That order doesn't exist.");
@@ -2522,7 +2594,9 @@ export async function actOnOrder(
         "not_now",
         action === "take_back"
           ? `${order.code}'s approval can't be taken back now: it is past ${TAKE_BACK_MINUTES} minutes, or Finance or Dispatch has already worked on it. Put it on hold instead.`
-          : `${order.code} is ${STATUS_LABEL[order.status]} now, so that can't be done. Reload it.`,
+          : action === "withdraw" && order.status === "pending_approval" && order.acted
+            ? `Management is already working on ${order.code}, so it can't be withdrawn now. Ask Management to cancel it.`
+            : `${order.code} is ${STATUS_LABEL[order.status]} now, so that can't be done. Reload it.`,
       );
     const needsReason: OrderAction[] = [
       "answer",
@@ -2533,6 +2607,7 @@ export async function actOnOrder(
       "cancel",
       "take_back",
       "restore",
+      "withdraw",
     ];
     if (needsReason.includes(action) && !reason && !(action === "hold" && input.stock))
       throw new Refusal(400, "invalid", "Say why.", "reason");
@@ -2772,9 +2847,19 @@ export async function actOnOrder(
         // desk's card and page show it (it was only a line on the timeline, 23 Nov).
         await set(sql`reply = ${reason}`);
         return logEvent(tx, id, me, "note", `Answer to the hold, from ${me.name}: ${reason}`);
+      case "withdraw":
       case "cancel": {
         await set(sql`status = 'cancelled', flag_reason = ${reason ?? "Cancelled by the MedRep"}`);
-        await logEvent(tx, id, me, "status", `Cancelled.${reason ? ` Reason: ${reason}` : ""}`);
+        await logEvent(
+          tx,
+          id,
+          me,
+          "status",
+          // A withdrawal is a cancel (29 Nov, decision 13), said as what it was.
+          action === "withdraw"
+            ? `Withdrawn by ${me.name} before Management acted on it: cancelled.${reason ? ` Reason: ${reason}` : ""}`
+            : `Cancelled.${reason ? ` Reason: ${reason}` : ""}`,
+        );
         // Packed and not gone: the pieces go back on the shelf.
         const pieces = await putBack(
           tx,
@@ -2884,10 +2969,11 @@ export async function reviseOrder(
     name: string | null;
     lead: number | null;
     buyer: CustomerKind | null;
+    type: OrderType | null;
   }>(
     db,
     sql`select relief_kind as kind, relief_id_no as "idNo", relief_name as name, lead_id::int as lead,
-        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer
+        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer, order_type as type
       from sales_order where id = ${id}`,
   );
   const relief =
@@ -2904,6 +2990,9 @@ export async function reviseOrder(
         list_price::int as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
+  // A patient's order keeps to the patient's price, or another with its reason (29 Nov, decision 11).
+  const typeNow = input.type ?? stored?.type ?? null;
+  const patientPrices = stored?.buyer === "patient" || (typeNow ? isPatientType(typeNow) : Boolean(input.patientOrder));
   const lines = await checkedLines(
     db,
     input,
@@ -2911,7 +3000,8 @@ export async function reviseOrder(
     relief,
     false,
     new Map(kept.map(({ medicineId, ...line }) => [medicineId, line])),
-    stored?.buyer ?? null,
+    patientPrices ? "patient" : (stored?.buyer ?? null),
+    patientPrices,
   );
   await db.transaction(async (tx) => {
     // Changed: its checks are looked at afresh (19 Nov).
@@ -3365,13 +3455,36 @@ export async function approveCheck(db: Database, me: Me, orderId: number, key: s
       await tx.execute(
         sql`update sales_order set papers_checked_by = ${me.id}, papers_checked_at = now() where id = ${orderId} and papers_checked_at is null`,
       );
-    await logEvent(tx, orderId, me, "check", `${CHECK_LABEL[check]}: approved by ${me.name}.`);
+    // Management's "Customer & licence" on a new customer's order checks the customer too, as "Mark
+    // checked" on their page does (Aryan, 29 Nov, decision 1): it leaves "New: Management checks it"
+    // everywhere, and their other orders no longer ask for it.
+    const marked =
+      check === "customer" && CUSTOMER_MANAGE_ROLES.includes(me.role)
+        ? await rows<{ id: number }>(
+            tx,
+            sql`update customer set review = 'ok', reviewed_by = ${me.id}, reviewed_at = now()
+              where id = ${order.customerId} and active and review = 'to_review' returning id::int as id`,
+          )
+        : [];
+    await logEvent(
+      tx,
+      orderId,
+      me,
+      "check",
+      `${CHECK_LABEL[check]}: approved by ${me.name}.${marked.length ? " The customer is marked checked." : ""}`,
+    );
   });
 }
 
+/** Who writes a guarantee letter's number and the amount it grants: PAP, whose work the letter is
+ *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"), and the
+ *  Admin. The order page shows its Change to them only. */
+const writesGl = (me: Me) => me.role === "admin" || me.channel?.code === PAP_CHANNEL;
+
 /** A guarantee letter's number and the amount the agency approves for our quotation (Aryan, 19 Nov:
- *  "we don't know it before; at the end we write what we got"). Written by the order's MedRep,
- *  Management or Finance once the letter is in, on a guarantee letter's order not cancelled. */
+ *  "we don't know it before; at the end we write what we got"). Written by PAP once the letter is in
+ *  (29 Nov, decision 12: it was the order's MedRep, Management or Finance), on a guarantee letter's
+ *  order not cancelled; the seller sees it. */
 export async function setOrderGl(
   db: Database,
   me: Me,
@@ -3379,16 +3492,11 @@ export async function setOrderGl(
   input: { number?: string | null; amount?: number | null },
 ): Promise<void> {
   const order = await visibleOrder(db, me, orderId);
-  const [row] = await rows<{ type: string | null; status: string; medrepId: number; raisedBy: number }>(
+  const [row] = await rows<{ type: string | null; status: string }>(
     db,
-    sql`select order_type as type, status, medrep_id::int as "medrepId", raised_by::int as "raisedBy" from sales_order where id = ${orderId}`,
+    sql`select order_type as type, status from sales_order where id = ${orderId}`,
   );
-  const writes =
-    ORDER_MANAGE_ROLES.includes(me.role) ||
-    FINANCE_ROLES.includes(me.role) ||
-    row?.medrepId === me.id ||
-    row?.raisedBy === me.id;
-  if (!writes) throw new Refusal(403, "not_allowed", "The order's MedRep, Management or Finance writes the letter's amount.");
+  if (!writesGl(me)) throw new Refusal(403, "not_allowed", "PAP writes the letter's number and amount: it is their work.");
   if (row?.type !== "gl") throw new Refusal(409, "not_now", `${order.code} isn't a guarantee letter's order.`);
   if (row.status === "cancelled") throw new Refusal(409, "not_now", `${order.code} is cancelled.`);
   const number = clean(input.number);

@@ -46,7 +46,15 @@ function checkLines(lines: SampleLineInput[], max: number, most: number) {
 
 /** Antimicrobials and the like are never given as samples (gifts may be any item). */
 async function noSamplesRefused(tx: Runner, kind: SampleKind, medicineIds: number[]) {
-  if (kind !== "samples" || !medicineIds.length) return;
+  if (!medicineIds.length) return;
+  // An archived item is on no list, so never in a request either: refused here, not only hidden
+  // on the screen (29 Nov; the API checks every call).
+  const [archived] = await rows<{ name: string }>(
+    tx,
+    sql`select name from medicine where id in (${sql.join(medicineIds.map((id) => sql`${id}`), sql`, `)}) and not active limit 1`,
+  );
+  if (archived) throw new Refusal(400, "invalid", `${archived.name} is archived: it can't be asked for.`, "lines");
+  if (kind !== "samples") return;
   const [blocked] = await rows<{ name: string }>(
     tx,
     sql`select name from medicine where id in (${sql.join(medicineIds.map((id) => sql`${id}`), sql`, `)}) and no_samples limit 1`,

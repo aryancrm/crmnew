@@ -11,6 +11,7 @@ import { answerAsk, askUp } from "./asks";
 import { linkOrderToVisit } from "../mr/visits";
 import { tellAboutOrder } from "../notify/service";
 import { orderPrices } from "../customers/prices";
+import { nextRefills } from "../customers/reorders";
 import { customerUpdate, noteSent, tellCustomer } from "../online/tell";
 import type { OrderAction, OrderDetailsInput, OrderInput, OrderRevision } from "../types";
 import { companyKpis } from "./company-kpis";
@@ -115,6 +116,8 @@ const orderInput = z.object({
   noRxReason: optional(300),
   glNumber: optional(60),
   glAmount: z.number().int().min(0).max(100_000_000_00).nullish(),
+  // "Next refill" (29 Nov, decision 17): the day their medicines run out, and a note.
+  nextRefill: z.object({ on: date, note: optional(200) }).nullish(),
   relief: z
     .object({
       kind: z.enum(["senior", "pwd"], { error: "Pick senior citizen or PWD." }),
@@ -150,10 +153,23 @@ const ACTIONS: readonly OrderAction[] = [
   "take_back",
   "restore",
   "answer",
+  // The MedRep's own order back while it waits for Management (29 Nov, decision 13).
+  "withdraw",
 ];
 
 export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
-  for (const path of ["/api/orders/*", "/api/papers/*"]) app.use(path, signedIn);
+  for (const path of ["/api/orders/*", "/api/papers/*", "/api/my/next-refills"]) app.use(path, signedIn);
+
+  // Next refills (29 Nov, decision 17): whose refill day was set by hand, the soonest first, on the
+  // same list as Customers to call (whoever sold the last order, decision 9).
+  app.get("/api/my/next-refills", async (c) =>
+    c.json(
+      await nextRefills(db, c.get("me"), {
+        kind: c.req.query("kind"),
+        area: Number(c.req.query("area")) || undefined,
+      }),
+    ),
+  );
 
   app.get("/api/orders", async (c) => {
     const query = c.req.query();
@@ -426,13 +442,15 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
       }),
     );
     const before = await actOnOrder(db, c.get("me"), idParam(c), action, input);
-    // A cancelled order frees what it promised: someone waiting may now be covered.
-    if (action === "cancel")
+    // A cancelled order frees what it promised: someone waiting may now be covered. A withdrawn one
+    // is cancelled too, and told as a cancel (29 Nov, decision 13).
+    const told: OrderAction = action === "withdraw" ? "cancel" : action;
+    if (told === "cancel")
       await tellSafely(async () => {
         await tellStockBack(db);
       });
     await tellSafely(() =>
-      tellAboutOrder(db, c.get("me"), idParam(c), action, input.reason ?? null, before),
+      tellAboutOrder(db, c.get("me"), idParam(c), told, input.reason ?? null, before),
     );
     // Whatever the step was, the customer hears the newest one once (approved straight through, sent out…).
     void tellCustomer(db, c.get("me"), idParam(c));

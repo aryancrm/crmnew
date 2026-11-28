@@ -8,6 +8,7 @@
 import type { DeskStep, LeadCard, LeadDesk, LeadQueue } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCheck,
   ChevronDown,
@@ -22,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
 import { api } from "../api";
 import { avatarTone, dayHeading, initials, PRIMARY_SM } from "../look";
@@ -67,12 +68,22 @@ const ONLY: Record<string, string> = {
   waiting: "Waiting for a reply (yours or nobody's)",
   prospects: "New prospects waiting for a reply",
   quoted: "Quoted, not ordered",
+  // A head's Home's "Guarantee letters" card (29 Nov): each count opens the cases it counted.
+  gl: "Guarantee letters: the open ones and the last year's",
+  gl_preparing: "Guarantee letters: papers being readied",
+  gl_applied: "Guarantee letters: waiting for the letter",
+  gl_letter: "Guarantee letters: letter in, to order",
+  gl_ordered: "Guarantee letters: ordered",
 };
 
 export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const pap = desk === "pap";
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
+  // A head reads his people's guarantee-letter cases (Aryan, 29 Nov), opened from his Home's card:
+  // the list says whose they are, and has its way back.
+  const head = pap && me?.role === "manager";
+  const cameFrom = (useLocation().state as { from?: string } | null)?.from ?? null;
   const queue = (params.get("queue") ?? HOME) as LeadQueue;
   const step = params.get("at") ?? "";
   const source = params.get("source") ?? "";
@@ -171,15 +182,27 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
 
   return (
     <div className="mx-auto max-w-screen-2xl">
+      {cameFrom && (
+        <Link to={cameFrom} className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800">
+          <ArrowLeft className="size-3.5" /> {cameFrom === "/" || cameFrom.startsWith("/?") ? "Back to Home" : "Back"}
+        </Link>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h1 className="text-[28px] font-semibold tracking-tight text-ink">
-            {pap ? (me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP" ? "My patients with PAP" : "PAP cases") : "Leads & enquiries"}
+            {pap
+              ? head
+                ? "Guarantee letters"
+                : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
+                  ? "My patients with PAP"
+                  : "PAP cases"
+              : "Leads & enquiries"}
           </h1>
           <span className="rounded-full bg-stone-200/75 px-2.5 py-0.5 text-xs font-semibold text-stone-600 tabular-nums">
             {count(data.counts.active)}
           </span>
         </div>
+        {head && <p className="w-full text-[13px] text-slate-500">Your team's patients with PAP: PAP works each case, you can open and read it.</p>}
         {data.can.add && (
           <button type="button" className={PRIMARY_SM} onClick={() => setAdding(true)}>
             <Plus className="size-4" /> {pap ? "New PAP case" : "New lead"}
@@ -195,7 +218,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
               {ONLY[only]} · {count(data.total)}
             </span>
             <button type="button" onClick={() => set({ only: "", queue: "" })} className="font-semibold underline underline-offset-2">
-              Show all enquiries
+              {pap ? "Show all cases" : "Show all enquiries"}
             </button>
           </div>
         )}

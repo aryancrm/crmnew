@@ -261,12 +261,15 @@ export function LeadPage() {
 
   // The list it belongs to, by the name the reader's own menu gives it (29 Nov, the walk: Marwin's
   // list is "My patients with PAP", the page said "PAP cases").
+  // A head reads his people's cases from his Home's "Guarantee letters" (29 Nov): that list's name.
   const listName =
     lead.desk !== "pap"
       ? "Leads & enquiries"
-      : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
-        ? "My patients with PAP"
-        : "PAP cases";
+      : me?.role === "manager"
+        ? "Guarantee letters"
+        : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
+          ? "My patients with PAP"
+          : "PAP cases";
   const listTo = lead.desk === "pap" ? "/pap" : "/leads";
   return (
     <div className="mx-auto max-w-screen-2xl space-y-4">

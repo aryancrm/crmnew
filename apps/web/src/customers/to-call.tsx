@@ -1,19 +1,37 @@
 // Customers to call: who is due to reorder against their own usual gap (this CRM's orders and
 // the old system's), who is late, at risk or lost, biggest last order first. A seller sees their
 // customers; a lead or above also sees per area whose customers are slipping.
+// Each customer is on the list of whoever sold their last order (Aryan, 29 Nov, decision 9: the
+// Online desk's sales on the Online desk's, a MedRep's on his). "Next refills" (29 Nov, Aryan: "a
+// separate Next refill tab where you could see whose refill is coming") lists the days set by hand
+// (on the order form, the case or their page), the soonest first, each with Call and Log the call.
 
-import type { Reorders, ReorderState } from "@2mg/api/types";
-import { useQuery } from "@tanstack/react-query";
-import { Phone } from "lucide-react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import type { NextRefills, Reorders, ReorderState } from "@2mg/api/types";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Phone, PhoneCall } from "lucide-react";
+import { useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { inRefills, STATE_LABEL } from "./refill-flow";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { seatWords } from "../seat-words";
 import { shortPeso } from "../ceo";
-import { CARD, count, dayLabel, PageHead, PageState, Tabs } from "../ui";
+import { LogCall } from "../sellers/calls";
+import { CARD, count, dayLabel, daysBetween, Dialog, PageHead, PageState, Tabs } from "../ui";
 import { EmptyState } from "../no-results";
 import { hqName } from "../team/hq-name";
+
+/** The tabs: the days set by hand first, then the states against the usual gap. */
+type Tab = ReorderState | "next";
+const NEXT_LABEL = "Next refills";
+/** Who logs calls (the calls page's own rule, as a customer's page offers Log a call). */
+const CALL_ROLES = ["medrep", "team_lead", "manager", "online"];
+
+/** A day set by hand against today, in words: "in 5 days", "today", "3 days ago". */
+const fromToday = (day: string, today: string) => {
+  const days = daysBetween(today, day);
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : days > 0 ? `in ${days} days` : days === -1 ? "yesterday" : `${-days} days ago`;
+};
 
 /** An area as its HQ in a word ("RX | TAFT" → TAFT: no Zoho-era names, 28 Nov); a name with no
  *  parts as it is. */
@@ -43,17 +61,30 @@ export function ToCallPage() {
   const own = me?.role === "medrep" || me?.role === "online";
   // The Online desk works from the office (MD Telesales, Aryan 28 Nov, PLAN 32): no visits column.
   const office = me?.role === "online";
+  // An Rx CHC's list holds his patients too now (decision 9): named as his menu names it, the
+  // Online desk's words ("Refills due"), not "Doctors to call".
+  const rxField = me?.role === "medrep" && me.channel?.code === "RX";
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   // Back from a refill call's order (refill-flow.tsx): said once, on top.
-  const placed = (useLocation().state as { placed?: { orderId: number } } | null)?.placed;
+  const placed = (location.state as { placed?: { orderId: number } } | null)?.placed;
   // MD Telesales start on the refills coming due; everyone else on the ones due now.
-  const state = (params.get("state") as ReorderState | null) ?? (me?.channel?.code === "TS" && me.business === "RX" ? "soon" : "due");
+  const asked = params.get("state") as Tab | null;
+  const tab: Tab = asked ?? (me?.channel?.code === "TS" && me.business === "RX" ? "soon" : "due");
+  // The counts on the tabs come with every list; Next refills reads its own rows.
+  const state: ReorderState = tab === "next" ? "due" : tab;
   const area = params.get("area");
   const kind = params.get("kind");
   const query = useQuery({
     queryKey: ["reorders", state, area, kind],
     queryFn: () =>
       api<Reorders>(`/api/my/reorders?${new URLSearchParams({ state, ...(area ? { area } : {}), ...(kind ? { kind } : {}) })}`),
+  });
+  const next = useQuery({
+    queryKey: ["reorders", "next", area, kind],
+    queryFn: () =>
+      api<NextRefills>(`/api/my/next-refills?${new URLSearchParams({ ...(area ? { area } : {}), ...(kind ? { kind } : {}) })}`),
+    enabled: tab === "next",
   });
   const data = query.data;
   if (!data) return <PageState query={query} what={`the ${words.customers} to call`} />;
@@ -72,13 +103,13 @@ export function ToCallPage() {
       <PageHead
         // Opened on the patients alone (the Home's "Patients' refills", 28 Nov, the walk: it said
         // "Doctors to call" over a list of patients): the title says whose refills these are.
-        title={kind === "patient" ? "Patients' refills" : words.toCall}
+        title={kind === "patient" ? "Patients' refills" : rxField ? "Refills due" : words.toCall}
         tags={
           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
             {areaName ?? data.scope.label}
           </span>
         }
-        sub={`${data.scope.detail.replace("My customers", words.myCustomers)} · ${count(of("ok")?.customers ?? 0)} ordering on time · each against their own usual gap between orders`}
+        sub={`${data.scope.detail.replace("My customers", rxField ? "My doctors and patients" : words.myCustomers)} · ${count(of("ok")?.customers ?? 0)} ordering on time · each against their own usual gap between orders`}
         actions={
           area ? (
             <button type="button" className="text-[13px] font-semibold text-emerald-700 hover:underline" onClick={() => set("area", null)}>
@@ -87,12 +118,17 @@ export function ToCallPage() {
           ) : undefined
         }
       />
-      <Tabs
-        tabs={(["soon", "due", "late", "at_risk", "lost"] as const).map((key) => ({ key, label: STATE_LABEL[key], count: of(key)?.customers ?? 0 }))}
-        value={state}
+      <Tabs<Tab>
+        tabs={[
+          { key: "next", label: NEXT_LABEL, count: data.handSet ?? 0 },
+          ...(["soon", "due", "late", "at_risk", "lost"] as const).map((key) => ({ key, label: STATE_LABEL[key], count: of(key)?.customers ?? 0 })),
+        ]}
+        value={tab}
         onChange={(key) => set("state", key)}
       />
-      <p className="mt-2 mb-3 text-[12.5px] text-slate-500">{STATE_SUB[state]}</p>
+      <p className="mt-2 mb-3 text-[12.5px] text-slate-500">
+        {tab === "next" ? "The refill days set by hand (on the order, the case or their page), the soonest first: call before their medicines run out." : STATE_SUB[state]}
+      </p>
       {placed && (
         <p className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
           Order placed.{" "}
@@ -102,6 +138,9 @@ export function ToCallPage() {
           · on to the next one below.
         </p>
       )}
+      {tab === "next" ? (
+        <NextRefillsList query={next} own={own} from={`${location.pathname}${location.search}`} />
+      ) : (
       <div className={`${CARD} mb-5 overflow-x-auto`}>
         <table className="w-full text-[13px]">
           <thead>
@@ -187,6 +226,7 @@ export function ToCallPage() {
           </tbody>
         </table>
       </div>
+      )}
       {data.areas.length > 0 && !area && (
         <section className={`${CARD} overflow-x-auto`}>
           <h2 className="border-b border-slate-100 px-4 py-3 text-[14px] font-semibold text-slate-900">By seller: whose customers are slipping</h2>
@@ -226,5 +266,115 @@ export function ToCallPage() {
         </section>
       )}
     </div>
+  );
+}
+
+/** Next refills: whose refill day was set by hand, the soonest first (a day passed with no order
+ *  since on top, in red). Each row opens the customer wherever it is pressed (its Back comes here);
+ *  Call rings them, Log the call keeps what came of it. */
+function NextRefillsList({
+  query,
+  own,
+  from,
+}: {
+  query: UseQueryResult<NextRefills>;
+  own: boolean;
+  from: string;
+}) {
+  const me = useMe().data;
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const [calling, setCalling] = useState<{ id: number; name: string } | null>(null);
+  const canCall = CALL_ROLES.includes(me?.role ?? "") && !me?.viewedBy;
+  const data = query.data;
+  if (!data) return <PageState query={query} what="the next refills" />;
+  const open = (id: number) => navigate(`/customers/${id}`, { state: { from } });
+  return (
+    <>
+      <div className={`${CARD} mb-5 overflow-x-auto`}>
+        {data.rows.length === 0 ? (
+          <EmptyState title="No refill day set by hand.">
+            A refill day shows here once it is set: "Next refill" on a new order, the case's follow-up, or the customer's
+            page.
+          </EmptyState>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {data.rows.map((row) => {
+              const on = row.setOn ?? row.expectedOn;
+              const late = on < data.today;
+              const phone = row.phone && row.phone.replace(/\D/g, "").length >= 7 ? row.phone : null;
+              return (
+                <li
+                  key={row.customerId}
+                  className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-slate-50/70"
+                  onClick={() => open(row.customerId)}
+                >
+                  <div className="min-w-0 flex-1 basis-56">
+                    <Link
+                      to={`/customers/${row.customerId}`}
+                      state={{ from }}
+                      onClick={(event) => event.stopPropagation()}
+                      className="font-semibold text-slate-900 hover:underline"
+                    >
+                      {row.name}
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-slate-500">
+                      <span className="capitalize">{row.kind}</span>
+                      {row.city && <span>{row.city}</span>}
+                      {!own && row.seller && <span>{row.seller}</span>}
+                      {row.lastItems && <span className="text-slate-600">Last: {row.lastItems}</span>}
+                    </div>
+                  </div>
+                  <div className="basis-40">
+                    <div className={`font-semibold whitespace-nowrap ${late ? "text-rose-700" : "text-slate-900"}`}>
+                      {dayLabel(on)} <span className="font-normal text-slate-500">· {fromToday(on, data.today)}</span>
+                    </div>
+                    <div className="text-[11.5px] text-emerald-700">
+                      Set by {row.setBy ?? "hand"}
+                      {row.refillNote ? ` · ${row.refillNote}` : ""}
+                    </div>
+                  </div>
+                  <div className="basis-28 text-[12px] text-slate-500">
+                    Last order {dayLabel(row.lastOn)}
+                    <div className="font-semibold text-slate-900 tabular-nums">{shortPeso(row.lastTotal)}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2" onClick={(event) => event.stopPropagation()}>
+                    {phone && (
+                      <a
+                        href={`tel:${phone.replace(/\s/g, "")}`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-50 pointer-coarse:h-11"
+                        title={phone}
+                      >
+                        <Phone className="size-3.5" /> Call
+                      </a>
+                    )}
+                    {canCall && (
+                      <button
+                        type="button"
+                        onClick={() => setCalling({ id: row.customerId, name: row.name })}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-[13px] font-semibold text-white hover:bg-emerald-800 pointer-coarse:h-11"
+                      >
+                        <PhoneCall className="size-3.5" /> Log the call
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {calling && (
+        <Dialog title={`Log a call with ${calling.name}`} sub="What came of it, and when to call next." onClose={() => setCalling(null)}>
+          <LogCall
+            customer={calling}
+            onSaved={() => {
+              setCalling(null);
+              void queries.invalidateQueries({ queryKey: ["customers", "one", calling.id] });
+            }}
+          />
+        </Dialog>
+      )}
+    </>
   );
 }

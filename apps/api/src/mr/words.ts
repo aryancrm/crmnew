@@ -547,6 +547,10 @@ export type ClientPage = {
   calls: number;
   /** Of them, the phone calls. */
   phoneCalls: number;
+  /** A doctor's tier on each Rx CHC list that holds him (29 Nov, decision 10): it decides his
+   *  visits a month there (Tier 1 four, Tier 2 twice, Tier 3 once), over the typed number; the
+   *  one looking's own list first (`mine`), with their visits closed this month. */
+  tiers?: { seatId: number; hq: string | null; person: string | null; tier: 1 | 2 | 3; visits: number; done: number; mine: boolean }[];
   can: { profile: boolean; category: boolean; visit: boolean; order: boolean; askOff: boolean; answerOff: boolean };
 };
 
@@ -661,7 +665,16 @@ export const DEVIATION_WORDS = {
 
 // ---- Expenses ----
 
-export type ExpenseHead = { code: string; name: string; allowance: "per_diem" | "ta" | null; needsBill: boolean; active: boolean };
+export type ExpenseHead = {
+  code: string;
+  name: string;
+  allowance: "per_diem" | "ta" | null;
+  needsBill: boolean;
+  active: boolean;
+  /** Whether the one looking may add an expense under it: "Country Mentor" is no MedRep's head
+   *  (29 Nov, decision 14), a lead's and a head's only. */
+  offered?: boolean;
+};
 /** open: a day's allowance not claimed yet; pending: claimed, with the lead; sent_back: rejected
  *  with why (put right, it waits again). */
 export type ExpenseStatus = "open" | "pending" | "approved" | "sent_back";

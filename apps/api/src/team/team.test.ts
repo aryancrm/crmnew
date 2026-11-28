@@ -7,6 +7,7 @@ import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
 import { divisionOfChannel } from "../orders/divisions";
 import { seedDemo } from "../seed";
+import { took } from "./service";
 import type {
   CustomerList,
   Me,
@@ -148,7 +149,11 @@ describe("a team lead's team", () => {
     });
     const flagged = seen.needs.find((need) => need.orderId === late);
     expect(flagged?.kind).toBe("late");
-    expect(flagged?.why).toBe("At Management for 10d");
+    // How long, in office hours as Speed counts it (29 Nov): ten days hold more than its four
+    // working hours and far fewer than the clock's 240 hours, whatever day it runs.
+    expect(flagged?.minutes).toBeGreaterThan(4 * 60);
+    expect(flagged?.minutes).toBeLessThan(10 * 24 * 60 * 0.5);
+    expect(flagged?.why).toBe(`At Management for ${took(flagged?.minutes ?? 0)} in office hours`);
   });
 
   it("is every team under a head; the CEO picks any box; a MedRep has none", async () => {

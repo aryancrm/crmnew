@@ -41,7 +41,8 @@ export function TelesalesTeamCard({ unit = null }: { unit?: number | null }) {
         ] as [string, string, string][])
       : ([["Calls", "None logged", "each call is logged under Calls"]] as [string, string, string][])),
     ["Orders", String(s.orders), s.stopped ? `this month · ${s.stopped} stopped now` : "this month, here and in Zoho"],
-    ["New customers", String(s.newCustomers), "first order with us this month"],
+    // A first order invoiced this month, as My KPIs counts it (Aryan, 29 Nov, decision 7).
+    ["New customers", String(s.newCustomers), "first order invoiced this month"],
     ["Repeat customers", String(s.repeatCustomers), "ordered before this month too"],
   ];
   return (
@@ -109,7 +110,7 @@ export function TelesalesTeamCard({ unit = null }: { unit?: number | null }) {
                     {one.stopped > 0 && <span className="block text-[11px] text-rose-700">{one.stopped} stopped</span>}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{one.newCustomers || "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{one.customers - one.newCustomers || "—"}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{one.repeatCustomers || "—"}</td>
                 </tr>
               ))}
           </tbody>

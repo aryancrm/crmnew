@@ -14,6 +14,7 @@ import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import type { CompanyScores, Me, MyScore, ScoreCard, ScoreDispute, TeamNeed, TeamScores } from "../types";
 import { myCustomers } from "../mr/day";
+import { classAsks, listedDoctors, tierAsks } from "../mr/tiers";
 import { doctorsByPerson } from "../rx/doctors";
 import { incrementOf, type Recipe, RECIPES, scoreOf } from "./recipes";
 import { companyKey } from "../companies/context";
@@ -406,7 +407,10 @@ async function leadMeasure(db: Database, personId: number, month: string, upTo: 
 }
 
 /** The field's card (PLAN 23, interim): calls a field day, coverage and frequency of the classed
- *  customers on their field lists, the planned visits kept, and day reports sent. */
+ *  customers on their field lists, the planned visits kept, and day reports sent. An Rx CHC's doctors
+ *  on their list count by their tier (Aryan, 29 Nov, decision 10: Tier 1 four a month, Tier 2 twice,
+ *  Tier 3 once, as My doctors says; the tier wins over a class), so a doctor reads the same here, on
+ *  My doctors, the tour plan by customer and his own page (mr/tiers.ts). */
 async function fieldMeasure(db: Database, personId: number, month: string, upTo: string) {
   const first = firstOf(month);
   const today = todayManila();
@@ -419,16 +423,22 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
   const closed = sql`d.person_id = ${personId} and d.day between ${first}::date and ${upTo}::date
     and (d.day < ${today}::date or d.ended_at is not null)`;
   const [f] = await rows<{
-    days: number; calls: number; classed: number; seen: number; enough: number; planned: number; plannedDone: number; reportDays: number; sent: number;
+    days: number; calls: number; classed: number; tiered: number; seen: number; enough: number; planned: number; plannedDone: number; reportDays: number; sent: number;
   }>(
     db,
-    sql`select
+    sql`with k as materialized (
+        -- Who is counted, and how often each is asked to be seen: a doctor on their list by his
+        -- tier, any other customer on their field lists by a visit class (none: not counted).
+        select c.id, (t.tier is not null) as tiered, coalesce(${tierAsks(sql`t.tier`)}, ${classAsks(sql`c.visit_class`)}) as asks, ${seenIn} as seen
+        from customer c left join ${listedDoctors(sql`${personId}`, first, upTo)} t on t.customer_id = c.id
+        where c.active and (t.customer_id is not null or (${mine} and c.visit_class is not null)))
+      select
         (select count(*)::int from field_day d where d.person_id = ${personId} and d.day between ${first}::date and ${upTo}::date) as days,
         (select count(*)::int from visit v where v.person_id = ${personId} and v.status = 'done' and v.day between ${first}::date and ${upTo}::date) as calls,
-        (select count(*)::int from customer c where ${mine} and c.visit_class is not null) as classed,
-        (select count(*)::int from customer c where ${mine} and c.visit_class is not null and ${seenIn} > 0) as seen,
-        (select count(*)::int from customer c where ${mine} and c.visit_class is not null
-          and ${seenIn} >= case c.visit_class when 'A' then 4 when 'B' then 2 else 1 end) as enough,
+        (select count(*)::int from k) as classed,
+        (select count(*)::int from k where k.tiered) as tiered,
+        (select count(*)::int from k where k.seen > 0) as seen,
+        (select count(*)::int from k where k.seen >= k.asks) as enough,
         (select count(*)::int from visit v where ${due}) as planned,
         (select count(*)::int from visit v where ${due} and v.status = 'done') as "plannedDone",
         (select count(*)::int from field_day d where ${closed}) as "reportDays",
@@ -444,13 +454,28 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
   };
   const notes: Record<string, string> = {
     calls: x.days ? `${x.calls} call${x.calls === 1 ? "" : "s"} closed in ${x.days} field day${x.days === 1 ? "" : "s"}` : "No field day yet this month",
-    coverage: x.classed ? `${x.seen} of ${x.classed} classed customers seen` : "No customer has a visit class yet (the team lead sets it)",
-    frequency: x.classed ? `${x.enough} of ${x.classed} seen as often as their class asks (so far this month)` : "No customer has a visit class yet",
+    // Said whom it counts: the doctors on their list (by tier) and the classed customers.
+    coverage: x.classed
+      ? `${x.seen} of ${x.classed} seen: ${countedWho(x.tiered, x.classed - x.tiered)}`
+      : "No doctor on my list and no customer with a visit class yet (the team lead sets it)",
+    frequency: x.classed
+      ? `${x.enough} of ${x.classed} seen as often as their ${x.tiered ? (x.tiered === x.classed ? "tier" : "tier or class") : "class"} asks (so far this month)`
+      : "No doctor on my list and no customer with a visit class yet",
     tour: x.planned ? `${x.plannedDone} of ${x.planned} planned visits done` : "No planned visit due yet",
     reports: x.reportDays ? `${x.sent} of ${x.reportDays} field days with the day report sent` : "No field day done yet",
   };
   return { values, notes, active: Boolean(x.days || x.planned || x.calls) };
 }
+
+/** Whom the Field work card's coverage counts, in words: "the 4 doctors on my list by tier and 2
+ *  classed customers". */
+const countedWho = (tiered: number, classed: number) =>
+  [
+    tiered ? `the ${tiered} doctor${tiered === 1 ? "" : "s"} on my list by tier` : null,
+    classed ? `${classed} classed customer${classed === 1 ? "" : "s"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" and ");
 
 /** A person's card for a month: the locked one when the month is locked, else worked out now. */
 export function cardOf(

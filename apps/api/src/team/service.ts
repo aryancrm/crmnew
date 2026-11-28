@@ -10,7 +10,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
-import { lateNow } from "../orders/clock";
+import { lateNow, passMinutes, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
 import { inForce, ledUnits } from "../org/service";
 import { VACANT_LEAD_DAYS, vacantSince } from "../org/vacancies";
@@ -42,13 +42,15 @@ const ids = (values: number[]): SQL =>
       )
     : sql`0`;
 
-/** "6h", "2d": how long since a moment. */
-function waited(since: string, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(since)) / 60000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+/** Minutes in Speed's words ("<1m", "45m", "3h 20m", "2d 4h"), so a late order's wait reads the same
+ *  here as on Speed (29 Nov: it read the plain clock's "2d" for an order 5 working hours late). */
+export function took(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 1) return "<1m";
+  if (whole < 60) return `${whole}m`;
+  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
+  const hours = Math.floor((whole % 1440) / 60);
+  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
 }
 
 const HELD_BY: Record<string, string> = {
@@ -285,6 +287,7 @@ export async function teamBoard(
     medicines,
     kinds,
     steps,
+    oldestOpen,
   ] = await Promise.all([
     rows<{
       seatId: number;
@@ -333,12 +336,15 @@ export async function teamBoard(
             ${iso("(max(coalesce(o.submitted_at, o.created_at)) filter (where o.status <> 'draft'))")} as "lastOrderAt"
           from sales_order o where o.seat_id in (${list}) group by o.seat_id`,
     ),
-    rows<{ seatId: number; status: OrderStatus; since: string }>(
+    // The open order waiting longest at its step, in the minutes Speed counts (a desk's in working
+    // hours, the road's on the clock: Aryan, 29 Nov, "as Speed does"), so its "oldest" is Speed's.
+    rows<{ seatId: number; status: OrderStatus; since: string; minutes: number }>(
       db,
-      sql`select distinct on (o.seat_id) o.seat_id::int as "seatId", o.status, ${iso("o.status_since")} as since
+      sql`select distinct on (o.seat_id) o.seat_id::int as "seatId", o.status, ${iso("o.status_since")} as since,
+            ${waitedAt(sql`o.status`, sql`o.status_since`)}::float8 as minutes
           from sales_order o where o.seat_id in (${list})
             and (${OPEN} or o.status in ('on_hold', 'exception') or (o.status = 'draft' and o.sent_back_at is not null))
-          order by o.seat_id, o.status_since, o.id`,
+          order by o.seat_id, ${waitedAt(sql`o.status`, sql`o.status_since`)} desc, o.status_since, o.id`,
     ),
     rows<{ seatId: number; owed: number; overdue: number }>(
       db,
@@ -483,14 +489,28 @@ export async function teamBoard(
           from theirs t join customer c on c.id = t.id left join bought b on b.customer_id = c.id
           group by c.kind order by customers desc`,
     ),
+    // Time at each desk as Speed counts it (Aryan, 29 Nov: "as Speed does", one rule on both): each
+    // order's time at a step in working minutes (the road's on the clock), its passes added up,
+    // then the average over the orders. It was the plain clock, pass by pass.
     rows<{ step: TeamBoard["stepTimes"][number]["step"]; minutes: number; orders: number }>(
       db,
-      sql`select ${STEP_OF} as step, avg(extract(epoch from st.left_at - st.entered_at) / 60)::float8 as minutes,
-            count(distinct st.order_id)::int as orders
-          from order_step st join sales_order o on o.id = st.order_id
-          where o.seat_id in (${list}) and st.left_at is not null
-            and ${inRange(sql`(st.left_at at time zone 'Asia/Manila')::date`)} and ${STEP_OF} is not null
-          group by 1`,
+      sql`select x.step, avg(x.minutes)::float8 as minutes, count(*)::int as orders
+          from (
+            select st.order_id, ${STEP_OF} as step, sum(${passMinutes(sql`st.status`, sql`st.entered_at`, sql`st.left_at`)}) as minutes
+            from order_step st join sales_order o on o.id = st.order_id
+            where o.seat_id in (${list}) and st.left_at is not null
+              and ${inRange(sql`(st.left_at at time zone 'Asia/Manila')::date`)} and ${STEP_OF} is not null
+            group by st.order_id, 2
+          ) x
+          group by x.step`,
+    ),
+    // The team's open order (at a desk or on the road) waiting longest now, in Speed's minutes: the
+    // Home's "oldest" (Aryan, 29 Nov). An order on hold or sent back is stopped, not at a step.
+    rows<{ status: OrderStatus; since: string; minutes: number }>(
+      db,
+      sql`select o.status, ${iso("o.status_since")} as since, ${waitedAt(sql`o.status`, sql`o.status_since`)}::float8 as minutes
+          from sales_order o where o.seat_id in (${list}) and ${OPEN}
+          order by ${waitedAt(sql`o.status`, sql`o.status_since`)} desc, o.status_since, o.id limit 1`,
     ),
   ]);
   const holders = seats.flatMap((seat) => (seat.personId ? [seat.personId] : []));
@@ -584,7 +604,7 @@ export async function teamBoard(
         held: n?.held ?? 0,
         sentBack: n?.sentBack ?? 0,
       },
-      oldest: old ? { status: old.status, since: old.since } : null,
+      oldest: old ? { status: old.status, since: old.since, minutes: old.minutes } : null,
       owed: m?.owed ?? 0,
       overdue: m?.overdue ?? 0,
       customers: seat.customers,
@@ -690,6 +710,7 @@ export async function teamBoard(
     topMedicines: medicines,
     byKind: kinds,
     stepTimes: steps,
+    oldestOpen: oldestOpen[0] ?? null,
   };
 }
 
@@ -711,11 +732,15 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
       heldBy: string | null;
       since: string;
       amount: number;
+      minutes: number;
     }>(
       db,
+      // How long it has waited, as Speed counts it (a desk's and a fix's in working hours, the road's
+      // on the clock: Aryan, 29 Nov), the clock it is late by.
       sql`select o.id::int as "orderId", o.code, c.name as customer, c.id::int as "customerId", ${who} as who,
           o.seat_id::int as "seatId", o.status, coalesce(o.sent_back_reason, o.flag_reason) as reason, o.held_role as "heldBy",
-          ${iso("(case when o.status = 'draft' then o.sent_back_at else o.status_since end)")} as since, o.total::float8 as amount
+          ${iso("(case when o.status = 'draft' then o.sent_back_at else o.status_since end)")} as since, o.total::float8 as amount,
+          ${waitedAt(sql`o.status`, sql`(case when o.status = 'draft' then o.sent_back_at else o.status_since end)`)}::float8 as minutes
         from sales_order o join customer c on c.id = o.customer_id join seat s on s.id = o.seat_id
           left join area a on a.id = s.area_id
           left join lateral (select q.name from seat_holder h join person q on q.id = h.person_id and q.active
@@ -786,7 +811,7 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
         ? `Management sent it back to ${row.who}${row.reason ? `: ${row.reason}` : ""}`
         : kind === "held"
           ? `${desk} put it on hold${row.reason ? `: ${row.reason}` : ""}`
-          : `${STEP_WORD[row.status] ?? STATUS_LABEL[row.status]} for ${waited(row.since)}`;
+          : `${STEP_WORD[row.status] ?? STATUS_LABEL[row.status]} for ${took(row.minutes)}${row.status === "shipped" ? "" : " in office hours"}`;
     return {
       kind,
       orderId: row.orderId,
@@ -798,6 +823,8 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
       why,
       since: row.since,
       amount: row.amount,
+      // On hold has no desk's clock: how long since it was held is the plain clock's.
+      minutes: kind === "held" ? null : row.minutes,
     };
   });
   for (const row of overdue)

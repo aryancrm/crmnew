@@ -70,6 +70,9 @@ export const ORDER_PLACE_ROLES: readonly Role[] = ["medrep", "team_lead", "manag
  *  Its orders are delivered by Dispatch and paid in by Finance, as every channel's (19 Nov). */
 export const CASE_AGENT_ROLES: readonly Role[] = ["online", "admin"];
 export const ORDER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+/** Who withdraws his own order while it waits for Management (29 Nov, decision 13): the MedRep, and
+ *  a lead or head for his own and his team's, as the MedRep would. */
+export const SELLER_ROLES: readonly Role[] = ["medrep", "team_lead", "manager"];
 /** Who sees every order. Others see their own, or their team's. */
 export const ORDER_ALL_ROLES: readonly Role[] = [
   "management",
@@ -160,6 +163,9 @@ export function orderActions(
     /** One of the team's (a MedRep under this lead): the lead acts on it as its MedRep would (the
      *  hub: a Team Lead submits, fixes, answers and cancels the team's orders; approves nothing). */
     team?: boolean;
+    /** Management has acted on it while it waits (a check approved, its papers read, changed, asked
+     *  about, held or approved before): the server says (`actedSql`). */
+    acted?: boolean;
   },
 ): Record<OrderAction, boolean> {
   const managers = ORDER_MANAGE_ROLES.includes(me.role);
@@ -196,6 +202,16 @@ export function orderActions(
       (mine && order.status === "draft") ||
       (mine && flagged && (!order.heldFrom || order.heldFrom === "pending_approval")),
     answer: mine && flagged,
+    // The MedRep takes back his own order while it waits for Management, before Management acts on
+    // it, with his reason (Aryan, 29 Nov, decision 13): one he placed himself (a lead also his team's
+    // that its MedRep placed, as the MedRep would); not a case's order (its case cancels it). It is
+    // cancelled, nothing deleted, and every count follows as a cancel does.
+    withdraw:
+      SELLER_ROLES.includes(me.role) &&
+      pending &&
+      !order.acted &&
+      !order.leadId &&
+      (order.raisedBy === me.id || (Boolean(order.team) && order.raisedBy === order.medrepId)),
     resubmit: mine && order.status === "draft",
     take_back: manage && Boolean(order.takeBack),
     // The hub's Restore: a cancelled order back to Management's approval.

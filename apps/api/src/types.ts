@@ -1237,9 +1237,13 @@ export type OrderInput = {
   /** A guarantee letter's number and approved amount (centavos), when already in. */
   glNumber?: string | null;
   glAmount?: number | null;
+  /** "Next refill" on the order form (Aryan, 29 Nov, decision 17): the day the seller types when
+   *  the customer's medicines run out, with a note ("30 tablets, 1 a day"); on placing it becomes
+   *  the customer's refill set by hand. Left out or null: their refill isn't touched. */
+  nextRefill?: { on: string; note?: string | null } | null;
 };
 
-export type OrderRelief = { kind: "senior" | "pwd"; idNo?: string | null; name?: string | null };
+export type OrderRelief ={ kind: "senior" | "pwd"; idNo?: string | null; name?: string | null };
 
 /** An order's type, picked first on the form (19 Nov): a patient's, a senior's or PWD's, one paid
  *  by a guarantee letter, a business's with their PO or without (orders/divisions.ts). */
@@ -1386,7 +1390,10 @@ export type OrderAction =
   /** Dispatch: the parcel didn't reach the customer and came back, still packed. */
   | "failed"
   /** The MedRep answers the question an order was held with (the holder is told). */
-  | "answer";
+  | "answer"
+  /** The MedRep takes back his own order while it waits for Management, before Management acts
+   *  on it, with a reason (Aryan, 29 Nov, decision 13): it is cancelled, nothing deleted. */
+  | "withdraw";
 
 export type OrderDetail = {
   order: OrderRow & {
@@ -1617,6 +1624,9 @@ export type OrderDetail = {
     waitStock: boolean;
     /** Finance just checked its payment (within 90 seconds) and may take it back. */
     undoConfirm: boolean;
+    /** Writes a guarantee letter's number and amount: PAP only (Aryan, 29 Nov, decision 12: a
+     *  seller sees them, can't change them), and the Admin. */
+    glLetter?: boolean;
   };
 };
 
@@ -2266,6 +2276,8 @@ export type CeoHome = MonthFacts & {
     onHold: number;
     stuck: number;
     oldestHours: number | null;
+    /** The same wait in office hours, as Speed counts it (29 Nov). */
+    oldestMinutes?: number | null;
     today: number;
   };
   dispatch: { toPack: number; toShip: number; onTheWay: number; deliveredToday: number };
@@ -3216,6 +3228,45 @@ export type CustomerPage = CustomerDetail & {
   /** A patient's doctor, the one who sent them: named on their latest order, else their latest
    *  guarantee-letter case (29 Nov). */
   sentBy?: { id: number; name: string } | null;
+  /** A doctor's patients: the referral orders naming him as the doctor who sent the patient (29
+   *  Nov, decision 8), read from rx/doctors.ts doctorOrders by his record, the very orders My
+   *  prescriptions' and Headquarters' "Doctor referral" rows count (a name typed on a Zoho order is
+   *  never matched to him). The figures are those rows' windows: this month, and the last 12
+   *  months to the day; `orders` lists those 12 months, newest first. Null for anyone not a doctor. */
+  sent?: CustomerSent | null;
+};
+
+/** The patients a doctor sent (CustomerPage["sent"]). Money is whole centavos. */
+export type CustomerSent = {
+  /** The running month ("2026-11") and the day the 12 months start from. */
+  month: string;
+  since: string;
+  thisMonth: { orders: number; value: number };
+  year: { orders: number; value: number; patients: number };
+  /** Invoiced and not paid yet, of the 12 months' orders (as the rows' "not paid yet"). */
+  pending: number;
+  /** Placed and not invoiced yet (waiting for Management's approval). */
+  waiting: number;
+  /** By the HQ each came through (its seller's seat), most first. */
+  hqs: { seatId: number | null; hq: string | null; person: string | null; orders: number; value: number; thisMonth: number }[];
+  orders: {
+    /** This CRM's order (null for Zoho's history). */
+    orderId: number | null;
+    code: string;
+    day: string;
+    patientId: number | null;
+    patient: string | null;
+    hq: string | null;
+    person: string | null;
+    value: number;
+    status: string;
+    pending: number;
+    invoiced: boolean;
+    /** A guarantee letter's order (DSWD, PCSO…), the agency pays. */
+    letter: boolean;
+  }[];
+  /** Those before the 12 months: in no figure above. */
+  older: { orders: number; value: number };
 };
 
 export type MyKpisPeriod = "today" | "yesterday" | "day" | "month";
@@ -3804,8 +3855,9 @@ export type TeamSeatCard = {
     held: number;
     sentBack: number;
   };
-  /** The open order waiting longest at its step. */
-  oldest: { status: OrderStatus; since: string } | null;
+  /** The open order waiting longest at its step; `minutes` as Speed counts it (a desk's in working
+   *  hours, the road's on the clock, 29 Nov). */
+  oldest: { status: OrderStatus; since: string; minutes?: number } | null;
   owed: number;
   overdue: number;
   customers: number;
@@ -3870,6 +3922,9 @@ export type TeamNeed = {
   /** Since when it has waited. */
   since: string | null;
   amount: number | null;
+  /** How long an order has waited at its step (late) or to be fixed (sent back), as Speed counts it:
+   *  working hours, the road's on the clock (29 Nov). None for the rest. */
+  minutes?: number | null;
 };
 
 export type TeamStep = "management" | "finance" | "dispatch" | "road";
@@ -3926,8 +3981,13 @@ export type TeamBoard = {
   daily: { day: string; sold: number; placed: number; collected: number }[];
   topMedicines: { name: string; qty: number; value: number }[];
   byKind: { kind: CustomerKind; customers: number; orders: number; value: number }[];
-  /** How long orders stood at each step, for those that left it in the days picked. */
+  /** How long orders stood at each step, for those that left it in the days picked: each order's
+   *  passes added up, in working minutes (the road's on the clock), averaged over the orders, as
+   *  Speed counts (29 Nov). */
   stepTimes: { step: TeamStep; minutes: number; orders: number }[];
+  /** The open order (at a desk or on the road) waiting longest now, in Speed's minutes: the Home's
+   *  "oldest" (29 Nov). */
+  oldestOpen?: { status: OrderStatus; since: string; minutes: number } | null;
 };
 
 /** The map's territories: each area in view, the map shapes its cities cover, its seat and lead. */
@@ -4986,7 +5046,10 @@ export type VisitPlanPage = {
     specialty: string | null;
     city: string | null;
     visitClass: VisitClass | null;
-    /** Visits a month its class asks for. */
+    /** A doctor's tier on the person's Rx CHC list (29 Nov, decision 10): it decides `needed`
+     *  (Tier 1 four, Tier 2 twice, Tier 3 once), over the class. Null when on no list. */
+    tier?: 1 | 2 | 3 | null;
+    /** Visits a month its tier, else its class, asks for. */
     needed: number;
     planned: number;
     done: number;
@@ -6048,6 +6111,18 @@ export type Reorders = {
   areas: { areaId: number | null; area: string; seller: string | null; due: number; late: number; atRisk: number; lost: number; ok: number }[];
   /** Whose customers these are: the seat's area, the teams led, the online desk, the company. */
   scope: { label: string; detail: string };
+  /** How many of them have a next refill set by hand that still counts: the Next refills tab
+   *  (29 Nov, decision 17). */
+  handSet?: number;
+};
+
+/** Next refills (Aryan, 29 Nov: "a separate Next refill tab where you could see whose refill is
+ *  coming"): the customers of a person's list whose refill day was set by hand and still counts,
+ *  the soonest first. The same rows as Customers to call. */
+export type NextRefills = {
+  today: string;
+  scope: Reorders["scope"];
+  rows: Reorders["rows"];
 };
 
 /** A customer's next refill: the day a person set (until their next order), else the suggestion. */
@@ -6813,7 +6888,10 @@ export type TelesalesTeam = {
     callbacksDue: number;
     orders: number;
     customers: number;
+    /** A first order invoiced this month from the seat (29 Nov, decision 7). */
     newCustomers: number;
+    /** Ordered this month, and before it too. */
+    repeatCustomers: number;
     sold: number;
     owed: number;
     stopped: number;

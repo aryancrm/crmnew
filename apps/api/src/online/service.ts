@@ -12,7 +12,7 @@ import { type Database, rows } from "../db/index";
 import { invoiceState } from "../finance/rules";
 import { orderMoney } from "../finance/service";
 import { allow, may, onlineDesk, Refusal } from "../http";
-import { todayManila } from "../inventory/rules";
+import { addDays, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
 import { STATUS_LABEL } from "../orders/rules";
@@ -402,7 +402,19 @@ export async function leadDesk(
   const month = /^\d{4}-\d{2}$/.test(filter.month ?? "") ? (filter.month as string) : null;
   const where: SQL[] = [sql`l.desk = ${desk}`];
   if (desk === "pap" && isPapRep(me)) where.push(sql`l.assigned_to = ${me.id}`);
-  if (handedOnly) where.push(sql`l.origin_person_id = ${me.id}`);
+  // A head reads his people's guarantee-letter cases too (Aryan, 29 Nov), his own among them.
+  if (handedOnly) where.push(me.role === "manager" ? headsTeamCase(me) : sql`l.origin_person_id = ${me.id}`);
+  // What a head's Home's "Guarantee letters" card counted (team/health.ts teamLetters), so each of
+  // its figures opens the very cases (29 Nov): the letters of the last year and the open ones.
+  const letters = sql`l.road = 'gl' and (l.state = 'open' or l.first_contact_at >= ${addDays(todayManila(), -365)}::date)`;
+  if (desk === "pap" && filter.only === "gl") where.push(letters);
+  if (desk === "pap" && filter.only === "gl_preparing")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_applied_on is null and l.gl_letter_on is null and l.order_id is null`);
+  if (desk === "pap" && filter.only === "gl_applied")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_applied_on is not null and l.gl_letter_on is null`);
+  if (desk === "pap" && filter.only === "gl_letter")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_letter_on is not null and l.order_id is null`);
+  if (desk === "pap" && filter.only === "gl_ordered") where.push(sql`${letters} and l.order_id is not null`);
   if (filter.source && filter.source in SOURCE_LABEL) where.push(sql`l.source = ${filter.source}`);
   if (filter.who === "mine") where.push(sql`l.assigned_to = ${me.id}`);
   // The same words as the Home's figures (b2c/service), so the list is what the figure said.
@@ -1027,6 +1039,18 @@ export function mayOnCase(
   return may(me, need === "read" ? LEAD_READ_ROLES : LEAD_WORK_ROLES);
 }
 
+/** A head (Javed, the Country Mentor) reads his people's guarantee-letter cases (Aryan, 29 Nov:
+ *  "Yes"): the PAP cases one of his people (or he) handed to PAP, their patients. Read only: PAP
+ *  still works them. His people are everyone who reports up to him, whatever box his page shows.
+ *  The cases PAP works for other teams stay PAP's (a head over the PAP person reads no more). */
+export const headsTeamCase = (me: Me, alias = "l"): SQL => {
+  if (me.role !== "manager") return sql`false`;
+  const people = sql`(with recursive team as (select id from person where id = ${me.id}
+      union all select p.id from person p join team t on p.reports_to = t.id) select id from team)`;
+  const l = sql.raw(alias);
+  return sql`(${l}.desk = 'pap' and ${l}.origin_person_id in ${people})`;
+};
+
 /** Refuses a case the person may not read or work (as "not one of yours"). */
 export async function leadGate(
   db: Runner,
@@ -1035,15 +1059,18 @@ export async function leadGate(
   need: "read" | "work",
   what: string,
 ): Promise<void> {
-  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null }>(
+  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null; team: boolean }>(
     db,
-    sql`select desk, assigned_to::int as "assignedTo", origin_person_id::int as "originPersonId" from lead where id = ${id}`,
+    sql`select l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId", ${headsTeamCase(me)} as team
+      from lead l where l.id = ${id}`,
   );
   const handed = Boolean(lead?.originPersonId && lead.originPersonId === me.id);
-  if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed))
+  // A head reads his people's guarantee-letter cases, never works them (29 Nov).
+  const team = Boolean(lead?.team) && need === "read";
+  if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed || team))
     throw new Refusal(403, "forbidden", `Your role can't ${what}.`);
   if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
-  if (!mayOnCase(me, lead, "read"))
+  if (!team && !mayOnCase(me, lead, "read"))
     throw new Refusal(404, "not_found", "That case isn't one of yours.");
   if (need === "work" && !mayOnCase(me, lead, "work"))
     throw new Refusal(403, "forbidden", `Your role can't ${what}.`);

@@ -315,8 +315,27 @@ describe("a head's own line", () => {
     // A MedRep's: her own HQ, wherever the city.
     expect(await areaOf(await add("mia", "Own Line Mia Patient", "Cebu City"))).toBe(makati?.id);
     // A team lead's and a head's: their own, in no HQ.
-    expect(await areaOf(await add("daniel", "Own Line Daniel Patient", "Makati"))).toBeNull();
+    const daniel = await add("daniel", "Own Line Daniel Patient", "Makati");
+    expect(await areaOf(daniel)).toBeNull();
     expect(await areaOf(await add("rosa", "Own Line Rosa Patient", "Cebu City"))).toBeNull();
+    // When an area's towns are changed, a lead's own customer stays his (29 Nov: a town change
+    // pulled them into the town's HQ); a customer in no HQ added by anyone else is still claimed.
+    // Two hospitals in a town the hospitals' area is about to take (Pasig): the one Daniel (a team
+    // lead) added himself stays his; the one Management added in no HQ joins the area.
+    const [own] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Own Line Daniel Pasig Hospital', 'hospital', 'Pasig', ${ids.daniel}) returning id::int as id`,
+    );
+    const [stray] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Own Line Stray Hospital', 'hospital', 'Pasig', ${ids.sarla}) returning id::int as id`,
+    );
+    const { updateArea } = await import("../org/service");
+    const [cities] = await rows<{ cities: string[] }>(db, sql`select cities from area where id = ${makati?.id}`);
+    await updateArea(db, { id: 0, role: "admin", name: "Admin" } as Me, makati?.id as number, { cities: [...(cities?.cities ?? []), "Pasig"] });
+    expect(await areaOf(own?.id as number)).toBeNull();
+    expect(await areaOf(daniel)).toBeNull();
+    expect(await areaOf(stray?.id as number)).toBe(makati?.id);
   });
 
   it("counts a lead's own Zoho invoice on Sales vs target and Headquarters, in her own box", async () => {

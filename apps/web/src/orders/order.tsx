@@ -961,6 +961,17 @@ export function Order() {
                   See the check
                 </button>
               )}
+              {/* His own order back while Management hasn't acted on it, with his reason (Aryan,
+                  29 Nov, decision 13): it is cancelled and kept; every count follows. */}
+              {can.withdraw && (
+                <button
+                  type="button"
+                  onClick={() => setAsking("withdraw")}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50 pointer-coarse:min-h-11"
+                >
+                  <Undo2 className="size-3.5" aria-hidden="true" /> Withdraw
+                </button>
+              )}
             </div>
           )}
           {/* A guarantee letter's order: what the agency approves for our quotation, written when
@@ -1551,9 +1562,11 @@ const ORDER_LOOKS = [
 ] as const;
 
 /** A guarantee letter's number and the amount the agency approves, and writing them when the
- *  letter is in (the order's MedRep, Management, Finance). */
+ *  letter is in: PAP's work (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it,
+ *  can't change it"); everyone else reads it. */
 function GlLetter({ data }: { data: OrderDetail }) {
   const { order } = data;
+  const writes = Boolean(data.can.glLetter);
   const [editing, setEditing] = useState(false);
   const [number, setNumber] = useState(order.glNumber ?? "");
   const [amount, setAmount] = useState(order.glAmount != null ? String(order.glAmount / 100) : "");
@@ -1586,11 +1599,13 @@ function GlLetter({ data }: { data: OrderDetail }) {
               {order.glSetBy ? ` · written by ${order.glSetBy}` : ""}
             </span>
           ) : (
-            <span>the amount isn't in yet: the agency writes it on the letter.</span>
+            <span>the amount isn't in yet: the agency writes it on the letter{writes ? "" : ", and PAP puts it here"}.</span>
           )}
-          <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-800 underline">
-            {order.glAmount != null ? "Change" : "Write the letter's amount"}
-          </button>
+          {writes && (
+            <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-800 underline">
+              {order.glAmount != null ? "Change" : "Write the letter's amount"}
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-end gap-2">

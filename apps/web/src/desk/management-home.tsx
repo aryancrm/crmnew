@@ -12,19 +12,13 @@ import { useMe } from "../auth";
 import { count, peso } from "../ui";
 import { Figure, type Period } from "../home/figures";
 import { todayWords } from "../home/home";
+import { minutesWords } from "../mr/parts";
+import { useWorkClock } from "../work-clock";
 import { OrdersToCheck } from "../orders/board";
-
-/** How long the oldest order has waited, in hours or days. */
-function waitedFor(iso: string | null): string | null {
-  if (!iso) return null;
-  const hours = (Date.now() - Date.parse(iso)) / 3_600_000;
-  if (hours < 1) return "under an hour";
-  if (hours < 48) return `${Math.round(hours)}h`;
-  return `${Math.round(hours / 24)} days`;
-}
 
 export function ManagementHome() {
   const me = useMe().data;
+  const clock = useWorkClock();
   const [params] = useSearchParams();
   const location = useLocation();
   // "Waiting for you" and "on hold" open the queue below, on its tab: once per link followed,
@@ -49,10 +43,11 @@ export function ManagementHome() {
   }, [drawn, location.hash, location.key]);
   if (!me) return null;
   const data = kpis.data;
-  const oldest = waitedFor(data?.oldestWaiting ?? null);
-  const late = data?.oldestWaiting
-    ? (Date.now() - Date.parse(data.oldestWaiting)) / 3_600_000 >= 4
-    : false;
+  // The oldest wait in office hours and its lateness by the desk's own limit, as Speed counts
+  // them (29 Nov: one rule; it counted the clock and called 4 clock hours late).
+  const waited = data?.oldestWaiting ? Math.round(clock.waitedAt("pending_approval", data.oldestWaiting)) : null;
+  const oldest = waited === null ? null : waited < 1 ? "under a minute" : `${minutesWords(waited)} in office hours`;
+  const late = data?.oldestWaiting ? clock.lateAt("pending_approval", data.oldestWaiting) : false;
 
   // One common screen for the whole of Management (Aryan, 18 Nov): the desk's name, not a person's;
   // Management's own work only; the people beside it, each with their Start.
