@@ -1305,6 +1305,9 @@ function SwitchWorkspace({ label }: { label: string }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
   async function leave() {
+    // It looks like the workspace's name, so it asks first (28 Nov, the walk: "Heads" signed Javed
+    // out at once, only its hover text said so).
+    if (!window.confirm("This signs you out of your own login, to choose another workspace. Go on?")) return;
     await leaveNow(queries, navigate);
   }
   return (

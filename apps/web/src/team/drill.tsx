@@ -12,7 +12,7 @@ import type { Me } from "@2mg/api/types";
 import { ChevronRight, Network, Rows3 } from "lucide-react";
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { exactPeso, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { lookAs } from "../shell";
 import { PACE_TEXT, PaceBar } from "../company/ceo-home";
 import { type Node, pctOf, SalesTreePage, toneOfNode } from "../company/sales-tree";
@@ -251,7 +251,8 @@ function ChannelTile({
       </span>
       <span className="flex flex-wrap gap-1.5 text-[11.5px]">
         <Chip>{more.placed} placed</Chip>
-        {more.open > 0 && <Chip>{more.open} open orders</Chip>}
+        {/* "1 open order", "2 open orders" (28 Nov, the walk's grammar). */}
+        {more.open > 0 && <Chip>{counted(more.open, "open order")}</Chip>}
         {more.owed > 0 && <Chip warn={more.overdue > 0}>{shortPeso(more.owed)} owed</Chip>}
         {node.figures.vacant > 0 && <Chip warn>{node.figures.vacant} vacant</Chip>}
       </span>
@@ -461,7 +462,7 @@ function PersonRow({
         <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
           <span>{more.placed} placed</span>
           {more.open > 0 && <span>{more.open} open</span>}
-          {more.customers > 0 && <span>{more.customers} customers</span>}
+          {more.customers > 0 && <span>{counted(more.customers, "customer")}</span>}
           {more.owed > 0 && <span className={more.overdue > 0 ? "text-amber-700" : ""}>{shortPeso(more.owed)} owed</span>}
           {seat?.lastOrderAt && <span>last order {daysAgo(seat.lastOrderAt)}</span>}
         </span>

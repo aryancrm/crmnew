@@ -504,3 +504,39 @@ describe("working with", () => {
     expect(await joint()).toBe(before + 1);
   });
 });
+
+// 28 Nov, the walk on Javed's screens: Team today's Customers counted Mary Jane's Online desk
+// patient. The Online desk works from the office, no towns, no visits (PLAN 32).
+describe("the field's customers", () => {
+  it("leave out the Online desk's: a customer of an Online desk HQ in the team is the office's", async () => {
+    const todayBefore = await read<TeamToday>("daniel", "/api/mr/team");
+    const listBefore = await read<ClientList>("daniel", "/api/mr/clients?scope=team");
+    // An Online desk HQ under Daniel, with a patient and a doctor of its own.
+    const [area] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name) values ((select id from channel where code = 'ONLINE'), 'ONLINE | Field test desk')
+        returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into seat (unit_id, title, module, area_id, boss_id)
+        select s.unit_id, 'Online desk (test)', 'online', ${area?.id}, ${ids.daniel} from seat s
+          join seat_holder h on h.seat_id = s.id and h.kind = 'holder' and h.ends_on is null where h.person_id = ${ids.ryan} limit 1`,
+    );
+    for (const [name, kind] of [
+      ["Online Desk Patient", "patient"],
+      ["Dr. Online Desk", "doctor"],
+    ] as const)
+      await db.execute(sql`insert into customer (name, kind, area_id, added_by) values (${name}, ${kind}, ${area?.id}, ${ids.jane})`);
+    // Team today's counts and the team's list (and its count) are the field's alone.
+    expect((await read<TeamToday>("daniel", "/api/mr/team")).clients).toEqual(todayBefore.clients);
+    const list = await read<ClientList>("daniel", "/api/mr/clients?scope=team");
+    expect(list.rows.map((one) => one.name)).not.toEqual(expect.arrayContaining(["Online Desk Patient"]));
+    expect(list.rows.map((one) => one.name)).not.toEqual(expect.arrayContaining(["Dr. Online Desk"]));
+    expect(list.counts.team).toBe(listBefore.counts.team);
+    expect((await read<ClientList>("daniel", "/api/mr/clients?kind=doctor&scope=team")).rows.map((one) => one.name)).not.toContain(
+      "Dr. Online Desk",
+    );
+    // A field HQ's own customer still is.
+    expect(list.rows.map((one) => one.id)).toContain(customers.hospital);
+  });
+});

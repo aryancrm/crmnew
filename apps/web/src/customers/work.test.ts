@@ -73,6 +73,18 @@ describe("what's next with them", () => {
     expect(steps[3]).toMatchObject({ go: { to: "/visits/9" }, sub: "Best tue · AM" });
   });
 
+  it("names every order it counts on the way; past three, how many more (28 Nov: 3 said, 2 named)", () => {
+    const moving = (n: number) =>
+      nextSteps(page({ orders: Array.from({ length: n }, (_, at) => order(at + 1, "pending_approval")) as unknown as CustomerPage["orders"] }), null, can, TODAY)[0];
+    expect(moving(3)).toMatchObject({
+      key: "moving",
+      text: "3 orders on the way",
+      sub: "2MG-1: Pending Management Approval · 2MG-2: Pending Management Approval · 2MG-3: Pending Management Approval",
+    });
+    expect(moving(1)).toMatchObject({ text: "1 order on the way", sub: "2MG-1: Pending Management Approval" });
+    expect(moving(5)?.sub).toBe("2MG-1: Pending Management Approval · 2MG-2: Pending Management Approval · 2MG-3: Pending Management Approval · and 2 more");
+  });
+
   it("no call allowed: the statement instead", () => {
     const [overdue] = nextSteps(page({ overdue: 100 }), null, { ...can, call: false }, TODAY);
     expect(overdue?.go).toEqual({ label: "Statement", to: "/customers/2/statement" });

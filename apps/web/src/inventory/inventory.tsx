@@ -341,7 +341,7 @@ export function Inventory() {
 
       <div className="text-[13px] text-ink-2">
         {shown.length === data.medicines.length
-          ? `${count(shown.length)} medicines`
+          ? `${count(shown.length)} ${shown.length === 1 ? "medicine" : "medicines"}`
           : `${count(shown.length)} of ${count(data.medicines.length)} medicines`}
       </div>
 

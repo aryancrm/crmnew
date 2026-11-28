@@ -40,25 +40,30 @@ export function FieldTodayCard() {
   });
   // Each person after their HQ, as on Team today (PLAN 269): "TAFT · Marwin Dy".
   const { named } = useHqNames();
+  // The whole card opens Team today; each count opens what it counted (28 Nov, the walk: only the
+  // corner link opened it).
+  const open = useOpenOnPress();
   const data = query.data;
   if (!watches || !data || data.totals.people === 0) return null;
   const t = data.totals;
   const w = data.waiting;
+  // The day's visits of everyone in the team (the one looking's own among them), as Team today counts them.
+  const dayVisits = `/visits?person=all&day=${data.day}`;
   // Named only when they have visits today and haven't started: a TeleSales or bidding seat under
   // the same head has no field day to start, and must not read as late.
   const idle = data.people.filter((one) => !one.started && one.visits > 0);
   const at = data.people.filter((one) => one.at && !one.ended);
   return (
-    <section className={`${CARD} flex flex-col gap-3 border-sky-200 p-4`}>
+    <section onClick={open("/field/team")} className={`${CARD} flex cursor-pointer flex-col gap-3 border-sky-200 p-4 hover:border-sky-300`}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-bold text-slate-900">The field today</h2>
         <Link to="/field/team" className="text-xs font-semibold text-sky-700 hover:underline">Team today →</Link>
       </div>
       <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-        <Figure label="Started the field day" value={t.started} />
-        <Figure label="Visits closed" value={t.planned > 0 ? `${t.done} of ${Math.max(t.planned, t.done)}` : t.done} />
-        <Figure label="Ordered at visits" value={t.bookedAmount ? peso(t.bookedAmount) : "—"} />
-        <Figure label="Waiting for you" value={w.reports + w.judge + w.plans + w.deviations + w.expenses} />
+        <Figure label="Started the field day" value={t.started} to="/field/team" />
+        <Figure label="Visits closed" value={t.planned > 0 ? `${t.done} of ${Math.max(t.planned, t.done)}` : t.done} to={dayVisits} />
+        <Figure label="Ordered at visits" value={t.bookedAmount ? peso(t.bookedAmount) : "—"} to={dayVisits} />
+        <Figure label="Waiting for you" value={w.reports + w.judge + w.plans + w.deviations + w.expenses} to="/field/team" />
       </div>
       {(idle.length > 0 || at.length > 0) && (
         <p className="text-[13px] text-slate-600">
@@ -122,7 +127,9 @@ export function TeamHome() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Figure label="Field employees" value={t.people} />
         <Figure label="Doctors" value={data.clients.doctors} to="/field/clients?kind=doctor&scope=team" />
-        <Figure label="Firms" value={data.clients.firms} to="/field/clients?kind=firm&scope=team" />
+        {/* The page it opens says "Drugstores, distributors (KBLs)": the tile says the same (28 Nov,
+            the walk: it said "Firms"). */}
+        <Figure label="Drugstores, distributors" value={data.clients.firms} to="/field/clients?kind=firm&scope=team" />
         <Figure label="Hospitals" value={data.clients.hospitals} to="/field/clients?kind=hospital&scope=team" />
       </div>
 
@@ -297,7 +304,13 @@ export function TeamHome() {
             { label: "Manage tour plan", onPick: () => navigate(`/field/plan?person=${picked.id}`) },
             { label: "View attendance", onPick: () => navigate(`/field/reports?view=attendance&person=${picked.id}`) },
             { label: "Day report", onPick: () => navigate(`/field/day-report?person=${picked.id}`) },
-            { label: "Team orders", onPick: () => navigate("/orders") },
+            // Only this person's orders (28 Nov, the walk: "Team orders" opened every order of the
+            // business): the order list read for them, its banner naming them, "Show all" beside it.
+            {
+              label: "View orders",
+              onPick: () =>
+                navigate(`/orders?${new URLSearchParams({ person: String(picked.id), show: `Orders of ${named(picked.id, picked.name)}` })}`),
+            },
           ]}
         />
       )}

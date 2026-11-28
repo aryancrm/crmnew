@@ -175,7 +175,8 @@ function Attendance() {
       api<{
         month: string;
         person: { id: number; name: string };
-        days: { day: string; mark: keyof typeof MARKS | "ahead"; startedAt: string | null; workType: string | null }[];
+        // before: before they joined; covered: an official business or work from home (28 Nov, as HR).
+        days: { day: string; mark: keyof typeof MARKS | "ahead" | "before" | "covered"; startedAt: string | null; workType: string | null }[];
         totals: { present: number; absent: number; leave: number; weeklyOff: number; holiday: number };
         people: { id: number; name: string }[];
       }>(`/api/mr/reports/attendance?${new URLSearchParams({ month, ...(person ? { person } : {}) })}`),
@@ -205,8 +206,20 @@ function Attendance() {
         {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((one) => <div key={one} className="py-1 text-xs font-semibold text-slate-600">{one}</div>)}
         {Array.from({ length: blank }, (_, at) => <div key={`b${at}`} />)}
         {data.days.map((one) => (
-          <div key={one.day} className="border border-slate-100 py-2" title={one.startedAt ? `Started ${clockOf(one.startedAt)}` : undefined}>
-            {one.mark !== "ahead" && <span className={`mx-auto mb-0.5 block size-1.5 rounded-full ${MARKS[one.mark].tone}`} />}
+          <div
+            key={one.day}
+            className={`border border-slate-100 py-2 ${one.mark === "before" ? "text-slate-300" : ""}`}
+            title={
+              one.startedAt
+                ? `Started ${clockOf(one.startedAt)}`
+                : one.mark === "before"
+                  ? "Before they joined"
+                  : one.mark === "covered"
+                    ? "Official business or work from home"
+                    : undefined
+            }
+          >
+            {one.mark in MARKS && <span className={`mx-auto mb-0.5 block size-1.5 rounded-full ${MARKS[one.mark as keyof typeof MARKS].tone}`} />}
             {Number(one.day.slice(8))}
           </div>
         ))}

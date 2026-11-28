@@ -244,7 +244,7 @@ export function FinanceLanes() {
           sub={
             data.money.onDelivery
               ? `+ ${peso(data.money.onDelivery)} on delivery`
-              : `${count(data.money.toCollect)} invoices`
+              : `${count(data.money.toCollect)} ${data.money.toCollect === 1 ? "invoice" : "invoices"}`
           }
           to="/owed"
         />
@@ -517,10 +517,10 @@ function CollectCard({
           }`}
         >
           {late
-            ? `${row.daysLate} days late`
+            ? `${row.daysLate} ${row.daysLate === 1 ? "day" : "days"} late`
             : row.daysLate === 0
               ? "Due today"
-              : `Due in ${-row.daysLate} days`}
+              : `Due in ${-row.daysLate} ${row.daysLate === -1 ? "day" : "days"}`}
         </span>
       </div>
       <div className="flex items-end justify-between gap-2">

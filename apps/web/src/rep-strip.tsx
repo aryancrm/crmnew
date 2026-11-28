@@ -50,7 +50,6 @@ export function RepStrip({
         ]
       : reps;
   if (shown.length === 0) return null;
-  const sum = reps.reduce((all, rep) => all + rep.count, 0);
   const chip = (on: boolean) =>
     `inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border pr-2.5 pl-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
       on
@@ -68,8 +67,10 @@ export function RepStrip({
           className={`${chip(!pickedId)} pl-2.5`}
         >
           <span className="font-semibold">Every MedRep</span>
+          {/* What pressing it lists, picked or not (28 Nov: it said 5 while a MedRep was picked, then
+              listed 6, those nobody looks after among them). */}
           <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
-            {count(pickedId ? sum : total)}
+            {count(total)}
           </span>
         </button>
         {shown.map((rep) => {

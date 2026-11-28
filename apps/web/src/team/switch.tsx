@@ -24,7 +24,9 @@ export function withUnit(path: string, unit: string | null): string {
   return `${path}${path.includes("?") ? "&" : "?"}unit=${encodeURIComponent(unit)}`;
 }
 
-export function TeamSwitch({ wholeLabel = "All", field = false }: { wholeLabel?: string; field?: boolean }) {
+/** drop: what the page picked within the team that another team can't keep (28 Nov: Business
+ *  orders' Division and one person's orders), cleared when the team changes. */
+export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { wholeLabel?: string; field?: boolean; drop?: string[] }) {
   const query = useQuery({
     queryKey: ["org", "menu"],
     queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number; whole?: boolean }>("/api/org/menu"),
@@ -49,6 +51,8 @@ export function TeamSwitch({ wholeLabel = "All", field = false }: { wholeLabel?:
     chain.unshift(at);
   const go = (unit: number | null) => {
     const next = new URLSearchParams(params);
+    const target = unit === null || unit === root?.id ? null : unit;
+    if (target !== picked) for (const key of drop) next.delete(key);
     if (unit === null || unit === root?.id) next.delete("unit");
     else next.set("unit", String(unit));
     navigate(`${location.pathname}${next.size ? `?${next}` : ""}`);

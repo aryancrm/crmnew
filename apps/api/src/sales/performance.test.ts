@@ -113,4 +113,28 @@ describe("daily sales performance", () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     expect(String.fromCharCode(bytes[0] as number, bytes[1] as number)).toBe("PK");
   });
+
+  it("gives the balance to do as Sales vs target does: the whole target less all sold, never below nothing (28 Nov)", async () => {
+    // Ryan sells ₱100 under a Zoho name tied to his seat, against a ₱50 target: over it.
+    const [ryan] = await rows<{ id: number; seat: number }>(
+      db,
+      sql`select p.id::int as id, h.seat_id::int as seat from person p join seat_holder h on h.person_id = p.id and h.kind = 'holder' and h.ends_on is null
+        where p.email = 'ryan@2mg.test' order by h.starts_on desc limit 1`,
+    );
+    await db.execute(sql`insert into zoho_seller (name, seat_id) values ('B2B | RYAN TIED', ${ryan?.seat})`);
+    await zohoInvoice(6, on(10), "B2B | RYAN TIED", "Epsilon Drug", [["SKU-4", 100]]);
+    await db.execute(
+      sql`insert into sales_target (person_id, month, amount, set_by) values (${ryan?.id}, ${`${month}-01`}::date, 5000, ${ryan?.id})
+        on conflict (person_id, month) do update set amount = excluded.amount`,
+    );
+    const report = await read<SalesPerformance>("naresh", `/api/sales-performance?from=${on(1)}&to=${on(14)}`);
+    const own = report.revenue.rows.find((r) => r.key === `P${ryan?.id}`);
+    expect(own).toMatchObject({ target: 5000, total: 10_000, btd: 0 });
+    for (const row of report.revenue.rows) expect(row.btd).toBe(row.target === null ? null : Math.max(0, row.target - row.total));
+    // Sold with no target of its own (the Zoho names tied to nobody) still comes off the whole target.
+    expect(report.revenue.rows.some((r) => r.target === null && r.total > 0)).toBe(true);
+    const total = report.revenue.total;
+    expect(total.target).not.toBeNull();
+    expect(total.btd).toBe(Math.max(0, (total.target ?? 0) - total.total));
+  });
 });

@@ -10,7 +10,7 @@
 import type { DoctorHistory, Headquarters, HqDoctor, HqDoctors, HqOnline, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
@@ -62,8 +62,13 @@ export function HeadquartersPage() {
   // Prescription sales' own parts, merged here (Aryan, 28 Nov, PLAN 263): how many doctors wrote this
   // month and how many for the first time, the team's and each HQ's; the top doctors of all HQs.
   const rx = useQuery({ queryKey: ["rx", "business", ""], queryFn: () => api<RxBusiness>("/api/rx/business") });
+  const { search } = useLocation();
   const data = query.data;
   if (!data) return <PageState query={query} what="the headquarters" />;
+  // A person's page opened from here walks the HQs in this page's order, then the own work, with
+  // its Previous / Next, and its way back says "Headquarters" (28 Nov: from Own work it said
+  // "Whole business").
+  const walk = [...data.channels.flatMap((one) => one.hqs.map((hq) => hq.seatId)), ...(data.own ?? []).map((one) => one.seatId)];
   const current = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }).slice(0, 7);
   // Another month keeps the HQ open.
   const goTo = (month: string) =>
@@ -147,10 +152,11 @@ export function HeadquartersPage() {
 
               {chosen?.online ? (
                 // MD Telesales' ON SITE people work the Online desk, not doctors (Aryan, 28 Nov).
-                <OnlineWork hq={chosen} month={asked} monthWord={monthWord} />
+                <OnlineWork hq={chosen} month={asked} monthWord={monthWord} walk={walk} />
               ) : chosen ? (
                 <Doctors
                   hq={chosen}
+                  walk={walk}
                   month={asked}
                   monthWord={monthWord}
                   onDoctor={setDoctor}
@@ -185,6 +191,7 @@ export function HeadquartersPage() {
               <li key={one.seatId}>
                 <Link
                   to={`/my-team/seat/${one.seatId}`}
+                  state={{ from: `/headquarters${search}`, walk }}
                   className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 sm:px-5"
                 >
                   <span className="font-semibold text-slate-900">{one.person ?? "—"}</span>
@@ -205,18 +212,34 @@ export function HeadquartersPage() {
   );
 }
 
+/** An HQ's name that may break after a slash ("ORTIGAS/" then "TMC"), never inside a word. */
+const slashBreaks = (name: string) =>
+  name.split("/").map((part, n, all) => (
+    <Fragment key={`${n}-${part}`}>
+      {part}
+      {n < all.length - 1 && (
+        <>
+          /<wbr />
+        </>
+      )}
+    </Fragment>
+  ));
+
 /** The channel's HQs across, a line from each down to the person working it. */
 function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; onPick: (seatId: number) => void; pace: number }) {
   const half = `${50 / Math.max(1, hqs.length)}%`;
   return (
     <div className="overflow-x-auto px-4 pt-5 pb-4 sm:px-5">
-      <div className="relative grid gap-2" style={{ gridTemplateColumns: `repeat(${hqs.length}, minmax(84px, 1fr))` }}>
+      {/* Each column at least as wide as its longest word, so an HQ's name never breaks inside a
+          word ("RODRIGUE / Z", "ORTIGAS/T / MC" at 1366, 28 Nov); a name with a slash may break
+          after it; a row too wide for the screen slides. */}
+      <div className="relative grid gap-2" style={{ gridTemplateColumns: `repeat(${hqs.length}, minmax(min-content, 1fr))` }}>
         {/* The line joining the HQs, from the first one's middle to the last one's. */}
         {hqs.length > 1 && <span className="absolute top-0 h-px bg-slate-300" style={{ left: half, right: half }} aria-hidden="true" />}
         {hqs.map((hq) => {
           const on = picked === hq.seatId;
           return (
-            <div key={hq.seatId} className="flex flex-col items-center">
+            <div key={hq.seatId} className="flex min-w-[84px] flex-col items-center">
               <span className="h-3 w-px bg-slate-300" aria-hidden="true" />
               <button
                 type="button"
@@ -224,7 +247,7 @@ function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; 
                 className={`w-full rounded-xl border px-2 py-2 text-center transition-colors ${on ? "border-emerald-600 bg-emerald-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
                 aria-pressed={on}
               >
-                <span className="block text-[12.5px] leading-tight font-bold tracking-tight break-words text-slate-900">{hq.hq}</span>
+                <span className="block text-[12.5px] leading-tight font-bold tracking-tight text-slate-900">{slashBreaks(hq.hq)}</span>
                 <span className="block text-[11px] text-slate-500 tabular-nums" title={exactPeso(hq.sold)}>
                   {hq.sold ? shortPeso(hq.sold) : "—"}
                 </span>
@@ -267,12 +290,15 @@ function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; 
 /** The person's doctors: who sent patients (referral) and who bought (dispense). */
 function Doctors({
   hq,
+  walk,
   month,
   monthWord,
   onDoctor,
   counts,
 }: {
   hq: Hq;
+  /** The page's HQs in order, for the person's page's Previous / Next. */
+  walk: number[];
   month: string;
   /** The month's name for a month gone by; null for this month. */
   monthWord: string | null;
@@ -289,6 +315,7 @@ function Doctors({
     <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
       <HqHeader
         hq={hq}
+        walk={walk}
         monthWord={monthWord}
         more={`${hq.hospitals > 0 ? ` · ${count(hq.hospitals, "hospital")}` : ""}${
           counts ? ` · ${count(counts.prescribers, "doctor")} wrote this month, ${counts.newPrescribers} new` : ""
@@ -330,7 +357,7 @@ export function DoctorWays({ data, monthWord, onDoctor }: { data: HqDoctors; mon
 
 /** A pressed HQ's head: who works it (their page, with its way back here), since when, who did
  *  before, what it sold; `more` adds the panel's own figures. */
-function HqHeader({ hq, monthWord, more = "" }: { hq: Hq; monthWord: string | null; more?: string }) {
+function HqHeader({ hq, walk, monthWord, more = "" }: { hq: Hq; walk: number[]; monthWord: string | null; more?: string }) {
   // The person's page, with its way back here (this HQ open, the month in view).
   const { search } = useLocation();
   return (
@@ -338,7 +365,7 @@ function HqHeader({ hq, monthWord, more = "" }: { hq: Hq; monthWord: string | nu
       <h3 className="text-[15px] font-semibold text-slate-900">
         {hq.hq} ·{" "}
         {hq.person ? (
-          <Link to={`/my-team/seat/${hq.seatId}`} state={{ from: `/headquarters${search}` }} className="text-emerald-700 hover:underline">
+          <Link to={`/my-team/seat/${hq.seatId}`} state={{ from: `/headquarters${search}`, walk }} className="text-emerald-700 hover:underline">
             {hq.person}
           </Link>
         ) : (
@@ -366,7 +393,7 @@ const STANDS: Record<HqOnline["latest"][number]["stands"], { word: string; tone:
  *  and Rachelle do the Online desk's work, no doctor dispense, no doctor referral"): the month's
  *  enquiries and website orders its person took, where they came from, where they stand, the
  *  latest; one that became an order opens it. */
-function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord: string | null }) {
+function OnlineWork({ hq, walk, month, monthWord }: { hq: Hq; walk: number[]; month: string; monthWord: string | null }) {
   const query = useQuery({
     queryKey: ["headquarters", hq.seatId, "online", month],
     queryFn: () => api<HqOnline>(`/api/headquarters/${hq.seatId}/online${month ? `?month=${month}` : ""}`),
@@ -377,7 +404,7 @@ function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord
   return (
     <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
       {/* The month's enquiries are counted once, in the Online desk box below (28 Nov, review). */}
-      <HqHeader hq={hq} monthWord={monthWord} />
+      <HqHeader hq={hq} walk={walk} monthWord={monthWord} />
       
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their enquiries couldn't be read." : "Reading their enquiries…"}</p>
@@ -396,9 +423,9 @@ function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord
               <Fact label="Lost" value={data.lost.toLocaleString("en-PH")} />
               <Fact label="Waiting for a reply now" value={data.waiting.toLocaleString("en-PH")} warn={data.waiting > 0} />
             </div>
-            {data.sources.length === 0 ? (
-              <p className="border-t border-slate-100 px-3 py-3 text-[12.5px] text-slate-500">No enquiry {when}.</p>
-            ) : (
+            {/* An empty month is said once, under Latest enquiries (28 Nov: it said "No enquiry this
+                month" here and "None this month" there). */}
+            {data.sources.length > 0 && (
               <ul className="divide-y divide-slate-100 border-t border-slate-100">
                 {data.sources.map((one) => (
                   <li key={one.source} className="flex items-baseline justify-between gap-3 px-3 py-2 text-[13px]">
@@ -417,7 +444,7 @@ function OnlineWork({ hq, month, monthWord }: { hq: Hq; month: string; monthWord
               <p className="text-[11.5px] text-slate-500">The newest first; one that became an order opens it</p>
             </div>
             {data.latest.length === 0 ? (
-              <p className="px-3 py-3 text-[12.5px] text-slate-500">None {when}.</p>
+              <p className="px-3 py-3 text-[12.5px] text-slate-500">No enquiry {when}.</p>
             ) : (
               <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
                 {data.latest.map((one) => (

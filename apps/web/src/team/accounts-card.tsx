@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { exactPeso, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "./switch";
 import { withHq } from "./hq-name";
 
@@ -72,7 +72,8 @@ export function TeamAccountsCard({ unit = null, division }: { unit?: number | nu
       <header className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
         <h2 className="text-sm font-semibold text-slate-900">{TITLE[division ?? ""] ?? "Customers"}</h2>
         <span className="text-xs text-slate-500">
-          {counts.accounts} accounts · {counts.buying} bought this month · {counts.called} called
+          {/* "1 account" (28 Nov, the walk: it said "1 accounts"). */}
+          {counted(counts.accounts, "account")} · {counts.buying} bought this month · {counts.called} called
         </span>
       </header>
 

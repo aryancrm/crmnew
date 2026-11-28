@@ -11,6 +11,9 @@ import { api } from "../api";
 import { Button, count, Dialog, PageHead, PageState, timeLabel, useAction } from "../ui";
 import { EmptyState } from "../no-results";
 
+/** "1 piece", "12 pieces" (28 Nov, the walk: "1 pcs"). */
+const pieces = (n: number) => `${count(n)} ${n === 1 ? "piece" : "pieces"}`;
+
 const FIELD =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 focus:outline-none";
 const LABEL = "text-xs font-semibold text-slate-600";
@@ -250,7 +253,7 @@ export function MyRequests() {
               <div className="text-xs text-slate-500">
                 {row.asks
                   .map((ask) =>
-                    [ask.customer, ask.qty ? `${count(ask.qty)} pcs` : null, timeLabel(ask.at)]
+                    [ask.customer, ask.qty ? pieces(ask.qty) : null, timeLabel(ask.at)]
                       .filter(Boolean)
                       .join(" · "),
                   )
@@ -347,7 +350,7 @@ export function MedicineRequestsPage() {
                     {count(row.times)}×
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {row.qty ? `${count(row.qty)} pcs` : "asked"}
+                    {row.qty ? pieces(row.qty) : "asked"}
                   </div>
                 </div>
               </div>
@@ -363,7 +366,7 @@ export function MedicineRequestsPage() {
                     </div>
                     {(ask.qty || ask.note) && (
                       <div className="text-slate-600">
-                        {[ask.qty ? `${count(ask.qty)} pcs` : null, ask.note]
+                        {[ask.qty ? pieces(ask.qty) : null, ask.note]
                           .filter(Boolean)
                           .join(" · ")}
                       </div>

@@ -591,13 +591,14 @@ export function useLook<T extends string>(key: string, looks: readonly (readonly
  *  opens it; the whole block should open its things"), as `onClick={open("/visits?person=1")}`. A
  *  press on a link or a button inside it still does that one's own job, and selecting its text
  *  doesn't open it. The name inside stays a link, for the keyboard. */
-export function useOpenOnPress(): (to: string) => (event: React.MouseEvent) => void {
+export function useOpenOnPress(): (to: string, more?: Record<string, unknown>) => (event: React.MouseEvent) => void {
   const navigate = useNavigate();
   const location = useLocation();
-  return (to) => (event) => {
+  return (to, more) => (event) => {
     if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
     if (window.getSelection()?.toString()) return;
-    // The page opened knows where it was opened from, for its way back (28 Nov, PLAN 272).
-    navigate(to, { state: { from: `${location.pathname}${location.search}` } });
+    // The page opened knows where it was opened from, for its way back (28 Nov, PLAN 272), and
+    // anything more the list gives it (the people its Previous / Next walk).
+    navigate(to, { state: { from: `${location.pathname}${location.search}`, ...more } });
   };
 }

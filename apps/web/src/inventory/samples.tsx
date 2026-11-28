@@ -407,7 +407,8 @@ export function TeamSamplesPage() {
                 <span className="text-slate-500">· {named(one.personId, one.person)} · {one.medicines}</span>
               </span>
               <span className="tabular-nums">
-                {one.pieces} pcs · {one.visits} visits
+                {/* "1 piece · 1 visit", not "1 pcs · 1 visits" (28 Nov, the walk). */}
+                {one.pieces} {one.pieces === 1 ? "piece" : "pieces"} · {one.visits} {one.visits === 1 ? "visit" : "visits"}
               </span>
             </div>
           ))}

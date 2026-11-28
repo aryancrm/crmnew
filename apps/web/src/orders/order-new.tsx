@@ -390,17 +390,24 @@ export function OrderNew({
   const [findCustomer, setFindCustomer] = useState("");
   // A team lead (or Management) places the order in one of their MedReps' names: the MedRep of
   // the customer's area unless they pick another; nobody picked = their own (an empty seat's).
+  // Opened from a person's page (?for=, 28 Nov, the walk: New order on TAFT · Marwin Dy opened the
+  // head's own form, his Division and no HQ): that person, when this account may order for them.
+  const forPerson = fixId ? null : Number(params.get("for")) || null;
   const [medrepId, setMedrepId] = useState<number | null>(null);
   const [medrepTouched, setMedrepTouched] = useState(false);
   const forWhom = useQuery({
     queryKey: ["orders", "for", customerId],
-    queryFn: () => api<OrderForList>(`/api/orders/for?customerId=${customerId}`),
+    queryFn: () => api<OrderForList>(`/api/orders/for${customerId ? `?customerId=${customerId}` : ""}`),
     enabled:
-      Boolean(customerId) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+      (Boolean(customerId) || Boolean(forPerson)) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+    // The person stays theirs while the customer's own MedRep is read (the list is the same).
+    placeholderData: forPerson ? (previous) => previous : undefined,
   });
   useEffect(() => {
-    if (!medrepTouched) setMedrepId(forWhom.data?.suggested ?? null);
-  }, [forWhom.data, medrepTouched]);
+    if (medrepTouched) return;
+    if (forPerson && forWhom.data?.medreps.some((rep) => rep.id === forPerson)) setMedrepId(forPerson);
+    else if (!forPerson || forWhom.data) setMedrepId(forWhom.data?.suggested ?? null);
+  }, [forWhom.data, medrepTouched, forPerson]);
   const [askedCustomer, setAskedCustomer] = useState("");
   const [adding, setAdding] = useState(false);
   // The customer list opens on the Division's usual buyers; every customer is one click away.
@@ -596,7 +603,8 @@ export function OrderNew({
   // A draft saved on this device comes back when the form is opened again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only once, when the person is known
   useEffect(() => {
-    if (!me || params.get("customer") || fix) return;
+    // Not on an order started for one person either (28 Nov): a saved draft is someone else's order.
+    if (!me || params.get("customer") || forPerson || fix) return;
     const draft = readDraft(me.id);
     if (!draft) return;
     setCustomerId(draft.customerId);
@@ -1286,8 +1294,11 @@ export function OrderNew({
             <span className="block truncate font-medium text-slate-700">
               {changing || sentBack
                 ? (changing ?? sentBack)?.medrep
-                : // The HQ first, then the person (28 Nov): "TAFT · Marwin Dy", never the Zoho-era "RX | TAFT".
-                  [me?.area?.name ? hqName(me.area.name, me.name) : null, me?.name].filter(Boolean).join(" · ")}
+                : forRep
+                  ? // Whose order it is, when it is one of the lead's people's (28 Nov): "TAFT · Marwin Dy".
+                    [forRep.area ? hqName(forRep.area, forRep.name) : null, forRep.name].filter(Boolean).join(" · ")
+                  : // The HQ first, then the person (28 Nov): "TAFT · Marwin Dy", never the Zoho-era "RX | TAFT".
+                    [me?.area?.name ? hqName(me.area.name, me.name) : null, me?.name].filter(Boolean).join(" · ")}
             </span>
           </span>
         }

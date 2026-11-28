@@ -196,10 +196,8 @@ export function Medicine() {
                   : "Room temperature",
             ],
             ["VAT", VAT[medicine.vat]],
-            [
-              "Low-stock level",
-              medicine.reorderLevel > 0 ? count(medicine.reorderLevel) : "Not set",
-            ],
+            // The low-stock level shows once, beside the stock it is compared with (28 Nov, the walk:
+            // it was here and in the figures below).
           ]}
         />
       </PageHead>

@@ -192,10 +192,16 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
       weeks: weeks.map((w) => sales(row, (day) => weekKey(day) === w.key)),
       total,
       pct: pct(total, target),
-      btd: target === null ? null : target - total,
+      // The balance to do, never below nothing, as Sales vs target says it (28 Nov: one number).
+      btd: target === null ? null : Math.max(0, target - total),
     };
   });
   const sumOf = <T>(list: T[], pick: (one: T) => number | null) => list.reduce((s, one) => s + (pick(one) ?? 0), 0);
+  // The Grand Total's balance to do is the whole target less everything sold, as Sales vs target
+  // (28 Nov, the walk: a head's own sales, with no target of their own, were left out of it, so it
+  // said ₱12,650,001 beside ₱12,650,527 less ₱693).
+  const totalTarget = revenueRows.some((r) => r.target !== null) ? sumOf(revenueRows, (r) => r.target) : null;
+  const totalSold = sumOf(revenueRows, (r) => r.total);
   const countRows = (what: "skus" | "custs", pick: "tlb" | "billed") =>
     ordered.map((row) => {
       const target = targetOf(row)?.[pick] ?? null;
@@ -258,12 +264,12 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     revenue: {
       rows: revenueRows,
       total: {
-        target: revenueRows.some((r) => r.target !== null) ? sumOf(revenueRows, (r) => r.target) : null,
+        target: totalTarget,
         target110: revenueRows.some((r) => r.target110 !== null) ? sumOf(revenueRows, (r) => r.target110) : null,
         weeks: weeks.map((_, at) => sumOf(revenueRows, (r) => r.weeks[at] ?? 0)),
-        total: sumOf(revenueRows, (r) => r.total),
-        pct: pct(sumOf(revenueRows, (r) => r.total), sumOf(revenueRows, (r) => r.target)),
-        btd: revenueRows.some((r) => r.btd !== null) ? sumOf(revenueRows, (r) => r.btd) : null,
+        total: totalSold,
+        pct: pct(totalSold, totalTarget),
+        btd: totalTarget === null ? null : Math.max(0, totalTarget - totalSold),
       },
     },
     tlb: { rows: tlbRows, total: countTotal(tlbRows, "skus") },

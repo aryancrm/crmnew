@@ -349,6 +349,20 @@ export async function listCustomers(
         from customer c where ${kindScope}`,
     ),
   ]);
+  // A MedRep picked who has none of these customers (Mary Jane has no doctors) is still named on the
+  // strip, at 0, so the pick says whose list it is and can be undone (28 Nov, the walk: her chip
+  // became a nameless "M · MedRep · 0").
+  const pickedRep =
+    filter.medrep && !byRep.some((row) => row.id === filter.medrep)
+      ? await rows<CustomerList["byRep"][number] & { none: boolean }>(
+          db,
+          sql`select p.id::int as id, p.name, ${shownChannel(sql`p.id`, sql`ch.code`)} as channel,
+              (select a.name from seat_holder h join seat s on s.id = h.seat_id and s.active join area a on a.id = s.area_id
+                where h.person_id = p.id and h.kind = 'holder' and ${heldToday("h")} order by h.starts_on desc limit 1) as area,
+              0 as count, false as none
+            from person p left join channel ch on ch.id = p.channel_id where p.id = ${filter.medrep}`,
+        )
+      : [];
 
   return {
     can: customerCan(me),
@@ -358,7 +372,7 @@ export async function listCustomers(
     page,
     pageSize: PAGE_SIZE,
     rows: list.map(({ leadArea: lead, ...row }) => ({ ...row, hq: hqOfCustomer({ ...row, leadArea: lead }) })),
-    byRep: byRep.filter((row) => !row.none).map(({ none: _none, ...row }) => row),
+    byRep: [...byRep, ...pickedRep].filter((row) => !row.none).map(({ none: _none, ...row }) => row),
     unassigned: byRep.find((row) => row.none)?.count ?? 0,
     summary: summary[0] ?? { all: 0, toCheck: 0, orderedThisMonth: 0, neverOrdered: 0 },
   };

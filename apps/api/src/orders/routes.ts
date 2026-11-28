@@ -208,6 +208,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         stage: c.req.query("stage"),
         page: Number(c.req.query("page")) || 1,
         seat: Number(c.req.query("seat")) || undefined,
+        person: Number(c.req.query("person")) || undefined,
         division: c.req.query("division") || undefined,
         from: c.req.query("from") || undefined,
         to: c.req.query("to") || undefined,

@@ -1238,14 +1238,18 @@ const MY_STAGES: Record<Exclude<MyOrderStage, "all">, SQL> = {
 export async function myOrders(
   db: Database,
   me: Me,
-  filter: { stage?: string; page?: number; seat?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean },
+  filter: { stage?: string; page?: number; seat?: number; person?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean },
 ): Promise<MyOrders> {
   const stage: MyOrderStage =
     filter.stage && filter.stage in MY_STAGES ? (filter.stage as MyOrderStage) : "all";
   const page = Math.max(1, Math.floor(filter.page ?? 1) || 1);
   const pageSize = 20;
   // One seat of the team (a lead's person page): everything below reads only its orders.
-  const scope = filter.seat ? sql`${seen(me)} and o.seat_id = ${filter.seat}` : seen(me);
+  const seatScope = filter.seat ? sql`${seen(me)} and o.seat_id = ${filter.seat}` : seen(me);
+  // One person of the team (28 Nov, the walk: Team today → Marwin → his orders opened all eight of
+  // the business): only the orders they sold, the counts and the Divisions too. Still within what
+  // the reader may see.
+  const scope = filter.person ? sql`${seatScope} and o.medrep_id = ${filter.person}` : seatScope;
   // One Division picked (the split by Division on top): the list and its counts read only it.
   const division = divisionOf(filter.division);
   // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
@@ -1276,7 +1280,7 @@ export async function myOrders(
       : sql`${scoped} and ${MY_STAGES[stage]}`;
   const thisMonth = sql`date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')`;
   const placed = sql`o.status not in ('draft', 'cancelled')`;
-  const [counts, held, sales, found, byDivision] = await Promise.all([
+  const [counts, held, sales, found, byDivision, listed] = await Promise.all([
     rows<Record<MyOrderStage, number>>(
       db,
       sql`${team(me)} select count(*)::int as "all",
@@ -1323,6 +1327,11 @@ export async function myOrders(
       sql`${team(me)} select coalesce(o.division, 'No Division') as division, count(*)::int as orders, coalesce(sum(o.total), 0)::float8 as value
         from sales_order o where ${scope} and ${placed} and ${thisMonth} group by 1 order by 3 desc, 1`,
     ),
+    // What the list itself holds when a Home's statuses opened it (28 Nov, the Home's "Orders right
+    // now": Management 3 opened a bar that said the whole tab's 8).
+    filter.statuses
+      ? rows<{ n: number }>(db, sql`${team(me)} select count(*)::int as n from sales_order o where ${where}`)
+      : Promise.resolve(null),
   ]);
   const counted = counts[0] ?? {
     all: 0,
@@ -1351,7 +1360,7 @@ export async function myOrders(
     byDivision,
     division,
     cards: await toCards(db, me, found),
-    total: counted[stage],
+    total: listed ? (listed[0]?.n ?? 0) : counted[stage],
     page,
     pageSize,
   };
@@ -1403,6 +1412,12 @@ async function warehouseFill(db: Runner, orderId: number): Promise<OrderDetail["
   }
   return [...out.values()];
 }
+
+/** Who did a step of an order, as its timeline names them: the guarantee-letter desk is PAP, not a
+ *  MedRep (28 Nov, the walk: a letter's order read "Fhaye Norella (MedRep)"), as the seat words
+ *  name the PAP officer's desk. */
+const roleWord = (role: Role, channel: string | null): string =>
+  role === "medrep" && channel === "PAP" ? "PAP" : ROLE_LABEL[role];
 
 export async function orderDetail(db: Database, me: Me, id: number): Promise<OrderDetail> {
   const [order] = await rows<
@@ -1493,10 +1508,12 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       message: string;
       by: string;
       role: Role;
+      channel: string | null;
       at: string;
     }>(
       db,
-      sql`select e.id::int as id, e.kind, e.stage, e.message, p.name as by, p.role, ${iso("e.at")} as at
+      sql`select e.id::int as id, e.kind, e.stage, e.message, p.name as by, p.role,
+          (select ch.code from channel ch where ch.id = p.channel_id) as channel, ${iso("e.at")} as at
         from order_event e join person p on p.id = e.by_person
         where e.order_id = ${id} order by e.at, e.id`,
     ),
@@ -1523,9 +1540,10 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           round(extract(epoch from (coalesce(s.left_at, now()) - s.entered_at)) / 60)::int as minutes
         from order_step s where s.order_id = ${id} order by s.entered_at, s.id`,
     ),
-    rows<Omit<OrderVersion, "kindLabel" | "byRole"> & { role: Role | null }>(
+    rows<Omit<OrderVersion, "kindLabel" | "byRole"> & { role: Role | null; channel: string | null }>(
       db,
-      sql`select v.n, v.kind, p.name as by, p.role, ${iso("v.at")} as at, v.why, v.total::float8 as total, v.lines
+      sql`select v.n, v.kind, p.name as by, p.role, (select ch.code from channel ch where ch.id = p.channel_id) as channel,
+          ${iso("v.at")} as at, v.why, v.total::float8 as total, v.lines
         from order_version v left join person p on p.id = v.by_person
         where v.order_id = ${id} order by v.n`,
     ),
@@ -1613,10 +1631,10 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       ORDER_MANAGE_ROLES.includes(me.role) && !["cancelled", "completed"].includes(order.status)
         ? await leadsUp(db, medrepId)
         : null,
-    versions: versions.map(({ role, ...version }) => ({
+    versions: versions.map(({ role, channel, ...version }) => ({
       ...version,
       kindLabel: VERSION_LABEL[version.kind],
-      byRole: role ? ROLE_LABEL[role] : null,
+      byRole: role ? roleWord(role, channel) : null,
     })),
     papers: papers.map((paper) => ({ ...paper, kindLabel: PAPER_LABEL[paper.kind] })),
     paperList: paperList(
@@ -1644,7 +1662,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           ? null
           : (events.findLast((event) => event.stage === stage.key)?.at ?? null),
     })),
-    events: events.map(({ role, ...event }) => ({ ...event, byRole: ROLE_LABEL[role] })),
+    events: events.map(({ role, channel, ...event }) => ({ ...event, byRole: roleWord(role, channel) })),
     steps: steps.map((step) => ({ ...step, label: STATUS_LABEL[step.status] })),
     warehouses: places,
     // The checks Management has approved one by one (19 Nov), with who and when.

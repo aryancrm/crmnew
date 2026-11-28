@@ -108,4 +108,22 @@ describe("My KPIs", () => {
     const response = await app.request("/api/kpis/me?month=2999-01", { headers: { cookie: cookies.ryan as string } });
     expect(response.status).toBe(400);
   });
+
+  // 28 Nov, the walk on Javed's Home: October's card said November's "3 orders waiting for approval",
+  // and "3 people" (the seats' holders on 31 Oct) beside the team's tree, which names 15.
+  it("a month gone by shows no orders waiting (they are now's) and names the people in the team's seats today", async () => {
+    const now = (await panel("daniel")).team as NonNullable<KpiPanel["team"]>;
+    expect(now.waitingOrders).toBeGreaterThan(0);
+    // Ryan came into his seat this month: last month's card still names him, as the tree does.
+    const first = `${todayManila().slice(0, 7)}-01`;
+    await db.execute(sql`update seat_holder set starts_on = ${first}::date where person_id = ${ids.ryan} and kind = 'holder' and ends_on is null`);
+    const [y, m] = first.split("-").map(Number) as [number, number];
+    const lastMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+    const before = (await panel("daniel", `?month=${lastMonth}`)).team as NonNullable<KpiPanel["team"]>;
+    expect(before.waitingOrders).toBe(0);
+    expect(before.waitingSales).toBe(0);
+    expect(before.people).toBe(now.people);
+    // This month's card still shows what waits now.
+    expect(((await panel("daniel")).team as NonNullable<KpiPanel["team"]>).waitingOrders).toBe(now.waitingOrders);
+  });
 });

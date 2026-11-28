@@ -8,8 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { workCalendar } from "../hr/attendance";
-import { isWorkDay } from "../hr/work-time";
+import { attendanceDays } from "../hr/attendance";
 import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso } from "../inventory/service";
@@ -22,6 +21,11 @@ import type { LeadQueue, MrMe, TeamToday, VisitCard } from "./words";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
+
+/** Not the Online desk's customer (on customer alias c): one whose HQ is an Online desk seat's is
+ *  the office's, not the field's (PLAN 32: the Online desk works from the office, no towns, no
+ *  visits). 28 Nov, the walk: Team today's customers counted Mary Jane's Online desk patient. */
+export const notOnlineDesk = sql`not exists (select 1 from seat od where od.area_id = c.area_id and od.module = 'online' and od.active)`;
 
 /** How the field stands for this person, and whom they report to. */
 export async function mrMe(db: Database, me: Me): Promise<MrMe> {
@@ -96,7 +100,7 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
           count(*) filter (where c.kind = 'hospital')::int as hospitals,
           count(*) filter (where c.kind in ('drugstore', 'distributor'))::int as firms
         from customer c where c.active and c.kind in ('doctor', 'hospital', 'drugstore', 'distributor')
-          and ${FIELD_READ_ROLES.includes(me.role) && !me.unit ? sql`true` : seen(me)}`,
+          and ${FIELD_READ_ROLES.includes(me.role) && !me.unit ? sql`true` : seen(me)} and ${notOnlineDesk}`,
     ),
     rows<TeamToday["closed"]>(
       db,
@@ -225,13 +229,24 @@ export async function callReport(
 export type AttendanceMonth = {
   month: string;
   person: { id: number; name: string };
-  days: { day: string; mark: "present" | "absent" | "leave" | "weekly_off" | "holiday" | "ahead"; startedAt: string | null; workType: string | null }[];
+  /** before: a day before they joined; covered: an official business or work from home with no time
+   *  in (neither present nor absent, as HR counts it). */
+  days: {
+    day: string;
+    mark: "present" | "absent" | "leave" | "weekly_off" | "holiday" | "ahead" | "before" | "covered";
+    startedAt: string | null;
+    workType: string | null;
+  }[];
   totals: { present: number; absent: number; leave: number; weeklyOff: number; holiday: number };
   people: { id: number; name: string }[];
 };
 
 /** SEFMED's Attendance report: each day of the month present (started working), absent, on leave
- *  (HR's approved leave), weekly off or a holiday. */
+ *  (HR's approved leave), weekly off or a holiday. Each day is worked out as HR's attendance works
+ *  it out (28 Nov, the walk: Marwin read 22 days absent here and 8 on Who's working; this counted
+ *  the days before he joined and his town's two non-working days): the person's own schedule,
+ *  holidays (their town's too), joining day, leave and forms, from hr/attendance.ts. A day started
+ *  in the field is present (starting it starts the attendance day too). */
 export async function attendanceMonth(
   db: Database,
   me: Me,
@@ -244,44 +259,51 @@ export async function attendanceMonth(
   await mustSee(db, me, personId);
   const first = `${month}-01`;
   const last = addDays(`${addDays(first, 32).slice(0, 7)}-01`, -1);
-  const [{ schedule, holidays }, worked, leave, person, people] = await Promise.all([
-    workCalendar(db),
+  const [worked, person, people] = await Promise.all([
     rows<{ day: string; startedAt: string; workType: string }>(
       db,
       sql`select to_char(day, 'YYYY-MM-DD') as day, ${iso("started_at")} as "startedAt", work_type as "workType"
         from field_day where person_id = ${personId} and day between ${first}::date and ${last}::date`,
     ),
-    rows<{ from: string; to: string }>(
+    rows<{ id: number; name: string; hiredOn: string | null }>(
       db,
-      sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to" from person_leave
-        where person_id = ${personId} and status = 'approved' and from_day <= ${last}::date and to_day >= ${first}::date`,
+      sql`select p.id::int as id, p.name,
+          (select to_char(e.hire_date, 'YYYY-MM-DD') from employee e where e.person_id = p.id) as "hiredOn"
+        from person p where p.id = ${personId}`,
     ),
-    rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
     access === "mr" ? Promise.resolve([] as { id: number; name: string }[]) : teamPeople(db, me),
   ]);
+  const hr = (await attendanceDays(db, [{ id: personId, hiredOn: person[0]?.hiredOn ?? null }], first, last)).get(personId);
+  const hrDay = new Map((hr?.days ?? []).map((one) => [one.day, one]));
   const days: AttendanceMonth["days"] = [];
   for (let at = first; at <= last; at = addDays(at, 1)) {
     const work = worked.find((one) => one.day === at);
-    const weekday = new Date(`${at}T00:00:00Z`).getUTCDay();
-    const mark = work
-      ? "present"
-      : at > today
-        ? "ahead"
-        : leave.some((one) => one.from <= at && one.to >= at)
-          ? "leave"
-          : holidays.has(at)
-            ? "holiday"
-            : !schedule.days.includes(weekday)
-              ? "weekly_off"
-              : isWorkDay(at, schedule, holidays) && at === today
-                ? "ahead"
-                : "absent";
-    days.push({ day: at, mark, startedAt: work?.startedAt ?? null, workType: work?.workType ?? null });
+    const one = hrDay.get(at);
+    const mark: AttendanceMonth["days"][number]["mark"] =
+      work || one?.timeIn
+        ? "present"
+        : at > today
+          ? "ahead"
+          : one?.kind === "before"
+            ? "before"
+            : one?.leave
+              ? "leave"
+              : one?.kind === "holiday"
+                ? "holiday"
+                : one?.kind === "rest"
+                  ? "weekly_off"
+                  : one?.absent
+                    ? "absent"
+                    : one?.form
+                      ? "covered"
+                      : // Today, a working day not started yet.
+                        "ahead";
+    days.push({ day: at, mark, startedAt: work?.startedAt ?? one?.timeIn ?? null, workType: work?.workType ?? null });
   }
   const count = (mark: AttendanceMonth["days"][number]["mark"]) => days.filter((one) => one.mark === mark).length;
   return {
     month,
-    person: person[0] as AttendanceMonth["person"],
+    person: { id: person[0]?.id as number, name: person[0]?.name as string },
     days,
     totals: { present: count("present"), absent: count("absent"), leave: count("leave"), weeklyOff: count("weekly_off"), holiday: count("holiday") },
     people,

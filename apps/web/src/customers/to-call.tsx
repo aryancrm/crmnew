@@ -70,7 +70,9 @@ export function ToCallPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead
-        title={words.toCall}
+        // Opened on the patients alone (the Home's "Patients' refills", 28 Nov, the walk: it said
+        // "Doctors to call" over a list of patients): the title says whose refills these are.
+        title={kind === "patient" ? "Patients' refills" : words.toCall}
         tags={
           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
             {areaName ?? data.scope.label}
@@ -146,11 +148,11 @@ export function ToCallPage() {
                 )}
                 <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">
                   {dayLabel(row.lastOn)}
-                  <div className="text-[11.5px] text-slate-400">{row.since} days ago</div>
+                  <div className="text-[11.5px] text-slate-400">{row.since} {row.since === 1 ? "day" : "days"} ago</div>
                 </td>
                 <td className="px-3 py-2.5 text-right text-slate-600 tabular-nums">
                   {row.usual} days
-                  <div className="text-[11.5px] text-slate-400">{row.orders} orders</div>
+                  <div className="text-[11.5px] text-slate-400">{row.orders} {row.orders === 1 ? "order" : "orders"}</div>
                 </td>
                 <td className="px-3 py-2.5 text-slate-600">
                   <span className="whitespace-nowrap">{dayLabel(row.expectedOn)}</span>

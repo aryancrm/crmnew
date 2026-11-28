@@ -470,7 +470,7 @@ export function Refunds() {
                     <div
                       className={`text-xs ${row.days > 3 ? "font-semibold text-bad" : "text-ink-2"}`}
                     >
-                      {row.days === 0 ? "Today" : `Waiting ${row.days} days`}
+                      {row.days === 0 ? "Today" : `Waiting ${row.days} ${row.days === 1 ? "day" : "days"}`}
                     </div>
                   </td>
                   <td>

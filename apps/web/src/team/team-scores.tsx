@@ -11,12 +11,15 @@ import { TeamSwitch, useTeamUnit, withUnit } from "./switch";
 import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
 import { hqOfSeat, withHq } from "./hq-name";
 import { Disputes, MonthPicker, toneOf } from "../sellers/my-score";
+import { useMe } from "../auth";
+import { atRiskRows } from "./mentor";
 
 /** A lead's own card (it averages their team's cards), not a seller's. */
 const leadCard = (row: TeamScores["rows"][number]) => row.card?.recipe === "lead" || row.card?.recipe === "team";
 
 export function TeamScoresPage() {
   const [params, setParams] = useSearchParams();
+  const me = useMe().data;
   const month = params.get("month") ?? "";
   const unit = useTeamUnit();
   // A press anywhere on a person's row opens their scorecard (28 Nov, PLAN 271).
@@ -29,12 +32,16 @@ export function TeamScoresPage() {
   if (!data) return <PageState query={query} what="the team's scorecards" />;
   // Each person once: someone holding two seats (Honey, a lead) has one card, so one row.
   const seen = new Set<number>();
-  const rows = data.rows.filter((row) => {
+  const everyone = data.rows.filter((row) => {
     if (!row.personId) return true;
     if (seen.has(row.personId)) return false;
     seen.add(row.personId);
     return true;
   });
+  // Opened from a Home's People at risk (?risk=1): those people only, as that card counts them
+  // (28 Nov, the walk: "See all 14" opened "15 of 15").
+  const risk = params.get("risk") === "1";
+  const rows = risk ? atRiskRows(everyone, me?.id) : everyone;
   const filled = rows.filter((row) => row.card);
   // The team's average is its sellers' cards, not the leads' own.
   const sellers = filled.filter((row) => !leadCard(row));
@@ -44,7 +51,30 @@ export function TeamScoresPage() {
     <div className="mx-auto max-w-6xl">
       <PageHead
         title="Scorecards"
-        sub={`${filled.length} of ${rows.length} scored seats with a card${average === null ? "" : ` · team average ${average}`}`}
+        sub={
+          risk ? (
+            <>
+              {rows.length} at risk: below 60 this month or on an improvement plan ·{" "}
+              <button
+                type="button"
+                className="font-semibold text-emerald-700 hover:underline"
+                onClick={() =>
+                  setParams(
+                    (now) => {
+                      now.delete("risk");
+                      return now;
+                    },
+                    { replace: true },
+                  )
+                }
+              >
+                Show everyone
+              </button>
+            </>
+          ) : (
+            `${filled.length} of ${rows.length} scored seats with a card${average === null ? "" : ` · team average ${average}%`}`
+          )
+        }
         actions={
           <MonthPicker
             month={data.month}

@@ -16,7 +16,7 @@ import { useMe } from "../auth";
 import { counted, exactPeso, monthName, monthShort, shiftMonth, shortPeso } from "../ceo";
 import { avatarTone, initials } from "../look";
 import { LeadGlance, OrdersNowCard } from "./glance";
-import { PageState } from "../ui";
+import { PageState, useOpenOnPress } from "../ui";
 import { PACE_TEXT, PaceBar } from "../company/ceo-home";
 import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
@@ -56,9 +56,21 @@ function Figure({
   );
 }
 
+/** Each desk's orders on the team's orders page, as Orders right now counts them (the board's
+ *  stages): Management; Finance; packing and on the road apart; on hold; sent back. */
+const DESK_ORDERS = {
+  management: "/orders?stage=management",
+  finance: "/orders?stage=finance",
+  dispatch: "/orders?stage=dispatch&statuses=ready_for_dispatch,packing&show=Packing",
+  road: "/orders?stage=dispatch&statuses=shipped&show=On+the+road",
+  held: "/orders?stage=held",
+  sentBack: "/orders?stage=sent_back",
+};
+
 export function TeamSalesPage() {
   const me = useMe().data;
   const location = useLocation();
+  const openOnPress = useOpenOnPress();
   const [params] = useSearchParams();
   const asked = params.get("month") ?? "";
   const query = useQuery({
@@ -170,15 +182,19 @@ export function TeamSalesPage() {
           (doctor referral, doctor dispense, guarantee letters, others), then the team's tree (each
           HQ and who works it; the channels' tiles a press away). */}
       {!whole && <OrderWaysCard month={asked} />}
-      {/* The last six months by way (point 6). */}
-      {!whole && rxMentor && <MonthsCard />}
+      {/* The last six months by way (point 6); a month opens its own Home. */}
+      {!whole && rxMentor && <MonthsCard month={asked} />}
       {/* Where his team's orders stand now, as on the CEO's Home (Aryan, 28 Nov: "the CEO's Home shows
           which order is at Management, which at Finance; it should show on Javed's too", PLAN 274). */}
       {!whole && rxMentor && board.data && ordersNow && (
+        // The whole card opens the team's orders, and each desk's count its own orders (28 Nov, the
+        // walk: only the corner link opened, and the desks' counts opened nothing).
+        <div onClick={openOnPress("/orders")} className="cursor-pointer">
         <OrdersNowCard
           board={board.data}
           title="Orders right now"
           to="/orders"
+          desks={DESK_ORDERS}
           head={
             <>
               <div className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
@@ -190,6 +206,7 @@ export function TeamSalesPage() {
             </>
           }
         />
+        </div>
       )}
       {/* The orders each person placed (Aryan, 28 Nov: "on Javed's screen, like the Orders tab"). */}
       {!whole && <OrdersByPerson month={asked} board={board.data} />}

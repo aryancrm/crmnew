@@ -56,15 +56,16 @@ const shortDay = (day: string) =>
 const rangeWords = (from: string | null, to: string | null) =>
   from && to && from === to ? `on ${shortDay(from)}` : [from ? `from ${shortDay(from)}` : null, to ? `to ${shortDay(to)}` : null].filter(Boolean).join(" ");
 
-/** The days and statuses a Home's figure counted, when it opened My orders (28 Nov, review). */
-type Picked = { from: string | null; to: string | null; statuses: string | null; own?: boolean };
+/** The days and statuses a Home's figure counted, when it opened My orders (28 Nov, review), or
+ *  the one person Team today opened them for (28 Nov, the walk). */
+type Picked = { from: string | null; to: string | null; statuses: string | null; own?: boolean; person?: string | null };
 const NONE: Picked = { from: null, to: null, statuses: null };
 const pickedQuery = (picked: Picked) =>
-  `${picked.from ? `&from=${picked.from}` : ""}${picked.to ? `&to=${picked.to}` : ""}${picked.statuses ? `&statuses=${picked.statuses}` : ""}${picked.own ? "&own=1" : ""}`;
+  `${picked.from ? `&from=${picked.from}` : ""}${picked.to ? `&to=${picked.to}` : ""}${picked.statuses ? `&statuses=${picked.statuses}` : ""}${picked.own ? "&own=1" : ""}${picked.person ? `&person=${encodeURIComponent(picked.person)}` : ""}`;
 
 const useMine = (stage: MyOrderStage = "all", page = 1, unit: string | null = null, division: string | null = null, picked: Picked = NONE) =>
   useQuery({
-    queryKey: ["orders", "mine", stage, page, unit, division, picked.from, picked.to, picked.statuses, Boolean(picked.own)],
+    queryKey: ["orders", "mine", stage, page, unit, division, picked.from, picked.to, picked.statuses, Boolean(picked.own), picked.person ?? null],
     queryFn: () =>
       api<MyOrders>(
         withUnit(
@@ -796,14 +797,23 @@ export function MyOrdersPage() {
   const page = Number(params.get("page")) || 1;
   const unit = useTeamUnit();
   const division = params.get("division");
-  // A Home's figure opens exactly what it counted: its days and its statuses (28 Nov, review).
-  const picked: Picked = { from: params.get("from"), to: params.get("to"), statuses: params.get("statuses"), own: params.get("own") === "1" };
+  // A Home's figure opens exactly what it counted: its days and its statuses (28 Nov, review); Team
+  // today's "View orders" opens one person's (28 Nov, the walk).
+  const picked: Picked = {
+    from: params.get("from"),
+    to: params.get("to"),
+    statuses: params.get("statuses"),
+    own: params.get("own") === "1",
+    person: params.get("person"),
+  };
   const shown = params.get("show");
+  // The person and their banner stay on through the tabs and the pages.
+  const keepPerson = picked.person ? { person: picked.person, ...(shown ? { show: shown } : {}) } : {};
   const mine = useMine(stage, page, unit, division, picked);
   const data = mine.data;
   const clearPicked = () => {
     const next = new URLSearchParams(params);
-    for (const key of ["from", "to", "statuses", "own", "show", "page"]) next.delete(key);
+    for (const key of ["from", "to", "statuses", "own", "person", "show", "page"]) next.delete(key);
     setParams(next, { replace: true });
   };
   const team = me?.role === "team_lead" || me?.role === "manager";
@@ -825,11 +835,13 @@ export function MyOrdersPage() {
 
       {team && (
         <div className="mt-4">
-          <TeamSwitch />
+          {/* Another team clears the Division picked and the one person (28 Nov, the walk: MD
+              Telesales stayed picked under RX Business, unseen, and every count read 0). */}
+          <TeamSwitch drop={["division", "person", "page"]} />
         </div>
       )}
       {/* What a Home's figure opened: its orders only, with the way back to them all (28 Nov). */}
-      {(picked.from || picked.to || picked.statuses || picked.own) && (
+      {(picked.from || picked.to || picked.statuses || picked.own || picked.person) && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
           <span>
             {shown ?? "The orders"}
@@ -866,7 +878,10 @@ export function MyOrdersPage() {
                 <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-ink">
                   {menuName ?? (team ? "Team orders" : "My orders")}
                 </h1>
-                <p className="mt-0.5 text-[13px] text-slate-500">Pick the customer and the medicines; Management checks it next.</p>
+                {/* What the list is (28 Nov, the walk: it read as the order form's "Pick the customer"). */}
+                <p className="mt-0.5 text-[13px] text-slate-500">
+                  {team ? "Your team's orders and where each one stands." : "Your orders and where each one stands."}
+                </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -902,9 +917,10 @@ export function MyOrdersPage() {
                 })}
               </div>
             )}
-              {/* Every seller's own way in, as the hub's "+ New Order" on My Orders. */}
+              {/* Every seller's own way in, as the hub's "+ New Order" on My Orders; on one person's
+                  orders it starts as theirs, as on their page (28 Nov). */}
               <Link
-                to="/orders/new"
+                to={team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
                 className="ml-auto inline-flex items-center justify-center gap-2 rounded-[10px] bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-black"
               >
                 <Plus className="size-4" /> Create New Order
@@ -950,10 +966,12 @@ export function MyOrdersPage() {
       )}
       {/* As My KPIs' periods (Aryan, 26 Nov): a soft grey track, the picked tab a raised white chip. */}
       <div className="mt-3 rounded-lg bg-slate-100 p-1">
+        {/* The tabs wrap on a wide screen (28 Nov, the walk: at 1366 wide Cancelled and Returns sat
+            off the right edge, out of sight); a phone slides them. */}
         <div
           role="tablist"
           aria-label="Orders"
-          className="flex gap-0.5 overflow-x-auto [scrollbar-width:none]"
+          className="flex gap-0.5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
         >
           {STAGE_TABS.map((tab) => {
             const selected = tab.key === data.stage;
@@ -969,6 +987,7 @@ export function MyOrdersPage() {
                       ...(tab.key === "all" ? {} : { stage: tab.key }),
                       ...(unit ? { unit } : {}),
                       ...(division ? { division } : {}),
+                      ...keepPerson,
                     },
                     { replace: true },
                   )
@@ -1006,7 +1025,10 @@ export function MyOrdersPage() {
       <div className={`mt-4 space-y-4 ${mine.isPlaceholderData ? "opacity-60" : ""}`}>
         {data.cards.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white">
-            {team && none ? (
+            {team && none && picked.person ? (
+              // One person picked on Team today, with no order yet (28 Nov).
+              <EmptyState title="No order of theirs yet.">Their orders show here once they place one.</EmptyState>
+            ) : team && none ? (
               <EmptyState title="Your team has no orders here yet.">
                 New orders appear here as soon as someone on your team places one.
               </EmptyState>
@@ -1051,7 +1073,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page <= 1}
-              onClick={() => setParams({ stage, page: String(data.page - 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}) })}
+              onClick={() => setParams({ stage, page: String(data.page - 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Previous
@@ -1059,7 +1081,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page >= pages}
-              onClick={() => setParams({ stage, page: String(data.page + 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}) })}
+              onClick={() => setParams({ stage, page: String(data.page + 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Next

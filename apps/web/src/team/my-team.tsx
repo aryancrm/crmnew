@@ -8,6 +8,7 @@ import type {
   CustomerList,
   MyOrderStage,
   MyOrders,
+  SeatCustomers,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -126,7 +127,8 @@ function Tile({
         >
           {value}
         </div>
-        <div className="truncate text-[11px] text-slate-500">{note}</div>
+        {/* Two lines at most, never cut short (28 Nov: "of ₱1.9M targ…", "Paid by cust…"). */}
+        <div className="line-clamp-2 text-[11px] leading-snug text-slate-500">{note}</div>
       </div>
     </div>
   );
@@ -164,7 +166,7 @@ const CHIPS: [keyof TeamSeatCard["stages"], string, string][] = [
 ];
 
 /** One person (or empty seat), as the customer cards look: who, how they are doing, where things stand. */
-function PersonCard({ seat, pace, to }: { seat: TeamSeatCard; pace: number; to: string }) {
+function PersonCard({ seat, pace, to, walk }: { seat: TeamSeatCard; pace: number; to: string; walk?: number[] }) {
   const tone: Tone = seat.person ? toneOf(seat.sold, seat.target, pace) : "vacant";
   // A seller's card is their HQ, the person under it (PLAN 265); a lead's is the person.
   const hq = hqOfSeat(seat);
@@ -174,6 +176,8 @@ function PersonCard({ seat, pace, to }: { seat: TeamSeatCard; pace: number; to: 
   return (
     <Link
       to={to}
+      // Its page's Previous / Next walk these cards, in their order (28 Nov).
+      state={walk ? { walk } : undefined}
       className={`group flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 shadow-sm transition-[border-color,box-shadow] hover:shadow-md ${
         seat.person
           ? "border-slate-200/90 bg-white hover:border-emerald-300"
@@ -538,6 +542,20 @@ export function MyTeamPage() {
     );
   const deskTeam = data.seats.some((seat) => /management|finance|dispatch|inventory|pharmac/i.test(`${seat.moduleLabel} ${seat.title}`));
   const kinds = (kind: TeamNeed["kind"]) => data.needs.filter((need) => need.kind === kind).length;
+  // The list's title says what it holds (28 Nov: "Stuck in your team" stood over low scores only).
+  const needWords = [
+    kinds("sent_back") + kinds("held") + kinds("late") ? "stuck orders" : null,
+    kinds("overdue") ? "late payments" : null,
+    kinds("vacant") ? "empty seats" : null,
+    kinds("score") ? "low scores" : null,
+  ].filter((one): one is string => Boolean(one));
+  const needList = needWords.length > 1 ? `${needWords.slice(0, -1).join(", ")} and ${needWords[needWords.length - 1]}` : (needWords[0] ?? "");
+  const needTitle =
+    needWords.length === 0
+      ? "Stuck in your team"
+      : needList === "stuck orders"
+        ? "Stuck orders (you chase, the desk decides)"
+        : `${needList.charAt(0).toUpperCase()}${needList.slice(1)}`;
   // The boxes right under the one looked at (or the lead's own boxes, when they lead several):
   // each a card that opens it, so the CEO goes company → business → team → person.
   const parentOf = new Map(data.units.map((one) => [one.id, one.parentId]));
@@ -657,7 +675,9 @@ export function MyTeamPage() {
                 : data.lead.units.length && !whole
                   ? `${data.lead.name} · leads ${data.lead.units.join(", ")}`
                   : null,
-              `${counted(totals.people, "person", "people")} in ${counted(data.units.length, "team")}`,
+              // The teams under it, as the team cards below (28 Nov: "15 people in 3 teams" counted
+              // Prescription Business itself beside its two, RX Business and MD Telesales).
+              `${counted(totals.people, "person", "people")} in ${counted(teams.length || data.units.length, "team")}`,
               totals.vacant ? `${totals.vacant} empty seat${totals.vacant === 1 ? "" : "s"}` : null,
               ...(unit ? [] : data.lead.covering.map((seat) => `covering ${seat}`)),
             ]
@@ -809,7 +829,8 @@ export function MyTeamPage() {
             tint="bg-violet-50 text-violet-700"
             label="Customers added"
             value={count(totals.newCustomers)}
-            note="Added in their areas"
+            // A lead's own customers count too, in no HQ (28 Nov, "His own line").
+            note="In their HQs and own work"
           />
           <Tile
             icon={<Banknote className="size-5" />}
@@ -922,13 +943,14 @@ export function MyTeamPage() {
             )}
           </Panel>
           <Panel
-            title="Stuck in your team (you chase, the desk decides)"
+            title={needTitle}
             note={[
               kinds("sent_back") && `${kinds("sent_back")} sent back`,
               kinds("held") && `${kinds("held")} on hold`,
               kinds("late") && `${kinds("late")} late`,
               kinds("overdue") && `${kinds("overdue")} unpaid`,
               kinds("vacant") && `${kinds("vacant")} empty`,
+              kinds("score") && `${kinds("score")} low score${kinds("score") === 1 ? "" : "s"}`,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -980,7 +1002,7 @@ export function MyTeamPage() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {people.map((seat) => (
-            <PersonCard key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+            <PersonCard key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} walk={people.map((one) => one.seatId)} />
           ))}
         </div>
       </section>
@@ -1056,12 +1078,15 @@ const BACK_WORDS: [string, string][] = [
   ["/headquarters", "Headquarters"],
   ["/team-scores", "Scorecards"],
   ["/collections", "Collections"],
+  ["/targets", "Targets"],
 ];
 
 export function TeamSeatPage() {
   const { id } = useParams();
-  // Opened from another page (Sales vs target…): its way back goes there, not to Whole business.
-  const from = (useLocation().state as { from?: string } | null)?.from ?? null;
+  // Opened from another page (Sales vs target…): its way back goes there, not to Whole business;
+  // and its Previous / Next walk that page's own people in its order, when it gave them (28 Nov).
+  const opened = useLocation().state as { from?: string; walk?: number[] } | null;
+  const from = opened?.from ?? null;
   const me = useMe().data;
   const places = placesOrders(me);
   const [params, setParams] = useSearchParams();
@@ -1076,10 +1101,15 @@ export function TeamSeatPage() {
     enabled: tab === "orders",
     placeholderData: (previous) => previous,
   });
+  // A lead's own work (a lead's seat, no HQ): their own customers, those they added and those they
+  // ordered for, not an HQ's (28 Nov, "His own line": Javed's page said "No customer in this area").
+  const shown = board.data?.seats.find((one) => String(one.seatId) === id);
+  const ownLine = Boolean(shown?.lead && !shown.area);
   const customers = useQuery({
-    queryKey: ["customers", "seat", id],
-    queryFn: () => api<CustomerList>(`/api/customers?seat=${id}`),
-    enabled: tab === "customers",
+    queryKey: ["customers", "seat", id, ownLine],
+    queryFn: () =>
+      ownLine ? api<SeatCustomers>(`/api/team/seat/${id}/customers`) : api<CustomerList>(`/api/customers?seat=${id}`),
+    enabled: tab === "customers" && Boolean(shown),
   });
   if (!board.data) return <PageState query={board} what="the seat" />;
   const keep = new URLSearchParams();
@@ -1087,8 +1117,13 @@ export function TeamSeatPage() {
     if (params.get(key)) keep.set(key, params.get(key) as string);
   const elsewhere = from && !from.startsWith("/my-team") ? from : null;
   const back = elsewhere ?? `/my-team${keep.size ? `?${keep}` : ""}`;
-  const backWord = elsewhere ? (BACK_WORDS.find(([path]) => elsewhere.startsWith(path))?.[1] ?? "Back") : null;
-  const seat = board.data.seats.find((one) => String(one.seatId) === id);
+  // The Home's own address is "/" (with its month, maybe): "Home", not "Back".
+  const backWord = elsewhere
+    ? elsewhere.split("?")[0] === "/"
+      ? "Home"
+      : (BACK_WORDS.find(([path]) => elsewhere.startsWith(path))?.[1] ?? "Back")
+    : null;
+  const seat = shown;
   if (!seat)
     return (
       <div className="mx-auto max-w-md space-y-3 py-10 text-center">
@@ -1121,13 +1156,18 @@ export function TeamSeatPage() {
     collected: 0,
   }));
 
-  // The hub's ‹ Previous / Next ›: through the team's people, in Team performance's order.
-  const order = board.data.seats
-    .filter((one) => one.person)
-    .sort((a, b) => b.sold - a.sold || b.today - a.today);
+  // The hub's ‹ Previous / Next ›: through the people of the page it was opened from, in its order
+  // (Sales vs target's rows, Headquarters' HQs…, 28 Nov: it said "1 of 16" beside Sales vs target's
+  // 14 rows); else through the team's people, in Team performance's order.
+  const walk = opened?.walk?.includes(seat.seatId) ? opened.walk : null;
+  const order = walk
+    ? walk.flatMap((seatId) => board.data.seats.filter((one) => one.seatId === seatId))
+    : board.data.seats.filter((one) => one.person).sort((a, b) => b.sold - a.sold || b.today - a.today);
   const at = order.findIndex((one) => one.seatId === seat.seatId);
   const near = (step: number) => (at < 0 ? undefined : order[at + step]);
   const hrefOf = (seatId: number) => `/my-team/seat/${seatId}${keep.size ? `?${keep}` : ""}`;
+  // The next page keeps the way back and the walk.
+  const carry = elsewhere || walk ? { ...(elsewhere ? { from: elsewhere } : {}), ...(walk ? { walk } : {}) } : undefined;
   // What to talk about with them (the hub's "For the coaching talk"), from their figures.
   const daysLeft = Math.max(
     0,
@@ -1170,7 +1210,7 @@ export function TeamSeatPage() {
             {near(-1) ? (
               <Link
                 to={hrefOf(near(-1)?.seatId as number)}
-                state={elsewhere ? { from: elsewhere } : undefined}
+                state={carry}
                 className="rounded-lg px-2.5 py-1 font-semibold text-slate-600 hover:bg-slate-100"
                 title={near(-1)?.person?.name}
               >
@@ -1183,7 +1223,7 @@ export function TeamSeatPage() {
             {near(1) ? (
               <Link
                 to={hrefOf(near(1)?.seatId as number)}
-                state={elsewhere ? { from: elsewhere } : undefined}
+                state={carry}
                 className="rounded-lg px-2.5 py-1 font-semibold text-slate-600 hover:bg-slate-100"
                 title={near(1)?.person?.name}
               >
@@ -1268,7 +1308,9 @@ export function TeamSeatPage() {
               </button>
             )}
             {places && (
-              <Link to="/orders/new" className={PRIMARY_SM}>
+              // Their order, not the reader's own (28 Nov, the walk: it opened Javed's own form, his
+              // Division and no HQ): the form starts with this person as "Whose order is it?".
+              <Link to={seat.person && !seat.lead ? `/orders/new?for=${seat.person.id}` : "/orders/new"} className={PRIMARY_SM}>
                 <Plus className="size-4" /> New order
               </Link>
             )}
@@ -1285,7 +1327,9 @@ export function TeamSeatPage() {
 
       <RangePicker />
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Three across until the screen is wide enough for six, as Whole business's own figures:
+          six across at 1366 cut every second line (28 Nov). */}
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <Tile
           icon={<ShoppingCart className="size-5" />}
           tint="bg-emerald-50 text-emerald-700"
@@ -1426,7 +1470,13 @@ export function TeamSeatPage() {
       ) : (
         <section className={`${CARD} overflow-hidden`}>
           {customers.data.rows.length === 0 ? (
-            <EmptyState title="No customer in this area yet.">The customers of this seat's area show here.</EmptyState>
+            ownLine ? (
+              <EmptyState title="No customer of their own yet.">The customers they add or order for themselves show here.</EmptyState>
+            ) : (
+              <EmptyState title={hqOfSeat(seat) ? "No customer in this HQ yet." : "No customer here yet."}>
+                The customers of this seat's HQ show here.
+              </EmptyState>
+            )
           ) : (
             <ul className="divide-y divide-slate-100">
               {customers.data.rows.map((row) => (

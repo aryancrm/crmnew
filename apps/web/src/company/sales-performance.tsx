@@ -10,6 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, TrendingUp } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { counted } from "../ceo";
 import { EmptyState } from "../no-results";
 import { TeamSwitch, useTeamUnit } from "../team/switch";
 import { useHqNames } from "../team/hq-name";
@@ -188,7 +189,8 @@ export function SalesPerformancePage() {
               { label: "Revenue", value: peso(r.revenue.total.total), pct: r.revenue.total.pct, sub: r.revenue.total.target !== null ? `of ${peso(r.revenue.total.target)}` : "no target set" },
               { label: "TLB (different SKUs)", value: count(r.tlb.total.total), pct: r.tlb.total.pct, sub: r.tlb.total.target !== null ? `of ${count(r.tlb.total.target)}` : "no target set" },
               { label: "Billing efficiency (customers)", value: count(r.billing.total.total), pct: r.billing.total.pct, sub: r.billing.total.target !== null ? `of ${count(r.billing.total.target)}` : "no target set" },
-              { label: "Sales calls", value: count(r.calls.total.total), pct: null, sub: `${r.calls.rows.filter((x) => x.total > 0).length} people called` },
+              // "1 person called" (28 Nov: it said "1 people").
+              { label: "Sales calls", value: count(r.calls.total.total), pct: null, sub: `${counted(r.calls.rows.filter((x) => x.total > 0).length, "person", "people")} called` },
             ].map((k) => (
               <div key={k.label} className={`${CARD} p-4`}>
                 <div className="text-[12px] font-medium text-slate-500">{k.label}</div>

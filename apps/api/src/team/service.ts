@@ -20,6 +20,7 @@ import type {
   Me,
   OrderStatus,
   OrgUnitKind,
+  SeatCustomers,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -179,6 +180,32 @@ function prorated(
   return Math.round(total);
 }
 
+/** A lead's own line's customers (28 Nov, Aryan: "His own line"), for a seat with no HQ (a lead's):
+ *  those its holder added, who sit in no HQ, and those ordered for from the seat. Javed's own page
+ *  said "Customers 0" though he ordered for a new hospital. */
+const ownCustomerIds = (seat: SQL, holder: SQL): SQL =>
+  sql`(select c2.id from customer c2 where c2.area_id is null and c2.added_by = ${holder}
+      union select o2.customer_id from sales_order o2 where o2.seat_id = ${seat} and o2.status not in ('draft', 'cancelled'))`;
+
+/** A lead's own work's customers, for their own page's Customers tab (28 Nov, "His own line"); a
+ *  seat with an HQ lists its HQ's customers elsewhere (/api/customers?seat=). */
+export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Promise<SeatCustomers> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const holder = sql`(select x.person_id from seat_holder x where x.seat_id = ${seatId} and x.kind = 'holder'
+    and ${inForce("x", todayManila())} order by x.starts_on desc, x.id desc limit 1)`;
+  const found = await rows<SeatCustomers["rows"][number]>(
+    db,
+    sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city,
+        (select count(*) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))::int as orders,
+        ${iso("(select max(o.created_at) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))")} as "lastOrderAt"
+      from seat s join customer c on c.active and c.id in ${ownCustomerIds(sql`s.id`, holder)}
+      where s.id = ${seatId} and s.lead and s.area_id is null
+      order by c.name limit 200`,
+  );
+  return { rows: found };
+}
+
 const STEP_OF = sql`case when st.status = 'pending_approval' then 'management'
   when st.status in ('finance_check', 'ready_for_invoice') then 'finance'
   when st.status in ('ready_for_dispatch', 'packing') then 'dispatch'
@@ -243,7 +270,9 @@ export async function teamBoard(
       sql`select s.id::int as "seatId", s.login, s.unit_id::int as "unitId", s.title, s.module, s.lead,
             a.name as "areaName", a.cities, p.id::int as "personId", p.name, p.phone, p.email, ${day("h.starts_on")} as since,
             ap.name as "actingName", ${day("ah.ends_on")} as "actingUntil",
-            (select count(*) from customer c where c.active and s.area_id is not null and c.area_id = s.area_id)::int as customers
+            (case when s.area_id is not null then (select count(*) from customer c where c.active and c.area_id = s.area_id)
+              when s.lead then (select count(*) from customer c where c.active and c.id in ${ownCustomerIds(sql`s.id`, sql`h.person_id`)})
+              else 0 end)::int as customers
           from seat s left join area a on a.id = s.area_id
             left join lateral (select x.person_id, x.starts_on from seat_holder x join person q on q.id = x.person_id and q.active
               where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)} order by x.starts_on desc, x.id desc limit 1) h on true
@@ -323,8 +352,14 @@ export async function teamBoard(
       sql`select s.id::int as "seatId",
             (select count(*) from sales_order o where o.seat_id = s.id and o.status = 'completed'
               and ${inRange(sql`o.delivered_on`)})::int as delivered,
-            (select count(*) from customer c where s.area_id is not null and c.area_id = s.area_id
-              and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})::int as "newCustomers"
+            (case when s.area_id is not null then (select count(*) from customer c where c.area_id = s.area_id
+                and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})
+              when s.lead then (select count(*) from customer c where c.id in ${ownCustomerIds(
+                sql`s.id`,
+                sql`(select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)}
+                  order by x.starts_on desc, x.id desc limit 1)`,
+              )} and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})
+              else 0 end)::int as "newCustomers"
           from seat s where s.id in (${list})`,
     ),
     rows<{
@@ -382,11 +417,33 @@ export async function teamBoard(
     ),
     rows<TeamBoard["byKind"][number]>(
       db,
-      sql`select c.kind, count(distinct c.id)::int as customers,
-            count(distinct o.id) filter (where o.id is not null)::int as orders, coalesce(sum(o.total), 0)::float8 as value
-          from customer c join seat s on s.area_id = c.area_id and s.id in (${list})
-            left join sales_order o on o.customer_id = c.id and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
-          where c.active group by c.kind order by customers desc`,
+      // The customers by kind with the orders the team placed for them, this CRM's and Zoho's, the
+      // same orders as the days' "placed" above, so the kinds add up to it (28 Nov, the walk:
+      // "Patients 4, Doctors 3" beside 8 placed: a head's own hospital, in no HQ of the team, was
+      // left out). A customer counts when in a territory of the team, a lead's own (as the seat
+      // cards count them), or bought from it.
+      sql`with placed as (
+            select o.customer_id, o.total from sales_order o
+            where o.seat_id in (${list}) and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
+            union all
+            select p.customer_id, p.total from past_order p join zoho_seller zs on zs.name = p.seller
+            where zs.seat_id in (${list}) and p.status <> 'void' and ${inRange(sql`p.ordered_on`)}
+          ),
+          bought as (select customer_id, count(*)::int as orders, sum(total)::float8 as value from placed group by customer_id),
+          theirs as (
+            select c.id from customer c join seat s on s.area_id = c.area_id and s.id in (${list}) where c.active
+            union
+            select c.id from seat s
+              left join lateral (select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)}
+                order by x.starts_on desc, x.id desc limit 1) h on true
+              join customer c on c.active and c.id in ${ownCustomerIds(sql`s.id`, sql`h.person_id`)}
+            where s.id in (${list}) and s.lead and s.area_id is null
+            union
+            select customer_id from bought
+          )
+          select c.kind, count(*)::int as customers, coalesce(sum(b.orders), 0)::int as orders, coalesce(sum(b.value), 0)::float8 as value
+          from theirs t join customer c on c.id = t.id left join bought b on b.customer_id = c.id
+          group by c.kind order by customers desc`,
     ),
     rows<{ step: TeamBoard["stepTimes"][number]["step"]; minutes: number; orders: number }>(
       db,

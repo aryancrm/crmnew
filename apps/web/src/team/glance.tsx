@@ -135,11 +135,14 @@ export function OrdersNowCard({
   to = "/orders",
   title = "Orders right now",
   head,
+  desks,
 }: {
   board: TeamBoard;
   to?: string;
   title?: string;
   head?: ReactNode;
+  /** Each desk's count opens its own orders (a head's Home, 28 Nov). */
+  desks?: Partial<Record<keyof TeamBoard["stagesNow"], string>>;
 }) {
   const now = board.stagesNow;
   return (
@@ -153,12 +156,12 @@ export function OrdersNowCard({
         label={head ? "Orders by where they stand" : "open"}
         middle={head ? "" : String(board.totals.waiting + board.totals.stopped)}
         slices={[
-          { label: "At Management", value: now.management, color: "#8b5cf6" },
-          { label: "With Finance", value: now.finance, color: "#f59e0b" },
-          { label: "Packing", value: now.dispatch, color: "#0ea5e9" },
-          { label: "On the road", value: now.road, color: "#14b8a6" },
-          { label: "On hold", value: now.held, color: "#f43f5e" },
-          { label: "Sent back", value: now.sentBack, color: "#fbbf24" },
+          { label: "At Management", value: now.management, color: "#8b5cf6", to: desks?.management },
+          { label: "With Finance", value: now.finance, color: "#f59e0b", to: desks?.finance },
+          { label: "Packing", value: now.dispatch, color: "#0ea5e9", to: desks?.dispatch },
+          { label: "On the road", value: now.road, color: "#14b8a6", to: desks?.road },
+          { label: "On hold", value: now.held, color: "#f43f5e", to: desks?.held },
+          { label: "Sent back", value: now.sentBack, color: "#fbbf24", to: desks?.sentBack },
         ]}
       />
       {/* The CEO's box: how long each desk takes, under where orders stand (Aryan, 19 Nov: no

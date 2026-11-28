@@ -100,8 +100,10 @@ function UnitBox({
         : share >= pace / 2
           ? "bg-amber-400"
           : "bg-rose-500";
-  const people = seats.filter((seat) => seat.person).length;
-  const vacant = seats.length - people;
+  // Each person once (28 Nov: Honey's two seats made "Prescription Business · 16 people" beside the
+  // 15 of every other page); the seats nobody holds are the vacant ones.
+  const people = new Set(seats.flatMap((seat) => (seat.person ? [seat.person.id] : []))).size;
+  const vacant = seats.filter((seat) => !seat.person).length;
   return (
     <Link
       to={to}

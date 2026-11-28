@@ -17,6 +17,7 @@ import { clean, iso, type Runner } from "../inventory/service";
 import type { Me } from "../types";
 import { leadOf, mayDecideFor, mustUse, mustWork, textArray, words } from "./access";
 import { clientFrom, clientJson } from "./cards";
+import { notOnlineDesk } from "./team";
 import { customerOrders, lastVisits } from "./visits";
 import { notify } from "../notify/service";
 import {
@@ -75,7 +76,9 @@ export async function clientList(
     me.role === "medrep"
       ? sql`(${lookedAfterBy(sql`${me.id}`, today)} or ${seen(me)})`
       : sql`${lookedAfterBy(sql`${me.id}`, today)}`;
-  const theirs = everyone ? sql`true` : seen(me);
+  // The team's are the field's: not the Online desk's patients (PLAN 32; 28 Nov, the walk: Team
+  // today's Customers counted Mary Jane's Online desk patient).
+  const theirs = sql`${everyone ? sql`true` : seen(me)} and ${notOnlineDesk}`;
   const monthStart = `${today.slice(0, 7)}-01`;
   const [found, counts] = await Promise.all([
     rows<{ row: ClientList["rows"][number] }>(

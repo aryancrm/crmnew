@@ -171,10 +171,19 @@ async function scopeOf(db: Database, me: Me, today: string, online: boolean): Pr
   }
   if (me.role === "team_lead" || me.role === "manager") {
     const led = await ledUnits(db, me);
+    // The boxes they lead at the top only: a box inside another they lead is part of it (28 Nov,
+    // the walk: Javed's page said "3 teams · MD Telesales, Prescription Business, RX Business", where
+    // Whole business says his business has 2 teams).
+    const list = sql.join(led.map((id) => sql`${id}`), sql`, `);
     const units = led.length
       ? await rows<{ name: string }>(
           db,
-          sql`select name from org_unit where id in (${sql.join(led.map((id) => sql`${id}`), sql`, `)}) order by name`,
+          sql`with recursive up as (
+              select u.id as start, u.parent_id as above from org_unit u where u.id in (${list})
+              union all select up.start, p.parent_id from up join org_unit p on p.id = up.above where up.above is not null)
+            select u.name from org_unit u where u.id in (${list})
+              and not exists (select 1 from up where up.start = u.id and up.above in (${list}))
+            order by u.name`,
         )
       : [];
     return {

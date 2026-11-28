@@ -129,10 +129,12 @@ export function nextSteps(
     steps.push({
       key: "moving",
       text: `${moving.length} order${moving.length === 1 ? "" : "s"} on the way`,
-      sub: moving
-        .slice(0, 2)
-        .map((one) => `${one.code}: ${one.statusLabel}`)
-        .join(" · "),
+      // Each one named, as many as it says (28 Nov, the walk: "3 orders on the way" named 2); past
+      // three, how many more (all in Orders below).
+      sub: [
+        ...moving.slice(0, 3).map((one) => `${one.code}: ${one.statusLabel}`),
+        ...(moving.length > 3 ? [`and ${moving.length - 3} more`] : []),
+      ].join(" · "),
       tone: "info",
     });
   if (customer.review === "to_review")

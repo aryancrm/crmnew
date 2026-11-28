@@ -218,6 +218,7 @@ describe("a head's business at a glance", () => {
     expect(after.stopped.find((one) => one.name === "Dr. Health Gone")).toEqual({
       name: "Dr. Health Gone",
       hq: "Cebu",
+      customerId: null,
       lastOn: lastMonthDay,
       value: 110000,
       orders: 2,
@@ -228,12 +229,27 @@ describe("a head's business at a glance", () => {
     // The biggest first, ten at most.
     expect(after.stopped.length).toBeLessThanOrEqual(10);
     expect(after.stopped.map((one) => one.value)).toEqual([...after.stopped.map((one) => one.value)].sort((a, b) => b - a));
+    // The ones who came back, by name, as many as the count (28 Nov: each count opens what it
+    // counted): this month's orders, the doctor's own page when they are a customer.
+    expect(after.back.find((one) => one.name === "Dr. Health Back")).toEqual({
+      name: "Dr. Health Back",
+      hq: "Cebu",
+      customerId: back,
+      lastOn: today,
+      value: 200000,
+      orders: 1,
+    });
+    expect(after.back.length).toBe(Math.min(10, after.cameBack));
+    const backNames = after.back.map((one) => one.name);
+    for (const name of ["Dr. Health Gone", "Dr. Health New", "Dr. Health Old", "Dr. Health Online", "Dr. Health Elsewhere"])
+      expect(backNames).not.toContain(name);
     // The Hospital team's lead sees his own doctor who stopped, under his MedRep's HQ.
     const daniel = await read<TeamDoctorsMonth>("daniel", "/api/team/doctors-month");
     expect(daniel.lastMonth - danielBefore.lastMonth).toBe(1);
     expect(daniel.stopped.find((one) => one.name === "Dr. Health Elsewhere")).toEqual({
       name: "Dr. Health Elsewhere",
       hq: "Pasay",
+      customerId: null,
       lastOn: lastMonthDay,
       value: 500000,
       orders: 1,
@@ -242,7 +258,7 @@ describe("a head's business at a glance", () => {
   });
 
   it("gives the Online desk's month: enquiries, first replies within 15 minutes, where they stand, waiting and why lost", async () => {
-    const empty = { month, enquiries: 0, firstReplies: 0, inTime: 0, ordered: 0, open: 0, lost: 0, waiting: 0, lostWhy: [] };
+    const empty = { month, enquiries: 0, firstReplies: 0, inTime: 0, ordered: 0, open: 0, lost: 0, waiting: 0, lostWhy: [], cases: [], waitingCases: [] };
     // The Hospital team has no Online desk HQ; Rosa's has one with nothing yet.
     expect(await read<TeamOnlineMonth>("daniel", "/api/team/online-month")).toEqual(empty);
     expect(await read<TeamOnlineMonth>("rosa", "/api/team/online-month")).toEqual(empty);
@@ -299,7 +315,8 @@ describe("a head's business at a glance", () => {
 
     const data = await read<TeamOnlineMonth>("rosa", "/api/team/online-month");
     const byReason = (list: TeamOnlineMonth["lostWhy"]) => [...list].sort((a, b) => a.reason.localeCompare(b.reason));
-    expect({ ...data, lostWhy: byReason(data.lostWhy) }).toEqual({
+    const { cases, waitingCases, ...counts } = data;
+    expect({ ...counts, lostWhy: byReason(data.lostWhy) }).toEqual({
       month,
       enquiries: 6,
       firstReplies: 2,
@@ -313,6 +330,21 @@ describe("a head's business at a glance", () => {
         { reason: "Too expensive", count: 1 },
       ],
     });
+    // The cases behind the counts, the list each count opens (28 Nov): the same six, each where it
+    // stands, an ordered one with its order, the first reply's minutes, the HQ it counts for; and the
+    // two waiting for a reply now, the older month's among them.
+    expect(cases.length).toBe(data.enquiries);
+    const byName = new Map(cases.map((one) => [one.name, one]));
+    expect([...byName.keys()].sort()).toEqual(["Health priced", "Health quick", "Health silent", "Health slow", "Health undone", "Health waiting"]);
+    expect(cases.filter((one) => one.stands === "ordered").map((one) => [one.name, one.orderId])).toEqual([["Health slow", placed]]);
+    expect(cases.filter((one) => one.stands === "open").length).toBe(data.open);
+    expect(cases.filter((one) => one.stands === "lost").map((one) => one.why).sort()).toEqual(["No reason given", "Too expensive"]);
+    expect([byName.get("Health quick")?.replyMinutes, byName.get("Health slow")?.replyMinutes]).toEqual([10, 30]);
+    expect(byName.get("Health undone")?.orderId).toBeNull();
+    expect(byName.get("Health priced")?.label).toBe("2MG website");
+    expect(cases.every((one) => one.hq && one.person)).toBe(true);
+    expect(waitingCases.map((one) => one.name).sort()).toEqual(["Health old", "Health waiting"]);
+    expect(waitingCases.every((one) => one.waiting)).toBe(true);
     // The MD Telesales lead, and the head with that box picked, see the same.
     for (const [who, path] of [
       ["lara", "/api/team/online-month"],

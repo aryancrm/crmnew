@@ -60,12 +60,13 @@ function stepsOf(data: OrderDetail) {
         : "management"
     : null;
   const invoice = money.invoice;
-  // Past Finance with its invoice but never checked there: the switch said no Finance (or a case).
+  // Past Finance with its invoice but never checked there: the switch said no Finance. An Online
+  // case's order goes to Finance like any other since 18 Nov (28 Nov, the walk: 2MG-500032 stood at
+  // Finance Check while its steps said "Finance check: Not needed" and Pack & ship was the step).
   const pastFinance = ["ready_for_dispatch", "packing", "shipped", "completed"].includes(
     order.status,
   );
-  const financeSkipped =
-    (fromCase || pastFinance) && !stageAt("finance_verified") && Boolean(invoice);
+  const financeSkipped = pastFinance && !stageAt("finance_verified") && Boolean(invoice);
   const delivered = order.status === "completed";
   const done: Record<StepKey, boolean> = {
     placed: order.status !== "draft",

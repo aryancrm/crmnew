@@ -8,7 +8,7 @@ import type { TargetList } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Copy, MapPin } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { TeamSwitch, useTeamUnit, withUnit } from "./switch";
 import { hqName } from "./hq-name";
@@ -76,19 +76,29 @@ export function Targets() {
   if (!data) return <PageState query={query} what="the targets" />;
   const pace = data.daysInMonth ? data.daysGone / data.daysInMonth : 1;
   const daysLeft = data.daysInMonth - data.daysGone;
-  const total = data.rows.reduce((sum, row) => sum + (row.target ?? 0), 0);
+  // The people whose targets are set here, and the one looking's own work (28 Nov, "His own line"):
+  // in the sold and placed totals, as on Sales vs target and the Home, with no target to set.
+  const people = data.rows.filter((row) => !row.own);
+  const own = data.rows.filter((row) => row.own);
+  const total = people.reduce((sum, row) => sum + (row.target ?? 0), 0);
   const sold = data.rows.reduce((sum, row) => sum + row.sold, 0);
   const placed = data.rows.reduce((sum, row) => sum + row.placed, 0);
-  const set = data.rows.filter((row) => row.target !== null).length;
-  const canCopy = data.rows.some((row) => row.target === null && row.lastTarget !== null);
+  const set = people.filter((row) => row.target !== null).length;
+  const canCopy = people.some((row) => row.target === null && row.lastTarget !== null);
   const tone = toneOf(sold, total || null, pace);
+  // The people's seats in the page's order (each team's cards, then the own work), for a person's
+  // page's Previous / Next.
+  const walk = [
+    ...[...data.units.map((unit) => unit.id), null].flatMap((unitId) => people.filter((row) => row.unitId === unitId)),
+    ...own,
+  ].flatMap((row) => (row.seatId ? [row.seatId] : []));
   const groups = [
     ...data.units.map((unit) => ({
       key: String(unit.id),
       name: unit.name,
-      rows: data.rows.filter((row) => row.unitId === unit.id),
+      rows: people.filter((row) => row.unitId === unit.id),
     })),
-    { key: "none", name: "No seat yet", rows: data.rows.filter((row) => row.unitId === null) },
+    { key: "none", name: "No seat yet", rows: people.filter((row) => row.unitId === null) },
   ].filter((group) => group.rows.length);
 
   async function copyLast() {
@@ -202,7 +212,7 @@ export function Targets() {
           </div>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
             <span>
-              Targets set for <b className="text-slate-800">{set}</b> of {data.rows.length}
+              Targets set for <b className="text-slate-800">{set}</b> of {people.length}
             </span>
             <span>
               Placed <b className="text-slate-800">{shortPeso(placed)}</b>
@@ -226,8 +236,9 @@ export function Targets() {
               .map((row) => ({
                 key: row.personId,
                 label: row.name,
-                // The HQ in a word, never the Zoho-era territory ("TAFT", not "RX | TAFT"; 28 Nov).
-                sub: [row.login, row.area ? hqName(row.area, row.name) : null].filter(Boolean).join(" · "),
+                // The HQ in a word, never the Zoho-era territory ("TAFT", not "RX | TAFT"; 28 Nov);
+                // a lead's own line says so.
+                sub: [row.own ? "Own work" : null, row.login, row.area ? hqName(row.area, row.name) : null].filter(Boolean).join(" · "),
                 value: row.sold,
                 mark: row.target,
                 tone: TONE[toneOf(row.sold, row.target, pace)].bar,
@@ -236,7 +247,7 @@ export function Targets() {
         </section>
       )}
 
-      {data.rows.length === 0 ? (
+      {people.length === 0 ? (
         <div className={CARD}>
           <EmptyState title="Nobody under you sells yet.">Each person's monthly sales target shows here, team by team.</EmptyState>
         </div>
@@ -265,6 +276,23 @@ export function Targets() {
           </section>
         ))
       )}
+      {own.length > 0 && (
+        // The one looking's own orders (28 Nov, "His own line"): counted above, no target here.
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Own work</h2>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              {shortPeso(own.reduce((sum, row) => sum + row.sold, 0))} sold
+            </span>
+            <span className="h-px min-w-6 flex-1 bg-slate-200/70" />
+          </div>
+          <div className={`${CARD} divide-y divide-slate-100`}>
+            {own.map((row) => (
+              <OwnRow key={row.personId} row={row} walk={walk} />
+            ))}
+          </div>
+        </section>
+      )}
       {data.emptySeats.length > 0 && (
         // Seats nobody holds: their target waits for whoever takes the seat.
         <section className="space-y-2.5">
@@ -282,6 +310,44 @@ export function Targets() {
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+/** A lead's own line: what they sold and placed themselves, no target; pressed anywhere, it opens
+ *  their own work's page (28 Nov). */
+function OwnRow({ row, walk }: { row: Row; walk: number[] }) {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const to = row.seatId ? `/my-team/seat/${row.seatId}` : null;
+  // The page opened knows its way back here and walks this page's people, in its order (28 Nov).
+  const state = { from: `${pathname}${search}`, walk };
+  const press = (event: React.MouseEvent) => {
+    if (!to || (event.target as HTMLElement).closest("a, button, input")) return;
+    if (window.getSelection()?.toString()) return;
+    navigate(to, { state });
+  };
+  return (
+    <div
+      onClick={to ? press : undefined}
+      className={`flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 text-[13px] ${to ? "cursor-pointer hover:bg-slate-50" : ""}`}
+    >
+      <div className="min-w-0 flex-1">
+        {to ? (
+          <Link to={to} state={state} className="font-semibold text-slate-900 hover:underline">
+            {row.name}
+          </Link>
+        ) : (
+          <span className="font-semibold text-slate-900">{row.name}</span>
+        )}
+        <div className="text-[11.5px] text-slate-500">Orders they took themselves · no target</div>
+      </div>
+      <span className="text-slate-500">
+        Sold <b className="text-slate-900 tabular-nums" title={exactPeso(row.sold)}>{shortPeso(row.sold)}</b>
+      </span>
+      <span className="text-slate-500">
+        Placed <b className="text-slate-900 tabular-nums">{shortPeso(row.placed)}</b>
+      </span>
     </div>
   );
 }

@@ -180,10 +180,11 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 : data.kinds
                     .filter((entry) => data.counts[entry.key])
                     .slice(0, 3)
-                    .map(
-                      (entry) =>
-                        `${count(data.counts[entry.key] ?? 0)} ${entry.plural.toLowerCase()}`,
-                    )
+                    .map((entry) => {
+                      // "1 hospital · 4 patients" (28 Nov, the walk: it said "1 hospitals").
+                      const n = data.counts[entry.key] ?? 0;
+                      return `${count(n)} ${(n === 1 ? entry.label : entry.plural).toLowerCase()}`;
+                    })
                     .join(" · ")
             }
             to={hrefWith({ review: "", medrep: "", q: "" })}
@@ -361,6 +362,12 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             <EmptyState title="Nothing to check: every customer a MedRep added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
               The next customer a MedRep adds shows here.
             </EmptyState>
+          ) : medrep && !q && !review && !owes ? (
+            // One person picked who has none of this kind: said by name (28 Nov, the walk: Mary
+            // Jane with Doctors picked read "No customer matches").
+            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this MedRep"}.`}>
+              Pick Every MedRep to see everyone's.
+            </NoResults>
           ) : q || review || picked || medrep ? (
             <NoResults title="No customer matches.">Try other words, or clear the filters.</NoResults>
           ) : (

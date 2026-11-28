@@ -132,7 +132,7 @@ export function Invoices() {
             />
           </div>
           <div className="text-[13px] text-ink-2">
-            {count(data.total)} invoices ·{" "}
+            {count(data.total)} {data.total === 1 ? "invoice" : "invoices"} ·{" "}
             <span className="font-semibold text-ink">{peso(data.sums.total)}</span> billed ·{" "}
             <span className="font-semibold text-ink">{peso(data.sums.balance)}</span> still owed
           </div>

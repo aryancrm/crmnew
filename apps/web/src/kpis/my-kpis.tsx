@@ -142,10 +142,11 @@ function DailyWave({ daily }: { daily?: number[] }) {
 /** A KPI as a card (Aryan, 26 Nov, after the dashboards he gave; kept short): the title, the sales
  *  in large with VAT beside the words and a pill for the target, the target gauge on the right,
  *  the month's wave, then the four counts as soft tiles in one row. The figures are the same as before; only the look changed. */
-export function KpiBlock({ title, sub, k, extra }: { title: string; sub?: string; k: KpiFigures; extra?: ReactNode }) {
+/** `month` names a month gone by ("October"): its card says so, not "this month" (28 Nov, the walk). */
+export function KpiBlock({ title, sub, k, extra, month }: { title: string; sub?: string; k: KpiFigures; extra?: ReactNode; month?: string }) {
   const pill =
     k.percent === null
-      ? { text: "No target set for this month", tone: "bg-slate-100 text-slate-600" }
+      ? { text: `No target set for ${month ?? "this month"}`, tone: "bg-slate-100 text-slate-600" }
       : {
           text: `${k.percent}% of ${peso(k.target ?? 0)} target`,
           tone: k.percent >= 100 ? "bg-emerald-50 text-emerald-700" : k.percent >= 70 ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-800",
@@ -282,6 +283,13 @@ export function MyKpis({
   const today = manilaDay();
   const onDay = period !== "month";
   const dayWord = period === today ? "today" : `on ${dayLabel(period)}`;
+  // On a day the two KPI cards still hold the day's month: they say so (28 Nov, the walk: under
+  // Today and Yesterday they showed the month's figures with nothing saying it).
+  const monthOnly = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
+  const cardsMonth = onDay ? (data?.running ? `${monthOnly} so far` : `all of ${monthOnly}`) : null;
+  const withMonth = (sub: string) => (cardsMonth ? `${sub} · ${cardsMonth}` : sub);
+  // A month gone by by its name on the cards ("No target set for October").
+  const gone = data && !data.running ? monthOnly : undefined;
   return (
     <section aria-label="My KPIs" className={`space-y-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -343,7 +351,8 @@ export function MyKpis({
                   {data.own && (
                     <KpiBlock
                       title="My Own KPI"
-                      sub="orders that are yours"
+                      month={gone}
+                      sub={withMonth("orders that are yours")}
                       k={data.own}
                       extra={
                         data.own.enteredForOthers > 0 || data.own.enteredForMe > 0 ? (
@@ -365,8 +374,11 @@ export function MyKpis({
                   )}
                   {data.team && (
                     <KpiBlock
+                      month={gone}
                       title={company ? (data.team.label === "The company" ? "Company KPI" : `KPI · ${data.team.label}`) : data.team.label === "My team" ? "My Team KPI" : `My Team KPI · ${data.team.label}`}
-                      sub={`${int(data.team.people)} people · ${int(data.team.peopleWithTarget)} with a target`}
+                      sub={withMonth(
+                        `${int(data.team.people)} ${data.team.people === 1 ? "person" : "people"} · ${int(data.team.peopleWithTarget)} with a target`,
+                      )}
                       k={data.team}
                     />
                   )}

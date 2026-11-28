@@ -140,6 +140,24 @@ describe("who sees which customers", () => {
     expect(his.rows.every((row) => row.medrep === "Ryan")).toBe(true);
     expect(his.byRep).toEqual(all.byRep);
   });
+
+  it("still names a MedRep picked who has none of the kind picked, at 0 (28 Nov: a nameless chip)", async () => {
+    const all = await list("sarla");
+    const ryan = all.byRep.find((rep) => rep.name === "Ryan");
+    let none: string | undefined;
+    for (const kind of all.kinds.map((one) => one.key))
+      if (!(await list("sarla", `?kind=${kind}`)).byRep.some((rep) => rep.id === ryan?.id)) {
+        none = kind;
+        break;
+      }
+    expect(none).toBeDefined();
+    const picked = await list("sarla", `?kind=${none}&medrep=${ryan?.id}`);
+    expect(picked.total).toBe(0);
+    expect(picked.byRep.find((rep) => rep.id === ryan?.id)).toEqual({ id: ryan?.id, name: "Ryan", channel: "HOSP", area: "HOS | Pasay", count: 0 });
+    // The strip's whole is still what the kind holds.
+    const kindAll = await list("sarla", `?kind=${none}`);
+    expect(picked.byRep.reduce((sum, rep) => sum + rep.count, picked.unassigned)).toBe(kindAll.total);
+  });
 });
 
 describe("adding a customer", () => {
@@ -430,3 +448,30 @@ describe("a doctor's PRC licence number (28 Nov)", () => {
     expect((await list("sarla", "?kind=hospital")).rows.every((one) => one.prc === null)).toBe(true);
   });
 });
+
+describe("what a customer owes, on their own page (28 Nov)", () => {
+  it("is what the list says: cash on delivery counts once delivered, as on Collections and the Home", async () => {
+    // The walk: Dr. Walk Test's page said "Owed now ₱35.10" for a cash-on-delivery invoice not
+    // delivered yet, which the list, Collections and the Home leave out (15 Nov).
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const customer = ids.sanjuan as number;
+    const [order] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${customer}, ${ryan?.id}, ${ryan?.id}, 'shipped', 'cod', 3510, now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('INV-PAGE-COD', ${order?.id}, ${customer}, '2mg', 'cod', current_date, current_date, 3510, 'open', ${ryan?.id})`,
+    );
+    const onPage = async () => ((await (await get("sarla", `/api/customers/${customer}/page`)).json()) as CustomerPage).totals.owed;
+    const inList = async () => (await list("sarla", "?kind=hospital")).rows.find((row) => row.id === customer)?.owed;
+    const before = await onPage();
+    expect(before).toBe(await inList());
+    // On the road: not owed yet. Delivered: owed, on both.
+    await db.execute(sql`update sales_order set status = 'completed' where id = ${order?.id}`);
+    expect(await onPage()).toBe(before + 3510);
+    expect(await onPage()).toBe(await inList());
+  });
+});
+

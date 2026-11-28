@@ -83,7 +83,9 @@ export function Medicines() {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return data.rows.filter((row) => {
       if (category && row.category !== category) return false;
-      if (stock === "low" && row.status === "ok") return false;
+      // Low on stock lists what the tile counts (28 Nov, the walk: "Low on stock 0" opened the 71
+      // out of stock, which have their own tile).
+      if (stock === "low" && row.status !== "low") return false;
       if (stock === "out" && row.status !== "out") return false;
       if (stock === "promo" && !onOffer(row)) return false;
       if (letter && !row.name.toUpperCase().startsWith(letter)) return false;
@@ -200,7 +202,7 @@ export function Medicines() {
             onClick={() => set("stock", "")}
             className="h-10 shrink-0 rounded-lg px-3 text-xs font-semibold text-emerald-700 ring-1 ring-slate-200 hover:bg-slate-50"
           >
-            {stock === "promo" ? "Promos only" : stock === "out" ? "Out of stock only" : "Low and out only"} · Show all
+            {stock === "promo" ? "Promos only" : stock === "out" ? "Out of stock only" : "Low on stock only"} · Show all
           </button>
         )}
       </div>
@@ -380,7 +382,7 @@ export function Medicines() {
 
       <div className="text-[13px] text-ink-2">
         {shown.length === data.rows.length
-          ? `${count(shown.length)} medicines`
+          ? `${count(shown.length)} ${shown.length === 1 ? "medicine" : "medicines"}`
           : `${count(shown.length)} of ${count(data.rows.length)} medicines`}
         {" · every price is for one piece (a tablet, a vial); the pack price is under it"}
       </div>

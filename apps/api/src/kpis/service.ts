@@ -159,6 +159,9 @@ async function figures(db: Database, scope: Scope, month: string, upTo: string, 
   }
   const s = sold[0] as NonNullable<(typeof sold)[number]>;
   const c = counts[0] as NonNullable<(typeof counts)[number]>;
+  // What waits for approval is now's (Aryan's rule, 28 Nov: one number everywhere): a month gone by
+  // shows none, as it would never count there (the walk: October said November's 3 orders waiting).
+  const running = month === today.slice(0, 7);
   return {
     people,
     peopleWithTarget,
@@ -172,8 +175,8 @@ async function figures(db: Database, scope: Scope, month: string, upTo: string, 
     newCustomers: s.newCustomers,
     ordersRaised: c.raised,
     ordersHeld: c.held,
-    waitingOrders: c.waiting,
-    waitingSales: c.waitingSales,
+    waitingOrders: running ? c.waiting : 0,
+    waitingSales: running ? c.waitingSales : 0,
     daily,
   };
 }
@@ -206,15 +209,27 @@ export async function myKpiPanel(db: Database, me: Me, asked: { month?: string; 
   // The team: the seats under them on the company tree (or the box picked), their holders and them.
   let team: Scope | null = null;
   let label = whole ? "The company" : "My team";
+  // How many people the team card names: those in its seats today, as the team's tree on the Home
+  // names them for every month (28 Nov, the walk: October's card said "3 people", the seats'
+  // holders on 31 Oct, beside the tree's 15). The month's figures still count that month's holders.
+  let namedPeople = 0;
   try {
     const view = await teamSeats(db, me, me.unit ?? null);
     if (view.seatIds.length) {
-      const holders = await rows<{ personId: number }>(
-        db,
-        sql`select distinct h.person_id::int as "personId" from seat_holder h
-          where h.kind = 'holder' and h.seat_id in (${ids(view.seatIds)}) and ${inForce("h", upTo)}`,
-      );
+      const [holders, now] = await Promise.all([
+        rows<{ personId: number }>(
+          db,
+          sql`select distinct h.person_id::int as "personId" from seat_holder h
+            where h.kind = 'holder' and h.seat_id in (${ids(view.seatIds)}) and ${inForce("h", upTo)}`,
+        ),
+        rows<{ personId: number }>(
+          db,
+          sql`select distinct h.person_id::int as "personId" from seat_holder h join person p on p.id = h.person_id and p.active
+            where h.kind = 'holder' and h.seat_id in (${ids(view.seatIds)}) and ${inForce("h", today)}`,
+        ),
+      ]);
       const people = [...new Set([...(whole ? [] : [me.id]), ...holders.map((one) => one.personId)])];
+      namedPeople = new Set([...(whole ? [] : [me.id]), ...now.map((one) => one.personId)]).size;
       team = { kind: whole && !me.unit ? "all" : "team", people, seats: view.seatIds };
       if (me.unit) {
         const [unit] = await rows<{ name: string }>(db, sql`select name from org_unit where id = ${me.unit}`);
@@ -252,7 +267,7 @@ export async function myKpiPanel(db: Database, me: Me, asked: { month?: string; 
     running,
     day,
     own: ownFigures ? { ...ownFigures, enteredForOthers, enteredForMe } : null,
-    team: teamFigures ? { ...teamFigures, label } : null,
+    team: teamFigures ? { ...teamFigures, label, people: namedPeople } : null,
     ownDay: ownDay?.total ?? null,
     teamDay: teamDay?.total ?? null,
     // A lead's day lists the team's invoices (theirs among them); a seller's, their own.

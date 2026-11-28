@@ -105,7 +105,9 @@ export function CollectionsPage() {
             {data.rows.length === 0 && (
               <tr>
                 <td colSpan={4}>
-                  <EmptyState title="Nothing owed.">Every invoice is paid.</EmptyState>
+                  {/* Not "every invoice is paid" (28 Nov, the walk: an Online desk order's cash on
+                      delivery was not paid yet): cash on delivery is owed once delivered (15 Nov). */}
+                  <EmptyState title="Nothing owed now.">Cash on delivery counts here once the goods are delivered.</EmptyState>
                 </td>
               </tr>
             )}

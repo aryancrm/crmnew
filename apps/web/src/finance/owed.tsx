@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { shortPeso } from "../ceo";
+import { counted, shortPeso } from "../ceo";
 import { dayLabel, PageHead, PageState, peso } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
 
@@ -272,10 +272,10 @@ function Group({
           .filter(Boolean)
           .join(" · ")
       : by === "medrep"
-        ? [first.team, `${new Set(rows.map((row) => row.customerId)).size} customers`]
+        ? [first.team, counted(new Set(rows.map((row) => row.customerId)).size, "customer")]
             .filter(Boolean)
             .join(" · ")
-        : `${new Set(rows.map((row) => row.medrepId)).size} MedReps · ${new Set(rows.map((row) => row.customerId)).size} customers`;
+        : `${counted(new Set(rows.map((row) => row.medrepId)).size, "MedRep")} · ${counted(new Set(rows.map((row) => row.customerId)).size, "customer")}`;
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <button

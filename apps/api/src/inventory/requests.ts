@@ -60,7 +60,8 @@ export async function askForMedicine(
       ),
       kind: "medicine_request",
       title: `Medicine asked for: ${name}${strength ? ` ${strength}` : ""}${(ask?.times ?? 1) > 1 ? ` (${ask?.times} times now)` : ""}`,
-      body: `${me.name}${qty ? ` · ${qty} pcs` : ""}${clean(input.note) ? ` · ${clean(input.note)}` : ""}`,
+      // "1 piece", not "1 pcs" (28 Nov, the walk).
+      body: `${me.name}${qty ? ` · ${qty} ${qty === 1 ? "piece" : "pieces"}` : ""}${clean(input.note) ? ` · ${clean(input.note)}` : ""}`,
       link: "/inventory/requests",
       key: `medicine_request:${ask?.id}`,
     });

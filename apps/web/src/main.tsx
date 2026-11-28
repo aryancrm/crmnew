@@ -64,6 +64,8 @@ import { CompanyMapPage } from "./company/map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
+// The Online desk's enquiries a head's Home counts, as one list (28 Nov).
+import { OnlineDeskPage } from "./team/health";
 import { HqEditPage } from "./team/hq-edit";
 import { SalesVsTargetPage } from "./team/sales-target";
 import { DivisionsPage } from "./company/divisions";
@@ -349,6 +351,7 @@ createRoot(root).render(
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />
+            <Route path="online-desk" element={<OnlineDeskPage />} />
             <Route path="sales-vs-target" element={<SalesVsTargetPage />} />
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />

@@ -1275,7 +1275,8 @@ export function OrderCardItem({
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 tabular-nums">
-                  {count(card.pieces)} pcs
+                  {/* "1 piece", not "1 pcs" (28 Nov, the walk). */}
+                  {count(card.pieces)} {card.pieces === 1 ? "piece" : "pieces"}
                 </span>
                 {card.receiverPhone && (
                   <a

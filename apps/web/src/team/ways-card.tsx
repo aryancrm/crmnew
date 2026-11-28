@@ -219,6 +219,9 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
     ...data.people.filter((one) => one.own),
     ...data.people.filter((one) => one.online),
   ];
+  // A person's page opened from here walks these rows, in this order, with Previous / Next (28 Nov,
+  // the walk: it walked all 16 seats, Honey's two among them).
+  const walk = ordered.map((one) => one.seatId);
   const OWN_LINE = "Own work · orders a lead took themselves";
   // Each HQ's month against its target (Aryan's plan, 28 Nov: the ways and the target in one table),
   // from the team's board: sold is the invoices, as on Sales vs target.
@@ -274,7 +277,12 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
           <h2 id="orders-by-person" className="text-base font-semibold text-slate-900">
             Orders by person
           </h2>
-          <p className="text-[12px] text-slate-500">Each HQ's orders this month, by way, and where their open orders stand now</p>
+          {/* A month gone by by its name (28 Nov, the walk: October's Home still said "this month"). */}
+          <p className="text-[12px] text-slate-500">
+            Each HQ's orders{" "}
+            {month ? `in ${new Date(`${data.from}T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" })}` : "this month"}, by way,
+            and where their open orders stand now
+          </p>
         </div>
         <Link to="/orders" className="text-[12.5px] font-semibold text-emerald-700 hover:underline">
           All orders
@@ -293,12 +301,12 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                 Online desk · orders from Messenger and the websites
               </li>
             )}
-            <li onClick={openRow(`/my-team/seat/${one.seatId}`)} className="cursor-pointer px-4 py-3 hover:bg-slate-50">
+            <li onClick={openRow(`/my-team/seat/${one.seatId}`, { walk })} className="cursor-pointer px-4 py-3 hover:bg-slate-50">
               <div className="flex items-start justify-between gap-2">
                 <span className="min-w-0">
                   <Link
                     to={`/my-team/seat/${one.seatId}`}
-                    state={{ from: `${location.pathname}${location.search}` }}
+                    state={{ from: `${location.pathname}${location.search}`, walk }}
                     className="block truncate text-[13.5px] font-semibold text-slate-900 hover:underline"
                   >
                     {one.hq}
@@ -360,11 +368,11 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                   </td>
                 </tr>
               )}
-              <tr onClick={openRow(`/my-team/seat/${one.seatId}`)} className="cursor-pointer hover:bg-slate-50">
+              <tr onClick={openRow(`/my-team/seat/${one.seatId}`, { walk })} className="cursor-pointer hover:bg-slate-50">
                 <td className="px-4 py-2.5 sm:px-5">
                   <Link
                     to={`/my-team/seat/${one.seatId}`}
-                    state={{ from: `${location.pathname}${location.search}` }}
+                    state={{ from: `${location.pathname}${location.search}`, walk }}
                     className="block font-semibold text-slate-900 hover:underline"
                   >
                     {one.hq}

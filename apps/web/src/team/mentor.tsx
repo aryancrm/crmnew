@@ -132,6 +132,21 @@ export const whereOf = (row: TeamScores["rows"][number]) => {
   return place === "On site" ? row.title : place;
 };
 
+/** The people at risk among a lead's scorecards: below 60 this month or on an improvement plan;
+ *  the people under them, not themselves (27 Nov: Javed was listed at risk on his own Home); each
+ *  once. One rule for the Home's card and the Scorecards it opens, so both count the same (28 Nov,
+ *  the walk: "See all 14 on Scorecards" opened "15 of 15", his own card among them). */
+export function atRiskRows(rows: TeamScores["rows"], meId: number | null | undefined): TeamScores["rows"] {
+  const flagged = rows.filter(
+    (row) =>
+      row.card?.recipe !== "team" && row.personId && row.personId !== meId && (row.pip || (row.card && row.card.max > 0 && row.card.percent < 60)),
+  );
+  return flagged.filter((row, at) => flagged.findIndex((one) => one.personId === row.personId) === at);
+}
+
+/** Scorecards showing only the people at risk, the list the Home's card counts. */
+export const AT_RISK_PAGE = "/team-scores?risk=1";
+
 function AtRisk({ data }: { data: TeamScores }) {
   const me = useMe().data;
   const { named, hqOf } = useHqNames();
@@ -148,7 +163,7 @@ function AtRisk({ data }: { data: TeamScores }) {
   // and MD Telesales, was listed twice, once as "Sales Coach – RX Business").
   const units = new Map<number, string[]>();
   for (const row of flagged) units.set(row.personId as number, [...(units.get(row.personId as number) ?? []), row.unit]);
-  const risky = flagged.filter((row, at) => flagged.findIndex((one) => one.personId === row.personId) === at);
+  const risky = atRiskRows(data.rows, me?.id);
   // The five lowest first, the rest on Scorecards (28 Nov: it listed all fifteen).
   const SHOWN = 5;
   const lowest = [...risky].sort((a, b) => (a.card?.percent ?? 0) - (b.card?.percent ?? 0)).slice(0, SHOWN);
@@ -203,7 +218,8 @@ function AtRisk({ data }: { data: TeamScores }) {
         </ul>
       )}
       {risky.length > SHOWN && (
-        <Link to="/team-scores" className="mt-2 block text-center text-[12.5px] font-semibold text-emerald-700 hover:underline">
+        // Opens Scorecards on those same people, so it shows the number it says.
+        <Link to={AT_RISK_PAGE} className="mt-2 block text-center text-[12.5px] font-semibold text-emerald-700 hover:underline">
           See all {risky.length} on Scorecards
         </Link>
       )}

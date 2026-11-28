@@ -13,7 +13,8 @@ import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { FieldReport, Headquarters, Me, OrderWays, SalesVsTarget } from "../types";
+import type { FieldReport, Headquarters, LivePeople, Me, OrderWays, SalesVsTarget, SeatCustomers, TargetList, TeamBoard } from "../types";
+import type { TeamToday } from "../mr/words";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -203,6 +204,18 @@ describe("a head's own line", () => {
     expect((await read<Headquarters>("lara", "/api/headquarters")).own).toEqual([]);
   });
 
+  it("counts the head's own customer and order in Whole business's customers by kind, so the kinds add up to the orders placed", async () => {
+    // 28 Nov, the walk: Javed's own hospital (in no HQ) was missing there, 7 of 8 orders.
+    const board = await read<TeamBoard>("rosa", "/api/team/board");
+    expect(board.totals.placed).toBeGreaterThanOrEqual(1);
+    expect(sum(board.byKind, (one) => one.orders)).toBe(board.totals.placed);
+    expect(sum(board.byKind, (one) => one.value)).toBe(board.totals.placedValue);
+    // Her own doctor, in no HQ, is among the doctors, with her order.
+    const [own] = await rows<{ area: number | null }>(db, sql`select area_id::int as area from customer where name = 'Dr. Own Line'`);
+    expect(own?.area).toBeNull();
+    expect(board.byKind.find((one) => one.kind === "doctor")?.orders).toBeGreaterThanOrEqual(1);
+  });
+
   it("lists the head on the visits report when she visited herself; a lead with no visits is not listed", async () => {
     const range = `from=${first}&to=${today}`;
     const before = await read<FieldReport>("rosa", `/api/field/report?${range}`);
@@ -220,6 +233,71 @@ describe("a head's own line", () => {
     expect(after.totals.done - before.totals.done).toBe(1);
     // Not on another team's report.
     expect((await read<FieldReport>("daniel", `/api/field/report?${range}`)).people.some((one) => one.personId === ids.rosa)).toBe(false);
+  });
+
+  it("lists the same people on Where the team is as on Team today: every MedRep, a lead or the head on a day they worked in the field", async () => {
+    // 28 Nov, the walk: Where the team is listed Honey (no field day) and not Javed (in the field).
+    const people = async () => {
+      const where = (await read<LivePeople>("rosa", "/api/field/where")).people.map((one) => one.personId).sort((a, b) => a - b);
+      const team = (await read<TeamToday>("rosa", "/api/mr/team")).people.map((one) => one.id).sort((a, b) => a - b);
+      expect(where).toEqual(team);
+      return where;
+    };
+    // Rosa visited today (above): she is on both; Lara, a lead with nothing in the field today, on neither.
+    const before = await people();
+    expect(before).toContain(ids.rosa);
+    expect(before).not.toContain(ids.lara);
+    // Lara visits a doctor today: now on both.
+    const doctor = await customer("Dr. Own Where", "doctor", ids.lara as number);
+    await db.execute(
+      sql`insert into visit (person_id, customer_id, day, status, checked_in_at, made_by)
+        values (${ids.lara}, ${doctor}, ${today}::date, 'planned', now(), ${ids.lara})`,
+    );
+    expect(await people()).toContain(ids.lara);
+  });
+
+  it("puts the head's own work on Targets: in the totals, with no target, and not hers to set", async () => {
+    const data = await read<TargetList>("rosa", "/api/targets");
+    const own = data.rows.filter((one) => one.own);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ personId: ids.rosa, seatId: seats.rosa, target: null, tlbTarget: null, sold: OWN, placed: OWN });
+    // One number everywhere: her own line is Sales vs target's, and the page's sold its total.
+    const svt = await read<SalesVsTarget>("rosa", "/api/team/sales-vs-target");
+    const line = svt.channels.flatMap((one) => one.hqs).find((one) => one.own && one.seatId === seats.rosa);
+    expect(own[0]?.sold).toBe(line?.sold);
+    expect(sum(data.rows, (one) => one.sold)).toBe(svt.total.sold);
+    // Her own target isn't hers to set.
+    expect((await post("rosa", "/api/targets", { personId: ids.rosa, month: today.slice(0, 7), amount: 100000 })).status).toBe(403);
+    // Lara sold nothing herself this month: no own row on her Targets.
+    expect((await read<TargetList>("lara", "/api/targets")).rows.some((one) => one.own)).toBe(false);
+  });
+
+  it("gives a lead's row on Targets no HQ, though her record has a territory named after her", async () => {
+    // 28 Nov, the walk: Honey, the Sales Coach, read "tl6 · ON SITE".
+    await db.execute(
+      sql`with made as (insert into area (channel_id, name, cities) values ((select id from channel where code = 'TS'), 'Lara', '{}') returning id)
+        update person set area_id = (select id from made) where id = ${ids.lara}`,
+    );
+    const lara = (await read<TargetList>("rosa", "/api/targets")).rows.find((one) => one.personId === ids.lara);
+    expect(lara?.area).toBeNull();
+    expect(lara?.own).toBeFalsy();
+    // A MedRep's keeps hers.
+    expect((await read<TargetList>("rosa", "/api/targets")).rows.find((one) => one.personId === ids.joy)?.area).toBeTruthy();
+  });
+
+  it("counts the head's own customers on her own page, and lists the same ones there", async () => {
+    // 28 Nov, the walk: Javed's own page said "Customers 0 · +0 new" though he ordered for a new hospital.
+    const board = await read<TeamBoard>("rosa", "/api/team/board");
+    const card = board.seats.find((one) => one.seatId === seats.rosa);
+    const list = await read<SeatCustomers>("rosa", `/api/team/seat/${seats.rosa}/customers`);
+    // Her own doctor (ordered from her seat) and the doctor she visited (added by her), both in no HQ.
+    expect(list.rows.map((one) => one.name)).toEqual(expect.arrayContaining(["Dr. Own Line", "Dr. Own Visit"]));
+    expect(list.rows.find((one) => one.name === "Dr. Own Line")).toMatchObject({ kind: "doctor", orders: 1 });
+    expect(card?.customers).toBe(list.rows.length);
+    expect(card?.newCustomers).toBeGreaterThanOrEqual(2);
+    // An HQ's seat lists its HQ's customers elsewhere; another team's lead may not read hers.
+    expect((await read<SeatCustomers>("rosa", `/api/team/seat/${seats.joy}/customers`)).rows).toEqual([]);
+    expect((await get("daniel", `/api/team/seat/${seats.rosa}/customers`)).status).toBe(403);
   });
 
   it("leaves a customer a team lead or a head adds in no HQ, whichever team's towns name its city", async () => {

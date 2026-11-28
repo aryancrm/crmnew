@@ -10,11 +10,11 @@
 import type { SalesVsTarget } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { withUnit, useTeamUnit, TeamSwitch } from "./switch";
-import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
+import { CARD, PageHead, PageState } from "../ui";
 
 const pct = (sold: number, target: number | null) => (target ? Math.round((sold / target) * 1000) / 10 : null);
 
@@ -27,9 +27,19 @@ export function SalesVsTargetPage() {
     queryFn: () => api<SalesVsTarget>(withUnit(`/api/team/sales-vs-target${asked ? `?month=${asked}` : ""}`, unit)),
     placeholderData: (previous) => previous,
   });
-  const open = useOpenOnPress();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const data = query.data;
   if (!data) return <PageState query={query} what="the sales against target" />;
+  // A person's page opened from here knows its way back and walks these rows, in this order, with
+  // its Previous / Next (28 Nov: it walked Whole business's 16 seats beside these 14 rows).
+  const here = `${pathname}${search}`;
+  const walk = data.channels.flatMap((channel) => channel.hqs.map((hq) => hq.seatId));
+  const openRow = (seatId: number) => (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection()?.toString()) return;
+    navigate(`/my-team/seat/${seatId}`, { state: { from: here, walk } });
+  };
   const current = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }).slice(0, 7);
   const goTo = (month: string) => {
     const next = new URLSearchParams(params);
@@ -92,43 +102,60 @@ export function SalesVsTargetPage() {
                 <th className={`${TH} pr-4 text-right`}>%</th>
               </tr>
             </thead>
-            {data.channels.map((channel) => (
-              <tbody key={channel.unitId} className="divide-y divide-slate-100 border-b border-slate-200">
-                <tr className="bg-slate-50/70">
-                  <th colSpan={6} className="px-4 py-2 text-left text-[13px] font-semibold text-slate-900">
-                    {channel.name}
-                    {channel.manager && <span className="font-normal text-slate-500"> · Manager: {channel.manager}</span>}
-                  </th>
-                </tr>
-                {channel.hqs.map((hq) => (
-                  <tr key={hq.seatId} onClick={open(`/my-team/seat/${hq.seatId}`)} className="cursor-pointer hover:bg-slate-50">
-                    <td className="px-4 py-2.5">
-                      <Link
-                        to={`/my-team/seat/${hq.seatId}`}
-                        state={{ from: `/sales-vs-target${asked ? `?month=${asked}` : ""}` }}
-                        className="block font-bold text-slate-900 hover:underline"
-                      >
-                        {hq.hq}
-                      </Link>
-                      <span className="block text-[11.5px] text-slate-500">{hq.person ?? "Empty"}</span>
-                    </td>
-                    <Money value={hq.target} />
-                    <Money value={hq.sold} strong />
-                    <Money value={hq.target === null ? null : Math.max(0, hq.target - hq.sold)} />
-                    <Money value={hq.today} />
-                    <Share sold={hq.sold} target={hq.target} pace={pace} />
+            {data.channels.map((channel) => {
+              // A box holding only a lead's own line (the head's: no HQ of its own) is "Own work",
+              // never the business's name with a total that reads as the business's (28 Nov:
+              // "Prescription Business total ₱167" while the business sold ₱693).
+              const ownOnly = channel.hqs.every((hq) => hq.own);
+              return (
+                <tbody key={channel.unitId} className="divide-y divide-slate-100 border-b border-slate-200">
+                  <tr className="bg-slate-50/70">
+                    <th colSpan={6} className="px-4 py-2 text-left text-[13px] font-semibold text-slate-900">
+                      {ownOnly ? (
+                        <>
+                          Own work <span className="font-normal text-slate-500">· orders a lead took themselves, no HQ</span>
+                        </>
+                      ) : (
+                        <>
+                          {channel.name}
+                          {channel.manager && <span className="font-normal text-slate-500"> · Manager: {channel.manager}</span>}
+                        </>
+                      )}
+                    </th>
                   </tr>
-                ))}
-                <tr className="font-semibold">
-                  <td className="px-4 py-2.5 text-slate-700">{channel.name} total</td>
-                  <Money value={channel.target} />
-                  <Money value={channel.sold} strong />
-                  <Money value={channel.target === null ? null : Math.max(0, channel.target - channel.sold)} />
-                  <Money value={channel.today} />
-                  <Share sold={channel.sold} target={channel.target} pace={pace} />
-                </tr>
-              </tbody>
-            ))}
+                  {channel.hqs.map((hq) => (
+                    <tr key={hq.seatId} onClick={openRow(hq.seatId)} className="cursor-pointer hover:bg-slate-50">
+                      <td className="px-4 py-2.5">
+                        <Link
+                          to={`/my-team/seat/${hq.seatId}`}
+                          state={{ from: here, walk }}
+                          className="block font-bold text-slate-900 hover:underline"
+                        >
+                          {hq.hq}
+                        </Link>
+                        <span className="block text-[11.5px] text-slate-500">{hq.person ?? "Empty"}</span>
+                      </td>
+                      <Money value={hq.target} />
+                      <Money value={hq.sold} strong />
+                      <Money value={hq.target === null ? null : Math.max(0, hq.target - hq.sold)} />
+                      <Money value={hq.today} />
+                      <Share sold={hq.sold} target={hq.target} pace={pace} />
+                    </tr>
+                  ))}
+                  {/* One own line needs no total of its own; two or more say whose they add up. */}
+                  {(!ownOnly || channel.hqs.length > 1) && (
+                    <tr className="font-semibold">
+                      <td className="px-4 py-2.5 text-slate-700">{ownOnly ? "Own work" : channel.name} total</td>
+                      <Money value={channel.target} />
+                      <Money value={channel.sold} strong />
+                      <Money value={channel.target === null ? null : Math.max(0, channel.target - channel.sold)} />
+                      <Money value={channel.today} />
+                      <Share sold={channel.sold} target={channel.target} pace={pace} />
+                    </tr>
+                  )}
+                </tbody>
+              );
+            })}
             {data.channels.length > 1 && (
               <tfoot>
                 <tr className="bg-slate-50 font-bold">

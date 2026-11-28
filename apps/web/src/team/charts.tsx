@@ -6,7 +6,8 @@ import { Link } from "react-router-dom";
 import { shortPeso } from "../ceo";
 import { useOpenOnPress } from "../ui";
 
-export type Slice = { label: string; value: number; color: string };
+/** A donut's part; with `to`, its line in the legend opens the list it counts (28 Nov). */
+export type Slice = { label: string; value: number; color: string; to?: string };
 
 /** A ring filled to a share (0–1), the pace marked; its figure in the middle. */
 export function Ring({
@@ -205,13 +206,26 @@ export function Donut({
       {/* minmax(0, 1fr): the list takes the room there is, the long labels shorten, and the numbers
           stay inside the card (they ran past its edge, Aryan 26 Nov). */}
       <ul className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 text-[13px] ${centred ? "w-full" : "flex-1 basis-40"}`}>
-        {slices.map((one) => (
-          <li key={one.label} className="flex min-w-0 items-center gap-2">
-            <span className="size-2.5 shrink-0 rounded-sm" style={{ background: one.color }} />
-            <span className="min-w-0 flex-1 truncate text-slate-600">{one.label}</span>
-            <span className="shrink-0 pl-2 font-semibold text-slate-900 tabular-nums">{one.value}</span>
-          </li>
-        ))}
+        {slices.map((one) => {
+          const line = (
+            <>
+              <span className="size-2.5 shrink-0 rounded-sm" style={{ background: one.color }} />
+              <span className="min-w-0 flex-1 truncate text-slate-600">{one.label}</span>
+              <span className="shrink-0 pl-2 font-semibold text-slate-900 tabular-nums">{one.value}</span>
+            </>
+          );
+          return (
+            <li key={one.label} className="min-w-0">
+              {one.to ? (
+                <Link to={one.to} className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 hover:bg-slate-50">
+                  {line}
+                </Link>
+              ) : (
+                <span className="flex min-w-0 items-center gap-2">{line}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -259,7 +273,8 @@ export function Bars({
               <span className="block truncate font-medium text-slate-800">{row.label}</span>
             )}
             {row.sub && (
-              <span className="block truncate text-[11px] text-slate-400">{row.sub}</span>
+              // Two lines at most, never cut short (28 Nov: Who sold most's lines were cut).
+              <span className="line-clamp-2 text-[11px] leading-snug text-slate-400">{row.sub}</span>
             )}
           </span>
           <span className="relative h-3 rounded-full bg-slate-100">

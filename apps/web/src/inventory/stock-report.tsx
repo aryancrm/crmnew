@@ -320,7 +320,7 @@ export function StockReportPage() {
                               : `In ${count(row.daysToExpiry)} ${row.daysToExpiry === 1 ? "day" : "days"}`}
                           </Pill>
                         ) : (
-                          `in ${count(row.daysToExpiry)} days`
+                          `in ${count(row.daysToExpiry)} ${row.daysToExpiry === 1 ? "day" : "days"}`
                         )}
                       </div>
                     </td>

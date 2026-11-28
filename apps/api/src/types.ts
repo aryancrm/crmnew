@@ -1664,6 +1664,10 @@ export type TargetList = {
     /** What was sold this month: their orders' invoices (not cancelled), as the target counts. */
     sold: number;
     setBy: string | null;
+    /** The seat they hold (the first, when two), for their page. */
+    seatId: number | null;
+    /** The one looking's own work (a lead's own line, 28 Nov): in the totals, no target, not theirs to set. */
+    own?: boolean;
   }[];
 };
 
@@ -6330,8 +6334,12 @@ export type TeamDoctorsMonth = {
   lastMonth: number;
   newDoctors: number;
   cameBack: number;
-  stopped: { name: string; hq: string | null; lastOn: string; value: number; orders: number }[];
+  /** Ordered last month, not yet this month (that month's orders); the doctor's customer when known. */
+  stopped: TeamDoctorLine[];
+  /** Ordered last month and again this month (this month's orders), 28 Nov. */
+  back: TeamDoctorLine[];
 };
+export type TeamDoctorLine = { name: string; hq: string | null; customerId: number | null; lastOn: string; value: number; orders: number };
 
 /** The Online desk's month (point 9): enquiries, first replies and those within 15 minutes, where
  *  they stand, waiting for a reply now, and why the lost ones were lost. */
@@ -6345,6 +6353,31 @@ export type TeamOnlineMonth = {
   lost: number;
   waiting: number;
   lostWhy: { reason: string; count: number }[];
+  /** The month's cases the counts are of, the newest first, and those waiting for a reply now (any
+   *  month): the list each count opens (28 Nov). An ordered one opens its order. */
+  cases: TeamOnlineCase[];
+  waitingCases: TeamOnlineCase[];
+};
+export type TeamOnlineCase = {
+  id: number;
+  name: string;
+  source: LeadSource;
+  label: string;
+  websiteOrder: boolean;
+  on: string;
+  stands: "open" | "ordered" | "lost";
+  /** Why it was lost (a lost one only). */
+  why: string | null;
+  orderId: number | null;
+  orderCode: string | null;
+  /** The order's total, centavos. */
+  value: number | null;
+  /** Minutes to the first reply after the first message in; null when none yet. */
+  replyMinutes: number | null;
+  /** Waiting for a reply now. */
+  waiting: boolean;
+  hq: string;
+  person: string | null;
 };
 
 /** The team's guarantee-letter patients (point 10): where the open cases stand, the letters' orders,
@@ -6395,6 +6428,12 @@ export type SalesVsTarget = {
 
 /** Each person's HQ in the team in view (28 Nov, PLAN 269): the pages that name people put it first. */
 export type TeamHqs = { people: { personId: number; hq: string }[] };
+
+/** A lead's own work's customers (28 Nov, "His own line"): those they added, in no HQ, and those
+ *  ordered for from their own seat. */
+export type SeatCustomers = {
+  rows: { id: number; name: string; kind: CustomerKind; specialty: string | null; city: string | null; orders: number; lastOrderAt: string | null }[];
+};
 
 /** Whom a head can put in an HQ (28 Nov, PLAN 264): the people working their HQs (with the HQ and
  *  team) and the sellers with no HQ now. */

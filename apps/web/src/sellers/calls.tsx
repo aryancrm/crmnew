@@ -146,6 +146,9 @@ export function Calls() {
   const people = [...new Map((data?.perDay ?? []).map((p) => [p.personId, p.person])).entries()];
   const days = [...new Set((data?.perDay ?? []).map((p) => p.day))].sort();
   const many = people.length > 1 || (people.length === 1 && people[0]?.[0] !== me.data?.id);
+  // The team's calls (a lead's, a head's, the office's): every row says who made it, also when
+  // only the viewer's own are in the days (28 Nov, the walk: Javed's two calls named nobody).
+  const team = many || !(me.data?.role === "medrep" || me.data?.role === "online");
   const picked = people.find(([id]) => String(id) === person);
   const set = (next: Record<string, string | null>) => {
     const out = new URLSearchParams(params);
@@ -157,7 +160,7 @@ export function Calls() {
       <PageHead
         // "My calls" only for someone who logs calls themselves: a lead, Management or the CEO
         // reads the team's, also on a day with no call yet (it said "My calls" to them then).
-        title={many || !(me.data?.role === "medrep" || me.data?.role === "online") ? "Calls" : "My calls"}
+        title={team ? "Calls" : "My calls"}
         sub={data ? `${data.rows.length} ${data.rows.length === 1 ? "call" : "calls"} ${from === to ? (from === today ? "today" : `on ${from}`) : `from ${from} to ${to}`}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -236,7 +239,7 @@ export function Calls() {
                     // A name typed in, not in the customer list: no page behind it.
                     <span className="font-medium text-slate-900">{call.customer}</span>
                   )}
-                  {many && call.person && <span className="text-slate-500"> · {named(call.personId, call.person)}</span>}
+                  {team && call.person && <span className="text-slate-500"> · {named(call.personId, call.person)}</span>}
                   {call.note && <span className="block text-slate-600">{call.note}</span>}
                 </span>
                 <span className={`rounded-full border px-2 py-0.5 text-[12px] ${OUTCOMES.find((o) => o.key === call.outcome)?.tone ?? "border-slate-200"}`}>{outcomeLabel(call.outcome)}</span>

@@ -211,10 +211,19 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         coalesce(max(dd.late) filter (where dd.late > 0), 0)::int as days
       from ${duesSql(today)} dd where dd.customer_id = ${detail.customer.id} and dd.source <> 'crm'`,
   );
-  const owed = invoiceRows.reduce((sum, invoice) => sum + invoice.balance, 0) + (zoho?.owed ?? 0);
-  const overdue =
-    invoiceRows.reduce((sum, invoice) => sum + (invoice.state.overdueDays > 0 ? invoice.balance : 0), 0) +
-    (zoho?.overdue ?? 0);
+  // What they owe now, counted as the customer list, Collections and the Home count it (28 Nov, the
+  // walk: this page alone counted a cash-on-delivery invoice not delivered yet, ₱35.10 on Dr. Walk
+  // Test): cash on delivery and advance pay are owed once delivered or checked (15 Nov), and a
+  // guarantee letter's money is the agency's, not the patient's (26 Nov). Each invoice still shows
+  // below with its own balance.
+  const [dues] = await rows<{ owed: number; overdue: number }>(
+    db,
+    sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting and not dd.gl_waiting), 0)::float8 as owed,
+        coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue
+      from ${duesSql(today)} dd where dd.customer_id = ${detail.customer.id}`,
+  );
+  const owed = dues?.owed ?? 0;
+  const overdue = dues?.overdue ?? 0;
   // Both sellers (docs/PLAN.md 29): who visits (the field seller of their area, or of the B2B
   // account), and who calls and takes the orders (the office seller of their latest order, else of
   // the B2B account: its NBD until handed over, then its CRR).

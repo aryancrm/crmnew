@@ -49,6 +49,15 @@ const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
   patient: "patient",
 };
 const isFieldKind = (tab: ClientTab): tab is ClientKind => (CLIENT_KINDS as string[]).includes(tab);
+/** The page's title for a tab, in the words the field's "Whom are you going to see?" uses (28 Nov,
+ *  the walk: Team today's "Doctors" and "Firms" opened pages titled "KOLs" and "KBLs"). The tabs
+ *  keep the MedReps' own words. */
+const TITLE_WORDS: Record<Exclude<ClientTab, "all">, string> = {
+  doctor: "Doctors (KOLs)",
+  hospital: "Hospitals",
+  firm: "Drugstores, distributors (KBLs)",
+  patient: "Patients",
+};
 
 export function MrClientsPage() {
   const [params, setParams] = useSearchParams();
@@ -89,7 +98,7 @@ export function MrClientsPage() {
   return (
     <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
-        title={kind === "all" ? (scope === "mine" ? "All my customers" : "The team's customers") : TAB_WORDS[kind]}
+        title={kind === "all" ? (scope === "mine" ? "All my customers" : "The team's customers") : TITLE_WORDS[kind]}
         sub="Their orders and what they owe, their visits and the best time to go"
         actions={
           <>
@@ -587,7 +596,7 @@ export function FieldPanel({ data }: { data: ClientPage }) {
       )}
       <div className="grid gap-2 text-[13px] sm:grid-cols-2">
         <Info label="Best day / time">{[c.prefDays.map((d) => DAY_WORDS[d as keyof typeof DAY_WORDS] ?? d).join(", "), c.prefTime].filter(Boolean).join(" · ") || "Not set yet"}</Info>
-        <Info label="Visits a month">{c.visitsAMonth ?? "—"} · {data.calls} calls in all</Info>
+        <Info label="Visits a month">{c.visitsAMonth ?? "—"} · {data.calls} {data.calls === 1 ? "call" : "calls"} in all</Info>
         <Info label="Place">{c.pin ? <a className="text-sky-700 hover:underline" href={directions(c)} target="_blank" rel="noreferrer">Pinned · directions</a> : "Not pinned yet (pinned from a check-in)"}</Info>
         {c.contactPerson && <Info label="Contact person">{c.contactPerson}</Info>}
         {c.kind === "doctor" && <Info label="Hospital / firm">{[c.worksAtName, c.firmName].filter(Boolean).join(" · ") || "—"}</Info>}

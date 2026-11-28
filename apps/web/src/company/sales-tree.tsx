@@ -24,6 +24,7 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { headsMenuName } from "../menus";
 import { exactPeso, shortPeso } from "../ceo";
 import { OrgPops, type Pop } from "../org/teams";
 import { lookAs } from "../shell";
@@ -33,7 +34,19 @@ import { reportRange } from "../team/range";
 import { PageState } from "../ui";
 
 type Unit = TeamBoard["units"][number];
-export type Figures = { sold: number; target: number; today: number; people: number; vacant: number; territories: number };
+export type Figures = {
+  sold: number;
+  target: number;
+  today: number;
+  /** Each person once: someone holding two seats (Honey: RX Business and MD Telesales) is one of
+   *  the people (28 Nov: "Prescription Business · 16 people" beside the 15 everywhere else). */
+  people: number;
+  /** Who they are (person ids), so a box above counts each person once. */
+  who: number[];
+  vacant: number;
+  /** The HQs: the selling seats with a territory, never a lead's seat. */
+  territories: number;
+};
 type Level = "root" | "head" | "channel" | "manager" | "person";
 export type Node = {
   key: string;
@@ -272,8 +285,10 @@ export function SalesTreePage({
           <p className="text-[13px] text-slate-500">
             Who is under whom{editing ? ": press a box to change it, every screen follows" : ""} · {month} ·{" "}
             {pace < 1 ? `day ${dayOf} of ${data.days}` : "the whole month"} ·{" "}
-            <b className="text-slate-800">{shortPeso(tree.figures.sold)}</b> of{" "}
-            {tree.figures.target ? shortPeso(tree.figures.target) : "no target yet"}
+            <b className="text-slate-800">{shortPeso(tree.figures.sold)}</b>{" "}
+            {/* A month with no target says so as the rest of the Home does (28 Nov: October read
+                "₱0 of no target yet"). */}
+            {tree.figures.target ? `of ${shortPeso(tree.figures.target)}` : `sold · No target set for ${month.split(" ")[0]}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -282,7 +297,7 @@ export function SalesTreePage({
             <input
               value={find}
               onChange={(event) => setFind(event.target.value)}
-              placeholder="Find a person, territory, team"
+              placeholder="Find a person, HQ, team"
               className="h-10 w-60 rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm focus:border-emerald-500 focus:outline-none"
             />
           </label>
@@ -389,6 +404,7 @@ export function SalesTreePage({
             days={data.days}
             month={month.split(" ")[0] ?? ""}
             unit={unit}
+            rootIds={data.rootIds}
             onPick={(node) => setPicked(node.key)}
             onClose={() => setPicked(null)}
             change={canChange && editing && org.data ? { tree: org.data, open: setPop } : null}
@@ -944,6 +960,7 @@ function Details({
   days,
   month,
   unit,
+  rootIds,
   onPick,
   onClose,
   change,
@@ -955,6 +972,8 @@ function Details({
   days: number;
   month: string;
   unit: string | null;
+  /** The boxes the tree starts from: the one looking's own (their Whole business). */
+  rootIds: number[];
   onPick: (node: Node) => void;
   onClose: () => void;
   /** The CEO and the Admin change the tree from here; null for anyone else. */
@@ -963,6 +982,15 @@ function Details({
   const share = pctOf(node.figures);
   const tone = toneOfNode(node, pace);
   const vacant = Boolean(node.seat && !node.seat.person);
+  const me = useMe().data;
+  // A box's own page: the tree's own top box is the one looking's Whole business, any other box
+  // its own page (?unit=).
+  const box =
+    node.level !== "person" && node.unit
+      ? !unit && rootIds.includes(node.unit.id)
+        ? { to: "/my-team", name: headsMenuName(me, "/my-team") ?? node.unit.name }
+        : { to: `/my-team?unit=${node.unit.id}`, name: node.unit.name }
+      : null;
   const under = [...node.children].sort(
     (a, b) => (pctOf(b.figures) ?? -1) - (pctOf(a.figures) ?? -1) || b.figures.sold - a.figures.sold,
   );
@@ -1007,7 +1035,8 @@ function Details({
             ["Balance to do", node.figures.target ? exactPeso(Math.max(0, node.figures.target - node.figures.sold)) : "—"],
             ["Today", exactPeso(node.figures.today)],
             ["People under", String(node.figures.people)],
-            ["Territories", String(node.figures.territories)],
+            // Its HQs, by the screens' own word (28 Nov: it said "Territories").
+            ["HQs", String(node.figures.territories)],
           ] as [string, string][]
         ).map(([label, value]) => (
           <div key={label} className="rounded-xl bg-slate-50 px-3.5 py-3">
@@ -1016,14 +1045,21 @@ function Details({
           </div>
         ))}
       </dl>
-      {node.seat && (
+      {/* A person opens their own page; a box (a business, a channel, a manager's team) its own
+          Whole business page, the same figures as this panel (28 Nov: Prescription Business opened
+          Javed's own work, ₱167 and no target, beside the panel's ₱693 of ₱12.65M). */}
+      {node.level === "person" && node.seat ? (
         <Link
           to={`/my-team/seat/${node.seat.seatId}${unit ? `?unit=${unit}` : ""}`}
           className="mt-3 inline-block text-[13px] font-semibold text-emerald-700 hover:underline"
         >
           Open their page →
         </Link>
-      )}
+      ) : box ? (
+        <Link to={box.to} className="mt-3 inline-block text-[13px] font-semibold text-emerald-700 hover:underline">
+          Open {box.name} →
+        </Link>
+      ) : null}
       {under.length > 0 && (
         <div className="mt-5">
           <h3 className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">
@@ -1055,8 +1091,8 @@ function Details({
         </div>
       )}
       <p className="mt-auto pt-5 text-[12px] text-slate-400">
-        Live: the chart's seats and who sits in them, the targets typed on Targets, and what Finance
-        invoiced (Zoho's history counted for the seat it was sold from).
+        Live: the chart's seats and who sits in them, the targets typed on Targets, and what was
+        invoiced, counted for the seat it was sold from.
       </p>
     </aside>
   );
@@ -1084,24 +1120,33 @@ export function build(board: TeamBoard, everyone: boolean): Node {
   // who is under whom, nobody left out); the teams that don't sell come with "Every team".
   const SELLING = ["MedRep", "Online desk", "Team lead", "Head"];
   const sells = (seat: TeamSeatCard) => everyone || seat.target !== null || seat.sold > 0 || SELLING.includes(seat.moduleLabel);
-  const zero: Figures = { sold: 0, target: 0, today: 0, people: 0, vacant: 0, territories: 0 };
-  const add = (a: Figures, b: Figures): Figures => ({
-    sold: a.sold + b.sold,
-    target: a.target + b.target,
-    today: a.today + b.today,
-    people: a.people + b.people,
-    vacant: a.vacant + b.vacant,
-    territories: a.territories + b.territories,
-  });
+  const zero: Figures = { sold: 0, target: 0, today: 0, people: 0, who: [], vacant: 0, territories: 0 };
+  const add = (a: Figures, b: Figures): Figures => {
+    const who = [...new Set([...a.who, ...b.who])];
+    return {
+      sold: a.sold + b.sold,
+      target: a.target + b.target,
+      today: a.today + b.today,
+      people: who.length,
+      who,
+      vacant: a.vacant + b.vacant,
+      territories: a.territories + b.territories,
+    };
+  };
   const sum = (nodes: Node[], start: Figures = zero) => nodes.reduce((all, node) => add(all, node.figures), start);
   const seatFigures = (seat: TeamSeatCard): Figures => ({
     sold: seat.sold,
     target: seat.target ?? 0,
     today: seat.today,
     people: seat.person ? 1 : 0,
+    who: seat.person ? [seat.person.id] : [],
     vacant: seat.person ? 0 : 1,
-    territories: seat.area ? 1 : 0,
+    // An HQ is a selling seat's territory; a lead's seat is none, territory or not (28 Nov).
+    territories: seat.area && !seat.lead ? 1 : 0,
   });
+  /** A lead counted as one of the people of their box, with no figures of their own. */
+  const personOnly = (seat: TeamSeatCard | null): Figures =>
+    seat?.person ? { ...zero, people: 1, who: [seat.person.id] } : zero;
   const leadOf = (unit: Unit) => (seatsOf.get(unit.id) ?? []).find((seat) => seat.seatId === unit.leadSeatId) ?? null;
   const nameOf = (seat: TeamSeatCard | null) => seat?.person?.name ?? (seat?.acting ? `${seat.acting.name} (covering)` : null);
   const personNode = (seat: TeamSeatCard, hue: string): Node => ({
@@ -1143,7 +1188,7 @@ export function build(board: TeamBoard, everyone: boolean): Node {
     const { people, managers } = gather(unit, hue);
     const kids = [...managers, ...people];
     if (!kids.length && !sells(lead)) return null;
-    const figures = sum(kids, lead.target !== null || lead.sold > 0 ? seatFigures(lead) : { ...zero, people: lead.person ? 1 : 0 });
+    const figures = sum(kids, lead.target !== null || lead.sold > 0 ? seatFigures(lead) : personOnly(lead));
     const name = nameOf(lead) ?? "No manager";
     return {
       key,
@@ -1268,7 +1313,9 @@ export function build(board: TeamBoard, everyone: boolean): Node {
     // still shows, with every seat in it (Aryan, 20 Nov: "where is Mhalou's department?"): the
     // tree is who is under whom first, the figures second.
     if (!channels.length && !everyone) return unit.kind === "business" ? fromFull(`u:${unit.id}`) : null;
-    const figures = sum(channels, head && (head.target !== null || head.sold > 0) ? seatFigures(head) : zero);
+    // The head is one of their business's people, sold or not, as the business's own page counts
+    // them (28 Nov).
+    const figures = sum(channels, head && (head.target !== null || head.sold > 0) ? seatFigures(head) : personOnly(head));
     const headName = nameOf(head);
     return {
       key: `u:${unit.id}`,
