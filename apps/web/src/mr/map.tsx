@@ -36,7 +36,7 @@ export function MrMapPage() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <MrHead title={person ? "Location on map" : "Team on the map"} sub={`${dayWords(data.day)} · places taken at start, I'm here, close and stop`} />
-      {!person && <TeamSwitch />}
+      {!person && <TeamSwitch field />}
       {data.people.map((one) => {
         const last = one.points[one.points.length - 1];
         return (

@@ -551,7 +551,7 @@ function Deviations() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <MrHead title="Tour plan changes (deviations)" sub={`${query.data.rows.filter((one) => one.status === "waiting").length} waiting`} />
-      {mr.data?.access !== "mr" && <TeamSwitch />}
+      {mr.data?.access !== "mr" && <TeamSwitch field />}
       <DeviationList rows={query.data.rows} decide={mr.data?.access === "lead" || role === "admin" || role === "management"} />
       {query.data.rows.length === 0 && (
         <div className={CARD}>
@@ -596,7 +596,7 @@ function TeamPlans() {
           <Button small variant="quiet" aria-label="Month after" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></Button>
         </>
       } />
-      <TeamSwitch />
+      <TeamSwitch field />
       <ul className="flex flex-col gap-2">
         {query.data.people.map((one) => (
           <li key={one.id}>

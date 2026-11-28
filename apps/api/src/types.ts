@@ -4018,6 +4018,8 @@ export type OrgMenuUnit = {
   /** Who sits in its lead seat, if anyone. */
   lead: string | null;
   people: number;
+  /** Its sellers all work from the office (MD Telesales' Online desk): no field (PLAN 32). */
+  office: boolean;
 };
 
 /** What a MedRep's customers owe on his orders, oldest due first, and by how late. */

@@ -316,6 +316,8 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     expect(line).toMatchObject({ online: true, orders: 1, referral: { orders: 0 }, dispense: { orders: 0 }, others: { orders: 1 } });
     expect(line?.from).toEqual([{ label: "Messenger", orders: 1, value: 50000 }]);
     expect(ways.others.list.find((one) => one.source === "Online desk")).toMatchObject({ orders: 1 });
+    // An Online desk HQ works from the office: no towns (28 Nov, PLAN 32).
+    expect((await send("rosa", "POST", `/api/headquarters/${seatId}/towns`, { towns: ["Makati"] })).status).toBe(400);
     // Not the sellers', and not another team's HQ.
     expect((await get("joy", `/api/headquarters/${seatId}/online`)).status).toBe(404);
     expect((await get("daniel", `/api/headquarters/${seatId}/online`)).status).toBe(404);

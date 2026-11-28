@@ -135,7 +135,7 @@ export function TeamSalesPage() {
           {data.lead && (
             <p className="mt-1 text-[13px] text-slate-500">
               {coach || mentor || tsCoach || rxMentor || b2bHead || bidAdmin || mtHead
-                ? `${seatWords(me).desk} · ${mentor ? "the Hospital Division" : rxMentor ? "the Prescription business" : tsCoach ? "MD Telesales and B2C" : b2bHead ? (me.role === "manager" ? "Sales and Marketing" : "B2B Telesales") : bidAdmin ? "Government Bidding" : mtHead ? "the pharmacy chains" : "your district"}`
+                ? `${seatWords(me).desk} · ${mentor ? "the Hospital Division" : rxMentor ? "the Prescription business" : tsCoach ? "RX Business and MD Telesales" : b2bHead ? (me.role === "manager" ? "Sales and Marketing" : "B2B Telesales") : bidAdmin ? "Government Bidding" : mtHead ? "the pharmacy chains" : "your district"}`
                 : `${[data.lead.title, data.lead.channel].filter(Boolean).join(" · ")} · your team`}
             </p>
           )}

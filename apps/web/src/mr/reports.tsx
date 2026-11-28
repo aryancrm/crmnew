@@ -90,7 +90,7 @@ function CallReports({ missed }: { missed: boolean }) {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <MrHead title={missed ? "Missed call report" : "Call reports"} />
-      {data.people.length > 0 && <TeamSwitch />}
+      {data.people.length > 0 && <TeamSwitch field />}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <input type="date" aria-label="From" className="h-9 rounded-lg border border-slate-300 px-2 text-sm" value={from} onChange={(event) => setFrom(event.target.value)} />
         <input type="date" aria-label="To" className="h-9 rounded-lg border border-slate-300 px-2 text-sm" value={to} onChange={(event) => setTo(event.target.value)} />
@@ -231,7 +231,7 @@ function LeadLists({ judge }: { judge: boolean }) {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <MrHead title={judge ? "Calls to judge" : "Day reports to see"} />
-      <TeamSwitch />
+      <TeamSwitch field />
       <ul className="flex flex-col gap-2">
         {judge
           ? query.data.judge.map((one) => (

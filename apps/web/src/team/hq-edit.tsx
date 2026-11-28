@@ -64,7 +64,14 @@ export function HqEditPage() {
                       )}
                     </td>
                     <td className="max-w-[18rem] px-3 py-3 text-slate-700">
-                      {hq.towns.length ? hq.towns.join(", ") : <span className="text-slate-400">None set</span>}
+                      {/* MD Telesales' HQs work from the office (PLAN 32): no towns there. */}
+                      {hq.online ? (
+                        <span className="text-slate-500">The office (Online desk)</span>
+                      ) : hq.towns.length ? (
+                        hq.towns.join(", ")
+                      ) : (
+                        <span className="text-slate-400">None set</span>
+                      )}
                     </td>
                     <td className="px-3 py-3 font-mono text-[12px] text-slate-600">{hq.login ?? "—"}</td>
                     <td className="px-3 py-3 pr-4 sm:pr-5">

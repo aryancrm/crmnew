@@ -117,7 +117,7 @@ export function TeamHome() {
         sub={`${dayWords(data.day)} · ${present} of ${t.people} at work`}
         actions={lead ? <Link to="/field" className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">My own day</Link> : undefined}
       />
-      <TeamSwitch />
+      <TeamSwitch field />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Figure label="Field employees" value={t.people} />

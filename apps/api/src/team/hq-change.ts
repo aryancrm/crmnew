@@ -263,6 +263,9 @@ export async function renameHq(db: Database, me: Me, seatId: number, input: { na
 export async function setHqTowns(db: Database, me: Me, seatId: number, input: { towns: string[] }): Promise<void> {
   const seat = await hqSeat(db, seatId, todayManila());
   await mustChange(db, me, seat.unitId);
+  // An Online desk HQ (MD Telesales, ON SITE) works from the office: no towns (Aryan, 28 Nov, PLAN 32).
+  const [desk] = await rows<{ online: boolean }>(db, sql`select module = 'online' as online from seat where id = ${seatId}`);
+  if (desk?.online) throw new Refusal(400, "invalid", "An Online desk HQ works from the office: it has no towns.", "towns");
   const byKey = new Map<string, string>();
   for (const typed of input.towns) {
     const town = typed.replace(/\s+/g, " ").trim();

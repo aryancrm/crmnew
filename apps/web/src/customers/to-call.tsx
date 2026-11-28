@@ -36,6 +36,8 @@ export function ToCallPage() {
   const words = seatWords(me);
   // A seller's own list: every line is theirs, so no seller column.
   const own = me?.role === "medrep" || me?.role === "online";
+  // The Online desk works from the office (MD Telesales, Aryan 28 Nov, PLAN 32): no visits column.
+  const office = me?.role === "online";
   const [params, setParams] = useSearchParams();
   // Back from a refill call's order (refill-flow.tsx): said once, on top.
   const placed = (useLocation().state as { placed?: { orderId: number } } | null)?.placed;
@@ -101,14 +103,14 @@ export function ToCallPage() {
               <th className="px-3 py-2.5">Last order</th>
               <th className="px-3 py-2.5 text-right">Usually every</th>
               <th className="px-3 py-2.5">Expected</th>
-              <th className="px-3 py-2.5">Visits</th>
+              {!office && <th className="px-3 py-2.5">Visits</th>}
               <th className="px-4 py-2.5 text-right">Last order value</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {data.rows.length === 0 && (
               <tr>
-                <td colSpan={own ? 6 : 7}>
+                <td colSpan={(own ? 6 : 7) - (office ? 1 : 0)}>
                   <EmptyState title="No one here.">{EMPTY_SUB[state]}</EmptyState>
                 </td>
               </tr>
@@ -157,6 +159,7 @@ export function ToCallPage() {
                     )}
                   </div>
                 </td>
+                {!office && (
                 <td className="px-3 py-2.5 text-slate-600">
                   {row.lastVisitOn ? (
                     <span className="whitespace-nowrap">Visited {dayLabel(row.lastVisitOn, data.today)}</span>
@@ -169,6 +172,7 @@ export function ToCallPage() {
                       .join(" · ")}
                   </div>
                 </td>
+                )}
                 <td className="px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">{shortPeso(row.lastTotal)}</td>
               </tr>
             ))}

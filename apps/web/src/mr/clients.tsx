@@ -146,7 +146,7 @@ export function MrClientsPage() {
           ))}
         </div>
       )}
-      {scope === "team" && <TeamSwitch />}
+      {scope === "team" && <TeamSwitch field />}
       <div className="text-sm font-medium text-slate-900">All ({data.rows.length}{data.more ? "+" : ""})</div>
       {/* The customers as cards in the order cards' style, four to a row (Aryan, 27 Nov): a black
           initials circle, the name, its code, a solid pill for its kind with its city, the orders

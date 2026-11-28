@@ -1593,7 +1593,13 @@ export async function menuUnits(
           join person p on p.id = h.person_id where st.unit_id = s.id and st.active and st.lead order by st.id limit 1) as lead,
         (with recursive down as (select s.id as id union all select u.id from org_unit u join down on u.parent_id = down.id where u.active)
           select count(distinct h.person_id)::int from seat_holder h join seat st on st.id = h.seat_id and st.active
-          where st.unit_id in (select id from down) and ${inForce("h", today)}) as people
+          where st.unit_id in (select id from down) and ${inForce("h", today)}) as people,
+        -- An office box: selling seats, none in the field (MD Telesales' Online desk, 28 Nov, PLAN 32);
+        -- the field pages' team switch leaves it out.
+        (with recursive down as (select s.id as id union all select u.id from org_unit u join down on u.parent_id = down.id where u.active)
+          select bool_or(not st.lead and st.module in ('medrep', 'online')) and not coalesce(bool_or(not st.lead and st.module = 'medrep'
+            and coalesce(st.works, 'field') = 'field'), false)
+          from seat st where st.unit_id in (select id from down) and st.active) is true as office
       from shown s
       order by (select t.sort from org_unit t where t.id = s.top_id), (select t.name from org_unit t where t.id = s.top_id), s.level, s.sort, s.name`,
   );

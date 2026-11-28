@@ -192,9 +192,12 @@ export function HqTools({
       <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("rename")}>
         Rename
       </Button>
-      <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("towns")}>
-        Towns
-      </Button>
+      {/* An Online desk HQ works from the office: no towns (Aryan, 28 Nov, PLAN 32). */}
+      {!hq.online && (
+        <Button small variant="quiet" className="border border-slate-200" onClick={() => setOpen("towns")}>
+          Towns
+        </Button>
+      )}
       {!hq.person && (
         <Button small variant="danger" className="border border-rose-200" onClick={() => setOpen("close")}>
           Close HQ

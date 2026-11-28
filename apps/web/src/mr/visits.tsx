@@ -103,7 +103,7 @@ export function MrVisitsPage() {
           </select>
         )}
       </div>
-      {!data.person && <TeamSwitch />}
+      {!data.person && <TeamSwitch field />}
       <Tabs<VisitState | "all">
         value={state}
         onChange={setState}

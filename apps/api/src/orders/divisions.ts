@@ -171,8 +171,9 @@ export function divisionRule(
   if (!division) return null;
   if (pap && PAP_DIVISIONS.includes(division)) return { sub: "Telesales", hq: "Telesales" };
   if (division === "RX Business") return { hq: "", ownHq: true };
-  // The hub's B2C (walked on localhost, 23 Nov): MD Telesales / B2C.
-  if (division === "MD Telesales") return { sub: "MD Telesales", hq: "B2C" };
+  // MD Telesales (the hub's B2C): its HQ is its person's own, ON SITE as the sheet has it (28 Nov,
+  // PLAN 32; it said the hub's "B2C").
+  if (division === "MD Telesales") return { sub: "MD Telesales", hq: "", ownHq: true };
   if (division === "HOSP") return { sub: "Hospital", hq: "N/A" };
   if (division === "CLIDP") return { sub: "CLIDP", hq: "ON SITE" };
   if (division === "B2B") return { subOptions: ["CRR", "NBD"], hq: "ON SITE" };

@@ -24,7 +24,7 @@ export function withUnit(path: string, unit: string | null): string {
   return `${path}${path.includes("?") ? "&" : "?"}unit=${encodeURIComponent(unit)}`;
 }
 
-export function TeamSwitch({ wholeLabel = "All" }: { wholeLabel?: string }) {
+export function TeamSwitch({ wholeLabel = "All", field = false }: { wholeLabel?: string; field?: boolean }) {
   const query = useQuery({
     queryKey: ["org", "menu"],
     queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number; whole?: boolean }>("/api/org/menu"),
@@ -33,7 +33,8 @@ export function TeamSwitch({ wholeLabel = "All" }: { wholeLabel?: string }) {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const units = query.data?.units ?? [];
+  // On the field pages an office team (MD Telesales' Online desk) is no choice: it has no field (PLAN 32).
+  const units = (query.data?.units ?? []).filter((one) => !(field && one.office));
   if (units.length < 2) return null;
   const picked = Number(params.get("unit")) || null;
   const byId = new Map(units.map((one) => [one.id, one]));

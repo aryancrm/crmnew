@@ -64,7 +64,7 @@ export function MrExpensesPage() {
           </>
         }
       />
-      {(waiting || person === "all") && <TeamSwitch />}
+      {(waiting || person === "all") && <TeamSwitch field />}
       <div className="flex flex-wrap items-center gap-2">
         {!waiting && (
           <>
