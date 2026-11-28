@@ -230,12 +230,23 @@ export async function tellAboutOrder(
   }
 }
 
+/** A stop that has ended waits on nobody (the full check, 29 Nov, I3 #8: "On hold: 2MG-500056"
+ *  stayed under Needs you after Finance lifted the hold and the order was delivered): a hold's
+ *  line (the seller's, the lead's) once its order is no longer on hold, a sent-back line once the
+ *  order is sent again. Its line moves from Needs you to the news ("stop_over"), kept as written. */
+const kindNow = sql`case
+    when (n.kind = 'held' or (n.kind = 'team_stop' and n.key like 'team:held:%'))
+      and not exists (select 1 from sales_order o where o.id = n.order_id and o.status in ('on_hold', 'exception')) then 'stop_over'
+    when (n.kind = 'sent_back' or (n.kind = 'team_stop' and n.key like 'team:sent_back:%'))
+      and not exists (select 1 from sales_order o where o.id = n.order_id and o.status = 'draft') then 'stop_over'
+    else n.kind end`;
+
 export async function myNotifications(db: Database, me: Me): Promise<NotificationList> {
   const [found, counted] = await Promise.all([
     rows<NotificationList["rows"][number]>(
       db,
-      sql`select id::int as id, kind, title, body, link, ${iso("at")} as at, read_at is not null as read
-        from notification where person_id = ${me.id} order by at desc, id desc limit 30`,
+      sql`select n.id::int as id, ${kindNow} as kind, n.title, n.body, n.link, ${iso("n.at")} as at, n.read_at is not null as read
+        from notification n where n.person_id = ${me.id} order by n.at desc, n.id desc limit 30`,
     ),
     rows<{ unread: number }>(
       db,
