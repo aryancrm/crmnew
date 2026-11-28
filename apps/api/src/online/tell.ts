@@ -127,7 +127,7 @@ export async function customerUpdate(
       reason: string | null;
     }>(
       db,
-      sql`select m.name || coalesce(' ' || m.strength, '') as name, i.qty::int as qty, m.unit, i.unit_price::int as price,
+      sql`select medicine_label(m.name, m.strength) as name, i.qty::int as qty, m.unit, i.unit_price::int as price,
           (i.qty * i.unit_price)::int as amount, i.free, i.price_reason as reason
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId} order by i.id`,
     ),

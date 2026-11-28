@@ -48,6 +48,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
 import { RecordPaymentDialog } from "../finance/parts";
+import { medicineLabel } from "../inventory/names";
 import { avatarTone, initials } from "../look";
 import { CustomerOrdersBar, RoadPicker, useCaseDetails } from "./case-head";
 import { ChatPanel } from "./chat";
@@ -83,7 +84,9 @@ type StepKey = "docs" | "quote" | "apply" | "letter" | "order" | "pay";
  *  quotation once the prescription is approved, as the case's own road steps already go. */
 function openingStep(step: string, gl: boolean): StepKey {
   if (["new", "rx_wait", "rx_check", "papers"].includes(step)) return "docs";
-  if (["rx_ok", "quoted"].includes(step)) return "quote";
+  // A lost case opens on what they asked and were quoted, not on its payment (the full check,
+  // 29 Nov: it opened on "Payment comes after the order · Go to the order").
+  if (["rx_ok", "quoted", "lost"].includes(step)) return "quote";
   if (gl && step === "apply") return "apply";
   if (gl && (step === "waiting" || step === "verify")) return "letter";
   if (step === "ready" || step === "ordered") return "order";
@@ -1578,7 +1581,8 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
       ...current,
       {
         medicineId: row.id,
-        medicine: [row.name, row.strength].filter(Boolean).join(" "),
+        // Said once, as every screen says it (the full check: "AnnaGet 1mg 1mg").
+        medicine: medicineLabel(row.name, row.strength),
         packSize: row.packSize,
         listPrice: price,
         price: (price / 100).toFixed(2),
@@ -1863,7 +1867,7 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
           <div className="mt-4">
             <div className="mb-1.5 text-xs font-medium text-slate-600">
               {lead.quoteSentVia
-                ? `Sent by ${VIA_LABEL[lead.quoteSentVia] ?? lead.quoteSentVia}${lead.quoteSentAt ? ` · ${timeLabel(lead.quoteSentAt)}` : ""}`
+                ? `${lead.quoteSentVia === "printed" ? "Printed" : `Sent by ${VIA_LABEL[lead.quoteSentVia] ?? lead.quoteSentVia}`}${lead.quoteSentAt ? ` · ${timeLabel(lead.quoteSentAt)}` : ""}`
                 : "Sent to the customer by"}
             </div>
             {data.can.work && (
@@ -2712,6 +2716,16 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
         <RefillCard plain refill={data.refill} post={`/api/leads/${data.lead.id}/refill`} onSaved={() => write.refresh()} />
       </div>
     ) : null;
+  // Closed as lost with no order: nothing comes to pay (it said "Payment comes after the order ·
+  // Go to the order", 29 Nov).
+  if (!order && data.lead.state === "lost")
+    return (
+      <StepPanel number="4" title={title}>
+        <p className="text-[13px] text-slate-600">
+          Closed as lost{data.lead.lostReason ? ` (${data.lead.lostReason})` : ""}: no order, nothing to pay.
+        </p>
+      </StepPanel>
+    );
   if (before)
     return (
       <StepPanel number="4" title={title}>
@@ -3001,10 +3015,17 @@ function EditDialog({
   async function save(input: LeadInput) {
     if (await write.send(`/api/leads/${lead.id}`, input)) onClose();
   }
+  // A case under way (past its first step, ordered or closed) is not started again (the full
+  // check, 29 Nov, I1b #12: an ordered case's details said "start this case… Save and start").
+  const started = data.step.value !== "new" || Boolean(data.order) || lead.state === "lost";
   return (
     <Dialog
       title="Case details"
-      sub="Everything needed to start this case, in one place. Save, and the case's steps follow."
+      sub={
+        started
+          ? "Who is asking and how to reach them, in one place."
+          : "Everything needed to start this case, in one place. Save, and the case's steps follow."
+      }
       onClose={onClose}
       busy={write.busy}
     >
@@ -3015,7 +3036,7 @@ function EditDialog({
         busy={write.busy}
         at={write.at}
         onSubmit={save}
-        submitLabel="Save and start"
+        submitLabel={started ? "Save" : "Save and start"}
         onClose={onClose}
         problem={write.general(FIELDS)}
         lockRoad={lockRoad}

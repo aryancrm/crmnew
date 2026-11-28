@@ -487,5 +487,21 @@ describe("PAP cases", () => {
     const orderId = ((await placed.json()) as { id: number }).id;
     const order = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);
     expect(order.order).toMatchObject({ medrep: "Ryan", doctorId: doctor?.id, doctor: doctor?.name });
+    // An order's note is what its seller wrote: Ryan wrote nothing, so Management isn't told "The
+    // MedRep wrote: PAP case ENQ-…" (the full check, 29 Nov, I3 #16). Where it came from, its case
+    // and its letter, is on the order's timeline.
+    const code = (await lead("paula", id)).lead.code;
+    expect(order.order.note).toBeNull();
+    expect(order.findings.map((finding) => finding.kind)).not.toContain("note");
+    expect(order.events.map((event) => event.message)).toContain(
+      `From the PAP case ${code} (Referral) · GL DSWD-202 (DSWD): its papers came with it.`,
+    );
+    // The guarantee letter's new patient is filed as the letter's order is: 60 days (it was "Pays
+    // in advance", I3 #12).
+    const [filed] = await rows<{ terms: string; days: number | null }>(
+      db,
+      sql`select payment_terms as terms, payment_days::int as days from customer where id = ${order.order.customerId}`,
+    );
+    expect(filed).toEqual({ terms: "days", days: 60 });
   });
 });

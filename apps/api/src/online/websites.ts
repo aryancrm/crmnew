@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { phoneKey } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
+import { medicineLabel } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { checkWebsiteHold, releaseWebsiteOrderPoints } from "../points/website";
 import type {
@@ -817,7 +818,7 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
     const unitPrice = Math.max(0, Math.round(gross / qty));
     lines.push({
       medicineId: medicine.id,
-      medicine: [medicine.name, medicine.strength].filter(Boolean).join(" "),
+      medicine: medicineLabel(medicine.name, medicine.strength),
       qty,
       packSize: medicine.packSize,
       listPrice: medicine.price,

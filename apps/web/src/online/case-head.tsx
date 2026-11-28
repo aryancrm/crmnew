@@ -234,16 +234,13 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
               {history.orders.map((order, index) => {
                 const current = order.id === data.order?.id;
-                return (
-                  <li key={order.id}>
-                    <Link
-                      to={
-                        order.leadId && order.leadId !== data.lead.id
-                          ? `/leads/${order.leadId}`
-                          : `/orders/${order.id}`
-                      }
-                      className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs hover:bg-slate-50 ${current ? "bg-emerald-50/60" : ""}`}
-                    >
+                // Another seller's order on the number (the full check, I3 #6: a returning
+                // patient's earlier orders show before the case's own): listed with who sold it,
+                // not linked, as only its seller's side opens it.
+                const other = order.open === false && !(order.leadId && order.leadId !== data.lead.id);
+                const row = `flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs ${other ? "" : "hover:bg-slate-50"} ${current ? "bg-emerald-50/60" : ""}`;
+                const cells = (
+                  <>
                       <span className={`w-14 shrink-0 font-semibold ${order.status === "cancelled" ? "text-slate-400" : "text-slate-900"}`}>
                         {labels[index]}
                       </span>
@@ -252,6 +249,7 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                       </span>
                       <span className="min-w-0 flex-1 truncate text-slate-700">
                         {order.medicines ?? order.code}
+                        {other && order.seller ? <span className="text-slate-500"> · sold by {order.seller}</span> : null}
                       </span>
                       <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
                         {peso(order.total)}
@@ -283,7 +281,24 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                           this case
                         </span>
                       )}
-                    </Link>
+                  </>
+                );
+                return (
+                  <li key={order.id}>
+                    {other ? (
+                      <div className={row}>{cells}</div>
+                    ) : (
+                      <Link
+                        to={
+                          order.leadId && order.leadId !== data.lead.id
+                            ? `/leads/${order.leadId}`
+                            : `/orders/${order.id}`
+                        }
+                        className={row}
+                      >
+                        {cells}
+                      </Link>
+                    )}
                   </li>
                 );
               })}

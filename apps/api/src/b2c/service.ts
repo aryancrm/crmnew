@@ -5,14 +5,21 @@
 // Finance, to ship, day-3 check-ins due). A reply is late when an enquiry's first message of a
 // turn waits more than 15 minutes in working hours; three late in a day and the coach is told.
 // The coach reads each B2C CHC's desk now.
+//
+// 29 Nov (the full check, I1b #6, I3 #3): each tile opens what it counts. "An invoice on <day>"
+// opens that invoice's order (several: the day's invoices on the Home), "Replies past 15 minutes
+// today" those replies; the orders are hers as My KPIs and My orders count them (the ones she sold,
+// credited to her seat), and an order of hers on hold or sent back has its own box.
 
 import { type SQL, sql } from "drizzle-orm";
 import { reorders } from "../customers/reorders";
 import { type Database, rows } from "../db/index";
 import { DEFAULT_SCHEDULE, isWorkDay } from "../hr/work-time";
 import { onlineDesk, Refusal } from "../http";
+import { invoicesSql } from "../kpis/invoices";
 import { addDays, todayManila } from "../inventory/rules";
-import { inForce } from "../org/service";
+import { iso } from "../inventory/service";
+import { creditedTo, inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import type { B2cDay, B2cTeam, Me } from "../types";
 
@@ -35,13 +42,14 @@ async function lastWorkDay(db: Database, today: string): Promise<string> {
   return day;
 }
 
-/** Late replies on a day for the leads of these people: a turn's first inbound message in working
- *  hours that waited more than 15 minutes for our answer (or is still waiting past them). */
-async function lateReplies(db: Database, personIds: number[], day: string): Promise<Map<number, number>> {
-  if (!personIds.length) return new Map();
+/** The late replies on a day for the leads of these people, one row each: a turn's first inbound
+ *  message in working hours that waited more than 15 minutes for our answer (or is still waiting
+ *  past them), the oldest first. The count the Home and the coach show is these rows'. */
+async function lateReplyRows(db: Database, personIds: number[], day: string): Promise<(B2cDay["late"][number] & { personId: number })[]> {
+  if (!personIds.length) return [];
   const from = clock(DEFAULT_SCHEDULE.start);
   const to = clock(DEFAULT_SCHEDULE.end);
-  const found = await rows<{ personId: number; late: number }>(
+  return rows<B2cDay["late"][number] & { personId: number }>(
     db,
     sql`with ms as (
         select l.assigned_to as person, m.lead_id, m.at, m.direction,
@@ -51,25 +59,37 @@ async function lateReplies(db: Database, personIds: number[], day: string): Prom
           and m.at >= ${startOf(day)} - interval '1 day' and m.at < ${startOf(day)} + interval '1 day'
       ),
       turns as (
-        select person, lead_id, at from ms
+        select person, lead_id, at,
+          (select min(o.at) from lead_message o where o.lead_id = ms.lead_id and o.direction = 'out' and o.at > ms.at) as answered_at
+        from ms
         where direction = 'in' and (prev is null or prev = 'out') and at >= ${startOf(day)}
           and extract(hour from at at time zone 'Asia/Manila') * 60 + extract(minute from at at time zone 'Asia/Manila') between ${from} and ${to}
       )
-      select t.person::int as "personId",
-        count(*) filter (where coalesce((select min(o.at) from lead_message o where o.lead_id = t.lead_id and o.direction = 'out' and o.at > t.at), now())
-          - t.at > ${`${REPLY_MINUTES} minutes`}::interval)::int as late
-      from turns t group by t.person`,
+      select t.person::int as "personId", t.lead_id::int as "leadId", l.code, coalesce(l.patient_name, l.name) as name,
+        ${iso("t.at")} as at, round(extract(epoch from coalesce(t.answered_at, now()) - t.at) / 60)::int as minutes,
+        (t.answered_at is not null) as answered
+      from turns t join lead l on l.id = t.lead_id
+      where coalesce(t.answered_at, now()) - t.at > ${`${REPLY_MINUTES} minutes`}::interval
+      order by t.at, t.lead_id`,
   );
-  return new Map(found.map((row) => [row.personId, row.late]));
 }
 
-const mine = (me: Me): SQL => sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id})`;
+/** How many late replies each of these people had on the day (the rows above, counted). */
+async function lateReplies(db: Database, personIds: number[], day: string): Promise<Map<number, number>> {
+  const counted = new Map<number, number>();
+  for (const row of await lateReplyRows(db, personIds, day)) counted.set(row.personId, (counted.get(row.personId) ?? 0) + 1);
+  return counted;
+}
+
+/** Her orders: the ones she sold, credited to her seat, as My KPIs counts them and as her My orders
+ *  lists them (orders/service.ts myOrders; the full check, 29 Nov: My orders is her own). */
+const mine = (me: Me): SQL => sql`(${creditedTo(todayManila())} = ${me.id})`;
 
 export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
   if (!onlineDesk(me)) throw new Refusal(403, "not_allowed", "This is the B2C CHC's day (the Online desk).");
   const today = todayManila();
   const lastDay = await lastWorkDay(db, today);
-  const [waiting, soon, due, counts, late, day3] = await Promise.all([
+  const [waiting, soon, due, counts, late, day3, invoices] = await Promise.all([
     rows<B2cDay["waiting"][number]>(
       db,
       sql`select l.id::int as "leadId", l.code, coalesce(l.patient_name, l.name) as name, l.source,
@@ -83,19 +103,21 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
     ),
     reorders(db, me, { state: "soon" }),
     reorders(db, me, { state: "due" }),
-    rows<{ invoices: number; uncoded: number; quoted: number; atFinance: number; toShip: number }>(
+    rows<{ uncoded: number; quoted: number; atFinance: number; toShip: number; held: number }>(
       db,
       sql`select
-          (select count(*) from invoice i join sales_order o on o.id = i.order_id
-            where ${mine(me)} and i.status <> 'cancelled' and i.issued_on = ${lastDay}::date)::int as invoices,
           (select count(*) from sales_order o where ${mine(me)} and o.status = 'cancelled'
             and o.updated_at >= ${startOf(lastDay)} and (o.flag_reason is null or o.flag_reason = ${UNCODED}))::int as uncoded,
           (select count(*) from lead l where l.assigned_to = ${me.id} and l.state = 'open' and l.quote_lines <> '[]'::jsonb
             and not exists (select 1 from sales_order o where o.lead_id = l.id and o.status <> 'cancelled'))::int as quoted,
           (select count(*) from sales_order o where ${mine(me)} and o.status in ('pending_approval', 'finance_check', 'ready_for_invoice'))::int as "atFinance",
-          (select count(*) from sales_order o where ${mine(me)} and o.status in ('ready_for_dispatch', 'packing', 'shipped'))::int as "toShip"`,
+          (select count(*) from sales_order o where ${mine(me)} and o.status in ('ready_for_dispatch', 'packing', 'shipped'))::int as "toShip",
+          -- Stopped now, as Javed's "Stopped now" counts the team's (on hold, or sent back to her to
+          -- fix: an order is a draft only once sent back), hers (the full check, I3 #3: on hold it
+          -- left every count of her Home).
+          (select count(*) from sales_order o where ${mine(me)} and o.status in ('on_hold', 'exception', 'draft'))::int as held`,
     ),
-    lateReplies(db, [me.id], today),
+    lateReplyRows(db, [me.id], today),
     rows<B2cDay["day3"][number]>(
       db,
       sql`select o.id::int as "orderId", o.code, c.id::int as "customerId", c.name as customer, c.phone,
@@ -105,12 +127,25 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
           and not exists (select 1 from order_event e where e.order_id = o.id and e.kind = 'day3_checkin')
         order by o.delivered_on limit 20`,
     ),
+    // The last working day's invoices, as My KPIs counts a day's (kpis/service.ts dayOf): this
+    // CRM's and Zoho's, each hers when she held its seat that day; without VAT.
+    rows<B2cDay["invoices"][number]>(
+      db,
+      sql`select x.order_id::int as "orderId", coalesce(x.order_code, x.invoice) as code, x.invoice, coalesce(c.name, '') as customer,
+          x.net::float8 as sales
+        from (${invoicesSql(lastDay, lastDay)}) x left join customer c on c.id = x.customer_id
+        where x.person_id = ${me.id} order by x.net desc, x.invoice`,
+    ),
   ]);
   const c = counts[0] as NonNullable<(typeof counts)[0]>;
-  const lateToday = late.get(me.id) ?? 0;
+  const lateToday = late.length;
   const prospects = waiting.filter((row) => row.prospect).length;
   const refills = soon.rows.length + due.rows.length;
   const dayWords = new Date(`${lastDay}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  // One invoice opens its order; several, the day's invoices on the Home; none, the late refills
+  // (a zero-sales day's first task is a call to a lapsed customer). It opened Refills due → Late
+  // whatever the day held (the full check, I1b #6).
+  const oneInvoice = invoices.length === 1 && invoices[0]?.orderId ? invoices[0].orderId : null;
   return {
     today,
     replyMinutes: REPLY_MINUTES,
@@ -144,10 +179,13 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
       {
         key: "invoice",
         question: `An invoice on ${dayWords}`,
-        value: c.invoices ? "Yes" : "No",
-        green: c.invoices > 0,
-        action: c.invoices ? `${c.invoices} invoice${c.invoices === 1 ? "" : "s"}.` : "A zero-sales day: today's first task is a call to a lapsed customer before noon.",
-        to: "/to-call?state=late",
+        value: invoices.length ? "Yes" : "No",
+        green: invoices.length > 0,
+        action: invoices.length
+          ? `${invoices.length} invoice${invoices.length === 1 ? "" : "s"}.`
+          : "A zero-sales day: today's first task is a call to a lapsed customer before noon.",
+        to: !invoices.length ? "/to-call?state=late" : oneInvoice ? `/orders/${oneInvoice}` : "",
+        ...(invoices.length && !oneInvoice ? { list: "invoices" as const } : {}),
       },
       {
         key: "uncoded",
@@ -163,13 +201,18 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         value: String(lateToday),
         green: lateToday === 0,
         action: lateToday >= LATE_ALARM ? "Three or more: your coach is told today." : lateToday ? "Keep every first reply within 15 minutes." : "Every reply in time.",
-        to: "/leads?queue=all&only=waiting",
+        // Those replies, on the Home (it opened the same list as the enquiries waiting, I1b #6).
+        to: "",
+        list: "late",
       },
     ],
     waiting,
     refills: [...due.rows, ...soon.rows].slice(0, 10),
-    orders: { quoted: c.quoted, atFinance: c.atFinance, toShip: c.toShip, day3: day3.length },
+    orders: { quoted: c.quoted, atFinance: c.atFinance, toShip: c.toShip, day3: day3.length, held: c.held },
     day3,
+    invoiceDay: lastDay,
+    invoices,
+    late: late.map(({ personId: _, ...one }) => one),
   };
 }
 
@@ -203,21 +246,33 @@ export async function b2cTeam(db: Database, me: Me): Promise<B2cTeam> {
       )
     : [];
   const ids = people.map((one) => one.personId);
-  const [late, figures] = await Promise.all([
+  const inIds = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+  const [late, waitingNow, invoiced] = await Promise.all([
     lateReplies(db, ids, today),
     ids.length
-      ? rows<{ personId: number; waiting: number; today: number; lastDay: number }>(
+      ? rows<{ personId: number; waiting: number }>(
           db,
           sql`select p.id::int as "personId",
-              (select count(*) from lead l where l.assigned_to = p.id and l.desk = 'online' and l.state = 'open' and l.awaiting_reply)::int as waiting,
-              (select count(*) from invoice i join sales_order o on o.id = i.order_id where (o.medrep_id = p.id or o.raised_by = p.id)
-                and i.status <> 'cancelled' and i.issued_on = ${today}::date)::int as today,
-              (select count(*) from invoice i join sales_order o on o.id = i.order_id where (o.medrep_id = p.id or o.raised_by = p.id)
-                and i.status <> 'cancelled' and i.issued_on = ${lastDay}::date)::int as "lastDay"
-            from person p where p.id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
+              (select count(*) from lead l where l.assigned_to = p.id and l.desk = 'online' and l.state = 'open' and l.awaiting_reply)::int as waiting
+            from person p where p.id in (${inIds})`,
+        )
+      : Promise.resolve([]),
+    // Each one's invoices today and on the last working day, as their own Home's tile and My KPIs
+    // count them (whose sale is the seat's holder that day; this CRM's and Zoho's).
+    ids.length
+      ? rows<{ personId: number; today: number; lastDay: number }>(
+          db,
+          sql`select x.person_id::int as "personId",
+              count(*) filter (where x.day = ${today}::date)::int as today,
+              count(*) filter (where x.day = ${lastDay}::date)::int as "lastDay"
+            from (${invoicesSql(lastDay, today)}) x where x.person_id in (${inIds}) group by x.person_id`,
         )
       : Promise.resolve([]),
   ]);
+  const figures = waitingNow.map((one) => {
+    const counted = invoiced.find((row) => row.personId === one.personId);
+    return { ...one, today: counted?.today ?? 0, lastDay: counted?.lastDay ?? 0 };
+  });
   const afterHalfTwo = clock(new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Manila", hour12: false })) >= clock("14:30");
   return {
     today,

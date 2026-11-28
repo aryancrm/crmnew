@@ -76,7 +76,9 @@ export function Home() {
   if (onlineDesk(me))
     return (
       // The greeting first, then My KPIs, then the day's pulse (My KPIs sat above the greeting).
-      <B2cHome top={<MyKpis />} />
+      // Each My KPIs figure opens the rows it counts, as on a MedRep's Home (the full check,
+      // 29 Nov, I1b #5: Orders invoiced, New customers, Orders raised and Orders held opened nothing).
+      <B2cHome top={<MyKpis lists />} />
     );
   // HR's Home is People: everyone's record.
   if (me.role === "hr") return <HrPeoplePage />;
