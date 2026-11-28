@@ -70,8 +70,21 @@ export async function salesVsTarget(db: Database, me: Me, asked: { month?: strin
         left join person p on p.id = h.person_id
       where s.id in (${seats}) and s.active and not s.lead and s.module in ('medrep', 'online')`,
   );
-  if (!hqs.length) return empty;
-  const hqSeats = sql.join(hqs.map((one) => sql`${one.seatId}`), sql`, `);
+  // A lead's own seat, for what its holder sold themselves: their own line in their box, with no
+  // target of its own (Aryan, 28 Nov: "His own line": a Country Mentor in the field brings orders).
+  const leads = await rows<{ seatId: number; unitId: number; unit: string; unitSort: number; person: string | null; personId: number | null }>(
+    db,
+    sql`select s.id::int as "seatId", u.id::int as "unitId", u.name as unit, coalesce(u.sort, 0)::int as "unitSort",
+        p.name as person, p.id::int as "personId"
+      from seat s join org_unit u on u.id = s.unit_id
+        left join lateral (select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder'
+          and x.starts_on <= ${today}::date and (x.ends_on is null or x.ends_on >= ${today}::date) order by x.starts_on desc limit 1) h on true
+        left join person p on p.id = h.person_id
+      where s.id in (${seats}) and s.active and s.lead`,
+  );
+  // A team in view with no HQ still shows its lead's own sales (28 Nov, tests).
+  if (!hqs.length && !leads.length) return empty;
+  const hqSeats = sql.join([...hqs, ...leads].map((one) => sql`${one.seatId}`), sql`, `);
   const [sold, daily, medicines, order] = await Promise.all([
     // What each HQ sold in the month to the day, and on the day (My KPIs' invoices, without VAT).
     rows<{ seatId: number; sold: number; today: number }>(
@@ -131,6 +144,16 @@ export async function salesVsTarget(db: Database, me: Me, asked: { month?: strin
     channel.sold += figures?.sold ?? 0;
     channel.today += figures?.today ?? 0;
     if (one.target !== null) channel.target = (channel.target ?? 0) + one.target;
+    channels.set(one.unitId, channel);
+  }
+  // Each lead's own line, in their own box (a box with no HQ of its own, the head's, gets one).
+  for (const one of [...leads].sort((a, b) => a.unitSort - b.unitSort)) {
+    const figures = soldBy.get(one.seatId);
+    if (!figures || (!figures.sold && !figures.today)) continue;
+    const channel = channels.get(one.unitId) ?? { unitId: one.unitId, name: one.unit, manager: one.person, hqs: [], target: null, sold: 0, today: 0 };
+    channel.hqs.push({ seatId: one.seatId, hq: "Own work", person: one.person, personId: one.personId, target: null, sold: figures.sold, today: figures.today, own: true });
+    channel.sold += figures.sold;
+    channel.today += figures.today;
     channels.set(one.unitId, channel);
   }
   const list = [...channels.values()];

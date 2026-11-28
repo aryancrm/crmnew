@@ -1855,20 +1855,26 @@ async function patientOf(
       address: string | null;
       buyer: BuyerBusiness | null;
       originArea: number | null;
+      originRole: string | null;
       origin: number | null;
     }>(
       tx,
       sql`select customer_id::int as "customerId", name, patient_name as patient, phone, phone_key as key, email, city, address,
           buyer_kind as buyer, origin_person_id::int as origin,
-          (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea"
+          (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea",
+          (select p.role from person p where p.id = lead.origin_person_id) as "originRole"
         from lead where id = ${id} for update`,
     );
     if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
     if (lead.customerId) return lead.customerId;
     // A new customer joins its seller's HQ, as one added by hand does (PLAN 258; Codex's review,
     // 28 Nov: a patient made from an enquiry had no HQ): whoever handed the case to PAP (their sale),
-    // else the agent working it (the Online desk's ON SITE), else the one HQ naming its city.
-    const areaId = lead.origin ? (lead.originArea ?? (await areaOfCity(tx, lead.city))) : await areaFor(tx, me, lead.city);
+    // else the agent working it (the Online desk's ON SITE), else the one HQ naming its city. A case a
+    // team lead or a head handed over is their own line, in no town's HQ ("His own line", 28 Nov).
+    const ownLine = lead.originRole === "team_lead" || lead.originRole === "manager";
+    const areaId = lead.origin
+      ? (lead.originArea ?? (ownLine ? null : await areaOfCity(tx, lead.city)))
+      : await areaFor(tx, me, lead.city);
     if (lead.buyer) {
       const [made] = await rows<{ id: number }>(
         tx,

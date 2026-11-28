@@ -14,7 +14,7 @@ import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoInventory } from "../inventory/seed";
 import { seedDemo } from "../seed";
-import type { FieldReport, Me } from "../types";
+import type { FieldReport, Me, MyScore } from "../types";
 import type {
   ClientList,
   ClientPage,
@@ -461,22 +461,46 @@ describe("the tour plan", () => {
 
 // Last, as it adds a call of the team lead's own today.
 describe("Team today counts as its list of people does", () => {
-  it("leaves the one looking out of closed visits, Call Champion and the feed; the head above counts them", async () => {
+  it("counts the one looking's own calls as their own line; the head above counts them too", async () => {
     const before = await read<TeamToday>("daniel", "/api/mr/team");
-    // The team lead closes a call of his own today.
+    expect(before.people.map((one) => one.id)).not.toContain(ids.daniel);
+    // The team lead closes a call of his own today: his own line (Aryan, 28 Nov: "His own line":
+    // a lead or head who goes to the field himself is counted with his team, as himself).
     const [own] = await rows<{ id: number }>(
       db,
       sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
         values (${ids.daniel}, ${customers.firm}, ${today()}::date, 'done', now(), now(), ${ids.daniel}) returning id::int as id`,
     );
     const lead = await read<TeamToday>("daniel", "/api/mr/team");
-    expect(lead.people.map((one) => one.id)).not.toContain(ids.daniel);
-    expect(lead.closed).toEqual(before.closed);
-    expect(lead.champions.map((one) => one.id)).not.toContain(ids.daniel);
-    expect(lead.feed.map((one) => one.personId)).not.toContain(ids.daniel);
+    expect(lead.people.find((one) => one.id === ids.daniel)).toMatchObject({ done: 1 });
+    expect(lead.closed.today).toBe(before.closed.today + 1);
+    expect(lead.champions.map((one) => one.id)).toContain(ids.daniel);
+    expect(lead.feed.filter((one) => one.visitId === own?.id).map((one) => one.personId)).toEqual([ids.daniel, ids.daniel]);
     // The head above him counts it: he is one of her team.
     const head = await read<TeamToday>("vanessa", "/api/mr/team");
     expect(head.champions.map((one) => one.id)).toContain(ids.daniel);
     expect(head.feed.filter((one) => one.visitId === own?.id).map((one) => one.personId)).toEqual([ids.daniel, ids.daniel]);
+  });
+});
+
+describe("working with", () => {
+  it("offers a head everyone under them and a MedRep the leads above; the head's own visit beside one of them counts a day", async () => {
+    // Vanessa heads Daniel, who leads Ryan: Ryan reports to Daniel, not to her (28 Nov: Javed's
+    // list had the other heads and none of his MedReps).
+    const head = await read<MrHome>("vanessa", "/api/mr/home");
+    expect(head.partners.map((one) => one.id)).toEqual(expect.arrayContaining([ids.daniel, ids.ryan]));
+    const rep = await read<MrHome>("ryan", "/api/mr/home");
+    // The leads above first, the nearest first.
+    expect(rep.partners.slice(0, 2).map((one) => one.id)).toEqual([ids.daniel, ids.vanessa]);
+    expect(rep.partners.map((one) => one.id)).not.toContain(ids.ryan);
+
+    // She rides with Ryan and says so on her own visit: a day beside her people on her card.
+    const joint = async () => (await read<MyScore>("vanessa", "/api/scores")).card?.kpis.find((one) => one.key === "joint")?.value ?? 0;
+    const before = await joint();
+    await db.execute(
+      sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by, working_with)
+        values (${ids.vanessa}, ${customers.hospital}, ${today()}::date, 'done', now(), now(), ${ids.vanessa}, array[${ids.ryan}]::bigint[])`,
+    );
+    expect(await joint()).toBe(before + 1);
   });
 });

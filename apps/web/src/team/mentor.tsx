@@ -149,6 +149,9 @@ function AtRisk({ data }: { data: TeamScores }) {
   const units = new Map<number, string[]>();
   for (const row of flagged) units.set(row.personId as number, [...(units.get(row.personId as number) ?? []), row.unit]);
   const risky = flagged.filter((row, at) => flagged.findIndex((one) => one.personId === row.personId) === at);
+  // The five lowest first, the rest on Scorecards (28 Nov: it listed all fifteen).
+  const SHOWN = 5;
+  const lowest = [...risky].sort((a, b) => (a.card?.percent ?? 0) - (b.card?.percent ?? 0)).slice(0, SHOWN);
   return (
     <section className={`${CARD} min-w-0 p-4`}>
       <div className="flex items-baseline justify-between gap-2">
@@ -163,7 +166,7 @@ function AtRisk({ data }: { data: TeamScores }) {
         <EmptyState art={<NoInvoicesArt size={72} />} title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
-          {risky.map((row) => (
+          {lowest.map((row) => (
             // The whole line opens the person's scorecard, not only the name (28 Nov).
             <li
               key={row.seatId}
@@ -198,6 +201,11 @@ function AtRisk({ data }: { data: TeamScores }) {
             </li>
           ))}
         </ul>
+      )}
+      {risky.length > SHOWN && (
+        <Link to="/team-scores" className="mt-2 block text-center text-[12.5px] font-semibold text-emerald-700 hover:underline">
+          See all {risky.length} on Scorecards
+        </Link>
       )}
     </section>
   );

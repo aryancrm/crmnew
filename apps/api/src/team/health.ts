@@ -1,0 +1,224 @@
+// A head's business at a glance, beyond the month's orders (Aryan, 28 Nov: "see how we can show the
+// data we already have better, and what more we can show, and well": his plan's points 6, 7, 9 and
+// 10 for Javed's Home). Each reads the team in view as the rest of his Home does:
+// - the last six months, by the doctor's two ways and the Online desk (the same count as "How the
+//   month's orders came", month by month);
+// - the doctors: prescribing this month and last, new ones, ones who came back, and the ones who
+//   ordered last month and not yet this month, by name, to chase;
+// - the Online desk's month: enquiries, how many had a first reply within 15 minutes, became
+//   orders, are open or were lost and why;
+// - the guarantee letters of his people's patients: where each case stands, the letters' orders
+//   and what the agencies still owe on them.
+
+import { type SQL, sql } from "drizzle-orm";
+import { type Database, rows } from "../db/index";
+import { Refusal } from "../http";
+import { addDays, todayManila } from "../inventory/rules";
+import { inForce } from "../org/service";
+import { teamIds } from "../org/scope";
+import { doctorOrders } from "../rx/doctors";
+import type { Me, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
+import { hqOf } from "./hq-name";
+import { teamSeats } from "./service";
+import { ONLINE_DESK, waysOf } from "./ways";
+
+const LEADS = ["team_lead", "manager", "ceo", "admin"];
+const REPLY_MINUTES = 15;
+
+function mustLead(me: Me): void {
+  if (!LEADS.includes(me.role)) throw new Refusal(403, "not_allowed", "This is the leads' view.");
+}
+const monthBack = (month: string, back: number) => {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(year, number - 1 - back, 1)).toISOString().slice(0, 7);
+};
+const lastDayOf = (month: string) => {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+};
+const list = (ids: number[]): SQL => sql.join(ids.map((id) => sql`${id}`), sql`, `);
+
+/** The last six months (this one so far last): the orders by way, as "How the month's orders came". */
+export async function teamMonths(db: Database, me: Me): Promise<TeamMonths> {
+  mustLead(me);
+  const today = todayManila();
+  const current = today.slice(0, 7);
+  const { seatIds } = await teamSeats(db, me, me.unit ?? null);
+  const months = [5, 4, 3, 2, 1, 0].map((back) => monthBack(current, back));
+  const ways = await Promise.all(months.map((month) => waysOf(db, seatIds, month)));
+  return {
+    months: ways.map((one) => {
+      const online = one.others.list.find((row) => row.source === ONLINE_DESK)?.value ?? 0;
+      return {
+        month: one.month,
+        orders: one.orders,
+        value: one.value,
+        referral: one.referral.value,
+        dispense: one.dispense.value,
+        online,
+        others: Math.max(0, one.others.value - online),
+      };
+    }),
+  };
+}
+
+/** The field's doctors this month and last: who prescribes, who is new, who came back, who stopped. */
+export async function teamDoctorsMonth(db: Database, me: Me): Promise<TeamDoctorsMonth> {
+  mustLead(me);
+  const today = todayManila();
+  const month = today.slice(0, 7);
+  const first = `${month}-01`;
+  const previous = monthBack(month, 1);
+  const prevFirst = `${previous}-01`;
+  const prevLast = lastDayOf(previous);
+  const empty: TeamDoctorsMonth = { thisMonth: 0, lastMonth: 0, newDoctors: 0, cameBack: 0, stopped: [] };
+  const { seatIds } = await teamSeats(db, me, me.unit ?? null);
+  if (!seatIds.length) return empty;
+  // The doctors are the field's: an Online desk HQ's orders are no doctor's way (PLAN 32).
+  const field = (
+    await rows<{ id: number }>(db, sql`select id::int as id from seat where id in (${list(seatIds)}) and module <> 'online'`)
+  ).map((one) => one.id);
+  if (!field.length) return empty;
+  const d = doctorOrders(list(field));
+  const [counts, stopped] = await Promise.all([
+    rows<{ thisMonth: number; lastMonth: number; newDoctors: number; cameBack: number }>(
+      db,
+      sql`with d as materialized ${d},
+          cur as (select distinct dkey from d where day between ${first}::date and ${today}::date),
+          prev as (select distinct dkey from d where day between ${prevFirst}::date and ${prevLast}::date),
+          firsts as (select dkey, min(day) as since from ${doctorOrders()} x where x.dkey in (select dkey from cur) group by dkey)
+        select (select count(*) from cur)::int as "thisMonth", (select count(*) from prev)::int as "lastMonth",
+          (select count(*) from firsts where since >= ${first}::date)::int as "newDoctors",
+          (select count(*) from cur where dkey in (select dkey from prev))::int as "cameBack"`,
+    ),
+    rows<{ name: string; seat: number | null; lastOn: string; value: number; orders: number }>(
+      db,
+      sql`with d as materialized ${d}
+        select max(doctor) as name, (array_agg(seat order by day desc))[1]::int as seat, to_char(max(day), 'YYYY-MM-DD') as "lastOn",
+          coalesce(sum(total), 0)::float8 as value, count(*)::int as orders
+        from d where day between ${prevFirst}::date and ${prevLast}::date
+          and dkey not in (select dkey from d where day between ${first}::date and ${today}::date)
+        group by dkey order by value desc limit 10`,
+    ),
+  ]);
+  const seats = [...new Set(stopped.map((one) => one.seat).filter((id): id is number => id !== null))];
+  const names = seats.length
+    ? new Map(
+        (
+          await rows<{ seatId: number; area: string | null; person: string | null }>(
+            db,
+            sql`select s.id::int as "seatId", a.name as area,
+                (select p.name from seat_holder h join person p on p.id = h.person_id where h.seat_id = s.id and h.kind = 'holder'
+                  and ${inForce("h", today)} order by h.starts_on desc limit 1) as person
+              from seat s left join area a on a.id = s.area_id where s.id in (${list(seats)})`,
+          )
+        ).map((one) => [one.seatId, one.area ? hqOf(one.area, one.person) : (one.person ?? "Own work")]),
+      )
+    : new Map<number, string>();
+  const c = counts[0] ?? { thisMonth: 0, lastMonth: 0, newDoctors: 0, cameBack: 0 };
+  return {
+    ...c,
+    stopped: stopped.map((one) => ({
+      name: one.name,
+      hq: one.seat !== null ? (names.get(one.seat) ?? null) : null,
+      lastOn: one.lastOn,
+      value: one.value,
+      orders: one.orders,
+    })),
+  };
+}
+
+/** The Online desk's month in view: every Online desk HQ's enquiries together. */
+export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineMonth> {
+  mustLead(me);
+  const today = todayManila();
+  const month = today.slice(0, 7);
+  const first = `${month}-01`;
+  const empty: TeamOnlineMonth = { month, enquiries: 0, firstReplies: 0, inTime: 0, ordered: 0, open: 0, lost: 0, waiting: 0, lostWhy: [] };
+  const { seatIds } = await teamSeats(db, me, me.unit ?? null);
+  if (!seatIds.length) return empty;
+  const online = (
+    await rows<{ id: number }>(db, sql`select id::int as id from seat where id in (${list(seatIds)}) and active and module = 'online'`)
+  ).map((one) => one.id);
+  if (!online.length) return empty;
+  const came = sql`(l.first_contact_at at time zone 'Asia/Manila')::date`;
+  const [cases, waiting] = await Promise.all([
+    rows<{ lost: boolean; why: string | null; ordered: boolean; firstIn: string | null; minutes: number | null }>(
+      db,
+      // Each case counts for whoever worked its HQ on the day it came in, as on Headquarters.
+      sql`select l.state = 'lost' as lost, nullif(trim(l.lost_reason), '') as why,
+          (o.id is not null and o.status not in ('cancelled', 'draft')) as ordered,
+          (select min(m.at)::text from lead_message m where m.lead_id = l.id and m.direction = 'in') as "firstIn",
+          -- The first reply after the first message in, in minutes (none yet: null).
+          (extract(epoch from (
+            (select min(r.at) from lead_message r where r.lead_id = l.id and r.direction = 'out'
+              and r.at >= (select min(i.at) from lead_message i where i.lead_id = l.id and i.direction = 'in'))
+            - (select min(i.at) from lead_message i where i.lead_id = l.id and i.direction = 'in'))) / 60)::float8 as minutes
+        from lead l
+          join seat_holder h on h.person_id = l.assigned_to and h.seat_id in (${list(online)}) and h.kind = 'holder'
+            and h.starts_on <= ${came} and (h.ends_on is null or h.ends_on >= ${came})
+          left join sales_order o on o.id = l.order_id
+        where l.desk = 'online' and ${came} between ${first}::date and ${today}::date`,
+    ),
+    rows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from lead l
+        join seat_holder h on h.person_id = l.assigned_to and h.seat_id in (${list(online)}) and h.kind = 'holder' and ${inForce("h", today)}
+        where l.desk = 'online' and l.state = 'open' and l.awaiting_reply`,
+    ),
+  ]);
+  const why = new Map<string, number>();
+  for (const one of cases.filter((row) => row.lost)) why.set(one.why ?? "No reason given", (why.get(one.why ?? "No reason given") ?? 0) + 1);
+  const messaged = cases.filter((one) => one.firstIn !== null);
+  return {
+    month,
+    enquiries: cases.length,
+    firstReplies: messaged.filter((one) => one.minutes !== null).length,
+    inTime: messaged.filter((one) => one.minutes !== null && one.minutes <= REPLY_MINUTES).length,
+    ordered: cases.filter((one) => !one.lost && one.ordered).length,
+    open: cases.filter((one) => !one.lost && !one.ordered).length,
+    lost: cases.filter((one) => one.lost).length,
+    waiting: waiting[0]?.n ?? 0,
+    lostWhy: [...why].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 5),
+  };
+}
+
+/** The guarantee letters of the team's patients: where each open case stands, and the letters'
+ *  orders with what the agencies still owe on them. */
+export async function teamLetters(db: Database, me: Me): Promise<TeamLetters> {
+  mustLead(me);
+  const today = todayManila();
+  const { seatIds } = await teamSeats(db, me, me.unit ?? null);
+  const people = teamIds(me);
+  const [cases] = await rows<{ preparing: number; applied: number; letterIn: number; ordered: number; claimed: number }>(
+    db,
+    // A case is the team's when one of its people handed it to PAP or works it.
+    sql`select count(*) filter (where l.state = 'open' and l.gl_applied_on is null and l.gl_letter_on is null and l.order_id is null)::int as preparing,
+        count(*) filter (where l.state = 'open' and l.gl_applied_on is not null and l.gl_letter_on is null)::int as applied,
+        count(*) filter (where l.state = 'open' and l.gl_letter_on is not null and l.order_id is null)::int as "letterIn",
+        count(*) filter (where l.order_id is not null)::int as ordered,
+        count(*) filter (where l.claim_sent_on is not null)::int as claimed
+      from lead l
+      where l.road = 'gl' and l.desk = 'pap' and (l.origin_person_id in ${people} or l.assigned_to in ${people})
+        and (l.state = 'open' or l.first_contact_at >= ${addDays(today, -365)}::date)`,
+  );
+  const [money] = seatIds.length
+    ? await rows<{ orders: number; billed: number; due: number }>(
+        db,
+        sql`select count(distinct o.id)::int as orders, coalesce(sum(i.total), 0)::float8 as billed,
+            coalesce(sum(greatest(i.total - i.paid, 0)) filter (where i.status = 'open'), 0)::float8 as due
+          from sales_order o join invoice i on i.order_id = o.id and i.status <> 'cancelled'
+          where o.order_type = 'gl' and o.seat_id in (${list(seatIds)}) and o.status <> 'cancelled'`,
+      )
+    : [];
+  return {
+    preparing: cases?.preparing ?? 0,
+    applied: cases?.applied ?? 0,
+    letterIn: cases?.letterIn ?? 0,
+    ordered: cases?.ordered ?? 0,
+    claimed: cases?.claimed ?? 0,
+    orders: money?.orders ?? 0,
+    billed: money?.billed ?? 0,
+    due: money?.due ?? 0,
+  };
+}

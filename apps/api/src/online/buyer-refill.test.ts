@@ -187,4 +187,32 @@ describe("a patient made from an enquiry", () => {
     expect(customer?.area).toBe(onSite?.id);
     await db.execute(sql`update person set area_id = null where name = 'Jane'`);
   });
+
+  it("stays in no HQ when a team lead or a head handed the case over: their own line", async () => {
+    // Aryan, 28 Nov: "His own line": a head's own patient is in no town's HQ, as a customer the
+    // head adds by hand.
+    const [town] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name, cities) values ((select id from channel where code = 'RX'), 'RX | Own Line Town', '{Taguig}')
+        returning id::int as id`,
+    );
+    const areaOf = async (id: number) =>
+      (await rows<{ area: number | null }>(db, sql`select c.area_id::int as area from lead l join customer c on c.id = l.customer_id where l.id = ${id}`))[0]
+        ?.area;
+    const ordered = async (name: string, phone: string, origin: string | null) => {
+      const made = await post("jane", "/api/leads", { source: "messenger", name, phone, city: "Taguig" });
+      const id = ((await made.json()) as { id: number }).id;
+      if (origin) await db.execute(sql`update lead set origin_person_id = (select id from person where name = ${origin}) where id = ${id}`);
+      expect((await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] })).status).toBe(200);
+      expect(await file(id, "rx")).toHaveProperty("status", 200);
+      const placed = await post("jane", `/api/leads/${id}/order`, { pay: "cod" });
+      expect(placed.status, await placed.clone().text()).toBe(200);
+      return id;
+    };
+    // No one handed it over: the one HQ whose towns name the city, as before.
+    expect(await areaOf(await ordered("Town Patient", "0917 555 7801", null))).toBe(town?.id);
+    // Handed over by a head (Vanessa) or a team lead (Daniel): their own, in no HQ.
+    expect(await areaOf(await ordered("Head Patient", "0917 555 7802", "Vanessa"))).toBeNull();
+    expect(await areaOf(await ordered("Lead Patient", "0917 555 7803", "Daniel"))).toBeNull();
+  });
 });

@@ -21,6 +21,7 @@ import { PACE_TEXT, PaceBar } from "../company/ceo-home";
 import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
 import { OrdersByPerson, OrderWaysCard } from "./ways-card";
+import { DoctorsCard, FieldMonthCard, HeadGlance, LettersCard, MonthsCard, OnlineMonthCard, RefillsCard } from "./health";
 import { channelsIn, useTeamTree } from "./hierarchy";
 import { hqOfSeat, withHq } from "./hq-name";
 import { toneOf } from "./pace";
@@ -163,10 +164,14 @@ export function TeamSalesPage() {
           at the very top this time", PLAN 274), on the Home's month: a month gone by opens on that
           month, this month on today. */}
       {!whole && rxMentor && <MyKpis month={data.month < current ? data.month : undefined} />}
+      {/* The month at a glance under My KPIs, without what My KPIs says (28 Nov, his plan's point 1). */}
+      {!whole && rxMentor && data.month === current && <HeadGlance board={board.data} />}
       {/* First, as his plan's Home has them (Aryan, 28 Nov, PLAN 259): how the month's orders came
           (doctor referral, doctor dispense, guarantee letters, others), then the team's tree (each
           HQ and who works it; the channels' tiles a press away). */}
       {!whole && <OrderWaysCard month={asked} />}
+      {/* The last six months by way (point 6). */}
+      {!whole && rxMentor && <MonthsCard />}
       {/* Where his team's orders stand now, as on the CEO's Home (Aryan, 28 Nov: "the CEO's Home shows
           which order is at Management, which at Finance; it should show on Javed's too", PLAN 274). */}
       {!whole && rxMentor && board.data && ordersNow && (
@@ -193,6 +198,23 @@ export function TeamSalesPage() {
       {/* The hub's My KPIs: their own and their team's (Aryan, 20 Nov; PLAN 23). */}
       {/* What the MedReps are doing in the field today, and what of it waits for this lead. */}
       {!whole && <FieldTodayCard />}
+      {/* This month in more detail (points 7 to 11): the doctors, the field, the Online desk, the
+          guarantee letters, the patients' refills. */}
+      {!whole && rxMentor && data.month === current && (
+        // Two stacks, so a short card doesn't leave a gap beside a tall one. Each may shrink to a
+        // phone's width (min-w-0): the field's table slides in its own card, not the page (28 Nov).
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <DoctorsCard />
+            <OnlineMonthCard />
+            <RefillsCard />
+          </div>
+          <div className="min-w-0 space-y-4">
+            <FieldMonthCard />
+            <LettersCard />
+          </div>
+        </div>
+      )}
       {!whole && !rxMentor && <MyKpis />}
 
       {/* The month's four figures on the company's view only: a lead's or head's My Team KPI above

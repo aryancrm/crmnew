@@ -76,7 +76,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
   const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
   const day = today < last ? today : last;
   const { seatIds } = await teamSeats(db, me, me.unit ?? null);
-  const empty: Headquarters = { month, day, channels: [], sold: 0, today: 0 };
+  const empty: Headquarters = { month, day, channels: [], own: [], sold: 0, today: 0 };
   if (!seatIds.length) return empty;
   const seats: SQL = sql.join(seatIds.map((id) => sql`${id}`), sql`, `);
 
@@ -97,10 +97,14 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     module: string;
     towns: string[] | null;
     sellers: string[] | null;
+    target: number | null;
   }>(
     db,
     sql`select s.id::int as "seatId", u.id::int as "unitId", u.name as unit, coalesce(u.sort, 0)::int as "unitSort", a.name as area, s.title,
         p.id::int as "personId", p.name as person, to_char(h.starts_on, 'YYYY-MM-DD') as since, s.login, s.module, a.cities as towns,
+        -- The month's target: the holder's, else the seat's own (the sheet's), as Sales vs target.
+        coalesce((select t.amount from sales_target t where t.person_id = p.id and t.month = ${first}::date),
+          (select t.amount from seat_target t where t.seat_id = s.id and t.month = ${first}::date))::float8 as target,
         array(select z.name from zoho_seller z where z.seat_id = s.id) as sellers,
         (select count(*) from customer c where c.area_id = s.area_id and c.active)::int as customers,
         (select pe.name from seat l join seat_holder lh on lh.seat_id = l.id and lh.kind = 'holder' and lh.ends_on is null
@@ -111,7 +115,24 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
         left join person p on p.id = h.person_id
       where s.id in (${seats}) and s.active and not s.lead and s.module in ('medrep', 'online')`,
   );
-  if (!hqs.length) return empty;
+  // A lead's own work: what the holder of a lead seat in view sold themselves (no HQ), so the
+  // page's total is the Home's (Aryan, 28 Nov: "His own line"), also when the team has no HQ.
+  const ownWork = async () =>
+    (
+      await rows<{ seatId: number; person: string | null; sold: number; today: number }>(
+        db,
+        sql`select s.id::int as "seatId",
+            (select p.name from seat_holder h join person p on p.id = h.person_id where h.seat_id = s.id and h.kind = 'holder'
+              and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on desc limit 1) as person,
+            coalesce(sum(x.net), 0)::float8 as sold, coalesce(sum(x.net) filter (where x.day = ${day}::date), 0)::float8 as today
+          from seat s join (${invoicesSql(first, day)}) x on x.seat_id = s.id
+          where s.id in (${seats}) and s.active and s.lead group by s.id`,
+      )
+    ).filter((one) => one.sold > 0 || one.today > 0);
+  if (!hqs.length) {
+    const own = await ownWork();
+    return { ...empty, own, sold: own.reduce((sum, one) => sum + one.sold, 0), today: own.reduce((sum, one) => sum + one.today, 0) };
+  }
   const hqSeats = sql.join(hqs.map((one) => sql`${one.seatId}`), sql`, `);
   const changeable = await hqBoxes(db, me);
   const [sold, before, order] = await Promise.all([
@@ -202,6 +223,8 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     return {
       hospitals: hospitals.size,
       doctors: everyone.size,
+      // The doctors who wrote this month by either way, each once (28 Nov, his plan's point 5).
+      doctorsMonth: new Set(month(mine).map((one) => one.dkey)).size,
       dispense: {
         doctors: new Set(dispense.map((one) => one.dkey)).size,
         month: {
@@ -251,6 +274,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
       person: one.person,
       since: one.since,
       customers: one.customers,
+      target: one.target,
       sold: figures?.sold ?? 0,
       today: figures?.today ?? 0,
       before: before.filter((row) => row.seatId === one.seatId).map(({ name, from, to }) => ({ name, from, to })),
@@ -261,12 +285,14 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     channels.set(one.unitId, channel);
   }
   const list = [...channels.values()];
+  const own = await ownWork();
   return {
     month,
     day,
     channels: list,
-    sold: list.reduce((sum, one) => sum + one.sold, 0),
-    today: list.reduce((sum, one) => sum + one.today, 0),
+    own,
+    sold: list.reduce((sum, one) => sum + one.sold, 0) + own.reduce((sum, one) => sum + one.sold, 0),
+    today: list.reduce((sum, one) => sum + one.today, 0) + own.reduce((sum, one) => sum + one.today, 0),
   };
 }
 

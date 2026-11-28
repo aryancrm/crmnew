@@ -14,6 +14,7 @@ import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { exactPeso, shortPeso } from "../ceo";
 import { CARD, useOpenOnPress } from "../ui";
+import { TONE, toneOf } from "./pace";
 
 /** The other sources in plain words. */
 const OTHER_WORDS: Record<string, string> = {
@@ -211,7 +212,43 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
     ["sentBack", "Sent back"],
   ];
   const TH = "px-3 py-2 text-[10.5px] font-semibold tracking-wide text-slate-400 uppercase";
-  const ordered = [...data.people.filter((one) => !one.online), ...data.people.filter((one) => one.online)];
+  // The HQs, then a lead's own work (their own seat: Javed's own orders, Aryan, 28 Nov: "His own
+  // line"), then the Online desk's HQs.
+  const ordered = [
+    ...data.people.filter((one) => !one.online && !one.own),
+    ...data.people.filter((one) => one.own),
+    ...data.people.filter((one) => one.online),
+  ];
+  const OWN_LINE = "Own work · orders a lead took themselves";
+  // Each HQ's month against its target (Aryan's plan, 28 Nov: the ways and the target in one table),
+  // from the team's board: sold is the invoices, as on Sales vs target.
+  const targetOf = (seatId: number) => {
+    const seat = board?.seats.find((one) => one.seatId === seatId);
+    if (!seat) return null;
+    const pct = seat.target ? Math.round((seat.sold / seat.target) * 100) : null;
+    return { sold: seat.sold, target: seat.target, pct, tone: toneOf(seat.sold, seat.target, board?.pace ?? 0) };
+  };
+  const targetBar = (seatId: number) => {
+    const figures = targetOf(seatId);
+    if (!figures) return <span className="text-slate-400">—</span>;
+    return (
+      <span className="block min-w-[7.5rem]">
+        <span className="flex items-baseline justify-between gap-2 text-[12px]">
+          <span className="font-semibold text-slate-900 tabular-nums" title={exactPeso(figures.sold)}>
+            {shortPeso(figures.sold)}
+          </span>
+          <span className="text-slate-500 tabular-nums">
+            {figures.target ? `${figures.pct}% of ${shortPeso(figures.target)}` : "no target"}
+          </span>
+        </span>
+        {figures.target ? (
+          <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+            <span className={`block h-full rounded-full ${TONE[figures.tone].bar}`} style={{ width: `${Math.min(100, figures.pct ?? 0)}%` }} />
+          </span>
+        ) : null}
+      </span>
+    );
+  };
   const openOf = (seatId: number) => {
     const stages = stagesOf(seatId);
     return { stages, open: stages ? STAGES.filter(([key]) => stages[key] > 0) : [] };
@@ -248,6 +285,9 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
       <ul className="divide-y divide-slate-100 border-t border-slate-100 sm:hidden">
         {ordered.map((one, at) => (
           <Fragment key={one.seatId}>
+            {one.own && !ordered[at - 1]?.own && (
+              <li className="bg-slate-50/70 px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{OWN_LINE}</li>
+            )}
             {one.online && !ordered[at - 1]?.online && (
               <li className="bg-slate-50/70 px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 Online desk · orders from Messenger and the websites
@@ -279,17 +319,19 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                     : "No order yet"
                   : `Referral ${one.referral.orders} · Dispense ${one.dispense.orders} · Others ${one.others.orders}`}
               </div>
+              <div className="mt-1.5">{targetBar(one.seatId)}</div>
               <div className="mt-1.5 text-[12px]">{openChips(one.seatId)}</div>
             </li>
           </Fragment>
         ))}
       </ul>
-      <table className="hidden w-full min-w-[760px] text-[13px] sm:table">
+      <table className="hidden w-full min-w-[900px] text-[13px] sm:table">
         <thead>
           <tr className="border-y border-slate-100 text-left">
             <th className={`${TH} pl-4 sm:pl-5`}>HQ</th>
             <th className={`${TH} text-right`}>Orders</th>
             <th className={`${TH} text-right`}>Value</th>
+            <th className={TH}>Sold vs target</th>
             <th className={`${TH} text-right`}>Referral</th>
             <th className={`${TH} text-right`}>Dispense</th>
             <th className={`${TH} text-right`}>Others</th>
@@ -301,11 +343,19 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
             // The Online desk's HQs come last, under their own line (Aryan, 28 Nov: MD Telesales' Jane and
             // Rachelle do the Online desk's work, no doctor dispense or referral): where their orders came from.
             const firstOnline = one.online && !all[at - 1]?.online;
+            const firstOwn = one.own && !all[at - 1]?.own;
             return (
               <Fragment key={one.seatId}>
+              {firstOwn && (
+                <tr className="bg-slate-50/70">
+                  <td colSpan={8} className="px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:px-5">
+                    {OWN_LINE}
+                  </td>
+                </tr>
+              )}
               {firstOnline && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={7} className="px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:px-5">
+                  <td colSpan={8} className="px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:px-5">
                     Online desk · orders from Messenger and the websites
                   </td>
                 </tr>
@@ -325,6 +375,7 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                 <td className="px-3 py-2.5 text-right font-semibold text-slate-900 tabular-nums" title={exactPeso(one.value)}>
                   {one.value ? shortPeso(one.value) : "—"}
                 </td>
+                <td className="px-3 py-2.5">{targetBar(one.seatId)}</td>
                 {one.online ? (
                   <td colSpan={3} className="px-3 py-2.5 text-right text-[12px] text-slate-600">
                     {one.from.length ? one.from.map((from) => `${from.label} ${from.orders}`).join(" · ") : "—"}

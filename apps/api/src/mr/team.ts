@@ -65,7 +65,9 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
       from person p
       left join field_day d on d.person_id = p.id and d.day = ${day}::date
       left join visit v on v.person_id = p.id and v.day = ${day}::date
-      where ${fieldPerson} and ${inTeam(me, "p.id")} and p.id <> ${me.id}
+      -- The one looking too, on a day they worked in the field themselves: their own line (Aryan,
+      -- 28 Nov: "His own line": a Country Mentor goes to the field and brings orders).
+      where ${fieldPerson} and ${inTeam(me, "p.id")}
       group by p.id, p.name, p.role, d.id
       -- A lead with nothing in the field that day isn't listed; every MedRep is (none is the point).
       having p.role = 'medrep' or d.id is not null or count(v.id) > 0
@@ -84,8 +86,9 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
         (select count(*) from field_expense where status = 'pending' and person_id <> ${me.id} and ${inTeam(me, "person_id")})::int as expenses`,
   );
   const weekStart = addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
-  // The one looking is not in their own team's figures (closed visits, Call Champion, the feed), as
-  // they are not in its list of people.
+  // The one looking is in their team's figures (closed visits, Call Champion, the feed) when they
+  // worked in the field themselves, as in its list of people (28 Nov: their own line); what waits
+  // for them (above) never counts their own.
   const [clients, closed, champions, feed] = await Promise.all([
     rows<TeamToday["clients"]>(
       db,
@@ -100,12 +103,12 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
       sql`${teamSql(me)} select count(*) filter (where day = ${day}::date)::int as today, count(*) filter (where day >= ${weekStart}::date)::int as week,
           count(*)::int as month
         from visit where status = 'done' and day between ${`${day.slice(0, 7)}-01`}::date and ${day}::date
-          and person_id <> ${me.id} and ${inTeam(me, "person_id")}`,
+          and ${inTeam(me, "person_id")}`,
     ),
     rows<TeamToday["champions"][number]>(
       db,
       sql`${teamSql(me)} select p.id::int as id, p.name, count(*)::int as closed from visit v join person p on p.id = v.person_id
-        where v.status = 'done' and v.day = ${day}::date and v.person_id <> ${me.id} and ${inTeam(me, "v.person_id")}
+        where v.status = 'done' and v.day = ${day}::date and ${inTeam(me, "v.person_id")}
         group by p.id, p.name order by closed desc, p.name limit 5`,
     ),
     rows<TeamToday["feed"][number]>(
@@ -114,7 +117,7 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
           select ${iso("v.checked_in_at")} as at, p.name, p.id::int as "personId", 'checked_in' as what, c.name as client,
               v.id::int as "visitId", null::text as meeting, 0::float8 as booked
             from visit v join person p on p.id = v.person_id join customer c on c.id = v.customer_id
-            where v.day = ${day}::date and v.checked_in_at is not null and v.person_id <> ${me.id} and ${inTeam(me, "v.person_id")}
+            where v.day = ${day}::date and v.checked_in_at is not null and ${inTeam(me, "v.person_id")}
           union all
           -- A closed visit says what came of it: met or not, and what was ordered there.
           select ${iso("v.done_at")} as at, p.name, p.id::int as "personId", 'closed' as what, c.name as client,
@@ -122,7 +125,7 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
               (select coalesce(sum(o.total), 0) from visit_order vo join sales_order o on o.id = vo.order_id
                 where vo.visit_id = v.id and o.status <> 'cancelled')::float8
             from visit v join person p on p.id = v.person_id join customer c on c.id = v.customer_id
-            where v.day = ${day}::date and v.done_at is not null and v.person_id <> ${me.id} and ${inTeam(me, "v.person_id")}) f
+            where v.day = ${day}::date and v.done_at is not null and ${inTeam(me, "v.person_id")}) f
         order by at desc limit 40`,
     ),
   ]);

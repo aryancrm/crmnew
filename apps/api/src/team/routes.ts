@@ -11,6 +11,7 @@ import { doctorHistory, headquarters, hqDoctors, myHqDoctors, teamHqs } from "./
 import { addHq, closeHq, hqPeople, renameHq, setHqPerson, setHqTowns } from "./hq-change";
 import { hqOnline } from "./hq-online";
 import { salesVsTarget } from "./sales-target";
+import { teamDoctorsMonth, teamLetters, teamMonths, teamOnlineMonth } from "./health";
 
 const hqName = z.string({ error: "Name the HQ." }).trim().min(1, "Name the HQ.").max(40, "Keep the HQ's name under 40 characters.");
 const personId = z.number({ error: "Pick the person." }).int("Pick the person.").positive("Pick the person.");
@@ -70,6 +71,12 @@ export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.use("/api/team/sales-vs-target", signedIn);
   // Each HQ's target, sold, balance to do and today, as the team's sheet (28 Nov, PLAN 272).
   app.get("/api/team/sales-vs-target", async (c) => c.json(await salesVsTarget(db, c.get("me"), { month: c.req.query("month") })));
+  // A head's business at a glance (28 Nov, his plan's points 6, 7, 9 and 10).
+  for (const path of ["/api/team/months", "/api/team/doctors-month", "/api/team/online-month", "/api/team/letters"]) app.use(path, signedIn);
+  app.get("/api/team/months", async (c) => c.json(await teamMonths(db, c.get("me"))));
+  app.get("/api/team/doctors-month", async (c) => c.json(await teamDoctorsMonth(db, c.get("me"))));
+  app.get("/api/team/online-month", async (c) => c.json(await teamOnlineMonth(db, c.get("me"))));
+  app.get("/api/team/letters", async (c) => c.json(await teamLetters(db, c.get("me"))));
   app.use("/api/team/hqs", signedIn);
   // Each person's HQ in the team in view, for the pages that name people (28 Nov, PLAN 269).
   app.get("/api/team/hqs", async (c) => c.json(await teamHqs(db, c.get("me"))));

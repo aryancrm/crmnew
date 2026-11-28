@@ -439,10 +439,21 @@ function Canvas({ children, embedded = false }: { children: ReactNode; embedded?
     const scale = Math.max(0.2, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - 80) / height)));
     setView({ scale, x: (box.width - width * scale) / 2, y: Math.max(24, (box.height - height * scale) / 2) });
   };
+  // On a Home (embedded) it opens readable: as wide as the space, never smaller than half, from the
+  // top, the rest a drag away (it opened at a third to fit every HQ, too small to read, 28 Nov);
+  // Fit still shows it all.
+  const fitWidth = () => {
+    const box = outer.current?.getBoundingClientRect();
+    const content = inner.current;
+    if (!box || !content) return;
+    const width = content.scrollWidth;
+    const scale = Math.max(0.6, Math.min(1, (box.width - 80) / width));
+    setView({ scale, x: Math.max(24, (box.width - width * scale) / 2), y: 24 });
+  };
   // Fitted when it opens, once its boxes are drawn.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only once, on opening
   useEffect(() => {
-    const timer = setTimeout(fit, 60);
+    const timer = setTimeout(embedded ? fitWidth : fit, 60);
     return () => clearTimeout(timer);
   }, []);
   const zoomAt = (factor: number, cx?: number, cy?: number) =>

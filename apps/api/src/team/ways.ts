@@ -100,14 +100,23 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
         where zs.seat_id in (${seats}) and p.status <> 'void' and p.ordered_on between ${from}::date and ${to}::date`,
     ),
     // Each selling seat with its HQ and who works it now, for the person's line.
-    rows<{ seatId: number; area: string | null; person: string | null; personId: number | null; online: boolean }>(
+    rows<{ seatId: number; area: string | null; person: string | null; personId: number | null; online: boolean; own: boolean }>(
       db,
-      sql`select s.id::int as "seatId", a.name as area, p.name as person, p.id::int as "personId", s.module = 'online' as online
+      // A lead's own seat too, when its holder sold this month themselves: their own line (Aryan,
+      // 28 Nov: "His own line": a Country Mentor in the field brings orders of his own).
+      sql`select s.id::int as "seatId", a.name as area, p.name as person, p.id::int as "personId", s.module = 'online' as online,
+          s.lead as own
         from seat s left join area a on a.id = s.area_id
           left join lateral (select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder'
             and x.starts_on <= ${today}::date and (x.ends_on is null or x.ends_on >= ${today}::date) order by x.starts_on desc limit 1) h on true
           left join person p on p.id = h.person_id
-        where s.id in (${seats}) and s.active and not s.lead and s.module in ('medrep', 'online')`,
+        where s.id in (${seats}) and s.active
+          and ((not s.lead and s.module in ('medrep', 'online'))
+            or (s.lead and (exists (select 1 from sales_order o where o.seat_id = s.id and o.status not in ('draft', 'cancelled')
+              and ${placed} between ${from}::date and ${to}::date)
+              -- Zoho's history on the seat too, as the month's orders above count it.
+              or exists (select 1 from past_order po join zoho_seller zs on zs.name = po.seller
+                where zs.seat_id = s.id and po.status <> 'void' and po.ordered_on between ${from}::date and ${to}::date))))`,
     ),
   ]);
 
@@ -119,10 +128,11 @@ export async function waysOf(db: Database, seatIds: number[], month: string): Pr
   for (const seat of holders)
     byPerson.set(seat.seatId, {
       seatId: seat.seatId,
-      hq: hqOf(seat.area, seat.person),
+      hq: seat.own ? "Own work" : hqOf(seat.area, seat.person),
       person: seat.person,
       personId: seat.personId,
-      online: seat.online,
+      online: seat.online && !seat.own,
+      ...(seat.own ? { own: true } : {}),
       ...part(),
       referral: part(),
       dispense: part(),

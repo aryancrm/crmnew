@@ -6285,6 +6285,8 @@ export type Headquarters = {
       person: string | null;
       since: string | null;
       customers: number;
+      /** The month's target (the holder's, else the seat's), centavos; null with none set. */
+      target: number | null;
       /** Centavos, without VAT: the month to the day, and the day. */
       sold: number;
       today: number;
@@ -6293,6 +6295,8 @@ export type Headquarters = {
       /** Its hospitals (in its territory, or where its doctors work) and its doctors (Phase 3). */
       hospitals: number;
       doctors: number;
+      /** The doctors who wrote this month by either way, each once. */
+      doctorsMonth: number;
       /** Over the last 12 months: doctors who bought from us (dispense) and who sent patients
        *  (referral); the month's of each (centavos, the orders' value) and the five bringing most. */
       dispense: { doctors: number; month: { doctors: number; value: number }; top: { name: string; value: number }[] };
@@ -6305,8 +6309,55 @@ export type Headquarters = {
     sold: number;
     today: number;
   }[];
+  /** A lead's own work in view (28 Nov, "His own line"): what the holder of a lead seat sold
+   *  themselves, no HQ; in the page's total. */
+  own: { seatId: number; person: string | null; sold: number; today: number }[];
   sold: number;
   today: number;
+};
+
+/** A head's last six months by way (28 Nov, his plan's point 6): orders placed, as "How the month's
+ *  orders came" counts them; centavos. The month so far last. */
+export type TeamMonths = {
+  months: { month: string; orders: number; value: number; referral: number; dispense: number; online: number; others: number }[];
+};
+
+/** The field's doctors this month and last (point 7): who prescribes (each doctor once), new ones
+ *  (their first order with us this month), ones who came back (last month and this), and the ones
+ *  who ordered last month and not yet this month, the biggest first (at most 10). */
+export type TeamDoctorsMonth = {
+  thisMonth: number;
+  lastMonth: number;
+  newDoctors: number;
+  cameBack: number;
+  stopped: { name: string; hq: string | null; lastOn: string; value: number; orders: number }[];
+};
+
+/** The Online desk's month (point 9): enquiries, first replies and those within 15 minutes, where
+ *  they stand, waiting for a reply now, and why the lost ones were lost. */
+export type TeamOnlineMonth = {
+  month: string;
+  enquiries: number;
+  firstReplies: number;
+  inTime: number;
+  ordered: number;
+  open: number;
+  lost: number;
+  waiting: number;
+  lostWhy: { reason: string; count: number }[];
+};
+
+/** The team's guarantee-letter patients (point 10): where the open cases stand, the letters' orders,
+ *  what they billed and what the agencies still owe (centavos). */
+export type TeamLetters = {
+  preparing: number;
+  applied: number;
+  letterIn: number;
+  ordered: number;
+  claimed: number;
+  orders: number;
+  billed: number;
+  due: number;
 };
 
 /** Sales vs target (28 Nov, PLAN 272): each channel with its manager, each HQ with who works it, its
@@ -6322,7 +6373,17 @@ export type SalesVsTarget = {
     unitId: number;
     name: string;
     manager: string | null;
-    hqs: { seatId: number; hq: string; person: string | null; personId: number | null; target: number | null; sold: number; today: number }[];
+    hqs: {
+      seatId: number;
+      hq: string;
+      person: string | null;
+      personId: number | null;
+      target: number | null;
+      sold: number;
+      today: number;
+      /** A lead's own work (their own seat): no HQ, no target of its own (Aryan, 28 Nov: "His own line"). */
+      own?: boolean;
+    }[];
     target: number | null;
     sold: number;
     today: number;
@@ -6379,6 +6440,8 @@ export type OrderWays = {
     personId: number | null;
     /** An Online desk HQ (MD Telesales' ON SITE): no doctor's way; its orders by where they came from. */
     online: boolean;
+    /** A lead's or head's own work (their own seat, no HQ): Javed's own orders (Aryan, 28 Nov: "His own line"). */
+    own?: boolean;
     referral: OrderWaysPart;
     dispense: OrderWaysPart;
     others: OrderWaysPart;

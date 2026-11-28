@@ -219,7 +219,8 @@ export const TEAM: Recipe = {
 // interim weights, marked"; docs/PLAN.md 23, question 32). No playbook publishes these yet: the
 // weights and bands below stand until HR or Aryan gives the real ones. Every card says "interim".
 
-const INTERIM = "Interim, until HR publishes this card (PLAN 23)";
+// Shown on the card: the plan's number stays here, not on the screen (28 Nov, the MedReps' walk).
+const INTERIM = "Interim, until HR publishes this card";
 
 /** A percentage KPI's bands for its weight: 90% and up full, then 75, 60, 40. */
 const pctBands = (weight: number): Band[] => [

@@ -18,6 +18,7 @@ import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
 import { CARD, Dialog, PageHead, PageState, useOpenOnPress } from "../ui";
 import { ON_SITE, withHq } from "./hq-name";
+import { TONE, toneOf } from "./pace";
 
 const day = (value: string) =>
   new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -79,6 +80,9 @@ export function HeadquartersPage() {
   const count_ = data.channels.reduce((sum, one) => sum + one.hqs.length, 0);
   // A month gone by is said by its name ("sold in October"); null for this month.
   const monthWord = data.month < current ? (monthName(data.month).split(" ")[0] as string) : null;
+  // The month's pace for the HQs' bars: the share of its days gone (a month gone by, all of them).
+  const daysIn = new Date(Date.UTC(Number(data.month.slice(0, 4)), Number(data.month.slice(5, 7)), 0)).getUTCDate();
+  const pace = Number(data.day.slice(8, 10)) / daysIn;
 
   return (
     <div className={`mx-auto w-full max-w-6xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
@@ -139,7 +143,7 @@ export function HeadquartersPage() {
                 </span>
               </header>
 
-              <Row hqs={channel.hqs} picked={picked} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
+              <Row hqs={channel.hqs} picked={picked} pace={pace} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
 
               {chosen?.online ? (
                 // MD Telesales' ON SITE people work the Online desk, not doctors (Aryan, 28 Nov).
@@ -167,6 +171,33 @@ export function HeadquartersPage() {
         })
       )}
 
+      {/* A lead's own work (Aryan, 28 Nov: "His own line"): what Javed sold himself, no HQ; in the
+          page's total as on his Home. */}
+      {(data.own ?? []).length > 0 && (
+        <section className={`${CARD} min-w-0`}>
+          <header className="border-b border-slate-100 px-4 py-3 sm:px-5">
+            <h2 className="text-[17px] font-semibold text-slate-900">
+              Own work <span className="text-[13px] font-normal text-slate-500">· orders a lead took themselves, no HQ</span>
+            </h2>
+          </header>
+          <ul className="divide-y divide-slate-100">
+            {data.own.map((one) => (
+              <li key={one.seatId}>
+                <Link
+                  to={`/my-team/seat/${one.seatId}`}
+                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 sm:px-5"
+                >
+                  <span className="font-semibold text-slate-900">{one.person ?? "—"}</span>
+                  <span className="text-[13px] text-slate-600 tabular-nums" title={exactPeso(one.sold)}>
+                    {shortPeso(one.sold)} sold {monthWord ? `in ${monthWord}` : "this month"}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {rx.data && rx.data.doctors.length > 0 && <TopDoctors data={rx.data} title="Top doctors · all HQs" />}
 
       {doctor && <History doctor={doctor} onClose={() => setDoctor(null)} />}
@@ -175,7 +206,7 @@ export function HeadquartersPage() {
 }
 
 /** The channel's HQs across, a line from each down to the person working it. */
-function Row({ hqs, picked, onPick }: { hqs: Hq[]; picked: number | null; onPick: (seatId: number) => void }) {
+function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; onPick: (seatId: number) => void; pace: number }) {
   const half = `${50 / Math.max(1, hqs.length)}%`;
   return (
     <div className="overflow-x-auto px-4 pt-5 pb-4 sm:px-5">
@@ -197,6 +228,24 @@ function Row({ hqs, picked, onPick }: { hqs: Hq[]; picked: number | null; onPick
                 <span className="block text-[11px] text-slate-500 tabular-nums" title={exactPeso(hq.sold)}>
                   {hq.sold ? shortPeso(hq.sold) : "—"}
                 </span>
+                {/* Its month against its target, in the pace's colour, and the doctors who wrote this
+                    month (28 Nov, his plan's point 5). */}
+                {hq.target ? (
+                  <span className="mt-1 block" title={`${Math.round((hq.sold / hq.target) * 100)}% of ${exactPeso(hq.target)}`}>
+                    <span className="block h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                      <span
+                        className={`block h-full rounded-full ${TONE[toneOf(hq.sold, hq.target, pace)].bar}`}
+                        style={{ width: `${Math.min(100, (hq.sold / hq.target) * 100)}%` }}
+                      />
+                    </span>
+                    <span className="mt-0.5 block text-[10.5px] text-slate-500 tabular-nums">{Math.round((hq.sold / hq.target) * 100)}% of target</span>
+                  </span>
+                ) : null}
+                {!hq.online && (
+                  <span className="block text-[10.5px] text-slate-500 tabular-nums">
+                    {hq.doctorsMonth} doctor{hq.doctorsMonth === 1 ? "" : "s"}
+                  </span>
+                )}
               </button>
               <span className="h-4 w-px bg-slate-300" aria-hidden="true" />
               <button

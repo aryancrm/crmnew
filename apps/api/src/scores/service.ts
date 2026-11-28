@@ -239,7 +239,7 @@ export async function measure(
       nbd: `${docs.newDoctors} doctor${docs.newDoctors === 1 ? "" : "s"} prescribing for us for the first time (bought, or sent a patient)`,
       crr: docs.lastDoctors ? `${docs.doctorsBack} of last month's ${docs.lastDoctors} doctors prescribed again` : "No doctors last month",
       pap: `${letters} guarantee letter${letters === 1 ? "" : "s"} received`,
-      hit: "Not in the CRM yet: the formulary tracker comes in Phase 5",
+      hit: "Not counted yet: the CRM has no formulary tracker",
       ccf: x.listed ? `${x.listedVisited} of the ${x.listed} doctors on my list visited` : "No doctor list yet: make it under My doctors",
     };
     // A rep is scored once they visit, sell, get a letter or have a target.
@@ -380,6 +380,10 @@ async function leadMeasure(db: Database, personId: number, month: string, upTo: 
         (select count(distinct x.day)::int from (
           select d.day from field_day d where d.person_id = ${personId} and d.working_with && ${list}
             and d.day between ${first}::date and ${upTo}::date
+          -- The lead's own visit with one of their people on it, as the MedRep's below (28 Nov: Javed
+          -- rode with Marwin and said so on his visit; it counted no day).
+          union select v.day from visit v where v.person_id = ${personId} and v.status = 'done' and v.working_with && ${list}
+            and v.day between ${first}::date and ${upTo}::date
           union select d.day from field_day d where d.person_id in (${ids}) and ${personId} = any(d.working_with)
             and d.day between ${first}::date and ${upTo}::date
           union select v.day from visit v where v.person_id in (${ids}) and v.status = 'done' and ${personId} = any(v.working_with)

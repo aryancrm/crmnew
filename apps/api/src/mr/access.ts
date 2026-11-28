@@ -116,21 +116,31 @@ export function metresBetween(a: string, b: string): number | null {
   return Math.round(2 * 6_371_000 * Math.asin(Math.sqrt(h)));
 }
 
-/** People a field person may say they work with: whom they report to, their team-mates, and
- *  those who report to them; each with their HQ, named first on the screen ("NCL · Gienel Carlos",
- *  28 Nov, PLAN 31), none for a lead. */
+/** People a field person may say they work with: the leads above them (whom they report to, and
+ *  theirs: a head rides along with a MedRep), everyone under them, and their team-mates; each with
+ *  their HQ, named first on the screen ("NCL · Gienel Carlos", 28 Nov, PLAN 31), none for a lead.
+ *  Everyone under them, not only those reporting to them straight (28 Nov: Javed's MedReps report
+ *  to his team lead, so his list had the other heads and none of them, though his card counts the
+ *  days worked beside any of his people). */
 export async function partnersOf(db: Runner, me: Me): Promise<{ id: number; name: string; hq: string | null }[]> {
   const found = await rows<{ id: number; name: string; area: string | null }>(
     db,
-    sql`select p.id::int as id, p.name,
+    sql`with recursive under as (
+          select id from person where reports_to = ${me.id}
+          union select p.id from person p join under u on p.reports_to = u.id),
+        above as (
+          select reports_to as id, 1 as depth from person where id = ${me.id} and reports_to is not null
+          union all select p.reports_to, a.depth + 1 from person p join above a on p.id = a.id
+            where p.reports_to is not null and a.depth < 8)
+      select p.id::int as id, p.name,
         (select a.name from seat_holder h join seat s on s.id = h.seat_id and s.active and not s.lead join area a on a.id = s.area_id
           where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", todayManila())} order by h.starts_on, h.id limit 1) as area
       from person p
       where ${fieldPerson} and p.id <> ${me.id}
-        and (p.id = (select reports_to from person where id = ${me.id})
-          or p.reports_to = (select reports_to from person where id = ${me.id})
-          or p.reports_to = ${me.id})
-      order by p.id = (select reports_to from person where id = ${me.id}) desc, p.name`,
+        and (p.id in (select id from above) or p.id in (select id from under)
+          or p.reports_to = (select reports_to from person where id = ${me.id}))
+      -- The leads above first, the nearest first; then their own people; then their team-mates.
+      order by (select min(depth) from above where above.id = p.id) nulls last, p.id in (select id from under) desc, p.name`,
   );
   return found.map((one) => ({ id: one.id, name: one.name, hq: one.area ? hqOf(one.area, one.name) : null }));
 }

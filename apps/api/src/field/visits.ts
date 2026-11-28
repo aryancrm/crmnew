@@ -453,9 +453,9 @@ export async function fieldReport(
       from person p
       left join visit v on v.person_id = p.id and v.day between ${from}::date and ${to}::date
       where p.active and p.role in ('medrep', 'team_lead', 'manager') and ${scope}
-        and p.id <> ${me.id}
       group by p.id, p.name, p.title
-      -- A lead with no visits isn't listed; every MedRep is (none is the point).
+      -- A lead with no visits isn't listed; every MedRep is (none is the point). The one looking is,
+      -- when they visited themselves: their own line (Aryan, 28 Nov: "His own line").
       having p.role = 'medrep' or count(v.id) > 0
       order by p.name`,
   );

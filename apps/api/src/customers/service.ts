@@ -648,6 +648,9 @@ export async function areaFor(tx: Runner, me: Me, city: string | null): Promise<
   // A new customer joins the HQ of whoever adds it (Aryan, 27 Nov, PLAN 258): a MedRep's, and the
   // online desk's (its people's HQ is ON SITE).
   if ((me.role === "medrep" || me.role === "online") && me.area) return me.area.id;
+  // A lead's or a head's own customer stays theirs (their own line, Aryan, 28 Nov: "His own line"),
+  // not the HQ of whichever team names its town (Javed's hospital fell in the Hospital team's).
+  if (me.role === "team_lead" || me.role === "manager") return null;
   return areaOfCity(tx, city);
 }
 
