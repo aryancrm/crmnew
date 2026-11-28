@@ -24,7 +24,7 @@ import { inForce, ledUnits } from "../org/service";
 import { doctorOrders, GL_SOURCES } from "../rx/doctors";
 import { sheetName } from "../sales/target-sheet";
 import { STATUS_LABEL } from "../orders/rules";
-import type { DoctorHistory, Headquarters, HqDoctors, Me, OrderStatus, TeamHqs } from "../types";
+import type { DoctorHistory, Headquarters, HqDoctors, Me, MyHqDoctors, OrderStatus, TeamHqs } from "../types";
 import { hqOf } from "./hq-name";
 import { teamSeats } from "./service";
 
@@ -369,9 +369,38 @@ async function hospitalsOf(db: Database, doctors: { dkey: string; doctorId: numb
   return new Map([...byKey].filter(([, set]) => set.size === 1).map(([key, set]) => [key, [...set][0] as string]));
 }
 
+/** The HQs a person works today as their holder, the main one first (a MedRep's own). */
+async function ownHqSeats(db: Database, me: Me): Promise<number[]> {
+  const today = todayManila();
+  return (
+    await rows<{ id: number }>(
+      db,
+      sql`select h.seat_id::int as id from seat_holder h join seat s on s.id = h.seat_id and s.active and not s.lead
+        where h.person_id = ${me.id} and h.kind = 'holder' and ${inForce("h", today)} order by h.starts_on, h.id`,
+    )
+  ).map((one) => one.id);
+}
+
+/** The HQs whose doctors and orders one may read: a lead's team's; a MedRep's own (28 Nov, PLAN
+ *  31: the MedRep sees what Javed sees when he presses their HQ). */
 export async function seatsInView(db: Database, me: Me): Promise<number[]> {
+  if (me.role === "medrep") return ownHqSeats(db, me);
   if (!LEADS.includes(me.role)) throw new Refusal(403, "not_allowed", "Headquarters are the leads' view.");
   return (await teamSeats(db, me, me.unit ?? null)).seatIds;
+}
+
+/** A MedRep's own HQ's doctors (Aryan, 28 Nov, PLAN 31): the two lists Javed sees when he presses
+ *  their HQ on Headquarters, for their main HQ; none when they work none. */
+export async function myHqDoctors(db: Database, me: Me, asked: { month?: string | null }): Promise<MyHqDoctors> {
+  if (me.role !== "medrep") throw new Refusal(403, "not_allowed", "These are a MedRep's own doctors.");
+  const [seatId] = await ownHqSeats(db, me);
+  if (!seatId) {
+    const today = todayManila();
+    const none = { orders: 0, value: 0, month: { orders: 0, value: 0 } };
+    return { seatId: 0, hq: null, month: today.slice(0, 7), day: today, referral: [], dispense: [], noDoctor: { referral: none, dispense: none } };
+  }
+  const [place] = await rows<{ area: string | null }>(db, sql`select a.name as area from seat s left join area a on a.id = s.area_id where s.id = ${seatId}`);
+  return { ...(await hqDoctors(db, me, seatId, asked)), hq: place?.area ? hqOf(place.area, me.name) : null };
 }
 
 /** One HQ's doctors (Aryan, 28 Nov: "press the person: the doctor referral's and the doctor

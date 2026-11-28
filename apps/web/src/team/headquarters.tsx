@@ -254,25 +254,33 @@ function Doctors({
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their doctors couldn't be read." : "Reading their doctors…"}</p>
       ) : (
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <DoctorList
-            title="Doctor referral"
-            line="Doctors who sent patients to us"
-            doctors={data.referral}
-            none={data.noDoctor.referral}
-            monthWord={monthWord}
-            onDoctor={onDoctor}
-          />
-          <DoctorList
-            title="Doctor dispense"
-            line="Doctors who bought from us"
-            doctors={data.dispense}
-            none={data.noDoctor.dispense}
-            monthWord={monthWord}
-            onDoctor={onDoctor}
-          />
-        </div>
+        <DoctorWays data={data} monthWord={monthWord} onDoctor={onDoctor} />
       )}
+    </div>
+  );
+}
+
+/** An HQ's doctors by the two ways (Doctor referral, Doctor dispense), as Headquarters shows them;
+ *  a MedRep's My prescriptions shows the very same for their own HQ (28 Nov, PLAN 31). */
+export function DoctorWays({ data, monthWord, onDoctor }: { data: HqDoctors; monthWord: string | null; onDoctor: (doctor: HqDoctor) => void }) {
+  return (
+    <div className="mt-3 grid gap-3 lg:grid-cols-2">
+      <DoctorList
+        title="Doctor referral"
+        line="Doctors who sent patients to us"
+        doctors={data.referral}
+        none={data.noDoctor.referral}
+        monthWord={monthWord}
+        onDoctor={onDoctor}
+      />
+      <DoctorList
+        title="Doctor dispense"
+        line="Doctors who bought from us"
+        doctors={data.dispense}
+        none={data.noDoctor.dispense}
+        monthWord={monthWord}
+        onDoctor={onDoctor}
+      />
     </div>
   );
 }
@@ -478,7 +486,16 @@ function DoctorList({
 
 /** A doctor's whole history in the team: how many orders came from them, what happened to each,
  *  how much they took, and what is still pending. */
-export function History({ doctor, onClose }: { doctor: { key: string; name: string; hospital: string | null }; onClose: () => void }) {
+export function History({
+  doctor,
+  onClose,
+  mine = false,
+}: {
+  doctor: { key: string; name: string; hospital: string | null };
+  onClose: () => void;
+  /** A MedRep's own: the orders through their HQ only. */
+  mine?: boolean;
+}) {
   const query = useQuery({
     queryKey: ["headquarters", "doctor", doctor.key],
     queryFn: () => api<DoctorHistory>(`/api/headquarters/doctor?key=${encodeURIComponent(doctor.key)}`),
@@ -496,7 +513,11 @@ export function History({ doctor, onClose }: { doctor: { key: string; name: stri
         <p className="text-[13px] text-slate-500">{query.isError ? "Their orders couldn't be read." : "Reading their orders…"}</p>
       ) : (
         <div className="space-y-3">
-          {firstOn && <p className="text-[12px] text-slate-500">All their orders, every HQ, since {day(firstOn)}</p>}
+          {firstOn && (
+            <p className="text-[12px] text-slate-500">
+              All their orders, {mine ? "through your HQ" : "every HQ"}, since {day(firstOn)}
+            </p>
+          )}
           <div className="grid grid-cols-3 gap-2">
             <Fact label="Orders from them" value={data.total.orders.toLocaleString("en-PH")} />
             <Fact label="Taken" value={shortPeso(data.total.value)} title={exactPeso(data.total.value)} />

@@ -6,12 +6,13 @@
 // who works it; the doctors bringing the most, by way, through which HQ (a press opens all their
 // orders). A CHC sees their own ("My prescriptions"); a lead their team.
 
-import type { RxBusiness } from "@2mg/api/types";
+import type { HqDoctor, MyHqDoctors, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
-import { TopDoctors } from "../team/headquarters";
+import { DoctorWays, History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState } from "../ui";
 
@@ -42,7 +43,7 @@ export function RxBusinessPage() {
         }
         actions={query.data.summary.lastOrderOn ? <span className="text-[12px] text-slate-500">Orders counted up to {day(query.data.summary.lastOrderOn)}</span> : undefined}
       />
-      <Business data={query.data} />
+      <Business data={query.data} own={own} />
     </div>
   );
 }
@@ -54,7 +55,7 @@ export function RxBusinessCard({ unit = null }: { unit?: number | null }) {
   return <Business data={query.data} compact />;
 }
 
-function Business({ data, compact }: { data: RxBusiness; compact?: boolean }) {
+function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean; own?: boolean }) {
   const w = data.ways;
   const s = data.summary;
   return (
@@ -80,8 +81,34 @@ function Business({ data, compact }: { data: RxBusiness; compact?: boolean }) {
 
       {w.people.length > 1 && <EachHq data={data} />}
 
-      <TopDoctors data={data} compact={compact} />
+      {/* A MedRep's own page: their HQ's two doctor lists, which hold every doctor the top list
+          named (28 Nov, PLAN 31); a lead's keeps the top doctors of all HQs. */}
+      {own ? <MyHqDoctorsSection /> : <TopDoctors data={data} compact={compact} />}
     </div>
+  );
+}
+
+/** A MedRep's own HQ's doctors (Aryan, 28 Nov, PLAN 31): the two lists their head sees when he
+ *  presses their HQ on Headquarters, the doctors who sent patients and those who bought, each with
+ *  the month's and the year's orders and what is still pending; a doctor pressed opens all their
+ *  orders through the HQ. */
+function MyHqDoctorsSection() {
+  const query = useQuery({ queryKey: ["headquarters", "mine", "doctors"], queryFn: () => api<MyHqDoctors>("/api/headquarters/mine/doctors") });
+  const [doctor, setDoctor] = useState<HqDoctor | null>(null);
+  const data = query.data;
+  return (
+    <section aria-label="My HQ's doctors" className={`${CARD} min-w-0 px-4 py-4 sm:px-5`}>
+      <h2 className="text-[15px] font-semibold text-slate-900">{data?.hq ? `${data.hq} · my doctors` : "My doctors"}</h2>
+      <p className="mt-0.5 text-[12px] text-slate-500">
+        The patients each doctor sent and what each bought, as your head sees your HQ. Press a doctor for all their orders.
+      </p>
+      {data ? (
+        <DoctorWays data={data} monthWord={null} onDoctor={setDoctor} />
+      ) : (
+        <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Your doctors couldn't be read." : "Reading your doctors…"}</p>
+      )}
+      {doctor && <History doctor={doctor} onClose={() => setDoctor(null)} mine />}
+    </section>
   );
 }
 

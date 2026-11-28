@@ -10,7 +10,7 @@ import { migrate } from "../db/migrate";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { DoctorHistory, Headquarters, HqDoctors, HqOnline, HqPeople, OrderWays, TeamHqs } from "../types";
+import type { DoctorHistory, Headquarters, HqDoctors, HqOnline, HqPeople, MyHqDoctors, OrderWays, TeamHqs } from "../types";
 import { hqOf } from "./headquarters";
 
 const PASSWORD = "test-password-1";
@@ -123,8 +123,21 @@ describe("headquarters", () => {
     expect(history.total).toMatchObject({ orders: 1, value: 300000 });
     expect(history.dispense).toEqual({ orders: 1, value: 300000 });
     expect(history.orders[0]).toMatchObject({ code: "SO-HQ1", way: "dispense", buyer: "Dr. Hq Buyer", status: "Confirmed" });
-    // Not the sellers', and not another team's HQ.
-    expect((await get("joy", `/api/headquarters/${joy?.seat}/doctors`)).status).toBe(403);
+    // The MedRep sees her own HQ's lists, as her head does (28 Nov, PLAN 31), and the doctor's orders
+    // through it; no other HQ's. Not another team's lead either.
+    const own = (await (await get("joy", "/api/headquarters/mine/doctors")).json()) as MyHqDoctors;
+    expect(own.seatId).toBe(joy?.seat);
+    expect(own.hq?.length).toBeGreaterThan(0);
+    expect(own.dispense.find((one) => one.key === "dr. hq buyer")).toMatchObject({ orders: 1, value: 300000 });
+    expect(own.referral.find((one) => one.key === "dr. hq sender")).toMatchObject({ orders: 1, value: 120000 });
+    expect((await get("joy", `/api/headquarters/${joy?.seat}/doctors`)).status).toBe(200);
+    expect((await get("joy", `/api/headquarters/doctor?key=${encodeURIComponent("dr. hq buyer")}`)).status).toBe(200);
+    const [other] = await rows<{ seat: number }>(
+      db,
+      sql`select h.seat_id::int as seat from seat_holder h join person p on p.id = h.person_id where p.email = 'kim@2mg.test' and h.kind = 'holder' limit 1`,
+    );
+    expect((await get("joy", `/api/headquarters/${other?.seat}/doctors`)).status).toBe(404);
+    expect((await get("rosa", "/api/headquarters/mine/doctors")).status).toBe(403);
     expect((await get("daniel", `/api/headquarters/${joy?.seat}/doctors`)).status).toBe(404);
   });
 
@@ -297,7 +310,7 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     expect(data.latest.find((one) => one.stands === "ordered")).toMatchObject({ orderId: order?.id, orderCode: order?.code });
     expect(data.latest.find((one) => one.stands === "lost")).toMatchObject({ websiteOrder: true, label: "2MG website" });
     // Not the sellers', and not another team's HQ.
-    expect((await get("joy", `/api/headquarters/${seatId}/online`)).status).toBe(403);
+    expect((await get("joy", `/api/headquarters/${seatId}/online`)).status).toBe(404);
     expect((await get("daniel", `/api/headquarters/${seatId}/online`)).status).toBe(404);
 
     await db.execute(sql`delete from lead where name like 'Hq online %'`);

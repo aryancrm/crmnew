@@ -7,7 +7,7 @@ import { type Env, idParam, readBody } from "../http";
 import { teamAccounts } from "./accounts";
 import { teamBoard, territories } from "./service";
 import { orderWays } from "./ways";
-import { doctorHistory, headquarters, hqDoctors, teamHqs } from "./headquarters";
+import { doctorHistory, headquarters, hqDoctors, myHqDoctors, teamHqs } from "./headquarters";
 import { addHq, closeHq, hqPeople, renameHq, setHqPerson } from "./hq-change";
 import { hqOnline } from "./hq-online";
 import { salesVsTarget } from "./sales-target";
@@ -31,6 +31,8 @@ export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.use("/api/headquarters/*", signedIn);
   // One doctor's whole history in the team, by their name's key (28 Nov).
   app.get("/api/headquarters/doctor", async (c) => c.json(await doctorHistory(db, c.get("me"), c.req.query("key") ?? "")));
+  // A MedRep's own HQ's doctors, as Headquarters shows them (28 Nov, PLAN 31).
+  app.get("/api/headquarters/mine/doctors", async (c) => c.json(await myHqDoctors(db, c.get("me"), { month: c.req.query("month") })));
   // One HQ's doctors: who sent patients (referral), who bought (dispense) (28 Nov).
   app.get("/api/headquarters/:seatId/doctors", async (c) =>
     c.json(await hqDoctors(db, c.get("me"), Number(c.req.param("seatId")) || 0, { month: c.req.query("month") })),

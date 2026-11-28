@@ -6207,6 +6207,8 @@ export type HqOnline = {
     value: number | null;
   }[];
 };
+/** A MedRep's own HQ's doctors (28 Nov, PLAN 31): the lists Javed sees for it, and the HQ's name. */
+export type MyHqDoctors = HqDoctors & { hq: string | null };
 export type HqDoctor = {
   /** The doctor's name as compared (for their history). */
   key: string;
