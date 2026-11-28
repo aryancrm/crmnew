@@ -450,11 +450,12 @@ const financeWork = (home: MenuItem, team: MenuItem, late = false): MenuItem[] =
 /** Zoho Books' own, moved in (docs/PLAN.md 17): the banks, expenses, journals and the chart of
  *  accounts, for Finance, the CEO and the Admin. */
 const booksLinks: MenuItem[] = [
-  { to: "/books/home", label: "Open Books", icon: BookOpen },
+  { to: "/books/home", label: "Books Home", icon: BookOpen },
   { to: "/books/banking", label: "Banking", icon: Landmark },
   { to: "/books/expenses", label: "Expenses", icon: Receipt },
   { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
   { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
+  { to: "/books/reports", label: "Reports", icon: BarChart3 },
   { to: "/books/locking", label: "Transaction locking", icon: Lock },
   { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
 ];
@@ -1611,6 +1612,7 @@ function ownDesk(me: Me): Space {
             // desk's work first (its people with their Start sit right under it in the menu), in the
             // shape agreed on 29 Nov (financeWork): no Money folder, each money page once.
             items: [
+<<<<<<< HEAD
               ...financeWork(
                 { to: "/", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
                 { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
@@ -1618,6 +1620,23 @@ function ownDesk(me: Me): Space {
               ),
               // Another app, so a link (↗), never a folder: its pages are Books' own menu.
               { to: "/books/home", label: "Books", icon: Landmark },
+=======
+              // Finance's three main bars (Aryan, 18 Nov): the orders to check, the prepaid ones, and
+              // the money that comes later by its terms (cash on delivery, 30 days, 45 days…).
+              { to: "/", label: "Orders to check", icon: ClipboardCheck, badge: "finance" },
+              { to: "/finance/prepaid", label: "Prepaid orders", icon: CreditCard, short: "Prepaid" },
+              // Its count: the payments past their day (cash on delivery once delivered, credit's days).
+              { to: "/collect", label: "Due payments", icon: Wallet, short: "Due", badge: "latePayments" },
+              // Guarantee letters: the agency pays months after the delivery; PAP marks it, Finance confirms (26 Nov).
+              { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "GL" },
+              // Money going out, every day: refunds owed to customers and suppliers' bills to pay.
+              { to: "/refunds", label: "Refunds owed", icon: Undo2, badge: "refunds", short: "Refunds" },
+              { to: "/purchases/bills?view=open", label: "Supplier bills to pay", icon: Receipt, short: "Bills" },
+              { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
+              folder("Money", Banknote, moneyLinks.filter((link) => link.to !== "/refunds"), "Money"),
+              // Unified Books section inside the Finance workspace (no shell-jumping needed).
+              folder("Books", Landmark, booksLinks.filter((link) => link.to !== "/books/bir/readiness"), "Books"),
+>>>>>>> 844eab1 (Unify Finance workspace and merge Bills/Invoices one-ups)
               // Straight to Books' BIR & Tax, its Readiness check first (Aryan, 27 Nov).
               { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
             ],

@@ -111,7 +111,7 @@ import { AccountsPage, B2bTeamPage, ProspectsPage } from "./sellers/b2b";
 import { MtChainsPage, MtListingsPage } from "./sellers/mt";
 import { WorkLogPage, WorkLogsPage } from "./hr/work-log";
 import { PipelinePage, RegistrationsPage, RegulatoryReportPage } from "./regulatory/regulatory";
-import { BooksIndex, BooksShell, InBooks } from "./books/shell";
+import { BooksIndex, BooksShell } from "./books/shell";
 import { BookListPage } from "./books/list";
 import { VendorsPage } from "./books/vendors";
 import { CustomersPage } from "./books/customers";
@@ -205,6 +205,7 @@ createRoot(root).render(
           <Route path="/books" element={<BooksShell />}>
             <Route index element={<BooksIndex />} />
             <Route path="home" element={<BooksHome />} />
+<<<<<<< HEAD
             <Route path="finance/checks" element={<InBooks><OrdersToCheck key="books-finance" desk="finance" /></InBooks>} />
             {/* Finance's own pages inside Books, the same pages as on Finance's menu (29 Nov, Finance
                 rebuilt): Customers Owe is Money to collect by customer, CRM Payments Money received,
@@ -214,6 +215,14 @@ createRoot(root).render(
             <Route path="finance/payments" element={<InBooks><MoneyReceivedPage /></InBooks>} />
             <Route path="finance/refunds" element={<InBooks><RefundsAndReturns key="books-refunds" start="refunds" /></InBooks>} />
             <Route path="finance/returns" element={<InBooks><RefundsAndReturns key="books-returns" start="all" /></InBooks>} />
+=======
+            <Route path="finance/checks" element={<Navigate to="/finance" replace />} />
+            <Route path="finance/owed" element={<Navigate to="/owed" replace />} />
+            <Route path="finance/invoices" element={<Navigate to="/invoices" replace />} />
+            <Route path="finance/payments" element={<Navigate to="/payments" replace />} />
+            <Route path="finance/refunds" element={<Navigate to="/refunds" replace />} />
+            <Route path="finance/returns" element={<Navigate to="/returns" replace />} />
+>>>>>>> 844eab1 (Unify Finance workspace and merge Bills/Invoices one-ups)
             <Route path="vendors/new" element={<NewVendorPage />} />
             <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
             <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
