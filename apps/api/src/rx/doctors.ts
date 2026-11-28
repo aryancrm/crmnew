@@ -3,10 +3,11 @@
 // later; Doctor referral, the doctor tells the patient to buy from us. Build everything on it",
 // PLAN 252 and 254). An order came through a doctor when a doctor bought it (the buyer is a doctor)
 // or a doctor is named on it (the patient's prescription). This CRM's orders and Zoho's history.
-// The doctor is the one named on the order, else the doctor who bought; one doctor by their name as
-// written (capitals and spaces aside), as Zoho's orders keep only the typed name (Prescription
-// sales, the Rx CHC's scorecard). Each order counts for its seat's holder on its day; an order from
-// before the seat was filled, for its first holder after (as My KPIs counts sales).
+// The doctor is the one named on the order, else the doctor who bought. A doctor is one record
+// (doctorKey below, 29 Nov); only a name typed on a Zoho order, which has no record, is known by
+// that name (Prescription sales, the Rx CHC's scorecard). Each order counts for its seat's holder
+// on its day; an order from before the seat was filled, for its first holder after (as My KPIs
+// counts sales).
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, requestMemo, rows } from "../db/index";
@@ -14,16 +15,59 @@ import { type Database, requestMemo, rows } from "../db/index";
 /** The guarantee letters' agencies, as the order's Source says them. */
 export const GL_SOURCES = ["DSWD", "PCSO", "Office of the President", "IAPF", "Malasakit"] as const;
 
+/** doctorKey: a doctor's one key (29 Nov, Aryan's rule "a doctor is one record, his PRC number;
+ *  never join two doctors by their name"; the walk found two "Dr. Mr2 Same Name", CUS-92112 and
+ *  CUS-92113, counted as one). `cus:<customer id>` for a doctor on file (the one named on the order,
+ *  else the doctor who bought); a name typed on a Zoho order, which has no record, stays known by
+ *  that name as written (capitals and spaces aside). Every count of doctors reads it through
+ *  doctorOrders: My prescriptions, Headquarters' lists and "Who wrote this month", Javed's Doctors
+ *  card (team/health.ts) and My score's new doctors (doctorsByPerson below). */
+export const doctorKey = (record: SQL, name: SQL): SQL =>
+  sql`(case when ${record} is not null then 'cus:' || (${record})::bigint::text else lower(trim(${name})) end)`;
+
+/** The doctor's record in a key made by doctorKey ("cus:92112" → 92112); null for a typed name. */
+export const recordOfKey = (key: string): number | null => {
+  const found = /^cus:(\d+)$/.exec(key.trim());
+  return found ? Number(found[1]) : null;
+};
+
+/** countBothOrders: every order that counts for the customers `ids` names (a list of ids, or a
+ *  subquery giving them), Aryan's "count both" rule (28 Nov): a doctor's referrals count with what
+ *  he buys, for his last order, his refill and the "missing this month" light. So, an order counts
+ *  for a customer when they bought it (they are its customer) or when they are named on it as the
+ *  doctor who sent the patient; this CRM's from the moment it is placed (not drafts or cancelled),
+ *  and Zoho's history where they were the customer (a doctor typed on a Zoho order has no record).
+ *  An order a doctor bought naming himself counts once. One row an order: cid (the customer), day
+ *  (Manila), at (when placed; a Zoho order, its day's start in Manila), total (centavos), origin
+ *  ('crm' | 'zoho'), ref (the order's id there) and sent (true when a patient they sent bought it).
+ *  Read by rx/day (My doctors, today's route, My day's picker, the Home) and the customer list's
+ *  cards (customers/service.ts), so a doctor's last order is one day everywhere. */
+export function countBothOrders(ids: SQL): SQL {
+  const placed = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
+  return sql`(
+      select o.customer_id as cid, ${placed} as day, coalesce(o.submitted_at, o.created_at) as at, o.total::bigint as total,
+        'crm'::text as origin, o.id as ref, false as sent
+      from sales_order o where o.customer_id in (${ids}) and o.status not in ('draft', 'cancelled')
+      union all
+      select o.doctor_id, ${placed}, coalesce(o.submitted_at, o.created_at), o.total::bigint, 'crm', o.id, true
+      from sales_order o where o.doctor_id in (${ids}) and o.customer_id <> o.doctor_id and o.status not in ('draft', 'cancelled')
+      union all
+      select p.customer_id, p.ordered_on, (p.ordered_on::timestamp at time zone 'Asia/Manila'), p.total::bigint, 'zoho', p.id, false
+      from past_order p where p.customer_id in (${ids}) and p.status <> 'void'
+    )`;
+}
+
 /** Every order that came through a doctor (only those on `seats`, when given): seat, the doctor
- *  and their key, the day, the total (centavos), the CRM's doctor (when known), the Source, the
- *  buyer (the doctor dispensing, or the patient a doctor sent), and the order itself: where it is
- *  kept ('crm' or 'zoho'), its id there, its number and its status. */
+ *  and their key (doctorKey), the day, the total (centavos), the CRM's doctor (when known), the
+ *  Source, the buyer (the doctor dispensing, or the patient a doctor sent), and the order itself:
+ *  where it is kept ('crm' or 'zoho'), its id there, its number and its status. */
 export function doctorOrders(seats?: SQL): SQL {
   const crmSeats = seats ? sql`and o.seat_id in (${seats})` : sql``;
   const zohoSeats = seats ? sql`and zs.seat_id in (${seats})` : sql``;
   const placed = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   return sql`(
-      select o.seat_id as seat, coalesce(d.name, c.name) as doctor, lower(trim(coalesce(d.name, c.name))) as dkey, ${placed} as day,
+      select o.seat_id as seat, coalesce(d.name, c.name) as doctor,
+        ${doctorKey(sql`coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end)`, sql`coalesce(d.name, c.name)`)} as dkey, ${placed} as day,
         o.total::float8 as total, coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end) as doctor_id,
         -- A guarantee letter's order is a referral's whatever its Source says (as Orders by person
         -- counts it): an order PAP places from a handed-over case has no Source (Codex's review, 28 Nov).
@@ -35,7 +79,8 @@ export function doctorOrders(seats?: SQL): SQL {
       from sales_order o join customer c on c.id = o.customer_id left join customer d on d.id = o.doctor_id
       where o.status not in ('draft', 'cancelled') and (o.doctor_id is not null or c.kind = 'doctor') ${crmSeats}
       union all
-      select zs.seat_id, coalesce(nullif(trim(p.doctor), ''), c.name), lower(trim(coalesce(nullif(trim(p.doctor), ''), c.name))), p.ordered_on,
+      select zs.seat_id, coalesce(nullif(trim(p.doctor), ''), c.name),
+        ${doctorKey(sql`case when nullif(trim(p.doctor), '') is null and c.kind = 'doctor' then c.id end`, sql`coalesce(nullif(trim(p.doctor), ''), c.name)`)}, p.ordered_on,
         p.total::float8, case when nullif(trim(p.doctor), '') is null and c.kind = 'doctor' then c.id end, p.source,
         p.customer_id, 'zoho', p.id, p.code, p.status
       from past_order p join zoho_seller zs on zs.name = p.seller left join customer c on c.id = p.customer_id

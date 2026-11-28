@@ -1,0 +1,234 @@
+import type { OrderWays, TeamBoard, TeamSeatCard } from "@2mg/api/types";
+import { describe, expect, it } from "vitest";
+import {
+  dailyNeed,
+  dayOfMonth,
+  fieldWaits,
+  homeAddress,
+  listWords,
+  MY_KPIS_AT,
+  monthDays,
+  ordersNowLine,
+  tabOf,
+  targetStanding,
+  teamWords,
+} from "./head-home";
+import { TONE, toneOf } from "./pace";
+
+// Javed's Home as the designer drew it (28 Nov): "Needs you today", then the five numbers and the
+// team as tabs. Its pure parts: the tab in the address, the boxes' counts and lines.
+
+const seat = (over: Partial<TeamSeatCard> & { seatId: number }): TeamSeatCard =>
+  ({
+    login: null,
+    unitId: 2,
+    title: "MedRep",
+    moduleLabel: "MedRep",
+    lead: false,
+    area: null,
+    person: null,
+    acting: null,
+    target: null,
+    sold: 0,
+    today: 0,
+    collected: 0,
+    placed: 0,
+    placedValue: 0,
+    delivered: 0,
+    newCustomers: 0,
+    spark: [],
+    stages: { management: 0, finance: 0, dispatch: 0, road: 0, held: 0, sentBack: 0 },
+    oldest: null,
+    owed: 0,
+    overdue: 0,
+    customers: 0,
+    lastOrderAt: null,
+    ...over,
+  }) as TeamSeatCard;
+
+const part = { orders: 0, value: 0 };
+const person = (seatId: number, hq: string, name: string | null, more: { online?: boolean; own?: boolean } = {}): OrderWays["people"][number] => ({
+  ...part,
+  seatId,
+  hq,
+  person: name,
+  personId: seatId + 100,
+  online: Boolean(more.online),
+  own: more.own,
+  referral: part,
+  dispense: part,
+  others: part,
+  from: [],
+});
+
+describe("the Home's tab in the address", () => {
+  it("is Sales unless the address names another of its six", () => {
+    expect(tabOf(null)).toBe("sales");
+    expect(tabOf("team")).toBe("team");
+    expect(tabOf("online")).toBe("online");
+    expect(tabOf("whatever")).toBe("sales");
+  });
+
+  it("stays as the month arrows move, and this month's Sales is the plain Home", () => {
+    expect(homeAddress("/", null, null)).toBe("/");
+    expect(homeAddress("/", "2026-10", null)).toBe("/?month=2026-10");
+    expect(homeAddress("/", null, "team")).toBe("/?tab=team");
+    expect(homeAddress("/", "2026-10", "money")).toBe("/?month=2026-10&tab=money");
+    expect(homeAddress("/", null, "sales")).toBe("/");
+    expect(homeAddress("/", "2026-10", "nonsense")).toBe("/?month=2026-10");
+  });
+
+  it("puts My KPIs in the Sales tab, as Aryan picked on 28 Nov", () => {
+    expect(MY_KPIS_AT).toBe("sales-tab");
+  });
+});
+
+describe("the month's days", () => {
+  it("are the 1st to the month's last day", () => {
+    expect(monthDays("2026-11")).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(monthDays("2026-12")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(monthDays("2026-02")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(monthDays("2028-02")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
+  });
+
+  it("count the pace's day as the team tree's legend does", () => {
+    expect(dayOfMonth({ today: "2026-11-29", from: "2026-11-01", days: 30 })).toBe(29);
+    expect(dayOfMonth({ today: "2026-11-01", from: "2026-11-01", days: 30 })).toBe(1);
+    expect(dayOfMonth({ today: "2026-12-05", from: "2026-11-01", days: 30 })).toBe(30);
+  });
+});
+
+describe("Orders right now", () => {
+  const now = Date.parse("2026-11-28T16:00:00Z");
+  const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  it("says what waits for a decision, the oldest and the late ones", () => {
+    const board = {
+      stagesNow: { management: 8, finance: 3, dispatch: 1, road: 0, held: 0, sentBack: 0 },
+      seats: [
+        seat({ seatId: 1, oldest: { status: "pending_approval", since: hoursAgo(12) } }),
+        seat({ seatId: 2, oldest: { status: "finance_check", since: hoursAgo(3) } }),
+        // On hold is stopped, not open at a step: not the oldest open order.
+        seat({ seatId: 3, oldest: { status: "on_hold", since: hoursAgo(90) } }),
+      ],
+      needs: [{ kind: "late" }, { kind: "overdue" }] as TeamBoard["needs"],
+    };
+    expect(ordersNowLine(board, now)).toEqual({ line: "11 waiting for a decision · oldest 12h · 1 late", late: 1, decide: 11 });
+  });
+
+  it("says so when nothing waits", () => {
+    const board = { stagesNow: { management: 0, finance: 0, dispatch: 2, road: 0, held: 0, sentBack: 0 }, seats: [], needs: [] };
+    expect(ordersNowLine(board, now).line).toBe("Nothing waiting for a decision");
+  });
+
+  it("names the desks with nothing in one line", () => {
+    expect(listWords([])).toBe("");
+    expect(listWords(["on the road"])).toBe("on the road");
+    expect(listWords(["on the road", "on hold"])).toBe("on the road or on hold");
+    expect(listWords(["on the road", "on hold", "sent back"])).toBe("on the road, on hold or sent back");
+  });
+});
+
+describe("Behind on target", () => {
+  // Day 29 of 30: the pace is 97%, far behind is under half of it.
+  const pace = 29 / 30;
+  const people = [
+    person(1, "TAFT", "Marwin Dy"),
+    person(2, "NCL", "Gienel Carlos"),
+    person(3, "KALAW", "Angelica Mae Saludes"),
+    person(4, "EAST AVE", "Merry Joyce Sebastian"),
+    person(9, "Own work", "Javed Shaikh", { own: true }),
+    person(7, "ON SITE", "Mary Jane Viñas", { online: true }),
+    person(8, "DAVAO", null),
+  ];
+  const board = {
+    pace,
+    seats: [
+      seat({ seatId: 1, target: 190_000_000, sold: 31_100 }),
+      seat({ seatId: 2, target: 210_000_000, sold: 0 }),
+      seat({ seatId: 3, target: 60_000_000, sold: 59_000_000 }), // on pace
+      seat({ seatId: 4, target: 150_000_000, sold: 100_000_000 }), // behind: 67%
+      seat({ seatId: 9, target: null, sold: 16_660, lead: true }), // own work: no target, no bar
+      seat({ seatId: 7, target: 50_000_000, sold: 21_559 }),
+      // DAVAO has no seat on the board: Orders by person shows no bar for it either.
+    ],
+  };
+
+  it("counts the HQs whose bar on Orders by person is red, by the one pace rule", () => {
+    const standing = targetStanding(people, board);
+    expect(standing.rows.map((row) => row.hq)).toEqual(["TAFT", "NCL", "KALAW", "EAST AVE", "ON SITE"]);
+    expect(standing.far.map((row) => row.hq)).toEqual(["TAFT", "NCL", "ON SITE"]);
+    expect(standing.behind.map((row) => row.hq)).toEqual(["EAST AVE"]);
+    expect(standing.on.map((row) => row.hq)).toEqual(["KALAW"]);
+    // The same count as the red bars Orders by person draws for these rows.
+    const red = people.filter((one) => {
+      const card = board.seats.find((s) => s.seatId === one.seatId);
+      return card?.target ? TONE[toneOf(card.sold, card.target, pace)].bar === "bg-rose-500" : false;
+    });
+    expect(standing.far.length).toBe(red.length);
+  });
+
+  it("lists those not on pace by what they still have to sell, most first", () => {
+    const { mostToGo } = targetStanding(people, board);
+    expect(mostToGo.map((row) => [row.hq, row.gap])).toEqual([
+      ["NCL", 210_000_000],
+      ["TAFT", 190_000_000 - 31_100],
+      ["EAST AVE", 50_000_000],
+      ["ON SITE", 50_000_000 - 21_559],
+    ]);
+  });
+
+  it("puts the field's HQs first, then a lead's own work, then the Online desk's, as Orders by person does", () => {
+    const mixed = [person(7, "ON SITE", "Mary Jane Viñas", { online: true }), person(2, "NCL", "Gienel Carlos")];
+    expect(targetStanding(mixed, board).rows.map((row) => row.hq)).toEqual(["NCL", "ON SITE"]);
+  });
+});
+
+describe("the field today", () => {
+  it("lists only what waits, each opening its list", () => {
+    expect(fieldWaits({ reports: 0, judge: 0, plans: 0, plansMonth: null, deviations: 0, expenses: 0 })).toEqual([]);
+    expect(fieldWaits({ reports: 2, judge: 0, plans: 1, plansMonth: "2026-12", deviations: 0, expenses: 3 })).toEqual([
+      { n: 2, label: "Day reports to see", to: "/field/reports?view=day-reports" },
+      { n: 1, label: "Tour plans to approve", to: "/field/plan?view=team&month=2026-12" },
+      { n: 3, label: "Expenses to approve", to: "/visits/expenses?waiting=1" },
+    ]);
+  });
+});
+
+describe("the Sales tab's number", () => {
+  const target = (sold: number, goal: number | null, daysGone: number) => ({
+    daysInMonth: 30,
+    daysGone,
+    total: { target: goal, sold, today: 0 },
+  });
+  it("is what a day is needed to reach the target, as the five numbers said it", () => {
+    expect(dailyNeed(target(69_288, 1_265_052_700, 29))).toMatchObject({
+      value: "₱12.6M",
+      unit: "a day",
+      sub: "to reach the target · ₱12.6M to go in 1 day",
+    });
+    expect(dailyNeed(target(0, 300_000_000, 20))).toMatchObject({ value: "₱300K", sub: "to reach the target · ₱3M to go in 10 days" });
+  });
+  it("says a dash while reading, and when there is no target or it is reached", () => {
+    expect(dailyNeed(undefined).value).toBe("—");
+    expect(dailyNeed(target(5, null, 3)).value).toBe("No target");
+    expect(dailyNeed(target(500, 400, 3)).value).toBe("Reached");
+    expect(dailyNeed(target(100, 400, 30))).toMatchObject({ value: "₱3", unit: null, sub: "to go, the last day" });
+  });
+});
+
+describe("the Team tab's heading", () => {
+  it("counts the people and the teams right under him, as Whole business does", () => {
+    const board = {
+      rootIds: [1],
+      units: [
+        { id: 1, name: "Prescription Business", kind: "team", parentId: null, leadSeatId: 10, division: null },
+        { id: 2, name: "RX Business", kind: "team", parentId: 1, leadSeatId: 11, division: "RX Business" },
+        { id: 3, name: "MD Telesales", kind: "team", parentId: 1, leadSeatId: 12, division: "MD Telesales" },
+        { id: 4, name: "Empty box", kind: "team", parentId: 1, leadSeatId: null, division: null },
+      ] as TeamBoard["units"],
+      seats: [seat({ seatId: 10, unitId: 1 }), seat({ seatId: 11, unitId: 2 }), seat({ seatId: 12, unitId: 3 })],
+      totals: { people: 15 } as TeamBoard["totals"],
+    };
+    expect(teamWords(board)).toBe("15 people in 2 teams");
+  });
+});

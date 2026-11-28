@@ -1020,11 +1020,16 @@ function ownDesk(me: Me): Space {
                 { to: "/rx/business", label: "My prescriptions", icon: Stethoscope },
                 // The doctors' tiers above plan the route; this is every customer, hospitals and KBLs too.
                 customersLink("All my customers", Building2),
+                // His guarantee-letter patients, worked by PAP (29 Nov, the walk: the page was reached
+                // only from the order form's letter band).
+                { to: "/pap", label: "My patients with PAP", icon: HeartHandshake },
               ],
               "Doctors",
             ),
             fieldFolder("Calls", "My doctor calls"),
-            numbersFolder(),
+            // What his customers owe, Collections' one split (29 Nov, the walk: the Home's "To
+            // collect" opened nothing and Collections was in no menu).
+            folder("My numbers", Gauge, [{ to: "/my/score", label: "My score", icon: Gauge }, salesLink, collectionsLink], "Numbers"),
           ]),
           cta: newOrder,
           // Log a call opens My day: Start working, the visits, Stop working (Aryan, 20 Nov).

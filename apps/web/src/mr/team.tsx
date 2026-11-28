@@ -126,12 +126,17 @@ export function TeamHome() {
       <TeamSwitch field />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Figure label="Field employees" value={t.people} />
-        <Figure label="Doctors" value={data.clients.doctors} to="/field/clients?kind=doctor&scope=team" />
+        {/* One or many in the words (29 Nov, the walk: "1 Hospitals", "1 Drugstores, distributors"). */}
+        <Figure label={t.people === 1 ? "Field employee" : "Field employees"} value={t.people} />
+        <Figure label={data.clients.doctors === 1 ? "Doctor" : "Doctors"} value={data.clients.doctors} to="/field/clients?kind=doctor&scope=team" />
         {/* The page it opens says "Drugstores, distributors (KBLs)": the tile says the same (28 Nov,
             the walk: it said "Firms"). */}
-        <Figure label="Drugstores, distributors" value={data.clients.firms} to="/field/clients?kind=firm&scope=team" />
-        <Figure label="Hospitals" value={data.clients.hospitals} to="/field/clients?kind=hospital&scope=team" />
+        <Figure
+          label={data.clients.firms === 1 ? "Drugstore or distributor" : "Drugstores, distributors"}
+          value={data.clients.firms}
+          to="/field/clients?kind=firm&scope=team"
+        />
+        <Figure label={data.clients.hospitals === 1 ? "Hospital" : "Hospitals"} value={data.clients.hospitals} to="/field/clients?kind=hospital&scope=team" />
       </div>
 
       {/* The Field visits pages off the menu, a press away (Aryan, 28 Nov: "are this many needed? how
@@ -191,9 +196,11 @@ export function TeamHome() {
                       {one.started ? (one.ended ? "Day closed" : one.onBreak ? "On a break" : "Present") : "Absent"}
                     </span>
                     {one.started && (
+                      // "Head quarter · Manila · since 12:01 AM" (29 Nov, the walk: it read "Head quarter-Manila At: 12:01 AM").
                       <span className="block text-xs text-slate-600">
-                        {one.workType ? WORK_WORDS[one.workType] : ""}
-                        {one.cities.length ? `-${one.cities.join(", ")}` : ""} At: {clockOf(one.started)}
+                        {[one.workType ? WORK_WORDS[one.workType] : null, one.cities.length ? one.cities.join(", ") : null, `since ${clockOf(one.started)}`]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     )}
                     {one.report === "sent" && <span className="block text-[11px] font-semibold text-amber-700">Report to see</span>}

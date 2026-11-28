@@ -59,3 +59,37 @@ describe("customers to call", () => {
     await expect(reorders(db, { ...admin, role: "finance" } as Me, {})).rejects.toThrow(/sellers/);
   });
 });
+
+describe("a doctor's refill counts the patients he sent (29 Nov, Aryan's \"count both\")", () => {
+  it("takes his last order from his own and his patients' orders, and a day set by hand after it", async () => {
+    const { refillOf } = await import("./reorders");
+    // He bought in the old system 40 days ago; a patient he sent ordered here 3 days ago.
+    const [doctor] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Dr. Refill Both', 'doctor', 'Pasig', ${admin.id}) returning id::int as id`,
+    );
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Refill Both Patient', 'patient', 'Pasig', ${admin.id}) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into past_order (zoho_id, code, customer_id, ordered_on, status, total)
+        values ('refill-both-0', 'SO-REFILL-BOTH', ${doctor?.id}, ${addDays(todayManila(), -40)}::date, 'closed', 100000)`,
+    );
+    const sent = addDays(todayManila(), -3);
+    await db.execute(
+      sql`insert into sales_order (customer_id, doctor_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${patient?.id}, ${doctor?.id}, ${admin.id}, ${admin.id}, 'pending_approval', 'advance', 7500, (${sent}::date + time '10:00') at time zone 'Asia/Manila')`,
+    );
+    const refill = await refillOf(db, admin, doctor?.id as number);
+    expect(refill.lastOn).toBe(sent);
+    expect(refill.orders).toBe(2);
+    // On Customers to call he is not late (40 days without his own order): a patient he sent ordered.
+    const late = await reorders(db, admin, { state: "late" });
+    expect(late.rows.some((row) => row.customerId === doctor?.id)).toBe(false);
+    // A day set by hand after that order wins, until his next order.
+    const day = addDays(todayManila(), 9);
+    await db.execute(sql`update customer set next_refill_on = ${day}::date, refill_set_by = ${admin.id}, refill_set_at = now() where id = ${doctor?.id}`);
+    expect((await refillOf(db, admin, doctor?.id as number)).nextOn).toBe(day);
+  });
+});

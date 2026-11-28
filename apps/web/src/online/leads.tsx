@@ -653,6 +653,12 @@ function LeadCardItem({ card }: { card: LeadCard }) {
               <span className="truncate">From {card.cameFrom}</span>
             </span>
           )}
+          {/* The doctor who sent the patient (29 Nov: the cards didn't say which doctor). */}
+          {card.doctor && (
+            <span className="inline-flex min-w-0 items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700" title="The doctor who sent the patient: the order names them">
+              <span className="truncate">Sent by {/^dr\.?\s/i.test(card.doctor) ? card.doctor : `Dr. ${card.doctor}`}</span>
+            </span>
+          )}
           {card.order && (
             <span
               className="inline-flex min-w-0 items-center gap-1"

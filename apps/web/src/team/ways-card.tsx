@@ -32,7 +32,9 @@ const day = (value: string) =>
   new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-PH")} ${n === 1 ? one : many}`;
 
-function useWays(month: string) {
+/** The month's orders by way and by person (`month` "" for this one): Orders by person's rows, which
+ *  Javed's "Behind on target" box counts too (28 Nov). */
+export function useWays(month: string) {
   return useQuery({
     queryKey: ["team", "ways", month],
     queryFn: () => api<OrderWays>(`/api/team/ways${month ? `?month=${month}` : ""}`),

@@ -11,7 +11,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoTeam, seedPapRep } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { Me, OrderWays, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
+import type { Me, OrderWays, RxDay, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -216,6 +216,8 @@ describe("a head's business at a glance", () => {
     }).toEqual({ thisMonth: 3, lastMonth: 2, newDoctors: 1, cameBack: 1 });
     // The one to chase, with the HQ of the latest order, its last day, its orders and their value.
     expect(after.stopped.find((one) => one.name === "Dr. Health Gone")).toEqual({
+      // A name typed on a Zoho order has no record: known by that name (29 Nov, doctorKey).
+      key: "dr. health gone",
       name: "Dr. Health Gone",
       hq: "Cebu",
       customerId: null,
@@ -232,6 +234,8 @@ describe("a head's business at a glance", () => {
     // The ones who came back, by name, as many as the count (28 Nov: each count opens what it
     // counted): this month's orders, the doctor's own page when they are a customer.
     expect(after.back.find((one) => one.name === "Dr. Health Back")).toEqual({
+      // A doctor on file is known by their record (29 Nov).
+      key: `cus:${back}`,
       name: "Dr. Health Back",
       hq: "Cebu",
       customerId: back,
@@ -247,6 +251,7 @@ describe("a head's business at a glance", () => {
     const daniel = await read<TeamDoctorsMonth>("daniel", "/api/team/doctors-month");
     expect(daniel.lastMonth - danielBefore.lastMonth).toBe(1);
     expect(daniel.stopped.find((one) => one.name === "Dr. Health Elsewhere")).toEqual({
+      key: "dr. health elsewhere",
       name: "Dr. Health Elsewhere",
       hq: "Pasay",
       customerId: null,
@@ -255,6 +260,13 @@ describe("a head's business at a glance", () => {
       orders: 1,
     });
     expect(daniel.stopped.some((one) => one.name === "Dr. Health Gone")).toBe(false);
+    // Joy's "To chase" on My doctors is the head's list for her HQ: the same query (29 Nov).
+    const day = await read<RxDay>("joy", "/api/rx/day");
+    const cebu = after.stopped.filter((one) => one.hq === "Cebu");
+    expect(day.chase?.map(({ key, name, value, orders, lastOn }) => ({ key, name, value, orders, lastOn }))).toEqual(
+      expect.arrayContaining(cebu.map(({ key, name, value, orders, lastOn }) => ({ key, name, value, orders, lastOn }))),
+    );
+    expect(day.chase?.find((one) => one.key === "dr. health gone")).toMatchObject({ customerId: null, value: 110000, orders: 2 });
   });
 
   it("gives the Online desk's month: enquiries, first replies within 15 minutes, where they stand, waiting and why lost", async () => {

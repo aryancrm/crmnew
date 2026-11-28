@@ -117,7 +117,8 @@ function CallReports({ missed }: { missed: boolean }) {
               <span className="min-w-0 flex-1">
                 <span className="flex justify-between gap-2"><b className="truncate">{one.client.name}</b><StatePill visit={one} /></span>
                 <span className="flex justify-between gap-2 text-xs text-slate-500"><span>{one.client.city}</span><span>{dayWords(one.day)}</span></span>
-                <span className="block text-xs text-slate-600">Emp name: {named(one.person.id, one.person.name)}</span>
+                {/* Whose visit, only on a team's list: his own report named him on every row (29 Nov). */}
+                {data.people.length > 0 && <span className="block text-xs text-slate-600">{named(one.person.id, one.person.name)}</span>}
               </span>
             </button>
           </li>
@@ -184,7 +185,8 @@ function Attendance() {
   });
   const data = query.data;
   if (!data) return <PageState query={query} what="the attendance" />;
-  const blank = new Date(`${data.month}-01T00:00:00Z`).getUTCDay();
+  // Monday first, as every week is counted (29 Nov).
+  const blank = (new Date(`${data.month}-01T00:00:00Z`).getUTCDay() + 6) % 7;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-3">
       <MrHead title="Attendance report" back="/field/reports" sub={named(data.person.id, data.person.name)} />
@@ -203,7 +205,7 @@ function Attendance() {
         {Object.values(MARKS).map((one) => <div key={one.label} className={`${one.tone} py-1.5`}>{one.label.toUpperCase()}</div>)}
       </div>
       <div className={`${CARD} grid grid-cols-7 p-2 text-center text-sm`}>
-        {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((one) => <div key={one} className="py-1 text-xs font-semibold text-slate-600">{one}</div>)}
+        {["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((one) => <div key={one} className="py-1 text-xs font-semibold text-slate-600">{one}</div>)}
         {Array.from({ length: blank }, (_, at) => <div key={`b${at}`} />)}
         {data.days.map((one) => (
           <div
@@ -240,6 +242,15 @@ function LeadLists({ judge }: { judge: boolean }) {
   const query = useQuery({ queryKey: ["mr", "queue", unit], queryFn: () => api<LeadQueue>(withUnit("/api/mr/team/queue", unit)) });
   // Each person after their HQ (Aryan's phase 5, PLAN 269).
   const { named } = useHqNames();
+  const queries = useQueryClient();
+  const action = useAction();
+  // "Mark seen" right on the row (29 Nov, the flow: two presses a report less); the report itself
+  // stays a press away for a word to the MedRep.
+  const markSeen = (personId: number, day: string) =>
+    action.run(async () => {
+      await api("/api/mr/day/report/seen", { body: { person: personId, day, note: null } });
+      await queries.invalidateQueries({ queryKey: ["mr"] });
+    });
   if (!query.data) return <PageState query={query} what="the list" />;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
@@ -256,13 +267,17 @@ function LeadLists({ judge }: { judge: boolean }) {
               </li>
             ))
           : query.data.reports.map((one) => (
-              <li key={`${one.personId}-${one.day}`}>
-                <Link to={`/field/day-report?person=${one.personId}&day=${one.day}`} className={`${CARD} block p-3 text-sm hover:border-sky-300`}>
+              <li key={`${one.personId}-${one.day}`} className={`${CARD} flex items-center gap-2 p-1.5 pl-3 text-sm hover:border-sky-300`}>
+                <Link to={`/field/day-report?person=${one.personId}&day=${one.day}`} className="min-w-0 flex-1 py-1.5">
                   <b>{named(one.personId, one.name)}</b> · {dayWords(one.day)} · {one.done} closed{one.missed ? ` · ${one.missed} missed` : ""}
                 </Link>
+                <Button small disabled={action.busy} onClick={() => markSeen(one.personId, one.day)}>
+                  Mark seen
+                </Button>
               </li>
             ))}
       </ul>
+      <Problem message={action.problem?.message} />
       {(judge ? query.data.judge : query.data.reports).length === 0 && (
         <div className={CARD}>
           <EmptyState title="Nothing waiting.">
@@ -306,7 +321,8 @@ export function MrFollowUpsPage() {
             <span className="min-w-0">
               <b className={one.status === "open" && one.dueOn < today ? "text-rose-700" : ""}>{dayWords(one.dueOn)}</b> · {FOLLOW_UP_WORDS[one.kind]}: {one.what}
               <span className="block text-xs text-slate-500">
-                <Link to={`/field/clients/${one.client.id}`} className="hover:underline">{one.client.name}</Link> · {named(one.person.id, one.person.name)}
+                <Link to={`/field/clients/${one.client.id}`} className="hover:underline">{one.client.name}</Link>
+                {one.person.id !== me?.id && <> · {named(one.person.id, one.person.name)}</>}
                 {one.doneNote ? ` · ${one.doneNote}` : ""}
               </span>
             </span>
@@ -333,16 +349,24 @@ export function MrFollowUpsPage() {
 
 export function MrHolidaysPage() {
   const year = manilaToday().slice(0, 4);
-  const query = useQuery({ queryKey: ["mr", "holidays", year], queryFn: () => api<{ rows: { day: string; name: string; kind: string }[] }>(`/api/mr/holidays?year=${year}`) });
+  const query = useQuery({
+    queryKey: ["mr", "holidays", year],
+    queryFn: () => api<{ rows: { day: string; name: string; kind: string; local?: boolean }[] }>(`/api/mr/holidays?year=${year}`),
+  });
   if (!query.data) return <PageState query={query} what="the holidays" />;
+  // His own holidays, as his attendance counts them: the national ones and his town's (29 Nov).
+  const local = query.data.rows.filter((one) => one.local).length;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-3">
-      <MrHead title="Holidays" back="/field" sub={year} />
+      <MrHead title="Holidays" back="/field" sub={`${year} · the national holidays${local ? ` and ${local} of your town's own` : ""}, as your attendance counts them`} />
       <ul className={`${CARD} divide-y divide-slate-100`}>
         {query.data.rows.map((one) => (
           <li key={one.day} className="flex justify-between gap-2 px-4 py-2.5 text-sm">
-            <span>{one.name}</span>
-            <span className="text-slate-500">{dayWords(one.day)}{one.kind === "special" ? " · special" : ""}</span>
+            <span className="min-w-0">
+              {one.name}
+              {one.local && <span className="ml-1.5 rounded bg-teal-50 px-1.5 text-[11px] font-semibold text-teal-800">Your town's</span>}
+            </span>
+            <span className="shrink-0 text-slate-500">{dayWords(one.day)}{one.kind === "special" ? " · special" : ""}</span>
           </li>
         ))}
       </ul>

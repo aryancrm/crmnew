@@ -43,7 +43,7 @@ import {
 } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Check, Gift, MapPin, Navigation, Plus, ShoppingCart, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { GiveSamplesDialog } from "../inventory/samples";
@@ -143,6 +143,10 @@ function WorkTheCall({ data }: { data: VisitPage }) {
   const [objectiveNote, setObjectiveNote] = useState(v.objectiveNote ?? "");
   const [partners, setPartners] = useState<number[]>(v.workingWith.map((one) => one.id));
   const [priority, setPriority] = useState<number | null>(v.priority);
+  const [more, setMore] = useState(false);
+  const partnerWords = partners.length
+    ? data.partners.filter((one) => partners.includes(one.id)).map((one) => (one.hq ? `${one.hq} · ${one.name}` : one.name)).join(", ")
+    : "nobody";
   const [open, setOpen] = useState<"skip" | "move" | null>(null);
   const [starting, setStarting] = useState(false);
   // Today's field day: undefined while it loads, null when not started.
@@ -176,23 +180,45 @@ function WorkTheCall({ data }: { data: VisitPage }) {
           <Label text="Call objective remark">
             <input className={FIELD} value={objectiveNote} onChange={(event) => setObjectiveNote(event.target.value)} placeholder="What you want from this call" />
           </Label>
-          {data.partners.length > 0 && (
-            <Label text="Working with">
-              <Choices
-                options={data.partners.map((one) => ({ key: String(one.id), label: one.hq ? `${one.hq} · ${one.name}` : one.name }))}
-                value={partners.map(String)}
-                onChange={(next) => setPartners(next.map(Number))}
-                many
-              />
-            </Label>
+          {/* Working with and the priority under one line, opened with a press (29 Nov, the flow: on
+              a phone I'M HERE sat two screens down after 29 choices). */}
+          {more ? (
+            <>
+              {data.partners.length > 0 && (
+                <Label text="Working with">
+                  <Choices
+                    options={data.partners.map((one) => ({ key: String(one.id), label: one.hq ? `${one.hq} · ${one.name}` : one.name }))}
+                    value={partners.map(String)}
+                    onChange={(next) => setPartners(next.map(Number))}
+                    many
+                  />
+                </Label>
+              )}
+              <Label text="Priority">
+                <Choices
+                  options={[{ key: "1", label: "High" }, { key: "2", label: "Usual" }, { key: "3", label: "Low" }]}
+                  value={priority ? [String(priority)] : []}
+                  onChange={(next) => setPriority(next[0] ? Number(next[0]) : null)}
+                />
+              </Label>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMore(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-[13px] hover:border-sky-300"
+            >
+              <span className="min-w-0 text-slate-600">
+                {data.partners.length > 0 && (
+                  <>
+                    Working with <b className="font-semibold text-slate-800">{partnerWords}</b> ·{" "}
+                  </>
+                )}
+                Priority <b className="font-semibold text-slate-800">{priority === 1 ? "high" : priority === 3 ? "low" : priority === 2 ? "usual" : "not set"}</b>
+              </span>
+              <span className="shrink-0 font-semibold text-sky-700">Change</span>
+            </button>
           )}
-          <Label text="Priority">
-            <Choices
-              options={[{ key: "1", label: "High" }, { key: "2", label: "Usual" }, { key: "3", label: "Low" }]}
-              value={priority ? [String(priority)] : []}
-              onChange={(next) => setPriority(next[0] ? Number(next[0]) : null)}
-            />
-          </Label>
           {!v.checkedInAt && (
             <div className="flex flex-wrap gap-2">
               <Button small disabled={action.busy || objectives.length === 0} onClick={savePlan}>Save</Button>
@@ -206,7 +232,9 @@ function WorkTheCall({ data }: { data: VisitPage }) {
       <Step n={2} title="I'm here" done={Boolean(v.checkedInAt)}>
         {v.checkedInAt ? (
           <div className="text-[13px] text-slate-700">
-            Checked in at {clockOf(v.checkedInAt)} · <PlaceLink place={v.checkInPlace} />
+            {/* One plain line (29 Nov, the walk: "no place shared place not pinned yet"). */}
+            Checked in at {clockOf(v.checkedInAt)} ·{" "}
+            {v.checkInPlace ? <PlaceLink place={v.checkInPlace} /> : <span className="text-slate-500">the phone's place wasn't shared</span>}
             {v.distanceM !== null ? (
               v.distanceM > NEAR ? (
                 <span className="ml-1 rounded bg-rose-50 px-1 text-[11px] font-semibold text-rose-700">Away from the place · {distanceWords(v.distanceM)}</span>
@@ -214,7 +242,7 @@ function WorkTheCall({ data }: { data: VisitPage }) {
                 <span className="ml-1 rounded bg-emerald-50 px-1 text-[11px] font-semibold text-emerald-700">At the place</span>
               )
             ) : (
-              <span className="ml-1 text-xs text-slate-400">{v.client.pinned ? "no place shared" : "place not pinned yet"}</span>
+              v.checkInPlace && !v.client.pinned && <span className="ml-1 text-xs text-slate-400">· the customer's place isn't pinned yet</span>
             )}
             {!v.client.pinned && v.checkInPlace && <PinButton visitId={v.id} />}
           </div>
@@ -308,6 +336,13 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
   const ordered = data.placed.some((one) => one.status !== "cancelled");
   const [nature, setNature] = useState<Nature | null>(kept.nature ?? (ordered ? "business" : null));
   const [outcome, setOutcome] = useState<Outcome | null>(kept.outcome ?? (ordered ? "business" : null));
+  // Back from Add order, the visit's order shows only once the page reloads it: picked then too
+  // (29 Nov, the walk: "What came of it?" and the nature were still to answer after the order).
+  useEffect(() => {
+    if (!ordered) return;
+    setNature((now) => now ?? "business");
+    setOutcome((now) => now ?? "business");
+  }, [ordered]);
   const [productive, setProductive] = useState<Productive | null>(kept.productive ?? null);
   const [chance, setChance] = useState(kept.chance ?? "");
   const [chanceOn, setChanceOn] = useState(kept.chanceOn ?? "");

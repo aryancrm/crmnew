@@ -14,7 +14,7 @@
 import type { OrderDetail, OrderHistory } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { AGENCIES, ROADS } from "../online/parts";
@@ -296,43 +296,74 @@ export function OrderJourney({
       </div>
       {!cancelled && (
         <>
-          {/* Phones: the same road as a row of stops. */}
-          <div
-            role="group"
-            aria-label="Order journey steps"
-            className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 bg-slate-50/50 px-4 py-3 sm:hidden"
-          >
+          {/* Phones: the same road as a list, each stop with who and when (29 Nov, the walk: the
+              page said its steps three times; this one list replaces the side list "Where the
+              order is", whose who and when it now carries). A stop opens its step below. */}
+          <ol aria-label="Order journey steps" className="flex flex-col border-t border-slate-100 bg-slate-50/50 px-3 py-2 sm:hidden">
             {stops
               .filter((stop) => !stop.faint)
-              .map((stop, index) => (
-                <Fragment key={stop.key}>
-                  {index > 0 && <ChevronRight aria-hidden="true" className="size-3 shrink-0 text-slate-300" />}
+              .map((stop, index, shown) => (
+                <li key={stop.key} className="relative">
+                  {index < shown.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-8 bottom-0 left-[1.15rem] w-0.5 ${stop.state === "done" ? "bg-brand" : "bg-slate-200"}`}
+                    />
+                  )}
                   <button
                     type="button"
                     disabled={!canOpen(stop.step)}
                     onClick={() => open(stop)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
-                      stop.state === "current" || stop.state === "missing"
-                        ? "border-amber-300 bg-amber-50 text-amber-900"
-                        : stop.state === "held"
-                          ? "border-rose-300 bg-rose-50 text-rose-800"
-                          : "border-slate-200 text-slate-600"
-                    }`}
+                    className="relative flex w-full items-start gap-2.5 rounded-xl px-1.5 py-1.5 text-left enabled:hover:bg-white"
                   >
-                    {stop.state === "done" ? (
-                      <Check className="size-3 text-emerald-700" />
-                    ) : stop.state === "missing" || stop.state === "held" ? (
-                      <span className={`font-bold ${stop.state === "held" ? "text-rose-600" : "text-amber-600"}`}>!</span>
-                    ) : (
+                    <span
+                      className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                        stop.state === "done"
+                          ? "bg-brand text-white"
+                          : stop.state === "current" || stop.state === "missing"
+                            ? "bg-white text-amber-600 ring-2 ring-amber-500"
+                            : stop.state === "held"
+                              ? "bg-white text-rose-600 ring-2 ring-rose-500"
+                              : "bg-white text-slate-400 ring-2 ring-slate-200"
+                      }`}
+                    >
+                      {stop.state === "done" ? (
+                        <Check className="size-3.5" />
+                      ) : stop.state === "missing" || stop.state === "held" ? (
+                        "!"
+                      ) : (
+                        <span className={`size-2 rounded-full ${stop.state === "current" ? "bg-amber-500" : "bg-slate-300"}`} />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
                       <span
-                        className={`size-1.5 rounded-full ${stop.state === "current" ? "bg-amber-500" : "bg-slate-300"}`}
-                      />
-                    )}
-                    {stop.label}
+                        className={`block text-[13px] font-semibold ${
+                          stop.state === "current" || stop.state === "missing"
+                            ? "text-amber-800"
+                            : stop.state === "held"
+                              ? "text-rose-700"
+                              : stop.state === "done"
+                                ? "text-ink"
+                                : "text-slate-500"
+                        }`}
+                      >
+                        {stop.label}
+                        {stop.state === "current" && <span className="ml-1.5 text-[11px] font-semibold text-amber-700">· now</span>}
+                      </span>
+                      {(stop.more ?? stop.hint) && (
+                        <span className="block text-[11px] leading-snug text-slate-500">{stop.more ?? stop.hint}</span>
+                      )}
+                      {stop.took && (
+                        <span className={`block text-[10px] font-semibold ${stop.took.open ? "text-amber-700" : "text-slate-400"}`}>
+                          {tookWords(stop.took)}
+                        </span>
+                      )}
+                    </span>
+                    {canOpen(stop.step) && <ChevronRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-slate-300" />}
                   </button>
-                </Fragment>
+                </li>
               ))}
-          </div>
+          </ol>
           <div className="hidden border-t border-slate-100 bg-slate-50/50 px-3 py-1 sm:block">
             <svg
               viewBox={`0 0 ${width} ${height}`}
@@ -469,7 +500,7 @@ export function OrderJourney({
 
 /** The customer's orders folded to one line under the order's head, opened as a list: a patient's
  *  on their number, a business's on the customer on file (the case page's bar). */
-export function CustomerOrders({ orderId }: { orderId: number }) {
+export function CustomerOrders({ orderId, back }: { orderId: number; back?: { from: string; label: string } }) {
   const query = useQuery({
     queryKey: ["orders", "history", orderId],
     queryFn: () => api<OrderHistory>(`/api/orders/${orderId}/history`),
@@ -485,6 +516,13 @@ export function CustomerOrders({ orderId }: { orderId: number }) {
     : null;
   const listed = history.orders.slice(0, 10);
   const more = history.ordersTotal - listed.length;
+  // The cancelled counted apart, as the customer's page counts them (29 Nov, the walk: this said
+  // "4 orders" while their page said "Orders · 3", a cancelled one being the fourth).
+  const cancelled = history.cancelledTotal ?? 0;
+  const live = history.ordersTotal - cancelled;
+  // Only live orders are numbered (Order 3, 2, 1, newest first); a cancelled one says so instead.
+  let next = live;
+  const labels = listed.map((row) => (row.status === "cancelled" ? "Cancelled" : `Order ${next--}`));
   return (
     <section className="mt-4 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -492,7 +530,7 @@ export function CustomerOrders({ orderId }: { orderId: number }) {
           type="button"
           aria-expanded={shown}
           onClick={() => setOpen(!shown)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-sm"
         >
           <ChevronDown
             className={`size-4 shrink-0 text-slate-400 transition-transform ${shown ? "rotate-180" : ""}`}
@@ -502,17 +540,20 @@ export function CustomerOrders({ orderId }: { orderId: number }) {
           <span className="shrink-0 font-semibold text-slate-900">
             {number ? `Orders on ${number}` : history.code ? `Orders on ${history.code}` : `Orders of ${history.customer}`}
           </span>
-          <span className="min-w-0 truncate text-xs text-slate-500">
+          {/* On a phone the count goes under the number, whole (29 Nov, the walk: "Orders on 0917
+              333 2211 1…" cut it). */}
+          <span className="min-w-0 text-xs text-slate-500 max-sm:basis-full max-sm:pl-6 sm:truncate">
             {[
               !number && history.code ? history.customer : "",
-              `${history.ordersTotal} ${history.ordersTotal === 1 ? "order" : "orders"}`,
+              `${live} ${live === 1 ? "order" : "orders"}`,
+              cancelled ? `${cancelled} cancelled` : "",
               latest && !shown ? `latest ${latest.code} · ${peso(latest.total)} · ${latest.statusLabel}` : "",
             ]
               .filter(Boolean)
               .join(" · ")}
           </span>
         </button>
-        <Link to={`/customers/${history.customerId}`} className="text-xs font-medium text-blue-700 hover:underline">
+        <Link to={`/customers/${history.customerId}`} state={back} className="text-xs font-medium text-blue-700 hover:underline">
           Customer page
         </Link>
       </div>
@@ -527,7 +568,9 @@ export function CustomerOrders({ orderId }: { orderId: number }) {
                     to={`/orders/${row.id}`}
                     className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs hover:bg-slate-50 ${current ? "bg-emerald-50/60" : ""}`}
                   >
-                    <span className="w-14 shrink-0 font-semibold text-slate-900">Order {history.ordersTotal - index}</span>
+                    <span className={`w-14 shrink-0 font-semibold ${row.status === "cancelled" ? "text-slate-400" : "text-slate-900"}`}>
+                      {labels[index]}
+                    </span>
                     <span className="w-20 shrink-0 text-slate-500">{dayLabel(manilaDay(row.at))}</span>
                     <span className="min-w-0 flex-1 truncate text-slate-700">{row.medicines ?? row.code}</span>
                     <span className="shrink-0 font-semibold text-slate-900 tabular-nums">{peso(row.total)}</span>
@@ -558,7 +601,7 @@ export function CustomerOrders({ orderId }: { orderId: number }) {
             })}
           </ul>
           {more > 0 && (
-            <Link to={`/customers/${history.customerId}`} className="block text-xs font-medium text-blue-700 hover:underline">
+            <Link to={`/customers/${history.customerId}`} state={back} className="block text-xs font-medium text-blue-700 hover:underline">
               {more} more on the customer page
             </Link>
           )}

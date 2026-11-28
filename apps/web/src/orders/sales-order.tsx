@@ -246,17 +246,36 @@ export function MoreInformation({
 }
 
 /** The record's own bar above the paper, as Zoho's: its number, then its buttons. */
-export function RecordBar({ title, children }: { title: string; children?: ReactNode }) {
+export function RecordBar({
+  title,
+  children,
+  back,
+}: {
+  title: string;
+  children?: ReactNode;
+  /** The one way back, when the paper belongs to a page (an order's papers go back to the order;
+   *  29 Nov, the walk: they had "Back" and "Back to the order" / "Open the order" both). */
+  back?: { to: string; label: string };
+}) {
   const navigate = useNavigate();
   return (
     <div className="mx-auto w-full max-w-[800px] print:hidden">
-      <button
-        type="button"
-        onClick={() => navigate(-1)}
-        className="mb-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-ink"
-      >
-        <ArrowLeft size={15} aria-hidden="true" /> Back
-      </button>
+      {back ? (
+        <Link
+          to={back.to}
+          className="mb-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-ink"
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> {back.label}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-ink"
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Back
+        </button>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e6e6e6] pb-3">
         <h1 className="text-[20px] font-normal text-[#21263c]">{title}</h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -305,13 +324,7 @@ export function SalesOrderPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <RecordBar title={order.code}>
-        <Link
-          to={`/orders/${order.id}`}
-          className="inline-flex h-8 items-center rounded-[10px] px-2.5 text-[13px] font-semibold text-slate-600 hover:bg-head hover:text-ink"
-        >
-          Open the order
-        </Link>
+      <RecordBar title={order.code} back={{ to: `/orders/${order.id}`, label: "Back to the order" }}>
         <SendToCustomer orderId={order.id} small />
       </RecordBar>
 

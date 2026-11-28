@@ -158,4 +158,28 @@ describe("daily sales performance", () => {
     // A seller's own report has no team page behind it.
     expect((await read<SalesPerformance>("ryan", `/api/sales-performance?from=${on(1)}&to=${today}`)).seatOf).toEqual({});
   });
+
+  it("lists what is behind a seller's own counts: his medicines (TLB) and the customers billed (29 Nov)", async () => {
+    // The walk: for one MedRep the Channels, Daily and Grand Total only repeated his one row.
+    await zohoInvoice(7, on(11), "B2B | RYAN TIED", "Zeta Drug", [["SKU-4", 40], ["SKU-5", 60]]);
+    const own = await read<SalesPerformance>("ryan", `/api/sales-performance?from=${on(1)}&to=${on(14)}`);
+    expect(own.scope).toBe("self");
+    const mine = own.mine;
+    expect(mine).toBeDefined();
+    // As many rows as his counts, and the same money as his revenue.
+    const me = own.tlb.rows.find((r) => r.key.startsWith("P"));
+    expect(mine?.medicines.length).toBe(me?.total);
+    expect(mine?.customers.length).toBe(own.billing.rows.find((r) => r.key === me?.key)?.total);
+    const revenue = own.revenue.rows.find((r) => r.key === me?.key)?.total ?? 0;
+    expect(mine?.medicines.reduce((s, one) => s + one.amount, 0)).toBe(revenue);
+    expect(mine?.customers.reduce((s, one) => s + one.amount, 0)).toBe(revenue);
+    // SKU-4 went to two customers, the most sold first; a Zoho contact opens no page.
+    expect(mine?.medicines[0]).toMatchObject({ sku: "SKU-4", customers: 2, amount: 14_000 });
+    expect(mine?.customers.map((one) => [one.name, one.customerId])).toEqual([
+      ["Epsilon Drug", null],
+      ["Zeta Drug", null],
+    ]);
+    // A lead's report has none (his people's rows are the detail there).
+    expect((await read<SalesPerformance>("daniel", `/api/sales-performance?from=${on(1)}&to=${on(14)}`)).mine).toBeUndefined();
+  });
 });

@@ -2,6 +2,7 @@
 
 import { rxBusiness } from "./business";
 import type { Hono, MiddlewareHandler } from "hono";
+import { myKpiLists } from "../orders/my-kpis";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
@@ -12,6 +13,11 @@ export function rxRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.use("/api/rx/*", signedIn);
   app.use("/api/care-groups", signedIn);
   app.use("/api/care-groups/*", signedIn);
+  app.use("/api/my/kpi-lists", signedIn);
+
+  // The rows behind My Own KPI's figures (29 Nov, walk-mr1 #13): every seller's Home card, kept
+  // here beside the MedRep's Home work (orders/my-kpis.ts); a figure pressed lists what it counts.
+  app.get("/api/my/kpi-lists", async (c) => c.json(await myKpiLists(db, c.get("me"), { month: c.req.query("month"), day: c.req.query("day") })));
 
   app.get("/api/care-groups", async (c) => c.json(await careGroups(db, c.get("me"))));
   // The prescription business: each person's day and month, the doctors prescribing, the letters.

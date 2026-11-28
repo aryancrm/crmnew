@@ -88,6 +88,8 @@ export function MrDayReportPage() {
         <Grid>
           <Item label="Allowances worked out">{peso(data.expenses.generated)}</Item>
           <Item label="Claimed">{peso(data.expenses.claimed)}</Item>
+          {/* Rejected apart, no longer claimed (29 Nov), as My expenses and My day's tile count it. */}
+          {(data.expenses.rejected ?? 0) > 0 && <Item label="Rejected">{peso(data.expenses.rejected)}</Item>}
         </Grid>
         <Link to="/visits/expenses" className="mt-2 inline-block text-xs font-semibold text-sky-700">Open expenses</Link>
       </Box>

@@ -3,6 +3,10 @@
 // what waits for Management right now, this month's invoiced sales against everyone's targets,
 // and who sold what (by MedRep, by channel) in the period. Every order, for the roles that see
 // every order; a handful of grouped queries, whatever the number of orders.
+// "Total submitted" leaves the cancelled out, in the count as in the money, as the MedRep's own Home
+// does (orders/my-kpis.ts) and the month's "orders" here always did (29 Nov, the walk: the count held
+// a cancelled order its ₱ left out); the cancelled have their own figure. The rows by MedRep and by
+// channel count the same way, so they add up to it.
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
@@ -94,22 +98,25 @@ export async function companyKpis(
     ),
     rows<CompanyKpis["byRep"][number]>(
       db,
-      sql`select rep.id::int as id, rep.name, (case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end) as channel, count(*)::int as orders,
+      sql`select rep.id::int as id, rep.name, (case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end) as channel,
+          count(*) filter (where o.status <> 'cancelled')::int as orders,
           coalesce(sum(o.total) filter (where o.status <> 'cancelled'), 0)::float8 as value,
           count(*) filter (where o.status = 'completed')::int as completed
         from sales_order o join person rep on rep.id = ${creditedTo(today)} left join channel ch on ch.id = o.channel_id
         where ${inPeriod}
         group by rep.id, rep.name, 3
+        having count(*) filter (where o.status <> 'cancelled') > 0
         order by value desc, orders desc limit 12`,
     ),
     rows<CompanyKpis["byChannel"][number]>(
       db,
       // By the target sheet's channel (the order's Division; PAP as PAP), 22 Nov.
-      sql`select coalesce((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end), 'Other') as channel, count(*)::int as orders,
+      sql`select coalesce((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end), 'Other') as channel,
+          count(*) filter (where o.status <> 'cancelled')::int as orders,
           coalesce(sum(o.total) filter (where o.status <> 'cancelled'), 0)::float8 as value
         from sales_order o left join channel ch on ch.id = o.channel_id
         where ${inPeriod}
-        group by 1 order by value desc`,
+        group by 1 having count(*) filter (where o.status <> 'cancelled') > 0 order by value desc`,
     ),
     rows<{ n: number; toReview: number }>(
       db,
@@ -118,11 +125,10 @@ export async function companyKpis(
         from customer c where c.active`,
     ),
   ]);
+  // Every status but cancelled when none is named (Total submitted), in the count and the ₱ alike.
   const sum = (statuses: OrderStatus[] | null, key: "n" | "value") =>
     byStatus
-      .filter((row) =>
-        statuses ? statuses.includes(row.status) : key === "n" || row.status !== "cancelled",
-      )
+      .filter((row) => (statuses ? statuses.includes(row.status) : row.status !== "cancelled"))
       .reduce((total, row) => total + row[key], 0);
   const t = totals[0];
   const w = now[0];

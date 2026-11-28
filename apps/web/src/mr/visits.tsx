@@ -14,7 +14,8 @@ import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, PageState, Tabs, peso } from "../ui";
 import { AddVisitsDialog } from "./plan";
-import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMrMe } from "./parts";
+import { useMe } from "../auth";
+import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
 import { EmptyState } from "../no-results";
 
 /** All kinds first, then the three. */
@@ -24,6 +25,7 @@ const KIND_TAB_KEYS: KindTab[] = ["all", ...CLIENT_KINDS];
 export function MrVisitsPage() {
   const [params, setParams] = useSearchParams();
   const mr = useMrMe();
+  const me = useMe().data;
   // Opens on every kind together (28 Nov, the flow): the Home's "Visits closed", a person's row in
   // Field this month, Team today's Call Champion and a MedRep's own "Visits · N today" each count
   // every kind, and the list opened on the doctors only (2 of 3 on the copy). KOLs, Hospitals and
@@ -51,15 +53,21 @@ export function MrVisitsPage() {
     for (const [key, value] of Object.entries(next)) if (value === null) out.delete(key); else out.set(key, value);
     setParams(out, { replace: true });
   };
+  // The page's title is the menu's word for it (29 Nov, the walk: "Visits" under "My doctor calls"):
+  // one's own "My doctor calls" (an Rx CHC) or "My visits", the team's "Team visits".
+  const own = useMenuLabel("/visits", "My visits");
+  const team = useMenuLabel("/visits?person=all", "Team visits");
   const data = query.data;
   if (!data) return <PageState query={query} what="the visits" />;
   const shown = data.rows.filter((one) => state === "all" || stateOf(one) === state);
+  const mine = data.person?.id === me?.id;
+  const title = mine ? own : data.person ? "Visits" : team;
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   const thisDay = data.day ?? data.today;
   return (
     <div className={`mx-auto flex max-w-4xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
-        title="Visits"
+        title={title}
         sub={`${data.person ? named(data.person.id, data.person.name) : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
         actions={
           data.can.work && (
@@ -141,7 +149,7 @@ export function MrVisitsPage() {
                   <span className="shrink-0">{dayWords(one.day)}</span>
                 </span>
                 {(!data.person || data.person.id !== one.person.id) && (
-                  <span className="block text-xs text-slate-500">Emp name: {named(one.person.id, one.person.name)}</span>
+                  <span className="block text-xs text-slate-500">{named(one.person.id, one.person.name)}</span>
                 )}
                 {one.unplanned && <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">Added on the day</span>}
                 {one.booked > 0 && <span className="mt-1 ml-1 inline-block rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800">{peso(one.booked)} ordered</span>}
@@ -153,7 +161,8 @@ export function MrVisitsPage() {
       </ul>
       {shown.length === 0 && (
         <div className={CARD}>
-          <EmptyState title={kind === "all" ? "No visits here." : <>No {KIND_TABS[kind]} visits here.</>}>
+          {/* "No visits to hospitals here." (29 Nov, the walk: "No Hospitals visits here.") */}
+          <EmptyState title={kind === "all" ? "No visits here." : `No visits to ${KIND_TABS[kind] === "Hospitals" ? "hospitals" : KIND_TABS[kind]} here.`}>
             Visits on this day or month show here. Try another state or day.{" "}
             {data.can.work && (
               <button type="button" className="font-semibold text-sky-700" onClick={() => setAdding(true)}>Add a visit</button>

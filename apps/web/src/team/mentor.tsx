@@ -147,7 +147,9 @@ export function atRiskRows(rows: TeamScores["rows"], meId: number | null | undef
 /** Scorecards showing only the people at risk, the list the Home's card counts. */
 export const AT_RISK_PAGE = "/team-scores?risk=1";
 
-function AtRisk({ data }: { data: TeamScores }) {
+/** `inTab`: in Javed's Team tab, whose own number is how many are at risk, so the card doesn't say
+ *  it again (28 Nov, the design). */
+export function AtRisk({ data, inTab = false }: { data: TeamScores; inTab?: boolean }) {
   const me = useMe().data;
   const { named, hqOf } = useHqNames();
   const open = useOpenOnPress();
@@ -220,7 +222,7 @@ function AtRisk({ data }: { data: TeamScores }) {
       {risky.length > SHOWN && (
         // Opens Scorecards on those same people, so it shows the number it says.
         <Link to={AT_RISK_PAGE} className="mt-2 block text-center text-[12.5px] font-semibold text-emerald-700 hover:underline">
-          See all {risky.length} on Scorecards
+          {inTab ? "See them all on Scorecards" : `See all ${risky.length} on Scorecards`}
         </Link>
       )}
     </section>
@@ -234,14 +236,16 @@ const AGE_BAR: Record<Collections["buckets"][number]["key"], string> = {
   d90: "bg-rose-500",
 };
 
-function Money({ data }: { data: Collections }) {
+/** `inTab`: in Javed's Money tab, whose own number is what is owed, so the title doesn't say it
+ *  again (28 Nov, the design). */
+export function Money({ data, inTab = false }: { data: Collections; inTab?: boolean }) {
   const open = useOpenOnPress();
   const biggest = [...data.rows].sort((a, b) => b.owed - a.owed).slice(0, 5);
   return (
     <section className={`${CARD} min-w-0 p-4`}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-          <HandCoins className="size-4 text-amber-600" /> Money owed · {shortPeso(data.total)}
+          <HandCoins className="size-4 text-amber-600" /> {inTab ? "Money owed, by age" : `Money owed · ${shortPeso(data.total)}`}
         </h2>
         <Link to="/collections" className="text-[12px] font-semibold text-emerald-700 hover:underline">
           Collections
@@ -275,6 +279,9 @@ function Money({ data }: { data: Collections }) {
               </Link>
               {/* The HQ it was sold from, then who sold it ("TAFT · Marwin Dy"), as on Collections. */}
               <span className="text-[11.5px] text-slate-500"> · {row.seller ? withHq(row.hq, row.seller) : (row.hq ?? "no seller")}</span>
+              {/* A guarantee letter's money is the agency's, not the patient's debt (26 Nov): said
+                  under the name, the amount staying in the totals (29 Nov, the walk). */}
+              {row.note && <span className="block truncate text-[11.5px] text-amber-700">{row.note}</span>}
             </span>
             <span className="shrink-0 text-right font-semibold tabular-nums">
               {shortPeso(row.owed)}
@@ -287,7 +294,7 @@ function Money({ data }: { data: Collections }) {
   );
 }
 
-function Questions({ data }: { data: TeamScores }) {
+export function Questions({ data }: { data: TeamScores }) {
   const open = data.disputes.filter((one) => one.state === "open");
   return (
     <section className={`${CARD} min-w-0 p-4`}>

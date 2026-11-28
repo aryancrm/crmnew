@@ -4,14 +4,22 @@
 // VAT under it, then orders invoiced, new customers, orders raised and held; what waits for
 // approval is shown, not counted. Today · Yesterday · Pick a date · This month: a day adds that
 // day's sales and the invoices behind them; the KPI cards stay the day's month.
+//
+// 29 Nov (the MedReps' walk and design): what a day now takes to reach the target, under the
+// target ("₱925K a day for 2 days to reach it", the Sales tab's rule on Javed's Home); and on My Own
+// KPI every figure opens the rows it counts (its sales, the four tiles, the waiting line, "Others
+// entered"), from /api/my/kpi-lists, which counts by the card's own rules; the day's invoices open
+// wherever pressed.
 
-import type { KpiFigures, KpiPanel } from "@2mg/api/types";
+import type { KpiFigures, KpiPanel, MyKpiLists } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Target } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { shortPeso } from "../ceo";
 import { EmptyState } from "../no-results";
+import { Dialog, useOpenOnPress } from "../ui";
 
 /** Centavos as "₱1,234.56", as the hub prints them. */
 const peso = (centavos: number) =>
@@ -142,8 +150,40 @@ function DailyWave({ daily }: { daily?: number[] }) {
 /** A KPI as a card (Aryan, 26 Nov, after the dashboards he gave; kept short): the title, the sales
  *  in large with VAT beside the words and a pill for the target, the target gauge on the right,
  *  the month's wave, then the four counts as soft tiles in one row. The figures are the same as before; only the look changed. */
-/** `month` names a month gone by ("October"): its card says so, not "this month" (28 Nov, the walk). */
-export function KpiBlock({ title, sub, k, extra, month }: { title: string; sub?: string; k: KpiFigures; extra?: ReactNode; month?: string }) {
+/** What a figure of My Own KPI opens (29 Nov): its rows, from /api/my/kpi-lists. */
+export type KpiList = "sales" | "invoiced" | "new" | "raised" | "held" | "waiting" | "others";
+
+/** What a day takes to reach the target (29 Nov, the designer's Home): the balance over the days
+ *  left in the month, as Sales vs target and Javed's Home count it. Null with no target, or for a
+ *  month gone by. */
+export function paceWords(k: Pick<KpiFigures, "target" | "sales">, month: string, today: string): { strong: string; rest: string } | null {
+  if (!k.target || month !== today.slice(0, 7)) return null;
+  const toDo = k.target - k.sales;
+  if (toDo <= 0) return { strong: "Target reached", rest: "" };
+  const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const left = Math.max(0, days - Number(today.slice(8, 10)));
+  if (!left) return { strong: `${shortPeso(toDo)} to go`, rest: " on the month's last day" };
+  return { strong: `${shortPeso(toDo / left)} a day for ${left} day${left === 1 ? "" : "s"}`, rest: " to reach it" };
+}
+/** `month` names a month gone by ("October"): its card says so, not "this month" (28 Nov, the walk).
+ *  `onPick`: each figure opens its rows (My Own KPI, 29 Nov). `pace`: the day's need line. */
+export function KpiBlock({
+  title,
+  sub,
+  k,
+  extra,
+  month,
+  onPick,
+  pace,
+}: {
+  title: string;
+  sub?: string;
+  k: KpiFigures;
+  extra?: ReactNode;
+  month?: string;
+  onPick?: (list: KpiList) => void;
+  pace?: { strong: string; rest: string } | null;
+}) {
   const pill =
     k.percent === null
       ? { text: `No target set for ${month ?? "this month"}`, tone: "bg-slate-100 text-slate-600" }
@@ -161,7 +201,18 @@ export function KpiBlock({ title, sub, k, extra, month }: { title: string; sub?:
       {/* The amount and the gauge side by side; the words and the target pill under the amount. */}
       <div className="mt-3 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[32px] leading-none font-medium tracking-[-0.03em] text-slate-900 tabular-nums">{peso(k.sales)}</p>
+          {onPick ? (
+            <button
+              type="button"
+              onClick={() => onPick("sales")}
+              title="The invoices behind it"
+              className="text-left text-[32px] leading-none font-medium tracking-[-0.03em] text-slate-900 tabular-nums underline-offset-4 hover:underline"
+            >
+              {peso(k.sales)}
+            </button>
+          ) : (
+            <p className="text-[32px] leading-none font-medium tracking-[-0.03em] text-slate-900 tabular-nums">{peso(k.sales)}</p>
+          )}
           <p className="mt-1 text-xs text-slate-500">
             invoiced, without VAT · With VAT {peso(k.withVat)} · VAT {peso(k.vat)}
           </p>
@@ -169,6 +220,15 @@ export function KpiBlock({ title, sub, k, extra, month }: { title: string; sub?:
         </div>
         <TargetGauge percent={k.percent} />
       </div>
+      {pace && (
+        <p className="mt-2.5 flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-1.5 text-[12.5px] text-amber-900">
+          <Target className="size-4 shrink-0" aria-hidden="true" />
+          <span>
+            <b className="font-semibold">{pace.strong}</b>
+            {pace.rest}
+          </span>
+        </p>
+      )}
 
       <div className="mt-3">
         <DailyWave daily={k.daily} />
@@ -179,24 +239,46 @@ export function KpiBlock({ title, sub, k, extra, month }: { title: string; sub?:
       <dl className="mt-3 grid grid-cols-2 sm:grid-cols-4">
         {(
           [
-            ["Orders invoiced", k.ordersInvoiced, "bg-[#1d9fda] text-white", "text-white/85"],
-            ["New customers", k.newCustomers, "bg-[#f5c400] text-[#3b2f00]", "text-[#3b2f00]/80"],
-            ["Orders raised", k.ordersRaised, "bg-[#e8505b] text-white", "text-white/85"],
-            ["Orders held", k.ordersHeld, "bg-[#22b378] text-white", "text-white/85"],
+            ["Orders invoiced", k.ordersInvoiced, "bg-[#1d9fda] text-white", "text-white/85", "invoiced"],
+            ["New customers", k.newCustomers, "bg-[#f5c400] text-[#3b2f00]", "text-[#3b2f00]/80", "new"],
+            ["Orders raised", k.ordersRaised, "bg-[#e8505b] text-white", "text-white/85", "raised"],
+            ["Orders held", k.ordersHeld, "bg-[#22b378] text-white", "text-white/85", "held"],
           ] as const
-        ).map(([label, value, tone, soft]) => (
-          <div key={label} className={`flex flex-col-reverse px-3 py-2.5 ${tone}`}>
-            <dt className={`truncate text-[11px] ${soft}`}>{label}</dt>
-            <dd className="text-[18px] leading-tight font-medium tabular-nums">{int(value)}</dd>
-          </div>
-        ))}
+        ).map(([label, value, tone, soft, list]) =>
+          onPick ? (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onPick(list)}
+              className={`flex flex-col-reverse px-3 py-2.5 text-left transition-[filter] hover:brightness-95 ${tone}`}
+            >
+              <dt className={`truncate text-[11px] ${soft}`}>{label}</dt>
+              <dd className="text-[18px] leading-tight font-medium tabular-nums">{int(value)}</dd>
+            </button>
+          ) : (
+            <div key={label} className={`flex flex-col-reverse px-3 py-2.5 ${tone}`}>
+              <dt className={`truncate text-[11px] ${soft}`}>{label}</dt>
+              <dd className="text-[18px] leading-tight font-medium tabular-nums">{int(value)}</dd>
+            </div>
+          ),
+        )}
       </dl>
-      {k.waitingOrders > 0 && (
-        <p className="mt-2 rounded-xl bg-sky-50 px-3 py-1.5 text-[11px] text-sky-900">
-          {int(k.waitingOrders)} order{k.waitingOrders === 1 ? "" : "s"} ({peso(k.waitingSales)}) waiting for approval, not invoiced
-          yet: not counted yet
-        </p>
-      )}
+      {k.waitingOrders > 0 &&
+        (onPick ? (
+          <button
+            type="button"
+            onClick={() => onPick("waiting")}
+            className="mt-2 rounded-xl bg-sky-50 px-3 py-1.5 text-left text-[11px] text-sky-900 hover:bg-sky-100"
+          >
+            {int(k.waitingOrders)} order{k.waitingOrders === 1 ? "" : "s"} ({peso(k.waitingSales)}) waiting for approval, not invoiced yet: not
+            counted yet <span className="font-semibold underline underline-offset-2">See them</span>
+          </button>
+        ) : (
+          <p className="mt-2 rounded-xl bg-sky-50 px-3 py-1.5 text-[11px] text-sky-900">
+            {int(k.waitingOrders)} order{k.waitingOrders === 1 ? "" : "s"} ({peso(k.waitingSales)}) waiting for approval, not invoiced
+            yet: not counted yet
+          </p>
+        ))}
       {extra}
     </div>
   );
@@ -238,13 +320,20 @@ export function MyKpis({
   company = false,
   month: opened,
   onPeriod,
+  pace = false,
+  lists = false,
 }: {
   company?: boolean;
   month?: string;
   /** Told the day (null for a month) and month picked, so the page's other parts follow one period
    *  (an Rx MedRep's orders, 28 Nov, PLAN 31). */
   onPeriod?: (picked: { day: string | null; month: string }) => void;
+  /** My Own KPI says what a day now takes to reach the target (29 Nov). */
+  pace?: boolean;
+  /** My Own KPI's figures open the rows they count (29 Nov). */
+  lists?: boolean;
 }) {
+  const [listed, setListed] = useState<KpiList | null>(null);
   const [monthPicked, setMonth] = useState(opened ?? manilaDay().slice(0, 7));
   const [period, setPeriod] = useState(opened ? "month" : manilaDay());
   const [openedOn, setOpenedOn] = useState(opened);
@@ -354,6 +443,8 @@ export function MyKpis({
                       month={gone}
                       sub={withMonth("orders that are yours")}
                       k={data.own}
+                      onPick={lists ? setListed : undefined}
+                      pace={pace ? paceWords(data.own, data.month, data.today) : null}
                       extra={
                         data.own.enteredForOthers > 0 || data.own.enteredForMe > 0 ? (
                           <div className="mt-3 space-y-1 text-xs text-slate-500">
@@ -362,11 +453,17 @@ export function MyKpis({
                                 You also entered <b className="text-slate-900">{peso(data.own.enteredForOthers)}</b> for others (counted on their KPI).
                               </p>
                             )}
-                            {data.own.enteredForMe > 0 && (
-                              <p>
-                                Others entered <b className="text-slate-900">{peso(data.own.enteredForMe)}</b> for you (counted here).
-                              </p>
-                            )}
+                            {data.own.enteredForMe > 0 &&
+                              (lists ? (
+                                <button type="button" onClick={() => setListed("others")} className="text-left hover:text-slate-800">
+                                  Others entered <b className="text-slate-900">{peso(data.own.enteredForMe)}</b> for you (counted here).{" "}
+                                  <span className="font-semibold text-emerald-700 underline underline-offset-2">See them</span>
+                                </button>
+                              ) : (
+                                <p>
+                                  Others entered <b className="text-slate-900">{peso(data.own.enteredForMe)}</b> for you (counted here).
+                                </p>
+                              ))}
                           </div>
                         ) : null
                       }
@@ -393,7 +490,116 @@ export function MyKpis({
           })()}
         </>
       )}
+      {listed && data && <KpiListSheet list={listed} month={data.month} running={data.running} onClose={() => setListed(null)} />}
     </section>
+  );
+}
+
+const LIST_TITLE: Record<KpiList, string> = {
+  sales: "My sales",
+  invoiced: "Orders invoiced",
+  new: "New customers",
+  raised: "Orders raised",
+  held: "Orders held",
+  waiting: "Waiting for approval",
+  others: "Others entered for you",
+};
+const LIST_WORDS: Record<KpiList, string> = {
+  sales: "The invoices behind the sales, without VAT",
+  invoiced: "Each invoice of the month, without VAT",
+  new: "Customers whose first order with us was invoiced this month",
+  raised: "Orders placed in the month (not cancelled), here and in Zoho",
+  held: "Orders put on hold or flagged in the month",
+  waiting: "Placed, waiting for Management's approval: not invoiced, not counted yet",
+  others: "Invoices of orders someone else typed for you: counted on your KPI",
+};
+
+/** The rows a figure of My Own KPI counts (29 Nov): each opens its order. */
+function KpiListSheet({ list, month, running, onClose }: { list: KpiList; month: string; running: boolean; onClose: () => void }) {
+  const query = useQuery({ queryKey: ["kpis", "lists", month], queryFn: () => api<MyKpiLists>(`/api/my/kpi-lists?month=${month}`), staleTime: 60_000 });
+  const open = useOpenOnPress();
+  const data = query.data;
+  type Row = { key: string; orderId: number | null; name: string; line: string; amount: number; tag?: string | null };
+  const rowsOf = (lists: MyKpiLists): Row[] => {
+    const invoice = (one: MyKpiLists["invoices"][number]): Row => ({
+      key: `${one.source}-${one.invoice}-${one.code}`,
+      orderId: one.orderId,
+      name: one.customer || "—",
+      line: [one.code !== one.invoice ? one.code : null, one.invoice, dayLabel(one.day), one.raisedBy ? `typed by ${one.raisedBy}` : null].filter(Boolean).join(" · "),
+      amount: one.sales,
+    });
+    if (list === "sales" || list === "invoiced") return lists.invoices.map(invoice);
+    if (list === "others") return lists.invoices.filter((one) => one.raisedBy).map(invoice);
+    if (list === "new") {
+      // Each new customer once, with the invoice that made them new.
+      const seen = new Set<number | null>();
+      return lists.invoices
+        .filter((one) => one.newCustomer && !seen.has(one.customerId) && seen.add(one.customerId))
+        .map(invoice);
+    }
+    if (list === "raised")
+      return lists.raised.map((one) => ({
+        key: `${one.source}-${one.code}`,
+        orderId: one.orderId,
+        name: one.customer || "—",
+        line: [one.code, dayLabel(one.day), one.source === "zoho" ? "Zoho" : null].filter(Boolean).join(" · "),
+        amount: one.total,
+        tag: one.status,
+      }));
+    const plain = (one: MyKpiLists["held"][number]): Row => ({
+      key: String(one.orderId),
+      orderId: one.orderId,
+      name: one.customer,
+      line: [one.code, dayLabel(one.day)].join(" · "),
+      amount: one.total,
+      tag: one.status,
+    });
+    return list === "held" ? lists.held.map(plain) : lists.waiting.map((one) => ({ ...plain(one), amount: one.sales }));
+  };
+  const found = data ? rowsOf(data) : [];
+  const total = found.reduce((sum, one) => sum + one.amount, 0);
+  const monthWord = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" });
+  return (
+    <Dialog title={`${LIST_TITLE[list]} · ${monthWord}${running ? " so far" : ""}`} sub={LIST_WORDS[list]} onClose={onClose}>
+      {!data ? (
+        <p className="text-[13px] text-slate-500">{query.isError ? "These couldn't be read." : "Reading…"}</p>
+      ) : found.length === 0 ? (
+        <EmptyState title="None this month.">The rows this figure counts show here.</EmptyState>
+      ) : (
+        <>
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {found.map((one) => (
+              <li
+                key={one.key}
+                onClick={one.orderId ? open(`/orders/${one.orderId}`) : undefined}
+                className={`flex items-center gap-3 px-3 py-2 ${one.orderId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+              >
+                <span className="min-w-0 flex-1">
+                  {one.orderId ? (
+                    <Link to={`/orders/${one.orderId}`} className="block text-sm font-semibold break-words text-slate-900 hover:underline">
+                      {one.name}
+                    </Link>
+                  ) : (
+                    <span className="block text-sm font-semibold break-words text-slate-900">{one.name}</span>
+                  )}
+                  <span className="block text-[11.5px] text-slate-500">{one.line}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-sm font-semibold tabular-nums">{peso(one.amount)}</span>
+                  {one.tag && <span className="block text-[11px] text-slate-500">{one.tag}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 flex justify-between text-[12.5px] text-slate-600">
+            <span>
+              {int(found.length)} {list === "new" ? (found.length === 1 ? "customer" : "customers") : found.length === 1 ? "row" : "rows"}
+            </span>
+            <span className="font-semibold tabular-nums">{peso(total)}</span>
+          </p>
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -402,6 +608,7 @@ export function MyKpis({
 const DAY_ROWS = 5;
 function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: boolean }) {
   const [open, setOpen] = useState(false);
+  const press = useOpenOnPress();
   const rows = open ? all : all.slice(0, DAY_ROWS);
   return (
     <div className="rounded-md border border-slate-200 bg-white">
@@ -455,7 +662,12 @@ function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: b
         <tbody className="divide-y divide-slate-100">
           {rows.length ? (
             rows.map((row) => (
-              <tr key={`${row.code}-${row.invoice}`}>
+              // The whole row opens its order (29 Nov, walk-mr1 #19: only the order's number did).
+              <tr
+                key={`${row.code}-${row.invoice}`}
+                onClick={row.orderId ? press(`/orders/${row.orderId}`) : undefined}
+                className={row.orderId ? "cursor-pointer hover:bg-slate-50" : undefined}
+              >
                 <td className="px-3 py-2 font-semibold text-slate-900">
                   {row.orderId ? <Link to={`/orders/${row.orderId}`} className="hover:underline">{row.code}</Link> : row.code}
                 </td>

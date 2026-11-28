@@ -152,10 +152,14 @@ const DOT = { ok: "bg-good-fill", warn: "bg-amber-400", info: "bg-slate-300" };
 export function Checks({
   card,
   small = false,
+  wrap = false,
 }: {
   card: Parameters<typeof checksOf>[0];
   /** The table's: only what needs a look, on one line ("All fine" when nothing does). */
   small?: boolean;
+  /** A card's: what needs a look goes on as many lines as it takes (29 Nov, the walk: on a phone the
+   *  row ran off the card, "No payment proof • N…"). */
+  wrap?: boolean;
 }) {
   const all = checksOf(card);
   // The card shows what is fine and what needs a look; information only (no PO from a hospital)
@@ -172,12 +176,12 @@ export function Checks({
         },
       ];
   return (
-    <span className={`flex gap-x-3 gap-y-0.5 ${small ? "flex-nowrap" : "flex-wrap"}`}>
+    <span className={`flex min-w-0 gap-x-3 gap-y-0.5 ${small && !wrap ? "flex-nowrap" : "flex-wrap"}`}>
       {list.map((one) => (
         <span
           key={one.key}
           title={one.title}
-          className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${small ? "text-[11px]" : "text-[11.5px]"} ${
+          className={`inline-flex items-center gap-1.5 font-semibold ${wrap ? "" : "whitespace-nowrap"} ${small ? "text-[11px]" : "text-[11.5px]"} ${
             one.tone === "info" ? "text-slate-500" : "text-slate-800"
           }`}
         >

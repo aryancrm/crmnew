@@ -58,6 +58,8 @@ import type {
   OrderRow,
   OrderStage,
   OrderStatus,
+  OrderType,
+  OrderUsual,
   PaperKind,
   PaymentTerms,
   Vat,
@@ -200,10 +202,10 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
         where o.status <> 'draft' and ${same} and ${seen(me)}
         order by o.created_at desc, o.id desc limit 50`,
     ),
-    rows<{ n: number }>(
+    rows<{ n: number; cancelled: number }>(
       db,
-      sql`${team(me)} select count(*)::int as n from sales_order o
-        where o.status <> 'draft' and ${same} and ${seen(me)}`,
+      sql`${team(me)} select count(*)::int as n, count(*) filter (where o.status = 'cancelled')::int as cancelled
+        from sales_order o where o.status <> 'draft' and ${same} and ${seen(me)}`,
     ),
   ]);
   return {
@@ -213,6 +215,8 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
     code: base.code,
     orders: orders.map((order) => ({ ...order, statusLabel: STATUS_LABEL[order.status] })),
     ordersTotal: totals[0]?.n ?? 0,
+    // The cancelled apart (29 Nov, the walk: "4 orders" here, "Orders · 3" on the customer's page).
+    cancelledTotal: totals[0]?.cancelled ?? 0,
   };
 }
 
@@ -893,7 +897,9 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
   o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.rider,
   coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns},
-  (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea"`;
+  (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea",
+  -- The doctor named on it and where it came from: a referral's card names who sent the patient (29 Nov).
+  (select dr.name from customer dr where dr.id = o.doctor_id) as doctor, o.source`;
 
 const cardFrom = sql`from sales_order o ${rowJoins}
   left join channel ch on ch.id = o.channel_id
@@ -955,11 +961,14 @@ function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[]): strin
   if (viewer === "other") return row.status === "shipped" ? road : NEXT_OF[row.status];
   switch (row.status) {
     case "draft":
-      return `Sent back to you${row.flagReason ? `: ${row.flagReason}` : ""}. Fix it and place it again.`;
+      // One full stop after Management's words (29 Nov: "…send it again.. Fix it" read twice).
+      return `Sent back to you${row.flagReason ? `: ${row.flagReason.replace(/[.\s]+$/, "")}` : ""}. Fix it and place it again.`;
     case "pending_approval": {
       const who = row.approverName ?? "Management";
+      // Each finding in small letters, but a name keeps its capitals ("MedRep's note", 29 Nov: it read
+      // "medrep's note").
       return findings.length
-        ? `${who} is checking it: ${findings.map((finding) => finding.short.toLowerCase()).join(", ")}`
+        ? `${who} is checking it: ${findings.map((finding) => (/^[A-Z][a-z]+[A-Z]|^[A-Z]{2}/.test(finding.short) ? finding.short : finding.short.charAt(0).toLowerCase() + finding.short.slice(1))).join(", ")}`
         : `${who} is checking it`;
     }
     case "finance_check":
@@ -2114,6 +2123,55 @@ export async function orderForList(
   };
 }
 
+/** What a new order for a customer starts with (29 Nov, the walk's flow ideas: the form asked again
+ *  what the last order said, about six presses, and its "Usual" terms read the customer's file while
+ *  the last order said cash on delivery): the customer's last order this person may see (its payment
+ *  terms, source, doctor and type), and the payment terms this person uses most, for the top of the
+ *  list. Only read: every one of them can be changed on the form. */
+export async function orderUsual(db: Database, me: Me, customerId: number | null): Promise<OrderUsual> {
+  const [last] = customerId
+    ? await rows<{
+        code: string;
+        placedOn: string;
+        paymentTerm: string | null;
+        terms: "advance" | "cod" | "days";
+        source: string | null;
+        type: OrderType | null;
+        doctorId: number | null;
+        doctorName: string | null;
+      }>(
+        db,
+        sql`${team(me)} select o.code, to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
+            o.payment_term as "paymentTerm", o.payment_terms as terms, o.source, o.order_type as type,
+            d.id::int as "doctorId", d.name as "doctorName"
+          from sales_order o left join customer d on d.id = o.doctor_id and d.kind = 'doctor' and d.active
+          where o.customer_id = ${customerId} and o.status not in ('draft', 'cancelled') and ${seen(me)}
+          order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1`,
+      )
+    : [];
+  const mine = await rows<{ term: string }>(
+    db,
+    sql`select o.payment_term as term from sales_order o
+      where (o.medrep_id = ${me.id} or o.raised_by = ${me.id}) and coalesce(o.payment_term, '') <> ''
+        and o.status not in ('draft', 'cancelled') and o.created_at > now() - interval '180 days'
+      group by o.payment_term order by count(*) desc, max(o.created_at) desc limit 4`,
+  );
+  return {
+    last: last
+      ? {
+          code: last.code,
+          placedOn: last.placedOn,
+          paymentTerm: last.paymentTerm,
+          terms: last.terms,
+          source: last.source,
+          type: last.type,
+          doctor: last.doctorId && last.doctorName ? { id: last.doctorId, name: last.doctorName } : null,
+        }
+      : null,
+    myTerms: mine.map((row) => row.term),
+  };
+}
+
 /** Keeps the order's lines as they stand now as its next version (1 = as placed). */
 const VERSION_LABEL: Record<OrderVersion["kind"], string> = {
   placed: "Placed",
@@ -2746,8 +2804,10 @@ export async function actOnOrder(
         return;
       }
       case "resubmit":
+        // The first placed time stays (29 Nov, the walk: a fix and send-again moved "Placed" to the
+        // resend and the order left its day's count); the step's own clock (status_since) restarts.
         await set(
-          sql`status = 'pending_approval', flag_reason = null, submitted_at = now(), reply = ${reason}`,
+          sql`status = 'pending_approval', flag_reason = null, submitted_at = coalesce(submitted_at, now()), reply = ${reason}`,
         );
         await logEvent(
           tx,
@@ -3013,7 +3073,8 @@ export async function reviseOrder(
           ${
             by === "management"
               ? sql``
-              : sql`status = 'pending_approval', flag_reason = null, submitted_at = now(), reply = ${answer},
+              : // The first placed time stays (29 Nov): the order keeps its day on every count.
+                sql`status = 'pending_approval', flag_reason = null, submitted_at = coalesce(submitted_at, now()), reply = ${answer},
             no_proof_reason = ${input.noProofReason ?? null}, no_proof_note = ${clean(input.noProofNote)},
             source = coalesce(${input.source ?? null}, source), stock_reason = ${clean(input.stockReason)},
             patient_order = ${Boolean(input.patientOrder)}, patient_name = ${input.patientOrder ? clean(input.patientName) : null},

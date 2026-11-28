@@ -595,7 +595,12 @@ export type CustomerRow = {
   manager: string | null;
   /** Who works the patient's latest enquiry at the Online desk. */
   deskOwner: string | null;
+  /** Their own orders: this CRM's (not drafts or cancelled) and Zoho's history (29 Nov: one count on
+   *  the list, the table, /doctors and their own page). */
   orders: number;
+  /** A doctor's: the orders of patients he sent (his referrals), not in `orders` (29 Nov). */
+  sent?: number;
+  /** The last of both (Aryan's "count both", 28 Nov): their own and, for a doctor, a patient's he sent. */
   lastOrderAt: string | null;
   /** Open invoices not paid (cash on delivery once delivered), centavos. */
   owed: number;
@@ -805,10 +810,11 @@ export type Overview = {
 
 export type SearchResult = {
   medicines: { id: number; name: string; strength: string | null; sku: string | null }[];
-  customers: { id: number; name: string; kind: CustomerKind; city: string | null }[];
+  /** A doctor's PRC number with him (29 Nov). */
+  customers: { id: number; name: string; kind: CustomerKind; city: string | null; code?: string; prc?: string | null }[];
   /** Orders by code or customer PO, among those the person may read. */
   orders: { id: number; code: string; customer: string; status: string }[];
-  /** People by name or seat login: the CEO's anyone, a lead's own team; HR everyone, also by email and employee ID. */
+  /** People by name or seat login: anyone (29 Nov; HR everyone, also by email and employee ID). */
   people: {
     id: number;
     name: string;
@@ -819,7 +825,13 @@ export type SearchResult = {
     /** HR's search only: the employee ID, and whether they have left. */
     employeeCode?: string | null;
     left?: boolean;
+    /** What pressing them opens (29 Nov): their page (the CEO, the Admin, a lead's own team), else a
+     *  chat with them: the one already open (`threadId`), or a new one. */
+    opens?: "page" | "chat";
+    threadId?: number | null;
   }[];
+  /** This CRM's invoices by number, among the customers the person may see; each opens its order (29 Nov). */
+  invoices: { id: number; code: string; orderId: number; orderCode: string; customer: string; status: string }[];
 };
 
 // ---------------------------------------------------------------- reports
@@ -1034,6 +1046,10 @@ export type OrderCard = OrderRow & {
   courier: string | null;
   tracking: string | null;
   rider: string | null;
+  /** The doctor named on it (who sent the patient, on a referral) and where it came from (29 Nov:
+   *  a referral's card names the doctor). Optional: cards made elsewhere may leave them out. */
+  doctor?: string | null;
+  source?: string | null;
 };
 
 export type HoldRole = "management" | "finance" | "dispatch";
@@ -1274,6 +1290,24 @@ export type OrderForList = {
   }[];
   /** The MedRep of the customer's area, when there is one. */
   suggested: number | null;
+};
+
+/** What a new order for a customer starts with (29 Nov): their last order the reader may see, and
+ *  the payment terms the reader uses most (the top of the form's list). */
+export type OrderUsual = {
+  last: {
+    code: string;
+    /** The Manila day it was placed. */
+    placedOn: string;
+    /** The terms as typed on it ("COD", "NET 30"), and what they mean for the money. */
+    paymentTerm: string | null;
+    terms: "advance" | "cod" | "days";
+    source: string | null;
+    type: OrderType | null;
+    /** The doctor named on it (who sent the patient, on a referral). */
+    doctor: { id: number; name: string } | null;
+  } | null;
+  myTerms: string[];
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */
@@ -2357,6 +2391,9 @@ export type LeadCard = {
   road: LeadRoad;
   /** Who a PAP case came from, with the channel its sale counts in ("Ryan · HOSP"); null otherwise. */
   cameFrom?: string | null;
+  /** The doctor who sent the patient (a guarantee letter handed to PAP), named on the case's card
+   *  (29 Nov: "My patients with PAP" cards didn't say which doctor). */
+  doctor?: string | null;
   /** A business buying through the desk (its kind); null: a patient. */
   buyer: BuyerBusiness | null;
   agency: GlAgency | null;
@@ -2938,6 +2975,8 @@ export type CaseHistory = {
     request: string | null;
   }[];
   ordersTotal: number;
+  /** Of the orders, the cancelled: counted apart, as the customer's page counts them (29 Nov). */
+  cancelledTotal?: number;
   enquiriesTotal: number;
 };
 
@@ -2952,6 +2991,8 @@ export type OrderHistory = {
   code: string | null;
   orders: CaseHistory["orders"];
   ordersTotal: number;
+  /** Of them, the cancelled: counted apart, as the customer's page counts them (29 Nov). */
+  cancelledTotal?: number;
 };
 
 /** One order (and price) on which a customer was given a medicine. */
@@ -3100,6 +3141,8 @@ export type CustomerPage = CustomerDetail & {
     amount: number;
     lastAt: string;
     lastPrice: number | null;
+    /** The name with its strength said once ("AnnaGet 1mg", not "AnnaGet 1mg 1mg"; 29 Nov). */
+    label?: string;
   }[];
   invoices: {
     id: number;
@@ -3149,6 +3192,30 @@ export type CustomerPage = CustomerDetail & {
   points: { balance: number } | null;
   /** When they need their medicines again. */
   refill: Refill;
+  /** The calls logged with them, those the person may see (the Calls page's rule), newest first
+   *  (29 Nov). Optional: older readers of this page don't send it. */
+  calls?: { count: number; rows: CallList["rows"] };
+  /** A patient's guarantee-letter cases at PAP, for whoever may open the case (29 Nov): where each
+   *  stands (`step`, the case page's words), its agency, the doctor who sent them and its order. */
+  papCases?: {
+    id: number;
+    code: string;
+    state: string;
+    step: string | null;
+    next: string | null;
+    agency: string | null;
+    doctorId: number | null;
+    doctor: string | null;
+    orderId: number | null;
+    orderCode: string | null;
+    at: string;
+    /** Who works it at PAP, and who handed it over. */
+    by: string | null;
+    handedBy: string | null;
+  }[];
+  /** A patient's doctor, the one who sent them: named on their latest order, else their latest
+   *  guarantee-letter case (29 Nov). */
+  sentBy?: { id: number; name: string } | null;
 };
 
 export type MyKpisPeriod = "today" | "yesterday" | "day" | "month";
@@ -3171,6 +3238,8 @@ export type MyKpis = {
   cancelled: number;
   /** Customers they added in the period. */
   newCustomers: number;
+  /** Those customers, the latest first (29 Nov: the Home's "Customers added" opens them). */
+  added?: { id: number; name: string; kind: string; city?: string | null; on: string }[];
   todayOrders: number;
   todayValue: number;
   monthOrders: number;
@@ -3198,6 +3267,9 @@ export type MyKpis = {
     status: "strong" | "watch" | "review" | "none";
     /** IST at 60% or less: the total is capped at 40. */
     capped: boolean;
+    /** The best next step (29 Nov, the designer's Home: "2 more new doctors: +6"): the measured
+     *  KPI whose next band up adds the most points; a failing gate first. Null with none. */
+    next?: { code: string; words: string; points: number } | null;
     kpis: {
       code: string;
       label: string;
@@ -3208,6 +3280,32 @@ export type MyKpis = {
       note: string;
     }[];
   };
+};
+
+/** The rows behind My Own KPI's figures for a month (29 Nov, walk-mr1 #13: nothing on the card
+ *  could be pressed), each list by the very rule of its figure on /api/kpis/me: the invoices (Orders
+ *  invoiced, the sales; those others typed for them, "Others entered"; the new customers among
+ *  them), the orders raised, the orders held, and what waits for approval now. Centavos. */
+export type MyKpiLists = {
+  month: string;
+  invoices: {
+    orderId: number | null;
+    code: string;
+    invoice: string;
+    customerId: number | null;
+    customer: string;
+    day: string;
+    /** Without VAT, as the card's sales. */
+    sales: number;
+    source: "crm" | "zoho";
+    /** Who typed the order when not themselves ("Others entered"). */
+    raisedBy: string | null;
+    /** The invoice is its customer's first ("New customers"). */
+    newCustomer: boolean;
+  }[];
+  raised: { orderId: number | null; code: string; customer: string; day: string; total: number; status: string; source: "crm" | "zoho" }[];
+  held: { orderId: number; code: string; customer: string; day: string; total: number; status: string }[];
+  waiting: { orderId: number; code: string; customer: string; day: string; total: number; sales: number; status: string }[];
 };
 
 /** The company's figures for Management's Home: the period's orders as a MedRep's Home counts
@@ -3868,6 +3966,8 @@ export type MessageThreadRow = {
   unread: number;
   /** An announcement this person hasn't read. */
   createdBy: string;
+  /** The other person, on a one-to-one chat (29 Nov: "/messages?to=<person>" opens their chat). */
+  withId?: number | null;
 };
 
 export type MessageThreads = { threads: MessageThreadRow[]; unread: number };
@@ -6011,8 +6111,20 @@ export type Collections = {
      *  customer's (PLAN 266). None for a lead's own sale. */
     hq: string | null;
     flag: "ok" | "d60" | "d75" | "d90";
+    /** Of what they owe, a guarantee letter's money the agency hasn't paid yet (29 Nov): the
+     *  company's to collect (26 Nov), but the agency's, not the patient's. */
+    glOwed?: number;
+    /** That agency, in a word (PCSO, DSWD). */
+    glAgency?: string | null;
+    /** The same in words for any list of owers ("The agency pays: PCSO's guarantee letter"); null
+     *  when none of it is a letter's. Javed's Biggest owers can show it as it is. */
+    note?: string | null;
   }[];
   scope: string;
+  /** One age box picked (?age=): the list holds only its customers; the total and boxes all. */
+  age?: "ok" | "d60" | "d75" | "d90" | null;
+  /** How many customers the list holds with the box picked (every owing customer without one). */
+  listed?: number;
 };
 
 type HuddleNumbers = { sales: number; collected: number; visits: number; invoiced: boolean };
@@ -6100,19 +6212,69 @@ export type RxDay = {
     due: number;
     lastVisit: string | null;
     nextVisit: string | null;
+    /** The last order that counts for them, Aryan's "count both" (28 Nov): what they bought, or
+     *  what a patient they sent bought; this CRM's from the moment placed, and Zoho's history. */
     lastOrder: string | null;
-    /** Their next refill by their usual gap. */
+    /** Their next refill: the day set by hand when there is one (until their next order), else by
+     *  their usual gap (29 Nov). */
     refillOn: string | null;
+    /** The refill day is the one set by hand (29 Nov). */
+    refillSet?: boolean;
+    /** That last day's orders were patients they sent, none bought themselves (29 Nov). */
+    lastSent?: boolean;
+    /** Their PRC licence number, when on file (29 Nov). */
+    prc?: string | null;
     lastMonth: boolean;
     thisMonth: boolean;
     /** Red: refill within 48 hours or late; yellow: missing from last month; green: the rest. */
     light: "red" | "yellow" | "green";
   }[];
+  /** To chase (29 Nov): the doctors who ordered last month and not yet this month through the seat,
+   *  both ways, last month's value the most first: Javed's Doctors card's list for this HQ. */
+  chase?: RxChase[];
   pap: {
+    /** Open cases with no letter yet. */
     pending: number;
+    /** Letters received this month (the score's PAP). */
     approved: number;
-    rows: { leadId: number; patient: string; agency: string | null; appliedOn: string | null; letterOn: string | null }[];
+    /** What the agencies still owe on these cases' invoices, centavos (29 Nov). */
+    owed?: number;
+    rows: {
+      leadId: number;
+      patient: string;
+      agency: string | null;
+      appliedOn: string | null;
+      letterOn: string | null;
+      /** 29 Nov, the designer's PAP sheet: the case's state, the letter's amount, its order (number,
+       *  total, step), the invoice, what is paid and what the agency still owes, and when. */
+      state?: "open" | "lost";
+      letterAmount?: number | null;
+      orderId?: number | null;
+      orderCode?: string | null;
+      orderTotal?: number | null;
+      orderStatus?: OrderStatus | null;
+      orderStep?: string | null;
+      invoiceCode?: string | null;
+      invoiced?: number | null;
+      paid?: number;
+      owed?: number;
+      dueOn?: string | null;
+    }[];
   };
+};
+
+/** A doctor to chase (29 Nov): their key (rx/doctors.ts doctorKey), their record when on file, last
+ *  month's orders through the seat and their value (centavos), the last order's day. */
+export type RxChase = {
+  key: string;
+  customerId: number | null;
+  name: string;
+  prc: string | null;
+  phone: string | null;
+  city: string | null;
+  lastOn: string;
+  value: number;
+  orders: number;
 };
 
 /** Patient Care Groups: enrolled by the Rx CHC, first contact by MD Telesales within 15 minutes. */
@@ -6227,9 +6389,13 @@ export type HqOnline = {
 /** A MedRep's own HQ's doctors (28 Nov, PLAN 31): the lists Javed sees for it, and the HQ's name. */
 export type MyHqDoctors = HqDoctors & { hq: string | null };
 export type HqDoctor = {
-  /** The doctor's name as compared (for their history). */
+  /** The doctor's key (rx/doctors.ts doctorKey, 29 Nov: their record, "cus:<id>"; a name typed on a
+   *  Zoho order as written), for their history. */
   key: string;
   name: string;
+  /** The doctor's record and PRC licence number, when on file (29 Nov: one doctor, one record). */
+  customerId?: number | null;
+  prc?: string | null;
   /** The hospital they work at, when the CRM knows it. */
   hospital: string | null;
   orders: number;
@@ -6243,6 +6409,9 @@ export type HqDoctor = {
 export type DoctorHistory = {
   key: string;
   name: string;
+  /** The doctor's record and PRC licence number, when on file (29 Nov). */
+  customerId?: number | null;
+  prc?: string | null;
   hospital: string | null;
   orders: {
     code: string;
@@ -6259,6 +6428,9 @@ export type DoctorHistory = {
     pending: number;
     /** This CRM's order, to open it; null for an older one. */
     orderId: number | null;
+    /** Invoiced (29 Nov): an order not invoiced yet waits for Management's approval; what is
+     *  invoiced and still unpaid is "not paid yet". */
+    invoiced?: boolean;
   }[];
   total: { orders: number; value: number; pending: number };
   dispense: { orders: number; value: number };
@@ -6330,16 +6502,23 @@ export type Headquarters = {
    *  prescribing" counts, each once, the biggest first; the HQs they wrote through (the latest
    *  first), their orders and value (centavos) this month, and whether it is their first month with
    *  us ("New doctors"). Empty for a month gone by. */
-  prescribers: {
-    key: string;
-    name: string;
-    customerId: number | null;
-    hqs: string[];
-    orders: number;
-    value: number;
-    lastOn: string;
-    isNew: boolean;
-  }[];
+  prescribers: MonthPrescriber[];
+};
+
+/** A doctor who wrote this month (28 Nov, the flow; a MedRep's My prescriptions too, 29 Nov): their
+ *  key (rx/doctors.ts doctorKey), record and PRC licence number when on file, the HQs they wrote
+ *  through (the latest first), the month's orders and value (centavos), and whether it is their
+ *  first month with us ("New doctors"). */
+export type MonthPrescriber = {
+  key: string;
+  name: string;
+  customerId: number | null;
+  prc?: string | null;
+  hqs: string[];
+  orders: number;
+  value: number;
+  lastOn: string;
+  isNew: boolean;
 };
 
 /** A head's last six months by way (28 Nov, his plan's point 6): orders placed, as "How the month's
@@ -6361,7 +6540,16 @@ export type TeamDoctorsMonth = {
   /** Ordered last month and again this month (this month's orders), 28 Nov. */
   back: TeamDoctorLine[];
 };
-export type TeamDoctorLine = { name: string; hq: string | null; customerId: number | null; lastOn: string; value: number; orders: number };
+export type TeamDoctorLine = {
+  /** The doctor's key (rx/doctors.ts doctorKey, 29 Nov), for their orders' window. */
+  key?: string;
+  name: string;
+  hq: string | null;
+  customerId: number | null;
+  lastOn: string;
+  value: number;
+  orders: number;
+};
 
 /** The Online desk's month (point 9): enquiries, first replies and those within 15 minutes, where
  *  they stand, waiting for a reply now, and why the lost ones were lost. */
@@ -6579,6 +6767,9 @@ export type RxBusiness = {
   }[];
   /** The month's orders by way, HQ by HQ (the Home's count, 28 Nov). */
   ways: OrderWays;
+  /** This month's prescribing doctors by name, the very doctors "Doctors prescribing" and "New
+   *  doctors" count (29 Nov, a MedRep's My prescriptions names them, the new ones marked). */
+  doctorsMonth?: MonthPrescriber[];
   letters: {
     programme: string;
     received: { count: number; amount: number };
@@ -7956,6 +8147,12 @@ export type SalesPerformance = {
   /** Each person row's page (their seat today), by the row's key (28 Nov): a lead's, a head's and
    *  the office's; none on a seller's own report. */
   seatOf: Record<string, number>;
+  /** A seller's own report only (29 Nov): what is behind his counts, the medicines he sold (each SKU
+   *  once: TLB) and the customers he billed (billing efficiency), the most sold first. */
+  mine?: {
+    medicines: { sku: string; name: string; amount: number; customers: number }[];
+    customers: { key: string; customerId: number | null; name: string; amount: number; medicines: number; days: number }[];
+  };
 };
 
 /** The month's target sheet (Aryan, 18 Nov 2026): each row as the company's sheet has it, with

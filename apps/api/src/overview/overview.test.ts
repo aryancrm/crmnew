@@ -27,7 +27,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "irene", "naresh"]) {
+  for (const name of ["ryan", "sarla", "irene", "naresh", "jane"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -112,6 +112,44 @@ describe("search", () => {
     expect((await read<SearchResult>("sarla", "/api/search?q=chong")).customers).toHaveLength(1);
     expect((await read<SearchResult>("ryan", "/api/search?q=chong")).customers).toHaveLength(0);
     expect((await read<SearchResult>("ryan", "/api/search?q=c")).medicines).toHaveLength(0);
+  });
+
+  it("finds people for everyone and invoices by their number (29 Nov, the walk)", async () => {
+    // A MedRep finds anyone by name; pressing them opens a chat (no person page of his own team).
+    const people = (await read<SearchResult>("ryan", "/api/search?q=Sarla")).people;
+    expect(people.map((one) => [one.name, one.opens])).toEqual([["Sarla", "chat"]]);
+    // Not himself, never the Admin.
+    expect((await read<SearchResult>("ryan", "/api/search?q=Ryan")).people).toEqual([]);
+    expect((await read<SearchResult>("ryan", "/api/search?q=Admin")).people).toEqual([]);
+    // The CEO opens a person's page.
+    expect((await read<SearchResult>("naresh", "/api/search?q=Ryan")).people.find((one) => one.name === "Ryan")?.opens).toBe("page");
+
+    // An invoice by its number, among the customers the person may see; it opens its order.
+    const { rows } = await import("../db/index");
+    const { sql } = await import("drizzle-orm");
+    const [ryan] = await rows<{ id: number; area: number }>(
+      db,
+      sql`select p.id::int as id, p.area_id::int as area from person p where p.email = 'ryan@2mg.test'`,
+    );
+    const [customer] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, area_id, added_by) values ('Invoice Search Clinic', 'hospital', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
+    );
+    const [order] = await rows<{ id: number; code: string }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${customer?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'cod', 3510, now()) returning id::int as id, code`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('2MG-SI-SEARCH1', ${order?.id}, ${customer?.id}, '2mg', 'cod', current_date, current_date, 3510, 'open', ${ryan?.id})`,
+    );
+    const found = (await read<SearchResult>("ryan", "/api/search?q=SI-SEARCH1")).invoices;
+    expect(found).toEqual([
+      expect.objectContaining({ code: "2MG-SI-SEARCH1", orderId: order?.id, orderCode: order?.code, customer: "Invoice Search Clinic", status: "Not paid yet" }),
+    ]);
+    // Someone who doesn't see the customer (the Online desk) finds no invoice of theirs.
+    expect((await read<SearchResult>("jane", "/api/search?q=SI-SEARCH1")).invoices).toEqual([]);
   });
 });
 

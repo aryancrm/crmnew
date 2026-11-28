@@ -63,6 +63,11 @@ describe("messages", () => {
     const list = await read<MessageThreads>("daniel", "/api/messages");
     expect(list.unread).toBe(1);
     expect(list.threads[0]).toMatchObject({ kind: "direct", title: "Ryan", unread: 1 });
+    // Who the chat is with, by person (29 Nov: "/messages?to=<person>" opens it).
+    expect(list.threads[0]?.withId).toBe(people.ryan);
+    expect((await read<MessageThreads>("ryan", "/api/messages")).threads.find((one) => one.id === first.threadId)?.withId).toBe(
+      people.daniel,
+    );
     const opened = await read<MessageThread>("daniel", `/api/messages/${first.threadId}`);
     expect(opened.messages.map((message) => message.body)).toEqual([
       "Sir, Olivarez wants 30 days.",

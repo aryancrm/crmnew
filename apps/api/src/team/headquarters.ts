@@ -9,7 +9,9 @@
 // those its doctors work at; its doctors, over the last 12 months, are counted by the way they work
 // with us, from the order's own Source (as How the orders came): **dispense**, a doctor who bought
 // ("Doctor order"), and **referral**, a doctor who sent a patient ("Patient order referred by
-// doctor"); the month's value of each, and the doctors bringing the most. A doctor is one by name.
+// doctor"); the month's value of each, and the doctors bringing the most. A doctor is one record
+// (rx/doctors.ts doctorKey, 29 Nov: two doctors of one name are two); a name typed on a Zoho order,
+// which has no record, is one by that name.
 //
 // The head makes, renames and closes the HQs and decides who works each (phase 4, PLAN 264,
 // team/hq-change.ts): each channel says whether the one looking may change it.
@@ -21,10 +23,10 @@ import { addDays, todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { invoicesSql } from "../kpis/invoices";
 import { inForce, ledUnits } from "../org/service";
-import { doctorOrders, GL_SOURCES } from "../rx/doctors";
+import { doctorKey, doctorOrders, GL_SOURCES, recordOfKey } from "../rx/doctors";
 import { sheetName } from "../sales/target-sheet";
 import { STATUS_LABEL } from "../orders/rules";
-import type { DoctorHistory, Headquarters, HqDoctors, Me, MyHqDoctors, OrderStatus, TeamHqs } from "../types";
+import type { DoctorHistory, Headquarters, HqDoctors, Me, MonthPrescriber, MyHqDoctors, OrderStatus, TeamHqs } from "../types";
 import { hqOf } from "./hq-name";
 import { teamSeats } from "./service";
 
@@ -185,7 +187,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     ),
     rows<{ seatId: number; dkey: string }>(
       db,
-      sql`select s.id::int as "seatId", lower(trim(c.name)) as dkey from seat s join customer c on c.area_id = s.area_id
+      sql`select s.id::int as "seatId", ${doctorKey(sql`c.id`, sql`c.name`)} as dkey from seat s join customer c on c.area_id = s.area_id
         where s.id in (${hqSeats}) and c.kind = 'doctor' and c.active`,
     ),
   ]);
@@ -305,7 +307,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
  *  the team's field seats since the 1st, each doctor once; new when their first order with us
  *  anywhere came this month), so the list is as long as the figure. Each with the HQs they wrote
  *  through, the latest first (a lead's own seat by the lead's name), their orders and value. */
-async function monthPrescribers(db: Database, seatIds: number[], first: string, today: string): Promise<Headquarters["prescribers"]> {
+export async function monthPrescribers(db: Database, seatIds: number[], first: string, today: string): Promise<MonthPrescriber[]> {
   // The field's seats, as the figure reads them: an Online desk HQ's orders are no doctor's way.
   const field = (
     await rows<{ id: number }>(
@@ -318,6 +320,7 @@ async function monthPrescribers(db: Database, seatIds: number[], first: string, 
     key: string;
     name: string;
     customerId: number | null;
+    prc: string | null;
     seats: number[];
     orders: number;
     value: number;
@@ -330,6 +333,7 @@ async function monthPrescribers(db: Database, seatIds: number[], first: string, 
         firsts as materialized (select x.dkey, min(x.day) as since from ${doctorOrders()} x
           where x.dkey in (select dkey from cur) group by x.dkey)
       select cur.dkey as key, max(cur.doctor) as name, max(cur.doctor_id)::int as "customerId",
+        (select nullif(trim(c.licence_no), '') from customer c where c.id = max(cur.doctor_id) and c.kind = 'doctor') as prc,
         array_agg(cur.seat::int order by cur.day desc, cur.ref desc) as seats,
         count(*)::int as orders, coalesce(sum(cur.total), 0)::float8 as value,
         to_char(max(cur.day), 'YYYY-MM-DD') as "lastOn", coalesce(bool_or(f.since >= ${first}::date), false) as "isNew"
@@ -395,8 +399,10 @@ type DoctorOrder = {
 
 /** The orders through a doctor on these seats (the last `since` day on), with what is still owed on
  *  each: this CRM's invoices less what was paid; a Zoho order's invoices in the books (tied to it
- *  by its number) at their balance. */
-async function doctorOrdersWithPending(db: Database, seats: SQL, where: SQL): Promise<(DoctorOrder & { pending: number })[]> {
+ *  by its number) at their balance. And whether each is invoiced (29 Nov): this CRM's order once
+ *  its invoice is made (Management's approval makes it), a Zoho order once the books hold an
+ *  invoice for it or Zoho says it was invoiced or delivered. */
+async function doctorOrdersWithPending(db: Database, seats: SQL, where: SQL): Promise<(DoctorOrder & { pending: number; invoiced: boolean })[]> {
   const found = await rows<DoctorOrder>(
     db,
     sql`select x.seat::int as seat, x.doctor, x.dkey, to_char(x.day, 'YYYY-MM-DD') as day, x.total::float8 as total,
@@ -420,7 +426,36 @@ async function doctorOrdersWithPending(db: Database, seats: SQL, where: SQL): Pr
         group by p.id`,
   );
   const pendingOf = new Map(owed.map((one) => [`${one.origin}:${one.ref}`, one.pending]));
-  return found.map((one) => ({ ...one, pending: pendingOf.get(`${one.origin}:${one.ref}`) ?? 0 }));
+  const billed = await rows<{ origin: string; ref: number }>(
+    db,
+    sql`select 'crm' as origin, i.order_id::int as ref from invoice i where i.order_id in (${list(crm)}) and i.status <> 'cancelled'
+      union
+      select 'zoho', p.id::int from past_order p
+        join book_doc so on so.kind = 'sales_order' and so.number = p.code
+        join book_link l on l.to_doc = so.id or l.from_doc = so.id
+        join book_doc inv on inv.id = (case when l.to_doc = so.id then l.from_doc else l.to_doc end) and inv.kind = 'invoice'
+        where p.id in (${list(zoho)}) and inv.status not in ('void', 'draft') and inv.voided_at is null`,
+  );
+  const invoicedKeys = new Set(billed.map((one) => `${one.origin}:${one.ref}`));
+  return found.map((one) => ({
+    ...one,
+    pending: pendingOf.get(`${one.origin}:${one.ref}`) ?? 0,
+    invoiced:
+      invoicedKeys.has(`${one.origin}:${one.ref}`) ||
+      (one.origin === "zoho" && ["invoiced", "partially_invoiced", "closed", "fulfilled"].includes(one.status)),
+  }));
+}
+
+/** The PRC licence numbers of the doctors on file behind these keys (29 Nov: shown beside the name,
+ *  so two doctors of one name are told apart). */
+async function prcsOf(db: Database, keys: string[]): Promise<Map<string, string | null>> {
+  const ids = [...new Set(keys.map(recordOfKey).filter((id): id is number => id !== null))];
+  if (!ids.length) return new Map();
+  const found = await rows<{ id: number; prc: string | null }>(
+    db,
+    sql`select id::int as id, nullif(trim(licence_no), '') as prc from customer where id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
+  );
+  return new Map(found.map((one) => [`cus:${one.id}`, one.prc]));
 }
 
 /** Where each doctor works: the hospital on the doctor's own record when their orders carry one (one
@@ -535,7 +570,7 @@ export async function hqDoctors(db: Database, me: Me, seatId: number, asked: { m
         group by 1`,
     ),
   ]);
-  const hospitals = await hospitalsOf(db, orders);
+  const [hospitals, prcs] = await Promise.all([hospitalsOf(db, orders), prcsOf(db, orders.map((one) => one.dkey))]);
   const lists = { referral: new Map<string, HqDoctors["referral"][number]>(), dispense: new Map<string, HqDoctors["referral"][number]>() };
   for (const order of orders) {
     const way = wayOfSource(order.way);
@@ -543,6 +578,9 @@ export async function hqDoctors(db: Database, me: Me, seatId: number, asked: { m
     const doctor = lists[way].get(order.dkey) ?? {
       key: order.dkey,
       name: order.doctor,
+      // One doctor, one record (29 Nov): the record and PRC beside the name; none for a typed name.
+      customerId: recordOfKey(order.dkey),
+      prc: prcs.get(order.dkey) ?? null,
       hospital: hospitals.get(order.dkey) ?? null,
       orders: 0,
       value: 0,
@@ -586,8 +624,9 @@ export async function doctorHistory(db: Database, me: Me, key: string): Promise<
   const seats = sql.join(seatIds.map((id) => sql`${id}`), sql`, `);
   const orders = await doctorOrdersWithPending(db, seats, sql`x.dkey = ${dkey}`);
   if (!orders.length) throw new Refusal(404, "not_found", "No order through this doctor in your team.");
-  const [hospitals, buyers, places] = await Promise.all([
+  const [hospitals, prcs, buyers, places] = await Promise.all([
     hospitalsOf(db, orders),
+    prcsOf(db, [dkey]),
     rows<{ id: number; name: string }>(
       db,
       sql`select id::int as id, name from customer where id in (${sql.join(
@@ -617,6 +656,7 @@ export async function doctorHistory(db: Database, me: Me, key: string): Promise<
     status: order.origin === "crm" ? (STATUS_LABEL[order.status as OrderStatus] ?? order.status) : (ZOHO_STATUS[order.status] ?? order.status),
     pending: order.pending,
     orderId: order.origin === "crm" ? order.ref : null,
+    invoiced: order.invoiced,
   }));
   const sum = (way: string) => {
     const mine = list.filter((one) => one.way === way);
@@ -625,6 +665,8 @@ export async function doctorHistory(db: Database, me: Me, key: string): Promise<
   return {
     key: dkey,
     name: orders[0]?.doctor ?? key,
+    customerId: recordOfKey(dkey),
+    prc: prcs.get(dkey) ?? null,
     hospital: hospitals.get(dkey) ?? null,
     orders: list,
     total: { orders: list.length, value: list.reduce((total, one) => total + one.value, 0), pending: list.reduce((total, one) => total + one.pending, 0) },

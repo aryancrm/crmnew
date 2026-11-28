@@ -63,6 +63,30 @@ export async function teamMonths(db: Database, me: Me): Promise<TeamMonths> {
   };
 }
 
+/** A doctor behind a count, by name: their key (rx/doctors.ts doctorKey), the seat of their latest
+ *  order, their record when on file, the last order's day, and the month's value and orders. */
+export type DoctorLine = { key: string; name: string; seat: number | null; customerId: number | null; lastOn: string; value: number; orders: number };
+
+/** stoppedDoctors: the doctors who ordered last month and not yet this month through the seats
+ *  given, by both of a doctor's ways (they bought, or a patient they sent did: rx/doctors.ts), last
+ *  month's orders and value, the most first; `limit` of them, or all. One query for Javed's Doctors
+ *  card (his field's seats, the ten biggest) and a MedRep's "To chase" on My doctors and /api/rx/day
+ *  (his own seat, all of them), so the two lists are the same doctors (29 Nov). */
+export async function stoppedDoctors(db: Database, seats: number[], today: string, limit: number | null): Promise<DoctorLine[]> {
+  if (!seats.length) return [];
+  const first = `${today.slice(0, 7)}-01`;
+  const previous = monthBack(today.slice(0, 7), 1);
+  return rows<DoctorLine>(
+    db,
+    sql`with d as materialized ${doctorOrders(list(seats))}
+      select dkey as key, max(doctor) as name, (array_agg(seat order by day desc))[1]::int as seat, max(doctor_id)::int as "customerId",
+        to_char(max(day), 'YYYY-MM-DD') as "lastOn", coalesce(sum(total), 0)::float8 as value, count(*)::int as orders
+      from d where day between ${`${previous}-01`}::date and ${lastDayOf(previous)}::date
+        and dkey not in (select dkey from d where day between ${first}::date and ${today}::date)
+      group by dkey order by value desc, name ${limit === null ? sql`` : sql`limit ${limit}`}`,
+  );
+}
+
 /** The field's doctors this month and last: who prescribes, who is new, who came back, who stopped. */
 export async function teamDoctorsMonth(db: Database, me: Me): Promise<TeamDoctorsMonth> {
   mustLead(me);
@@ -82,8 +106,9 @@ export async function teamDoctorsMonth(db: Database, me: Me): Promise<TeamDoctor
   if (!field.length) return empty;
   const d = doctorOrders(list(field));
   // The doctors behind a count, by name, the biggest first: those who ordered last month and not
-  // yet this month (to chase), and those who came back (28 Nov: each count opens what it counted).
-  type Named = { name: string; seat: number | null; customerId: number | null; lastOn: string; value: number; orders: number };
+  // yet this month (to chase, the very query of a MedRep's "To chase", 29 Nov), and those who came
+  // back (28 Nov: each count opens what it counted). A doctor is one record (doctorKey, 29 Nov).
+  type Named = DoctorLine;
   const [counts, stopped, back] = await Promise.all([
     rows<{ thisMonth: number; lastMonth: number; newDoctors: number; cameBack: number }>(
       db,
@@ -95,20 +120,12 @@ export async function teamDoctorsMonth(db: Database, me: Me): Promise<TeamDoctor
           (select count(*) from firsts where since >= ${first}::date)::int as "newDoctors",
           (select count(*) from cur where dkey in (select dkey from prev))::int as "cameBack"`,
     ),
-    rows<Named>(
-      db,
-      sql`with d as materialized ${d}
-        select max(doctor) as name, (array_agg(seat order by day desc))[1]::int as seat, max(doctor_id)::int as "customerId",
-          to_char(max(day), 'YYYY-MM-DD') as "lastOn", coalesce(sum(total), 0)::float8 as value, count(*)::int as orders
-        from d where day between ${prevFirst}::date and ${prevLast}::date
-          and dkey not in (select dkey from d where day between ${first}::date and ${today}::date)
-        group by dkey order by value desc limit 10`,
-    ),
+    stoppedDoctors(db, field, today, 10),
     // This month's orders of the doctors who also ordered last month.
     rows<Named>(
       db,
       sql`with d as materialized ${d}
-        select max(doctor) as name, (array_agg(seat order by day desc))[1]::int as seat, max(doctor_id)::int as "customerId",
+        select dkey as key, max(doctor) as name, (array_agg(seat order by day desc))[1]::int as seat, max(doctor_id)::int as "customerId",
           to_char(max(day), 'YYYY-MM-DD') as "lastOn", coalesce(sum(total), 0)::float8 as value, count(*)::int as orders
         from d where day between ${first}::date and ${today}::date
           and dkey in (select dkey from d where day between ${prevFirst}::date and ${prevLast}::date)
@@ -131,6 +148,7 @@ export async function teamDoctorsMonth(db: Database, me: Me): Promise<TeamDoctor
     : new Map<number, string>();
   const c = counts[0] ?? { thisMonth: 0, lastMonth: 0, newDoctors: 0, cameBack: 0 };
   const named = (one: Named) => ({
+    key: one.key,
     name: one.name,
     hq: one.seat !== null ? (names.get(one.seat) ?? null) : null,
     customerId: one.customerId,

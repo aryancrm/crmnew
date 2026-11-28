@@ -101,8 +101,23 @@ export function MedicineFinder({
   // What was asked for first, then what can be sold now, then the rest; by name.
   const rank = (row: CatalogueRow) =>
     blocked(row) ? 3 : wanted(row) ? 0 : row.free > 0 ? 1 : 2;
+  // How closely the typed words fit the medicine's own name and strength (29 Nov, the walk: "AmloGet
+  // 5" listed the 10 mg before the 5 mg, both matching somewhere): a word that starts a word of its
+  // name or strength counts, so the 5 mg comes first; then the smaller strength first.
+  const fit = (row: CatalogueRow) => {
+    const own = [row.name, row.strength].filter(Boolean).join(" ").toLowerCase().split(/[\s/,()-]+/);
+    return words.filter((word) => own.some((part) => part.startsWith(word))).length;
+  };
+  const strengthOf = (row: CatalogueRow) => Number.parseFloat((row.strength ?? "").match(/\d+(\.\d+)?/)?.[0] ?? "") || 0;
   const found = [...matching]
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Number(Boolean(blocked(a))) - Number(Boolean(blocked(b))) ||
+        fit(b) - fit(a) ||
+        rank(a) - rank(b) ||
+        a.name.localeCompare(b.name) ||
+        strengthOf(a) - strengthOf(b),
+    )
     .slice(0, 40);
   const focus = found[at] ?? null;
 

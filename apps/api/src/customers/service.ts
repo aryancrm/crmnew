@@ -9,6 +9,7 @@ import { allow, may, onlineDesk, Refusal } from "../http";
 import { addDays, EXPIRING_DAYS, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
+import { countBothOrders } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { hqOf } from "../team/hq-name";
 import type { Role } from "../people/roles";
@@ -166,18 +167,28 @@ export const owedOf = (today: string) =>
   sql`(select coalesce(sum(dd.balance), 0)::float8 from ${duesSql(today)} dd where dd.customer_id = c.id and not dd.cod_waiting and not dd.gl_waiting)`;
 const overdueOf = (today: string) =>
   sql`(select coalesce(sum(dd.balance), 0)::float8 from ${duesSql(today)} dd where dd.customer_id = c.id and not dd.on_delivery and dd.late > 0 and not dd.gl_waiting)`;
-const lastOrderOf = sql`(select max(o.created_at) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))`;
-
 /** How a list of customers is ordered: by name, who owes most, the latest order, or the longest
- *  without one (never ordered first). */
+ *  without one (never ordered first). The latest order is the list's own (`ob.last_at`, below):
+ *  Zoho's history and, for a doctor, the patients he sent count (29 Nov). */
 const byName = () => sql`lower(c.name), c.id`;
 const SORTS: Record<string, (today: string) => SQL> = {
   name: byName,
   owed: (today) => sql`${owedOf(today)} desc, lower(c.name), c.id`,
   overdue: (today) => sql`${overdueOf(today)} desc, ${owedOf(today)} desc, lower(c.name), c.id`,
-  recent: () => sql`${lastOrderOf} desc nulls last, lower(c.name), c.id`,
-  quiet: () => sql`${lastOrderOf} asc nulls first, lower(c.name), c.id`,
+  recent: () => sql`ob.last_at desc nulls last, lower(c.name), c.id`,
+  quiet: () => sql`ob.last_at asc nulls first, lower(c.name), c.id`,
 };
+
+/** Each customer's orders as the list counts them (29 Nov, the walk: a doctor with only Zoho's
+ *  October order read "0 orders · no order yet" on the list, the table, /doctors and Javed's view,
+ *  but "1 order" on his own page and My doctors): their own orders here and in Zoho (`own`), the
+ *  orders of patients a doctor sent (`sent`), and the last of all of them (`last_at`), by Aryan's
+ *  "count both" rule (28 Nov: a doctor's referrals count for his last order). Read through B's one
+ *  helper (rx/doctors.ts countBothOrders), so a doctor's last order is one day on every screen.
+ *  Worked out once for the customers `ids` gives, then joined (alias `ob`, keyed by `cid`). */
+const orderCounts = (ids: SQL) => sql`(select x.cid, count(*) filter (where not x.sent)::int as own,
+    count(*) filter (where x.sent)::int as sent, max(x.at) as last_at
+  from ${countBothOrders(ids)} x group by x.cid)`;
 
 /** A holding (alias) in force today in Manila. */
 const heldToday = (alias: string) =>
@@ -250,10 +261,26 @@ const under = sql`coalesce(u.id, d.id)`;
 
 /** Whom the list's tiles "Ordered this month" and "No order yet" count (alias `c`): one rule for the
  *  tile and for the list it opens (28 Nov, Aryan's "Yes, start": each tile opens what it counts). */
-const ORDERED_THIS_MONTH = sql`c.id in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled')
-            and date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila'))`;
+// The same orders as the cards count (countBothOrders, 29 Nov): their own here and in Zoho, and for a
+// doctor the patients he sent, by the day each was placed in Manila. Asked as sets, not customer by
+// customer, so the tiles stay quick on the whole company's list.
+const placedMonth = sql`date_trunc('month', coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')`;
+const ORDERED_THIS_MONTH = sql`(c.id in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled') and ${placedMonth})
+            or c.id in (select o.doctor_id from sales_order o where o.doctor_id is not null and o.status not in ('draft', 'cancelled') and ${placedMonth})
+            or c.id in (select p.customer_id from past_order p where p.customer_id is not null and p.status <> 'void'
+              and date_trunc('month', p.ordered_on) = date_trunc('month', now() at time zone 'Asia/Manila')))`;
+/** Who hasn't ordered in 60 days (29 Nov): every kind but patients, by the same orders (their own
+ *  here and in Zoho, and for a doctor the patients he sent). The Home's "N haven't ordered in 60
+ *  days" (myArea.quiet) and the list it opens (?ordered=quiet) count it alike. */
+const QUIET_60 = sql`(c.kind <> 'patient' and c.id not in (
+    select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled') and coalesce(o.submitted_at, o.created_at) >= now() - interval '60 days'
+    union select o.doctor_id from sales_order o where o.doctor_id is not null and o.status not in ('draft', 'cancelled')
+      and coalesce(o.submitted_at, o.created_at) >= now() - interval '60 days'
+    union select p.customer_id from past_order p where p.customer_id is not null and p.status <> 'void'
+      and p.ordered_on >= (now() at time zone 'Asia/Manila')::date - 60))`;
 const NEVER_ORDERED = sql`(c.id not in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled'))
-            and c.id not in (select p.customer_id from past_order p where p.status <> 'void'))`;
+            and c.id not in (select o.doctor_id from sales_order o where o.doctor_id is not null and o.status not in ('draft', 'cancelled'))
+            and c.id not in (select p.customer_id from past_order p where p.customer_id is not null and p.status <> 'void'))`;
 
 export async function listCustomers(
   db: Database,
@@ -268,8 +295,9 @@ export async function listCustomers(
     sort?: string;
     /** Only those who owe money (past due, when "overdue"). */
     owes?: "any" | "overdue";
-    /** Only those the tiles count (28 Nov): who ordered this month, or who never ordered. */
-    ordered?: "month" | "never";
+    /** Only those the tiles count (28 Nov): who ordered this month, or who never ordered; or who
+     *  hasn't ordered in 60 days (the Home's count, 29 Nov). */
+    ordered?: "month" | "never" | "quiet";
   },
 ): Promise<CustomerList> {
   const today = todayManila();
@@ -282,6 +310,7 @@ export async function listCustomers(
   if (filter.owes === "overdue") conditions.push(sql`${overdueOf(today)} > 0`);
   if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
   if (filter.ordered === "never") conditions.push(NEVER_ORDERED);
+  if (filter.ordered === "quiet") conditions.push(QUIET_60);
   // One seat's customers: those of its area (a lead's person page, an empty seat's too).
   if (filter.seat)
     conditions.push(sql`c.area_id = (select s.area_id from seat s where s.id = ${filter.seat})`);
@@ -317,12 +346,13 @@ export async function listCustomers(
             -- A patient with no area is looked after by whoever works their latest enquiry.
             (select a2.name from lead l join person a2 on a2.id = l.assigned_to
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
-            (select count(*)::int from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')) as orders,
-            ${iso("(select max(o.created_at) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))")} as "lastOrderAt",
+            coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
             ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit"
           from customer c
           left join area a on a.id = c.area_id
           left join customer h on h.id = c.works_at
+          -- Every customer this person sees, worked out once (the inner \`c\` is the subquery's own).
+          left join ${orderCounts(sql`select c.id from customer c where c.active and ${seen(me)}`)} ob on ob.cid = c.id
           ${filter.medrep ? lookedAfter : sql``}
           where ${where}
           order by ${(SORTS[filter.sort ?? "name"] ?? byName)(today)}
@@ -623,12 +653,11 @@ export async function myArea(db: Database, me: Me): Promise<MyArea> {
       db,
       sql`${team(me)} select count(*)::int as count from customer c where c.active and c.review = 'to_review' and ${seen(me)}`,
     ),
+    // The list ?ordered=quiet opens counts the same (29 Nov, the walk: the Home's "N haven't ordered in
+    // 60 days" opened every customer, and left Zoho's orders and a doctor's patients out).
     rows<{ count: number }>(
       db,
-      sql`${team(me)} select count(*)::int as count from customer c
-        where c.active and c.kind <> 'patient' and ${seen(me)}
-          and not exists (select 1 from sales_order o where o.customer_id = c.id and o.status <> 'cancelled'
-            and o.created_at >= now() - interval '60 days')`,
+      sql`${team(me)} select count(*)::int as count from customer c where c.active and ${seen(me)} and ${QUIET_60}`,
     ),
     rows<{ name: string; title: string | null }>(
       db,
@@ -903,6 +932,26 @@ export async function saveCustomer(
             where id = ${id}`,
       );
     }
+  });
+}
+
+/** Where a doctor works (29 Nov, the walk: no screen tied a doctor to his hospital, so every
+ *  doctor read "Hospital not known" and a hospital "Doctors here · 0" with no way to add one): set
+ *  from the hospital's page ("Add a doctor here") or taken off again (`hospitalId` null). Anyone who
+ *  adds customers, for a doctor they see; the hospital is any hospital on file (a doctor of this
+ *  area may work at a big hospital elsewhere), as the edit window's "Works at" allows. */
+export async function setWorksAt(db: Database, me: Me, doctorId: number, hospitalId: number | null): Promise<void> {
+  allow(me, CUSTOMER_ADD_ROLES, "say where a doctor works");
+  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  await db.transaction(async (tx) => {
+    const [doctor] = await rows<{ kind: CustomerKind }>(
+      tx,
+      sql`${team(me)} select c.kind from customer c where c.id = ${doctorId} and c.active and ${seen(me)} for update of c`,
+    );
+    if (!doctor) throw new Refusal(404, "not_found", "No such doctor, or he isn't one of yours.", "doctorId");
+    if (doctor.kind !== "doctor") throw new Refusal(400, "invalid", "Pick a doctor.", "doctorId");
+    const worksAt = await hospitalOrNull(tx, hospitalId, doctorId);
+    await tx.execute(sql`update customer set works_at = ${worksAt} where id = ${doctorId}`);
   });
 }
 

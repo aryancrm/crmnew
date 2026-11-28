@@ -154,55 +154,67 @@ export function Donut({
   middle,
   label,
   centred = false,
+  size,
+  legend = true,
 }: {
   slices: Slice[];
   middle: string;
   label: string;
   /** The circle centred on its own line, the list under it (a narrow card). */
   centred?: boolean;
+  /** The circle this many pixels wide, not 144 (a Home box's small ring, 28 Nov). */
+  size?: number;
+  /** The list beside the circle; off when the card names each part itself (a box's chips). */
+  legend?: boolean;
 }) {
   const total = slices.reduce((sum, one) => sum + one.value, 0);
   const r = 40;
   const c = 2 * Math.PI * r;
+  // A small ring a little thicker, so its parts still read (as the design draws it).
+  const stroke = size && size < 100 ? 16 : 14;
   let at = 0;
+  const ring = (
+    <div className={size ? "relative shrink-0" : "relative size-36 shrink-0"} style={size ? { width: size, height: size } : undefined}>
+      <svg viewBox="0 0 100 100" className={size ? "size-full" : "size-36"} role="img" aria-label={label}>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+        {total > 0 &&
+          slices
+            .filter((one) => one.value > 0)
+            .map((one) => {
+              const length = (one.value / total) * c;
+              const dash = (
+                <circle
+                  key={one.label}
+                  cx="50"
+                  cy="50"
+                  r={r}
+                  fill="none"
+                  stroke={one.color}
+                  strokeWidth={stroke}
+                  strokeDasharray={`${length} ${c - length}`}
+                  strokeDashoffset={-at}
+                  transform="rotate(-90 50 50)"
+                />
+              );
+              at += length;
+              return dash;
+            })}
+      </svg>
+      {middle && (
+        // No middle when the card already says the number above (never twice).
+        <div className="absolute inset-0 grid place-items-center text-center">
+          <div>
+            <div className="text-2xl font-semibold text-slate-900 tabular-nums">{middle}</div>
+            <div className="text-[11px] text-slate-500">{label}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+  if (!legend) return ring;
   return (
     <div className={centred ? "flex flex-col items-center gap-4" : "flex flex-wrap items-center gap-5"}>
-      <div className="relative size-36 shrink-0">
-        <svg viewBox="0 0 100 100" className="size-36" role="img" aria-label={label}>
-          <circle cx="50" cy="50" r={r} fill="none" stroke="#f1f5f9" strokeWidth="14" />
-          {total > 0 &&
-            slices
-              .filter((one) => one.value > 0)
-              .map((one) => {
-                const length = (one.value / total) * c;
-                const dash = (
-                  <circle
-                    key={one.label}
-                    cx="50"
-                    cy="50"
-                    r={r}
-                    fill="none"
-                    stroke={one.color}
-                    strokeWidth="14"
-                    strokeDasharray={`${length} ${c - length}`}
-                    strokeDashoffset={-at}
-                    transform="rotate(-90 50 50)"
-                  />
-                );
-                at += length;
-                return dash;
-              })}
-        </svg>
-        {middle && (
-          // No middle when the card already says the number above (never twice).
-          <div className="absolute inset-0 grid place-items-center text-center">
-            <div>
-              <div className="text-2xl font-semibold text-slate-900 tabular-nums">{middle}</div>
-              <div className="text-[11px] text-slate-500">{label}</div>
-            </div>
-          </div>
-        )}
-      </div>
+      {ring}
       {/* minmax(0, 1fr): the list takes the room there is, the long labels shorten, and the numbers
           stay inside the card (they ran past its edge, Aryan 26 Nov). */}
       <ul className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 text-[13px] ${centred ? "w-full" : "flex-1 basis-40"}`}>

@@ -119,7 +119,8 @@ describe("headquarters", () => {
     expect(data.prescribers.length).toBe(rx.summary.prescribers);
     expect(data.prescribers.filter((one) => one.isNew).length).toBe(rx.summary.newPrescribers);
     expect(new Set(data.prescribers.map((one) => one.key)).size).toBe(data.prescribers.length);
-    expect(data.prescribers.find((one) => one.key === "dr. hq buyer")).toMatchObject({ name: "Dr. Hq Buyer", hqs: [hq?.hq], orders: 1, value: 300000, isNew: true });
+    // A doctor on file is known by their record (29 Nov); a name typed on a Zoho order by that name.
+    expect(data.prescribers.find((one) => one.key === `cus:${doctor}`)).toMatchObject({ name: "Dr. Hq Buyer", customerId: doctor, hqs: [hq?.hq], orders: 1, value: 300000, isNew: true });
     expect(data.prescribers.find((one) => one.key === "dr. hq sender")).toMatchObject({ hqs: [hq?.hq], orders: 1, value: 120000 });
     // A month gone by has no list (nor the figure).
     const before = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
@@ -128,21 +129,24 @@ describe("headquarters", () => {
     // Pressing the person: their doctors by way (28 Nov, PLAN 261).
     const doctors = (await (await get("rosa", `/api/headquarters/${joy?.seat}/doctors`)).json()) as HqDoctors;
     expect(doctors.referral.find((one) => one.key === "dr. hq sender")).toMatchObject({ orders: 1, value: 120000, month: { orders: 1 } });
-    expect(doctors.dispense.find((one) => one.key === "dr. hq buyer")).toMatchObject({ orders: 1, value: 300000 });
+    expect(doctors.dispense.find((one) => one.key === `cus:${doctor}`)).toMatchObject({ orders: 1, value: 300000, customerId: doctor });
+    expect(doctors.referral.find((one) => one.key === "dr. hq sender")).toMatchObject({ customerId: null, prc: null });
     // Pressing a doctor: every order through them, what happened, what is pending.
-    const history = (await (await get("rosa", `/api/headquarters/doctor?key=${encodeURIComponent("dr. hq buyer")}`)).json()) as DoctorHistory;
+    const history = (await (await get("rosa", `/api/headquarters/doctor?key=${encodeURIComponent(`cus:${doctor}`)}`)).json()) as DoctorHistory;
     expect(history.total).toMatchObject({ orders: 1, value: 300000 });
     expect(history.dispense).toEqual({ orders: 1, value: 300000 });
-    expect(history.orders[0]).toMatchObject({ code: "SO-HQ1", way: "dispense", buyer: "Dr. Hq Buyer", status: "Confirmed" });
+    expect(history.customerId).toBe(doctor);
+    // A Zoho order Zoho calls only "confirmed", with no invoice in the books: not invoiced (29 Nov).
+    expect(history.orders[0]).toMatchObject({ code: "SO-HQ1", way: "dispense", buyer: "Dr. Hq Buyer", status: "Confirmed", invoiced: false });
     // The MedRep sees her own HQ's lists, as her head does (28 Nov, PLAN 31), and the doctor's orders
     // through it; no other HQ's. Not another team's lead either.
     const own = (await (await get("joy", "/api/headquarters/mine/doctors")).json()) as MyHqDoctors;
     expect(own.seatId).toBe(joy?.seat);
     expect(own.hq?.length).toBeGreaterThan(0);
-    expect(own.dispense.find((one) => one.key === "dr. hq buyer")).toMatchObject({ orders: 1, value: 300000 });
+    expect(own.dispense.find((one) => one.key === `cus:${doctor}`)).toMatchObject({ orders: 1, value: 300000 });
     expect(own.referral.find((one) => one.key === "dr. hq sender")).toMatchObject({ orders: 1, value: 120000 });
     expect((await get("joy", `/api/headquarters/${joy?.seat}/doctors`)).status).toBe(200);
-    expect((await get("joy", `/api/headquarters/doctor?key=${encodeURIComponent("dr. hq buyer")}`)).status).toBe(200);
+    expect((await get("joy", `/api/headquarters/doctor?key=${encodeURIComponent(`cus:${doctor}`)}`)).status).toBe(200);
     const [other] = await rows<{ seat: number }>(
       db,
       sql`select h.seat_id::int as seat from seat_holder h join person p on p.id = h.person_id where p.email = 'kim@2mg.test' and h.kind = 'holder' limit 1`,
@@ -188,6 +192,53 @@ describe("headquarters", () => {
     expect(home?.referral.value).toBeGreaterThanOrEqual(120000);
     expect(month(doctors.referral) + doctors.noDoctor.referral.month.value).toBe(home?.referral.value);
     expect(month(doctors.dispense) + doctors.noDoctor.dispense.month.value).toBe(home?.dispense.value);
+  });
+
+  it("counts two doctors of one name as two: a doctor is one record, his PRC number (29 Nov, walk-mr2 #1)", async () => {
+    const [joy] = await rows<{ id: number; seat: number }>(
+      db,
+      sql`select p.id::int as id, h.seat_id::int as seat from person p join seat_holder h on h.person_id = p.id and h.kind = 'holder'
+        where p.email = 'joy@2mg.test' limit 1`,
+    );
+    const before = (await (await get("rosa", "/api/rx/business")).json()) as RxBusiness;
+    const twin = async (city: string, prc: string) =>
+      (
+        await rows<{ id: number }>(
+          db,
+          sql`insert into customer (name, kind, city, licence_no, added_by) values ('Dr. Hq Same Name', 'doctor', ${city}, ${prc}, ${joy?.id})
+            returning id::int as id`,
+        )
+      )[0]?.id as number;
+    const manila = await twin("Manila", "1234511");
+    const makati = await twin("Makati", "1234512");
+    for (const [buyer, total] of [
+      [manila, 4000],
+      [makati, 6000],
+    ] as const)
+      await db.execute(
+        sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, source, submitted_at)
+          values (${buyer}, ${joy?.id}, ${joy?.id}, ${joy?.seat}, 'pending_approval', 'cod', ${total}, 'Doctor order', now())`,
+      );
+    // Two prescribing, two new: one each.
+    const after = (await (await get("rosa", "/api/rx/business")).json()) as RxBusiness;
+    expect(after.summary.prescribers - before.summary.prescribers).toBe(2);
+    expect(after.summary.newPrescribers - before.summary.newPrescribers).toBe(2);
+    const data = (await (await get("rosa", "/api/headquarters")).json()) as Headquarters;
+    const twins = data.prescribers.filter((one) => one.name === "Dr. Hq Same Name");
+    expect(twins.map((one) => one.key).sort()).toEqual([`cus:${makati}`, `cus:${manila}`].sort());
+    expect(twins.find((one) => one.customerId === manila)).toMatchObject({ prc: "1234511", orders: 1, value: 4000, isNew: true });
+    expect(data.prescribers.length).toBe(after.summary.prescribers);
+    // Two rows on the HQ's dispense list, each with its PRC, and each one's own window.
+    const lists = (await (await get("rosa", `/api/headquarters/${joy?.seat}/doctors`)).json()) as HqDoctors;
+    const rowsOf = lists.dispense.filter((one) => one.name === "Dr. Hq Same Name");
+    expect(rowsOf.map((one) => one.prc).sort()).toEqual(["1234511", "1234512"]);
+    const window = (await (await get("rosa", `/api/headquarters/doctor?key=${encodeURIComponent(`cus:${makati}`)}`)).json()) as DoctorHistory;
+    expect(window).toMatchObject({ customerId: makati, prc: "1234512", total: { orders: 1, value: 6000 } });
+    // My prescriptions names them, the new ones marked: the same doctors the figures count.
+    const mine = (await (await get("joy", "/api/rx/business")).json()) as RxBusiness;
+    expect(mine.doctorsMonth?.length).toBe(mine.summary.prescribers);
+    expect(mine.doctorsMonth?.filter((one) => one.isNew).length).toBe(mine.summary.newPrescribers);
+    expect(mine.doctorsMonth?.filter((one) => one.name === "Dr. Hq Same Name").length).toBe(2);
   });
 });
 

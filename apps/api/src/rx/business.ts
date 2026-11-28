@@ -8,9 +8,10 @@
 //
 // The orders that came through a doctor (rx/doctors.ts, Aryan 27 Nov: a doctor who bought, or who
 // sent a patient), one list with the Rx CHC's scorecard, so "New doctors" here and on the card are
-// one figure: a doctor is new the month of their first order with us anywhere in the company. Zoho's
-// history has only the name typed on each order, read as typed. The business's totals count each
-// doctor once, not once per seller.
+// one figure: a doctor is new the month of their first order with us anywhere in the company. A
+// doctor is one record (rx/doctors.ts doctorKey, 29 Nov: two doctors of one name are two); a name
+// typed on a Zoho order, which has no record, is read as typed. The business's totals count each
+// doctor once, not once per seller; the doctors behind "Doctors prescribing" are named too.
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
@@ -19,7 +20,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import { doctorOrders, GL_SOURCES } from "./doctors";
-import { hqOf } from "../team/headquarters";
+import { hqOf, monthPrescribers } from "../team/headquarters";
 import { waysOf } from "../team/ways";
 import type { Me, RxBusiness } from "../types";
 
@@ -59,6 +60,7 @@ export async function rxBusiness(db: Database, me: Me): Promise<RxBusiness> {
     doctors: [],
     letters: [],
     ways: await waysOf(db, [], today.slice(0, 7)),
+    doctorsMonth: [],
   };
   if (!seatIds.length) return empty;
   // The doctors' figures are the field's (RX Business): an office seat's orders, MD Telesales' Online
@@ -76,7 +78,7 @@ export async function rxBusiness(db: Database, me: Me): Promise<RxBusiness> {
   // The guarantee letters' programmes (the order's source, as the hub and Zoho wrote it).
   const PROGRAMMES = ["DSWD", "PCSO", "Office of the President", "IAPF", "Malasakit", "Other"];
   const programmeList = sql.join(PROGRAMMES.map((one) => sql`${one}`), sql`, `);
-  const [people, totals, doctors, letters] = await Promise.all([
+  const [people, totals, doctors, letters, doctorsMonth] = await Promise.all([
     // Each seat of the box: its seller (an empty seat with prescriptions this month too, so the
     // rows add up to the business's totals).
     rows<RxBusiness["people"][number]>(
@@ -160,6 +162,9 @@ export async function rxBusiness(db: Database, me: Me): Promise<RxBusiness> {
             and po.ordered_on > ${addDays(today, -365)}::date
         ) x group by 1, 2`,
     ),
+    // The doctors "Doctors prescribing" and "New doctors" count, by name (29 Nov, My prescriptions:
+    // "New doctors 4" named nobody): the same doctors Headquarters' "Who wrote this month" lists.
+    fieldIds.length ? monthPrescribers(db, fieldIds, first, today) : Promise.resolve([]),
   ]);
   const programmes = [...new Set(letters.map((one) => one.programme))];
   const byProgramme: RxBusiness["letters"] = programmes.map((programme) => {
@@ -188,6 +193,7 @@ export async function rxBusiness(db: Database, me: Me): Promise<RxBusiness> {
     // Each doctor's HQ in a word (NCL, TAFT), as everywhere: the HQ, not a Zoho name.
     doctors: doctors.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.seller) : null })),
     ways: await waysOf(db, seatIds, today.slice(0, 7)),
+    doctorsMonth,
     letters: byProgramme.sort(
       (a, b) => b.billed.amount + b.serving.amount + b.zoho.amount - (a.billed.amount + a.serving.amount + a.zoho.amount),
     ),

@@ -288,6 +288,7 @@ function cardOf(row: LeadRow): LeadCard {
     interest: interestOf(row),
     owner: row.assignedName,
     cameFrom: row.originName ? [row.originName, row.originChannel].filter(Boolean).join(" · ") : null,
+    doctor: row.doctorName,
     step: words,
     stepIndex: index,
     steps,
@@ -487,8 +488,19 @@ async function readLead(db: Runner, id: number): Promise<LeadRow> {
   return row;
 }
 
+// Where a case's order stands, in the journey's words (29 Nov, the walk: an order waiting for
+// Management drew "Packed" as the case's step). "placed", "held" and "approved" are still in the
+// office (Management, a hold, Finance): the journey keeps the case at its Order stop until Dispatch
+// has it.
 const ORDER_FOR_JOURNEY: Partial<Record<OrderStatus, string>> = {
   draft: "draft",
+  pending_approval: "placed",
+  on_hold: "held",
+  exception: "held",
+  finance_check: "approved",
+  ready_for_invoice: "approved",
+  ready_for_dispatch: "confirmed",
+  packing: "confirmed",
   shipped: "shipped",
   completed: "delivered",
   cancelled: "cancelled",
@@ -533,6 +545,9 @@ function journeyOf(row: LeadRow, facts: CaseFacts, step: string): LeadCase["jour
             // The chart's "Photo sent" stop: the pick-up photo on file (or the claim already sent).
             claim_sent_on:
               row.claimSentOn ?? (facts.files.has("pickup_photo") ? todayManila() : null),
+            // What the letter approves, for the "Letter approved" stop (29 Nov, the walk: it said ₱0
+            // while the order said ₱215.59; the chart read an amount it was never given).
+            amount: row.glAmount,
           }
         : null,
     order:
@@ -540,6 +555,8 @@ function journeyOf(row: LeadRow, facts: CaseFacts, step: string): LeadCase["jour
         ? {
             state: ORDER_FOR_JOURNEY[row.orderStatus] ?? "confirmed",
             packed_at: row.orderStatus === "packing" ? row.firstContactAt : null,
+            // Its number, for the Order stop's line (29 Nov).
+            code: row.orderCode,
           }
         : null,
     approved: row.kinds,

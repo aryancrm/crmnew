@@ -38,6 +38,7 @@ import {
 } from "../ui";
 import { StatusPill } from "./inventory";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "./names";
 
 type Line = MedicineDetail["batches"][number];
 type Open =
@@ -128,6 +129,9 @@ export function Medicine() {
       .reduce((sum, line) => sum + line.qty, 0);
   const expiringSoon = data.batches.some((line) => line.state === "soon");
   const promoNow = data.promos.find((promo) => promo.state === "now");
+  /** Promos and offers running today, counted together (a promo of either kind). */
+  const runningDeals =
+    data.promos.filter((promo) => promo.state === "now").length + data.offers.filter((offer) => offer.state === "now").length;
   const size = medicine.packSize ?? 1;
   const piece = medicine.unit ?? "piece";
   const choice = [{ id: medicine.id, name: medicine.name, strength: medicine.strength ?? null }];
@@ -144,17 +148,11 @@ export function Medicine() {
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
-        title={`${medicine.name} ${medicine.strength ?? ""}`.trim()}
+        title={medicineLabel(medicine.name, medicine.strength)}
         tags={<StatusPill row={{ status: data.status, expiringSoon }} />}
-        sub={
-          <span className="inline-flex flex-wrap items-center gap-x-1.5">
-            <Link to="/medicines" className="text-brand-dark hover:underline">
-              All medicines
-            </Link>
-            <span>/</span>
-            {medicine.sku ?? medicine.code}
-          </span>
-        }
+        // One way back: the bar above the title already goes to Medicines & stock (29 Nov, the walk:
+        // "Back" and "All medicines" both went there).
+        sub={medicine.sku ?? medicine.code}
         actions={
           <>
             {can.stock && (
@@ -457,30 +455,39 @@ export function Medicine() {
                 </div>
               </div>
             )}
+            {/* Promos and offers in one list (29 Nov, the walk: "Promos: No promo" stood over three
+                running Christmas offers): a promo is a price for everyone, an offer is Buy X Take Y
+                or a price for one kind of buyer; orders take both by themselves. "None" only when
+                neither runs. */}
             <div className="mt-2 flex flex-col gap-1.5 border-t border-slate-100 pt-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-xs font-semibold text-slate-500">Promos</div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div className="text-xs font-semibold text-slate-500">
+                  Promos & offers
+                  {runningDeals > 0 && <span className="font-normal"> · {count(runningDeals)} running</span>}
+                </div>
                 {can.price && (
-                  <button
-                    type="button"
-                    onClick={() => setOpen({ kind: "promo" })}
-                    className="text-[13px] font-medium text-brand"
-                  >
-                    Add a promo
-                  </button>
+                  <span className="flex gap-3">
+                    <button type="button" onClick={() => setOpen({ kind: "promo" })} className="text-[13px] font-medium text-brand">
+                      Add a promo
+                    </button>
+                    <button type="button" onClick={() => setOpen({ kind: "offer" })} className="text-[13px] font-medium text-brand">
+                      Add an offer
+                    </button>
+                  </span>
                 )}
               </div>
-              {data.promos.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No promo.">
-                  Promos on this medicine show here.
+              {data.promos.length === 0 && data.offers.length === 0 && (
+                <EmptyState art={<NoInvoicesArt size={72} />} title="No promo or offer.">
+                  A promo price or an offer on this medicine shows here.
                 </EmptyState>
               )}
               {data.promos.map((promo) => (
                 <div
-                  key={promo.id}
+                  key={`promo-${promo.id}`}
                   className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
                 >
                   <span>
+                    <span className="text-xs font-semibold text-slate-500">Promo · </span>
                     {promo.name} · {peso(promo.amount)}
                     <span className="text-slate-500">
                       {" "}
@@ -507,29 +514,10 @@ export function Medicine() {
                   </span>
                 </div>
               ))}
-            </div>
-            {/* Offers (the hub's Buy 1 Take 1, the Christmas offers): orders take them by themselves. */}
-            <div className="mt-2 flex flex-col gap-1.5 border-t border-slate-100 pt-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-xs font-semibold text-slate-500">Offers</div>
-                {can.price && (
-                  <button
-                    type="button"
-                    onClick={() => setOpen({ kind: "offer" })}
-                    className="text-[13px] font-medium text-brand"
-                  >
-                    Add an offer
-                  </button>
-                )}
-              </div>
-              {data.offers.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No offer.">
-                  Offers on this medicine show here.
-                </EmptyState>
-              )}
               {data.offers.map((offer) => (
-                <div key={offer.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div key={`offer-${offer.id}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <span>
+                    <span className="text-xs font-semibold text-slate-500">Offer · </span>
                     {offer.name}
                     {offer.price !== null ? ` · ${peso(offer.price)} a piece` : ""}
                     <span className="text-slate-500">

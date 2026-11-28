@@ -5,17 +5,23 @@
 // dispense (what they bought), how many doctors wrote and how many for the first time; each HQ with
 // who works it; the doctors bringing the most, by way, through which HQ (a press opens all their
 // orders). A CHC sees their own ("My prescriptions"); a lead their team.
+//
+// 29 Nov (the designer's My prescriptions, the walks): the month at the top says what was placed and
+// what is invoiced side by side, with what still waits for approval (one said the other's figure);
+// the two ways said as placed; the doctors behind "Doctors prescribing" and "New doctors" named, the
+// new ones marked (a figure named nobody); the HQ's doctor lists with names whole on a phone, "not
+// paid yet" for what is invoiced and unpaid, a doctor's window on the way pressed.
 
-import type { HqDoctor, MyHqDoctors, RxBusiness } from "@2mg/api/types";
+import type { HqDoctor, KpiPanel, MyHqDoctors, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
-import { DoctorWays, History, TopDoctors } from "../team/headquarters";
+import { type DoctorWay, DoctorWays, History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
-import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
+import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 
 const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
@@ -57,8 +63,10 @@ export function RxBusinessCard({ unit = null }: { unit?: number | null }) {
 }
 
 /** An Rx CHC's Home: the month's two doctor ways in one line (Aryan, 28 Nov, PLAN 31: the Home's
- *  card repeated My prescriptions); pressed anywhere, My prescriptions opens with the whole of it. */
-export function RxWaysLine() {
+ *  card repeated My prescriptions); pressed anywhere, My prescriptions opens with the whole of it.
+ *  `bare`: no card of its own (the Home's card holds it with the PAP line, 29 Nov). The orders
+ *  are as placed (not invoiced yet among them): it says so. */
+export function RxWaysLine({ bare = false }: { bare?: boolean }) {
   const query = useRx();
   const open = useOpenOnPress();
   const w = query.data?.ways;
@@ -67,9 +75,9 @@ export function RxWaysLine() {
     <section
       aria-label="My prescriptions this month"
       onClick={open("/rx/business")}
-      className={`${CARD} flex cursor-pointer flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-slate-50`}
+      className={`${bare ? "" : CARD} flex cursor-pointer flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-slate-50`}
     >
-      <span className="text-sm font-bold text-slate-900">My prescriptions · this month</span>
+      <span className="text-sm font-bold text-slate-900">My prescriptions · placed this month</span>
       <span className="inline-flex items-center gap-1.5 text-[13px] text-slate-700">
         <span className="size-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
         Doctor referral <b className="text-slate-900 tabular-nums" title={exactPeso(w.referral.value)}>{shortPeso(w.referral.value)}</b>
@@ -92,11 +100,13 @@ function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean;
   const s = data.summary;
   return (
     <div className="space-y-3">
+      {!compact && <PlacedInvoiced data={data} own={own} />}
       <section aria-label="This month at a glance" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile
           colour="bg-emerald-600"
           label="Doctor referral"
-          value={shortPeso(w.referral.value)}
+          value={`${shortPeso(w.referral.value)}`}
+          unit="placed"
           title={exactPeso(w.referral.value)}
           hint={`${count(w.referral.orders, "order")} · ${count(w.referral.patients, "patient")}${w.referral.roads.gl.value ? ` · ${shortPeso(w.referral.roads.gl.value)} by guarantee letter` : ""}`}
         />
@@ -104,12 +114,15 @@ function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean;
           colour="bg-teal-600"
           label="Doctor dispense"
           value={shortPeso(w.dispense.value)}
+          unit="placed"
           title={exactPeso(w.dispense.value)}
           hint={`${count(w.dispense.orders, "order")} · ${count(w.dispense.doctors, "doctor")} bought`}
         />
         <Tile label="Doctors prescribing" value={s.prescribers.toLocaleString("en-PH")} hint="wrote for us at least once this month" />
         <Tile label="New doctors" value={s.newPrescribers.toLocaleString("en-PH")} hint="their first order with us, this month" />
       </section>
+      {/* The doctors those two figures count, by name, the new ones marked (29 Nov). */}
+      {!compact && (data.doctorsMonth ?? []).length > 0 && <DoctorsThisMonth data={data} own={own} />}
 
       {w.people.length > 1 && <EachHq data={data} />}
 
@@ -120,13 +133,91 @@ function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean;
   );
 }
 
+/** The month at the top (29 Nov, the designer's My prescriptions): what was placed (the orders by
+ *  way, as below) beside what is invoiced (My KPIs' sales without VAT, the same figure as the Home),
+ *  and what still waits for approval: placed counts it, invoiced doesn't. A lead's page has the
+ *  same, for the team. */
+function PlacedInvoiced({ data, own }: { data: RxBusiness; own?: boolean }) {
+  const month = data.today.slice(0, 7);
+  // The Home's My KPIs read on "This month": one cache, one figure.
+  const kpis = useQuery({ queryKey: ["kpis", "me", month, "month"], queryFn: () => api<KpiPanel>(`/api/kpis/me?month=${month}`) }).data;
+  const k = own ? kpis?.own : (kpis?.team ?? kpis?.own);
+  const w = data.ways;
+  const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
+  return (
+    <section aria-label={`${name} so far`} className={`${CARD} px-4 py-3`}>
+      <p className="text-[12.5px] font-semibold text-slate-600">{name} so far</p>
+      <div className="mt-1 grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <p className="text-[11.5px] text-slate-500">placed</p>
+          <p className="text-[22px] leading-tight font-semibold tracking-tight text-slate-900 tabular-nums">{peso(w.value)}</p>
+          <p className="text-[11.5px] text-slate-500">{count(w.orders, "order")}</p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[11.5px] text-slate-500">invoiced</p>
+          <p className="text-[22px] leading-tight font-semibold tracking-tight text-slate-900 tabular-nums">{k ? peso(k.sales) : "—"}</p>
+          <p className="text-[11.5px] text-slate-500">{k ? `${count(k.ordersInvoiced, "order")}, without VAT` : "Reading…"}</p>
+        </div>
+      </div>
+      {k && k.waitingOrders > 0 && (
+        <p className="mt-2 rounded-lg bg-sky-50 px-3 py-1.5 text-[12px] text-sky-900">
+          {count(k.waitingOrders, "order")} ({peso(k.waitingSales)}) {k.waitingOrders === 1 ? "is" : "are"} waiting for approval, not invoiced yet: placed counts{" "}
+          {k.waitingOrders === 1 ? "it" : "them"}, invoiced doesn't.
+        </p>
+      )}
+      {w.others.orders > 0 && (
+        <p className="mt-1.5 text-[11.5px] text-slate-500">
+          Placed holds {count(w.others.orders, "order")} ({shortPeso(w.others.value)}) through no doctor:{" "}
+          {w.others.list.map((one) => `${one.source} ${one.orders}`).join(", ")}.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The doctors "Doctors prescribing" and "New doctors" count, by name (29 Nov: "New doctors 4" named
+ *  nobody), the new ones marked; a name pressed opens all their orders. */
+function DoctorsThisMonth({ data, own }: { data: RxBusiness; own?: boolean }) {
+  const [doctor, setDoctor] = useState<{ key: string; name: string } | null>(null);
+  const list = data.doctorsMonth ?? [];
+  const fresh = list.filter((one) => one.isNew).length;
+  return (
+    <section aria-label="The doctors this month" className={`${CARD} px-4 py-3`}>
+      <p className="text-[12.5px] font-semibold text-slate-600">
+        {count(list.length, "doctor")} wrote this month, {fresh} new
+      </p>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {list.map((one) => (
+          <li key={one.key}>
+            <button
+              type="button"
+              onClick={() => setDoctor({ key: one.key, name: one.name })}
+              title={`${one.prc ? `PRC ${one.prc} · ` : ""}${count(one.orders, "order")} · ${exactPeso(one.value)}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-left text-[12.5px] font-medium text-slate-800 hover:bg-slate-50"
+            >
+              {one.name}
+              {list.filter((other) => other.name === one.name).length > 1 && one.prc && (
+                <span className="text-[11px] font-normal text-slate-500">PRC {one.prc}</span>
+              )}
+              {one.isNew && (
+                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">New</span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {doctor && <History doctor={{ ...doctor, hospital: null }} onClose={() => setDoctor(null)} mine={own} />}
+    </section>
+  );
+}
+
 /** A MedRep's own HQ's doctors (Aryan, 28 Nov, PLAN 31): the two lists their head sees when he
  *  presses their HQ on Headquarters, the doctors who sent patients and those who bought, each with
  *  the month's and the year's orders and what is still pending; a doctor pressed opens all their
  *  orders through the HQ. */
 function MyHqDoctorsSection() {
   const query = useQuery({ queryKey: ["headquarters", "mine", "doctors"], queryFn: () => api<MyHqDoctors>("/api/headquarters/mine/doctors") });
-  const [doctor, setDoctor] = useState<HqDoctor | null>(null);
+  const [doctor, setDoctor] = useState<(HqDoctor & { way: DoctorWay | null }) | null>(null);
   const data = query.data;
   return (
     <section aria-label="My HQ's doctors" className={`${CARD} min-w-0 px-4 py-4 sm:px-5`}>
@@ -135,16 +226,16 @@ function MyHqDoctorsSection() {
         The patients each doctor sent and what each bought, as your head sees your HQ. Press a doctor for all their orders.
       </p>
       {data ? (
-        <DoctorWays data={data} monthWord={null} onDoctor={setDoctor} />
+        <DoctorWays data={data} monthWord={null} onDoctor={(one, way) => setDoctor({ ...one, way })} />
       ) : (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Your doctors couldn't be read." : "Reading your doctors…"}</p>
       )}
-      {doctor && <History doctor={doctor} onClose={() => setDoctor(null)} mine />}
+      {doctor && <History doctor={doctor} way={doctor.way} onClose={() => setDoctor(null)} mine />}
     </section>
   );
 }
 
-function Tile({ label, value, hint, title, colour }: { label: string; value: string; hint: string; title?: string; colour?: string }) {
+function Tile({ label, value, hint, title, colour, unit }: { label: string; value: string; hint: string; title?: string; colour?: string; unit?: string }) {
   return (
     <div className={`${CARD} px-4 py-3`}>
       <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-slate-600">
@@ -153,6 +244,7 @@ function Tile({ label, value, hint, title, colour }: { label: string; value: str
       </p>
       <p className="mt-0.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums" title={title}>
         {value}
+        {unit && <span className="ml-1 text-[12px] font-medium text-slate-500">{unit}</span>}
       </p>
       <p className="text-[11.5px] leading-snug text-slate-500">{hint}</p>
     </div>

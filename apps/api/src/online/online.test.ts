@@ -345,6 +345,10 @@ describe("the other roads", () => {
     now = await lead("jane", id);
     expect(now.step.value).toBe("ready");
     expect(now.journey.gl).toMatchObject({ state: "verified" });
+    // The letter's amount reaches the journey (29 Nov: "Letter approved ₱0"), and the case's orders
+    // count the cancelled apart.
+    expect(now.journey.gl?.amount).toBe(now.lead.glAmount);
+    expect(now.history.cancelledTotal).toBe(now.history.orders.filter((one) => one.status === "cancelled").length);
     const orderId = (
       (await (await post("jane", `/api/leads/${id}/order`)).json()) as { id: number }
     ).id;

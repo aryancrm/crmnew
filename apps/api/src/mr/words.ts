@@ -11,6 +11,8 @@ export type MrAccess = "mr" | "lead" | "viewer";
 export type WorkType = "hq" | "ex_station" | "out_station" | "transit" | "other";
 export const WORK_TYPES: WorkType[] = ["hq", "ex_station", "out_station", "transit", "other"];
 export const WORK_WORDS: Record<WorkType, string> = {
+  // The field's own word (SEFMED's HQ / Ex-station / Out-station), kept as it is: a word the
+  // MedReps know is not renamed without Aryan (29 Nov); the question says "In my own base town".
   hq: "Head quarter",
   ex_station: "Ex-station",
   out_station: "Out-station",
@@ -109,6 +111,16 @@ export const OBJECTIVE_WORDS: Record<Objective, string> = {
 
 export type Meeting = "met" | "not_met" | "unavailable" | "cancelled";
 export const MEETINGS: Meeting[] = ["met", "not_met", "unavailable", "cancelled"];
+/** A phone call's outcome as My phone calls words it (sellers/calls.tsx), for a customer's Call
+ *  history (29 Nov). */
+export const PHONE_OUTCOME_WORDS: Record<string, string> = {
+  reached: "Talked",
+  ordered: "Ordered",
+  call_back: "Call back",
+  no_answer: "No answer",
+  not_interested: "Not interested",
+  won_back: "Won back",
+};
 export const MEETING_WORDS: Record<Meeting, string> = {
   met: "Met",
   not_met: "Not met",
@@ -270,7 +282,8 @@ export type DayState = {
 /** How the field stands for this person, and whom they report to. */
 export type MrMe = {
   access: MrAccess | null;
-  lead: { id: number; name: string } | null;
+  /** Whom they report to, with their title ("Sales Coach"), to name them by it. */
+  lead: { id: number; name: string; title?: string | null } | null;
 };
 
 /** The MR's Home (SEFMED's dashboard): the day's circle, today's numbers, the next visit. */
@@ -465,7 +478,8 @@ export type DayReport = {
     followUpsDue: number;
     samples: number;
   };
-  expenses: { generated: number; claimed: number; lines: number };
+  /** Claimed: waiting or approved; rejected: sent back by the lead, shown apart (29 Nov). */
+  expenses: { generated: number; claimed: number; rejected: number; lines: number };
   can: { send: boolean; see: boolean };
 };
 
@@ -479,10 +493,16 @@ export type ClientList = {
     visitsThisMonth: number;
     /** A patient: the field never visits them (no visit, no field page: the CRM's customer page). */
     patient: boolean;
-    /** The sales side, as the customer list has it: orders, the last one, what it owes. */
+    /** The sales side, as the customer list has it (29 Nov, "count both"): their own orders here and
+     *  in Zoho, a doctor's patients' orders apart (`sent`), the last of all of them, what it owes. */
     orders: number;
+    sent: number;
     lastOrderAt: string | null;
     owed: number;
+    /** A doctor's PRC number (shown on the card, found by the search). */
+    prc: string | null;
+    /** A patient with an open guarantee-letter case at PAP (no second "Hand to PAP"). */
+    papOpen: boolean;
   })[];
   more: boolean;
   can: { add: boolean; team: boolean };
@@ -523,7 +543,10 @@ export type ClientPage = {
   history: VisitPage["history"];
   orders: FieldOrder[];
   owed: { total: number; overdue: number };
+  /** Calls in all: the visits closed and the phone calls logged on the customer (29 Nov). */
   calls: number;
+  /** Of them, the phone calls. */
+  phoneCalls: number;
   can: { profile: boolean; category: boolean; visit: boolean; order: boolean; askOff: boolean; answerOff: boolean };
 };
 
@@ -670,7 +693,8 @@ export type ExpenseMonth = {
   person: { id: number; name: string } | null;
   heads: ExpenseHead[];
   rows: ExpenseRow[];
-  totals: { generated: number; claimed: number; approved: number; waiting: number };
+  /** Claimed: waiting or approved (a rejected line is left out, 29 Nov); rejected: sent back. */
+  totals: { generated: number; claimed: number; approved: number; waiting: number; rejected: number };
   people: { id: number; name: string }[];
   allowances: { workType: WorkType; perDiem: number; ta: number }[];
   can: { add: boolean; decide: boolean; setRates: boolean };

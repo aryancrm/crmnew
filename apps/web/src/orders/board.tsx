@@ -1046,6 +1046,9 @@ export function OrderCardItem({
   const pending = card.status === "pending_approval";
   const flagged = card.status === "on_hold" || card.status === "exception";
   const stopped = flagged || card.status === "cancelled";
+  // A cancelled order, or one sent back to its seller, isn't on the road (29 Nov, the walk: their
+  // cards said "All fine" in green with "1 of 6"): no checks, no count of steps, no steps to come.
+  const offRoad = card.status === "cancelled" || card.status === "draft";
   const finished = card.status === "completed";
   const atFinance = card.status === "finance_check" || card.status === "ready_for_invoice";
   const heldBy = flagged
@@ -1314,8 +1317,18 @@ export function OrderCardItem({
                   <span className="truncate">{placedBy(card)}</span>
                 </span>
               )}
-              {!checking && <Checks card={card} small />}
+              {!checking && !offRoad && <Checks card={card} small wrap />}
             </div>
+          )}
+          {/* Who sent the patient, on a referral (29 Nov: the card didn't name the doctor); the
+              doctor on a hospital's order for one patient too. A doctor's own order names nobody. */}
+          {!warehouse && card.doctor && card.customerKind !== "doctor" && (
+            <p className="mt-1 truncate text-[11px] text-slate-600" title={card.doctor}>
+              <span className="font-semibold text-slate-700">
+                {card.customerKind === "patient" || card.patientOrder ? "Sent by" : "Doctor"}:
+              </span>{" "}
+              {/^dr\.?\s/i.test(card.doctor) ? card.doctor : `Dr. ${card.doctor}`}
+            </p>
           )}
           {warehouse && atDispatch && card.items.some((item) => item.cold) && (
             <div className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
@@ -1387,7 +1400,7 @@ export function OrderCardItem({
           {!checking && !financeChecking && (
             <>
               <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
-                <span>{finished ? "Completed" : "Next action"}</span>
+                <span>{finished ? "Completed" : card.status === "cancelled" ? "Why" : card.status === "draft" ? "What to fix" : "Next action"}</span>
                 {finished ? (
                   <CheckCheck className="size-3.5 text-emerald-600" />
                 ) : (
@@ -1418,8 +1431,17 @@ export function OrderCardItem({
               {card.reply ? `: ${card.reply}` : ""}
             </p>
           )}
-          {/* Every order in Management's (or Finance's) queue stands at the same step: no strip there. */}
-          {!checking && !financeChecking && (
+          {/* Every order in Management's (or Finance's) queue stands at the same step: no strip there.
+              A cancelled or sent-back order has no road ahead to draw: what it is, said once. */}
+          {!checking && !financeChecking && offRoad && (
+            <div className="flex items-center justify-between text-[10px] font-medium">
+              <span className="font-semibold text-rose-700">
+                {card.status === "cancelled" ? "Cancelled" : "Sent back to fix"}
+              </span>
+              {card.status === "draft" && <span className="text-[10px] text-slate-500">goes on once sent again</span>}
+            </div>
+          )}
+          {!checking && !financeChecking && !offRoad && (
             <>
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-slate-500">
                 <span

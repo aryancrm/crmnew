@@ -74,6 +74,17 @@ export function CustomerDialog(props: {
   const [city, setCity] = useState(now?.city ?? "");
   const [address, setAddress] = useState(now?.address ?? "");
   const [specialty, setSpecialty] = useState(now?.specialty ?? "");
+  // Where a doctor works, picked from the hospitals on file (29 Nov, the walk: no screen tied a
+  // doctor to his hospital; the edit window kept what was there and offered no pick).
+  const [worksAt, setWorksAt] = useState<{ id: number; name: string } | null>(
+    now?.worksAtId ? { id: now.worksAtId, name: now.worksAt ?? "" } : null,
+  );
+  const [findHospital, setFindHospital] = useState("");
+  const hospitals = useQuery({
+    queryKey: ["customers", "list", "hospital", findHospital.trim(), "works-at"],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=hospital&q=${encodeURIComponent(findHospital.trim())}`),
+    enabled: kind === "doctor" && !worksAt && findHospital.trim().length >= 1,
+  });
   const [licenceNo, setLicenceNo] = useState(now?.licenceNo ?? "");
   const [licenceExpires, setLicenceExpires] = useState(now?.licenceExpires ?? "");
   const [tin, setTin] = useState(now?.tin ?? "");
@@ -145,7 +156,7 @@ export function CustomerDialog(props: {
         city,
         address,
         specialty: kind === "doctor" ? specialty : null,
-        worksAt: kind === "doctor" ? (now?.worksAtId ?? null) : null,
+        worksAt: kind === "doctor" ? (worksAt?.id ?? null) : null,
         licenceNo,
         licenceExpires: licenceExpires || null,
         tin,
@@ -183,6 +194,8 @@ export function CustomerDialog(props: {
       }
     }
     await queries.invalidateQueries({ queryKey: ["customers"] });
+    // A doctor's field details read where he works too (29 Nov).
+    await queries.invalidateQueries({ queryKey: ["mr"] });
     if (failed.length) {
       setFileProblem(
         `Saved, but ${failed.join(" and ")} didn't upload: add it again on the customer's page.`,
@@ -273,6 +286,59 @@ export function CustomerDialog(props: {
             <p className="self-end pb-2.5 text-[11.5px] leading-snug text-slate-500">
               One doctor, one entry: no two doctors have the same PRC number.
             </p>
+            <div className="sm:col-span-2">
+              <Field label="Works at (his hospital)" error={action.at("worksAt")}>
+                {(field) =>
+                  worksAt ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                      <span className="font-medium text-slate-900">{worksAt.name}</span>
+                      <button
+                        type="button"
+                        aria-label="Take the hospital off"
+                        onClick={() => setWorksAt(null)}
+                        className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        {...field}
+                        className={INPUT}
+                        placeholder="Search a hospital"
+                        value={findHospital}
+                        onChange={(event) => setFindHospital(event.target.value)}
+                      />
+                      {findHospital.trim() && (
+                        <ul className="mt-1 flex max-h-48 flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                          {(hospitals.data?.rows ?? []).length === 0 && (
+                            <li className="px-3 py-2 text-[13px] text-slate-500">
+                              {hospitals.isPending ? "Reading…" : "No hospital matches. Add the hospital first, then pick it here."}
+                            </li>
+                          )}
+                          {(hospitals.data?.rows ?? []).slice(0, 8).map((row) => (
+                            <li key={row.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWorksAt({ id: row.id, name: row.name });
+                                  setFindHospital("");
+                                }}
+                                className="w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                              >
+                                <span className="font-semibold text-slate-900">{row.name}</span>
+                                {row.city && <span className="text-slate-500"> · {row.city}</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )
+                }
+              </Field>
+            </div>
           </div>
         )}
 
@@ -676,12 +742,17 @@ export function CustomerDialog(props: {
           </div>
         )}
         {fileProblem && <div className="text-[13px] text-bad">{fileProblem}</div>}
+        {/* A refusal about a field shows under that field only (29 Nov, the walk: the same-PRC
+            refusal showed twice, there and here). */}
         <Problem
           message={action.general([
             "name",
             "phone",
             "city",
             "email",
+            "licenceNo",
+            "tin",
+            "worksAt",
             "licenceExpires",
             "paymentDays",
             "creditLimit",

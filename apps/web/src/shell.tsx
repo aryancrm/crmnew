@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
@@ -850,11 +851,21 @@ function MenuList({
   );
 }
 
-/** The top bar's search: medicines and the customers this person may see. */
+/** The top bar's search: medicines, the customers this person may see (a doctor by his PRC number
+ *  too), orders and invoices by number, and people. */
 function SearchBox() {
   // HR searches people only, by what HR knows them by (26 Nov).
   const hr = useMe().data?.role === "hr";
-  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, people";
+  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
+  // A phone's box is narrow: one word in it, the whole hint on hover and for screen readers (29 Nov,
+  // the walk: "Searcl").
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const change = () => setNarrow(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [open, setOpen] = useState(false);
@@ -887,6 +898,12 @@ function SearchBox() {
       label: `${row.code} · ${row.customer}`,
       sub: `Order · ${row.status}`,
     })),
+    // An invoice number: its order (29 Nov, the walk: "2MG-SI-000017" found nothing).
+    ...(found.data?.invoices ?? []).map((row) => ({
+      to: `/orders/${row.orderId}`,
+      label: `${row.code} · ${row.customer}`,
+      sub: `Invoice of order ${row.orderCode} · ${row.status}`,
+    })),
     ...(found.data?.people ?? []).map((row) =>
       hr
         ? {
@@ -894,27 +911,38 @@ function SearchBox() {
             label: row.name,
             sub: [row.left ? "Left" : "Person", row.title, row.team, row.login, row.employeeCode].filter(Boolean).join(" · "),
           }
-        : {
-            to: row.seatId ? `/my-team/seat/${row.seatId}` : `/people?q=${encodeURIComponent(row.name)}`,
-            label: row.name,
-            sub: ["Person", row.title, row.team, row.login].filter(Boolean).join(" · "),
-          },
+        : row.opens === "page" && row.seatId
+          ? {
+              to: `/my-team/seat/${row.seatId}`,
+              label: row.name,
+              sub: ["Person", row.title, row.team, row.login].filter(Boolean).join(" · "),
+            }
+          : {
+              // Anyone else: a chat with them (29 Nov: the search promised people and found none),
+              // the one already open, else a new one to them.
+              to: row.threadId ? `/messages/${row.threadId}` : `/messages?to=${row.id}`,
+              label: row.name,
+              sub: ["Message", row.title, row.team].filter(Boolean).join(" · "),
+            },
     ),
     ...(found.data?.medicines ?? []).map((row) => ({
       to: `/medicines/${row.id}`,
-      label: [row.name, row.strength].filter(Boolean).join(" "),
+      label: medicineLabel(row.name, row.strength),
       sub: row.sku ? `Medicine · ${row.sku}` : "Medicine",
     })),
     ...(found.data?.customers ?? []).map((row) => ({
       to: `/customers/${row.id}`,
       label: row.name,
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.city].filter(Boolean).join(" · "),
+      // A doctor's PRC number with him (29 Nov: he is found by it too).
+      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
     })),
   ];
+  const where = useLocation();
   const go = (to: string) => {
     setOpen(false);
     setText("");
-    navigate(to);
+    // A customer's page opened from here goes back to the page the search was typed on (29 Nov).
+    navigate(to, { state: { from: `${where.pathname}${where.search}` } });
   };
 
   return (
@@ -927,7 +955,8 @@ function SearchBox() {
       <input
         type="search"
         aria-label={hint}
-        placeholder={hint}
+        title={hint}
+        placeholder={narrow ? "Search" : hint}
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -938,7 +967,7 @@ function SearchBox() {
           if (event.key === "Escape") setOpen(false);
           if (event.key === "Enter" && results[0]) go(results[0].to);
         }}
-        className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-3 pl-9 text-[13px] placeholder:text-slate-500 hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none"
+        className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-1.5 pl-8 text-[13px] placeholder:text-[14px] placeholder:text-slate-500 sm:placeholder:text-[13px] hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none sm:pr-3 sm:pl-9"
       />
       {open && asked.length >= 2 && (
         <div className="absolute inset-x-0 top-full mt-1 overflow-hidden rounded-xl bg-white py-1 shadow-pop">
@@ -948,7 +977,7 @@ function SearchBox() {
             <div className="px-3 py-2.5 text-bad">Search didn't work. Try again.</div>
           ) : results.length === 0 ? (
             <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
-              Check the spelling, or search by a medicine, a customer, an order number or a person's name.
+              Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
             </NoResults>
           ) : (
             results.map((row) => (

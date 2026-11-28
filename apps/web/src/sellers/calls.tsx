@@ -13,6 +13,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { useHqNames } from "../team/hq-name";
 import { Button, CARD, PageHead, PageState, Problem, useAction, useOpenOnPress } from "../ui";
+import { useMenuLabel } from "../mr/parts";
 import { EmptyState } from "../no-results";
 
 const OUTCOMES: { key: SalesCallOutcome; label: string; tone: string }[] = [
@@ -166,6 +167,9 @@ export function Calls() {
   // logs calls all day, keeps the form open on top, as before.
   const reads = !(me.data?.role === "medrep" || me.data?.role === "online");
   const [logging, setLogging] = useState(false);
+  // A seller's own calls are titled as his menu names them (29 Nov: an Rx CHC's "My phone calls";
+  // the B2B sellers' "My calls").
+  const ownTitle = useMenuLabel("/calls", "My calls");
   /** "28 Nov" for a day's count's hover words. */
   const dayWords = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" });
   return (
@@ -173,7 +177,7 @@ export function Calls() {
       <PageHead
         // "My calls" only for someone who logs calls themselves: a lead, Management or the CEO
         // reads the team's, also on a day with no call yet (it said "My calls" to them then).
-        title={team ? "Calls" : "My calls"}
+        title={team ? "Calls" : ownTitle}
         sub={data ? `${data.rows.length} ${data.rows.length === 1 ? "call" : "calls"} ${from === to ? (from === today ? "today" : `on ${from}`) : `from ${from} to ${to}`}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -275,7 +279,7 @@ export function Calls() {
                 <span className="w-24 shrink-0 text-slate-500 tabular-nums">{call.at.slice(from === to ? 11 : 5)}</span>
                 <span className="min-w-0 flex-1">
                   {call.customerId ? (
-                    <Link to={`/customers/${call.customerId}`} className="font-medium text-slate-900 hover:underline">
+                    <Link to={`/customers/${call.customerId}`} state={{ from: `${window.location.pathname}${window.location.search}` }} className="font-medium text-slate-900 hover:underline">
                       {call.customer}
                     </Link>
                   ) : (

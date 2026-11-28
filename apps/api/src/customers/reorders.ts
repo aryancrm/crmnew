@@ -15,20 +15,21 @@ import { allow, onlineDesk, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { rxTelesales } from "../org/boxes";
 import { inForce, ledUnits } from "../org/service";
+import { countBothOrders } from "../rx/doctors";
 import type { CustomerKind, Me, Refill, Reorders, ReorderState } from "../types";
 import { CUSTOMER_ADD_ROLES, seen, team } from "./service";
 
 export const REORDER_STATES: ReorderState[] = ["soon", "due", "late", "at_risk", "lost"];
 const DEFAULT_GAP = 28;
 
-/** The customers' orders and gaps, for the ids `who` gives: `s` has each one's last order, how many
- *  and their usual gap; `st` adds the gap that counts (the day a person set, until the customer
- *  orders again, else the usual gap), the days since and the state. */
+/** The customers' orders and gaps, for the ids `who` gives (a list or a subquery, without its
+ *  brackets): `s` has each one's last order, how many and their usual gap; `st` adds the gap that
+ *  counts (the day a person set, until the customer orders again, else the usual gap), the days
+ *  since and the state. The orders are B's one list (rx/doctors.ts countBothOrders, 29 Nov): their
+ *  own here and in Zoho, and for a doctor the patients he sent (Aryan's "count both", 28 Nov), so a
+ *  doctor's refill is one day on Customers to call, his page, My doctors and the route. */
 const refillCtes = (who: SQL, today: string) => sql`days as (
-      select o.customer_id as cid, (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date as d, o.total::bigint as total
-        from sales_order o where o.customer_id in ${who} and o.status not in ('draft', 'cancelled')
-      union all
-      select p.customer_id, p.ordered_on, p.total from past_order p where p.customer_id in ${who} and p.status <> 'void'
+      select x.cid, x.day as d, x.total from ${countBothOrders(who)} x
     ),
     dd as (select cid, d, sum(total) as total from days group by cid, d),
     g as (select cid, d, total, d - lag(d) over (partition by cid order by d) as gap,
@@ -88,7 +89,7 @@ export async function reorders(
 
   const base = sql`${team(me)},
     mine as (select c.id from customer c where c.active and ${kindIs} and ${areaIs} and ${ownIs} and ${seen(me)}),
-    ${refillCtes(sql`(select id from mine)`, today)}`;
+    ${refillCtes(sql`select id from mine`, today)}`;
 
   const [counts, list, areas, scope] = await Promise.all([
     rows<{ state: ReorderState | "ok"; n: number; value: number }>(
@@ -210,7 +211,7 @@ export async function refillOf(db: Database, me: Me, customerId: number): Promis
     setOn: string | null;
   }>(
     db,
-    sql`with ${refillCtes(sql`(${customerId})`, today)}
+    sql`with ${refillCtes(sql`${customerId}`, today)}
       select to_char(st.last, 'YYYY-MM-DD') as "lastOn", st.orders, round(st.usual)::int as usual,
         to_char(st.last + round(st.usual)::int, 'YYYY-MM-DD') as "suggestedOn", to_char(st."setOn", 'YYYY-MM-DD') as "setOn"
       from st`,

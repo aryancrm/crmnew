@@ -4,9 +4,9 @@
 
 import type { CustomerKind, CustomerList, CustomerRow, MyArea } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, MapPin, Plus, Search, Stethoscope, UserRound } from "lucide-react";
+import { Building2, Landmark, MapPin, Plus, Search, Stethoscope, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { headsMenuName } from "../menus";
@@ -27,6 +27,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [adding, setAdding] = useState(false);
   // A Hospital CHC's "My hospitals" opens on the hospitals; "all" shows every kind.
   const asked = params.get("kind");
@@ -61,7 +62,12 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const owes = params.get("owes") ?? "";
   // The customers a tile counted (28 Nov, Aryan's "Yes, start"): "Ordered this month" and "No order
   // yet" open the very customers they count.
-  const ordered = params.get("ordered") === "month" || params.get("ordered") === "never" ? (params.get("ordered") as string) : "";
+  // "quiet": who hasn't ordered in 60 days, as the Home's count says (29 Nov; its link says ?quiet=60).
+  const ordered = ["month", "never", "quiet"].includes(params.get("ordered") ?? "")
+    ? (params.get("ordered") as string)
+    : params.get("quiet") === "60"
+      ? "quiet"
+      : "";
   const query = useQuery({
     queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes, ordered],
     queryFn: () =>
@@ -81,13 +87,30 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const kindLabel = data.kinds.find((entry) => entry.key === picked);
   // A hospital seat's "My hospitals" is its board (accreditation, formulary, buying); this list
   // has every customer of the area, doctors and patients too, so it says so (22 Nov).
+  // An Rx CHC's whole list is "All my customers", as his menu names it (29 Nov, the walk: his
+  // All my customers' "Table" opened a second page titled "My doctors" listing every kind).
+  const fieldSeller = me?.role === "medrep" && (me.channel?.code === "RX" || me.works === "field");
   const title = mine
-    ? seatWords(me).myCustomers === "My hospitals"
+    ? seatWords(me).myCustomers === "My hospitals" || me?.channel?.code === "RX"
       ? "All my customers"
       : seatWords(me).myCustomers
     : // A head's list is named as his menu names it (Javed's "Doctors & patients", 28 Nov).
-      (kindLabel?.plural ?? headsMenuName(me, "/customers") ?? "Customers");
+      (kindLabel?.plural ?? headsMenuName(me, "/customers") ?? (fieldSeller ? "All my customers" : "Customers"));
+  /** Where this list is: a customer opened from it comes back here (29 Nov). */
+  const here = `${location.pathname}${location.search}`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  /** The area's tiles: hospitals, doctors and patients always; a drugstore, distributor or
+   *  government buyer when the area has one. */
+  const areaTiles = (
+    [
+      ["hospital", Building2, "bg-[#1d9fda]"],
+      ["doctor", Stethoscope, "bg-[#7c5cff]"],
+      ["patient", UserRound, "bg-[#22b378]"],
+      ["drugstore", Store, "bg-amber-600"],
+      ["distributor", Store, "bg-violet-600"],
+      ["government", Landmark, "bg-rose-600"],
+    ] as const
+  ).filter(([key], at) => at < 3 || (area.data?.counts[key] ?? 0) > 0);
   // The kinds the team has (a customer of the kind in view) as one-press tabs beside the search, with
   // their counts (28 Nov, Aryan's "Yes, start"); the other kinds stay in the box. The same ?kind= as
   // ever, so a link from Whole business's customers by kind lands on its tab. A MedRep's own area
@@ -197,7 +220,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                     })
                     .join(" · ")
             }
-            to={hrefWith({ review: "", medrep: "", q: "", ordered: "" })}
+            to={hrefWith({ review: "", medrep: "", q: "", ordered: "", quiet: "" })}
           />
           <Figure
             label="New, Management to check"
@@ -212,24 +235,24 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             label="Ordered this month"
             value={count(data.summary.orderedThisMonth)}
             sub={`of ${count(data.summary.all)} ${plural}`}
-            to={hrefWith({ ordered: "month", review: "", medrep: "", q: "", owes: "" })}
+            to={hrefWith({ ordered: "month", quiet: "", review: "", medrep: "", q: "", owes: "" })}
           />
           <Figure
             label="No order yet"
             value={count(data.summary.neverOrdered)}
             sub={data.summary.neverOrdered ? "never ordered" : "everyone has ordered"}
-            to={hrefWith({ ordered: "never", review: "", medrep: "", q: "", owes: "" })}
+            to={hrefWith({ ordered: "never", quiet: "", review: "", medrep: "", q: "", owes: "" })}
           />
         </div>
       )}
       {/* What a tile opened, and the way back to every customer (28 Nov). */}
-      {!mine && ordered && (
+      {ordered && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
           <span>
-            {ordered === "month" ? "Ordered this month" : "No order yet"} · {count(data.total)}{" "}
+            {ordered === "month" ? "Ordered this month" : ordered === "quiet" ? "No order in 60 days" : "No order yet"} · {count(data.total)}{" "}
             {data.total === 1 ? (kindLabel?.label ?? "customer").toLowerCase() : plural}
           </span>
-          <button type="button" onClick={() => set({ ordered: "", page: "" })} className="font-semibold underline underline-offset-2">
+          <button type="button" onClick={() => set({ ordered: "", quiet: "", page: "" })} className="font-semibold underline underline-offset-2">
             Show every customer
           </button>
         </div>
@@ -240,14 +263,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         <div className="flex flex-col gap-3">
           {/* The three counts as touching, square tiles in three colours, each with its icon in a
               glassy circle; the picked one carries a white inner line. */}
-          <div className="grid grid-cols-3">
-            {(
-              [
-                ["hospital", Building2, "bg-[#1d9fda]"],
-                ["doctor", Stethoscope, "bg-[#7c5cff]"],
-                ["patient", UserRound, "bg-[#22b378]"],
-              ] as const
-            ).map(([key, Icon, tone]) => (
+          {/* Every kind the area has, so the tiles add up to the list (29 Nov: a drugstore of his was
+              in the list but on no tile, 13 against 14). */}
+          <div className={`grid ${areaTiles.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+            {areaTiles.map(([key, Icon, tone]) => (
               <button
                 key={key}
                 type="button"
@@ -495,13 +514,14 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 <tr
                   key={row.id}
                   className={`cursor-pointer transition-colors hover:bg-slate-50 ${row.review === "to_review" ? "bg-amber-50/40" : ""}`}
-                  onClick={() => navigate(`/customers/${row.id}`)}
+                  onClick={() => navigate(`/customers/${row.id}`, { state: { from: here } })}
                 >
                   <td className="px-3 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="min-w-0">
                         <Link
                           to={`/customers/${row.id}`}
+                          state={{ from: here }}
                           onClick={(event) => event.stopPropagation()}
                           className="block truncate text-[13px] font-semibold text-slate-900 hover:text-emerald-800"
                         >
@@ -538,6 +558,11 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                   )}
                   <td className="px-3 py-2 text-right font-semibold text-slate-800 tabular-nums">
                     {count(row.orders)}
+                    {row.sent ? (
+                      <div className="text-[11px] font-normal text-slate-500" title="Orders of patients he sent">
+                        +{count(row.sent)} sent
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2 text-slate-500">
                     {row.lastOrderAt ? dayLabel(manilaDay(row.lastOrderAt)) : "—"}
@@ -573,6 +598,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
               row={row}
               kind={!picked ? label(row.kind) : null}
               mine={Boolean(mine)}
+              from={here}
             />
           ))}
         </div>
@@ -617,16 +643,20 @@ function CustomerCard({
   row,
   kind,
   mine,
+  from,
 }: {
   row: CustomerRow;
   /** The kind in words, when the list holds several kinds. */
   kind: string | null;
   mine: boolean;
+  /** The list's address, for the customer page's way back. */
+  from: string;
 }) {
   const toCheck = row.review === "to_review";
   return (
     <Link
       to={`/customers/${row.id}`}
+      state={{ from }}
       className={`group flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition-[border-color,box-shadow] hover:shadow-sm ${
         toCheck
           ? "border-amber-200 bg-amber-50/40 hover:border-amber-300"
@@ -704,9 +734,16 @@ function CustomerCard({
           <span />
         )}
         <div className="shrink-0 text-right">
+          {/* Their own orders, here and in Zoho; a doctor's patients' orders beside them, and his
+              last order counts both (Aryan's "count both", 28 Nov; 29 Nov on the list). */}
           <div className="font-semibold text-slate-900 tabular-nums">
             {count(row.orders)} {row.orders === 1 ? "order" : "orders"}
           </div>
+          {row.sent ? (
+            <div className="text-[11.5px] text-slate-500 tabular-nums">
+              +{count(row.sent)} by {row.sent === 1 ? "a patient" : "patients"} he sent
+            </div>
+          ) : null}
           <div
             className={`text-[11.5px] ${quietDays(row.lastOrderAt) > 45 ? "font-semibold text-amber-700" : "text-slate-500"}`}
           >

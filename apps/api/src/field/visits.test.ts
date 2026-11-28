@@ -5,7 +5,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { seedDemoCustomers } from "../customers/seed";
-import { type Database, openDatabase } from "../db/index";
+import { sql } from "drizzle-orm";
+import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoInventory } from "../inventory/seed";
@@ -171,5 +172,26 @@ describe("visits", () => {
     expect(team.people.map((one) => one.name)).toContain("Ryan");
     expect(team.people.every((one) => ["Ryan", "Daniel"].includes(one.name))).toBe(true);
     expect((await get("ryan", "/api/field/report")).status).toBe(403);
+  });
+
+  it("counts a customer seen by two people once in the total (29 Nov, the walk: 3 customers read 4)", async () => {
+    const range = `from=${today()}&to=${addDays(today(), 7)}`;
+    const [seen] = await rows<{ customerId: number }>(
+      db,
+      sql`select customer_id::int as "customerId" from visit where person_id = ${ids.ryan} and status = 'done' limit 1`,
+    );
+    expect(seen).toBeTruthy();
+    const before = await read<FieldReport>("naresh", `/api/field/report?${range}`);
+    // Daniel (Ryan's lead) sees the very customer Ryan saw today.
+    await db.execute(
+      sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
+        values (${ids.daniel}, ${seen?.customerId}, ${today()}::date, 'done', now(), now(), ${ids.daniel})`,
+    );
+    const after = await read<FieldReport>("naresh", `/api/field/report?${range}`);
+    const daniel = after.people.find((one) => one.personId === ids.daniel);
+    expect(daniel?.covered).toBeGreaterThanOrEqual(1);
+    // Each person's row counts him, the total once.
+    expect(after.totals.covered).toBe(before.totals.covered);
+    expect(after.people.reduce((sum, one) => sum + one.covered, 0)).toBe(after.totals.covered + 1);
   });
 });

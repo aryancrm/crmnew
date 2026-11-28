@@ -182,10 +182,15 @@ export async function addVisits(
   const objectives = checkObjectives(input.objectives, false);
   const why = clean(input.why) ?? null;
   return db.transaction(async (tx) => {
-    const [started] = await rows<{ n: number }>(
+    const [started] = await rows<{ n: number; closed: boolean }>(
       tx,
-      sql`select count(*)::int as n from field_day where person_id = ${me.id} and day = ${today}::date`,
+      sql`select count(*)::int as n, coalesce(bool_or(ended_at is not null), false) as closed
+        from field_day where person_id = ${me.id} and day = ${today}::date`,
     );
+    // Today's day closed (the day report sent): a visit added now can't be started today, so it
+    // goes on another day (29 Nov, the walk: one was added to the closed day and stayed open).
+    if (input.day === today && started?.closed)
+      throw new Refusal(409, "closed", "Today's day is closed (the day report is sent): add the visit to tomorrow.", "day");
     const onTheDay = input.day === today && Boolean(started?.n);
     const approved = await planApproved(tx, me.id, input.day);
     if ((onTheDay || approved) && !why) throw new Refusal(400, "invalid", "Say why this visit wasn't in the plan.", "why");
@@ -456,6 +461,14 @@ export async function moveVisit(db: Database, me: Me, visitId: number, input: { 
     const visit = await ownOpen(tx, me, visitId);
     if (visit.checkedInAt) throw new Refusal(409, "invalid", "Only a visit not started yet can move.");
     if (visit.day === input.day) return;
+    // Not onto today once today's day is closed: it could not be started (29 Nov).
+    if (input.day === today) {
+      const [closed] = await rows<{ id: number }>(
+        tx,
+        sql`select id::int as id from field_day where person_id = ${me.id} and day = ${today}::date and ended_at is not null`,
+      );
+      if (closed) throw new Refusal(409, "closed", "Today's day is closed (the day report is sent): move it to tomorrow.", "day");
+    }
     const approved = (await planApproved(tx, me.id, visit.day)) || (await planApproved(tx, me.id, input.day));
     if (approved && !why) throw new Refusal(400, "invalid", "Say why the visit moves (the plan is approved).", "why");
     const [clash] = await rows<{ id: number }>(

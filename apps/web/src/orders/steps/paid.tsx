@@ -11,10 +11,14 @@ import { Fact, StepPanel } from "./frame";
 export function PaidStep({
   data,
   n,
+  tiles = true,
 }: {
   /** Its number at the side, for a desk that sees only its own steps. */
   n?: number;
   data: OrderDetail;
+  /** The Total, Received and Still owed boxes: left out where the order's Money card beside the
+   *  step says them already (29 Nov, the walk: the money showed three times on one page). */
+  tiles?: boolean;
 }) {
   const { order, can } = data;
   const [paying, setPaying] = useState(false);
@@ -70,6 +74,7 @@ export function PaidStep({
               figures={{ letter: order.glAmount, byAgency, byPatient, letGo, owed: invoice.balance }}
             />
           )}
+          {tiles && (
           <dl className="grid grid-cols-3 gap-3 text-sm">
             {(
               [
@@ -85,6 +90,7 @@ export function PaidStep({
               </div>
             ))}
           </dl>
+          )}
           {notCash > 0 && (
             <p className="-mt-1 text-xs text-ink-2">
               {peso(invoice.paid - notCash)} came as money; {peso(notCash)} was settled without money

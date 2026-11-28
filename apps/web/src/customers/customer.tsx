@@ -7,6 +7,7 @@ import { RefillCard } from "./refill";
 import { RefillFlow, refillFrom, refillsList } from "./refill-flow";
 import { ActionBar, NextCard, useCustomerWork } from "./customer-work";
 import { FieldPanel } from "../mr/clients";
+import { useMenuLabel } from "../mr/parts";
 import type {
   CustomerCredit,
   CustomerFiles,
@@ -21,11 +22,13 @@ import {
   Check,
   ClipboardList,
   FileText,
+  HeartHandshake,
   Inbox,
   Mail,
   MapPin,
   Paperclip,
   Phone,
+  PhoneCall,
   Pill as PillIcon,
   Plus,
   ShoppingBag,
@@ -33,7 +36,9 @@ import {
   UserRound,
 } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import type { CustomerList } from "@2mg/api/types";
+import { medicineLabel } from "../inventory/names";
 import { api } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { placesOrders, useMe } from "../auth";
@@ -84,6 +89,38 @@ const LIST_OF: Record<string, [string, string]> = {
   patient: ["Patients", "/patients"],
 };
 
+/** The page a customer was opened from, in the words its menu or tile uses (29 Nov, the walk: the
+ *  way back went to /doctors, /patients or /hospitals, pages not in a MedRep's menu). */
+const FROM_WORDS: [RegExp, string][] = [
+  [/^\/rx\/doctors/, "My doctors"],
+  [/^\/rx\/business/, "My prescriptions"],
+  [/^\/field\/clients/, "All my customers"],
+  [/^\/field\/plan/, "Tour plan"],
+  [/^\/field/, "My day"],
+  [/^\/visits\/\d+/, "The visit"],
+  [/^\/visits/, "My doctor calls"],
+  [/^\/orders\/\d+/, "The order"],
+  [/^\/orders/, "My orders"],
+  [/^\/collections/, "Collections"],
+  [/^\/to-call/, "Refills due"],
+  [/^\/calls/, "Calls"],
+  [/^\/sales-performance/, "Sales performance"],
+  [/^\/customers\/\d+/, "The customer before"],
+  [/^\/(customers|my\/area)/, "Customers"],
+  [/^\/doctors/, "Doctors"],
+  [/^\/patients/, "Patients"],
+  [/^\/hospitals/, "Hospitals"],
+  [/^\/headquarters/, "Headquarters"],
+  [/^\/my-team/, "Their page"],
+  [/^\/leads\/\d+/, "The case"],
+  [/^\/(pap|leads)/, "The cases"],
+  [/^\/messages/, "Messages"],
+  [/^\/$/, "Home"],
+];
+const fromWords = (from: string) => FROM_WORDS.find(([test]) => test.test(from))?.[1] ?? "Back";
+/** All my customers' tab for each kind (its KOLs are the doctors, its KBLs the firms). */
+const FIELD_TAB: Record<string, string> = { doctor: "doctor", hospital: "hospital", patient: "patient", drugstore: "firm", distributor: "firm" };
+
 const day = (iso: string) => dayLabel(manilaDay(iso));
 
 
@@ -92,6 +129,8 @@ export function Customer() {
   const id = Number(useParams().id);
   // Opened from Refills due: the page leads with the refill call and goes back to that list.
   const fromRefills = refillFrom(useSearchParams()[0]);
+  // Where it was opened from (29 Nov, the walk): its one way back goes there.
+  const from = (useLocation().state as { from?: string } | null)?.from ?? null;
   const queries = useQueryClient();
   const action = useAction();
   const [editing, setEditing] = useState(false);
@@ -115,8 +154,19 @@ export function Customer() {
   if (!data) return <PageState query={query} what="this customer" />;
   const { customer, can, totals } = data;
   const kind = data.kinds.find((entry) => entry.key === customer.kind);
-  const [listLabel, listTo] = LIST_OF[customer.kind] ?? ["Customers", "/customers"];
   const patient = customer.kind === "patient";
+  // The way back (29 Nov): where it was opened from; else the person's own list of customers (a
+  // field seller's All my customers on this kind's tab, a head's "Doctors & patients"), never a
+  // second list outside their menu.
+  const [listLabel, listTo] = from
+    ? [fromWords(from), from]
+    : work.seller === "rx" || work.seller === "field" || work.seller === "pap"
+      ? ["All my customers", `/field/clients${FIELD_TAB[customer.kind] ? `?kind=${FIELD_TAB[customer.kind]}` : ""}`]
+      : work.seller === "lead" || me?.role === "online"
+        ? ["Customers", `/customers?kind=${customer.kind}`]
+        : (LIST_OF[customer.kind] ?? ["Customers", "/customers"]);
+  /** Where this page is: the pages it opens come back here. */
+  const here = `/customers/${customer.id}`;
 
   async function review() {
     const done = await action.run(async () => {
@@ -150,10 +200,10 @@ export function Customer() {
     data.totals.orders === 0
       ? [
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
-          ["orders", <Orders key="orders" data={data} />],
+          ["orders", <Orders key="orders" data={data} before={before?.orders} />],
         ]
       : [
-          ["orders", <Orders key="orders" data={data} />],
+          ["orders", <Orders key="orders" data={data} before={before?.orders} />],
           ["medicines", <Medicines key="medicines" data={data} />],
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
         ];
@@ -161,12 +211,21 @@ export function Customer() {
   const casesPart: [string, ReactNode][] =
     data.cases && (patient || data.cases.length > 0) ? [["cases", <Cases key="cases" data={data} />]] : [];
   const moneyPart: [string, ReactNode][] = [["money", <Money key="money" data={data} />]];
+  // A patient's guarantee-letter cases (29 Nov): first on their page, with "Hand to PAP" when none is open.
+  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
+  // The calls logged with them (29 Nov, the walk: a call logged here showed nowhere on the page).
+  const callsPart: [string, ReactNode][] =
+    data.calls && (data.calls.count > 0 || work.can.call) ? [["calls", <PhoneCalls key="calls" data={data} onLog={work.can.call ? () => work.run("call") : undefined} />]] : [];
+  // A patient's next refill and orders come near the top, on a phone too (29 Nov, the flow pass).
+  const patientRefill: [string, ReactNode][] = patient && refillCard ? [["refill", refillCard]] : [];
   const leftParts: [string, ReactNode][] =
-    work.seller === "pap" || patient
-      ? [...casesPart, ...buying, ...moneyPart, ...fieldPart]
-      : work.seller === "phone"
-        ? [...(refillFirst ? ([["refill", refillCard]] as [string, ReactNode][]) : []), ...buying, ...moneyPart, ...casesPart, ...fieldPart]
-        : [...fieldPart, ...buying, ...moneyPart, ...casesPart];
+    patient
+      ? [...papPart, ...patientRefill, ...buying, ...callsPart, ...moneyPart, ...casesPart]
+      : work.seller === "pap"
+        ? [...casesPart, ...buying, ...moneyPart, ...fieldPart, ...callsPart]
+        : work.seller === "phone"
+          ? [...(refillFirst ? ([["refill", refillCard]] as [string, ReactNode][]) : []), ...callsPart, ...buying, ...moneyPart, ...casesPart, ...fieldPart]
+          : [...fieldPart, ...callsPart, ...buying, ...moneyPart, ...casesPart];
 
   return (
     <div className="mx-auto max-w-screen-2xl space-y-4">
@@ -208,10 +267,11 @@ export function Customer() {
         lines={
           <>
             <HeadLine>
+              {/* Added, then the first order, each named (29 Nov, the walk: "Customer since 29 Nov"
+                  read against "Added by Marwin Dy · 28 Nov"). */}
               <span className="shrink-0 text-slate-400">
-                {totals.firstOrderAt
-                  ? `Customer since ${day(totals.firstOrderAt)}`
-                  : `Added ${day(customer.addedAt)}`}
+                Added {day(customer.addedAt)}
+                {totals.firstOrderAt ? ` · first order ${day(totals.firstOrderAt)}` : ""}
               </span>
               <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
                 <UserRound className="size-3.5 text-slate-400" />
@@ -298,12 +358,28 @@ export function Customer() {
               {customer.kind === "doctor" && customer.specialty && (
                 <span className="text-slate-500">{customer.specialty}</span>
               )}
-              {customer.worksAt && customer.worksAtId && (
+              {customer.worksAt && customer.worksAtId ? (
                 <Link
                   to={`/customers/${customer.worksAtId}`}
+                  state={{ from: here }}
                   className="font-medium text-emerald-800 hover:underline"
                 >
                   Works at {customer.worksAt}
+                </Link>
+              ) : (
+                // Where a doctor works, a press away (29 Nov: "Hospital not known" on every doctor).
+                customer.kind === "doctor" &&
+                can.add &&
+                !me?.viewedBy && (
+                  <button type="button" onClick={() => setEditing(true)} className="font-medium text-emerald-800 hover:underline">
+                    Works at: add his hospital
+                  </button>
+                )
+              )}
+              {/* The doctor who sent a patient (29 Nov). */}
+              {patient && data.sentBy && (
+                <Link to={`/customers/${data.sentBy.id}`} state={{ from: here }} className="font-medium text-emerald-800 hover:underline">
+                  Sent by {data.sentBy.name}
                 </Link>
               )}
             </ContactLine>
@@ -313,20 +389,22 @@ export function Customer() {
           <HeadBox
             cells={
               patient
-                ? [
+                ? // Not Owed and Paid again: "Their medicines and money" below has them (29 Nov, the
+                  // walk); their next refill instead, near the top on a phone.
+                  [
                     {
                       label: "Points",
                       value: data.points ? data.points.balance.toLocaleString("en-PH") : "—",
                     },
+                    { label: "Pays", value: <span className="block leading-tight whitespace-normal">{pays}</span> },
                     {
-                      label: "Owed",
-                      value: peso(totals.owed),
-                      tone: totals.owed > 0 ? "bad" : undefined,
+                      label: "Next refill",
+                      value: <span className="block leading-tight whitespace-normal">{data.refill.nextOn ? dayLabel(data.refill.nextOn) : "Not set"}</span>,
                     },
-                    { label: "Paid", value: peso(totals.paid), tone: "good" },
                   ]
                 : [
-                    { label: "Pays", value: pays },
+                    // The words wrap in the box, not cut (29 Nov, the walk: "In advan…" on a phone).
+                    { label: "Pays", value: <span className="block leading-tight whitespace-normal">{pays}</span> },
                     {
                       label: "Credit limit",
                       value: customer.creditLimit ? peso(customer.creditLimit) : "None",
@@ -366,7 +444,7 @@ export function Customer() {
         {fromRefills ? (
           <RefillFlow data={data} state={fromRefills} onCall={() => work.run("call")} canOrder={work.can.order} />
         ) : (
-          work.seller !== "desk" && <NextCard flat steps={work.steps} run={work.run} />
+          work.seller !== "desk" && <NextCard flat steps={work.steps} run={work.run} bar={work.actions} />
         )}
         <Glance
           title={patient ? "Their medicines and money" : "Their buying"}
@@ -433,34 +511,32 @@ export function Customer() {
           ))}
         </div>
         <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
-          {doctorsFirst && <Doctors data={data} />}
-          <SideCard title="Money">
-            {/* Bought, paid and owed are Their buying's figures (this CRM's and the earlier
-                system's together), and credit left is in the box at the top: said once, not again
-                here with this CRM's alone (28 Nov: ₱3.8M bought there, ₱0 here). A patient's head
-                box has no credit left, so theirs stays. */}
-            {patient && customer.creditLimit ? (
-              <SideRows
-                rows={[["Credit left", peso(creditLeft ?? 0), (creditLeft ?? 0) <= 0 ? "bad" : undefined]]}
-              />
-            ) : null}
-            <Link
-              to={`/customers/${customer.id}/statement`}
-              className="mt-2 block w-full rounded-lg border border-slate-200 px-3 py-1.5 text-center text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Statement of account
-            </Link>
-            {can.credit && (
-              <button
-                type="button"
-                onClick={() => setTermsOpen(true)}
-                className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Change terms or credit limit
-              </button>
-            )}
-          </SideCard>
-          {!refillFirst && refillCard}
+          {doctorsFirst && <Doctors data={data} canAdd={can.add && !me?.viewedBy} />}
+          {/* Statement of account sits once, under ⋯ More at the top (29 Nov, the walk: it was there
+              and here); this card stays for a patient's credit left and Finance's terms. */}
+          {((patient && customer.creditLimit) || can.credit) && (
+            <SideCard title="Money">
+              {/* Bought, paid and owed are Their buying's figures (this CRM's and the earlier
+                  system's together), and credit left is in the box at the top: said once, not again
+                  here with this CRM's alone (28 Nov: ₱3.8M bought there, ₱0 here). A patient's head
+                  box has no credit left, so theirs stays. */}
+              {patient && customer.creditLimit ? (
+                <SideRows
+                  rows={[["Credit left", peso(creditLeft ?? 0), (creditLeft ?? 0) <= 0 ? "bad" : undefined]]}
+                />
+              ) : null}
+              {can.credit && (
+                <button
+                  type="button"
+                  onClick={() => setTermsOpen(true)}
+                  className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Change terms or credit limit
+                </button>
+              )}
+            </SideCard>
+          )}
+          {!refillFirst && !patient && refillCard}
           {me && ["finance", "admin", "ceo", "management"].includes(me.role) && (
             <CreditCard customerId={customer.id} />
           )}
@@ -471,7 +547,7 @@ export function Customer() {
               <LicencePapers data={data} />
             </div>
           )}
-          {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} />}
+          {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} canAdd={can.add && !me?.viewedBy} />}
           <FilesPanel customerId={customer.id} kind={customer.kind} canAdd={can.add && !me?.viewedBy} />
           <Activity data={data} />
         </div>
@@ -518,23 +594,18 @@ const invoiceTone = (tone: string) =>
         ? "bg-amber-50 text-amber-800"
         : "bg-slate-100 text-slate-600";
 
-function Orders({ data }: { data: CustomerPage }) {
-  return (
-    <SectionPanel icon={ShoppingBag} title={`Orders · ${count(data.totals.orders)}`} flush>
-      {data.orders.length === 0 ? (
-        <div className="p-4 sm:p-5">
-          <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState title="No orders yet.">Their orders show here once one is placed.</EmptyState>
-          </div>
-        </div>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {data.orders.map((order) => (
-            <li key={order.id}>
-              <Link
-                to={order.leadId ? `/leads/${order.leadId}` : `/orders/${order.id}`}
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 sm:px-5"
-              >
+function Orders({ data, before }: { data: CustomerPage; before?: number }) {
+  // The count says what the list under it holds (29 Nov, the walk: "Orders · 3" stood over 4 rows,
+  // the cancelled one among them): the orders, then the cancelled ones apart, folded, never lost.
+  const live = data.orders.filter((order) => order.status !== "cancelled");
+  const cancelled = data.orders.filter((order) => order.status === "cancelled");
+  const row = (order: CustomerPage["orders"][number]) => (
+    <li key={order.id}>
+      <Link
+        to={order.leadId ? `/leads/${order.leadId}` : `/orders/${order.id}`}
+        state={{ from: `/customers/${data.customer.id}` }}
+        className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 sm:px-5 ${order.status === "cancelled" ? "opacity-70" : ""}`}
+      >
                 <div className="w-28 shrink-0">
                   <div className="text-sm font-semibold text-slate-900">{order.code}</div>
                   <div className="text-[11px] text-slate-500">{day(order.at)}</div>
@@ -555,10 +626,33 @@ function Orders({ data }: { data: CustomerPage }) {
                     {order.invoice.state.word}
                   </span>
                 )}
-              </Link>
-            </li>
-          ))}
-        </ul>
+      </Link>
+    </li>
+  );
+  return (
+    <SectionPanel
+      icon={ShoppingBag}
+      title={`Orders · ${count(data.totals.orders)}${before ? ` · ${count(before)} more in the old system` : ""}`}
+      flush
+    >
+      {live.length === 0 ? (
+        <div className="p-4 sm:p-5">
+          <div className="rounded-xl border border-dashed border-slate-200">
+            <EmptyState title={before ? "No order here yet." : "No orders yet."}>
+              {before ? "Their orders in the old system are under Prices given." : "Their orders show here once one is placed."}
+            </EmptyState>
+          </div>
+        </div>
+      ) : (
+        <ul className="divide-y divide-slate-100">{live.map(row)}</ul>
+      )}
+      {cancelled.length > 0 && (
+        <details className="border-t border-slate-100">
+          <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 sm:px-5">
+            Cancelled · {count(cancelled.length)} (not counted above)
+          </summary>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">{cancelled.map(row)}</ul>
+        </details>
       )}
     </SectionPanel>
   );
@@ -578,7 +672,26 @@ function Medicines({ data }: { data: CustomerPage }) {
           </div>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* On a phone one line a medicine, nothing slid off to the side (29 Nov, the walk). */}
+        <ul className="divide-y divide-slate-100 sm:hidden">
+          {data.medicines.map((medicine) => (
+            <li key={medicine.id}>
+              <Link to={`/medicines/${medicine.id}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm hover:bg-slate-50">
+                <span className="min-w-0">
+                  <span className="block font-semibold break-words text-slate-900">{medicine.label ?? medicineLabel(medicine.name, medicine.strength)}</span>
+                  <span className="text-[11.5px] text-slate-500">
+                    {count(medicine.qty)} pieces{medicine.freeQty ? ` (${count(medicine.freeQty)} free)` : ""} · {count(medicine.times)}{" "}
+                    {medicine.times === 1 ? "order" : "orders"} · last {day(medicine.lastAt)}
+                    {medicine.lastPrice !== null ? ` · ${peso(medicine.lastPrice)} a piece` : ""}
+                  </span>
+                </span>
+                <b className="shrink-0 tabular-nums">{peso(medicine.amount)}</b>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
@@ -598,11 +711,8 @@ function Medicines({ data }: { data: CustomerPage }) {
                       to={`/medicines/${medicine.id}`}
                       className="font-semibold text-slate-900 hover:text-emerald-700"
                     >
-                      {medicine.name}
+                      {medicine.label ?? medicineLabel(medicine.name, medicine.strength)}
                     </Link>
-                    {medicine.strength && (
-                      <span className="text-slate-500"> {medicine.strength}</span>
-                    )}
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{count(medicine.times)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">
@@ -626,6 +736,7 @@ function Medicines({ data }: { data: CustomerPage }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </SectionPanel>
   );
@@ -760,13 +871,162 @@ function Cases({ data }: { data: CustomerPage }) {
   );
 }
 
-function Doctors({ data }: { data: CustomerPage }) {
+/** Who hands a patient to PAP (the API's HAND_OVER_ROLES; PAP itself starts its own cases). */
+const HAND_OVER = ["medrep", "team_lead", "manager", "online"];
+
+/** A patient's guarantee-letter cases at PAP (29 Nov, the walk: his page showed only a file row
+ *  "Online case · ENQ-00015"): where each stands, what comes next, the agency, the doctor who sent
+ *  him and its order, each opening the case. "Hand to PAP" when no case is open: the order form's
+ *  own hand-over, with the patient filled in. */
+function PapCases({ data, handOver }: { data: CustomerPage; handOver: boolean }) {
+  const cases = data.papCases ?? [];
+  const open = cases.some((one) => one.state === "open");
+  if (cases.length === 0 && !handOver) return null;
+  const here = `/customers/${data.customer.id}`;
   return (
-    <SectionPanel icon={Stethoscope} title={`Doctors here · ${count(data.doctors.length)}`} flush>
+    <SectionPanel
+      icon={HeartHandshake}
+      title={`Guarantee letter · PAP${cases.length ? ` · ${count(cases.length)}` : ""}`}
+      flush
+      actions={
+        handOver && !open ? (
+          <Link
+            // The doctor who sent him goes along (?doctor=), for the window's "Doctor who sent them".
+            to={`/orders/new?customer=${data.customer.id}&pap=1${data.sentBy ? `&doctor=${data.sentBy.id}` : ""}`}
+            state={{ from: here }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+          >
+            <HeartHandshake className="size-3.5" /> Hand to PAP
+          </Link>
+        ) : undefined
+      }
+    >
+      {cases.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-slate-500 sm:px-5">
+          No case at PAP. A patient paying by a guarantee letter goes to PAP: Hand to PAP, and PAP gets the letter. The sale stays yours.
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {cases.map((one) => (
+            <li key={one.id} className="px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <Link to={`/leads/${one.id}`} state={{ from: here }} className="font-semibold text-slate-900 hover:underline">
+                  {one.code}
+                  {one.agency ? ` · ${one.agency.toUpperCase()}` : ""}
+                </Link>
+                <span
+                  className={`${PILL} ${one.state === "lost" ? "bg-rose-50 text-rose-700" : one.state === "open" ? "bg-sky-50 text-sky-700" : "bg-emerald-50 text-emerald-700"}`}
+                >
+                  {one.step ?? (one.state === "lost" ? "Lost" : "Open")}
+                </span>
+              </div>
+              {one.next && <div className="mt-0.5 text-[13px] text-slate-700">Next: {one.next}</div>}
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-slate-500">
+                {one.doctor && one.doctorId && (
+                  <Link to={`/customers/${one.doctorId}`} state={{ from: here }} className="font-medium text-emerald-800 hover:underline">
+                    Sent by {one.doctor}
+                  </Link>
+                )}
+                {one.orderId && one.orderCode && (
+                  <Link to={`/orders/${one.orderId}`} state={{ from: here }} className="hover:underline">
+                    Order {one.orderCode}
+                  </Link>
+                )}
+                {one.by && <span>PAP: {one.by}</span>}
+                {one.handedBy && <span>Handed over by {one.handedBy}</span>}
+                <span>{day(one.at)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionPanel>
+  );
+}
+
+const CALL_WORDS: Record<string, string> = {
+  reached: "Talked",
+  ordered: "Ordered",
+  call_back: "Call back",
+  no_answer: "No answer",
+  not_interested: "Not interested",
+  won_back: "Won back",
+};
+
+/** The phone calls logged with them (29 Nov, the walk: "Log a call" here saved a call that showed
+ *  nowhere on the page): who called, what came of it, when to call next; all of them on Calls. */
+function PhoneCalls({ data, onLog }: { data: CustomerPage; onLog?: () => void }) {
+  const calls = data.calls ?? { count: 0, rows: [] };
+  // The calls page as the person's menu names it ("My phone calls" for an Rx CHC).
+  const callsPage = useMenuLabel("/calls", "Calls");
+  return (
+    <SectionPanel
+      icon={PhoneCall}
+      title={`Phone calls · ${count(calls.count)}`}
+      flush
+      actions={
+        onLog ? (
+          <button type="button" onClick={onLog} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline">
+            <Plus className="size-3.5" /> Log a call
+          </button>
+        ) : undefined
+      }
+    >
+      {calls.rows.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-slate-500 sm:px-5">
+          No call logged with them yet. A call logged here shows here and with all your calls on{" "}
+          <Link to="/calls" className="font-semibold text-emerald-800 hover:underline">
+            {callsPage}
+          </Link>
+          .
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {calls.rows.map((call) => (
+            <li key={call.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-2.5 text-sm sm:px-5">
+              <span className="w-28 shrink-0 text-[12px] text-slate-500 tabular-nums">{dayLabel(call.at.slice(0, 10))} {call.at.slice(11)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-medium text-slate-900">{CALL_WORDS[call.outcome] ?? call.outcome}</span>
+                {call.person && <span className="text-slate-500"> · {call.person}</span>}
+                {call.note && <span className="block text-slate-600">{call.note}</span>}
+              </span>
+              {call.nextOn && <span className="text-[12px] text-slate-500">call next {dayLabel(call.nextOn)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {calls.rows.length > 0 && (
+        <Link to="/calls" className="block border-t border-slate-100 px-4 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-slate-50 sm:px-5">
+          {callsPage}: every customer →
+        </Link>
+      )}
+    </SectionPanel>
+  );
+}
+
+function Doctors({ data, canAdd }: { data: CustomerPage; canAdd: boolean }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <SectionPanel
+      icon={Stethoscope}
+      title={`Doctors here · ${count(data.doctors.length)}`}
+      flush
+      actions={
+        // A doctor tied to this hospital from here (29 Nov, the walk: "Doctors here · 0" with no
+        // way to add one; his own page has "Works at" too).
+        canAdd ? (
+          <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline">
+            <Plus className="size-3.5" /> Add a doctor here
+          </button>
+        ) : undefined
+      }
+    >
       {data.doctors.length === 0 ? (
         <div className="p-4 sm:p-5">
           <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No doctors linked to this hospital yet.">Doctors linked to this hospital show here.</EmptyState>
+            <EmptyState art={<NoInvoicesArt size={72} />} title="No doctor tied to this hospital yet.">
+              {canAdd ? "Add a doctor here, or say where a doctor works on his own page." : "Doctors who work here show here."}
+            </EmptyState>
           </div>
         </div>
       ) : (
@@ -775,6 +1035,7 @@ function Doctors({ data }: { data: CustomerPage }) {
             <li key={doctor.id}>
               <Link
                 to={`/customers/${doctor.id}`}
+                state={{ from: `/customers/${data.customer.id}` }}
                 className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-slate-50 sm:px-5"
               >
                 <span className="font-semibold text-slate-900">{doctor.name}</span>
@@ -784,7 +1045,65 @@ function Doctors({ data }: { data: CustomerPage }) {
           ))}
         </ul>
       )}
+      {adding && <AddDoctorHere hospital={data.customer} onClose={() => setAdding(false)} />}
     </SectionPanel>
+  );
+}
+
+/** Ties one of the person's doctors to this hospital (his "Works at"). */
+function AddDoctorHere({ hospital, onClose }: { hospital: CustomerPage["customer"]; onClose: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [find, setFind] = useState("");
+  const found = useQuery({
+    queryKey: ["customers", "list", "doctor", find.trim(), "works-at"],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(find.trim())}`),
+  });
+  const rows = found.data?.rows ?? [];
+  async function pick(doctorId: number) {
+    const done = await action.run(() => api(`/api/customers/${doctorId}/works-at`, { body: { hospitalId: hospital.id } }));
+    if (done) {
+      // His page and his field details ("Hospital / firm") both read it.
+      await Promise.all([queries.invalidateQueries({ queryKey: ["customers"] }), queries.invalidateQueries({ queryKey: ["mr"] })]);
+      onClose();
+    }
+  }
+  return (
+    <Dialog title={`A doctor who works at ${hospital.name}`} sub="Pick one of your doctors; his page then says where he works." onClose={onClose} busy={action.busy}>
+      <div className="flex flex-col gap-3">
+        <input
+          className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+          placeholder="Search a doctor by name or PRC number"
+          aria-label="Search a doctor"
+          value={find}
+          onChange={(event) => setFind(event.target.value)}
+        />
+        <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+          {rows.length === 0 && (
+            <li className="px-3 py-3 text-sm text-slate-500">{found.isPending ? "Reading…" : "No doctor matches. Try another name or number."}</li>
+          )}
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                disabled={action.busy || row.worksAt === hospital.name}
+                onClick={() => void pick(row.id)}
+                className="flex w-full items-baseline justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-slate-50 disabled:opacity-60"
+              >
+                <span className="min-w-0">
+                  <span className="block font-semibold text-slate-900">{row.name}</span>
+                  <span className="text-[11.5px] text-slate-500">
+                    {[row.prc ? `PRC ${row.prc}` : null, row.specialty, row.worksAt ? `works at ${row.worksAt}` : null].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-emerald-800">{row.worksAt === hospital.name ? "Here" : "Add"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Problem message={action.problem?.message} />
+      </div>
+    </Dialog>
   );
 }
 
@@ -883,7 +1202,8 @@ function Details({ data }: { data: CustomerPage }) {
     ["MedRep", customer.medrep],
     ["Specialty", customer.specialty],
     ["Works at", customer.worksAt],
-    [customer.kind === "doctor" ? "PRC licence" : "Licence to operate", customer.licenceNo],
+    // A doctor's PRC number shows once, in the box at the top (29 Nov, the walk: three times).
+    [customer.kind === "doctor" ? "PRC licence" : "Licence to operate", customer.kind === "doctor" ? null : customer.licenceNo],
     ["Licence owner", customer.licenceOwner],
     ["LTO type", customer.ltoType],
     ["Licence issued", customer.licenceIssued ? dayLabel(customer.licenceIssued) : null],
@@ -1112,7 +1432,11 @@ function FilesPanel({ customerId, kind, canAdd }: { customerId: number; kind: st
     queryKey: ["customers", "files", customerId],
     queryFn: () => api<CustomerFiles>(`/api/customers/${customerId}/files`),
   });
-  const files = query.data?.files ?? [];
+  // A business's licence papers are listed once, in "Licence and papers" (29 Nov, the walk: twice).
+  const licensed = ["hospital", "distributor", "drugstore"].includes(kind);
+  const files = (query.data?.files ?? []).filter(
+    (file) => !(licensed && file.source === "customer" && ["bir_2303", "lto_permit", "business_permit"].includes(file.kind)),
+  );
   async function upload(file: File) {
     const done = await action.run(async () => {
       const form = new FormData();
@@ -1160,7 +1484,9 @@ function FilesPanel({ customerId, kind, canAdd }: { customerId: number; kind: st
           <p className="text-sm text-slate-500">Reading…</p>
         ) : (
           <EmptyState art={<NoInvoicesArt size={72} />} title="No file yet.">
-            Their papers, their orders' and cases' files and sample acknowledgements show here.
+            {licensed
+              ? "Their orders' and cases' files and sample acknowledgements show here; the licence papers are in their own box."
+              : "Their papers, their orders' and cases' files and sample acknowledgements show here."}
           </EmptyState>
         ))}
       <ul className="divide-y divide-slate-100">
@@ -1179,7 +1505,8 @@ function FilesPanel({ customerId, kind, canAdd }: { customerId: number; kind: st
                   </Link>
                 </>
               )}{" "}
-              · {file.by} · {new Date(file.at.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" })}
+              {/* The day in Manila, as the orders say it (29 Nov: it read the phone's own clock). */}
+              · {file.by} · {new Date(file.at.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Manila" })}
             </span>
           </li>
         ))}

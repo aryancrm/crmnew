@@ -71,6 +71,16 @@ export function useFieldRep(): boolean {
   );
 }
 
+/** What the person's own menu calls a page (the link's exact address), so the page's title and
+ *  the tiles that open it say the same (29 Nov, the walk: "Visits" stood under "My doctor calls",
+ *  "Expenses" under "My expenses"). */
+export function useMenuLabel(to: string, fallback: string): string {
+  const me = useMe().data;
+  if (!me) return fallback;
+  const items = allItems(spaceFor(me, to.split("?")[0] ?? to).groups.flatMap((group) => group.items));
+  return items.find((item) => item.to === to && !item.children)?.label ?? fallback;
+}
+
 const STATE_TONE: Record<VisitState, string> = {
   new: "bg-sky-600 text-white",
   at: "bg-amber-500 text-white",

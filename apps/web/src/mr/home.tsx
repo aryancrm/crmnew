@@ -5,6 +5,12 @@
 // what happened, then the next one, 3 Stop working (the day report). The tiles stay under it. For
 // a MedRep, and a team lead or head on their own calls; the CEO, Management and the Admin, who
 // only look, go to the team's page.
+//
+// An Rx CHC's My day, rebuilt as the design (29 Nov, "mr-1"): today's route first (whom to see),
+// then the day in a compact card (the same circle, its states and its sheet, smaller, with the
+// day's figures beside it), the Now block as it was, Stop working, and every page of the day in
+// small tiles with their numbers (four a row on a phone, six on a computer; KBLs and Hospitals
+// behind "More", one press away). Other field reps keep the layout they had.
 
 import type { MrHome, VisitCard, WorkType } from "@2mg/api/mr";
 import { KIND_ONE, MEETING_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
@@ -15,8 +21,10 @@ import {
   CalendarDays,
   CalendarRange,
   ChevronRight,
+  ChevronUp,
   ClipboardList,
   Coffee,
+  Ellipsis,
   Gauge,
   ListChecks,
   MapPin,
@@ -32,8 +40,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { RxRoute, useRxDay } from "../sellers/rx-route";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
-import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, StatePill, useFieldRep, useMrMe, whereAmI } from "./parts";
+import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, shiftDay, StatePill, useFieldRep, useMenuLabel, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
 import { TownPicker } from "./towns";
 
@@ -63,80 +72,53 @@ export function MrDay() {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const pause = useAction();
+  // "Log the call" (the route's, here or on the Home: ?call=<doctor>) is read here, whatever the day
+  // stands at (29 Nov: pressed before Start working it opened nothing): a doctor already on today's
+  // visits opens that visit; else the picker opens with him ticked, for today, or for tomorrow once
+  // today's day is closed (the walk, 29 Nov: a visit went on a closed day). Not while another call
+  // is open: that one is closed first.
+  const [params, setParams] = useSearchParams();
+  const callFor = Number(params.get("call")) || null;
+  const [adding, setAdding] = useState(false);
+  const data = query.data;
+  const already = callFor && data ? data.visits.find((one) => one.client.id === callFor) : undefined;
+  useEffect(() => {
+    if (already) navigate(`/visits/${already.id}`, { replace: true });
+  }, [already, navigate]);
   const takeBreak = () =>
     pause.run(async () => {
       const { place } = await whereAmI();
       await api("/api/mr/day/break", { body: { on: true, place } });
       await queries.invalidateQueries({ queryKey: ["mr"] });
     });
-  const data = query.data;
   if (!data) return <PageState query={query} what="your day" />;
   const day = data.day;
   const c = data.counts;
   const left = c.open;
-  return (
-    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-sky-50 px-4 pt-5 pb-8 text-center">
-        <div className="flex items-center justify-between text-left">
-          <div>
-            <div className="text-lg font-bold text-sky-900">My day</div>
-            <div className="text-xs text-sky-800/80">
-              {data.person.name}
-              {mr.data?.lead && mr.data.lead.id !== data.person.id ? ` · Team lead ${mr.data.lead.name}` : ""}
-            </div>
-          </div>
-          <div className="text-right text-xs font-semibold text-sky-900">
-            {new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
-          </div>
-        </div>
-        <Circle data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
-      </div>
+  const at = data.visits.find((one) => one.status === "planned" && one.checkedInAt);
+  const closed = Boolean(day?.endedAt);
+  const picking = data.can.work && (adding || (Boolean(callFor) && !already && !at));
+  const stopAdding = () => {
+    setAdding(false);
+    if (callFor) {
+      const next = new URLSearchParams(params);
+      next.delete("call");
+      setParams(next, { replace: true });
+    }
+  };
+  // The team lead by their title: "Sales Coach Honey Cordero" (29 Nov, the walk: "Team lead").
+  const lead = mr.data?.lead && mr.data.lead.id !== data.person.id ? mr.data.lead : null;
+  const who = `${data.person.name}${lead ? ` · ${lead.title || "Team lead"} ${lead.name}` : ""}`;
+  const dateWords = new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-PH", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 
-      <Steps data={data} />
-
-      {!day && data.can.work && (
-        <div className={`${CARD} px-4 py-3 text-sm text-slate-600`}>
-          Tap <b className="text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
-          after another.
-          {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
-        </div>
-      )}
-
-      {day && !day.endedAt && data.can.work && <Now data={data} />}
-
-      {day && (
-        <div className="grid grid-cols-4 gap-2 text-center">
-          <Figure label="Planned" value={c.planned} />
-          <Figure label="Closed" value={c.done} tone="text-emerald-700" />
-          <Figure label="Left" value={left} tone={left ? "text-amber-700" : undefined} />
-          <Figure label="Ordered" value={c.bookedAmount ? peso(c.bookedAmount) : "—"} />
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile to="/visits" icon={MapPin} label="Visits" tone="bg-indigo-50 text-indigo-700" sub={`${data.visits.length} today`} />
-        {/* An Rx CHC's doctors open on My doctors, their tiers and visits (28 Nov, PLAN 31): the
-            doctors' list is one page; All my customers keeps everyone, KOLs among them. */}
-        <Tile
-          to={rx ? "/rx/doctors" : "/field/clients?kind=doctor"}
-          icon={Stethoscope}
-          label="KOLs"
-          tone="bg-pink-50 text-pink-700"
-          sub={`${data.tiles.doctors} doctor${data.tiles.doctors === 1 ? "" : "s"}`}
-        />
-        <Tile to="/field/clients?kind=firm" icon={Store} label="KBLs" tone="bg-emerald-50 text-emerald-700" sub={`${data.tiles.firms} firm${data.tiles.firms === 1 ? "" : "s"}`} />
-        <Tile to="/field/clients?kind=hospital" icon={Building2} label="Hospitals" tone="bg-slate-100 text-slate-700" sub={`${data.tiles.hospitals}`} />
-        <Tile to="/field/plan" icon={CalendarRange} label="Tour plan" tone="bg-cyan-50 text-cyan-700" />
-        <Tile to="/orders" icon={ShoppingCart} label="My orders" tone="bg-orange-50 text-orange-700" />
-        <Tile to="/visits/expenses" icon={Receipt} label="Expenses" tone="bg-violet-50 text-violet-700" sub={data.tiles.claimed ? `${peso(data.tiles.claimed)} this month` : undefined} />
-        <Tile to="/me/leave" icon={CalendarDays} label="Leaves" tone="bg-fuchsia-50 text-fuchsia-700" />
-        <Tile to="/field/holidays" icon={PartyPopper} label="Holidays" tone="bg-teal-50 text-teal-700" />
-        <Tile to="/field/follow-ups" icon={ListChecks} label="Follow-ups" tone="bg-amber-50 text-amber-700" sub={data.tiles.followUpsDue ? `${data.tiles.followUpsDue} due` : undefined} />
-        <Tile to="/field/day-report" icon={ClipboardList} label="Day report" tone="bg-sky-50 text-sky-700" />
-        <Tile to="/field/reports" icon={BarChart3} label="Reports" tone="bg-lime-50 text-lime-700" />
-        <Tile to="/my/score" icon={Gauge} label="My KPIs" tone="bg-rose-50 text-rose-700" />
-      </div>
-
+  const sheets = (
+    <>
       <Problem message={pause.problem?.message} />
       {placing === "menu" && day && (
         <ActionSheet
@@ -150,9 +132,88 @@ export function MrDay() {
           ]}
         />
       )}
-      {(placing === "start" || placing === "edit") && (
-        <PlaceDialog home={data} mode={placing} onClose={() => setPlacing(null)} />
+      {(placing === "start" || placing === "edit") && <PlaceDialog home={data} mode={placing} onClose={() => setPlacing(null)} />}
+      {picking && (
+        <AddVisitsDialog
+          day={closed ? shiftDay(data.today, 1) : data.today}
+          {...(closed ? { fixedDay: true } : { today: true, thenOpen: true })}
+          {...(callFor ? { preset: [callFor], kind: "doctor" as const, keepPicker: true } : {})}
+          onClose={stopAdding}
+        />
       )}
+    </>
+  );
+  // "Log the call" pressed while at another customer: that call is closed first.
+  const waits =
+    callFor && at && !already ? (
+      <div className="rounded-2xl bg-amber-50 px-4 py-3 text-[13px] text-amber-900 ring-1 ring-amber-200">
+        You are at <b>{at.client.name}</b>: close that call first, then press Log the call again.
+      </div>
+    ) : null;
+
+  if (rx)
+    return (
+      <div className="mx-auto flex max-w-4xl flex-col gap-4">
+        <RxRoute />
+        <DayCard data={data} who={who} date={dateWords} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} onTomorrow={() => setAdding(true)} />
+        {waits}
+        {day && !day.endedAt && data.can.work && <Now data={data} onAdd={() => setAdding(true)} />}
+        <SmallTiles data={data} />
+        {sheets}
+      </div>
+    );
+
+  return (
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-sky-50 px-4 pt-5 pb-8 text-center">
+        <div className="flex items-center justify-between text-left">
+          <div>
+            <div className="text-lg font-bold text-sky-900">My day</div>
+            <div className="text-xs text-sky-800/80">{who}</div>
+          </div>
+          <div className="text-right text-xs font-semibold text-sky-900">{dateWords}</div>
+        </div>
+        <Circle data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
+      </div>
+
+      <Steps data={data} />
+
+      {!day && data.can.work && (
+        <div className={`${CARD} px-4 py-3 text-sm text-slate-600`}>
+          Tap <b className="text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
+          after another.
+          {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
+        </div>
+      )}
+      {closed && data.can.work && <TomorrowLine onAdd={() => setAdding(true)} />}
+      {waits}
+
+      {day && !day.endedAt && data.can.work && <Now data={data} onAdd={() => setAdding(true)} />}
+
+      {day && (
+        <div className="grid grid-cols-4 gap-2 text-center">
+          <Figure label="Planned" value={c.planned} />
+          <Figure label="Closed" value={c.done} tone="text-emerald-700" />
+          <Figure label="Left" value={left} tone={left ? "text-amber-700" : undefined} />
+          <Figure label="Ordered" value={c.bookedAmount ? peso(c.bookedAmount) : "—"} />
+        </div>
+      )}
+
+      <BigTiles data={data} />
+      {sheets}
+    </div>
+  );
+}
+
+/** Once the day is closed, the next visit goes on tomorrow's list (29 Nov, the walk: Add visit put
+ *  one on the closed day, which could not be started). */
+function TomorrowLine({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className={`${CARD} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm text-slate-600`}>
+      <span>Today's day is closed. A visit you add now goes on tomorrow's list.</span>
+      <Button small onClick={onAdd}>
+        <Plus size={14} /> Add a visit for tomorrow
+      </Button>
     </div>
   );
 }
@@ -166,13 +227,90 @@ function Figure({ label, value, tone }: { label: string; value: ReactNode; tone?
   );
 }
 
-function Tile({ to, icon: Icon, label, tone, sub }: { to: string; icon: typeof Users; label: string; tone: string; sub?: string }) {
+/** What each tile says and opens: its words are the title of the page it opens (the menu's word for
+ *  it), and its number is what that page lists (29 Nov, the walk: MY KPIS opened "My score", LEAVES
+ *  "My leave & forms", KOLS "My doctors" with 7 against 4). */
+type TileSpec = { to: string; icon: typeof Users; label: string; tone: string; sub?: string };
+
+function useTiles(data: MrHome): { main: TileSpec[]; more: TileSpec[] } {
+  const rx = useMe().data?.channel?.code === "RX";
+  // An Rx CHC's doctors are My doctors: its number is the one that page leads with, the doctors on
+  // his list (/api/rx/day, the same list as the route).
+  const rxDay = useRxDay(rx);
+  const listed = rxDay.data?.doctors.filter((doctor) => doctor.tier).length;
+  const visitsWord = useMenuLabel("/visits", "My visits");
+  const t = data.tiles;
+  const report = data.day ? (data.day.report.status === "seen" ? "seen" : data.day.report.status === "sent" ? "sent" : "not sent") : undefined;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const doctors: TileSpec = rx
+    ? { to: "/rx/doctors", icon: Stethoscope, label: "My doctors", tone: "bg-pink-50 text-pink-700", sub: listed === undefined ? undefined : `${listed} on my list` }
+    : { to: "/field/clients?kind=doctor", icon: Stethoscope, label: "Doctors (KOLs)", tone: "bg-pink-50 text-pink-700", sub: plural(t.doctors, "doctor", "doctors") };
+  const firms: TileSpec = { to: "/field/clients?kind=firm", icon: Store, label: "KBLs", tone: "bg-emerald-50 text-emerald-700", sub: plural(t.firms, "firm", "firms") };
+  const hospitals: TileSpec = { to: "/field/clients?kind=hospital", icon: Building2, label: "Hospitals", tone: "bg-slate-100 text-slate-700", sub: plural(t.hospitals, "hospital", "hospitals") };
+  const main: TileSpec[] = [
+    { to: "/visits", icon: MapPin, label: visitsWord, tone: "bg-indigo-50 text-indigo-700", sub: `${data.visits.length} today` },
+    doctors,
+    ...(rx ? [] : [firms, hospitals]),
+    { to: "/field/plan", icon: CalendarRange, label: "Tour plan", tone: "bg-cyan-50 text-cyan-700" },
+    { to: "/orders", icon: ShoppingCart, label: "My orders", tone: "bg-orange-50 text-orange-700" },
+    { to: "/visits/expenses", icon: Receipt, label: "My expenses", tone: "bg-violet-50 text-violet-700", sub: t.claimed ? `${peso(t.claimed)} claimed` : undefined },
+    { to: "/me/leave", icon: CalendarDays, label: "My leave & forms", tone: "bg-fuchsia-50 text-fuchsia-700" },
+    { to: "/field/holidays", icon: PartyPopper, label: "Holidays", tone: "bg-teal-50 text-teal-700" },
+    { to: "/field/follow-ups", icon: ListChecks, label: "Follow-ups", tone: "bg-amber-50 text-amber-700", sub: t.followUpsDue ? `${t.followUpsDue} due` : undefined },
+    { to: "/field/day-report", icon: ClipboardList, label: "Day report", tone: "bg-sky-50 text-sky-700", sub: report },
+    { to: "/field/reports", icon: BarChart3, label: "Reports", tone: "bg-lime-50 text-lime-700" },
+    { to: "/my/score", icon: Gauge, label: "My score", tone: "bg-rose-50 text-rose-700" },
+  ];
+  return { main, more: rx ? [firms, hospitals] : [] };
+}
+
+/** The other field reps' tiles, as they were (big, two or three a row), in the pages' own words. */
+function BigTiles({ data }: { data: MrHome }) {
+  const { main } = useTiles(data);
   return (
-    <Link to={to} className={`flex aspect-[5/4] flex-col items-center justify-center gap-2 rounded-3xl ${tone} p-3 text-center transition-transform hover:scale-[1.02]`}>
-      <Icon size={30} strokeWidth={1.6} />
-      <span className="text-sm font-bold tracking-wide uppercase">{label}</span>
-      {sub && <span className="text-[11px] font-medium opacity-80">{sub}</span>}
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {main.map((one) => (
+        <Link key={one.to} to={one.to} className={`flex aspect-[5/4] flex-col items-center justify-center gap-2 rounded-3xl ${one.tone} p-3 text-center transition-transform hover:scale-[1.02]`}>
+          <one.icon size={30} strokeWidth={1.6} />
+          <span className="text-sm font-bold tracking-wide uppercase">{one.label}</span>
+          {one.sub && <span className="text-[11px] font-medium opacity-80">{one.sub}</span>}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/** An Rx CHC's tiles, small: four a row on a phone, six on a computer (the walk: twelve big tiles
+ *  took 2.5 phone screens); KBLs and Hospitals behind More, opened in place (nothing lost). */
+function SmallTiles({ data }: { data: MrHome }) {
+  const { main, more } = useTiles(data);
+  const [open, setOpen] = useState(false);
+  const tile = (one: TileSpec) => (
+    <Link key={one.to} to={one.to} className={`flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-2xl ${one.tone} px-1 py-2.5 text-center transition-transform hover:scale-[1.03]`}>
+      <one.icon size={20} strokeWidth={1.7} aria-hidden="true" />
+      <span className="text-[10.5px] leading-tight font-bold tracking-wide uppercase">{one.label}</span>
+      {one.sub && <span className="text-[10px] leading-tight opacity-80">{one.sub}</span>}
     </Link>
+  );
+  const button = "flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-2xl bg-slate-100 px-1 py-2.5 text-center text-slate-700 hover:bg-slate-200/70";
+  return (
+    <nav aria-label="My day's pages" className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+      {main.map(tile)}
+      {more.length > 0 && !open && (
+        <button type="button" onClick={() => setOpen(true)} className={button} aria-expanded={false}>
+          <Ellipsis size={20} strokeWidth={1.7} aria-hidden="true" />
+          <span className="text-[10.5px] leading-tight font-bold tracking-wide uppercase">More</span>
+          <span className="text-[10px] leading-tight opacity-80">{more.map((one) => `${one.label} ${one.sub?.split(" ")[0] ?? ""}`.trim()).join(" · ")}</span>
+        </button>
+      )}
+      {open && more.map(tile)}
+      {open && (
+        <button type="button" onClick={() => setOpen(false)} className={button} aria-expanded>
+          <ChevronUp size={20} strokeWidth={1.7} aria-hidden="true" />
+          <span className="text-[10.5px] leading-tight font-bold tracking-wide uppercase">Less</span>
+        </button>
+      )}
+    </nav>
   );
 }
 
@@ -194,6 +332,9 @@ function MyDayCard() {
   const go = "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[9px] bg-white px-3.5 text-[13px] font-semibold text-[#c62828] shadow-sm hover:bg-[#fff1f1] sm:w-auto";
   let line: ReactNode;
   let next: ReactNode;
+  // "Open" only when the next step goes somewhere else; where the next step is My day itself, it is
+  // the one button (29 Nov: "Open" and "Open my day" stood side by side, both opening My day).
+  let nextIsMyDay = false;
   if (!day) {
     line = (
       <>
@@ -212,18 +353,22 @@ function MyDayCard() {
   } else if (day.onBreak) {
     line = <><b className="font-medium text-white">On a break since {clockOf(day.breakSince)}.</b></>;
     next = <Link to="/field" className={go}>Back to work <ChevronRight size={16} /></Link>;
+    nextIsMyDay = true;
   } else if (at) {
     line = <><b className="font-medium text-white">You are at {at.client.name}</b> since {clockOf(at.checkedInAt)}.</>;
     next = <Link to={`/visits/${at.id}`} className={go}>Say what happened and close the call <ChevronRight size={16} /></Link>;
   } else if (open.length) {
     line = <><b className="font-medium text-white">Where are you going now?</b> {open.length} visit{open.length === 1 ? "" : "s"} left today, next {open[0]?.client.name}.</>;
     next = <Link to="/field" className={go}>Open my day <ChevronRight size={16} /></Link>;
+    nextIsMyDay = true;
   } else if (over.length) {
     line = <><b className="font-medium text-white">Today's visits are done</b> ({over.length}). One more visit, or stop working and send the day report.</>;
     next = <Link to="/field" className={go}>Open my day <ChevronRight size={16} /></Link>;
+    nextIsMyDay = true;
   } else {
     line = <><b className="font-medium text-white">Working since {clockOf(day.startedAt)}{day.cities.length ? ` in ${day.cities.join(", ")}` : ""}.</b> Nothing is planned for today yet.</>;
     next = <Link to="/field" className={go}>Pick whom to visit <ChevronRight size={16} /></Link>;
+    nextIsMyDay = true;
   }
   return (
     // The coral photo behind it (public/homeimage, Aryan 26 Nov): on computers the woman on its right
@@ -237,12 +382,14 @@ function MyDayCard() {
         <p className="text-sm text-white/90">{line}</p>
         {/* Open beside the day's next step (Aryan, 26 Nov). */}
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
-          <Link
-            to="/field"
-            className="inline-flex h-9 items-center justify-center rounded-[9px] px-3.5 text-[13px] font-semibold text-white ring-1 ring-white/70 hover:bg-white/15"
-          >
-            Open
-          </Link>
+          {!nextIsMyDay && (
+            <Link
+              to="/field"
+              className="inline-flex h-9 items-center justify-center rounded-[9px] px-3.5 text-[13px] font-semibold text-white ring-1 ring-white/70 hover:bg-white/15"
+            >
+              Open
+            </Link>
+          )}
           {next}
         </div>
       </div>
@@ -251,30 +398,129 @@ function MyDayCard() {
   );
 }
 
-/** SEFMED's circle: Start working, or since when, where, and Stop working. */
-function Circle({ data, onStart, onEdit }: { data: MrHome; onStart: () => void; onEdit: () => void }) {
+/** An Rx CHC's day in one compact card (29 Nov, the design): the same circle (its states and its
+ *  sheet as before, smaller), where and the day's figures beside it, and the three steps. */
+function DayCard({
+  data,
+  who,
+  date,
+  onStart,
+  onEdit,
+  onTomorrow,
+}: {
+  data: MrHome;
+  who: string;
+  date: string;
+  onStart: () => void;
+  onEdit: () => void;
+  onTomorrow: () => void;
+}) {
+  const day = data.day;
+  const c = data.counts;
+  const figures = (
+    <p className="text-[13px] leading-snug text-slate-700">
+      <b className="text-slate-900">{c.planned}</b> planned · <b className="text-emerald-700">{c.done}</b> closed ·{" "}
+      <b className={c.open ? "text-amber-700" : "text-slate-900"}>{c.open}</b> left
+      <br />
+      <b className="text-slate-900">{c.bookedAmount ? peso(c.bookedAmount) : "₱0"}</b> ordered
+    </p>
+  );
+  let side: ReactNode;
+  if (!day)
+    side = (
+      <p className="text-[13px] leading-snug text-slate-700">
+        {data.can.work ? (
+          <>
+            Tap <b className="text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one after another.
+          </>
+        ) : (
+          "Only the MedRep starts their day."
+        )}
+        {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
+      </p>
+    );
+  else if (day.endedAt)
+    side = (
+      <>
+        <div className="text-[13px] font-semibold text-slate-800">{day.report.status === "seen" ? `Report seen by ${day.report.seenBy}` : "Day report sent"}</div>
+        {figures}
+        {data.can.work && (
+          <button type="button" onClick={onTomorrow} className="mt-0.5 inline-flex items-center gap-1 text-left text-xs font-semibold text-sky-700 hover:underline">
+            <Plus size={13} /> Add a visit for tomorrow
+          </button>
+        )}
+      </>
+    );
+  else
+    side = (
+      <>
+        <div className="flex min-w-0 items-center gap-1 text-[14px] font-semibold text-sky-900">
+          <MapPin size={14} className="shrink-0 text-sky-500" />
+          <span className="truncate">{day.cities.length ? day.cities.join(", ") : WORK_WORDS[day.workType]}</span>
+          {day.cities.length > 0 && <span className="shrink-0 font-normal text-slate-500">· {WORK_WORDS[day.workType]}</span>}
+        </div>
+        {figures}
+        <div className="text-xs font-semibold text-sky-700">{day.onBreak ? "Tap the circle to get back to work" : "Tap the circle: change place, break, stop"}</div>
+      </>
+    );
+  return (
+    <section aria-label="My day" className="rounded-3xl bg-gradient-to-b from-sky-200 to-sky-50 px-4 pt-4 pb-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg leading-tight font-bold text-sky-900">My day</h1>
+          <div className="text-xs text-sky-800/80">{who}</div>
+        </div>
+        <div className="shrink-0 text-right text-xs font-semibold text-sky-900">{date}</div>
+      </div>
+      <div className="mt-3 flex items-center gap-4">
+        <Circle data={data} onStart={onStart} onEdit={onEdit} compact />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">{side}</div>
+      </div>
+      <div className="mt-4">
+        <Steps data={data} />
+      </div>
+    </section>
+  );
+}
+
+/** SEFMED's circle: Start working, or since when, where, and Stop working. `compact`: the smaller
+ *  one of an Rx CHC's day card, the same states and presses. */
+function Circle({ data, onStart, onEdit, compact = false }: { data: MrHome; onStart: () => void; onEdit: () => void; compact?: boolean }) {
   const queries = useQueryClient();
   const action = useAction();
   const day = data.day;
-  const ring = "mx-auto mt-4 grid size-52 place-items-center rounded-full border-[14px] border-sky-400/80 bg-white shadow-lg";
+  const ring = compact
+    ? "grid size-28 shrink-0 place-items-center rounded-full border-[10px] border-sky-400/80 bg-white shadow-md"
+    : "mx-auto mt-4 grid size-52 place-items-center rounded-full border-[14px] border-sky-400/80 bg-white shadow-lg";
   if (!day)
     return (
       <button type="button" disabled={!data.can.work} onClick={onStart} className={`${ring} text-sky-800 hover:border-sky-500`}>
         <span className="flex flex-col items-center gap-1">
-          <MapPin size={22} className="text-sky-500" />
-          <span className="text-lg font-bold">Start working</span>
-          <span className="text-xs text-slate-500">{data.can.work ? "Tap to begin your day" : "Only the MR starts their day"}</span>
+          <MapPin size={compact ? 18 : 22} className="text-sky-500" />
+          <span className={compact ? "text-[15px] leading-tight font-bold" : "text-lg font-bold"}>
+            Start{compact ? <br /> : " "}working
+          </span>
+          {!compact && <span className="text-xs text-slate-500">{data.can.work ? "Tap to begin your day" : "Only the MR starts their day"}</span>}
         </span>
       </button>
     );
   if (day.endedAt)
     return (
       <Link to="/field/day-report" className={`${ring} text-slate-700`}>
-        <span className="flex flex-col items-center gap-1 px-4">
-          <span className="text-sm font-semibold">Day closed {clockOf(day.endedAt)}</span>
-          <span className="text-xs text-slate-500">
-            {day.report.status === "seen" ? `Report seen by ${day.report.seenBy}` : "Day report sent"}
-          </span>
+        <span className={`flex flex-col items-center gap-1 ${compact ? "px-1 text-center" : "px-4"}`}>
+          {compact ? (
+            <>
+              <span className="text-[11px] leading-tight font-semibold text-slate-500">Day closed</span>
+              <span className="text-[14px] leading-tight font-bold whitespace-nowrap text-slate-800">{clockOf(day.endedAt)}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-sm font-semibold">Day closed {clockOf(day.endedAt)}</span>
+              <span className="text-xs text-slate-500">
+                {day.report.status === "seen" ? `Report seen by ${day.report.seenBy}` : "Day report sent"}
+              </span>
+            </>
+          )}
         </span>
       </Link>
     );
@@ -285,14 +531,21 @@ function Circle({ data, onStart, onEdit }: { data: MrHome; onStart: () => void; 
       await queries.invalidateQueries({ queryKey: ["mr"] });
     });
   return (
-    <div>
+    <div className={compact ? "shrink-0" : undefined}>
       <button type="button" onClick={day.onBreak ? resume : onEdit} className={`${ring} text-sky-900 hover:border-sky-500`}>
-        <span className="flex flex-col items-center gap-1 px-5">
+        <span className={`flex flex-col items-center gap-1 ${compact ? "px-2" : "px-5"}`}>
           {day.onBreak ? (
             <>
-              <Coffee size={20} className="text-amber-500" />
-              <span className="text-sm font-semibold">On a break since {clockOf(day.breakSince)}</span>
-              <span className="text-base font-bold text-sky-700">Back to work</span>
+              <Coffee size={compact ? 16 : 20} className="text-amber-500" />
+              <span className={compact ? "text-[11px] leading-tight font-semibold" : "text-sm font-semibold"}>
+                {compact ? `Break since ${clockOf(day.breakSince)}` : `On a break since ${clockOf(day.breakSince)}`}
+              </span>
+              <span className={compact ? "text-[12px] leading-tight font-bold text-sky-700" : "text-base font-bold text-sky-700"}>Back to work</span>
+            </>
+          ) : compact ? (
+            <>
+              <span className="text-[11px] leading-tight font-semibold text-slate-500">Since</span>
+              <span className="text-[14px] leading-tight font-bold whitespace-nowrap">{clockOf(day.startedAt)}</span>
             </>
           ) : (
             <>
@@ -438,28 +691,10 @@ const whoLine = (visit: VisitCard) =>
 
 /** Step 2, the day's middle: the call being worked, else "Where are you going now?" with today's
  *  visits to pick from (or someone not on the list), then what is done, then Stop working. */
-function Now({ data }: { data: MrHome }) {
+function Now({ data, onAdd }: { data: MrHome; onAdd: () => void }) {
   const navigate = useNavigate();
   const day = data.day;
   const at = data.visits.find((one) => one.status === "planned" && one.checkedInAt);
-  // "Log the call" on the Home's route (28 Nov): today's visit to that doctor, picked already; not
-  // while another call is open (it is closed first).
-  const [params, setParams] = useSearchParams();
-  const callFor = Number(params.get("call")) || null;
-  // Already on today's visits: that visit opens (one visit to a customer a day).
-  const already = callFor ? data.visits.find((one) => one.client.id === callFor) : undefined;
-  useEffect(() => {
-    if (already) navigate(`/visits/${already.id}`, { replace: true });
-  }, [already, navigate]);
-  const [adding, setAdding] = useState(Boolean(callFor) && !at && !already);
-  const stopAdding = () => {
-    setAdding(false);
-    if (callFor) {
-      const next = new URLSearchParams(params);
-      next.delete("call");
-      setParams(next, { replace: true });
-    }
-  };
   const open = data.visits.filter((one) => one.status === "planned" && !one.checkedInAt);
   const over = data.visits.filter((one) => one.status !== "planned");
   return (
@@ -498,7 +733,7 @@ function Now({ data }: { data: MrHome }) {
               </li>
             ))}
             <li>
-              <button type="button" onClick={() => setAdding(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left font-semibold text-sky-700 hover:bg-sky-50">
+              <button type="button" onClick={onAdd} className="flex w-full items-center gap-3 px-4 py-3 text-left font-semibold text-sky-700 hover:bg-sky-50">
                 <span className="grid size-10 shrink-0 place-items-center rounded-full border-2 border-dashed border-sky-300"><Plus size={18} /></span>
                 {open.length ? "Someone not on this list" : over.length ? "One more visit" : "Pick whom to visit"}
               </button>
@@ -535,16 +770,6 @@ function Now({ data }: { data: MrHome }) {
         <Button variant={!open.length && over.length ? "primary" : "plain"} className="w-full" onClick={() => navigate("/field/day-report")}>
           <ClipboardList size={16} /> {!open.length && over.length ? "Stop working: send the day report" : "Stop working for today (day report)"}
         </Button>
-      )}
-
-      {adding && (
-        <AddVisitsDialog
-          day={data.today}
-          today
-          thenOpen
-          {...(callFor ? { preset: [callFor], kind: "doctor" as const, keepPicker: true } : {})}
-          onClose={stopAdding}
-        />
       )}
     </section>
   );

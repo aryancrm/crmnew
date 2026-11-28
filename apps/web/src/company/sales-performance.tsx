@@ -52,7 +52,8 @@ function Table({
   title: string;
   head: string[];
   rows: React.ReactNode[][];
-  foot: React.ReactNode[];
+  /** The Grand Total's row; none on a seller's own report, where it would repeat his one row (29 Nov). */
+  foot: React.ReactNode[] | null;
   opens?: (((event: React.MouseEvent) => void) | null)[];
 }) {
   return (
@@ -91,15 +92,17 @@ function Table({
               </tr>
             )}
           </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-slate-200 bg-lime-50/60 font-bold text-red-700">
-              {foot.map((cell, c) => (
-                <td key={c} className={`px-3 py-2 tabular-nums ${c === 0 ? "" : "text-right"}`}>
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          </tfoot>
+          {foot && (
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-lime-50/60 font-bold text-red-700">
+                {foot.map((cell, c) => (
+                  <td key={c} className={`px-3 py-2 tabular-nums ${c === 0 ? "" : "text-right"}`}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </section>
@@ -107,8 +110,11 @@ function Table({
 }
 
 const PRESETS = (today: string) => {
-  const day = Number(today.slice(8, 10));
-  const weekStart = `${today.slice(0, 8)}${String(Math.floor((day - 1) / 7) * 7 + 1).padStart(2, "0")}`;
+  // "This week" runs from Monday (29 Nov, the walk: on Sunday the 29th it showed that one day, while
+  // Team today and the Visits report counted Mon 23 – Sun 29): a week is Monday to Sunday everywhere.
+  // The tables' W1–W5 stay the B2B sheet's fixed weeks (1st–7th…, Aryan, 18 Nov).
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const weekStart = shift(today, -((weekday + 6) % 7));
   const lastMonthEnd = shift(`${today.slice(0, 7)}-01`, -1);
   return [
     { key: "today", label: "Today", from: today, to: today },
@@ -184,12 +190,17 @@ export function SalesPerformancePage() {
   const callsOf = (key: string) =>
     opensRows && key.startsWith("P") ? withUnit(`/calls?${new URLSearchParams({ person: key.slice(1), from, to })}`, unit) : null;
   const weekHeads = r?.weeks.map((w) => w.label) ?? [];
+  // A seller's own report (29 Nov, the walk: for one MedRep the Channels, Daily and Grand Total only
+  // repeated his one row): no Grand Total, no Channels (his one channel), Daily his days alone, and
+  // TLB and Billing efficiency list what is behind them, his medicines and the customers billed.
+  const own = r?.scope === "self";
+  const foot = (cells: React.ReactNode[]) => (own ? null : cells);
   const tabs: [string, string][] = [
     ["values", "Revenue"],
-    ["tlb", "TLB"],
-    ["billing", "Billing efficiency"],
+    ["tlb", own ? "TLB · my medicines" : "TLB"],
+    ["billing", own ? "Billing efficiency · my customers" : "Billing efficiency"],
     ["calls", "Sales calls"],
-    ["channels", "Channels"],
+    ...(own ? [] : ([["channels", "Channels"]] as [string, string][])),
     ["daily", "Daily"],
   ];
   return (
@@ -272,7 +283,7 @@ export function SalesPerformancePage() {
                   head={["Sales person", "Target", "110%", ...weekHeads, "Total ach", "%age", "BTD"]}
                   rows={r.revenue.rows.map((x) => [people.name(x), peso(x.target), peso(x.target110), ...x.weeks.map(peso), <b key="t">{peso(x.total)}</b>, <Pct key="p" value={x.pct} />, peso(x.btd)])}
                   opens={people.opens}
-                  foot={["Grand Total", peso(r.revenue.total.target), peso(r.revenue.total.target110), ...r.revenue.total.weeks.map(peso), peso(r.revenue.total.total), r.revenue.total.pct === null ? "—" : `${r.revenue.total.pct.toFixed(2)}%`, peso(r.revenue.total.btd)]}
+                  foot={foot(["Grand Total", peso(r.revenue.total.target), peso(r.revenue.total.target110), ...r.revenue.total.weeks.map(peso), peso(r.revenue.total.total), r.revenue.total.pct === null ? "—" : `${r.revenue.total.pct.toFixed(2)}%`, peso(r.revenue.total.btd)])}
                 />
               );
             })()}
@@ -281,16 +292,21 @@ export function SalesPerformancePage() {
               const list = (tab === "tlb" ? r.tlb : r.billing).rows;
               const people = personRows(list);
               return (
-                <Table
-                  title={tab === "tlb" ? "TLB · different SKUs sold" : "Billing efficiency · different customers billed"}
-                  head={["Sales person", "Target", ...weekHeads, "Total ach", "%age"]}
-                  rows={list.map((x) => [people.name(x), count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
-                  opens={people.opens}
-                  foot={(() => {
-                    const t = (tab === "tlb" ? r.tlb : r.billing).total;
-                    return ["Grand Total", count(t.target), ...t.weeks.map(count), count(t.total), t.pct === null ? "—" : `${t.pct.toFixed(2)}%`];
-                  })()}
-                />
+                <>
+                  <Table
+                    title={tab === "tlb" ? "TLB · different SKUs sold" : "Billing efficiency · different customers billed"}
+                    head={["Sales person", "Target", ...weekHeads, "Total ach", "%age"]}
+                    rows={list.map((x) => [people.name(x), count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
+                    opens={people.opens}
+                    foot={foot(
+                      (() => {
+                        const t = (tab === "tlb" ? r.tlb : r.billing).total;
+                        return ["Grand Total", count(t.target), ...t.weeks.map(count), count(t.total), t.pct === null ? "—" : `${t.pct.toFixed(2)}%`];
+                      })(),
+                    )}
+                  />
+                  {own && r.mine && (tab === "tlb" ? <MyMedicines rows={r.mine.medicines} /> : <MyCustomers rows={r.mine.customers} />)}
+                </>
               );
             })()}
           {tab === "calls" && (
@@ -300,12 +316,13 @@ export function SalesPerformancePage() {
               rows={r.calls.rows.map((x) => {
                 const calls = callsOf(x.key);
                 return [
+                  // Each person by their HQ, as the other tabs ("TAFT · Marwin Dy", 29 Nov).
                   calls ? (
                     <Link key="n" to={calls} className="hover:underline">
-                      {x.name}
+                      {seller(x)}
                     </Link>
                   ) : (
-                    x.name
+                    seller(x)
                   ),
                   ...(r.days.length ? x.days : x.weeks).map((n) => (n ? n : "")),
                   <b key="t">{x.total}</b>,
@@ -315,10 +332,10 @@ export function SalesPerformancePage() {
                 const calls = callsOf(x.key);
                 return calls ? pressed(calls) : null;
               })}
-              foot={["Grand Total", ...(r.days.length ? r.calls.total.days : r.calls.total.weeks), r.calls.total.total]}
+              foot={foot(["Grand Total", ...(r.days.length ? r.calls.total.days : r.calls.total.weeks), r.calls.total.total])}
             />
           )}
-          {tab === "channels" && (
+          {tab === "channels" && !own && (
             <>
               <section className={`${CARD} mb-5 p-4`}>
                 <h2 className="mb-3 text-[13px] font-bold tracking-wide text-slate-800 uppercase">Channel ranking and contribution</h2>
@@ -352,20 +369,22 @@ export function SalesPerformancePage() {
                   const people = personRows(r.daily.people);
                   return (
                     <Table
-                      title="Daily sales by salesperson (CHC)"
-                      head={["Sales person", ...r.days.map(dayHead), "Grand total"]}
+                      title={own ? "My sales, day by day" : "Daily sales by salesperson (CHC)"}
+                      head={["Sales person", ...r.days.map(dayHead), own ? "Total" : "Grand total"]}
                       rows={r.daily.people.map((x) => [people.name(x), ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
                       opens={people.opens}
-                      foot={["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))]}
+                      foot={foot(["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))])}
                     />
                   );
                 })()}
-                <Table
-                  title="Daily sales by channel"
-                  head={["Channel", ...r.days.map(dayHead), "Grand total"]}
-                  rows={r.channels.rows.map((c) => [c.channel, ...c.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(c.total)}</b>])}
-                  foot={["Grand Total", ...r.channels.total.days.map(peso), peso(r.channels.total.total)]}
-                />
+                {!own && (
+                  <Table
+                    title="Daily sales by channel"
+                    head={["Channel", ...r.days.map(dayHead), "Grand total"]}
+                    rows={r.channels.rows.map((c) => [c.channel, ...c.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(c.total)}</b>])}
+                    foot={["Grand Total", ...r.channels.total.days.map(peso), peso(r.channels.total.total)]}
+                  />
+                )}
               </>
             ) : (
               <p className={`${CARD} p-6 text-center text-sm text-slate-500`}>Pick 31 days or fewer to see each day.</p>
@@ -373,5 +392,79 @@ export function SalesPerformancePage() {
         </>
       )}
     </div>
+  );
+}
+
+/** A seller's own TLB, behind the count (29 Nov): each medicine he sold in the days once, what it
+ *  brought before VAT and to how many customers; the count above is how many rows this has. */
+function MyMedicines({ rows }: { rows: NonNullable<SalesPerformance["mine"]>["medicines"] }) {
+  return (
+    <section className={`${CARD} mb-5 overflow-hidden`}>
+      <h2 className="border-b border-slate-100 bg-head px-4 py-2 text-[13px] font-bold tracking-wide text-slate-800 uppercase">
+        My medicines sold · {count(rows.length)}
+      </h2>
+      {rows.length === 0 ? (
+        <EmptyState title="Nothing sold in these days.">Pick other days to see the medicines you sold.</EmptyState>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {rows.map((one) => (
+            <li key={one.sku} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-[13px]">
+              <span className="min-w-0">
+                <span className="block font-semibold break-words text-slate-900">{one.name}</span>
+                <span className="text-[11.5px] text-slate-500">
+                  {one.sku} · {one.customers === 1 ? "1 customer" : `${count(one.customers)} customers`}
+                </span>
+              </span>
+              <b className="shrink-0 tabular-nums">{peso(one.amount)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** A seller's own billing efficiency, behind the count (29 Nov): each customer billed in the days
+ *  once, what they were billed before VAT, how many medicines; a customer of this CRM opens. */
+function MyCustomers({ rows }: { rows: NonNullable<SalesPerformance["mine"]>["customers"] }) {
+  return (
+    <section className={`${CARD} mb-5 overflow-hidden`}>
+      <h2 className="border-b border-slate-100 bg-head px-4 py-2 text-[13px] font-bold tracking-wide text-slate-800 uppercase">
+        My customers billed · {count(rows.length)}
+      </h2>
+      {rows.length === 0 ? (
+        <EmptyState title="Nobody billed in these days.">Pick other days to see the customers you billed.</EmptyState>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {rows.map((one) => (
+            <li key={one.key}>
+              {one.customerId ? (
+                <Link to={`/customers/${one.customerId}`} state={{ from: `${window.location.pathname}${window.location.search}` }} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-[13px] hover:bg-slate-50">
+                  <MyCustomerLine one={one} />
+                </Link>
+              ) : (
+                <div className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-[13px]">
+                  <MyCustomerLine one={one} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function MyCustomerLine({ one }: { one: NonNullable<SalesPerformance["mine"]>["customers"][number] }) {
+  return (
+    <>
+      <span className="min-w-0">
+        <span className="block font-semibold break-words text-slate-900">{one.name}</span>
+        <span className="text-[11.5px] text-slate-500">
+          {one.medicines === 1 ? "1 medicine" : `${count(one.medicines)} medicines`} · billed on {one.days === 1 ? "1 day" : `${count(one.days)} days`}
+        </span>
+      </span>
+      <b className="shrink-0 tabular-nums">{peso(one.amount)}</b>
+    </>
   );
 }

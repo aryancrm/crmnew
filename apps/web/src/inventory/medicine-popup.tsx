@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { count, Dialog, dayLabel, PageState, peso } from "../ui";
+import { medicineLabel } from "./names";
 
 export function MedicinePopup({ id, onClose }: { id: number; onClose: () => void }) {
   const query = useQuery({
@@ -15,7 +16,7 @@ export function MedicinePopup({ id, onClose }: { id: number; onClose: () => void
   });
   const data = query.data;
   const m = data?.medicine;
-  const title = m ? [m.name, m.strength].filter(Boolean).join(" ") : "Medicine";
+  const title = m ? medicineLabel(m.name, m.strength) : "Medicine";
   return (
     <Dialog
       title={title}

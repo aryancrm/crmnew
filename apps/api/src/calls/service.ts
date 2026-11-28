@@ -73,6 +73,26 @@ export async function logSalesCall(db: Database, me: Me, input: SalesCallInput):
   });
 }
 
+/** The calls logged with one customer (29 Nov, the walk: a call logged on a customer's page was
+ *  saved but showed nowhere on it): newest first, those this person may see by the Calls page's own
+ *  rule (their own; a lead's or head's team's; everyone's for Management, the CEO and the Admin).
+ *  The customer page asks it after its own access check. */
+export async function customerCalls(db: Database, me: Me, customerId: number): Promise<{ count: number; rows: CallList["rows"] }> {
+  if (!CALLERS.includes(me.role) && !WHOLE.includes(me.role)) return { count: 0, rows: [] };
+  const seen = sql`k.customer_id = ${customerId} and ${visiblePeople(me, sql`k.by_person`)}`;
+  const [list, counted] = await Promise.all([
+    rows<CallList["rows"][number]>(
+      db,
+      sql`select k.id::int as id, to_char(k.at at time zone 'Asia/Manila', 'YYYY-MM-DD HH24:MI') as at, p.name as person, k.by_person::int as "personId",
+          c.name as customer, c.id::int as "customerId", k.outcome, k.note, to_char(k.next_on, 'YYYY-MM-DD') as "nextOn"
+        from account_call k join customer c on c.id = k.customer_id left join person p on p.id = k.by_person
+        where ${seen} order by k.at desc, k.id desc limit 20`,
+    ),
+    rows<{ n: number }>(db, sql`select count(*)::int as n from account_call k where ${seen}`),
+  ]);
+  return { count: counted[0]?.n ?? 0, rows: list };
+}
+
 /** Calls in some days, newest first, with how many each person made each day. */
 export async function listCalls(db: Database, me: Me, asked: { from?: string | null; to?: string | null; person?: number | null; lead?: number | null }): Promise<CallList> {
   if (!CALLERS.includes(me.role) && !WHOLE.includes(me.role)) throw new Refusal(403, "not_allowed", "Calls are for the people who sell and those above them.");

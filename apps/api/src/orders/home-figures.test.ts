@@ -77,6 +77,22 @@ describe("the Homes' figures", () => {
     const month = await read<CompanyKpis>("sarla", "/api/orders/company-kpis?period=month");
     expect(month.submitted).toBeGreaterThanOrEqual(companyAfter.submitted);
     expect(month.submitted).toBe(month.monthOrders);
+
+    // 29 Nov: a cancelled order leaves "Total submitted", in the count as in the ₱, on both Homes,
+    // and counts under Cancelled; the rows by MedRep add up to the total.
+    const id = ((await placed.json()) as { id: number }).id;
+    const cancelled = await post("sarla", `/api/orders/${id}/cancel`, { reason: "Figures test: cancelled" });
+    expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+    const companyCancelled = await read<CompanyKpis>("sarla", "/api/orders/company-kpis");
+    expect(companyCancelled.submitted).toBe(company.submitted);
+    expect(companyCancelled.submittedValue).toBe(company.submittedValue);
+    expect(companyCancelled.cancelled).toBe(company.cancelled + 1);
+    expect(companyCancelled.byRep.reduce((total, rep) => total + rep.orders, 0)).toBeLessThanOrEqual(companyCancelled.submitted);
+    const mineCancelled = await read<MyKpis>("ryan", "/api/orders/kpis");
+    expect(mineCancelled.submitted).toBe(before.submitted);
+    expect(mineCancelled.cancelled).toBe(before.cancelled + 1);
+    const monthCancelled = await read<CompanyKpis>("sarla", "/api/orders/company-kpis?period=month");
+    expect(monthCancelled.submitted).toBe(monthCancelled.monthOrders);
   });
 
   it("keeps the company's figures from a MedRep", async () => {

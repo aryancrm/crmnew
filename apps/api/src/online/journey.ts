@@ -329,6 +329,10 @@ export function journeyStops({ lead, rx, gl, order, approved }: JourneyFacts): J
   // One ID for senior citizens and PWDs (18 Nov): either card.
   const docsApproved = kinds.has("osca_id") || kinds.has("pwd_id");
   const delivered = oState === "delivered";
+  // An order still in the office (sent back to its seller, waiting for Management, on hold, or with
+  // Finance) hasn't reached Dispatch: the case stands at its Order stop, not at "Packed" (29 Nov, the
+  // walk: an order waiting for Management drew "Packed" as now).
+  const inOffice = oState !== null && ["draft", "placed", "held", "approved"].includes(oState);
   // Packing is optional: an order shipped or delivered without the step went out packed.
   const packed =
     oState !== null &&
@@ -363,7 +367,7 @@ export function journeyStops({ lead, rx, gl, order, approved }: JourneyFacts): J
     // "Applied" once the application is on record; until then, still to do.
     stop("apply", gl ? "Applied" : "Application", road === "gl" && Boolean(gl), road === "gl"),
     stop("verified", "Letter approved", glDone, road === "gl"),
-    stop("order", "Order", Boolean(order) && oState !== "cancelled"),
+    stop("order", "Order", Boolean(order) && oState !== "cancelled" && !inOffice),
     stop("packed", "Packed", packed),
     stop("pickup", "Delivered", delivered),
     ...(road === "gl"
@@ -392,11 +396,13 @@ export function journeyStops({ lead, rx, gl, order, approved }: JourneyFacts): J
       ? road === "gl" && photoSent
         ? "claim"
         : "photo"
-      : // An order out for delivery: packed first, then delivered.
+      : // An order out for delivery: packed first, then delivered; still in the office, the order.
         position === "pickup"
-        ? packed
-          ? "pickup"
-          : "packed"
+        ? inOffice
+          ? "order"
+          : packed
+            ? "pickup"
+            : "packed"
         : position !== "verification"
           ? position
           : verification;

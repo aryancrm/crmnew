@@ -23,6 +23,7 @@ import {
   reviewCustomer,
   saveCustomer,
   saveCustomerCredit,
+  setWorksAt,
   toCollect,
 } from "./service";
 
@@ -102,7 +103,13 @@ export function customerRoutes(
         sort: query.sort,
         owes: query.owes === "any" || query.owes === "overdue" ? query.owes : undefined,
         seat: Number(query.seat) || undefined,
-        ordered: query.ordered === "month" || query.ordered === "never" ? query.ordered : undefined,
+        // ?quiet=60: the Home's "N haven't ordered in 60 days" (B's link, 29 Nov), as ?ordered=quiet.
+        ordered:
+          query.ordered === "month" || query.ordered === "never" || query.ordered === "quiet"
+            ? query.ordered
+            : query.quiet === "60"
+              ? "quiet"
+              : undefined,
       }),
     );
   });
@@ -238,6 +245,13 @@ export function customerRoutes(
       }),
     );
     await setRefill(db, c.get("me"), idParam(c), input);
+    return c.json({ ok: true });
+  });
+
+  // Where a doctor works (29 Nov): the hospital's "Add a doctor here", or taking it off.
+  app.post("/api/customers/:id/works-at", async (c) => {
+    const input = await readBody(c, z.object({ hospitalId: z.number().int().positive().nullable() }));
+    await setWorksAt(db, c.get("me"), idParam(c), input.hospitalId);
     return c.json({ ok: true });
   });
 

@@ -4,7 +4,7 @@
 import type { Catalogue, CatalogueRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquarePlus, Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { MedicineDialog } from "./dialogs";
@@ -25,6 +25,7 @@ import {
 import { Figure } from "../home/figures";
 import { StatusPill } from "./inventory";
 import { NoResults } from "../no-results";
+import { medicineLabel } from "./names";
 
 const VAT = { exempt: "Exempt", vat12: "12%", zero: "Zero-rated" };
 
@@ -65,17 +66,32 @@ export function Medicines() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
-  const search = params.get("q") ?? "";
+  // The box keeps what is typed itself and the address follows a moment later (29 Nov, the walk: the
+  // box read its words back from the address after every letter, so a quick typist lost letters,
+  // "AmloGet" became "mloGet"). The list filters on what is typed, at once.
+  const [search, setSearch] = useState(params.get("q") ?? "");
   const category = params.get("category") ?? "";
   const stock = params.get("stock") ?? "";
   const letter = params.get("letter") ?? "";
   const [asking, setAsking] = useState(false);
-  const set = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
+  /** One filter changed in the address, on the address as it is now (never an older copy of it). */
+  const set = (key: string, value: string) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the typed words start the timer
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search !== (params.get("q") ?? "")) set("q", search);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const data = query.data;
   const shown = useMemo(() => {
@@ -109,6 +125,17 @@ export function Medicines() {
 
   if (!data) return <PageState query={query} what="the medicines" />;
   const { can, buyerTypes } = data;
+  // Why the list is empty, in the words of what was picked (29 Nov, the walk: an empty Low on stock
+  // said "check the spelling of the search" with no search typed).
+  const empty = search.trim()
+    ? { title: `No medicine matches “${search.trim()}”.`, sub: "Check the spelling, or search by the molecule, SKU or maker." }
+    : stock === "low"
+      ? { title: "Nothing is low on stock.", sub: "A medicine shows here when its stock is at or under its low-stock level." }
+      : stock === "out"
+        ? { title: "Nothing is out of stock.", sub: "A medicine shows here when no piece is left to sell." }
+        : stock === "promo"
+          ? { title: "No promo or offer runs today.", sub: "Medicines with a promo price or an offer show here." }
+          : { title: "No medicine here.", sub: "Pick another category or letter, or show all." };
   const low = data.rows.filter((row) => row.status === "low").length;
   const out = data.rows.filter((row) => row.status === "out").length;
   const promos = data.rows.filter(onOffer).length;
@@ -177,7 +204,7 @@ export function Medicines() {
             aria-label="Search a medicine"
             placeholder="Search by name, molecule, SKU or maker"
             value={search}
-            onChange={(event) => set("q", event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             className="field pl-10"
           />
         </div>
@@ -260,7 +287,7 @@ export function Medicines() {
                   {type.label}
                 </th>
               ))}
-              <th className={`${head} text-right`}>Promo</th>
+              <th className={`${head} text-right`}>Promo · offers</th>
               {can.cost && <th className={`${head} text-right`}>Cost</th>}
             </tr>
           </thead>
@@ -278,9 +305,9 @@ export function Medicines() {
                       to={`/medicines/${row.id}`}
                       className="line-clamp-2 font-semibold hover:text-brand"
                       onClick={(event) => event.stopPropagation()}
-                      title={`${row.name} ${row.strength ?? ""}`.trim()}
+                      title={medicineLabel(row.name, row.strength)}
                     >
-                      {row.name} {row.strength}
+                      {medicineLabel(row.name, row.strength)}
                     </Link>
                     <div className="truncate text-xs text-ink-2">{row.sku ?? row.code}</div>
                     {row.offers.length > 0 && (
@@ -351,6 +378,12 @@ export function Medicines() {
                         to {dayLabel(row.promo.endsOn, data.today)}
                       </div>
                     </>
+                  ) : row.offers.length > 0 ? (
+                    // An offer running is a promo too (29 Nov, the walk: "—" here beside the tag
+                    // "Christmas offer · Special price +2").
+                    <span className="font-semibold text-brand-dark" title={row.offers.map((offer) => offer.name).join(" · ")}>
+                      {row.offers.length === 1 ? "1 offer" : `${count(row.offers.length)} offers`}
+                    </span>
                   ) : (
                     <Blank />
                   )}
@@ -364,9 +397,7 @@ export function Medicines() {
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && (
-          <NoResults title="No medicine matches.">Try another filter, or check the spelling of the search.</NoResults>
-        )}
+        {shown.length === 0 && <NoResults title={empty.title}>{empty.sub}</NoResults>}
       </div>
 
       <div className="flex flex-col gap-3 lg:hidden">
@@ -375,7 +406,7 @@ export function Medicines() {
         ))}
         {shown.length === 0 && (
           <Card>
-            <NoResults title="No medicine matches.">Try another filter, or check the spelling of the search.</NoResults>
+            <NoResults title={empty.title}>{empty.sub}</NoResults>
           </Card>
         )}
       </div>
@@ -411,16 +442,16 @@ function MedicineCard({ row, data }: { row: CatalogueRow; data: Catalogue }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-semibold">
-            {row.name} {row.strength}
-          </div>
-          <div className="text-xs text-ink-2">
+          <div className="font-semibold break-words">{medicineLabel(row.name, row.strength)}</div>
+          <div className="text-xs break-words text-ink-2">
             {[row.sku ?? row.code, row.generic].filter(Boolean).join(" · ")}
           </div>
         </div>
         <StatusPill row={{ status: row.status, expiringSoon: false }} />
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      {/* The pills wrap inside the card: a long maker's name ("Novartis Singapore Pharmaceutical
+          Manufacturing Pte. Ltd.") no longer pushes the page sideways on a phone (29 Nov). */}
+      <div className="flex min-w-0 flex-wrap gap-1.5 [&_span]:max-w-full [&_span]:whitespace-normal [&_span]:break-words">
         <OfferTag row={row} />
         {row.form && <Pill>{row.form}</Pill>}
         {row.pack && <Pill>{row.pack}</Pill>}

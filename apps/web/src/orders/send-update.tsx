@@ -30,6 +30,15 @@ export function phDigits(phone: string | null): string | null {
   return null;
 }
 
+/** Why there is no news for the customer yet, in the order's own words. */
+function nothingYet(status: string | undefined): string {
+  if (status === "cancelled") return "This order is cancelled: there is no news to send the customer.";
+  if (status === "draft") return "Sent back to fix: the customer hears once Management confirms it.";
+  if (status === "on_hold" || status === "exception")
+    return "On hold: the customer hears once it goes on and Management confirms it.";
+  return "Nothing to send yet: the customer hears once Management confirms the order.";
+}
+
 async function copy(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -43,10 +52,14 @@ export function SendToCustomer({
   orderId,
   small,
   up,
+  status,
 }: {
   orderId: number;
   small?: boolean;
   up?: boolean;
+  /** The order's status, so "nothing to send" says why in its own words (29 Nov, the walk: a
+   *  cancelled order said the customer "hears once the order is confirmed"). */
+  status?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -167,9 +180,7 @@ export function SendToCustomer({
               </button>
             </div>
           ) : !update ? (
-            <div className="px-3 py-3 text-ink-2">
-              Nothing to send yet: the customer hears once the order is confirmed.
-            </div>
+            <div className="px-3 py-3 text-ink-2">{nothingYet(status)}</div>
           ) : (
             <>
               <div className="border-b border-line-soft px-3 pt-1.5 pb-2.5">

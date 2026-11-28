@@ -34,6 +34,9 @@ const phDate = (day: string) =>
     timeZone: "UTC",
   });
 
+/** How the goods reached the customer, for "Paid on delivery" / "Paid on pick-up". */
+const pickupWord = (method: string | null) => (method === "pickup" ? "pick-up" : "delivery");
+
 /** The step an order has reached, for its update: the newest one there is to tell. */
 export function stepOf(status: string, paid: boolean): TellEvent | null {
   if (status === "completed") return paid ? "paid" : "delivered";
@@ -92,6 +95,8 @@ export async function customerUpdate(
     address: string | null;
     expectedOn: string | null;
     deliveredOn: string | null;
+    codCollected: number | null;
+    codNotedAt: string | null;
     customer: string;
     kind: string;
     patient: string | null;
@@ -103,7 +108,8 @@ export async function customerUpdate(
     sql`select o.code, o.lead_id::int as "leadId", o.status, o.total::int as total, o.delivery_fee::int as "deliveryFee",
         o.points_used::int as "pointsUsed", o.payment_terms as terms, o.payment_days::int as days, o.payment_term as "termLabel", o.delivery_method as method,
         o.courier, o.tracking, o.rider, o.delivery_address as address, to_char(o.expected_on, 'YYYY-MM-DD') as "expectedOn",
-        to_char(o.delivered_on, 'YYYY-MM-DD') as "deliveredOn", c.name as customer, c.kind, coalesce(l.patient_name, l.name) as patient,
+        to_char(o.delivered_on, 'YYYY-MM-DD') as "deliveredOn", o.cod_collected::int as "codCollected",
+        o.cod_noted_at::text as "codNotedAt", c.name as customer, c.kind, coalesce(l.patient_name, l.name) as patient,
         coalesce(nullif(l.email, ''), nullif(c.email, '')) as email, coalesce(nullif(o.receiver_phone, ''), nullif(l.phone, ''), nullif(c.phone, '')) as phone,
         l.chat_channel as chat
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
@@ -137,6 +143,18 @@ export async function customerUpdate(
         where i.order_id = ${orderId} and p.active and p.method <> 'points' order by p.at desc, p.id desc limit 1`,
     ).then((found) => found[0] ?? null),
   ]);
+  // Cash on delivery the rider or courier collected at the door that Finance hasn't recorded yet
+  // (29 Nov, the walk: a delivered order's "Send to customer" asked for ₱60 the rider had already
+  // collected). What Finance recorded since it was noted counts against it, so nothing is counted twice.
+  const [recordedSince] =
+    o.terms === "cod" && o.codCollected && o.codNotedAt
+      ? await rows<{ amount: number }>(
+          db,
+          sql`select coalesce(sum(p.amount), 0)::int as amount from payment p join invoice i on i.id = p.invoice_id
+            where i.order_id = ${orderId} and i.status <> 'cancelled' and p.active and p.at >= ${o.codNotedAt}::timestamptz`,
+        )
+      : [];
+  const collectedAtDoor = o.terms === "cod" && o.codCollected ? Math.max(0, o.codCollected - (recordedSince?.amount ?? 0)) : 0;
   const reached = stepOf(o.status, invoice?.status === "paid");
   const event = wanted ?? reached;
   if (!event) return null;
@@ -150,11 +168,16 @@ export async function customerUpdate(
   const who = business ? o.customer : ((o.patient ?? o.customer).trim().split(/\s+/)[0] ?? "");
   const greeting = who ? `Good day, ${who}!` : "Good day!";
   const pickup = o.method === "pickup";
-  const due = invoice
-    ? Math.max(0, invoice.balance)
-    : o.terms === "cod"
-      ? Math.max(0, o.total - o.pointsUsed * 100)
-      : 0;
+  const due = Math.max(
+    0,
+    (invoice
+      ? Math.max(0, invoice.balance)
+      : o.terms === "cod"
+        ? Math.max(0, o.total - o.pointsUsed * 100)
+        : 0) - collectedAtDoor,
+  );
+  // What was paid at the door, said instead of asking for it again.
+  const paidAtDoor = collectedAtDoor > 0 ? `Paid on ${pickupWord(o.method)}: ${peso(collectedAtDoor)}` : null;
   const tracking = [o.courier, o.tracking].filter(Boolean).join(" · ");
   const address =
     o.address && o.address.replace(/[^\p{L}\p{N}]/gu, "").length > 3 ? o.address : null;
@@ -256,6 +279,7 @@ export async function customerUpdate(
       say = [
         `Your order ${o.code} was ${pickup ? "picked up" : "delivered"}${o.deliveredOn ? ` on ${phDate(o.deliveredOn)}` : ""}.`,
         `Thank you for choosing ${company.name}!`,
+        ...(paidAtDoor ? [`${paidAtDoor}.`] : []),
         ...(due > 0
           ? [
               `Balance to pay: ${peso(due)}${credit && invoice ? `, due ${phDate(invoice.dueOn)}` : ""}.`,
@@ -265,6 +289,7 @@ export async function customerUpdate(
       details = !pickup && address ? [`Delivered to: ${address}`] : [];
       short = [
         `Your order ${o.code} was ${pickup ? "picked up" : "delivered"}. Thank you!`,
+        ...(paidAtDoor ? [paidAtDoor] : []),
         ...(due > 0 ? [`Balance to pay: ${peso(due)}`] : []),
       ];
       break;

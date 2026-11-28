@@ -18,7 +18,8 @@ const NEEDS_YOU = new Set([
   "medicine_request",
   "held",
   "came_back",
-  "cancelled",
+  // A cancelled order is news, not a job (29 Nov, the walk: "Needs you" held a cancelled order that
+  // waited on nobody): it goes under Updates.
   "taken_back",
   "seat_request",
   "announcement",

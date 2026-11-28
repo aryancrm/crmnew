@@ -2119,6 +2119,11 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
               "label": "All my customers",
               "to": "/field/clients",
             },
+            {
+              "icon": "HeartHandshake",
+              "label": "My patients with PAP",
+              "to": "/pap",
+            },
           ],
           "icon": "Stethoscope",
           "label": "Doctors",
@@ -2169,6 +2174,11 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
               "icon": "TrendingUp",
               "label": "Sales performance",
               "to": "/sales-performance",
+            },
+            {
+              "icon": "HandCoins",
+              "label": "Collections",
+              "to": "/collections",
             },
             {
               "icon": "PhoneCall",

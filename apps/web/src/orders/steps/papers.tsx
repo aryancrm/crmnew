@@ -104,7 +104,12 @@ export function Documents({ data }: { data: OrderDetail }) {
   const missing = data.paperList.filter(
     (row) => row.needed && !row.onFile && row.kind !== "payment_proof" && row.kind !== "dr",
   );
-  const suggestion = missing.length
+  // A cancelled or delivered order asks for nothing more (29 Nov, the walk: a cancelled order said
+  // "Next: add Prescription").
+  const closed = data.order.status === "cancelled" || data.order.status === "completed";
+  const suggestion = closed
+    ? null
+    : missing.length
     ? `Next: add ${missing.map((row) => row.label).join(" and ")}.`
     : patient && onFile.has("prescription") && !onFile.has("gl")
       ? "Prescription on file. Is a guarantee letter paying for it (PCSO, DSWD…)? Add it under Guarantee letter."
@@ -144,6 +149,8 @@ function PapersCheck({ data }: { data: OrderDetail }) {
   const readable = data.papers.filter((paper) => paper.kind !== "payment_proof" && paper.kind !== "dr");
   if (!readable.length) return null;
   const checkedAt = data.order.papersCheckedAt;
+  // A cancelled order's papers wait for nobody's check.
+  if (data.order.status === "cancelled" && !checkedAt) return null;
   const may = data.can.approve || data.can.hold;
   const set = (ok: boolean) =>
     action.run(async () => {
@@ -156,7 +163,11 @@ function PapersCheck({ data }: { data: OrderDetail }) {
       <span className="min-w-0 flex-1">
         {checkedAt
           ? `Papers checked by hand${data.order.papersCheckedBy ? ` by ${data.order.papersCheckedBy}` : ""}, ${new Date(checkedAt).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}.`
-          : `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet: open each (the prescription: right patient, doctor, medicine, date) and say so.`}
+          : may
+            ? `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet: open each (the prescription: right patient, doctor, medicine, date) and say so.`
+            : // Whoever doesn't check them reads whose job it is (29 Nov, the walk: Marwin's own order
+              // told him to check his papers, which is Management's job).
+              `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file: Management reads ${readable.length === 1 ? "it" : "each"} before approving.`}
       </span>
       {may && (
         <button

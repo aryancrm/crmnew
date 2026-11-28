@@ -9,7 +9,7 @@ import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, PencilLine, Phone, Play, RotateCcw, TriangleAlert, Undo2, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
@@ -185,6 +185,7 @@ function stepsOf(data: OrderDetail) {
 export function Order() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const query = useQuery({
     queryKey: ["orders", "one", id],
@@ -224,6 +225,9 @@ export function Order() {
   if (!data) return <PageState query={query} what="this order" />;
   const { order, can } = data;
   const { steps, current } = stepsOf(data);
+  // A page opened from here (the PAP case, the customer) comes back here (29 Nov, the brief's rule:
+  // every opened page has one way back, to where it came from).
+  const backHere = { from: `${location.pathname}${location.search}`, label: order.code };
   // How a patient pays (Regular, Senior / PWD or GL): the case page's box at the head's right.
   const payRoad = payRoadOf(order);
   const fill = data.warehouseFill ?? [];
@@ -683,7 +687,7 @@ export function Order() {
           {tab === "payment" && (
             <div className="grid items-start gap-4 lg:grid-cols-2">
               <MoneyCard data={data} />
-              <PaidStep data={data} />
+              <PaidStep data={data} tiles={false} />
             </div>
           )}
           {tab === "dispatch" &&
@@ -750,8 +754,11 @@ export function Order() {
               <FileText className="size-3.5" aria-hidden="true" /> Purchase order
             </Link>
           )}
-          <SendToCustomer orderId={order.id} small />
-          <RefundButton orderId={order.id} />
+          <SendToCustomer orderId={order.id} small status={order.status} />
+          {/* A refund is asked on what was delivered or paid for (29 Nov, the walk: it showed on
+              orders still packing or at Finance); asking Management to cancel one not shipped
+              stays under the order's papers (Returns). */}
+          {(order.status === "completed" || (data.money.invoice?.paid ?? 0) > 0) && <RefundButton orderId={order.id} />}
         </div>
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-2 sm:p-5">
           {/* Read in this order: which order and where it stands, whom it is for and how much, what
@@ -768,6 +775,7 @@ export function Order() {
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-2">
                 <Link
                   to={`/customers/${order.customerId}`}
+                  state={backHere}
                   className="text-lg leading-7 font-semibold text-ink hover:text-brand hover:underline"
                 >
                   {order.customer}
@@ -785,6 +793,7 @@ export function Order() {
                 {order.via && (
                   <Link
                     to={`/leads/${order.leadId}`}
+                    state={backHere}
                     className="rounded bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-violet-700"
                     title={`Came in through the Online desk: case ${order.via.code}`}
                   >
@@ -793,7 +802,8 @@ export function Order() {
                 )}
                 {order.pap &&
                   (order.pap.leadId ? (
-                    <Link to={`/leads/${order.pap.leadId}`} className="hover:opacity-90">
+                    // The case's Back comes here (29 Nov, the walk: it went to the PAP list).
+                    <Link to={`/leads/${order.pap.leadId}`} state={backHere} className="hover:opacity-90">
                       <PapChip pap={order.pap} big />
                     </Link>
                   ) : (
@@ -931,8 +941,16 @@ export function Order() {
                 <Hourglass className="size-4 shrink-0 text-ink-2" aria-hidden="true" />
               )}
               <span className="min-w-0 flex-1">
-                {toLookAt.length > 0 && <b>{toLookAt.map((item) => states[item.key].note).join(" · ")}. </b>}
-                Waiting for Management to read it and approve.
+                {/* What Management looks at, said as Management's work (29 Nov, the walk: "Papers to
+                    check" read to Marwin as his own job). */}
+                {toLookAt.length > 0 ? (
+                  <>
+                    Management looks at <b>{toLookAt.map((item) => readerNote(states[item.key].note)).join(" · ")}</b>, then
+                    approves.
+                  </>
+                ) : (
+                  "Waiting for Management to read it and approve."
+                )}
               </span>
               {opened !== "management" && (
                 <button
@@ -1029,7 +1047,7 @@ export function Order() {
                 {order.leadId &&
                   fact(
                     "Online case",
-                    <Link to={`/leads/${order.leadId}`} className="text-brand-dark hover:underline">
+                    <Link to={`/leads/${order.leadId}`} state={backHere} className="text-brand-dark hover:underline">
                       {order.via?.code ?? "Open the case"}
                     </Link>,
                   )}
@@ -1143,7 +1161,7 @@ export function Order() {
         </section>
       </div>
       {/* The customer's orders, as under the Online case's head (Aryan, 27 Nov). */}
-      <CustomerOrders orderId={order.id} />
+      <CustomerOrders orderId={order.id} back={backHere} />
 
       {deskView && (
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
@@ -1340,6 +1358,10 @@ export function Order() {
       )}
       {roadView && (
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
+          {/* The steps are said once (29 Nov, the walk: the order journey, "Where the order is" and
+              the step box showed them three times): the journey above is the road, each stop with
+              who and when, and opens its step here. Dispatch keeps its own two steps at the side. */}
+          {desk === "dispatch" && (
           <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1">
             <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
               {desk === "dispatch" ? "Dispatch steps" : "Where the order is"}
@@ -1382,6 +1404,7 @@ export function Order() {
               <div className="mt-1 flex flex-wrap gap-1.5 border-t border-slate-100 px-1 pt-2">{otherButtons}</div>
             )}
           </nav>
+          )}
           <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             {/* Asked up the line: the Team Lead or Business Mentor answers here; others read it. */}
             {data.asks.length > 0 && <AskUpBox data={data} />}
@@ -1390,7 +1413,8 @@ export function Order() {
             ) : opened === "delivered" ? (
               <DeliveredStep data={data} n={railNumber("delivered")} ask={ask} next={() => open("paid")} />
             ) : opened === "paid" ? (
-              <PaidStep data={data} n={railNumber("paid")} />
+              // The money's own figures are in Money beside it (29 Nov: the money was shown three times).
+              <PaidStep data={data} n={railNumber("paid")} tiles={false} />
             ) : opened === "finance" ? (
               <StepPanel number={3} title="Finance check">
                 <div className="flex flex-col gap-3 text-sm">
@@ -1429,7 +1453,7 @@ export function Order() {
                           <span className={`mt-1 size-2.5 shrink-0 rounded-full ${state.ok ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
                           <span className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1 xl:grid-cols-[11rem_minmax(0,1fr)]">
                             <span className={`text-slate-900 ${state.ok ? "font-medium" : "font-semibold"}`}>{checkLabel(item.key, data)}</span>
-                            <span className={`block text-sm ${state.ok ? "text-slate-500" : "font-semibold text-amber-700"}`}>{state.note}</span>
+                            <span className={`block text-sm ${state.ok ? "text-slate-500" : "font-semibold text-amber-700"}`}>{readerNote(state.note, true)}</span>
                           </span>
                         </li>
                       );
@@ -1446,9 +1470,12 @@ export function Order() {
                 </div>
               </StepPanel>
             )}
+            {/* The whole order's buttons (a lead's hold or cancel), under the step, as they were
+                under the side list of steps. */}
+            {desk !== "dispatch" && otherButtons && <div className="flex flex-wrap gap-1.5">{otherButtons}</div>}
             <Problem message={problem?.message} />
           </div>
-          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2">
+          <div className={`flex min-w-0 flex-col gap-4 lg:col-start-1 ${desk === "dispatch" ? "lg:row-start-2" : "lg:row-start-1 lg:row-span-2"}`}>
             <Activity data={data} />
             <MoneyCard data={data} />
           </div>
@@ -1499,6 +1526,22 @@ export function Order() {
     </div>
   );
 }
+/** A check's word as whoever follows the order reads it (29 Nov, the walk: "Papers to check" told
+ *  the MedRep to check his own papers, which is Management's job). Management's own column keeps
+ *  its words. */
+const readerNote = (note: string, row = false) =>
+  note === "Papers to check"
+    ? row
+      ? "On file: Management reads them"
+      : "the papers"
+    : note === "MedRep's note"
+      ? row
+        ? "Management reads the MedRep's note"
+        : "the MedRep's note"
+      : row
+        ? note
+        : note.charAt(0).toLowerCase() + note.slice(1);
+
 /** How long an approval can be undone with one press (Aryan, 19 Nov: "about 60 seconds"). */
 const UNDO_SECONDS = 60;
 /** Management's two looks of its check. */

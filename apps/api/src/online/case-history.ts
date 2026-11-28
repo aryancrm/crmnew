@@ -21,6 +21,7 @@ export async function caseHistory(
       orders: [],
       enquiries: [],
       ordersTotal: 0,
+      cancelledTotal: 0,
       enquiriesTotal: 0,
     };
   // The same person: their number on any case, or the customer the case is linked to.
@@ -66,11 +67,14 @@ export async function caseHistory(
         where ${sameCase} and l.id <> ${lead.id}
         order by l.first_contact_at desc, l.id desc limit ${LIMIT}`,
     ),
-    rows<{ orders: number; enquiries: number }>(
+    rows<{ orders: number; cancelled: number; enquiries: number }>(
       db,
       sql`select
           (select count(*) from sales_order o where o.status <> 'draft' and (o.customer_id in ${customers}
             or o.lead_id in (select l.id from lead l where ${sameCase})))::int as orders,
+          -- The cancelled apart, as the customer's page counts them (29 Nov).
+          (select count(*) from sales_order o where o.status = 'cancelled' and (o.customer_id in ${customers}
+            or o.lead_id in (select l.id from lead l where ${sameCase})))::int as cancelled,
           (select count(*) from lead l where ${sameCase} and l.id <> ${lead.id})::int as enquiries`,
     ),
   ]);
@@ -89,6 +93,7 @@ export async function caseHistory(
     orders: orders.map((order) => ({ ...order, statusLabel: STATUS_LABEL[order.status] })),
     enquiries,
     ordersTotal: totals[0]?.orders ?? 0,
+    cancelledTotal: totals[0]?.cancelled ?? 0,
     enquiriesTotal: totals[0]?.enquiries ?? 0,
   };
 }

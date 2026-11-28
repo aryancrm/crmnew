@@ -16,7 +16,7 @@ import { api } from "../api";
 import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
-import { CARD, Dialog, PageHead, PageState, useOpenOnPress } from "../ui";
+import { CARD, Dialog, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 import { ON_SITE, withHq } from "./hq-name";
 import { TONE, toneOf } from "./pace";
 
@@ -58,8 +58,9 @@ export function HeadquartersPage() {
       },
       { replace: true },
     );
-  // The doctor whose orders are open: from an HQ's lists, or from this month's list under the figures.
-  const [doctor, setDoctor] = useState<{ key: string; name: string; hospital: string | null } | null>(null);
+  // The doctor whose orders are open: from an HQ's lists (on the way pressed, 29 Nov), or from this
+  // month's list under the figures (both ways).
+  const [doctor, setDoctor] = useState<{ key: string; name: string; hospital: string | null; way?: DoctorWay | null } | null>(null);
   // Prescription sales' own parts, merged here (Aryan, 28 Nov, PLAN 263): how many doctors wrote this
   // month and how many for the first time, the team's and each HQ's; the top doctors of all HQs.
   const rx = useQuery({ queryKey: ["rx", "business", ""], queryFn: () => api<RxBusiness>("/api/rx/business") });
@@ -165,7 +166,7 @@ export function HeadquartersPage() {
                   walk={walk}
                   month={asked}
                   monthWord={monthWord}
-                  onDoctor={setDoctor}
+                  onDoctor={(one, way) => setDoctor({ key: one.key, name: one.name, hospital: one.hospital, way })}
                   // An HQ with no row has no doctor's order this month: 0 (an online seat, 28 Nov).
                   counts={
                     data.month === current && rx.data
@@ -213,10 +214,13 @@ export function HeadquartersPage() {
 
       {rx.data && rx.data.doctors.length > 0 && <TopDoctors data={rx.data} title="Top doctors · all HQs" />}
 
-      {doctor && <History doctor={doctor} onClose={() => setDoctor(null)} />}
+      {doctor && <History doctor={doctor} way={doctor.way ?? null} onClose={() => setDoctor(null)} />}
     </div>
   );
 }
+
+/** A doctor's way with us: the patients they sent (referral) or what they bought (dispense). */
+export type DoctorWay = "referral" | "dispense";
 
 /** An HQ's name that may break after a slash ("ORTIGAS/" then "TMC"), never inside a word. */
 const slashBreaks = (name: string) =>
@@ -329,14 +333,16 @@ function Prescribers({ list, onDoctor }: { list: Headquarters["prescribers"]; on
             <button type="button" onClick={() => onDoctor(one)} className="flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-slate-50">
               <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-[13px] font-semibold text-slate-900">{one.name}</span>
+                  {/* The name whole (29 Nov, phone: "Dr. Walk T…"); two doctors of one name told
+                      apart by their PRC. */}
+                  <span className="min-w-0 text-[13px] font-semibold break-words text-slate-900">{one.name}</span>
                   {one.isNew && (
                     <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
                       New
                     </span>
                   )}
                 </span>
-                <span className="block truncate text-[11.5px] text-slate-500">{one.hqs.join(" · ")}</span>
+                <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, ...one.hqs].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="shrink-0 text-right text-[12px] tabular-nums">
                 <span className="block font-semibold text-slate-900" title={exactPeso(one.value)}>
@@ -372,7 +378,7 @@ function Doctors({
   month: string;
   /** The month's name for a month gone by; null for this month. */
   monthWord: string | null;
-  onDoctor: (doctor: HqDoctor) => void;
+  onDoctor: (doctor: HqDoctor, way: DoctorWay) => void;
   /** This month's doctors of the HQ (the running month only). */
   counts: { prescribers: number; newPrescribers: number } | null;
 }) {
@@ -402,7 +408,16 @@ function Doctors({
 
 /** An HQ's doctors by the two ways (Doctor referral, Doctor dispense), as Headquarters shows them;
  *  a MedRep's My prescriptions shows the very same for their own HQ (28 Nov, PLAN 31). */
-export function DoctorWays({ data, monthWord, onDoctor }: { data: HqDoctors; monthWord: string | null; onDoctor: (doctor: HqDoctor) => void }) {
+export function DoctorWays({
+  data,
+  monthWord,
+  onDoctor,
+}: {
+  data: HqDoctors;
+  monthWord: string | null;
+  /** The doctor pressed, and the way of the list pressed: their window opens on it (29 Nov). */
+  onDoctor: (doctor: HqDoctor, way: DoctorWay) => void;
+}) {
   return (
     <div className="mt-3 grid gap-3 lg:grid-cols-2">
       <DoctorList
@@ -410,16 +425,18 @@ export function DoctorWays({ data, monthWord, onDoctor }: { data: HqDoctors; mon
         line="Doctors who sent patients to us"
         doctors={data.referral}
         none={data.noDoctor.referral}
+        month={data.month}
         monthWord={monthWord}
-        onDoctor={onDoctor}
+        onDoctor={(one) => onDoctor(one, "referral")}
       />
       <DoctorList
         title="Doctor dispense"
         line="Doctors who bought from us"
         doctors={data.dispense}
         none={data.noDoctor.dispense}
+        month={data.month}
         monthWord={monthWord}
-        onDoctor={onDoctor}
+        onDoctor={(one) => onDoctor(one, "dispense")}
       />
     </div>
   );
@@ -557,6 +574,7 @@ function DoctorList({
   line,
   doctors,
   none,
+  month,
   monthWord,
   onDoctor,
 }: {
@@ -565,9 +583,12 @@ function DoctorList({
   doctors: HqDoctor[];
   /** The way's orders with no doctor named: in no row, said at the foot. */
   none: HqDoctors["noDoctor"]["referral"];
+  /** The month shown ("2026-11"): its short name before each doctor's month (29 Nov: "Nov ₱491"). */
+  month: string;
   monthWord: string | null;
   onDoctor: (doctor: HqDoctor) => void;
 }) {
+  const short = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
   const [all, setAll] = useState(false);
   const shown = all ? doctors : doctors.slice(0, 10);
   return (
@@ -587,17 +608,30 @@ function DoctorList({
           {shown.map((one) => (
             <li key={one.key}>
               <button type="button" onClick={() => onDoctor(one)} className="flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-slate-50">
+                {/* The name whole, never cut (29 Nov, phone: "Dr. Walk T…"); the PRC beside it: two
+                    doctors of one name are two (one record each). */}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-semibold text-slate-900">{one.name}</span>
-                  {one.hospital && <span className="block truncate text-[11.5px] text-slate-500">{one.hospital}</span>}
+                  <span className="block text-[13px] font-semibold break-words text-slate-900">{one.name}</span>
+                  {(one.prc || one.hospital) && (
+                    <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, one.hospital].filter(Boolean).join(" · ")}</span>
+                  )}
                 </span>
                 <span className="shrink-0 text-right text-[12px] tabular-nums">
                   <span className="block font-semibold text-slate-900" title={exactPeso(one.month.value)}>
-                    {one.month.orders ? `${shortPeso(one.month.value)} · ${count(one.month.orders, "order")}` : "—"}
+                    {one.month.orders ? (
+                      <>
+                        <span className="font-normal text-slate-500">{short} </span>
+                        {shortPeso(one.month.value)} · {count(one.month.orders, "order")}
+                      </>
+                    ) : (
+                      "—"
+                    )}
                   </span>
                   <span className="block text-slate-500">
                     {shortPeso(one.value)} in 12 months
-                    {one.pending >= 100 && <span className="font-semibold text-amber-700"> · {shortPeso(one.pending)} pending</span>}
+                    {/* Invoiced and not paid yet (29 Nov, walk-mr2 #6: "pending" read as owed while the
+                        doctor's page said nothing owed). */}
+                    {one.pending >= 100 && <span className="font-semibold text-amber-700"> · {shortPeso(one.pending)} not paid yet</span>}
                   </span>
                 </span>
               </button>
@@ -626,16 +660,24 @@ function DoctorList({
 }
 
 /** A doctor's whole history in the team: how many orders came from them, what happened to each,
- *  how much they took, and what is still pending. */
+ *  how much they took, and what is still not paid. 29 Nov: it opens on the way pressed (walk-mr2 #7:
+ *  the referral row opened both ways' figures), with the other way and both one press away; the
+ *  words say what each sum is ("Ordered", "Not paid yet": invoiced and unpaid; what waits for
+ *  approval isn't invoiced yet, walk-mr2 #6); on a phone one card an order (the table pushed Value,
+ *  What happened and Not paid yet off the screen); a MedRep's every order is his HQ's, said once at
+ *  the top, while the head's keeps the HQ on each order. */
 export function History({
   doctor,
   onClose,
   mine = false,
+  way = null,
 }: {
   doctor: { key: string; name: string; hospital: string | null };
   onClose: () => void;
   /** A MedRep's own: the orders through their HQ only. */
   mine?: boolean;
+  /** The way of the list pressed: the window opens on it; null opens on all their orders. */
+  way?: DoctorWay | null;
 }) {
   const query = useQuery({
     queryKey: ["headquarters", "doctor", doctor.key],
@@ -643,47 +685,141 @@ export function History({
   });
   const data = query.data;
   const open = useOpenOnPress();
+  const [shown, setShown] = useState<DoctorWay | "all">(way ?? "all");
   const WAY: Record<DoctorHistory["orders"][number]["way"], string> = { dispense: "Dispense", referral: "Referral", other: "Other" };
   // The hospital the list knew, else the one the answer knows (Top doctors doesn't say).
   const hospital = doctor.hospital ?? data?.hospital ?? null;
+  const sub = query.isPending
+    ? undefined
+    : [data?.prc ? `PRC ${data.prc}` : null, hospital ?? "Hospital not known"].filter(Boolean).join(" · ");
+  const orders = data ? (shown === "all" ? data.orders : data.orders.filter((one) => one.way === shown)) : [];
   // The orders come newest first: the last is their first order.
   const firstOn = data?.orders[data.orders.length - 1]?.day ?? null;
+  // A MedRep's orders are all his HQ's: named once (29 Nov).
+  const hqWord = mine ? (data?.orders.find((one) => one.hq)?.hq ?? "your HQ") : "every HQ";
+  const value = orders.reduce((sum, one) => sum + one.value, 0);
+  const unpaid = orders.reduce((sum, one) => sum + (one.pending >= 100 ? one.pending : 0), 0);
+  // This CRM's orders not invoiced yet wait for Management's approval (Zoho's history is history).
+  const waiting = orders.filter((one) => one.orderId !== null && one.invoiced === false).reduce((sum, one) => sum + one.value, 0);
+  const tabs = data
+    ? (
+        [
+          ["referral", data.referral.orders],
+          ["dispense", data.dispense.orders],
+          ["all", data.total.orders],
+        ] as const
+      ).filter(([key, n]) => key === "all" || n > 0 || key === shown)
+    : [];
+  const hqOf = (order: DoctorHistory["orders"][number]) => (order.hq === ON_SITE && order.person ? withHq(order.hq, order.person) : (order.hq ?? "—"));
+  // A card's own amounts to the centavo (29 Nov, the design: "₱215.59 not paid yet").
+  const state = (order: DoctorHistory["orders"][number]) =>
+    order.orderId !== null && order.invoiced === false
+      ? "not invoiced yet"
+      : order.pending >= 100
+        ? `${peso(order.pending)} not paid yet`
+        : order.orderId !== null
+          ? "paid"
+          : null;
   return (
-    <Dialog title={doctor.name} sub={hospital ?? (query.isPending ? undefined : "Hospital not known")} onClose={onClose} wide>
+    <Dialog title={doctor.name} sub={sub} onClose={onClose} wide>
       {!data ? (
         <p className="text-[13px] text-slate-500">{query.isError ? "Their orders couldn't be read." : "Reading their orders…"}</p>
       ) : (
         <div className="space-y-3">
           {firstOn && (
             <p className="text-[12px] text-slate-500">
-              All their orders, {mine ? "through your HQ" : "every HQ"}, since {day(firstOn)}
+              All their orders, through {hqWord}, since {day(firstOn)}
+              {data.customerId ? (
+                <>
+                  {" · "}
+                  <Link to={`/customers/${data.customerId}`} className="font-semibold text-emerald-700 hover:underline">
+                    Their page
+                  </Link>
+                </>
+              ) : null}
             </p>
           )}
+          {tabs.length > 1 && (
+            <div role="tablist" aria-label="Which orders" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1">
+              {tabs.map(([key, n]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={shown === key}
+                  onClick={() => setShown(key)}
+                  className={`rounded-md px-3 py-1 text-[12.5px] ${shown === key ? "bg-white font-semibold text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {key === "all" ? "All" : WAY[key]} · {n}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
-            <Fact label="Orders from them" value={data.total.orders.toLocaleString("en-PH")} />
-            <Fact label="Taken" value={shortPeso(data.total.value)} title={exactPeso(data.total.value)} />
-            <Fact label="Pending" value={shortPeso(data.total.pending)} title={exactPeso(data.total.pending)} warn={data.total.pending >= 100} />
+            <Fact label="Orders from them" value={orders.length.toLocaleString("en-PH")} />
+            <Fact label="Ordered" value={shortPeso(value)} title={exactPeso(value)} />
+            <Fact label="Not paid yet" value={shortPeso(unpaid)} title={exactPeso(unpaid)} warn={unpaid >= 100} />
           </div>
+          {(waiting > 0 || unpaid >= 100) && (
+            <p className="text-[12.5px] text-slate-600">
+              {waiting > 0 && <>{shortPeso(waiting)} of it isn't invoiced yet (waiting for approval)</>}
+              {waiting > 0 && unpaid >= 100 && "; "}
+              {unpaid >= 100 && <>the {shortPeso(unpaid)} invoiced isn't paid yet</>}.
+            </p>
+          )}
           <p className="text-[12.5px] text-slate-600">
             Dispense: {count(data.dispense.orders, "order")} · {shortPeso(data.dispense.value)} — Referral: {count(data.referral.orders, "order")} ·{" "}
             {shortPeso(data.referral.value)}
             {data.other.orders > 0 && ` — Other: ${count(data.other.orders, "order")} · ${shortPeso(data.other.value)}`}
           </p>
-          <div className="max-h-[55dvh] overflow-auto rounded-lg border border-slate-200">
-            <table className="w-full min-w-[600px] text-[12.5px]">
+          {/* On a phone, one card an order with its value and state in sight; each opens its order. */}
+          <ul className="max-h-[55dvh] space-y-2 overflow-y-auto sm:hidden">
+            {orders.map((order) => (
+              <li
+                key={`${order.code}-${order.day}`}
+                onClick={order.orderId ? open(`/orders/${order.orderId}`) : undefined}
+                className={`rounded-lg border border-slate-200 px-3 py-2 ${order.orderId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+              >
+                <p className="text-[11.5px] text-slate-500">
+                  {day(order.day)} ·{" "}
+                  {order.orderId ? (
+                    <Link to={`/orders/${order.orderId}`} className="font-medium text-emerald-700 hover:underline">
+                      {order.code}
+                    </Link>
+                  ) : (
+                    order.code
+                  )}{" "}
+                  · {WAY[order.way]}
+                  {!mine && ` · ${hqOf(order)}`}
+                </p>
+                <p className="mt-0.5 flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 text-[13px] font-semibold break-words text-slate-900">{order.buyer ?? "—"}</span>
+                  <span className="shrink-0 text-[13px] font-semibold tabular-nums">{peso(order.value)}</span>
+                </p>
+                <p className="flex items-baseline justify-between gap-2 text-[12px]">
+                  <span className="text-slate-600">{order.status}</span>
+                  {state(order) && (
+                    <span className={`shrink-0 ${order.pending >= 100 ? "font-semibold text-amber-700" : "text-slate-500"}`}>{state(order)}</span>
+                  )}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden max-h-[55dvh] overflow-auto rounded-lg border border-slate-200 sm:block">
+            <table className="w-full text-[12.5px]">
               <thead className="sticky top-0 bg-slate-50 text-left text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-2 py-2">Date</th>
                   <th className="px-2 py-2">Order</th>
                   <th className="px-2 py-2">Bought by</th>
-                  <th className="px-2 py-2">HQ</th>
+                  {!mine && <th className="px-2 py-2">HQ</th>}
                   <th className="px-2 py-2 text-right">Value</th>
                   <th className="px-2 py-2">What happened</th>
-                  <th className="px-2 py-2 text-right">Pending</th>
+                  <th className="px-2 py-2 text-right">Not paid yet</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {data.orders.map((order) => (
+                {orders.map((order) => (
                   // This CRM's order opens when its row is pressed anywhere.
                   <tr
                     key={`${order.code}-${order.day}`}
@@ -701,12 +837,13 @@ export function History({
                       )}
                       <span className="block text-[11px] text-slate-500">{WAY[order.way]}</span>
                     </td>
-                    <td className="max-w-[9rem] truncate px-2 py-1.5 text-slate-700">{order.buyer ?? "—"}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap text-slate-600">
-                      {order.hq === ON_SITE && order.person ? withHq(order.hq, order.person) : (order.hq ?? "—")}
-                    </td>
+                    <td className="max-w-[11rem] px-2 py-1.5 break-words text-slate-700">{order.buyer ?? "—"}</td>
+                    {!mine && <td className="px-2 py-1.5 whitespace-nowrap text-slate-600">{hqOf(order)}</td>}
                     <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{shortPeso(order.value)}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{order.status}</td>
+                    <td className="px-2 py-1.5">
+                      {order.status}
+                      {order.orderId !== null && order.invoiced === false && <span className="block text-[11px] text-slate-500">not invoiced yet</span>}
+                    </td>
                     <td className={`px-2 py-1.5 text-right tabular-nums ${order.pending >= 100 ? "font-semibold text-amber-700" : "text-slate-400"}`}>
                       {order.pending >= 100 ? shortPeso(order.pending) : "—"}
                     </td>

@@ -129,6 +129,52 @@ describe("a Hospital CHC's day", () => {
   });
 });
 
+describe("a guarantee letter's money and the age boxes on Collections (29 Nov)", () => {
+  it("says the agency pays a letter's money, keeps it in the total, and each box lists its own", async () => {
+    // The walk: Javed's "Biggest owers" listed a GL patient's ₱216 as his debt, while the patient's
+    // own page says he owes nothing (the agency's money, 26 Nov).
+    const [ryan] = await rows<{ id: number; area: number }>(
+      db,
+      sql`select p.id::int as id, s.area_id::int as area from person p join seat_holder h on h.person_id = p.id and h.ends_on is null
+        join seat s on s.id = h.seat_id where p.email = 'ryan@2mg.test' limit 1`,
+    );
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, area_id, added_by) values ('GL Words Patient', 'patient', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
+    );
+    const [order] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, order_type, source, submitted_at)
+        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'advance', 21559, 'gl', 'PCSO', now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('INV-GL-WORDS', ${order?.id}, ${patient?.id}, '2mg', 'advance', current_date - 3, current_date - 1, 21559, 'open', ${ryan?.id})`,
+    );
+    const mine = (await (await get("ryan", "/api/my/collections?all=1")).json()) as Collections;
+    const row = mine.rows.find((one) => one.customer === "GL Words Patient");
+    expect(row).toMatchObject({ owed: 21559, glOwed: 21559, glAgency: "PCSO" });
+    expect(row?.note).toBe("The agency pays: PCSO's guarantee letter");
+    // Still the company's to collect: in the total and the boxes.
+    expect(mine.buckets.reduce((sum, one) => sum + one.amount, 0)).toBe(mine.total);
+    expect(mine.rows.reduce((sum, one) => sum + one.owed, 0)).toBe(mine.total);
+    // A customer who owes their own money has no such words.
+    for (const other of mine.rows.filter((one) => !one.glOwed)) expect(other.note).toBeNull();
+
+    // Each age box lists the customers it counts; the total and the boxes still count everyone.
+    for (const box of mine.buckets) {
+      const picked = (await (await get("ryan", `/api/my/collections?all=1&age=${box.key}`)).json()) as Collections;
+      expect(picked.age).toBe(box.key);
+      expect(picked.rows.every((one) => one.flag === box.key)).toBe(true);
+      expect(picked.rows.reduce((sum, one) => sum + one.owed, 0)).toBe(box.amount);
+      expect(picked.listed).toBe(mine.rows.filter((one) => one.flag === box.key).length);
+      expect(picked.total).toBe(mine.total);
+    }
+    // A box that isn't one lists everyone.
+    expect(((await (await get("ryan", "/api/my/collections?all=1&age=x")).json()) as Collections).rows.length).toBe(mine.rows.length);
+  });
+});
+
 // Run last: it adds 301 owing customers to Ryan's territory.
 describe("collections counts every customer who owes (28 Nov, PLAN 267)", () => {
   it("lists the 300 oldest, every one when asked, and the total and the boxes always count them all", async () => {

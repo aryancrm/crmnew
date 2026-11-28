@@ -83,6 +83,18 @@ describe("the customer's orders on an order's page", () => {
 
     // An order he may not open shows him nothing.
     expect((await get("ryan", `/api/orders/${other}/history`)).status).toBe(404);
+
+    // 29 Nov: a cancelled order still lists, counted apart, as the customer's page counts them.
+    expect(his.cancelledTotal).toBe(0);
+    const cancelled = await app.request(`/api/orders/${first}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies.sarla as string },
+      body: JSON.stringify({ reason: "History test: cancelled" }),
+    });
+    expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+    const after = await history("ryan", second);
+    expect(after.ordersTotal).toBe(2);
+    expect(after.cancelledTotal).toBe(1);
   });
 
   it("a patient's: by their mobile number, as on the case page", async () => {

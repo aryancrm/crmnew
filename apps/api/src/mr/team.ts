@@ -9,6 +9,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { attendanceDays } from "../hr/attendance";
+import { holidaysOf } from "../hr/holidays";
 import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso } from "../inventory/service";
@@ -31,7 +32,10 @@ export const notOnlineDesk = sql`not exists (select 1 from seat od where od.area
 export async function mrMe(db: Database, me: Me): Promise<MrMe> {
   const access = await accessOf(db, me);
   const leadId = await leadOf(db, me.id);
-  const lead = leadId ? await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${leadId}`) : [];
+  // With their title (29 Nov, the walk: My day said "Team lead Honey Cordero"; she is the Sales Coach).
+  const lead = leadId
+    ? await rows<{ id: number; name: string; title: string | null }>(db, sql`select id::int as id, name, title from person where id = ${leadId}`)
+    : [];
   return { access, lead: lead[0] ?? null };
 }
 
@@ -108,9 +112,11 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
     ),
     rows<TeamToday["closed"]>(
       db,
+      // The week is Monday to Sunday, whole even across the month's start (29 Nov: "one week
+      // everywhere"; on the 1st it counted only the 1st).
       sql`${teamSql(me)} select count(*) filter (where day = ${day}::date)::int as today, count(*) filter (where day >= ${weekStart}::date)::int as week,
-          count(*)::int as month
-        from visit where status = 'done' and day between ${`${day.slice(0, 7)}-01`}::date and ${day}::date
+          count(*) filter (where day >= ${`${day.slice(0, 7)}-01`}::date)::int as month
+        from visit where status = 'done' and day between least(${`${day.slice(0, 7)}-01`}::date, ${weekStart}::date) and ${day}::date
           and ${inTeam(me, "person_id")}`,
     ),
     rows<TeamToday["champions"][number]>(
@@ -363,15 +369,16 @@ export async function teamPeople(db: Database, me: Me): Promise<{ id: number; na
   );
 }
 
-/** The year's holidays (HR's), for the app's Holidays tile. */
+/** The year's holidays for the app's Holidays tile: the person's own, the national ones and their
+ *  town's (29 Nov, the walk: attendance counted Metro Manila's 17–18 Nov as holidays, this page
+ *  listed only the national ones). */
 export async function holidayList(db: Database, me: Me, year: string | null | undefined) {
   await mustUse(db, me);
   const asked = year && /^\d{4}$/.test(year) ? year : todayManila().slice(0, 4);
-  return rows<{ day: string; name: string; kind: string }>(
-    db,
-    sql`select to_char(day, 'YYYY-MM-DD') as day, name, kind from holiday
-      where active and day between ${`${asked}-01-01`}::date and ${`${asked}-12-31`}::date order by day`,
-  );
+  const own = (await holidaysOf(db, [me.id], `${asked}-01-01`, `${asked}-12-31`)).get(me.id) ?? new Map();
+  return [...own]
+    .map(([day, one]) => ({ day, name: one.name, kind: one.kind, local: one.local }))
+    .sort((a, b) => a.day.localeCompare(b.day));
 }
 
 export type MapPeople = {

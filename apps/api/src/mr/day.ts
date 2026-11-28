@@ -27,6 +27,7 @@ import {
 } from "./access";
 import { lookedAfterBy } from "../field/visits";
 import { cardColumns, cardFrom, type CardSql, toCard } from "./cards";
+import { myKindCounts } from "./clients";
 
 /** The customers (alias c) of the field's kinds a person looks after, on the field's lists. */
 export const myCustomers = (personId: number, today: string) =>
@@ -225,7 +226,7 @@ export async function mrHome(db: Database, me: Me): Promise<MrHome> {
   const today = todayManila();
   const work = (access === "mr" || access === "lead") && !me.viewedBy;
   const mine = myCustomers(me.id, today);
-  const [state, counted, next, visits, tiles, planned, cities, partners] = await Promise.all([
+  const [state, counted, next, visits, tiles, kinds, planned, cities, partners] = await Promise.all([
     dayState(db, me.id, today),
     rows<MrHome["counts"]>(
       db,
@@ -252,16 +253,17 @@ export async function mrHome(db: Database, me: Me): Promise<MrHome> {
       sql`select ${cardColumns} ${cardFrom} where v.person_id = ${me.id} and v.day = ${today}::date
         order by v.status <> 'planned', v.checked_in_at is null, v.priority nulls last, v.done_at, v.id limit 80`,
     ),
-    rows<MrHome["tiles"]>(
+    rows<Omit<MrHome["tiles"], "doctors" | "hospitals" | "firms">>(
       db,
       sql`select
-          (select count(*) from customer c where ${mine} and c.kind = 'doctor')::int as doctors,
-          (select count(*) from customer c where ${mine} and c.kind = 'hospital')::int as hospitals,
-          (select count(*) from customer c where ${mine} and c.kind in ('drugstore', 'distributor'))::int as firms,
           (select count(*) from field_follow_up f where f.person_id = ${me.id} and f.status = 'open' and f.due_on <= ${today}::date)::int as "followUpsDue",
-          (select coalesce(sum(x.amount), 0) from field_expense x where x.person_id = ${me.id} and x.status <> 'open'
+          -- Claimed: waiting or approved; a line the lead rejected is no longer claimed (29 Nov, the
+          -- walk: ₱350 "claimed" counted a ₱200 rejected), as My expenses and the day report count it.
+          (select coalesce(sum(x.amount), 0) from field_expense x where x.person_id = ${me.id} and x.status in ('pending', 'approved')
             and x.day >= ${`${today.slice(0, 7)}-01`}::date)::float8 as claimed`,
     ),
+    // Counted as All my customers' own tabs list them, so each tile's number is the list it opens.
+    myKindCounts(db, me),
     rows<{ workType: WorkType; cities: string[] }>(
       db,
       sql`select work_type as "workType", to_json(cities) as cities from plan_day where person_id = ${me.id} and day = ${today}::date`,
@@ -296,7 +298,7 @@ export async function mrHome(db: Database, me: Me): Promise<MrHome> {
     counts: counted[0] ?? { planned: 0, open: 0, done: 0, skipped: 0, missed: 0, met: 0, productive: 0, booked: 0, bookedAmount: 0 },
     next: next[0] ? toCard(next[0]) : null,
     visits: visits.map(toCard),
-    tiles: tiles[0] ?? { doctors: 0, hospitals: 0, firms: 0, followUpsDue: 0, claimed: 0 },
+    tiles: { ...kinds, ...(tiles[0] ?? { followUpsDue: 0, claimed: 0 }) },
     can: { work },
   };
 }
@@ -336,7 +338,8 @@ export async function dayReport(
     rows<DayReport["expenses"]>(
       db,
       sql`select coalesce(sum(x.generated), 0)::float8 as generated,
-          coalesce(sum(x.amount) filter (where x.status <> 'open'), 0)::float8 as claimed, count(*)::int as lines
+          coalesce(sum(x.amount) filter (where x.status in ('pending', 'approved')), 0)::float8 as claimed,
+          coalesce(sum(x.amount) filter (where x.status = 'sent_back'), 0)::float8 as rejected, count(*)::int as lines
         from field_expense x where x.person_id = ${personId} and x.day = ${day}::date`,
     ),
     mayDecideFor(db, me, personId),
@@ -373,7 +376,7 @@ export async function dayReport(
     closed,
     notDone: all.filter((one) => one.status === "skipped" || one.status === "missed"),
     business: business[0] ?? { booked: 0, bookedAmount: 0, chances: 0, chanceAmount: 0, followUpsMade: 0, followUpsDue: 0, samples: 0 },
-    expenses: expenses[0] ?? { generated: 0, claimed: 0, lines: 0 },
+    expenses: expenses[0] ?? { generated: 0, claimed: 0, rejected: 0, lines: 0 },
     can: {
       send: mine && day === today && Boolean(state) && state?.report.status === "open",
       see: lead && personId !== me.id && state?.report.status === "sent",

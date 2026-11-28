@@ -32,6 +32,7 @@ import {
   orderDetail,
   orderAssignments,
   orderForList,
+  orderUsual,
   orderHistory,
   PAPER_MAX_BYTES,
   placeOrder,
@@ -224,6 +225,10 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   );
   app.get("/api/orders/for", async (c) =>
     c.json(await orderForList(db, c.get("me"), Number(c.req.query("customerId")) || null)),
+  );
+  // What a new order for the customer starts with: their last order, the reader's usual terms (29 Nov).
+  app.get("/api/orders/usual", async (c) =>
+    c.json(await orderUsual(db, c.get("me"), Number(c.req.query("customerId")) || null)),
   );
   app.get("/api/orders/queue", async (c) =>
     c.json({ orders: await approvalQueue(db, c.get("me")) }),

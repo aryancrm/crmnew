@@ -6,12 +6,14 @@
 
 import { may } from "../http";
 import { sql } from "drizzle-orm";
+import { customerCalls } from "../calls/service";
 import { type Database, rows } from "../db/index";
 import { duesSql } from "../finance/dues";
 import { invoiceState, METHOD_LABEL } from "../finance/rules";
-import { todayManila } from "../inventory/rules";
+import { medicineLabel, todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
-import { LEAD_READ_ROLES } from "../online/rules";
+import { caseProgress } from "../online/service";
+import { isPapRep, LEAD_READ_ROLES } from "../online/rules";
 import { STATUS_LABEL } from "../orders/rules";
 import { inForce } from "../org/service";
 import { pointsByPhone } from "../points/service";
@@ -53,12 +55,14 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         invoicePaid: number | null;
         dueOn: string | null;
         leadId: number | null;
+        items: { name: string; strength: string | null; qty: number; free: boolean }[] | null;
       }>(
         db,
         sql`select o.id::int as id, o.code, o.status, o.total::int as total, ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
           m.name as medrep, r.name as "raisedBy", o.payment_terms as terms, o.payment_days::int as days,
-          (select string_agg(md.name || coalesce(' ' || md.strength, '') || ' × ' || i.qty || case when i.free then ' (free)' else '' end, ', ' order by i.id)
-             from order_item i join medicine md on md.id = i.medicine_id where i.order_id = o.id) as medicines,
+          -- Each line's medicine, its strength said once (medicineLabel, 29 Nov), the pieces and "free".
+          (select json_agg(json_build_object('name', md.name, 'strength', md.strength, 'qty', i.qty, 'free', i.free) order by i.id)
+             from order_item i join medicine md on md.id = i.medicine_id where i.order_id = o.id) as items,
           v.id::int as "invoiceId", v.code as "invoiceCode", v.status as "invoiceStatus", v.total::int as "invoiceTotal",
           v.paid::int as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId"
         from sales_order o
@@ -241,15 +245,32 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
             order by o.created_at desc, o.id desc limit 1),
           (select p.name from person p where p.id = ${b2bOwner} and p.active and person_works(p.id) = 'office')) as office`,
   );
-  const [points, refill] = await Promise.all([
-    detail.customer.kind === "patient" ? pointsByPhone(db, phone) : null,
+  const patient = detail.customer.kind === "patient";
+  const [points, refill, calls, papCases, sentBy] = await Promise.all([
+    patient ? pointsByPhone(db, phone) : null,
     refillOf(db, me, id),
+    // The calls logged with them (29 Nov, the walk: "Log a call" saved one that showed nowhere here).
+    customerCalls(db, me, id),
+    patient ? papCasesOf(db, me, id, phone) : Promise.resolve([]),
+    // The doctor who sent a patient (29 Nov): the one named on their latest order, else on their
+    // latest guarantee-letter case.
+    patient
+      ? rows<{ id: number; name: string }>(
+          db,
+          sql`select d.id::int as id, d.name from customer d where d.id = coalesce(
+              (select o.doctor_id from sales_order o where o.customer_id = ${id} and o.doctor_id is not null
+                and o.status not in ('draft', 'cancelled') order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1),
+              (select l.doctor_id from lead l where l.doctor_id is not null and (l.customer_id = ${id} or ${phone ? sql`l.phone_key = ${phone}` : sql`false`})
+                order by l.first_contact_at desc, l.id desc limit 1))`,
+        )
+      : Promise.resolve([]),
   ]);
 
   return {
     ...detail,
     line: line.map((person) => ({ name: person.name, title: person.title, role: person.role })),
-    sellers: { field: sellers?.field ?? null, office: sellers?.office ?? null },
+    // A patient is never visited (29 Nov, the walk: "Visits: Marwin Dy" on a patient's page).
+    sellers: { field: patient ? null : (sellers?.field ?? null), office: sellers?.office ?? null },
     totals: {
       orders: counted[0]?.orders ?? 0,
       bought: counted[0]?.bought ?? 0,
@@ -286,7 +307,9 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         at: order.at,
         medrep: order.medrep,
         raisedBy: order.raisedBy,
-        medicines: order.medicines,
+        medicines: order.items?.length
+          ? order.items.map((item) => `${medicineLabel(item.name, item.strength)} × ${item.qty}${item.free ? " (free)" : ""}`).join(", ")
+          : null,
         leadId: order.leadId,
         invoice:
           order.invoiceId && order.invoiceCode && invoice
@@ -299,7 +322,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
             : null,
       };
     }),
-    medicines,
+    medicines: medicines.map((medicine) => ({ ...medicine, label: medicineLabel(medicine.name, medicine.strength) })),
     invoices: invoiceRows,
     payments: payments.map((payment) => ({
       ...payment,
@@ -309,5 +332,48 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     events,
     points: points ? { balance: points.balance } : null,
     refill,
+    calls,
+    papCases,
+    sentBy: sentBy[0] ?? null,
   };
+}
+
+/** A patient's guarantee-letter cases at PAP (29 Nov, the walk: the patient's page showed only a
+ *  file row "Online case · ENQ-00015", not the case, its step or the doctor who sent him): each
+ *  with where it stands (the case page's own words), the agency, the doctor and its order. Read by
+ *  whoever may open the case itself (the case page's rule: PAP, Management, the CEO, the Admin, the
+ *  Online desk, and the seller who handed it over), so pressing one always opens it. */
+async function papCasesOf(db: Database, me: Me, id: number, phone: string | null): Promise<NonNullable<CustomerPage["papCases"]>> {
+  const everyOne = me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me);
+  const found = await rows<{
+    id: number;
+    code: string;
+    state: string;
+    agency: string | null;
+    doctorId: number | null;
+    doctor: string | null;
+    orderId: number | null;
+    orderCode: string | null;
+    at: string;
+    by: string | null;
+    handedBy: string | null;
+  }>(
+    db,
+    sql`select l.id::int as id, l.code, l.state, l.agency, l.doctor_id::int as "doctorId", d.name as doctor,
+        o.id::int as "orderId", o.code as "orderCode", ${iso("l.first_contact_at")} as at, a.name as by, h.name as "handedBy"
+      from lead l
+      left join customer d on d.id = l.doctor_id
+      left join sales_order o on o.id = l.order_id
+      left join person a on a.id = l.assigned_to
+      left join person h on h.id = l.origin_person_id
+      where l.desk = 'pap' and (l.customer_id = ${id} or ${phone ? sql`l.phone_key = ${phone}` : sql`false`})
+        and ${everyOne ? sql`true` : sql`l.origin_person_id = ${me.id}`}
+      order by l.first_contact_at desc, l.id desc limit 10`,
+  );
+  return Promise.all(
+    found.map(async (one) => {
+      const progress = await caseProgress(db, one.id).catch(() => null);
+      return { ...one, step: progress?.step?.label ?? null, next: progress?.next ?? null };
+    }),
+  );
 }

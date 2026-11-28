@@ -43,7 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
@@ -143,6 +143,13 @@ export function LeadPage() {
   const id = Number(useParams().id);
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Where the case was opened from, when the page that opened it said so (an order's PAP chip
+  // passes { from, label }); else one step back in this tab when there is one (29 Nov).
+  const sent = location.state as { from?: string; label?: string } | null;
+  const backTo = sent?.from ? { to: sent.from, label: sent.label ?? null } : null;
+  const canGoBack = location.key !== "default";
   const query = useQuery({
     queryKey: ["leads", "case", id],
     queryFn: () => api<LeadCase>(`/api/leads/${id}`),
@@ -177,11 +184,26 @@ export function LeadPage() {
     order: orderLive?.status === "completed",
     pay: data.step.value === "done",
   };
+  // Who works the case, named to whoever only follows it (29 Nov, the walk: the steps told Marwin
+  // "You collect the papers", PAP's job; he handed the patient over and follows the case).
+  const watching = !data.can.work;
+  const worker = lead.desk === "pap" ? "PAP" : "The Online desk";
+  const doer = watching ? worker : "You";
   // The steps in the journey's order, each saying who does it (Aryan, 18 Nov: "what comes where,
   // and who does what"); the papers first (27 Nov: "the documents are checked first of all").
   const rail: { key: StepKey; number: string; label: string; who?: string; sub?: boolean }[] = [
-    { key: "docs", number: "1", label: "Rx & documents", who: "You collect the papers first" },
-    { key: "quote", number: "2", label: "Enquiry & quotation", who: "You answer and quote" },
+    {
+      key: "docs",
+      number: "1",
+      label: "Rx & documents",
+      who: watching ? `${worker} collects the papers first` : "You collect the papers first",
+    },
+    {
+      key: "quote",
+      number: "2",
+      label: "Enquiry & quotation",
+      who: watching ? `${worker} answers and quotes` : "You answer and quote",
+    },
     ...(gl
       ? [
           { key: "apply" as const, number: "2.1", label: "Agency application", sub: true },
@@ -192,7 +214,7 @@ export function LeadPage() {
       key: "order",
       number: "3",
       label: "Order & delivery",
-      who: "You place it · Management approves · Finance checks · Dispatch ships",
+      who: `${doer} ${watching ? "places" : "place"} it · Management approves · Finance checks · Dispatch ships`,
     },
     {
       key: "pay",
@@ -237,17 +259,39 @@ export function LeadPage() {
   }).format(new Date(lead.firstContactAt));
   const channel = [lead.sourceLabel, lead.chatAccount].filter(Boolean).join(" · ");
 
+  // The list it belongs to, by the name the reader's own menu gives it (29 Nov, the walk: Marwin's
+  // list is "My patients with PAP", the page said "PAP cases").
+  const listName =
+    lead.desk !== "pap"
+      ? "Leads & enquiries"
+      : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
+        ? "My patients with PAP"
+        : "PAP cases";
+  const listTo = lead.desk === "pap" ? "/pap" : "/leads";
   return (
     <div className="mx-auto max-w-screen-2xl space-y-4">
-      <nav aria-label="Where you are" className="flex items-center gap-1.5 text-xs text-slate-500">
-        <Link
-          to={lead.desk === "pap" ? "/pap" : "/leads"}
-          className="inline-flex items-center gap-1 font-medium hover:text-slate-800"
-        >
-          <ArrowLeft className="size-3.5" /> Back
-        </Link>
-        <Link to={lead.desk === "pap" ? "/pap" : "/leads"} className="hover:text-slate-800">
-          {lead.desk === "pap" ? "PAP cases" : "Leads & enquiries"}
+      <nav aria-label="Where you are" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        {/* Back goes where the case was opened from (29 Nov, the walk: from an order's PAP chip it
+            went to the list): the page that sent it, else the step before, else the list. */}
+        {backTo ? (
+          <Link to={backTo.to} className="inline-flex items-center gap-1 font-medium hover:text-slate-800">
+            <ArrowLeft className="size-3.5" /> {backTo.label ? `Back to ${backTo.label}` : "Back"}
+          </Link>
+        ) : canGoBack ? (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1 font-medium hover:text-slate-800"
+          >
+            <ArrowLeft className="size-3.5" /> Back
+          </button>
+        ) : (
+          <Link to={listTo} className="inline-flex items-center gap-1 font-medium hover:text-slate-800">
+            <ArrowLeft className="size-3.5" /> Back
+          </Link>
+        )}
+        <Link to={listTo} className="hover:text-slate-800">
+          {listName}
         </Link>
         <span aria-hidden="true" className="text-slate-300">
           ›
@@ -337,7 +381,9 @@ export function LeadPage() {
                 )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
-                  <span className="text-slate-400">{lead.desk === "pap" ? "MedRep" : "Owner"}</span>
+                  {/* A seller reading his patient's case sees who at PAP has it (29 Nov: "MedRep
+                      Fhaye Norella" read as a second MedRep beside him). */}
+                  <span className="text-slate-400">{lead.desk === "pap" ? (watching ? "With PAP" : "MedRep") : "Owner"}</span>
                   {data.can.work && data.agents.length > 0 && lead.desk !== "pap" ? (
                     <select
                       aria-label="Case owner"
@@ -448,6 +494,8 @@ export function LeadPage() {
           order={data.journey.order}
           files={files}
           channelLabel={lead.sourceLabel}
+          worker={worker}
+          watching={watching}
           onOpenDocuments={() => open("docs")}
           onOpenQuotation={() => open("quote")}
           onOpenAgency={() => open(lead.glAppliedOn ? "letter" : "apply")}

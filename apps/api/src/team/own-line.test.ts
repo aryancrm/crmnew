@@ -433,8 +433,16 @@ describe("each HQ's target and doctors this month (28 Nov)", () => {
     await past({ seller, customer: patient, day: lastMonthDay, source: "Patient order referred by doctor", doctor: "Dr. Hq Month Three", total: 30000 });
     await past({ seller, customer: patient, day: today, source: "Walk in", doctor: "Dr. Hq Month Four", total: 20000 });
     const after = await joyHq();
-    expect((after?.doctorsMonth ?? 0) - before).toBe(2);
+    // Dr. One on file, Dr. Two typed, and "Dr. Hq Month One" typed on the letter's Zoho order: a
+    // typed name is never matched to a record by its name (27 Nov, 29 Nov: a doctor is his record,
+    // never name-guessing), so 3.
+    expect((after?.doctorsMonth ?? 0) - before).toBe(3);
     expect(after?.dispense.month.doctors).toBeGreaterThanOrEqual(1);
     expect(after?.referral.month.doctors).toBeGreaterThanOrEqual(2);
+    // A patient Dr. One sent through this CRM (his record on the order) is the same doctor, counted
+    // once across his two ways: still 3.
+    const sent = await order({ seat: seats.joy as number, customer: patient, by: ids.joy as number, total: 20000, source: "Patient order referred by doctor" });
+    await db.execute(sql`update sales_order set doctor_id = ${one} where id = ${sent}`);
+    expect(((await joyHq())?.doctorsMonth ?? 0) - before).toBe(3);
   });
 });

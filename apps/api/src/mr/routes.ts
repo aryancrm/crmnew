@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import type { IncomingFile } from "../files/store";
 import { type Env, idParam, Refusal, readBody } from "../http";
-import { answerOffList, askOffList, callHistory, clientList, clientPage, clientsIn, fieldCities, offRequests, saveProfile } from "./clients";
+import { answerOffList, askOffList, callHistory, phoneHistory, clientList, clientPage, clientsIn, fieldCities, offRequests, saveProfile } from "./clients";
 import { changePlace, dayReport, mrHome, seeDayReport, sendDayReport, startWorking, takeBreak } from "./day";
 import { addExpense, claimExpense, decideExpense, EXPENSE_FILE_MAX, expenseFile, expenseMonth, setRates } from "./expenses";
 import { addFollowUp, closeFollowUp, followUpList } from "./follow-ups";
@@ -277,7 +277,11 @@ export function mrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.get("/api/mr/cities", async (c) => c.json({ cities: await fieldCities(db, c.get("me")) }));
   app.get("/api/mr/clients/off-requests", async (c) => c.json({ rows: await offRequests(db, c.get("me")) }));
   app.get("/api/mr/clients/:id", async (c) => c.json(await clientPage(db, c.get("me"), idParam(c))));
-  app.get("/api/mr/clients/:id/calls", async (c) => c.json({ rows: await callHistory(db, c.get("me"), idParam(c)) }));
+  // The visits and, beside them, the phone calls logged on the customer (29 Nov).
+  app.get("/api/mr/clients/:id/calls", async (c) => {
+    const [rows, phone] = await Promise.all([callHistory(db, c.get("me"), idParam(c)), phoneHistory(db, c.get("me"), idParam(c))]);
+    return c.json({ rows, phone });
+  });
   app.post("/api/mr/clients/:id/profile", async (c) => {
     const input = await readBody(c, profileInput);
     await saveProfile(db, c.get("me"), idParam(c), input as Parameters<typeof saveProfile>[3]);

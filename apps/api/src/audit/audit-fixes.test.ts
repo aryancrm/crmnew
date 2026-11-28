@@ -157,6 +157,10 @@ describe("the role audit's fixes", () => {
     expect(found.orders.map((one) => one.code)).toContain(order?.code);
     const people = await read<SearchResult>("naresh", "/api/search?q=Ryan");
     expect(people.people.some((one) => one.name === "Ryan")).toBe(true);
-    expect((await read<SearchResult>("ryan", "/api/search?q=Sarla")).people).toEqual([]);
+    // A MedRep finds a colleague to write to (29 Nov: the search box promised people and found
+    // none); only the CEO, the Admin and a lead for his own team open the person's page.
+    const colleague = (await read<SearchResult>("ryan", "/api/search?q=Sarla")).people;
+    expect(colleague.map((one) => one.name)).toContain("Sarla");
+    expect(colleague.every((one) => one.opens === "chat")).toBe(true);
   });
 });

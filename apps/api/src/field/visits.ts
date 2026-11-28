@@ -459,6 +459,14 @@ export async function fieldReport(
       having p.role = 'medrep' or count(v.id) > 0
       order by p.name`,
   );
+  // Customers covered in the total: each customer once, however many of the people saw them (29
+  // Nov, the walk: Dr. Walk Test, seen by Marwin and by Javed, made 3 customers read 4).
+  const [covered] = await rows<{ n: number }>(
+    db,
+    sql`${team(me)} select count(distinct v.customer_id)::int as n from visit v join person p on p.id = v.person_id
+      where v.status = 'done' and v.day between ${from}::date and ${to}::date
+        and p.active and p.role in ('medrep', 'team_lead', 'manager') and ${scope}`,
+  );
   const out = people.map((one) => ({
     ...one,
     perDay: one.fieldDays ? Math.round((one.done / one.fieldDays) * 10) / 10 : 0,
@@ -484,7 +492,7 @@ export async function fieldReport(
       planned: sum("planned"),
       done: sum("done"),
       skipped: sum("skipped"),
-      covered: sum("covered"),
+      covered: covered?.n ?? 0,
       fieldDays: sum("fieldDays"),
       away: sum("away"),
       customers: sum("customers"),

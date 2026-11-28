@@ -22,6 +22,7 @@ import {
   KIND_ONE,
   MEETING_WORDS,
   OBJECTIVE_WORDS,
+  PHONE_OUTCOME_WORDS,
   TAB_WORDS,
 } from "@2mg/api/mr";
 import type { CustomerKind, CustomerList } from "@2mg/api/types";
@@ -35,7 +36,7 @@ import { initials } from "../look";
 import { manilaToday } from "../team/range";
 import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
-import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
+import { Button, CARD, Dialog, manilaDay, PageState, Problem, peso, useAction } from "../ui";
 import { AddVisitsDialog } from "./plan";
 import { ActionSheet, Choices, clientLine, clockOf, dayWords, directions, FIELD, Label, MrHead, useMrMe } from "./parts";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
@@ -59,9 +60,28 @@ const TITLE_WORDS: Record<Exclude<ClientTab, "all">, string> = {
   patient: "Patients",
 };
 
+/** A tab's kind inside a sentence (29 Nov, the walk: "No Hospitals here yet."). */
+const EMPTY_WORDS: Record<ClientTab, string> = {
+  all: "customers",
+  doctor: "doctors (KOLs)",
+  hospital: "hospitals",
+  firm: "drugstores or distributors (KBLs)",
+  patient: "patients",
+};
+/** The add button in the words of the form it opens (29 Nov, the walk: "Add firm" opened a form
+ *  whose button said "Add drugstore"). */
+const ADD_WORDS: Record<ClientTab, string> = {
+  all: "Add customer",
+  doctor: "Add doctor",
+  hospital: "Add hospital",
+  firm: "Add drugstore",
+  patient: "Add patient",
+};
+
 export function MrClientsPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const here = useLocation();
   const mr = useMrMe();
   const unit = useTeamUnit();
   // Whose customer, after their HQ (Aryan's phase 5, PLAN 269).
@@ -104,7 +124,8 @@ export function MrClientsPage() {
           <>
             <Button small variant="quiet" aria-label="Refresh" onClick={() => void query.refetch()}><RefreshCw size={15} /></Button>
             {/* The sales table (filters by who owes, sorting) stays one tap away. */}
-            <Link to="/my/area" className="inline-flex h-8 items-center rounded-lg bg-brand px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark">
+            {/* The same customers as a table (29 Nov, C2: /customers and /my/area are one page now). */}
+            <Link to="/customers?view=table" className="inline-flex h-8 items-center rounded-lg bg-brand px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark">
               Table
             </Link>
             {data.can.add && (
@@ -114,7 +135,7 @@ export function MrClientsPage() {
                 onClick={() => setAdding(true)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black"
               >
-                <Plus size={15} /> Add {isFieldKind(kind) ? KIND_ONE[kind].toLowerCase() : kind === "patient" ? "patient" : "customer"}
+                <Plus size={15} /> {ADD_WORDS[kind]}
               </button>
             )}
           </>
@@ -143,7 +164,7 @@ export function MrClientsPage() {
             box around the words inside (in-bar, styles.css). */}
         <label className="flex min-w-[16rem] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 transition-colors hover:border-slate-300 focus-within:border-brand focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand">
           <Search size={16} className="text-slate-400" />
-          <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Search by name, city, hospital name or code" className="in-bar h-10 flex-1 bg-transparent text-sm outline-none" />
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Search name, code, PRC, city or hospital" className="in-bar h-10 flex-1 bg-transparent text-sm outline-none" />
         </label>
       </div>
       {member && data.can.team && (
@@ -182,10 +203,21 @@ export function MrClientsPage() {
             .join(" · ");
           return (
             <li key={one.id} className="min-w-0">
-              <button
-                type="button"
-                onClick={() => setPicked(one)}
-                className="flex h-full w-full flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-2xs transition-[border-color,box-shadow] hover:border-[#7ccbee] hover:shadow-sm"
+              {/* Pressed anywhere, the card opens its actions; a link on it (Hand to PAP) keeps its own job. */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest("a")) return;
+                  setPicked(one);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setPicked(one);
+                  }
+                }}
+                className="flex h-full w-full cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-2xs transition-[border-color,box-shadow] hover:border-[#7ccbee] hover:shadow-sm"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-bold text-white">
@@ -193,7 +225,10 @@ export function MrClientsPage() {
                   </span>
                   <span className="min-w-0">
                     <span className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight text-slate-900">{one.name}</span>
-                    {one.code && <span className="block truncate text-[12.5px] font-medium text-slate-500">{one.code}</span>}
+                    {/* A doctor's PRC beside his code (29 Nov: a doctor is known by it; the search finds it). */}
+                    {(one.code || one.prc) && (
+                      <span className="block truncate text-[12.5px] font-medium text-slate-500">{[one.code, one.prc ? `PRC ${one.prc}` : null].filter(Boolean).join(" · ")}</span>
+                    )}
                   </span>
                 </span>
                 <span className="mt-3 flex min-w-0 flex-wrap items-center gap-1.5">
@@ -208,11 +243,35 @@ export function MrClientsPage() {
                   )}
                 </span>
                 {details && <span className="mt-2 line-clamp-2 text-[12.5px] text-slate-600">{details}</span>}
+                {/* The orders as the customer list and his page count them (29 Nov, C2): their own here
+                    and in Zoho, a doctor's patients' orders beside them, the last of all of them by its
+                    Manila day (Aryan's "count both", 28 Nov). */}
                 <span className="mt-2 text-[12.5px] text-slate-600">
                   <span className="font-semibold text-slate-700">Orders:</span>{" "}
-                  {one.orders ? `${one.orders} order${one.orders === 1 ? "" : "s"}` : "no order yet"}
-                  {one.lastOrderAt ? ` · last ${dayWords(one.lastOrderAt.slice(0, 10))}` : ""}
+                  {one.orders || one.sent
+                    ? [
+                        `${one.orders} order${one.orders === 1 ? "" : "s"}`,
+                        one.sent ? `+${one.sent} by ${one.sent === 1 ? "a patient" : "patients"} he sent` : null,
+                        one.lastOrderAt ? `last ${dayWords(manilaDay(one.lastOrderAt))}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "no order yet"}
                 </span>
+                {/* A patient goes to PAP for a guarantee letter from here (29 Nov, C2), unless PAP has them already. */}
+                {one.patient && member && (
+                  one.papOpen ? (
+                    <span className="mt-1.5 inline-flex w-fit items-center gap-1 text-[12px] font-semibold text-teal-700">With PAP</span>
+                  ) : (
+                    <Link
+                      to={`/orders/new?customer=${one.id}&pap=1`}
+                      state={{ from: `${here.pathname}${here.search}` }}
+                      className="mt-1.5 inline-flex w-fit items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Hand to PAP
+                    </Link>
+                  )
+                )}
                 {one.owed > 0 && (
                   <span className="mt-1.5 inline-flex w-fit items-center gap-1.5 text-[12px] font-semibold text-amber-800">
                     <span className="size-1.5 rounded-full bg-amber-500" /> Owes {peso(one.owed)}
@@ -236,7 +295,7 @@ export function MrClientsPage() {
                     </span>
                   </span>
                 )}
-              </button>
+              </div>
             </li>
           );
         })}
@@ -244,11 +303,11 @@ export function MrClientsPage() {
       {data.rows.length === 0 && (
         <div className={CARD}>
           {q ? (
-            <NoResults title={kind === "all" ? "No customers here yet." : `No ${TAB_WORDS[kind]} here yet.`}>
+            <NoResults title={`Nothing matches "${q}".`}>
               Check the spelling, or clear the search.
             </NoResults>
           ) : (
-            <EmptyState title={kind === "all" ? "No customers here yet." : `No ${TAB_WORDS[kind]} here yet.`}>
+            <EmptyState title={`No ${EMPTY_WORDS[kind]} here yet.`}>
               The CRM's customers you look after show here, for the field.
             </EmptyState>
           )}
@@ -266,6 +325,7 @@ export function MrClientsPage() {
             { label: "Get directions", hidden: picked.patient, onPick: () => window.open(directions(picked), "_blank") },
             { label: "Add visit", hidden: !member || picked.patient, onPick: () => setVisiting({ id: picked.id, kind: picked.kind }) },
             { label: "Add order", hidden: !member, onPick: () => navigate(`/orders/new?customer=${picked.id}`) },
+            { label: "Hand to PAP", hint: "a guarantee letter", hidden: !member || !picked.patient || picked.papOpen, onPick: () => navigate(`/orders/new?customer=${picked.id}&pap=1`) },
             { label: "View last five visits", hidden: picked.patient, onPick: () => setLastFive(picked.id) },
             { label: "Call history", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
             {
@@ -330,20 +390,63 @@ export function VisitLines({ rows }: { rows: VisitPage["history"] }) {
   return (
     <ul className="flex flex-col gap-2">
       {rows.map((one) => (
-        <li key={one.id} className="rounded-xl border border-slate-200 p-3 text-[13px] leading-relaxed">
-          <Link to={`/visits/${one.id}`} className="block hover:text-sky-800">
-            <div>Employee name: <b>{one.person}</b></div>
-            <div>Visit date: {dayWords(one.day)}</div>
-            <div>Check-in time: {one.checkedInAt ? clockOf(one.checkedInAt) : "—"}</div>
-            <div>Check-out time: {one.doneAt ? clockOf(one.doneAt) : "—"}</div>
-            <div>Call objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
-            <div>Call objective remark: {one.objectiveNote || ""}</div>
-            {one.meeting && <div>Meeting: {MEETING_WORDS[one.meeting]}</div>}
-            <div>Customer's feedback: {one.feedback || one.notes || ""}</div>
-            {one.status !== "done" && one.status !== "planned" && <div className="font-semibold text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}
-          </Link>
-        </li>
+        <VisitLine key={one.id} one={one} />
       ))}
+    </ul>
+  );
+}
+
+function VisitLine({ one }: { one: VisitPage["history"][number] }) {
+  return (
+    <li className="rounded-xl border border-slate-200 p-3 text-[13px] leading-relaxed">
+      <Link to={`/visits/${one.id}`} className="block hover:text-sky-800">
+        <div>Employee name: <b>{one.person}</b></div>
+        <div>Visit date: {dayWords(one.day)}</div>
+        <div>Check-in time: {one.checkedInAt ? clockOf(one.checkedInAt) : "—"}</div>
+        <div>Check-out time: {one.doneAt ? clockOf(one.doneAt) : "—"}</div>
+        <div>Call objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
+        <div>Call objective remark: {one.objectiveNote || ""}</div>
+        {one.meeting && <div>Meeting: {MEETING_WORDS[one.meeting]}</div>}
+        <div>Customer's feedback: {one.feedback || one.notes || ""}</div>
+        {one.status !== "done" && one.status !== "planned" && <div className="font-semibold text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}
+      </Link>
+    </li>
+  );
+}
+
+type PhoneCall = { id: number; at: string; person: string | null; outcome: string; note: string | null; nextOn: string | null };
+
+/** A customer's whole call history: the visits and the phone calls logged on them, newest first
+ *  (29 Nov, C2: the phone calls were left out). */
+function CallLines({ visits, phone }: { visits: VisitPage["history"]; phone: PhoneCall[] }) {
+  // A visit by when it closed (or began, or its day); a phone call by its Manila time.
+  const when = (iso: string | null, day: string) => Date.parse(iso ?? `${day}T00:00:00+08:00`);
+  const items = [
+    ...visits.map((one) => ({ key: `v${one.id}`, at: when(one.doneAt ?? one.checkedInAt, one.day), visit: one, call: null })),
+    ...phone.map((one) => ({ key: `p${one.id}`, at: Date.parse(`${one.at.replace(" ", "T")}:00+08:00`), visit: null, call: one })),
+  ].sort((a, b) => b.at - a.at);
+  if (!items.length)
+    return (
+      <EmptyState art={<NoInvoicesArt size={72} />} title="No calls yet.">
+        Visits and phone calls to this customer show here.
+      </EmptyState>
+    );
+  return (
+    <ul className="flex flex-col gap-2">
+      {items.map((item) =>
+        item.visit ? (
+          <VisitLine key={item.key} one={item.visit} />
+        ) : item.call ? (
+          <li key={item.key} className="rounded-xl border border-slate-200 p-3 text-[13px] leading-relaxed">
+            <div>
+              <b>Phone call</b> · {dayWords(item.call.at.slice(0, 10))} {clockOf(`${item.call.at.replace(" ", "T")}:00+08:00`)} · {item.call.person ?? "—"}
+            </div>
+            <div>What came of it: {PHONE_OUTCOME_WORDS[item.call.outcome] ?? item.call.outcome}</div>
+            {item.call.note && <div>Remarks: {item.call.note}</div>}
+            {item.call.nextOn && <div>Call again: {dayWords(item.call.nextOn)}</div>}
+          </li>
+        ) : null,
+      )}
     </ul>
   );
 }
@@ -568,7 +671,7 @@ export function FieldPanel({ data }: { data: ClientPage }) {
   const [showCalls, setShowCalls] = useState(params.get("view") === "calls");
   const calls = useQuery({
     queryKey: ["mr", "client", c.id, "calls"],
-    queryFn: () => api<{ rows: VisitPage["history"] }>(`/api/mr/clients/${c.id}/calls`),
+    queryFn: () => api<{ rows: VisitPage["history"]; phone: PhoneCall[] }>(`/api/mr/clients/${c.id}/calls`),
     enabled: showCalls,
   });
   const [asking, setAsking] = useState(false);
@@ -596,11 +699,16 @@ export function FieldPanel({ data }: { data: ClientPage }) {
       )}
       <div className="grid gap-2 text-[13px] sm:grid-cols-2">
         <Info label="Best day / time">{[c.prefDays.map((d) => DAY_WORDS[d as keyof typeof DAY_WORDS] ?? d).join(", "), c.prefTime].filter(Boolean).join(" · ") || "Not set yet"}</Info>
-        <Info label="Visits a month">{c.visitsAMonth ?? "—"} · {data.calls} {data.calls === 1 ? "call" : "calls"} in all</Info>
+        {/* Calls in all: the visits closed and the phone calls logged on the customer (29 Nov, C2). */}
+        <Info label="Visits a month">
+          {c.visitsAMonth ?? "—"} · {data.calls} {data.calls === 1 ? "call" : "calls"} in all
+          {data.phoneCalls ? ` (${data.phoneCalls} by phone)` : ""}
+        </Info>
         <Info label="Place">{c.pin ? <a className="text-sky-700 hover:underline" href={directions(c)} target="_blank" rel="noreferrer">Pinned · directions</a> : "Not pinned yet (pinned from a check-in)"}</Info>
         {c.contactPerson && <Info label="Contact person">{c.contactPerson}</Info>}
         {c.kind === "doctor" && <Info label="Hospital / firm">{[c.worksAtName, c.firmName].filter(Boolean).join(" · ") || "—"}</Info>}
-        {c.kind === "doctor" && <Info label="Licence · qualification">{[c.licenceNo, c.qualification, c.dispensing === null ? null : c.dispensing ? "Dispensing" : "Non-dispensing"].filter(Boolean).join(" · ") || "—"}</Info>}
+        {/* The PRC shows once, on the customer's own details (29 Nov, C2). */}
+        {c.kind === "doctor" && <Info label="Qualification">{[c.qualification, c.dispensing === null ? null : c.dispensing ? "Dispensing" : "Non-dispensing"].filter(Boolean).join(" · ") || "—"}</Info>}
       </div>
       <div>
         <div className="mb-1 flex items-center justify-between">
@@ -609,7 +717,15 @@ export function FieldPanel({ data }: { data: ClientPage }) {
             {showCalls ? "Last five visits" : "Call history"}
           </button>
         </div>
-        {showCalls ? (calls.data ? <VisitLines rows={calls.data.rows} /> : <PageState query={calls} what="the calls" />) : <VisitLines rows={data.history} />}
+        {showCalls ? (
+          calls.data ? (
+            <CallLines visits={calls.data.rows} phone={calls.data.phone ?? []} />
+          ) : (
+            <PageState query={calls} what="the calls" />
+          )
+        ) : (
+          <VisitLines rows={data.history} />
+        )}
         {!showCalls && data.history.length === 0 && (
           <EmptyState art={<NoInvoicesArt size={72} />} title="Never visited yet.">
             The last five visits to this customer show here.

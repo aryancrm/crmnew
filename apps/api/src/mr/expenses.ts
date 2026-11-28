@@ -99,7 +99,10 @@ export async function expenseMonth(
     rows: rowsOut,
     totals: {
       generated: sum((one) => one.generated),
-      claimed: sum((one) => (one.status === "open" ? 0 : one.claimed)),
+      // A line the lead rejected (sent back) is no longer claimed: shown apart (29 Nov, the walk:
+      // "Claimed amount ₱350" counted ₱200 rejected). Put right and claimed again, it counts again.
+      claimed: sum((one) => (one.status === "pending" || one.status === "approved" ? one.claimed : 0)),
+      rejected: sum((one) => (one.status === "sent_back" ? one.claimed : 0)),
       approved: sum((one) => (one.status === "approved" ? (one.approved ?? 0) : 0)),
       waiting: sum((one) => (one.status === "pending" ? one.claimed : 0)),
     },

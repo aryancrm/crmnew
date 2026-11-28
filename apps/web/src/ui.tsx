@@ -241,17 +241,24 @@ export function Tabs<T extends string>({
   tabs,
   value,
   onChange,
+  wrap = false,
 }: {
   tabs: { key: T; label: string; count?: number }[];
   value: T;
   onChange: (key: T) => void;
+  /** Onto a second line when there's no room, not sliding sideways (a card on a phone, 28 Nov). */
+  wrap?: boolean;
 }) {
   return (
     // Our tabs (Aryan, 26 Nov): a soft grey track, the picked one a raised white chip, the count in
     // a small round badge.
     <div
       role="tablist"
-      className="flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]"
+      className={
+        wrap
+          ? "flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1"
+          : "flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]"
+      }
     >
       {tabs.map((tab) => {
         const picked = tab.key === value;

@@ -499,3 +499,88 @@ describe("what a customer owes, on their own page (28 Nov)", () => {
   });
 });
 
+
+describe("a doctor's orders on the list, his page and where he works (29 Nov)", () => {
+  it("counts Zoho's history and the patients he sent, his last order counting both", async () => {
+    // The walk: Dr. Mr2 Unlisted (Zoho 15 Oct) read "0 orders · no order yet" on the list but "1
+    // order" on his own page; Dr. Mr2 Tier Three, who sent a patient, read "no order yet".
+    const doctor = await post("ryan", "/api/customers", { kind: "doctor", name: "Dr. Count Both", city: "Pasay", phone: "0917 700 2901", licenceNo: "2900101" });
+    expect(doctor.status).toBe(200);
+    const doctorId = (await doctor.json()).id as number;
+    const patient = await post("ryan", "/api/customers", { kind: "patient", name: "Count Both Patient", city: "Pasay", phone: "0917 700 2902" });
+    const patientId = (await patient.json()).id as number;
+    await db.execute(
+      sql`insert into past_order (zoho_id, code, customer_id, ordered_on, status, total)
+        values ('z-count-both', 'SO-COUNT-BOTH', ${doctorId}, '2026-10-15', 'closed', 100000)`,
+    );
+    const zohoOnly = (await list("ryan", "?kind=doctor&q=Count%20Both")).rows[0];
+    expect(zohoOnly).toMatchObject({ name: "Dr. Count Both", orders: 1, sent: 0 });
+    expect(zohoOnly?.lastOrderAt?.slice(0, 10)).toBe("2026-10-14"); // 15 Oct, 00:00 in Manila
+    // His own page counts the same order: this CRM's none and the old system's one.
+    const shown = (await (await get("ryan", `/api/customers/${doctorId}/page`)).json()) as CustomerPage;
+    const before = (await (await get("ryan", `/api/customers/${doctorId}/prices`)).json()) as { past: { orders: number } };
+    expect(shown.totals.orders + before.past.orders).toBe(1);
+
+    // A patient he sent orders today: one more for him, not his own, and his last order now.
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    await db.execute(
+      sql`insert into sales_order (customer_id, doctor_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${patientId}, ${doctorId}, ${ryan?.id}, ${ryan?.id}, 'pending_approval', 'advance', 7500, now())`,
+    );
+    const both = (await list("ryan", "?kind=doctor&q=Count%20Both")).rows[0];
+    expect(both).toMatchObject({ orders: 1, sent: 1 });
+    expect(Date.parse(both?.lastOrderAt as string)).toBeGreaterThan(Date.now() - 60_000);
+    // The tiles agree: ordered this month, so never "No order yet".
+    expect(names(await list("ryan", "?kind=doctor&ordered=month"))).toContain("Dr. Count Both");
+    expect(names(await list("ryan", "?kind=doctor&ordered=never"))).not.toContain("Dr. Count Both");
+    // Nor among those who haven't ordered in 60 days; the Home's count is the list it opens.
+    const quiet = await list("ryan", "?ordered=quiet");
+    expect(names(quiet)).not.toContain("Dr. Count Both");
+    expect(quiet.rows.every((one) => one.kind !== "patient")).toBe(true);
+    expect(((await (await get("ryan", "/api/my/area")).json()) as MyArea).quiet).toBe(quiet.total);
+    // The patient's page names the doctor who sent them.
+    const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+    expect(theirs.sentBy).toEqual({ id: doctorId, name: "Dr. Count Both" });
+    expect(theirs.sellers.field).toBeNull(); // a patient is never visited
+    ids.countDoctor = doctorId;
+    ids.countPatient = patientId;
+  });
+
+  it("ties a doctor to his hospital from the hospital's page, and only a doctor to a hospital", async () => {
+    const doctorId = ids.countDoctor as number;
+    const tie = await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.sanjuan });
+    expect(tie.status).toBe(200);
+    expect((await page("ryan", doctorId)).customer.worksAtId).toBe(ids.sanjuan);
+    expect((await page("sarla", ids.sanjuan as number)).doctors.map((one) => one.name)).toContain("Dr. Count Both");
+    expect((await post("ryan", `/api/customers/${ids.countPatient}/works-at`, { hospitalId: ids.sanjuan })).status).toBe(400);
+    expect((await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.countPatient })).status).toBe(400);
+    // Someone who doesn't see the doctor (the Online desk) can't tie him.
+    expect([403, 404]).toContain((await post("jane", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.sanjuan })).status);
+    // Taken off again.
+    expect((await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: null })).status).toBe(200);
+    expect((await page("ryan", doctorId)).customer.worksAtId).toBeNull();
+  });
+
+  it("shows the calls logged with them, and a patient's PAP case to whoever handed it over", async () => {
+    const doctorId = ids.countDoctor as number;
+    const patientId = ids.countPatient as number;
+    expect((await post("ryan", "/api/calls", { customerId: doctorId, outcome: "reached", note: "Asked about stock" })).status).toBe(200);
+    const shown = (await (await get("ryan", `/api/customers/${doctorId}/page`)).json()) as CustomerPage;
+    expect(shown.calls?.count).toBe(1);
+    expect(shown.calls?.rows[0]).toMatchObject({ outcome: "reached", note: "Asked about stock", person: "Ryan" });
+
+    // Handed to PAP with the doctor named: the patient's page shows the case, its step and the doctor.
+    const handed = await post("ryan", "/api/leads/hand-to-pap", { name: "Count Both Patient", phone: "0917 700 2902", agency: "pcso", doctorId });
+    if (handed.status === 200) {
+      const leadId = (await handed.json()).id as number;
+      await db.execute(sql`update lead set customer_id = ${patientId} where id = ${leadId}`);
+      const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+      expect(theirs.papCases?.[0]).toMatchObject({ id: leadId, doctor: "Dr. Count Both", handedBy: "Ryan", state: "open" });
+      expect(theirs.papCases?.[0]?.step).toBeTruthy();
+    } else {
+      // No PAP person in the demo company: the case can't be made; the page shows none.
+      const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+      expect(theirs.papCases).toEqual([]);
+    }
+  });
+});

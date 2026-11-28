@@ -95,7 +95,7 @@ export function FieldReportPage() {
             <span key={one.personId}>
               {at > 0 && ", "}
               <Link
-                to={`/visits/plan?person=${one.personId}&month=${data.month}`}
+                to={`/field/plan?view=customers&person=${one.personId}&month=${data.month}`}
                 className="font-semibold underline-offset-2 hover:underline"
               >
                 {named(one.personId, one.name)}
@@ -234,10 +234,11 @@ export function FieldReportPage() {
                   </td>
                   <td className="px-3 py-2.5">
                     <Link
-                      to={`/visits/plan?person=${one.personId}&month=${data.month}`}
+                      to={`/field/plan?view=customers&person=${one.personId}&month=${data.month}`}
                       className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${one.plan ? PLAN_WORDS[one.plan].tone : "bg-white text-slate-400 ring-slate-200"}`}
                     >
-                      {one.plan ? PLAN_WORDS[one.plan].word : "No plan"}
+                      {/* The word Field this month uses (29 Nov, the walk: "Not made" there, "No plan" here). */}
+                      {one.plan ? PLAN_WORDS[one.plan].word : "Not made"}
                     </Link>
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">

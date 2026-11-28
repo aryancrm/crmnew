@@ -85,9 +85,17 @@ export function LeadJourney({
   onOpenDelivery,
   actions,
   channelLabel = null,
+  worker = "PAP",
+  watching = false,
 }: {
   /** Where the case came from (Messenger, the 2MG website, a call). */
   channelLabel?: string | null;
+  /** Who works the case ("PAP", "The Online desk"), named when someone else reads it. */
+  worker?: string;
+  /** The reader follows the case and doesn't work it (the MedRep who handed the patient over):
+   *  each stop's line says who does it, not "do it" (29 Nov, the walk: the steps spoke to Marwin as
+   *  if he were the PAP officer). */
+  watching?: boolean;
   lead: Row;
   rx: Row | null;
   gl: Row | null;
@@ -179,9 +187,24 @@ export function LeadJourney({
     claim: { x: X.claim, y: MAIN_Y },
     paid: { x: road === "agency" ? X.paid : X.paidShort, y: MAIN_Y },
   };
+  // Each line as a thing to do for whoever works the case, and as who does it for whoever follows it.
+  const does = (todo: string, said: string) => (watching ? said : todo);
+  // An order still in the office (29 Nov): where it waits, in the same words for everyone.
+  const orderState = order ? String(order.state ?? "") : "";
+  const office =
+    orderState === "placed"
+      ? "Management checks it"
+      : orderState === "approved"
+        ? "Finance checks it"
+        : orderState === "held"
+          ? "on hold"
+          : orderState === "draft"
+            ? "sent back to fix"
+            : null;
+  const letterAmount = gl?.amount === null || gl?.amount === undefined ? null : Number(gl.amount);
   const hints: Partial<Record<JourneyStopKey, string | undefined>> = {
     enquiry: channelLabel ?? "Enquiry",
-    talk: talked ? undefined : "reply to them",
+    talk: talked ? undefined : does("reply to them", `${worker} replies`),
     quote: quoteSent
       ? "with the patient"
       : quoted
@@ -205,9 +228,12 @@ export function LeadJourney({
           : glState === "rejected"
             ? "rejected"
             : glState === "pending"
-              ? "check the letter"
+              ? does("check the letter", `${worker} checks the letter`)
               : glDone
-                ? peso(Number(gl?.amount ?? 0))
+                ? // What the letter approves (29 Nov: it said ₱0 when no amount reached the chart).
+                  letterAmount !== null
+                  ? peso(letterAmount)
+                  : "letter in"
                 : undefined,
     docs:
       road !== "discount"
@@ -216,33 +242,33 @@ export function LeadJourney({
           ? undefined
           : order
             ? "checked on the order"
-            : "check it first",
+            : does("check it first", `${worker} checks it first`),
     rx: rxNotNeeded ? "not needed" : rxDone ? "on file" : "prescription to file",
     order: order
-      ? String(order.code ?? "")
+      ? [String(order.code ?? ""), office].filter(Boolean).join(" · ")
       : road === "agency"
         ? glDone
-          ? "claim the medicine"
+          ? does("claim the medicine", `${worker} places the order`)
           : undefined
         : rxDone || quoted
-          ? "ready to place"
+          ? does("ready to place", `${worker} places it`)
           : undefined,
     // Packing is the warehouse's step, once the order is confirmed
     packed: order?.packed_by__name
       ? `by ${String(order.packed_by__name)}`
       : order?.state === "confirmed" && !order.packed_at
-        ? "pack the medicines"
+        ? does("pack the medicines", "Dispatch packs it")
         : undefined,
     pickup: pickedUp
       ? road === "agency"
         ? photoOnFile
           ? "photo on file"
-          : "photo needed"
-        : "check delivery proof"
-      : order
+          : does("photo needed", `${worker} takes the photo`)
+        : does("check delivery proof", "delivered")
+      : order && !office
         ? road === "discount" && !docsApproved
           ? "documents first"
-          : "hand over, take the photo"
+          : does("hand over, take the photo", "Dispatch delivers it")
         : undefined,
     photo: photoSent
       ? photoSentOn
@@ -250,13 +276,13 @@ export function LeadJourney({
         : "sent"
       : pickedUp
         ? photoOnFile
-          ? `send it to ${agency}`
-          : "take the hand-over photo"
+          ? does(`send it to ${agency}`, `${worker} sends it to ${agency}`)
+          : does("take the hand-over photo", `${worker} takes the hand-over photo`)
         : undefined,
     claim: claimed
       ? String(gl?.claim_ref ?? "") || "submitted"
       : photoSent
-        ? "submit the claim"
+        ? does("submit the claim", `${worker} sends the claim`)
         : undefined,
     paid:
       road === "agency"
@@ -268,7 +294,7 @@ export function LeadJourney({
         : settled
           ? "payment received"
           : pickedUp
-            ? "record payment"
+            ? does("record payment", "the payment comes in")
             : undefined,
   };
   const journey = journeyStops({
@@ -406,6 +432,13 @@ export function LeadJourney({
                         )}
                         {stop.label}
                       </span>
+                      {/* On a phone too, the stop where the case stands says what happens there, and
+                          the letter its amount (29 Nov: only the computer's map showed them). */}
+                      {stop.hint && (stop.state === "current" || stop.key === "verified") ? (
+                        <span className="pl-4 text-[10px] leading-tight font-normal text-slate-500">
+                          {stop.hint}
+                        </span>
+                      ) : null}
                       {at && stop.state !== "todo" ? (
                         <span className="pl-4 text-[9px] font-normal leading-none text-slate-400">
                           {timeLabel(String(at))}

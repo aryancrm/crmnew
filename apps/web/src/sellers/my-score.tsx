@@ -7,11 +7,11 @@ import type { MyScore, ScoreCard } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Lock, MessageSquareWarning, Radio, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Ring } from "../team/charts";
 import { hqOfSeat, withHq } from "../team/hq-name";
-import { Button, CARD, Dialog, Field, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, dayLabel, Field, PageHead, PageState, Problem, useAction, useOpenOnPress } from "../ui";
 
 export const shiftMonth = (month: string, by: number) => {
   const [year, m] = month.split("-").map(Number) as [number, number];
@@ -46,6 +46,8 @@ export function MonthPicker({ month, today, onChange }: { month: string; today: 
   );
 }
 
+/** A KPI's figure. A count keeps its tenth when it has one (29 Nov, the walk: "Calls a field day"
+ *  read 2 for 1.5, beside "At 2: 9 points" with 0 points; Javed's Visits report says 1.5). */
 const figure = (value: number | null, unit: "%" | "days" | "count") =>
   value === null
     ? "—"
@@ -53,18 +55,48 @@ const figure = (value: number | null, unit: "%" | "days" | "count") =>
       ? `${value.toFixed(value < 10 && value % 1 ? 1 : 0)}%`
       : unit === "days"
         ? `${Math.round(value)} days`
-        : String(Math.round(value));
+        : String(Math.round(value * 10) / 10);
 
-function KpiRow({ kpi, onQuestion }: { kpi: ScoreCard["kpis"][number]; onQuestion?: () => void }) {
+/** The list a KPI counted, to open from its row (29 Nov, the walk: My score's rows opened nothing):
+ *  the doctors and prescriptions for an Rx CHC's own card, the month's visits and plan for the
+ *  field's (anyone's, with ?person=). Nothing for a figure with no list of its own. */
+function listOf(recipe: string, key: string, month: string, person: string | null, mine: boolean): string | null {
+  const whose = person ? `person=${person}&` : "";
+  if (recipe === "field") {
+    if (key === "calls") return `/visits?${whose}month=${month}`;
+    if (key === "frequency" || key === "coverage") return `/field/plan?view=customers&${whose}month=${month}`;
+    if (key === "tour") return `/field/plan?${whose}month=${month}`;
+    if (key === "reports") return `/field/reports?view=attendance${person ? `&person=${person}` : ""}`;
+    return null;
+  }
+  if (recipe === "rx" && mine) {
+    if (key === "nbd" || key === "crr") return "/rx/business";
+    if (key === "pap") return "/pap";
+    if (key === "ccf") return "/rx/doctors";
+  }
+  return null;
+}
+
+function KpiRow({ kpi, to, onQuestion }: { kpi: ScoreCard["kpis"][number]; to?: string | null; onQuestion?: () => void }) {
+  const open = useOpenOnPress();
   const gate = kpi.weight === 0;
   const passed = gate && kpi.band === "Pass";
   const share = gate ? (kpi.value === null ? 0 : Math.min(1, kpi.value / 100)) : kpi.points === null ? 0 : kpi.points / kpi.weight;
   const color = gate ? (passed ? "bg-emerald-500" : "bg-red-500") : kpi.points === null ? "bg-slate-200" : share >= 0.8 ? "bg-emerald-500" : share >= 0.4 ? "bg-amber-400" : "bg-red-500";
   return (
-    <div className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+    <div
+      onClick={to ? open(to) : undefined}
+      className={`flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4 ${to ? "cursor-pointer hover:bg-slate-50/70" : ""}`}
+    >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[13.5px] font-semibold text-slate-900">{kpi.label}</span>
+          {to ? (
+            <Link to={to} className="text-[13.5px] font-semibold text-slate-900 hover:underline">
+              {kpi.label}
+            </Link>
+          ) : (
+            <span className="text-[13.5px] font-semibold text-slate-900">{kpi.label}</span>
+          )}
           {kpi.band && <span className="text-[11.5px] font-medium text-slate-500">{kpi.band}</span>}
         </div>
         <div className="mt-0.5 text-[12px] text-slate-500">{kpi.note || kpi.how}</div>
@@ -152,13 +184,13 @@ export function MyScorePage() {
         </div>
       ) : (
         <>
-          {card && <CardBlock card={card} onQuestion={data.mine && !card.live ? setAsking : undefined} />}
+          {card && <CardBlock card={card} person={person} mine={data.mine} onQuestion={data.mine && !card.live ? setAsking : undefined} />}
           {data.field && (
             <>
               <h2 className="mt-6 mb-2 text-[14px] font-semibold text-slate-900">
                 Field work <span className="font-normal text-slate-500">· {data.field.source}</span>
               </h2>
-              <CardBlock card={data.field} onQuestion={data.mine && !data.field.live ? setAsking : undefined} />
+              <CardBlock card={data.field} person={person} mine={data.mine} onQuestion={data.mine && !data.field.live ? setAsking : undefined} />
             </>
           )}
         </>
@@ -192,8 +224,9 @@ export function MyScorePage() {
   );
 }
 
-/** One card: its total in a ring, running or locked, any cap, then each KPI with its band. */
-function CardBlock({ card, onQuestion }: { card: ScoreCard; onQuestion?: (kpi: string) => void }) {
+/** One card: its total in a ring, running or locked, any cap, then each KPI with its band; a KPI
+ *  with a list of its own opens it. */
+function CardBlock({ card, onQuestion, person = null, mine = false }: { card: ScoreCard; onQuestion?: (kpi: string) => void; person?: string | null; mine?: boolean }) {
   return (
     <>
       <section className={`${CARD} mb-4 flex flex-col gap-5 p-5 sm:flex-row sm:items-center`}>
@@ -210,8 +243,9 @@ function CardBlock({ card, onQuestion }: { card: ScoreCard; onQuestion?: (kpi: s
                 <Radio className="size-3" /> Running, to {card.upTo.slice(8)} {monthLabel(card.month).split(" ")[0]}
               </span>
             ) : (
+              // A month over but not locked yet says so (29 Nov, the walk: "Locked on" with no date).
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-700">
-                <Lock className="size-3" /> Locked on {card.lockedOn}
+                <Lock className="size-3" /> {card.lockedOn ? `Locked on ${dayLabel(card.lockedOn)}` : "Not locked yet"}
               </span>
             )}
             {card.capped && (
@@ -225,11 +259,12 @@ function CardBlock({ card, onQuestion }: { card: ScoreCard; onQuestion?: (kpi: s
           </div>
           {card.max < 100 && <div>KPIs with nothing to measure are left out: {card.max} points were in play.</div>}
           {card.live && <div>It locks on the 1st; no one changes it by hand after that.</div>}
+          {!card.live && !card.lockedOn && <div>Worked out from the figures as they stand; it is kept once the month is locked.</div>}
         </div>
       </section>
       <section className={`${CARD} mb-4 divide-y divide-slate-100`}>
         {card.kpis.map((kpi) => (
-          <KpiRow key={kpi.key} kpi={kpi} onQuestion={onQuestion ? () => onQuestion(kpi.key) : undefined} />
+          <KpiRow key={kpi.key} kpi={kpi} to={listOf(card.recipe, kpi.key, card.month, person, mine)} onQuestion={onQuestion ? () => onQuestion(kpi.key) : undefined} />
         ))}
       </section>
     </>

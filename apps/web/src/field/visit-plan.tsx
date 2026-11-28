@@ -7,7 +7,7 @@ import type { VisitPlanPage as PlanData, PlanStatus, VisitClass } from "@2mg/api
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Send, Sparkles, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { FIELD } from "../org/dialogs";
@@ -46,6 +46,17 @@ const dayWords = (day: string) =>
   });
 
 export function VisitPlanPage() {
+  const location = useLocation();
+  // Its address is Tour plan's own now (/field/plan?view=customers, 29 Nov): the old one moves there.
+  if (location.pathname === "/visits/plan") {
+    const moved = new URLSearchParams(location.search);
+    moved.set("view", "customers");
+    return <Navigate to={`/field/plan?${moved}`} replace />;
+  }
+  return <ByCustomer />;
+}
+
+function ByCustomer() {
   const queries = useQueryClient();
   const [params, setParams] = useSearchParams();
   const person = params.get("person");

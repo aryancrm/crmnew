@@ -169,21 +169,39 @@ export function OrdersNowCard({
       {head && board.stepTimes.length > 0 && (
         <div className="mt-5 border-t border-slate-100 pt-4">
           <div className="mb-2 text-xs font-semibold text-slate-600">Time at each desk · average, orders that moved on</div>
-          <Bars
-            rows={(["management", "finance", "dispatch", "road"] as const)
-              .map((step) => board.stepTimes.find((one) => one.step === step))
-              .filter((one): one is NonNullable<typeof one> => Boolean(one))
-              .map((one) => ({
-                key: one.step,
-                label: DESK_NAME[one.step],
-                sub: counted(one.orders, "order"),
-                value: Math.round(one.minutes),
-              }))}
-            format={(minutes) => (minutes < 1 ? "<1m" : span(minutes))}
-            color="bg-amber-500"
-          />
+          <DeskTimes board={board} />
         </div>
       )}
+    </GlanceCard>
+  );
+}
+
+/** How long each desk keeps an order, on average, of the orders that moved on in the days shown. */
+function DeskTimes({ board }: { board: TeamBoard }) {
+  return (
+    <Bars
+      rows={(["management", "finance", "dispatch", "road"] as const)
+        .map((step) => board.stepTimes.find((one) => one.step === step))
+        .filter((one): one is NonNullable<typeof one> => Boolean(one))
+        .map((one) => ({
+          key: one.step,
+          label: DESK_NAME[one.step],
+          sub: counted(one.orders, "order"),
+          value: Math.round(one.minutes),
+        }))}
+      format={(minutes) => (minutes < 1 ? "<1m" : span(minutes))}
+      color="bg-amber-500"
+    />
+  );
+}
+
+/** Time at each desk in a card of its own: Javed's Home has it in his Sales tab, the orders now in
+ *  their box at the top (28 Nov, the design); the CEO's Orders right now keeps it under its ring. */
+export function DeskTimesCard({ board }: { board: TeamBoard }) {
+  if (board.stepTimes.length === 0) return null;
+  return (
+    <GlanceCard title="Time at each desk" note="average, orders that moved on">
+      <DeskTimes board={board} />
     </GlanceCard>
   );
 }

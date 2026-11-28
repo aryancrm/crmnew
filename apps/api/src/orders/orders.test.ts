@@ -14,8 +14,10 @@ import type {
   OrderBoard,
   OrderDashboard,
   OrderDetail,
+  OrderHistory,
   OrderList,
   OrderRow,
+  OrderUsual,
   TargetList,
 } from "../types";
 
@@ -411,6 +413,8 @@ describe("what Management does with an order", () => {
     const back = await order("ryan", made.body.id);
     expect(back.order).toMatchObject({ status: "draft", flagReason: "Wrong delivery address" });
     expect(back.can.resubmit).toBe(true);
+    const placedAt = back.order.submittedAt;
+    expect(placedAt).toBeTruthy();
     expect(back.order).toMatchObject({
       sentBackCount: 1,
       sentBackReason: "Wrong delivery address",
@@ -430,6 +434,8 @@ describe("what Management does with an order", () => {
       flagReason: null,
       sentBackReason: "Wrong delivery address",
       reply: "The address is right: their new branch",
+      // The first placed time stays (29 Nov, the walk: a send-again moved "Placed" and the day's count).
+      submittedAt: placedAt,
     });
     // Management sees both on the card.
     const card = (await read<OrderBoard>("sarla", "/api/orders/board")).cards.find(
@@ -471,6 +477,8 @@ describe("what Management does with an order", () => {
     expect(after.order).toMatchObject({
       status: "pending_approval",
       reply: "Lowered to 4 as they asked",
+      // Fixed and sent again, it keeps the day it was first placed (29 Nov).
+      submittedAt: before.order.submittedAt,
     });
     expect(after.items.map((item) => item.qty)).toEqual([4]);
     expect(after.order.total).toBe(4 * (before.items[0]?.unitPrice ?? 0));
@@ -911,6 +919,43 @@ describe("the MedRep's own view", () => {
     const detail = await read<CustomerDetail>("ryan", `/api/customers/${hospital}`);
     expect(detail.customer.lastOrderOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(detail.customer.inMyArea).toBe(true);
+  });
+
+  // 29 Nov, the walk's flow ideas: a new order starts from the customer's last order (its terms,
+  // source and doctor) and lists the seller's own usual terms first; another desk reads nothing.
+  it("starts a new order from the customer's last order and the seller's usual terms", async () => {
+    const doctor = (await (
+      await post("sarla", "/api/customers", { kind: "doctor", name: "Dr. Usual Test", city: "Pasay", licenceNo: "0567099" })
+    ).json()) as { id: number };
+    const placed = await place("ryan", {
+      customerId: creditHospital,
+      items: [line()],
+      paymentTerm: "NET 45",
+      source: "Hospital PO",
+      doctorId: doctor?.id,
+    });
+    expect(placed.status).toBe(200);
+    const usual = await read<OrderUsual>("ryan", `/api/orders/usual?customerId=${creditHospital}`);
+    expect(usual.last).toMatchObject({
+      paymentTerm: "NET 45",
+      terms: "days",
+      source: "Hospital PO",
+      doctor: { id: doctor?.id, name: "Dr. Usual Test" },
+    });
+    expect(usual.myTerms).toContain("NET 45");
+    // The card names the doctor and the source.
+    const card = (await read<MyOrders>("ryan", "/api/orders/mine")).cards.find((item) => item.id === placed.body.id);
+    expect(card).toMatchObject({ doctor: "Dr. Usual Test", source: "Hospital PO" });
+    // A cancelled order is never the one a new order starts from.
+    await act("sarla", placed.body.id, "cancel", { reason: "Test: cancelled" });
+    const after = await read<OrderUsual>("ryan", `/api/orders/usual?customerId=${creditHospital}`);
+    expect(after.last?.code).not.toBe((await order("ryan", placed.body.id)).order.code);
+    // Someone who can't see the customer's orders reads no last order.
+    expect((await read<OrderUsual>("jane", `/api/orders/usual?customerId=${creditHospital}`)).last).toBeNull();
+    // The customer's orders on an order's page count the cancelled apart, as their page does (29 Nov).
+    const history = await read<OrderHistory>("ryan", `/api/orders/${placed.body.id}/history`);
+    expect(history.cancelledTotal).toBe(history.orders.filter((one) => one.status === "cancelled").length);
+    expect(history.cancelledTotal).toBeGreaterThanOrEqual(1);
   });
 });
 

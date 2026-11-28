@@ -47,7 +47,8 @@ export function Figure({
       >
         {value}
       </div>
-      {sub && <div className="truncate text-[11px] text-slate-400">{sub}</div>}
+      {/* The small line wraps on a phone instead of being cut ("Management or Fina…", 29 Nov, the walk). */}
+      {sub && <div className="text-[11px] leading-snug text-slate-400">{sub}</div>}
     </>
   );
   const frame =

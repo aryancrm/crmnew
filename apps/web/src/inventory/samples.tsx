@@ -14,6 +14,7 @@ import { api } from "../api";
 import { useHqNames } from "../team/hq-name";
 import { Dialog, PageState, useAction, useOpenOnPress } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "./names";
 
 const CARD = "rounded-xl border border-slate-200 bg-white";
 const BTN = "h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
@@ -48,6 +49,7 @@ function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind })
   const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
   const [lines, setLines] = useState<{ medicineId: string; qty: string }[]>([{ medicineId: "", qty: "" }]);
   const [note, setNote] = useState("");
+  const sampleRows = (catalogue.data?.rows ?? []).filter((row) => !row.noSamples);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const sent = lines.filter((one) => one.medicineId).map((one) => ({ medicineId: Number(one.medicineId), qty: Number(one.qty) }));
@@ -63,12 +65,34 @@ function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind })
               value={line.medicineId}
               onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, medicineId: event.target.value } : one)))}
             >
-              <option value="">Pick a medicine…</option>
-              {(catalogue.data?.rows ?? []).map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} {row.strength ?? ""}
-                </option>
-              ))}
+              <option value="">{kind === "gifts" ? "Pick an item…" : "Pick a medicine…"}</option>
+              {/* Samples: what may be given as one (a product marked "never a sample" is refused, so
+                  it isn't offered), the prescription medicines first (29 Nov, the walk: every product
+                  came in one long list, foods and supplies among the medicines). Gifts: any item. */}
+              {kind === "samples" ? (
+                <>
+                  <optgroup label="Prescription medicines">
+                    {sampleRows.filter((row) => row.rx).map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {medicineLabel(row.name, row.strength)}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other products">
+                    {sampleRows.filter((row) => !row.rx).map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {medicineLabel(row.name, row.strength)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                (catalogue.data?.rows ?? []).map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {medicineLabel(row.name, row.strength)}
+                  </option>
+                ))
+              )}
             </select>
             <input
               inputMode="numeric"
@@ -177,10 +201,13 @@ export function MySamplesPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
+          {/* In the words of what is shown (29 Nov, the walk: the Gifts tab said "0 pieces of 0 medicines"). */}
           <p className="mt-1 text-[13px] text-slate-500">
-            {held.reduce((sum, one) => sum + one.qty, 0).toLocaleString("en-PH")} pieces of {byMedicine.size} medicines · given this month{" "}
-            {(kind === "samples" ? data.month_.givenSamples : data.month_.givenGifts).toLocaleString("en-PH")} to {data.month_.doctors} doctors · received{" "}
-            {(kind === "samples" ? data.month_.receivedSamples : data.month_.receivedGifts).toLocaleString("en-PH")}
+            {held.length
+              ? `${held.reduce((sum, one) => sum + one.qty, 0).toLocaleString("en-PH")} pieces of ${byMedicine.size} ${kind === "gifts" ? (byMedicine.size === 1 ? "item" : "items") : byMedicine.size === 1 ? "medicine" : "medicines"}`
+              : `No ${kind} held`}{" "}
+            · given this month {(kind === "samples" ? data.month_.givenSamples : data.month_.givenGifts).toLocaleString("en-PH")} to {data.month_.doctors}{" "}
+            {data.month_.doctors === 1 ? "doctor" : "doctors"} · received {(kind === "samples" ? data.month_.receivedSamples : data.month_.receivedGifts).toLocaleString("en-PH")}
           </p>
         </div>
         <div className="flex overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -224,7 +251,7 @@ export function MySamplesPage() {
         </section>
       )}
       <section className={CARD}>
-        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold capitalize">{kind} you hold</h2>
+        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">{kind === "gifts" ? "Gifts" : "Samples"} you hold</h2>
         {[...byMedicine.entries()].map(([medicine, batches]) => (
           <div key={medicine} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
             <span className="min-w-48 flex-1 font-medium">{medicine}</span>
@@ -240,7 +267,7 @@ export function MySamplesPage() {
             ))}
           </div>
         ))}
-        {!held.length && <EmptyState title="Nothing held.">What is issued to you shows here, by medicine and batch.</EmptyState>}
+        {!held.length && <EmptyState title="Nothing held.">What is issued to you shows here, by {kind === "gifts" ? "item" : "medicine"} and batch.</EmptyState>}
       </section>
       <section className={CARD}>
         <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Requests</h2>
@@ -263,7 +290,10 @@ export function MySamplesPage() {
         {!requests.length && <EmptyState title="No requests this month.">What you ask for shows here with where it stands.</EmptyState>}
       </section>
       {run.problem && <p className="text-sm text-rose-700">{run.problem.message}</p>}
-      <p className="text-xs text-slate-500">Give samples and gifts from a doctor's visit (Today's visits), with the doctor's signed acknowledgement. They are never sold.</p>
+      {/* The visit is where they are given (29 Nov, the walk: "(Today's visits)" named a list that doesn't exist). */}
+      <p className="text-xs text-slate-500">
+        Give samples and gifts at a doctor's visit: open the visit from My day, with the doctor's signed acknowledgement. They are never sold.
+      </p>
       {asking && <AskDialog kind={kind} onClose={() => setAsking(false)} />}
       {counting && <CountDialog data={data} kind={kind} onClose={() => setCounting(false)} />}
     </div>

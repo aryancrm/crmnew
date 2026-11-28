@@ -62,4 +62,23 @@ describe("the case journey, papers first", () => {
     });
     expect(current(noId)).toBe("docs");
   });
+
+  // 29 Nov, the walk: a guarantee letter's order waiting for Management drew "Packed" as the case's
+  // step. While the order is still in the office the case stands at its Order stop.
+  it("stands at the order while Management or Finance has it, and at Packed once Dispatch has it", () => {
+    const facts = (state: string) => ({
+      lead: lead({ state: "ordered", road_step: "ordered", assistance: "gl", quote: "saved" }),
+      rx: { state: "approved" },
+      gl: { state: "verified", amount: 21559 },
+      order: { state, packed_at: null },
+      approved: ["rx"],
+    });
+    for (const state of ["placed", "held", "approved", "draft"]) {
+      const stops = journeyStops(facts(state));
+      expect(current(stops)).toBe("order");
+      expect(stops.find((stop) => stop.key === "verified")?.state).toBe("done");
+    }
+    expect(current(journeyStops(facts("confirmed")))).toBe("packed");
+    expect(current(journeyStops(facts("shipped")))).toBe("pickup");
+  });
 });
