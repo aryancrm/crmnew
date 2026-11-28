@@ -77,8 +77,15 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
+<<<<<<< HEAD
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
+=======
+import { ReimbursementsPage } from "./finance/reimbursements";
+import { PayrollGlPage } from "./finance/payroll-gl";
+import { OwedReport } from "./finance/owed";
+import { CollectPage } from "./finance/collect";
+>>>>>>> 7ffcf05 (Add Phase 2 Finance automations (reimbursements, payroll GL, bank rules))
 import { DeskPersonPage } from "./desk/person";
 import { DeskReportPage } from "./desk/report";
 import { PayRatesPage, PayrollMonthPage, PayrollPage } from "./hr/payroll";
@@ -318,6 +325,8 @@ createRoot(root).render(
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
+            <Route path="finance/reimbursements" element={<ReimbursementsPage />} />
+            <Route path="finance/payroll" element={<PayrollGlPage />} />
             <Route path="finance/mine" element={<MyConfirmations />} />
             {/* Refunds & returns: the returns by where they stand and the money to give back, one page. */}
             <Route path="returns" element={<RefundsAndReturns />} />
