@@ -135,7 +135,14 @@ export function MyScorePage() {
     <div className="mx-auto max-w-4xl">
       <PageHead
         title={data.mine ? "My score" : withHq(hq, data.name)}
-        sub={[data.mine ? hq : null, data.seat, card ? `${card.label} · ${card.source}` : data.field ? "Field work" : null].filter(Boolean).join(" · ")}
+        // The card's name once when it is the seat's own ("TAFT · Rx CHC · Rx CHC Play Book", 28 Nov).
+        sub={[
+          data.mine ? hq : null,
+          data.seat,
+          card ? (card.label === data.seat ? card.source : `${card.label} · ${card.source}`) : data.field ? "Field work" : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={<MonthPicker month={data.month} today={data.today} onChange={pick} />}
       />
       {!card && !data.field ? (

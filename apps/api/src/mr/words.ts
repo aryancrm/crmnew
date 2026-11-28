@@ -283,7 +283,8 @@ export type MrHome = {
   plannedWork: WorkType | null;
   /** Cities the MR's clients are in (to pick the day's). */
   cities: string[];
-  partners: { id: number; name: string }[];
+  /** Each with their HQ (null for a lead), named first on the screen. */
+  partners: { id: number; name: string; hq: string | null }[];
   counts: {
     planned: number;
     open: number;
@@ -402,7 +403,8 @@ export type VisitPage = {
   samplesHeld: number;
   /** The call's form as typed before stepping out to place the order. */
   draft: Record<string, unknown> | null;
-  partners: { id: number; name: string }[];
+  /** Each with their HQ (null for a lead), named first on the screen. */
+  partners: { id: number; name: string; hq: string | null }[];
   can: {
     work: boolean;
     checkIn: boolean;

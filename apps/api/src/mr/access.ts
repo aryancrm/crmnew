@@ -12,6 +12,7 @@ import { todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
 import { teamCte } from "../org/scope";
+import { hqOf } from "../team/hq-name";
 import type { Me } from "../types";
 import type { MrAccess } from "./words";
 
@@ -116,17 +117,22 @@ export function metresBetween(a: string, b: string): number | null {
 }
 
 /** People a field person may say they work with: whom they report to, their team-mates, and
- *  those who report to them. */
-export async function partnersOf(db: Runner, me: Me): Promise<{ id: number; name: string }[]> {
-  return rows<{ id: number; name: string }>(
+ *  those who report to them; each with their HQ, named first on the screen ("NCL · Gienel Carlos",
+ *  28 Nov, PLAN 31), none for a lead. */
+export async function partnersOf(db: Runner, me: Me): Promise<{ id: number; name: string; hq: string | null }[]> {
+  const found = await rows<{ id: number; name: string; area: string | null }>(
     db,
-    sql`select p.id::int as id, p.name from person p
+    sql`select p.id::int as id, p.name,
+        (select a.name from seat_holder h join seat s on s.id = h.seat_id and s.active and not s.lead join area a on a.id = s.area_id
+          where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", todayManila())} order by h.starts_on, h.id limit 1) as area
+      from person p
       where ${fieldPerson} and p.id <> ${me.id}
         and (p.id = (select reports_to from person where id = ${me.id})
           or p.reports_to = (select reports_to from person where id = ${me.id})
           or p.reports_to = ${me.id})
       order by p.id = (select reports_to from person where id = ${me.id}) desc, p.name`,
   );
+  return found.map((one) => ({ id: one.id, name: one.name, hq: one.area ? hqOf(one.area, one.name) : null }));
 }
 
 /** The people a list names (working with), checked: active field people or leads. */

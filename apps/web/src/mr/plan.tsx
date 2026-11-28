@@ -253,7 +253,12 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
               )}
               {ready && others.length > 0 && (
                 <Label text="Working with (skip if alone)">
-                  <Choices options={others.map((w) => ({ key: String(w.id), label: w.name }))} value={withWhom.map(String)} onChange={(next) => setWithWhom(next.map(Number))} many />
+                  <Choices
+                    options={others.map((w) => ({ key: String(w.id), label: w.hq ? `${w.hq} · ${w.name}` : w.name }))}
+                    value={withWhom.map(String)}
+                    onChange={(next) => setWithWhom(next.map(Number))}
+                    many
+                  />
                 </Label>
               )}
               {data.plan.status === "approved" && (

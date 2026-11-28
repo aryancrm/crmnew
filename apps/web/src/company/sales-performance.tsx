@@ -12,6 +12,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { TeamSwitch, useTeamUnit } from "../team/switch";
+import { useHqNames } from "../team/hq-name";
 import { CARD, PageHead, PageState } from "../ui";
 
 const todayIn = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
@@ -116,6 +117,13 @@ export function SalesPerformancePage() {
     placeholderData: keepPreviousData,
   });
   const r = query.data;
+  // Each seller by their HQ first ("TAFT · Marwin Dy", 28 Nov, PLAN 31), never the hub's "RX | Marwin
+  // Dy"; one tied to no HQ keeps the hub's words.
+  const { hqOf } = useHqNames();
+  const seller = (row: { key: string; name: string; channel: string }) => {
+    const hq = row.key.startsWith("P") ? hqOf(Number(row.key.slice(1))) : null;
+    return hq ? `${hq} · ${row.name}` : `${row.channel} | ${row.name}`;
+  };
   const set = (next: Record<string, string | null>) => {
     const out = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) v ? out.set(k, v) : out.delete(k);
@@ -204,7 +212,7 @@ export function SalesPerformancePage() {
             <Table
               title="Values"
               head={["Sales person", "Target", "110%", ...weekHeads, "Total ach", "%age", "BTD"]}
-              rows={r.revenue.rows.map((x) => [`${x.channel} | ${x.name}`, peso(x.target), peso(x.target110), ...x.weeks.map(peso), <b key="t">{peso(x.total)}</b>, <Pct key="p" value={x.pct} />, peso(x.btd)])}
+              rows={r.revenue.rows.map((x) => [seller(x), peso(x.target), peso(x.target110), ...x.weeks.map(peso), <b key="t">{peso(x.total)}</b>, <Pct key="p" value={x.pct} />, peso(x.btd)])}
               foot={["Grand Total", peso(r.revenue.total.target), peso(r.revenue.total.target110), ...r.revenue.total.weeks.map(peso), peso(r.revenue.total.total), r.revenue.total.pct === null ? "—" : `${r.revenue.total.pct.toFixed(2)}%`, peso(r.revenue.total.btd)]}
             />
           )}
@@ -212,7 +220,7 @@ export function SalesPerformancePage() {
             <Table
               title={tab === "tlb" ? "TLB · different SKUs sold" : "Billing efficiency · different customers billed"}
               head={["Sales person", "Target", ...weekHeads, "Total ach", "%age"]}
-              rows={(tab === "tlb" ? r.tlb : r.billing).rows.map((x) => [`${x.channel} | ${x.name}`, count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
+              rows={(tab === "tlb" ? r.tlb : r.billing).rows.map((x) => [seller(x), count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
               foot={(() => {
                 const t = (tab === "tlb" ? r.tlb : r.billing).total;
                 return ["Grand Total", count(t.target), ...t.weeks.map(count), count(t.total), t.pct === null ? "—" : `${t.pct.toFixed(2)}%`];
@@ -260,7 +268,7 @@ export function SalesPerformancePage() {
                 <Table
                   title="Daily sales by salesperson (CHC)"
                   head={["Sales person", ...r.days.map(dayHead), "Grand total"]}
-                  rows={r.daily.people.map((x) => [`${x.channel} | ${x.name}`, ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
+                  rows={r.daily.people.map((x) => [seller(x), ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
                   foot={["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))]}
                 />
                 <Table

@@ -293,7 +293,7 @@ export function MedrepHome() {
             sub: data ? peso(data.completedValue) : null,
             to: "/orders?stage=delivered",
           },
-          { label: "Cancelled", value: data?.cancelled, to: "/orders?stage=all" },
+          { label: "Cancelled", value: data?.cancelled, to: "/orders?stage=cancelled" },
           { label: "New customers", value: data?.newCustomers, sub: "added by you" },
         ]}
       >
@@ -741,6 +741,7 @@ const STAGE_TABS: { key: MyOrderStage; label: string }[] = [
   { key: "dispatch", label: "Packing or on the way" },
   { key: "held", label: "On hold" },
   { key: "delivered", label: "Delivered this month" },
+  { key: "cancelled", label: "Cancelled" },
 ];
 
 /** The order banner's parcel in the portal's four colours (Aryan, 26 Nov): the top yellow, the

@@ -41,7 +41,10 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
             or c.id in (select customer_id from doctor_list where seat_id = ${seat?.id ?? 0} and ended_at is null))
       ),
       days as (
-        select i.customer_id as cid, i.issued_on as d from invoice i where i.customer_id in (select id from pool) and i.status <> 'cancelled'
+        -- Each order the doctor placed, by its day, from the moment it is placed (28 Nov, PLAN 31: one
+        -- waiting at Management said "No order yet"); Zoho's by their order day too.
+        select o.customer_id as cid, (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date as d
+          from sales_order o where o.customer_id in (select id from pool) and o.status not in ('draft', 'cancelled')
         union all
         select p.customer_id, p.ordered_on from past_order p where p.customer_id in (select id from pool) and p.status <> 'void'
       ),

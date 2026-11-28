@@ -1594,7 +1594,8 @@ export type MyOrderStage =
   | "finance"
   | "dispatch"
   | "held"
-  | "delivered";
+  | "delivered"
+  | "cancelled";
 
 export type MyOrders = {
   stage: MyOrderStage;

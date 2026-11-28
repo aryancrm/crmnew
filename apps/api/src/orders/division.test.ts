@@ -13,8 +13,9 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
+import { todayManila } from "../inventory/rules";
 import { addPerson, projectOrg } from "../org/service";
-import type { CustomerDetail, Me, OrderAssignment, OrderDetail, OrgTree } from "../types";
+import type { CustomerDetail, Me, MyOrders, OrderAssignment, OrderDetail, OrgTree, RxDay } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -171,6 +172,16 @@ describe("an order's Division", () => {
     expect(placed.status, await placed.clone().text()).toBe(200);
     const detail = await read<OrderDetail>("rhea", `/api/orders/${((await placed.json()) as { id: number }).id}`);
     expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
+
+    // My doctors counts the doctor's order from the moment it is placed, waiting at Management too
+    // (it said "No order yet" until the invoice, 28 Nov, PLAN 31).
+    const day = await read<RxDay>("rhea", "/api/rx/day");
+    expect(day.doctors.find((one) => one.customerId === doctor)?.lastOrder).toBe(todayManila());
+    // The Home's Cancelled tile opens My orders' Cancelled tab: the cancelled orders only.
+    await db.execute(sql`update sales_order set status = 'cancelled' where id = ${detail.order.id}`);
+    const cancelled = await read<MyOrders>("rhea", "/api/orders/mine?stage=cancelled");
+    expect(cancelled.counts.cancelled).toBe(1);
+    expect(cancelled.cards.map((one) => one.id)).toEqual([detail.order.id]);
   });
 
   it("takes only the sales tracker's eight channels, reading a hub word as its channel", async () => {

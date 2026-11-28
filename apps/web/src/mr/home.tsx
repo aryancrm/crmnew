@@ -379,7 +379,7 @@ function PlaceDialog({ home, mode, onClose }: { home: MrHome; mode: "start" | "e
         {mode === "start" && ready && home.partners.length > 0 && (
           <Ask n={needsTown ? 3 : 2} text="Is anyone working with you? (skip if alone)" done={partners.length > 0}>
             <Choices
-              options={home.partners.map((one) => ({ key: String(one.id), label: one.name }))}
+              options={home.partners.map((one) => ({ key: String(one.id), label: one.hq ? `${one.hq} · ${one.name}` : one.name }))}
               value={partners.map(String)}
               onChange={(next) => setPartners(next.map(Number))}
               many

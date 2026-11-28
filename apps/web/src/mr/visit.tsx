@@ -178,7 +178,12 @@ function WorkTheCall({ data }: { data: VisitPage }) {
           </Label>
           {data.partners.length > 0 && (
             <Label text="Working with">
-              <Choices options={data.partners.map((one) => ({ key: String(one.id), label: one.name }))} value={partners.map(String)} onChange={(next) => setPartners(next.map(Number))} many />
+              <Choices
+                options={data.partners.map((one) => ({ key: String(one.id), label: one.hq ? `${one.hq} · ${one.name}` : one.name }))}
+                value={partners.map(String)}
+                onChange={(next) => setPartners(next.map(Number))}
+                many
+              />
             </Label>
           )}
           <Label text="Priority">

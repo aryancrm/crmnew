@@ -1228,6 +1228,8 @@ const MY_STAGES: Record<Exclude<MyOrderStage, "all">, SQL> = {
   dispatch: sql`o.status in ('ready_for_dispatch', 'packing', 'shipped')`,
   held: sql`o.status in ('on_hold', 'exception')`,
   delivered: sql`o.status = 'completed' and date_trunc('month', o.delivered_on) = date_trunc('month', (now() at time zone 'Asia/Manila')::date)`,
+  // The Home's Cancelled tile opens these (28 Nov, PLAN 31; it opened every order).
+  cancelled: sql`o.status = 'cancelled'`,
 };
 
 /** A person's own orders (a team lead's: the team's), where they stand, and this month's sales. */
@@ -1257,7 +1259,8 @@ export async function myOrders(
           count(*) filter (where ${MY_STAGES.finance})::int as finance,
           count(*) filter (where ${MY_STAGES.dispatch})::int as dispatch,
           count(*) filter (where ${MY_STAGES.held})::int as held,
-          count(*) filter (where ${MY_STAGES.delivered})::int as delivered
+          count(*) filter (where ${MY_STAGES.delivered})::int as delivered,
+          count(*) filter (where ${MY_STAGES.cancelled})::int as cancelled
         from sales_order o where ${scoped}`,
     ),
     rows<MyOrders["held"][number]>(
@@ -1303,6 +1306,7 @@ export async function myOrders(
     dispatch: 0,
     held: 0,
     delivered: 0,
+    cancelled: 0,
   };
   return {
     stage,
