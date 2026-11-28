@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
 import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, StatePill, useFieldRep, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
@@ -55,6 +56,7 @@ function NotInField() {
 
 /** One's own field day (a MedRep's; a team lead's or head's own calls too). */
 export function MrDay() {
+  const rx = useMe().data?.channel?.code === "RX";
   const query = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home") });
   const mr = useMrMe();
   const [placing, setPlacing] = useState<"start" | "menu" | "edit" | null>(null);
@@ -113,7 +115,15 @@ export function MrDay() {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Tile to="/visits" icon={MapPin} label="Visits" tone="bg-indigo-50 text-indigo-700" sub={`${data.visits.length} today`} />
-        <Tile to="/field/clients?kind=doctor" icon={Stethoscope} label="KOLs" tone="bg-pink-50 text-pink-700" sub={`${data.tiles.doctors} doctor${data.tiles.doctors === 1 ? "" : "s"}`} />
+        {/* An Rx CHC's doctors open on My doctors, their tiers and visits (28 Nov, PLAN 31): the
+            doctors' list is one page; All my customers keeps everyone, KOLs among them. */}
+        <Tile
+          to={rx ? "/rx/doctors" : "/field/clients?kind=doctor"}
+          icon={Stethoscope}
+          label="KOLs"
+          tone="bg-pink-50 text-pink-700"
+          sub={`${data.tiles.doctors} doctor${data.tiles.doctors === 1 ? "" : "s"}`}
+        />
         <Tile to="/field/clients?kind=firm" icon={Store} label="KBLs" tone="bg-emerald-50 text-emerald-700" sub={`${data.tiles.firms} firm${data.tiles.firms === 1 ? "" : "s"}`} />
         <Tile to="/field/clients?kind=hospital" icon={Building2} label="Hospitals" tone="bg-slate-100 text-slate-700" sub={`${data.tiles.hospitals}`} />
         <Tile to="/field/plan" icon={CalendarRange} label="Tour plan" tone="bg-cyan-50 text-cyan-700" />

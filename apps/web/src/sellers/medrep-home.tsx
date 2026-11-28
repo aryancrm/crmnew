@@ -476,8 +476,10 @@ export function MedrepHome() {
 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <header className="flex items-center justify-between gap-2 px-4 pt-3">
               <h3 className="text-sm font-bold text-slate-900">My customers</h3>
+              {/* An Rx CHC's: the doctors on My doctors (tiers, visits), the rest on All my customers
+                  (28 Nov, PLAN 31: no third list of the same doctors). */}
               <Link
-                to={`/my/area?kind=${kind}`}
+                to={rx ? (kind === "doctor" ? "/rx/doctors" : `/field/clients?kind=${kind}`) : `/my/area?kind=${kind}`}
                 className="text-xs font-medium text-slate-600 hover:text-slate-900"
               >
                 See all
