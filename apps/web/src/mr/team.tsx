@@ -1,6 +1,7 @@
 // The team today (SEFMED's manager app and web dashboard, docs/PLAN.md 22), for a team lead, the
 // head above them and the CEO, from the company tree (the team switch narrows it to a box): each
-// MedRep today (Present / Absent, where and since when, visits closed of planned, at which customer
+// MedRep today (Present / Absent, or Rest day, Holiday, On leave as Who's working says; where and
+// since when, visits closed of all the day's, at which customer
 // now, CRM orders placed at visits, the day report), what waits for the lead, SEFMED's dashboard
 // figures (customers, closed visits today / week / month, Call Champion, the field's activity), and
 // each MedRep's actions (visits, expenses, location on the map, tour plan, attendance, day report).
@@ -61,7 +62,9 @@ export function FieldTodayCard() {
       </div>
       <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
         <Figure label="Started the field day" value={t.started} to="/field/team" />
-        <Figure label="Visits closed" value={t.planned > 0 ? `${t.done} of ${Math.max(t.planned, t.done)}` : t.done} to={dayVisits} />
+        {/* Closed of all the day's visits, those added on the day too, as the list it opens counts
+            them (29 Nov, the walk: "5 of 5" beside a list of 6). */}
+        <Figure label="Visits closed" value={t.visits > 0 ? `${t.done} of ${t.visits}` : t.done} to={dayVisits} />
         <Figure label="Ordered at visits" value={t.bookedAmount ? peso(t.bookedAmount) : "—"} to={dayVisits} />
         <Figure label="Waiting for you" value={w.reports + w.judge + w.plans + w.deviations + w.expenses} to="/field/team" />
       </div>
@@ -115,12 +118,16 @@ export function TeamHome() {
   if (!data) return <PageState query={query} what="the team" />;
   const t = data.totals;
   const present = data.people.filter((one) => one.started).length;
+  // Who was due at work: not those on a rest day, a holiday or leave who didn't start (29 Nov, the
+  // walk: on Sunday the 8 resting read "Absent" and the day 27.3% present).
+  const due = t.people - t.off;
+  const offWords = offLine(data.people);
   const lead = mr.data?.access === "lead";
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <MrHead
         title="Team today"
-        sub={`${dayWords(data.day)} · ${present} of ${t.people} at work`}
+        sub={`${dayWords(data.day)} · ${present} of ${due} at work${offWords ? ` · ${offWords}` : ""}`}
         actions={lead ? <Link to="/field" className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">My own day</Link> : undefined}
       />
       <TeamSwitch field />
@@ -192,8 +199,9 @@ export function TeamHome() {
                     )}
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className={`block text-sm font-semibold ${one.started ? "text-sky-600" : "text-rose-600"}`}>
-                      {one.started ? (one.ended ? "Day closed" : one.onBreak ? "On a break" : "Present") : "Absent"}
+                    {/* Not due that day: Who's working's word (Rest day, Holiday, On leave), not Absent. */}
+                    <span className={`block text-sm font-semibold ${one.started ? "text-sky-600" : one.off ? "text-slate-500" : "text-rose-600"}`}>
+                      {one.started ? (one.ended ? "Day closed" : one.onBreak ? "On a break" : "Present") : one.off ? OFF_WORDS[one.off] : "Absent"}
                     </span>
                     {one.started && (
                       // "Head quarter · Manila · since 12:01 AM" (29 Nov, the walk: it read "Head quarter-Manila At: 12:01 AM").
@@ -224,7 +232,9 @@ export function TeamHome() {
               <Figure label="Today" value={data.closed.today} />
             </div>
             <div className="px-4 pb-3 text-xs text-slate-500">
-              Attendance today: {t.people ? Math.round((present / t.people) * 1000) / 10 : 0}% present
+              {/* Of those due at work: a rest day, a holiday or leave isn't an absence (29 Nov). */}
+              Attendance today: {due ? `${Math.round((present / due) * 1000) / 10}% present` : "nobody due at work"}
+              {offWords ? ` · ${offWords}` : ""}
             </div>
           </Panel>
           <Panel title="Call Champion (today)">
@@ -299,7 +309,13 @@ export function TeamHome() {
       {picked && (
         <ActionSheet
           title={named(picked.id, picked.name)}
-          sub={picked.started ? `${picked.workType ? WORK_WORDS[picked.workType] : ""} since ${clockOf(picked.started)}` : "Absent today"}
+          sub={
+            picked.started
+              ? `${picked.workType ? WORK_WORDS[picked.workType] : ""} since ${clockOf(picked.started)}`
+              : picked.off
+                ? `${OFF_WORDS[picked.off]} today`
+                : "Absent today"
+          }
           onClose={() => setPicked(null)}
           actions={[
             {
@@ -338,6 +354,25 @@ export function TeamHome() {
       )}
     </div>
   );
+}
+
+/** Why someone isn't due at work that day, in Who's working's words (hr/attendance.tsx). */
+const OFF_WORDS: Record<NonNullable<TeamToday["people"][number]["off"]>, string> = {
+  rest: "Rest day",
+  holiday: "Holiday",
+  leave: "On leave",
+};
+
+/** Those not due at work that day, by why: "8 on a rest day · 1 on leave" (empty when none). */
+function offLine(people: TeamToday["people"]): string {
+  const n = (off: keyof typeof OFF_WORDS) => people.filter((one) => one.off === off).length;
+  return [
+    n("rest") ? `${n("rest")} on a rest day` : null,
+    n("holiday") ? `${n("holiday")} on a holiday` : null,
+    n("leave") ? `${n("leave")} on leave` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function Figure({ label, value, to }: { label: string; value: number | string; to?: string }) {

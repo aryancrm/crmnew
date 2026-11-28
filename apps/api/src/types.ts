@@ -5004,7 +5004,9 @@ export type FieldReport = {
     /** Visits done with the check-in far from the clinic's pin, and with no place shared. */
     away: number;
     noPlace: number;
-    /** Customers they look after, and how many were seen this month as often as their class asks. */
+    /** The customers they are asked to see this month (a doctor on their Rx CHC list by his tier,
+     *  any other with a visit class by the class: My score's Field work card's rule, 29 Nov), and
+     *  how many were seen as often as asked. */
     customers: number;
     seenEnough: number;
     /** This month's plan: not made, draft, sent to the team lead, approved, sent back. */
@@ -6273,6 +6275,9 @@ export type District = {
 export type RxDay = {
   today: string;
   seatId: number | null;
+  /** Whether the one reading keeps this doctor list (an Rx CHC puts doctors in tiers); a lead or
+   *  head of the prescription business reads his own day only (29 Nov). */
+  keepsList: boolean;
   tiers: { tier: 1 | 2 | 3; doctors: number; visitsDue: number; visitsDone: number }[];
   doctors: {
     customerId: number;

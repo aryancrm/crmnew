@@ -50,7 +50,7 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
   await mustLook(db, me);
   const today = todayManila();
   const day = asked.day && DAY.test(asked.day) && asked.day <= today ? asked.day : today;
-  const listed = await rows<Omit<TeamToday["people"][number], "absent">>(
+  const listed = await rows<Omit<TeamToday["people"][number], "absent" | "off">>(
     db,
     sql`${teamSql(me)} select p.id::int as id, p.name, ${iso("d.started_at")} as started, d.work_type as "workType",
         coalesce(to_json(d.cities), '[]'::json) as cities, ${iso("d.ended_at")} as ended,
@@ -82,9 +82,15 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
       order by d.started_at is null, p.name`,
   );
   // Each one's absent days this month on their row (28 Nov, the flow): the days View attendance
-  // marks absent, which Who's working counts too (Marwin 8 on the copy).
-  const absences = await monthAbsences(db, listed.map((one) => one.id), day);
-  const people = listed.map((one) => ({ ...one, absent: absences.get(one.id) ?? 0 }));
+  // marks absent, which Who's working counts too (Marwin 8 on the copy). And why one who hasn't
+  // started isn't due that day, as Who's working says it (29 Nov, the walk: on Sunday the 8 who
+  // rested read "Absent" and the day 27.3% present): a rest day, a holiday, leave.
+  const marks = await monthMarks(db, listed.map((one) => one.id), day);
+  const people = listed.map((one) => ({
+    ...one,
+    absent: marks.get(one.id)?.absent ?? 0,
+    off: one.started ? null : (marks.get(one.id)?.off ?? null),
+  }));
   const [waiting] = await rows<TeamToday["waiting"]>(
     db,
     sql`${teamSql(me)} select
@@ -155,10 +161,14 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
       people: people.length,
       started: people.filter((one) => one.started).length,
       planned: people.reduce((sum, one) => sum + one.planned, 0),
+      // Every visit of the day, the tour plan's and those added on the day (29 Nov, the walk: "5 of
+      // 5 visits closed" beside a list of 6, a visit added on the day left out).
+      visits: people.reduce((sum, one) => sum + one.visits, 0),
       done: people.reduce((sum, one) => sum + one.done, 0),
       missed: people.reduce((sum, one) => sum + one.missed, 0),
       bookedAmount: people.reduce((sum, one) => sum + one.bookedAmount, 0),
       reportsToSee: people.filter((one) => one.report === "sent").length,
+      off: people.filter((one) => one.off).length,
     },
     waiting: waiting ?? { reports: 0, judge: 0, plans: 0, plansMonth: null, deviations: 0, expenses: 0 },
   };
@@ -328,9 +338,15 @@ function markOf(at: string, today: string, fieldDay: boolean, one: AttendanceDay
 
 /** Each person's absent days in the month of `day`, as the Attendance report (Team today → a person
  *  → View attendance) marks them, which Who's working counts too (28 Nov, the flow: Team today's
- *  rows say it). Everyone's at once. */
-async function monthAbsences(db: Database, ids: number[], day: string): Promise<Map<number, number>> {
-  const out = new Map<number, number>();
+ *  rows say it); and why they aren't due at work on `day` itself when HR reads it so: their rest
+ *  day, a holiday (their town's too) or approved leave (29 Nov: Team today said "Absent" where Who's
+ *  working said "Rest day"). Everyone's at once. */
+async function monthMarks(
+  db: Database,
+  ids: number[],
+  day: string,
+): Promise<Map<number, { absent: number; off: TeamToday["people"][number]["off"] }>> {
+  const out = new Map<number, { absent: number; off: TeamToday["people"][number]["off"] }>();
   if (!ids.length) return out;
   const today = todayManila();
   const first = `${day.slice(0, 7)}-01`;
@@ -355,7 +371,13 @@ async function monthAbsences(db: Database, ids: number[], day: string): Promise<
   for (const person of people) {
     const fieldDays = new Set(worked.filter((one) => one.personId === person.id).map((one) => one.day));
     const days = hr.get(person.id)?.days ?? [];
-    out.set(person.id, days.filter((one) => markOf(one.day, today, fieldDays.has(one.day), one) === "absent").length);
+    const mark = (one: AttendanceDay) => markOf(one.day, today, fieldDays.has(one.day), one);
+    const that = days.find((one) => one.day === day);
+    const onDay = that ? mark(that) : null;
+    out.set(person.id, {
+      absent: days.filter((one) => mark(one) === "absent").length,
+      off: onDay === "weekly_off" ? "rest" : onDay === "holiday" ? "holiday" : onDay === "leave" ? "leave" : null,
+    });
   }
   return out;
 }

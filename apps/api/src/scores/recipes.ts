@@ -107,7 +107,9 @@ export const B2C: Recipe = {
       ],
     },
     {
-      key: "nbd", label: "NBD · enquiries turned into first orders", how: "New customers with a first paid order ÷ new enquiries this month", weight: 15, unit: "%", better: "high",
+      // "New customers" are a first order invoiced (Aryan, 29 Nov, decision 7), each once; an
+      // enquiry from someone who ordered before (a refill, a returning patient) isn't new.
+      key: "nbd", label: "NBD · enquiries turned into new customers", how: "New customers (a first order invoiced) ÷ new enquiries this month, each customer once; an enquiry from someone who ordered before is not new", weight: 15, unit: "%", better: "high",
       bands: [
         { from: 81, points: 15, label: "Full" },
         { from: 66, points: 13, label: "Excellent" },
