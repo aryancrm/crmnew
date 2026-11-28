@@ -1734,6 +1734,7 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
         {
           "icon": "Inbox",
           "label": "Leads & enquiries",
+          "short": "Leads",
           "to": "/leads",
         },
         {

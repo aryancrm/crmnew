@@ -211,6 +211,25 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
     ["sentBack", "Sent back"],
   ];
   const TH = "px-3 py-2 text-[10.5px] font-semibold tracking-wide text-slate-400 uppercase";
+  const ordered = [...data.people.filter((one) => !one.online), ...data.people.filter((one) => one.online)];
+  const openOf = (seatId: number) => {
+    const stages = stagesOf(seatId);
+    return { stages, open: stages ? STAGES.filter(([key]) => stages[key] > 0) : [] };
+  };
+  const openChips = (seatId: number) => {
+    const { stages, open } = openOf(seatId);
+    return open.length ? (
+      <span className="flex flex-wrap gap-1">
+        {open.map(([key, label]) => (
+          <span key={key} className={`rounded px-1.5 py-0.5 ${key === "held" || key === "sentBack" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}`}>
+            {label} {stages?.[key]}
+          </span>
+        ))}
+      </span>
+    ) : (
+      <span className="text-slate-400">None open</span>
+    );
+  };
   return (
     <section aria-labelledby="orders-by-person" className={`${CARD} min-w-0 overflow-x-auto`}>
       <header className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
@@ -224,7 +243,48 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
           All orders
         </Link>
       </header>
-      <table className="w-full min-w-[760px] text-[13px]">
+      {/* On a phone, one block an HQ with all its figures in sight; the table hid the ways and
+          the open orders off to the side (28 Nov, phone check). */}
+      <ul className="divide-y divide-slate-100 border-t border-slate-100 sm:hidden">
+        {ordered.map((one, at) => (
+          <Fragment key={one.seatId}>
+            {one.online && !ordered[at - 1]?.online && (
+              <li className="bg-slate-50/70 px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                Online desk · orders from Messenger and the websites
+              </li>
+            )}
+            <li onClick={openRow(`/my-team/seat/${one.seatId}`)} className="cursor-pointer px-4 py-3 hover:bg-slate-50">
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0">
+                  <Link
+                    to={`/my-team/seat/${one.seatId}`}
+                    state={{ from: `${location.pathname}${location.search}` }}
+                    className="block truncate text-[13.5px] font-semibold text-slate-900 hover:underline"
+                  >
+                    {one.hq}
+                  </Link>
+                  <span className="block truncate text-[11.5px] text-slate-500">{one.person ?? "Empty"}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-[13.5px] font-semibold text-slate-900 tabular-nums" title={exactPeso(one.value)}>
+                    {one.value ? shortPeso(one.value) : "—"}
+                  </span>
+                  <span className="block text-[11.5px] text-slate-500">{count(one.orders, "order")}</span>
+                </span>
+              </div>
+              <div className="mt-1 text-[12px] text-slate-600">
+                {one.online
+                  ? one.from.length
+                    ? one.from.map((from) => `${from.label} ${from.orders}`).join(" · ")
+                    : "No order yet"
+                  : `Referral ${one.referral.orders} · Dispense ${one.dispense.orders} · Others ${one.others.orders}`}
+              </div>
+              <div className="mt-1.5 text-[12px]">{openChips(one.seatId)}</div>
+            </li>
+          </Fragment>
+        ))}
+      </ul>
+      <table className="hidden w-full min-w-[760px] text-[13px] sm:table">
         <thead>
           <tr className="border-y border-slate-100 text-left">
             <th className={`${TH} pl-4 sm:pl-5`}>HQ</th>
@@ -237,9 +297,7 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {[...data.people.filter((one) => !one.online), ...data.people.filter((one) => one.online)].map((one, at, all) => {
-            const stages = stagesOf(one.seatId);
-            const open = stages ? STAGES.filter(([key]) => stages[key] > 0) : [];
+          {ordered.map((one, at, all) => {
             // The Online desk's HQs come last, under their own line (Aryan, 28 Nov: MD Telesales' Jane and
             // Rachelle do the Online desk's work, no doctor dispense or referral): where their orders came from.
             const firstOnline = one.online && !all[at - 1]?.online;
@@ -278,19 +336,7 @@ export function OrdersByPerson({ month, board }: { month: string; board: TeamBoa
                     <td className="px-3 py-2.5 text-right tabular-nums">{one.others.orders || "—"}</td>
                   </>
                 )}
-                <td className="px-3 py-2.5 pr-4 text-[12px] sm:pr-5">
-                  {open.length ? (
-                    <span className="flex flex-wrap gap-1">
-                      {open.map(([key, label]) => (
-                        <span key={key} className={`rounded px-1.5 py-0.5 ${key === "held" || key === "sentBack" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}`}>
-                          {label} {stages?.[key]}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">None open</span>
-                  )}
-                </td>
+                <td className="px-3 py-2.5 pr-4 text-[12px] sm:pr-5">{openChips(one.seatId)}</td>
               </tr>
               </Fragment>
             );

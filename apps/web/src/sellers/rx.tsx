@@ -146,6 +146,36 @@ export function RxDoctorsPage() {
   // An empty list opens on the doctors of the area, to pick from.
   const show = picked ?? (listed.length ? "listed" : "others");
   const shown = show === "listed" ? listed : others;
+  // A doctor's tier: 1, 2 or 3, or off the list (the table's and the phone's).
+  const tierButtons = (doctor: (typeof shown)[number]) => (
+    <div className="inline-flex gap-1">
+      {([1, 2, 3] as const).map((tier) => (
+        <button
+          key={tier}
+          type="button"
+          disabled={action.busy}
+          onClick={() => doctor.tier !== tier && setTier(doctor.customerId, tier)}
+          title={doctor.tier === tier ? `In Tier ${tier}` : `Put in Tier ${tier}`}
+          className={`size-7 rounded-md text-[12px] font-bold ring-1 ${doctor.tier === tier ? "bg-brand text-white ring-brand" : "text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
+        >
+          {tier}
+        </button>
+      ))}
+      {doctor.tier && (
+        <button
+          type="button"
+          disabled={action.busy}
+          onClick={() => setTier(doctor.customerId, null)}
+          title="Take off my list"
+          className="ml-1 rounded-md px-2 text-[11.5px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+        >
+          Remove
+        </button>
+      )}
+    </div>
+  );
+  const visitsWord = (doctor: (typeof shown)[number]) =>
+    doctor.nextVisit ? `next ${dayLabel(doctor.nextVisit)}` : doctor.lastVisit ? `last ${dayLabel(doctor.lastVisit)}` : "never visited";
   const setTier = (customerId: number, tier: 1 | 2 | 3 | null) =>
     void action.run(async () => {
       await api("/api/rx/doctors", { method: "POST", body: { customerId, tier } });
@@ -186,7 +216,44 @@ export function RxDoctorsPage() {
         ))}
       </div>
       <Problem message={action.problem?.message} />
-      <div className={`${CARD} overflow-x-auto`}>
+      {/* On a phone, one card a doctor with its tier buttons in reach; the table pushed them off
+          the screen and broke the names over three lines (28 Nov, phone check). */}
+      <ul className={`${CARD} divide-y divide-slate-100 sm:hidden`}>
+        {shown.length === 0 && (
+          <li>
+            {show === "listed" ? (
+              <EmptyState title="No doctor on the list yet">Pick them from the doctors of your area.</EmptyState>
+            ) : (
+              <EmptyState title="Every doctor of your area is on the list.">Doctors of your area not on the list yet show here.</EmptyState>
+            )}
+          </li>
+        )}
+        {shown.map((doctor) => (
+          <li key={doctor.customerId} onClick={openRow(`/customers/${doctor.customerId}`)} className="cursor-pointer px-4 py-3 hover:bg-slate-50/60">
+            <div className="flex items-start justify-between gap-2">
+              <span className="min-w-0">
+                <Link to={`/customers/${doctor.customerId}`} className="block truncate text-[14px] font-semibold text-slate-900 hover:underline">
+                  {doctor.name}
+                </Link>
+                <span className="block truncate text-[11.5px] text-slate-500">{[doctor.specialty, doctor.city].filter(Boolean).join(" · ")}</span>
+              </span>
+              <Light light={doctor.light} />
+            </div>
+            <div className="mt-1.5 text-[12px] text-slate-600">
+              Visits {doctor.tier ? `${doctor.visits}/${doctor.due}` : doctor.visits} · {visitsWord(doctor)}
+            </div>
+            <div className="text-[12px] text-slate-600">
+              {doctor.lastOrder ? `Last order ${dayLabel(doctor.lastOrder)}` : "No order yet"}
+              {doctor.refillOn ? ` · refill ${dayLabel(doctor.refillOn)}` : ""}
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Tier</span>
+              {tierButtons(doctor)}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className={`${CARD} hidden overflow-x-auto sm:block`}>
         <table className="w-full text-[13px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
@@ -223,39 +290,13 @@ export function RxDoctorsPage() {
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums">
                   {doctor.tier ? `${doctor.visits}/${doctor.due}` : doctor.visits}
-                  <div className="text-[11px] text-slate-400">{doctor.nextVisit ? `next ${dayLabel(doctor.nextVisit)}` : doctor.lastVisit ? `last ${dayLabel(doctor.lastVisit)}` : "never visited"}</div>
+                  <div className="text-[11px] text-slate-400">{visitsWord(doctor)}</div>
                 </td>
                 <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">
                   {doctor.lastOrder ? dayLabel(doctor.lastOrder) : "No order yet"}
                   {doctor.refillOn && <div className="text-[11px] text-slate-400">refill {dayLabel(doctor.refillOn)}</div>}
                 </td>
-                <td className="px-4 py-2.5">
-                  <div className="inline-flex gap-1">
-                    {([1, 2, 3] as const).map((tier) => (
-                      <button
-                        key={tier}
-                        type="button"
-                        disabled={action.busy}
-                        onClick={() => doctor.tier !== tier && setTier(doctor.customerId, tier)}
-                        title={doctor.tier === tier ? `In Tier ${tier}` : `Put in Tier ${tier}`}
-                        className={`size-7 rounded-md text-[12px] font-bold ring-1 ${doctor.tier === tier ? "bg-brand text-white ring-brand" : "text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-                      >
-                        {tier}
-                      </button>
-                    ))}
-                    {doctor.tier && (
-                      <button
-                        type="button"
-                        disabled={action.busy}
-                        onClick={() => setTier(doctor.customerId, null)}
-                        title="Take off my list"
-                        className="ml-1 rounded-md px-2 text-[11.5px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </td>
+                <td className="px-4 py-2.5">{tierButtons(doctor)}</td>
               </tr>
             ))}
           </tbody>

@@ -690,11 +690,13 @@ function PeriodOrders({
                         {initials(order.customer)}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900">
+                        {/* On a phone the number goes under the name, which kept none of its
+                            width beside it (28 Nov, phone check). */}
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <span className="min-w-0 truncate text-sm font-semibold text-slate-900">
                             {order.customer}
                           </span>
-                          <span className="shrink-0 text-[11px] text-slate-400">{order.code}</span>
+                          <span className="hidden shrink-0 text-[11px] text-slate-400 sm:inline">{order.code}</span>
                           {order.changed && (
                             <span className="shrink-0 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
                               Changed by Mgmt
@@ -702,15 +704,17 @@ function PeriodOrders({
                           )}
                         </span>
                         <span className="block truncate text-xs text-slate-500">
+                          <span className="sm:hidden">{order.code} · </span>
                           {order.lines ?? "—"}
                         </span>
                       </span>
-                      <span className="shrink-0 text-right">
+                      {/* On a phone the step's name wraps under the amount, leaving the name its room. */}
+                      <span className="max-w-[7.5rem] shrink-0 text-right sm:max-w-none">
                         <span className="block text-sm font-semibold text-slate-900 tabular-nums">
                           {peso(order.total)}
                         </span>
                         <span
-                          className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_PILL[order.status] ?? ""}`}
+                          className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] leading-tight font-semibold ${STATUS_PILL[order.status] ?? ""}`}
                         >
                           {order.statusLabel}
                         </span>

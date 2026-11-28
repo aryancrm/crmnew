@@ -481,7 +481,7 @@ const onlineApp: Space = {
   groups: [
     {
       items: [
-        { to: "/leads", label: "Leads & enquiries", icon: Inbox },
+        { to: "/leads", label: "Leads & enquiries", icon: Inbox, short: "Leads" },
         { to: "/inbox", label: "Inbox", icon: MessagesSquare, badge: "inbox" },
         { to: "/to-call", label: "Refills due", icon: Pill, badge: "refills" },
         { to: "/patients", label: "Patients", icon: Users },
@@ -855,7 +855,7 @@ function ownDesk(me: Me): Space {
         return {
           ...desk([
             home,
-            { to: "/leads", label: "Leads & enquiries", icon: Inbox },
+            { to: "/leads", label: "Leads & enquiries", icon: Inbox, short: "Leads" },
             { to: "/inbox", label: "Inbox", icon: MessagesSquare, badge: "inbox" },
             // Their guarantee-letter cases, which the PAP person works (22 Nov).
             { to: "/pap", label: "With PAP", icon: HeartHandshake },
@@ -1156,7 +1156,7 @@ function ownDesk(me: Me): Space {
               "My team",
               Users,
               [
-                { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+                { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
                 { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
                 { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
               ],
@@ -1176,7 +1176,7 @@ function ownDesk(me: Me): Space {
               "My team",
               Users,
               [
-                { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+                { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
                 { to: "/team-scores", label: "Scorecards", icon: Gauge },
               ],
               "Team",
@@ -1204,7 +1204,7 @@ function ownDesk(me: Me): Space {
           cta: newOrder,
           ...desk([
             home,
-            { to: "/my-team", label: "Whole business", icon: Users, teams: true },
+            { to: "/my-team", label: "Whole business", icon: Users, teams: true, short: "Business" },
             folder(
               "Tenders",
               FileText,
@@ -1245,7 +1245,7 @@ function ownDesk(me: Me): Space {
               "My team",
               Users,
               [
-                { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+                { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
                 { to: "/team-scores", label: "Scorecards", icon: Gauge },
               ],
               "Team",
@@ -1285,7 +1285,7 @@ function ownDesk(me: Me): Space {
               "My team",
               Users,
               [
-                { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+                { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
                 { to: "/team-scores", label: "Scorecards", icon: Gauge },
                 { to: "/my/score", label: "My score", icon: Gauge },
               ],
@@ -1336,7 +1336,7 @@ function ownDesk(me: Me): Space {
             // did you remove it? bring it back"); then Sales vs target (each HQ's target, sold, balance,
             // today, as the sheet, with Targets and Sales performance a press away), Scorecards and
             // Calls. Every one shows the same numbers.
-            { to: "/my-team", label: "Whole business", icon: Users, teams: true },
+            { to: "/my-team", label: "Whole business", icon: Users, teams: true, short: "Business" },
             { to: "/sales-vs-target", label: "Sales vs target", icon: Target, short: "Sales" },
             { to: "/team-scores", label: "Scorecards", icon: Gauge, short: "Scores" },
             { to: "/collections", label: "Collections", icon: HandCoins },
@@ -1378,7 +1378,7 @@ function ownDesk(me: Me): Space {
               "My team",
               Users,
               [
-                { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+                { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
                 { to: "/team-scores", label: "Scorecards", icon: Gauge },
               ],
               "Team",
@@ -1473,7 +1473,7 @@ function ownDesk(me: Me): Space {
             "My team",
             Users,
             [
-              { to: "/my-team", label: "Whole team", icon: Users, teams: true },
+              { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
               { to: "/team-scores", label: "Scorecards", icon: Gauge },
               { to: "/my/score", label: "My score", icon: Gauge },
             ],
@@ -1502,7 +1502,7 @@ function ownDesk(me: Me): Space {
           [
             // The B2C CHC's day (docs/PLAN.md 16.3): Home is the morning pulse and the waiting replies.
             home,
-            { to: "/leads", label: "Leads & enquiries", icon: Inbox },
+            { to: "/leads", label: "Leads & enquiries", icon: Inbox, short: "Leads" },
             { to: "/inbox", label: "Inbox", icon: MessagesSquare, badge: "inbox" },
             // Their guarantee-letter cases, which the PAP person works (22 Nov).
             { to: "/pap", label: "With PAP", icon: HeartHandshake },

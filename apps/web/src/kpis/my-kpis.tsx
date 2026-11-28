@@ -392,7 +392,44 @@ function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: b
   const [open, setOpen] = useState(false);
   const rows = open ? all : all.slice(0, DAY_ROWS);
   return (
-    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+    <div className="rounded-md border border-slate-200 bg-white">
+      {/* On a phone, one line per invoice with its amount in sight; the table pushed the amount
+          off the screen (28 Nov, phone check). */}
+      <ul className="divide-y divide-slate-100 sm:hidden">
+        {rows.length ? (
+          rows.map((row) => {
+            const body = (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-900">{row.customer || "—"}</span>
+                  <span className="block truncate text-[11.5px] text-slate-500">
+                    {[row.code, row.invoice, names ? row.person : null].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <span className="shrink-0 text-sm font-semibold tabular-nums">{peso(row.sales)}</span>
+              </>
+            );
+            return (
+              <li key={`${row.code}-${row.invoice}`}>
+                {row.orderId ? (
+                  <Link to={`/orders/${row.orderId}`} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50">
+                    {body}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3 px-3 py-2">{body}</div>
+                )}
+              </li>
+            );
+          })
+        ) : (
+          <li>
+            <EmptyState title="No invoiced orders on this day">
+              An order shows here once Management approves it and its invoice is made.
+            </EmptyState>
+          </li>
+        )}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
       <table className="w-full min-w-[560px] text-sm">
         <thead className="border-b border-slate-200 bg-slate-50">
           <tr className="text-left text-[12px] text-slate-400 [&>th]:font-medium">
@@ -427,6 +464,7 @@ function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: b
           )}
         </tbody>
       </table>
+      </div>
       {all.length > DAY_ROWS && (
         <button
           type="button"
