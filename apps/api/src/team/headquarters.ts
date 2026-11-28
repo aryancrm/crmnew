@@ -94,11 +94,12 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     customers: number;
     manager: string | null;
     login: string | null;
+    module: string;
     sellers: string[] | null;
   }>(
     db,
     sql`select s.id::int as "seatId", u.id::int as "unitId", u.name as unit, coalesce(u.sort, 0)::int as "unitSort", a.name as area, s.title,
-        p.id::int as "personId", p.name as person, to_char(h.starts_on, 'YYYY-MM-DD') as since, s.login,
+        p.id::int as "personId", p.name as person, to_char(h.starts_on, 'YYYY-MM-DD') as since, s.login, s.module,
         array(select z.name from zoho_seller z where z.seat_id = s.id) as sellers,
         (select count(*) from customer c where c.area_id = s.area_id and c.active)::int as customers,
         (select pe.name from seat l join seat_holder lh on lh.seat_id = l.id and lh.kind = 'holder' and lh.ends_on is null
@@ -241,6 +242,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
       zoho: one.area,
       title: one.title,
       login: one.login,
+      online: one.module === "online",
       personId: one.personId,
       person: one.person,
       since: one.since,
@@ -367,7 +369,7 @@ async function hospitalsOf(db: Database, doctors: { dkey: string; doctorId: numb
   return new Map([...byKey].filter(([, set]) => set.size === 1).map(([key, set]) => [key, [...set][0] as string]));
 }
 
-async function seatsInView(db: Database, me: Me): Promise<number[]> {
+export async function seatsInView(db: Database, me: Me): Promise<number[]> {
   if (!LEADS.includes(me.role)) throw new Refusal(403, "not_allowed", "Headquarters are the leads' view.");
   return (await teamSeats(db, me, me.unit ?? null)).seatIds;
 }

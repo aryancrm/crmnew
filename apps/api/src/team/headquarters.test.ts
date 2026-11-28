@@ -10,7 +10,7 @@ import { migrate } from "../db/migrate";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { DoctorHistory, Headquarters, HqDoctors, HqPeople, OrderWays, TeamHqs } from "../types";
+import type { DoctorHistory, Headquarters, HqDoctors, HqOnline, HqPeople, OrderWays, TeamHqs } from "../types";
 import { hqOf } from "./headquarters";
 
 const PASSWORD = "test-password-1";
@@ -250,5 +250,58 @@ describe("the head's HQs (28 Nov, PLAN 264)", () => {
     // Back as they were.
     expect((await send("rosa", "POST", `/api/headquarters/${joy?.seatId}/person`, { personId: joy?.id })).status).toBe(200);
     expect((await send("rosa", "POST", `/api/headquarters/${kim?.seatId}/person`, { personId: kim?.id })).status).toBe(200);
+  });
+  it("shows an Online desk HQ's cases, not doctors: where they came from and where they stand (28 Nov)", async () => {
+    // Kim's HQ worked as an Online desk HQ for this test, as MD Telesales' ON SITE ones are.
+    const kim = (await people()).find((one) => one.name === "Kim");
+    const joy = (await people()).find((one) => one.name === "Joy");
+    const seatId = kim?.seatId as number;
+    const [was] = await rows<{ module: string; works: string | null }>(db, sql`select module, works from seat where id = ${seatId}`);
+    await db.execute(sql`update seat set module = 'online', works = null where id = ${seatId}`);
+    const all = await hqs();
+    expect(all.find((one) => one.seatId === seatId)?.online).toBe(true);
+    expect(all.find((one) => one.seatId === joy?.seatId)?.online).toBe(false);
+
+    // An order made from one of them.
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, added_by) values ('Hq online patient', 'patient', ${kim?.id}) returning id::int as id`,
+    );
+    const [order] = await rows<{ id: number; code: string | null }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total)
+        values (${patient?.id}, ${kim?.id}, ${kim?.id}, 'pending_approval', 'cod', 50000) returning id::int as id, code`,
+    );
+    const lead = async (who: number, source: string, more: { order?: number; lost?: boolean; waiting?: boolean; website?: boolean; daysAgo?: number } = {}) =>
+      db.execute(
+        sql`insert into lead (source, name, created_by, assigned_to, order_id, state, lost_reason, awaiting_reply, case_type, first_contact_at)
+          values (${source}, ${`Hq online ${source}`}, ${who}, ${who}, ${more.order ?? null}, ${more.lost ? "lost" : "open"},
+            ${more.lost ? "Test" : null}, ${Boolean(more.waiting)}, ${more.website ? "website_order" : "enquiry"},
+            now() - make_interval(days => ${more.daysAgo ?? 0}))`,
+      );
+    await lead(kim?.id as number, "messenger", { waiting: true });
+    await lead(kim?.id as number, "messenger", { order: order?.id });
+    await lead(kim?.id as number, "website_2mg", { lost: true, website: true });
+    // Not the month's, and not Kim's: left out.
+    await lead(kim?.id as number, "facebook", { daysAgo: 70 });
+    await lead(joy?.id as number, "phone");
+
+    const response = await get("rosa", `/api/headquarters/${seatId}/online`);
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as HqOnline;
+    expect(data).toMatchObject({ cases: 3, ordered: 1, open: 1, lost: 1, waiting: 1 });
+    expect(data.sources).toEqual([
+      { source: "messenger", label: "Messenger", cases: 2, ordered: 1 },
+      { source: "website_2mg", label: "2MG website", cases: 1, ordered: 0 },
+    ]);
+    expect(data.latest.find((one) => one.stands === "ordered")).toMatchObject({ orderId: order?.id, orderCode: order?.code });
+    expect(data.latest.find((one) => one.stands === "lost")).toMatchObject({ websiteOrder: true, label: "2MG website" });
+    // Not the sellers', and not another team's HQ.
+    expect((await get("joy", `/api/headquarters/${seatId}/online`)).status).toBe(403);
+    expect((await get("daniel", `/api/headquarters/${seatId}/online`)).status).toBe(404);
+
+    await db.execute(sql`delete from lead where name like 'Hq online %'`);
+    await db.execute(sql`update sales_order set status = 'cancelled' where id = ${order?.id}`);
+    await db.execute(sql`update seat set module = ${was?.module}, works = ${was?.works ?? null} where id = ${seatId}`);
   });
 });

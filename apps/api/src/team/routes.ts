@@ -9,6 +9,7 @@ import { teamBoard, territories } from "./service";
 import { orderWays } from "./ways";
 import { doctorHistory, headquarters, hqDoctors, teamHqs } from "./headquarters";
 import { addHq, closeHq, hqPeople, renameHq, setHqPerson } from "./hq-change";
+import { hqOnline } from "./hq-online";
 import { salesVsTarget } from "./sales-target";
 
 const hqName = z.string({ error: "Name the HQ." }).trim().min(1, "Name the HQ.").max(40, "Keep the HQ's name under 40 characters.");
@@ -33,6 +34,10 @@ export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   // One HQ's doctors: who sent patients (referral), who bought (dispense) (28 Nov).
   app.get("/api/headquarters/:seatId/doctors", async (c) =>
     c.json(await hqDoctors(db, c.get("me"), Number(c.req.param("seatId")) || 0, { month: c.req.query("month") })),
+  );
+  // One Online desk HQ's month: the cases from Messenger and the websites, not doctors (28 Nov).
+  app.get("/api/headquarters/:seatId/online", async (c) =>
+    c.json(await hqOnline(db, c.get("me"), Number(c.req.param("seatId")) || 0, { month: c.req.query("month") })),
   );
   // The head makes, renames and closes HQs and decides who works each (28 Nov, PLAN 264).
   app.get("/api/headquarters/people", async (c) => c.json(await hqPeople(db, c.get("me"))));

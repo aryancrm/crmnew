@@ -7,7 +7,7 @@
 // the team's sheet has them; no Zoho names on the screen ("we are ending Zoho"). The head makes,
 // renames and closes HQs and decides who works each, here (phase 4, PLAN 264, hq-change.tsx).
 
-import type { DoctorHistory, Headquarters, HqDoctor, HqDoctors, RxBusiness } from "@2mg/api/types";
+import type { DoctorHistory, Headquarters, HqDoctor, HqDoctors, HqOnline, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -85,7 +85,7 @@ export function HeadquartersPage() {
     <div className={`mx-auto w-full max-w-6xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
         title="Headquarters"
-        sub="Each HQ and who works it. Press a person for their doctors, then a doctor for all their orders."
+        sub="Each HQ and who works it. Press a person for their doctors, or for the Online desk's enquiries (MD Telesales)."
         actions={
           <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
             <button type="button" aria-label="Month before" onClick={() => goTo(shiftMonth(data.month, -1))} className={arrow}>
@@ -137,7 +137,15 @@ export function HeadquartersPage() {
 
               <Row hqs={channel.hqs} picked={picked} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
 
-              {chosen ? (
+              {chosen?.online ? (
+                // MD Telesales' ON SITE people work the Online desk, not doctors (Aryan, 28 Nov).
+                <OnlineWork
+                  hq={chosen}
+                  month={asked}
+                  monthWord={monthWord}
+                  tools={channel.canChange ? <HqTools hq={chosen} onClosed={() => setPicked(null)} /> : null}
+                />
+              ) : chosen ? (
                 <Doctors
                   hq={chosen}
                   month={asked}
@@ -152,7 +160,9 @@ export function HeadquartersPage() {
                   tools={channel.canChange ? <HqTools hq={chosen} onClosed={() => setPicked(null)} /> : null}
                 />
               ) : (
-                <p className="border-t border-slate-100 px-5 py-3 text-[12.5px] text-slate-500">Press a person to see their doctors.</p>
+                <p className="border-t border-slate-100 px-5 py-3 text-[12.5px] text-slate-500">
+                  {channel.hqs.every((hq) => hq.online) ? "Press a person to see their enquiries." : "Press a person to see their doctors."}
+                </p>
               )}
             </section>
           );
@@ -231,29 +241,15 @@ function Doctors({
     queryFn: () => api<HqDoctors>(`/api/headquarters/${hq.seatId}/doctors${month ? `?month=${month}` : ""}`),
   });
   const data = query.data;
-  // The person's page, with its way back here (this HQ open, the month in view).
-  const { search } = useLocation();
   return (
     <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-[15px] font-semibold text-slate-900">
-          {hq.hq} ·{" "}
-          {hq.person ? (
-            <Link to={`/my-team/seat/${hq.seatId}`} state={{ from: `/headquarters${search}` }} className="text-emerald-700 hover:underline">
-              {hq.person}
-            </Link>
-          ) : (
-            "Empty"
-          )}
-        </h3>
-        <p className="text-[12px] text-slate-500">
-          {hq.person && hq.since ? `Since ${day(hq.since)}` : ""}
-          {hq.before.length ? ` · before: ${hq.before.map((one) => one.name).join(", ")}` : ""}
-          {` · ${shortPeso(hq.sold)} sold ${monthWord ? `in ${monthWord}` : "this month"}`}
-          {hq.hospitals > 0 ? ` · ${count(hq.hospitals, "hospital")}` : ""}
-          {counts ? ` · ${count(counts.prescribers, "doctor")} wrote this month, ${counts.newPrescribers} new` : ""}
-        </p>
-      </div>
+      <HqHeader
+        hq={hq}
+        monthWord={monthWord}
+        more={`${hq.hospitals > 0 ? ` · ${count(hq.hospitals, "hospital")}` : ""}${
+          counts ? ` · ${count(counts.prescribers, "doctor")} wrote this month, ${counts.newPrescribers} new` : ""
+        }`}
+      />
       {tools}
       {!data ? (
         <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their doctors couldn't be read." : "Reading their doctors…"}</p>
@@ -275,6 +271,132 @@ function Doctors({
             monthWord={monthWord}
             onDoctor={onDoctor}
           />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A pressed HQ's head: who works it (their page, with its way back here), since when, who did
+ *  before, what it sold; `more` adds the panel's own figures. */
+function HqHeader({ hq, monthWord, more = "" }: { hq: Hq; monthWord: string | null; more?: string }) {
+  // The person's page, with its way back here (this HQ open, the month in view).
+  const { search } = useLocation();
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h3 className="text-[15px] font-semibold text-slate-900">
+        {hq.hq} ·{" "}
+        {hq.person ? (
+          <Link to={`/my-team/seat/${hq.seatId}`} state={{ from: `/headquarters${search}` }} className="text-emerald-700 hover:underline">
+            {hq.person}
+          </Link>
+        ) : (
+          "Empty"
+        )}
+      </h3>
+      <p className="text-[12px] text-slate-500">
+        {hq.person && hq.since ? `Since ${day(hq.since)}` : ""}
+        {hq.before.length ? ` · before: ${hq.before.map((one) => one.name).join(", ")}` : ""}
+        {` · ${shortPeso(hq.sold)} sold ${monthWord ? `in ${monthWord}` : "this month"}`}
+        {more}
+      </p>
+    </div>
+  );
+}
+
+const STANDS: Record<HqOnline["latest"][number]["stands"], { word: string; tone: string }> = {
+  ordered: { word: "Became an order", tone: "bg-emerald-50 text-emerald-700" },
+  open: { word: "Open", tone: "bg-sky-50 text-sky-700" },
+  lost: { word: "Lost", tone: "bg-slate-100 text-slate-500" },
+};
+
+/** An Online desk HQ (Aryan, 28 Nov: "Javed has two teams: one goes to the hospitals, the other
+ *  sits in the office and processes the orders from Facebook Messenger and the website; Mary Jane
+ *  and Rachelle do the Online desk's work, no doctor dispense, no doctor referral"): the month's
+ *  enquiries and website orders its person took, where they came from, where they stand, the
+ *  latest; one that became an order opens it. */
+function OnlineWork({ hq, month, monthWord, tools }: { hq: Hq; month: string; monthWord: string | null; tools?: React.ReactNode }) {
+  const query = useQuery({
+    queryKey: ["headquarters", hq.seatId, "online", month],
+    queryFn: () => api<HqOnline>(`/api/headquarters/${hq.seatId}/online${month ? `?month=${month}` : ""}`),
+  });
+  const data = query.data;
+  const open = useOpenOnPress();
+  const when = monthWord ? `in ${monthWord}` : "this month";
+  return (
+    <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
+      <HqHeader hq={hq} monthWord={monthWord} more={data ? ` · ${count(data.cases, "enquiry", "enquiries")} ${when}` : ""} />
+      {tools}
+      {!data ? (
+        <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Their enquiries couldn't be read." : "Reading their enquiries…"}</p>
+      ) : (
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <div className="rounded-xl border border-slate-200">
+            <div className="border-b border-slate-100 px-3 py-2">
+              <p className="text-[14px] font-semibold text-slate-900">
+                Online desk <span className="font-normal text-slate-500">· {count(data.cases, "enquiry", "enquiries")}</span>
+              </p>
+              <p className="text-[11.5px] text-slate-500">Enquiries and website orders from Messenger, the websites and calls, {when}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 px-3 py-3 sm:grid-cols-4 lg:grid-cols-2">
+              <Fact label="Became orders" value={data.ordered.toLocaleString("en-PH")} />
+              <Fact label="Still open" value={data.open.toLocaleString("en-PH")} />
+              <Fact label="Lost" value={data.lost.toLocaleString("en-PH")} />
+              <Fact label="Waiting for a reply now" value={data.waiting.toLocaleString("en-PH")} warn={data.waiting > 0} />
+            </div>
+            {data.sources.length === 0 ? (
+              <p className="border-t border-slate-100 px-3 py-3 text-[12.5px] text-slate-500">No enquiry {when}.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                {data.sources.map((one) => (
+                  <li key={one.source} className="flex items-baseline justify-between gap-3 px-3 py-2 text-[13px]">
+                    <span className="font-medium text-slate-800">{one.label}</span>
+                    <span className="text-[12px] text-slate-600 tabular-nums">
+                      {count(one.cases, "enquiry", "enquiries")} · {count(one.ordered, "order")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="rounded-xl border border-slate-200">
+            <div className="border-b border-slate-100 px-3 py-2">
+              <p className="text-[14px] font-semibold text-slate-900">Latest enquiries</p>
+              <p className="text-[11.5px] text-slate-500">The newest first; one that became an order opens it</p>
+            </div>
+            {data.latest.length === 0 ? (
+              <p className="px-3 py-3 text-[12.5px] text-slate-500">None {when}.</p>
+            ) : (
+              <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
+                {data.latest.map((one) => (
+                  <li
+                    key={one.id}
+                    onClick={one.orderId ? open(`/orders/${one.orderId}`) : undefined}
+                    className={`flex items-start gap-3 px-3 py-2 ${one.orderId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold text-slate-900">{one.name}</span>
+                      <span className="block truncate text-[11.5px] text-slate-500">
+                        {one.label}
+                        {one.websiteOrder ? " · website order" : ""} · {day(one.on)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right text-[12px]">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STANDS[one.stands].tone}`}>
+                        {STANDS[one.stands].word}
+                      </span>
+                      {one.orderId && (
+                        <span className="mt-0.5 block text-slate-500 tabular-nums" title={one.value !== null ? exactPeso(one.value) : undefined}>
+                          {one.orderCode ?? "Order"}
+                          {one.value !== null ? ` · ${shortPeso(one.value)}` : ""}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
     </div>

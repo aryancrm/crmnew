@@ -6175,6 +6175,38 @@ export type HqDoctors = {
    *  month. With the lists they make the way's orders as the Home counts them (28 Nov). */
   noDoctor: Record<"referral" | "dispense", { orders: number; value: number; month: { orders: number; value: number } }>;
 };
+/** One Online desk HQ's month (Aryan, 28 Nov: MD Telesales' Mary Jane and Rachelle do the Online
+ *  desk's work, the orders from Messenger and the websites; no doctor dispense, no doctor referral):
+ *  the cases its person took, each counted for whoever worked the HQ on the day it came in. */
+export type HqOnline = {
+  seatId: number;
+  month: string;
+  day: string;
+  /** The month's cases (enquiries and website orders) and where each stands now. */
+  cases: number;
+  ordered: number;
+  open: number;
+  lost: number;
+  /** Waiting for a reply now, with whoever works the HQ today. */
+  waiting: number;
+  /** Where they came from, the most first. */
+  sources: { source: LeadSource; label: string; cases: number; ordered: number }[];
+  /** The month's cases, the latest first (at most 50). An ordered one opens its order. */
+  latest: {
+    id: number;
+    name: string;
+    source: LeadSource;
+    label: string;
+    websiteOrder: boolean;
+    on: string;
+    stands: "open" | "ordered" | "lost";
+    orderId: number | null;
+    orderCode: string | null;
+    orderStatus: OrderStatus | null;
+    /** The order's total, centavos. */
+    value: number | null;
+  }[];
+};
 export type HqDoctor = {
   /** The doctor's name as compared (for their history). */
   key: string;
@@ -6236,6 +6268,9 @@ export type Headquarters = {
       title: string;
       /** The sign-in ID that goes with the HQ: whoever works it signs in with it (rx4). */
       login: string | null;
+      /** An Online desk HQ (MD Telesales' ON SITE, 28 Nov): its work is the enquiries from Messenger
+       *  and the websites, not doctors; pressing it shows HqOnline. */
+      online: boolean;
       personId: number | null;
       /** Who works it now; null when it is empty. */
       person: string | null;
