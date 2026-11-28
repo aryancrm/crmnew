@@ -4,8 +4,8 @@ import { sql } from "drizzle-orm";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { CustomerDetail, CustomerList, CustomerMatch, CustomerPage, Me, MyArea } from "../types";
-import { phoneKey } from "./service";
+import type { CustomerDetail, CustomerList, CustomerMatch, CustomerPage, Me, MyArea, SearchResult } from "../types";
+import { phoneKey, phoneSearchKey, typedPhone } from "./service";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -582,5 +582,60 @@ describe("a doctor's orders on the list, his page and where he works (29 Nov)", 
       const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
       expect(theirs.papCases).toEqual([]);
     }
+  });
+});
+
+describe("a phone number typed as the screens show it (29 Nov, the full check)", () => {
+  it("is one number: every digit of it, spaces, dashes and +63 or not", () => {
+    expect(typedPhone("0917 000 4411")).toBe("09170004411");
+    expect(typedPhone("0917-000-4411")).toBe("09170004411");
+    expect(typedPhone("+63 917 000 4411")).toBe("639170004411");
+    expect(typedPhone("(02) 8123 4567")).toBe("0281234567");
+    // Anything else is words: a code, a name with a number, a few digits.
+    expect(typedPhone("2MG-500056")).toBeNull();
+    expect(typedPhone("Rosario 0917")).toBeNull();
+    expect(typedPhone("0142")).toBeNull();
+    // A whole number is its last ten digits, as kept; part of one without the 0 or +63 in front.
+    expect(phoneSearchKey("639170004411")).toBe("9170004411");
+    expect(phoneSearchKey("0917000")).toBe("917000");
+    expect(phoneSearchKey("63917000")).toBe("917000");
+  });
+
+  it("finds the customer however the number is typed, and not by another number's groups", async () => {
+    for (const typed of ["0917 555 0142", "0917-555-0142", "+63 917 555 0142", "09175550142", "(0917) 555-0142", "0917 555"])
+      expect(names(await list("sarla", `?q=${encodeURIComponent(typed)}`)), typed).toContain("Rosario Santos");
+    expect(names(await list("sarla", `?q=${encodeURIComponent("0917 000 0142")}`))).not.toContain("Rosario Santos");
+    // The words of a name still each find it.
+    expect(names(await list("sarla", `?q=${encodeURIComponent("rosario 0142")}`))).toEqual(["Rosario Santos"]);
+    // The top bar's search reads the same list.
+    const found = (await (await get("sarla", `/api/search?q=${encodeURIComponent("0917 555 0142")}`)).json()) as SearchResult;
+    expect(found.customers.map((one) => one.name)).toContain("Rosario Santos");
+  });
+});
+
+describe("a lead's own customer on the list (29 Nov, the full check)", () => {
+  it("is under him, his own line, on Management's Customers to check and in the pick, which adds up", async () => {
+    const response = await post("daniel", "/api/customers", { kind: "patient", name: "Own Line Test Patient", city: "Pasay", phone: "0917 700 7001" });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const own = ((await response.json()) as { id: number }).id;
+    // His own line: in no HQ (28 Nov), waiting for Management's check.
+    const [kept] = await rows<{ area: number | null; review: string }>(db, sql`select area_id::int as area, review from customer where id = ${own}`);
+    expect(kept).toEqual({ area: null, review: "to_review" });
+    for (const query of ["?review=1", ""]) {
+      const all = await list("sarla", query);
+      const row = all.rows.find((one) => one.id === own);
+      expect(row, query).toMatchObject({ medrep: null, deskOwner: null, ownLine: "Daniel" });
+      const daniel = all.byRep.find((rep) => rep.name === "Daniel");
+      expect(daniel?.count, query).toBeGreaterThanOrEqual(1);
+      // The chips and those under nobody add up to the list.
+      expect(all.byRep.reduce((sum, rep) => sum + rep.count, all.unassigned), query).toBe(all.total);
+      const his = await list("sarla", `${query ? `${query}&` : "?"}medrep=${daniel?.id}`);
+      expect(his.total).toBe(daniel?.count);
+      expect(his.rows.map((one) => one.id)).toContain(own);
+    }
+    // His own list names him too.
+    expect((await list("daniel")).rows.find((one) => one.id === own)?.ownLine).toBe("Daniel");
+    // A customer in an HQ isn't anyone's own line.
+    expect((await list("sarla")).rows.find((one) => one.id === ids.sanjuan)?.ownLine ?? null).toBeNull();
   });
 });

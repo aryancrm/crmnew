@@ -861,8 +861,9 @@ function ownDesk(me: Me): Space {
             home,
             { to: "/leads", label: "Leads & enquiries", icon: Inbox, short: "Leads" },
             { to: "/inbox", label: "Inbox", icon: MessagesSquare, badge: "inbox" },
-            // Their guarantee-letter cases, which the PAP person works (22 Nov).
-            { to: "/pap", label: "With PAP", icon: HeartHandshake },
+            // Their guarantee-letter cases, which the PAP person works (22 Nov), named as the page
+            // names them (29 Nov, the full check: "With PAP" opened "My patients with PAP").
+            { to: "/pap", label: "My patients with PAP", icon: HeartHandshake },
             { ...toCallLink(me, "Refills"), icon: Pill },
             ordersLink("My orders"),
             { to: "/customers", label: "Patients", icon: Users },
@@ -1282,6 +1283,10 @@ function ownDesk(me: Me): Space {
               "Attendance",
             ),
             { to: "/customers", label: "Patients & doctors", icon: Users },
+            // Her teams' patients' refills (the Online desk's and her MedReps'), as the Country Mentor
+            // has them (29 Nov, the full check: her Refills due holds the doctors and businesses, and the
+            // patients' page was reached only by typing its address). No count beside it, as his.
+            { to: PATIENT_REFILLS, label: "Patients' refills", icon: Pill },
             { to: "/my/score", label: "My score", icon: Gauge, short: "Score" },
           ]),
           icon: Users,
@@ -1382,8 +1387,9 @@ function ownDesk(me: Me): Space {
             { to: "/customers", label: "Doctors & patients", icon: Users },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the
-            // doctors' and businesses' list, not the patients'.
-            { to: PATIENT_REFILLS, label: "Refills due", icon: Pill },
+            // doctors' and businesses' list, not the patients'. Named as the page and the Home's card
+            // name it (29 Nov, the full check: the menu said "Refills due" over "Patients' refills").
+            { to: PATIENT_REFILLS, label: "Patients' refills", icon: Pill },
           ]),
           icon: Users,
         };
@@ -1522,8 +1528,9 @@ function ownDesk(me: Me): Space {
             home,
             { to: "/leads", label: "Leads & enquiries", icon: Inbox, short: "Leads" },
             { to: "/inbox", label: "Inbox", icon: MessagesSquare, badge: "inbox" },
-            // Their guarantee-letter cases, which the PAP person works (22 Nov).
-            { to: "/pap", label: "With PAP", icon: HeartHandshake },
+            // Their guarantee-letter cases, which the PAP person works (22 Nov), named as the page
+            // names them (29 Nov, the full check: "With PAP" opened "My patients with PAP").
+            { to: "/pap", label: "My patients with PAP", icon: HeartHandshake },
             { to: "/to-call", label: "Refills due", icon: Pill, badge: "refills", short: "Refills" },
             { to: "/orders", label: "My orders", icon: ClipboardList },
             // The patients and their points in one folder (22 Nov: a flat list of twelve links).

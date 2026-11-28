@@ -14,7 +14,10 @@ import type {
   CustomerPage,
   CustomerPaperKind,
   CustomerPrices,
+  Me,
 } from "@2mg/api/types";
+import { listTitle } from "./customers";
+import { toCallTitle } from "./to-call";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity as ActivityIcon,
@@ -119,6 +122,20 @@ const FROM_WORDS: [RegExp, string][] = [
   [/^\/$/, "Home"],
 ];
 const fromWords = (from: string) => FROM_WORDS.find(([test]) => test.test(from))?.[1] ?? "Back";
+
+/** The way back to a list, in the words its title says (29 Nov, the full check): a customers list
+ *  by its own title (the menu's name for it: "All patients", "Patients & doctors"; the kind picked;
+ *  Management's check), and the patients' refills by theirs; any other page as FROM_WORDS says. */
+function backWords(me: Me | null | undefined, from: string, kinds: CustomerPage["kinds"]): string {
+  const [path = "", search = ""] = from.split("?");
+  const asked = new URLSearchParams(search);
+  if (path === "/customers" || path === "/my/area") {
+    if (path === "/customers" && asked.get("review") === "1") return "New customers to check";
+    return listTitle(me, { mine: path === "/my/area", kindPlural: kinds.find((one) => one.key === asked.get("kind"))?.plural });
+  }
+  if (path === "/to-call") return toCallTitle(me, asked.get("kind"));
+  return fromWords(from);
+}
 /** All my customers' tab for each kind (its KOLs are the doctors, its KBLs the firms). */
 const FIELD_TAB: Record<string, string> = { doctor: "doctor", hospital: "hospital", patient: "patient", drugstore: "firm", distributor: "firm" };
 
@@ -160,11 +177,11 @@ export function Customer() {
   // field seller's All my customers on this kind's tab, a head's "Doctors & patients"), never a
   // second list outside their menu.
   const [listLabel, listTo] = from
-    ? [fromWords(from), from]
+    ? [backWords(me, from, data.kinds), from]
     : work.seller === "rx" || work.seller === "field" || work.seller === "pap"
       ? ["All my customers", `/field/clients${FIELD_TAB[customer.kind] ? `?kind=${FIELD_TAB[customer.kind]}` : ""}`]
       : work.seller === "lead" || me?.role === "online"
-        ? ["Customers", `/customers?kind=${customer.kind}`]
+        ? [backWords(me, `/customers?kind=${customer.kind}`, data.kinds), `/customers?kind=${customer.kind}`]
         : (LIST_OF[customer.kind] ?? ["Customers", "/customers"]);
   /** Where this page is: the pages it opens come back here. */
   const here = `/customers/${customer.id}`;
@@ -614,10 +631,12 @@ function Orders({ data, before }: { data: CustomerPage; before?: number }) {
   // the cancelled one among them): the orders, then the cancelled ones apart, folded, never lost.
   const live = data.orders.filter((order) => order.status !== "cancelled");
   const cancelled = data.orders.filter((order) => order.status === "cancelled");
+  // An order's row opens the order itself (29 Nov, the full check: an Online desk order opened its
+  // enquiry); its case is under Enquiries.
   const row = (order: CustomerPage["orders"][number]) => (
     <li key={order.id}>
       <Link
-        to={order.leadId ? `/leads/${order.leadId}` : `/orders/${order.id}`}
+        to={`/orders/${order.id}`}
         state={{ from: `/customers/${data.customer.id}` }}
         className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 sm:px-5 ${order.status === "cancelled" ? "opacity-70" : ""}`}
       >
