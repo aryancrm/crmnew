@@ -15,6 +15,7 @@ import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
 import { todayManila } from "../inventory/rules";
 import { addPerson, projectOrg } from "../org/service";
+import { divisionRule } from "./divisions";
 import type { CustomerDetail, Me, MyOrders, OrderAssignment, OrderDetail, OrgTree, RxDay } from "../types";
 
 const PASSWORD = "test-password-1";
@@ -172,6 +173,11 @@ describe("an order's Division", () => {
     expect(placed.status, await placed.clone().text()).toBe(200);
     const detail = await read<OrderDetail>("rhea", `/api/orders/${((await placed.json()) as { id: number }).id}`);
     expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
+    // A guarantee letter's order keeps its seller's own HQ in Javed's business, not the hub's
+    // "Telesales" (Aryan, 28 Nov: "Yes, show TAFT"); the hospital team's keeps the hub's.
+    expect(divisionRule("RX Business", true)).toMatchObject({ hq: "", ownHq: true });
+    expect(divisionRule("MD Telesales", true)).toMatchObject({ sub: "Telesales", hq: "", ownHq: true });
+    expect(divisionRule("HOSP", true)).toEqual({ sub: "Telesales", hq: "Telesales" });
 
     // A referral names its doctor (28 Nov, PLAN 31).
     const referral = {

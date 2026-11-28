@@ -156,8 +156,9 @@ export function divisionOfChannel(code: string | null | undefined): string {
  *  (filled, editable). RX Business has no Sub-division and its Headquarter is the MedRep's own HQ,
  *  filled by itself (`ownHq`, 28 Nov, PLAN 31): no more picking the hub's places. A
  *  patient-assistance order (a guarantee letter) in RX Business, MD Telesales or HOSP (the hub's
- *  B&B, URO, STC, B2C and HOS) is Telesales / Telesales. Null: the Sub-division and Headquarter are
- *  typed. */
+ *  B&B, URO, STC, B2C and HOS) has the Sub-division Telesales; its Headquarter is the seller's own
+ *  HQ in RX Business and MD Telesales (28 Nov), Telesales in HOSP. Null: the Sub-division and
+ *  Headquarter are typed. */
 export const PAP_DIVISIONS = ["RX Business", "MD Telesales", "HOSP"];
 /** The programmes a guarantee letter comes from (the hub's PAP list); one is the order's Source. */
 export const PAP_PROGRAMS = ["DSWD", "PCSO", "Office of the President", "Other"] as const;
@@ -169,6 +170,10 @@ export function divisionRule(
   pap: boolean,
 ): { sub?: string; subOptions?: string[]; hq: string; hqOptions?: string[]; ownHq?: boolean } | null {
   if (!division) return null;
+  // A guarantee letter's order in Javed's business keeps its seller's own HQ (Aryan, 28 Nov: "Yes,
+  // show TAFT"; it said the hub's "Telesales"); the Sub-division stays the hub's. The hospital
+  // team's keeps the hub's both (its orders have no HQ of their own yet).
+  if (pap && (division === "RX Business" || division === "MD Telesales")) return { sub: "Telesales", hq: "", ownHq: true };
   if (pap && PAP_DIVISIONS.includes(division)) return { sub: "Telesales", hq: "Telesales" };
   if (division === "RX Business") return { hq: "", ownHq: true };
   // MD Telesales (the hub's B2C): its HQ is its person's own, ON SITE as the sheet has it (28 Nov,
