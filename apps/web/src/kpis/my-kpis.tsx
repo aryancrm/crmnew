@@ -8,7 +8,7 @@
 import type { KpiFigures, KpiPanel } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
@@ -233,7 +233,17 @@ function DayCard({ label, sales, orders, month, note }: { label: string; sales: 
 /** The panel. `company` (the CEO's Home) titles the team block as the company's. `month` ("YYYY-MM",
  *  a Home's month gone by) opens it on that month, as This month shows it, instead of today; a new
  *  one given (the Home's month arrows) moves it there, none brings it back to today. */
-export function MyKpis({ company = false, month: opened }: { company?: boolean; month?: string }) {
+export function MyKpis({
+  company = false,
+  month: opened,
+  onPeriod,
+}: {
+  company?: boolean;
+  month?: string;
+  /** Told the day (null for a month) and month picked, so the page's other parts follow one period
+   *  (an Rx MedRep's orders, 28 Nov, PLAN 31). */
+  onPeriod?: (picked: { day: string | null; month: string }) => void;
+}) {
   const [monthPicked, setMonth] = useState(opened ?? manilaDay().slice(0, 7));
   const [period, setPeriod] = useState(opened ? "month" : manilaDay());
   const [openedOn, setOpenedOn] = useState(opened);
@@ -243,6 +253,11 @@ export function MyKpis({ company = false, month: opened }: { company?: boolean; 
     setPeriod(opened ? "month" : manilaDay());
   }
   const month = period === "month" ? monthPicked : period.slice(0, 7);
+  const told = useRef(onPeriod);
+  told.current = onPeriod;
+  useEffect(() => {
+    told.current?.({ day: period === "month" ? null : period, month });
+  }, [period, month]);
   const query = useQuery({
     queryKey: ["kpis", "me", month, period],
     queryFn: () =>

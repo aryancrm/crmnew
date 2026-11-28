@@ -26,7 +26,7 @@ const FULFILMENT: OrderStatus[] = ["ready_for_dispatch", "packing", "shipped"];
 export async function myKpis(
   db: Database,
   me: Me,
-  asked: { period?: string; day?: string },
+  asked: { period?: string; day?: string; month?: string },
 ): Promise<MyKpis> {
   const today = todayManila();
   const period: MyKpisPeriod =
@@ -37,10 +37,16 @@ export async function myKpis(
     /^\d{4}-\d{2}-\d{2}$/.test(asked.day ?? "") && (asked.day as string) <= today
       ? (asked.day as string)
       : today;
+  // "month" is this month, or a month gone by when asked (the Rx MedRep's Home follows My KPIs'
+  // month, 28 Nov, PLAN 31).
+  const month =
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(asked.month ?? "") && (asked.month as string) <= today.slice(0, 7)
+      ? (asked.month as string)
+      : today.slice(0, 7);
   const placedOn = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   const inPeriod =
     period === "month"
-      ? sql`date_trunc('month', ${placedOn}) = date_trunc('month', ${today}::date)`
+      ? sql`date_trunc('month', ${placedOn}) = date_trunc('month', ${`${month}-01`}::date)`
       : sql`${placedOn} = ${period === "yesterday" ? addDays(today, -1) : period === "day" ? day : today}::date`;
   // A sale made covering a vacant area is the team's, not their KPI (HR-PLAN, moves and vacant seats).
   const mine = sql`((o.medrep_id = ${me.id} and not o.covered) or o.raised_by = ${me.id}) and o.status <> 'draft'`;
@@ -67,7 +73,7 @@ export async function myKpis(
       sql`select count(*)::int as n from customer c where c.added_by = ${me.id} and c.active
         and ${
           period === "month"
-            ? sql`date_trunc('month', (c.created_at at time zone 'Asia/Manila')::date) = date_trunc('month', ${today}::date)`
+            ? sql`date_trunc('month', (c.created_at at time zone 'Asia/Manila')::date) = date_trunc('month', ${`${month}-01`}::date)`
             : sql`(c.created_at at time zone 'Asia/Manila')::date = ${period === "yesterday" ? addDays(today, -1) : period === "day" ? day : today}::date`
         }`,
     ),

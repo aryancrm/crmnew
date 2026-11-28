@@ -199,7 +199,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   );
   app.get("/api/orders/kpis", async (c) =>
     c.json(
-      await myKpis(db, c.get("me"), { period: c.req.query("period"), day: c.req.query("day") }),
+      await myKpis(db, c.get("me"), { period: c.req.query("period"), day: c.req.query("day"), month: c.req.query("month") }),
     ),
   );
   app.get("/api/orders/mine", async (c) =>

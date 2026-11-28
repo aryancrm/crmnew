@@ -24,7 +24,7 @@ import { useMe } from "../auth";
 import { shortPeso } from "../ceo";
 import { avatarSolid, avatarTone, dayHeading, initials } from "../look";
 import { Donut } from "../team/charts";
-import { count, dayLabel, PageState, peso, manilaDay } from "../ui";
+import { count, dayLabel, PageState, peso, manilaDay, useOpenOnPress } from "../ui";
 import { Figure, type Period, PeriodBox, periodWord as periodWordOf } from "../home/figures";
 import { GoHereFirst, HuddleCard, TodaysPulse } from "./hospital-day";
 import { RxHome } from "./rx";
@@ -40,6 +40,8 @@ import { MyKpis as KpiPanel } from "../kpis/my-kpis";
 import { headsMenuName } from "../menus";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { FieldDayCard } from "../mr/home";
+import { hqName } from "../team/hq-name";
+import { manilaToday } from "../team/range";
 
 const NEWS: Record<StockNews["kind"], { label: string; style: string }> = {
   out: { label: "Out of stock", style: "bg-rose-50 text-rose-700" },
@@ -107,8 +109,16 @@ const KIND_TABS: { key: CustomerKind; label: string }[] = [
 export function MedrepHome() {
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
-  const period = (params.get("period") ?? "today") as Period;
-  const day = params.get("day") ?? "";
+  // An Rx CHC's Home has one period (Aryan, 28 Nov, PLAN 31: no repeats): the orders follow what My
+  // KPIs shows, its day or its month.
+  const followsKpis = me?.channel?.code === "RX";
+  const [kpiPick, setKpiPick] = useState<{ day: string | null; month: string } | null>(null);
+  const today = manilaToday();
+  const period = (
+    followsKpis && kpiPick ? (kpiPick.day === null ? "month" : kpiPick.day === today ? "today" : "day") : (params.get("period") ?? "today")
+  ) as Period;
+  const day = followsKpis && kpiPick ? (kpiPick.day && kpiPick.day !== today ? kpiPick.day : "") : (params.get("day") ?? "");
+  const pickedMonth = followsKpis && kpiPick && kpiPick.day === null ? kpiPick.month : "";
   // Each seat opens on the buyers it serves (Aryan, 19 Nov: every screen by its own work): an Rx
   // CHC's doctors; MD Telesales' and the PAP officer's patients; everyone else's hospitals.
   const [kind, setKind] = useState<CustomerKind>(
@@ -127,8 +137,9 @@ export function MedrepHome() {
     setParams(next, { replace: true });
   };
   const kpis = useQuery({
-    queryKey: ["orders", "kpis", period, day],
-    queryFn: () => api<MyKpis>(`/api/orders/kpis?period=${period}${day ? `&day=${day}` : ""}`),
+    queryKey: ["orders", "kpis", period, day, pickedMonth],
+    queryFn: () =>
+      api<MyKpis>(`/api/orders/kpis?period=${period}${day ? `&day=${day}` : ""}${pickedMonth ? `&month=${pickedMonth}` : ""}`),
     placeholderData: (previous) => previous,
     refetchInterval: 60_000,
   });
@@ -155,7 +166,11 @@ export function MedrepHome() {
   const bidding = me.channel?.code === "BID";
   const data = kpis.data;
   const sales = mine.data?.sales;
-  const periodWord = periodWordOf(period, data?.day ?? null);
+  // A month gone by is said by its name ("October"); else the usual words.
+  const periodWord =
+    pickedMonth && pickedMonth !== today.slice(0, 7)
+      ? new Date(`${pickedMonth}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" })
+      : periodWordOf(period, data?.day ?? null);
 
   return (
     // home-skin: the boxes take the KPI cards' look (styles.css), the page only.
@@ -173,7 +188,8 @@ export function MedrepHome() {
                 {shownChannel(me)}
               </span>
             )}
-            {me.area && <span>{me.area.name}</span>}
+            {/* The HQ in a word for an Rx CHC ("TAFT", never the Zoho-era "RX | TAFT", 28 Nov). */}
+            {me.area && <span>{rx ? hqName(me.area.name, me.name) : me.area.name}</span>}
             {area.data && area.data.line.length > 0 && (
               <span className="text-slate-400">· reports to {area.data.line.join(" · ")}</span>
             )}
@@ -185,7 +201,10 @@ export function MedrepHome() {
       <FieldDayCard />
 
       {/* The hub's My KPIs: sales without VAT against target, the counts, a day's sales (PLAN 23). */}
-      <KpiPanel />
+      <KpiPanel onPeriod={followsKpis ? setKpiPick : undefined} />
+      {/* An Rx CHC's playbook score in one line under My KPIs (it repeated as a second "My KPIs"
+          card, 28 Nov, PLAN 31); My score has the whole of it. */}
+      {rx && data && data.scorecard.status !== "none" && <ScoreLine scorecard={data.scorecard} />}
 
       {/* A Hospital CHC's day starts with the pulse and where to go first (docs/PLAN.md 16.1). */}
       {(hospital || anesthesia) && <TodaysPulse />}
@@ -240,6 +259,8 @@ export function MedrepHome() {
       <PeriodBox
         colours
         title="My orders"
+        picker={!followsKpis}
+        word={followsKpis ? periodWord : undefined}
         period={period}
         day={day}
         shownDay={data?.day}
@@ -275,7 +296,27 @@ export function MedrepHome() {
           { label: "Cancelled", value: data?.cancelled, to: "/orders?stage=all" },
           { label: "New customers", value: data?.newCustomers, sub: "added by you" },
         ]}
-      />
+      >
+        {/* An Rx CHC's period's orders sit in the same box (they were a second "Orders" card). */}
+        {followsKpis && (
+          <div className="border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
+              <h3 className="text-xs font-semibold text-slate-500">
+                The orders{data ? ` · ${count(data.orders.length)}` : ""}
+              </h3>
+              <Link to="/orders" className="text-xs font-medium text-slate-600 hover:text-slate-900">
+                All my orders
+              </Link>
+            </div>
+            <PeriodOrders
+              data={data}
+              failed={kpis.isError}
+              period={period}
+              monthWord={pickedMonth && pickedMonth !== today.slice(0, 7) ? periodWord : undefined}
+            />
+          </div>
+        )}
+      </PeriodBox>
 
       {/* What came from which Division this month (Aryan, 19 Nov: every MedRep's screen says what
           they brought from which channel); each opens those orders. */}
@@ -301,8 +342,9 @@ export function MedrepHome() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
-          {/* The scorecard: the seat's playbook card, this month so far; My score has the whole of it. */}
-          {data && data.scorecard.status !== "none" && (
+          {/* The scorecard: the seat's playbook card, this month so far; My score has the whole of it.
+              An Rx CHC's is one line under My KPIs. */}
+          {!rx && data && data.scorecard.status !== "none" && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white text-slate-600">
@@ -380,7 +422,8 @@ export function MedrepHome() {
             </section>
           )}
 
-          {/* The period's orders. */}
+          {/* The period's orders (an Rx CHC's sit inside My orders above). */}
+          {!followsKpis && (
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
               <h3 className="text-sm font-bold text-slate-900">
@@ -398,67 +441,9 @@ export function MedrepHome() {
                 All my orders
               </Link>
             </header>
-            {!data ? (
-              <div className="px-4 py-6 text-center text-sm text-slate-500">
-                {kpis.isError ? "Couldn't read your orders." : "Reading…"}
-              </div>
-            ) : data.orders.length === 0 ? (
-              // The same words and link, with the receipt drawn above them (Aryan, 26 Nov).
-              <EmptyState
-                title={`No order ${period === "month" ? "this month" : period === "today" ? "today" : "that day"}.`}
-              >
-                <Link
-                  to="/orders/new"
-                  className="font-semibold text-emerald-700 underline-offset-2 hover:underline"
-                >
-                  Place one
-                </Link>
-              </EmptyState>
-            ) : (
-              <ul className="divide-y divide-slate-100">
-                {data.orders.map((order) => (
-                  <li key={order.id}>
-                    <Link
-                      to={`/orders/${order.id}`}
-                      className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50"
-                    >
-                      <span
-                        className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold ${avatarTone(order.customer)}`}
-                      >
-                        {initials(order.customer)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900">
-                            {order.customer}
-                          </span>
-                          <span className="shrink-0 text-[11px] text-slate-400">{order.code}</span>
-                          {order.changed && (
-                            <span className="shrink-0 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
-                              Changed by Mgmt
-                            </span>
-                          )}
-                        </span>
-                        <span className="block truncate text-xs text-slate-500">
-                          {order.lines ?? "—"}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span className="block text-sm font-semibold text-slate-900 tabular-nums">
-                          {peso(order.total)}
-                        </span>
-                        <span
-                          className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_PILL[order.status] ?? ""}`}
-                        >
-                          {order.statusLabel}
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <PeriodOrders data={data} failed={kpis.isError} period={period} />
           </section>
+          )}
 
           {(mine.data?.held ?? []).map((row) => (
             <Link
@@ -630,6 +615,119 @@ export function MedrepHome() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The period's orders, newest first; none: the receipt and "Place one". */
+function PeriodOrders({
+  data,
+  failed,
+  period,
+  monthWord,
+}: {
+  data: MyKpis | undefined;
+  failed: boolean;
+  period: Period;
+  /** A month gone by in words ("October 2026"), when it is shown. */
+  monthWord?: string;
+}) {
+  return (
+    <>
+            {!data ? (
+              <div className="px-4 py-6 text-center text-sm text-slate-500">
+                {failed ? "Couldn't read your orders." : "Reading…"}
+              </div>
+            ) : data.orders.length === 0 ? (
+              // The same words and link, with the receipt drawn above them (Aryan, 26 Nov).
+              <EmptyState
+                title={`No order ${period === "month" ? (monthWord ? `in ${monthWord}` : "this month") : period === "today" ? "today" : "that day"}.`}
+              >
+                <Link
+                  to="/orders/new"
+                  className="font-semibold text-emerald-700 underline-offset-2 hover:underline"
+                >
+                  Place one
+                </Link>
+              </EmptyState>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {data.orders.map((order) => (
+                  <li key={order.id}>
+                    <Link
+                      to={`/orders/${order.id}`}
+                      className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50"
+                    >
+                      <span
+                        className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold ${avatarTone(order.customer)}`}
+                      >
+                        {initials(order.customer)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-2">
+                          <span className="truncate text-sm font-semibold text-slate-900">
+                            {order.customer}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-slate-400">{order.code}</span>
+                          {order.changed && (
+                            <span className="shrink-0 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                              Changed by Mgmt
+                            </span>
+                          )}
+                        </span>
+                        <span className="block truncate text-xs text-slate-500">
+                          {order.lines ?? "—"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-sm font-semibold text-slate-900 tabular-nums">
+                          {peso(order.total)}
+                        </span>
+                        <span
+                          className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_PILL[order.status] ?? ""}`}
+                        >
+                          {order.statusLabel}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          
+    </>
+  );
+}
+
+/** An Rx CHC's playbook score in one line under My KPIs (Aryan, 28 Nov, PLAN 31: it repeated as a
+ *  second "My KPIs" card): the month's total and where it stands; pressed anywhere, My score opens. */
+function ScoreLine({ scorecard }: { scorecard: MyKpis["scorecard"] }) {
+  const open = useOpenOnPress();
+  return (
+    <section
+      aria-label="My score"
+      onClick={open("/my/score")}
+      className="flex cursor-pointer flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:bg-slate-50"
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
+        <Gauge className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-bold text-slate-900">My score · {scorecard.month}</span>
+        <span className="block truncate text-[11px] text-slate-500">
+          {scorecard.card} scorecard, this month so far: {scorecard.kpis.map((kpi) => kpi.code).join(", ")}
+        </span>
+      </span>
+      <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ${SCORE_STATUS[scorecard.status].style}`}>
+        {SCORE_STATUS[scorecard.status].label}
+      </span>
+      <span className="text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+        {scorecard.total}
+        <span className="text-sm font-semibold text-slate-400">/{scorecard.max || 100}</span>
+      </span>
+      <Link to="/my/score" className="text-xs font-semibold text-emerald-700 hover:underline">
+        Open
+      </Link>
+    </section>
   );
 }
 
