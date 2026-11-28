@@ -10,6 +10,7 @@ import {
   divisionOf,
   divisionRule,
   isPatientType,
+  NO_SUB_DIVISION,
   ORDER_SOURCES,
   ORDER_TYPE_HINT,
   ORDER_TYPE_LABEL,
@@ -23,6 +24,7 @@ import {
   subDivisionOfArea,
 } from "@2mg/api/divisions";
 import { formatPhone } from "@2mg/api/phone";
+import { hqName } from "../team/hq-name";
 import type {
   BuyerType,
   Catalogue,
@@ -81,6 +83,14 @@ import { count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
 /** The price a kind of customer usually gets. */
+
+/** The doctor's two ways an RX Business order comes by, as Javed's Home and Headquarters name them
+ *  (28 Nov, PLAN 31): the doctor buys (dispense) or sends a patient (referral). */
+const DOCTOR_WAYS: [source: string, words: string][] = [
+  ["Doctor order", "Doctor dispense: the doctor buys"],
+  ["Patient order referred by doctor", "Doctor referral: a patient the doctor sent"],
+];
+
 const USUAL: Record<CustomerKind, string> = {
   hospital: "hospital",
   doctor: "doctor",
@@ -534,10 +544,16 @@ export function OrderNew({
   // Sub-division shows as it is, B2B's is CRR or NBD; the Headquarter starts as the Division's.
   const pap = orderType === "gl" && PAP_DIVISIONS.includes(pickedDivision);
   const rule = divisionRule(pickedDivision, pap);
-  const sentSub =
-    rule?.sub ??
-    (rule?.subOptions ? (rule.subOptions.includes(pickedSubDivision) ? pickedSubDivision : "") : pickedSubDivision);
-  const shownHq = headquarter ?? rule?.hq ?? "";
+  // RX Business has no Sub-division, and its Headquarter is the MedRep's own HQ, filled by itself
+  // (Aryan, 28 Nov: "the hierarchy is built on the Headquarters"; PLAN 31): TAFT for Marwin.
+  const noSub = NO_SUB_DIVISION.includes(pickedDivision);
+  const sentSub = noSub
+    ? ""
+    : (rule?.sub ??
+      (rule?.subOptions ? (rule.subOptions.includes(pickedSubDivision) ? pickedSubDivision : "") : pickedSubDivision));
+  const ownArea = forRep ? forRep.area : (me?.area?.name ?? null);
+  const ownHq = rule?.ownHq && ownArea ? hqName(ownArea, forRep ? forRep.name : (me?.name ?? null)) : null;
+  const shownHq = ownHq ?? headquarter ?? rule?.hq ?? "";
   // A prescription Division's order (RX Business, MD Telesales) carries the prescription, or says why.
   const rxDivision = RX_DIVISIONS.includes(pickedDivision);
   /** Another Division (or type) picked: its own Sub-division and Headquarter, as the hub does. */
@@ -1268,7 +1284,10 @@ export function OrderNew({
           <span className="min-w-0 shrink text-right text-[11px] leading-tight text-slate-500">
             <span className="block">{dayLabel(manilaToday())}</span>
             <span className="block truncate font-medium text-slate-700">
-              {changing || sentBack ? (changing ?? sentBack)?.medrep : [me?.name, me?.area?.name].filter(Boolean).join(" · ")}
+              {changing || sentBack
+                ? (changing ?? sentBack)?.medrep
+                : // The HQ first, then the person (28 Nov): "TAFT · Marwin Dy", never the Zoho-era "RX | TAFT".
+                  [me?.area?.name ? hqName(me.area.name, me.name) : null, me?.name].filter(Boolean).join(" · ")}
             </span>
           </span>
         }
@@ -1316,6 +1335,7 @@ export function OrderNew({
               </select>
             )}
           </label>
+            {!noSub && (
             <label className="flex flex-col gap-1">
               <Label text="Sub-division" />
               {rule?.sub ? (
@@ -1363,9 +1383,16 @@ export function OrderNew({
                 />
               )}
             </label>
+            )}
             <label className="flex flex-col gap-1">
               <Label text="Headquarter" />
-              {rule?.hqOptions ? (
+              {ownHq ? (
+                // The MedRep's own HQ: it follows where the head puts them (Headquarters).
+                <div className={FIXED} title={forRep ? "Their HQ: the order counts for it." : "Your HQ: the order counts for it."}>
+                  {ownHq}
+                  {forRep ? " · theirs" : " · yours"}
+                </div>
+              ) : rule?.hqOptions ? (
                 <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={FIELD}>
                   <option value="">-- Pick the location --</option>
                   {[...(shownHq && !rule.hqOptions.includes(shownHq) ? [shownHq] : []), ...rule.hqOptions].map((name) => (
@@ -1939,11 +1966,32 @@ export function OrderNew({
               className={FIELD}
             >
               <option value="">-- Pick the source --</option>
-              {ORDER_SOURCES.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {pickedDivision === "RX Business" ? (
+                // The doctor's two ways first, in the words of Javed's screens (28 Nov, PLAN 31); every
+                // other source still one pick away.
+                <>
+                  <optgroup label="The doctor's two ways">
+                    {DOCTOR_WAYS.map(([name, words]) => (
+                      <option key={name} value={name}>
+                        {words}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other sources">
+                    {ORDER_SOURCES.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                ORDER_SOURCES.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))
+              )}
             </select>
             {action.at("source") && <span className="text-xs text-rose-700">{action.at("source")}</span>}
           </label>
@@ -2041,6 +2089,10 @@ export function OrderNew({
             )}
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
+            )}
+            {/* A referral counts on the HQ's doctor list only with its doctor named (28 Nov, PLAN 31). */}
+            {source === "Patient order referred by doctor" && !doctor && !action.at("doctorId") && (
+              <span className="text-xs text-amber-700">Name the doctor who sent them: a referral with no doctor named shows on no doctor's list.</span>
             )}
           </div>
           <label className="col-span-2 flex flex-col gap-1">

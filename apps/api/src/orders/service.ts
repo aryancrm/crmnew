@@ -63,7 +63,17 @@ import type {
   Vat,
 } from "../types";
 import { stuckNow } from "./clock";
-import { DIVISIONS, divisionOf, divisionRule, divisionsOf, isPatientType, subDivisionOfArea, termsOfLabel } from "./divisions";
+import {
+  CHANNEL_DIVISION,
+  DIVISIONS,
+  divisionOf,
+  divisionRule,
+  divisionsOf,
+  isPatientType,
+  NO_SUB_DIVISION,
+  subDivisionOfArea,
+  termsOfLabel,
+} from "./divisions";
 import { logEvent, peso } from "./events";
 import {
   DESK_HOME,
@@ -2147,18 +2157,26 @@ export async function placeOrder(
     (paymentTerm
       ? termsOfLabel(paymentTerm)
       : { terms: customer.paymentTerms, days: customer.paymentDays });
-  const [placer] = await rows<{ division: string | null; area: string | null; title: string | null; seatDivisions: string[] | null }>(
+  const [placer] = await rows<{
+    name: string;
+    division: string | null;
+    channelCode: string | null;
+    area: string | null;
+    title: string | null;
+    seatDivisions: string[] | null;
+  }>(
     db,
     // The division and area are the MedRep's whose order it is (a team lead ordering for Ryan
     // books it under Ryan's channel and area), else the placer's own.
-    sql`select ch.division, a.name as area, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
+    sql`select p.name, ch.division, ch.code as "channelCode", a.name as area, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
       from person p left join channel ch on ch.id = p.channel_id left join area a on a.id = p.area_id where p.id = ${holder?.id ?? me.id}`,
   );
   // The order's Division starts as its person's own and may be any (Aryan, 19 Nov, evening: "the
   // MedRep's screen universal, as the hub's: a hospital MedRep who gets a prescription order
   // picks that Division and its fields follow"). Whatever its Division, the order counts for its
   // MedRep: their own lead and head, their channel, their target.
-  const ownDivisions = divisionsOf(placer?.seatDivisions ?? null, placer?.division ?? null);
+  // The doctors' channel (RX) names no Division: it is RX Business, as the sign-in reads it (28 Nov).
+  const ownDivisions = divisionsOf(placer?.seatDivisions ?? null, placer?.division ?? CHANNEL_DIVISION[placer?.channelCode ?? ""] ?? null);
   // The order counts for the account it is placed from (26 Nov, the backend developer: "the General
   // part is the account's"; it replaces Aryan's 19 Nov "any other Division a pick away"): a seller,
   // or a lead for one of their people, orders in that account's Divisions; another Division's order
@@ -2192,13 +2210,18 @@ export async function placeOrder(
         mine.find((one) => one.subDivision)?.subDivision ??
         rule?.sub ??
         "");
-  const subDivision =
-    accountSub ||
-    (clean(input.subDivision) ??
-      (orderDivision && orderDivision === ownDivisions[0] && (placer?.area || placer?.title)
-        ? subDivisionOfArea(orderDivision, placer?.area, placer?.title)
-        : (rule?.sub ?? null)));
-  const headquarter = clean(input.headquarter) ?? (rule?.hq || null);
+  // RX Business has no Sub-division; its Headquarter is the MedRep's own HQ (28 Nov, PLAN 31): the
+  // order's MedRep's ("RX | TAFT" is TAFT), whatever the form sent, when RX Business is their own
+  // Division; another Division's MedRep (an order the Admin books across) keeps what was sent.
+  const subDivision = NO_SUB_DIVISION.includes(orderDivision ?? "")
+    ? null
+    : accountSub ||
+      (clean(input.subDivision) ??
+        (orderDivision && orderDivision === ownDivisions[0] && (placer?.area || placer?.title)
+          ? subDivisionOfArea(orderDivision, placer?.area, placer?.title)
+          : (rule?.sub ?? null)));
+  const ownHq = rule?.ownHq && placer?.area && orderDivision !== null && ownDivisions.includes(orderDivision);
+  const headquarter = ownHq && placer?.area ? hqOf(placer.area, placer.name) : (clean(input.headquarter) ?? (rule?.hq || null));
   const status: OrderStatus = manages ? afterApproval(terms.terms) : "pending_approval";
 
   return db.transaction(async (tx) => {
@@ -2851,7 +2874,7 @@ export async function reviseOrder(
       customerPo: clean(input.customerPo),
       note: clean(input.note),
       division: division ?? order.division,
-      subDivision: clean(input.subDivision) ?? order.subDivision,
+      subDivision: NO_SUB_DIVISION.includes(division ?? order.division ?? "") ? null : (clean(input.subDivision) ?? order.subDivision),
     };
     const WORDS: Record<keyof typeof next, string> = {
       paymentTerm: "payment terms",
@@ -2992,7 +3015,7 @@ export async function saveOrderDetails(
       );
     const next = {
       division,
-      subDivision: clean(input.subDivision),
+      subDivision: NO_SUB_DIVISION.includes(division ?? "") ? null : clean(input.subDivision),
       paymentTerm: clean(input.paymentTerm),
       receiver: clean(input.receiver),
       receiverPhone: clean(input.receiverPhone),

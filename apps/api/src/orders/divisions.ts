@@ -63,12 +63,16 @@ export const DIVISION_BUYERS: Record<string, string[]> = {
   MT: ["drugstore", "distributor"],
 };
 
+/** The Divisions whose orders carry no Sub-division: RX Business goes by its Headquarters, the
+ *  order's HQ being its MedRep's own (Aryan, 28 Nov: "the organisation chart, URO and Bone Care, is
+ *  gone; the hierarchy is built on the Headquarters"; PLAN 31). */
+export const NO_SUB_DIVISION = ["RX Business"];
+
 /** The named Sub-divisions of the Divisions that have them: suggestions, never enforced. B2B's
- *  two are its teams, as the hub has them (CRR keeps accounts buying, NBD finds new ones). */
+ *  two are its teams, as the hub has them (CRR keeps accounts buying, NBD finds new ones). RX
+ *  Business has none (NO_SUB_DIVISION): the hub's URO, STC and B&B places it had are gone. */
 export const SUB_DIVISIONS: Record<string, string[]> = {
   B2B: ["CRR", "NBD"],
-  // The hub's URO, STC and B&B places, together.
-  "RX Business": ["CEBU", "COMMONWEALTH", "DAVAO", "E. RODRIGUEZ", "EAST AVE", "KALAW", "NCL", "SOUTH LUZON", "TAFT", "TMC ORTIGAS"],
   HOSP: [
     "GENSAN",
     "PALAWAN",
@@ -149,7 +153,8 @@ export function divisionOfChannel(code: string | null | undefined): string {
 /** The hub's rule for what an order's Division brings with it (getmeds-frontend OrderForm.jsx
  *  divisionRule, 2 Oct 2026; Aryan, 19 Nov: "as soon as the MedRep puts the Division, the fields
  *  follow"), on the tracker's channels: the Sub-division (fixed, or CRR / NBD) and the Headquarter
- *  (filled, editable; RX Business picks its place, as the hub's URO, STC and B&B did). A
+ *  (filled, editable). RX Business has no Sub-division and its Headquarter is the MedRep's own HQ,
+ *  filled by itself (`ownHq`, 28 Nov, PLAN 31): no more picking the hub's places. A
  *  patient-assistance order (a guarantee letter) in RX Business, MD Telesales or HOSP (the hub's
  *  B&B, URO, STC, B2C and HOS) is Telesales / Telesales. Null: the Sub-division and Headquarter are
  *  typed. */
@@ -162,10 +167,10 @@ export const RX_DIVISIONS = ["RX Business", "MD Telesales"];
 export function divisionRule(
   division: string | null | undefined,
   pap: boolean,
-): { sub?: string; subOptions?: string[]; hq: string; hqOptions?: string[] } | null {
+): { sub?: string; subOptions?: string[]; hq: string; hqOptions?: string[]; ownHq?: boolean } | null {
   if (!division) return null;
   if (pap && PAP_DIVISIONS.includes(division)) return { sub: "Telesales", hq: "Telesales" };
-  if (division === "RX Business") return { sub: "MD Telesales", hq: "", hqOptions: SUB_DIVISIONS[division] ?? [] };
+  if (division === "RX Business") return { hq: "", ownHq: true };
   // The hub's B2C (walked on localhost, 23 Nov): MD Telesales / B2C.
   if (division === "MD Telesales") return { sub: "MD Telesales", hq: "B2C" };
   if (division === "HOSP") return { sub: "Hospital", hq: "N/A" };
@@ -180,6 +185,7 @@ export function subDivisionOfArea(
   area: string | null | undefined,
   title?: string | null,
 ): string {
+  if (NO_SUB_DIVISION.includes(division)) return "";
   // B2B's are its two teams, never a place: the seat's own (an NBD's, a CRR's), else blank.
   if (division === "B2B") {
     const said = `${area ?? ""} ${title ?? ""}`;

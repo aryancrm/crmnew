@@ -13,6 +13,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
+import { addPerson, projectOrg } from "../org/service";
 import type { CustomerDetail, Me, OrderAssignment, OrderDetail, OrgTree } from "../types";
 
 const PASSWORD = "test-password-1";
@@ -121,10 +122,55 @@ describe("an order's Division", () => {
     });
     expect(placed.status, await placed.clone().text()).toBe(200);
     const detail = await read<OrderDetail>("admin", `/api/orders/${((await placed.json()) as { id: number }).id}`);
-    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: "MD Telesales", headquarter: "TAFT" });
+    // RX Business has no Sub-division (28 Nov, PLAN 31); the Admin, with no HQ of their own, keeps the one sent.
+    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
     const rx = detail.paperList.find((row) => row.kind === "prescription");
     expect(rx?.needed).toBe(true);
     expect(rx?.why).toContain("The doctor sends it before delivery");
+  });
+
+  it("gives an Rx MedRep's order their own HQ and no Sub-division, whatever the form sends (28 Nov, PLAN 31)", async () => {
+    const [ceo] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where role = 'ceo' limit 1`);
+    const [line] = await rows<{ id: number }>(
+      db,
+      sql`select u.id::int as id from org_unit u join org_unit p on p.id = u.parent_id
+        where p.name = 'Prescription Business' and u.name = 'Doctor dispensing' limit 1`,
+    );
+    await addPerson(db, { id: ceo?.id, name: ceo?.name, role: "ceo" } as Me, {
+      name: "Rhea Taft",
+      email: "rhea@2mg.test",
+      unitId: line?.id as number,
+      title: "Rx CHC",
+      module: "medrep",
+      newArea: { name: "RX | TAFT", cities: [] },
+      password: PASSWORD,
+      startsOn: "2025-06-01",
+    });
+    await db.execute(sql`update person set must_change_password = false where email = 'rhea@2mg.test'`);
+    await projectOrg(db);
+    const login = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "rhea@2mg.test", password: PASSWORD }),
+    });
+    expect(login.status).toBe(200);
+    cookies.rhea = login.headers.get("set-cookie")?.split(";")[0] as string;
+    const made = await post("rhea", "/api/customers", { kind: "doctor", name: "Dr. Taft Hq", phone: "09175550199", licenceNo: "5550199", noEmail: true });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const doctor = ((await made.json()) as { id: number }).id;
+    // The old form's pick and Sub-division are not taken: the order is TAFT's, with no Sub-division.
+    const placed = await post("rhea", "/api/orders", {
+      customerId: doctor,
+      division: "RX Business",
+      subDivision: "MD Telesales",
+      headquarter: "NCL",
+      type: "no_po",
+      noRxReason: "The clinic keeps stock for its patients",
+      items: [{ medicineId: medicine, qty: 1, priceKind: "doctor" }],
+    });
+    expect(placed.status, await placed.clone().text()).toBe(200);
+    const detail = await read<OrderDetail>("rhea", `/api/orders/${((await placed.json()) as { id: number }).id}`);
+    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
   });
 
   it("takes only the sales tracker's eight channels, reading a hub word as its channel", async () => {

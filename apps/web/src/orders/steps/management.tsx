@@ -2,7 +2,7 @@
 // documents, medicines and price, stock and warehouse, customer and licence, approve), what each
 // found, and Approve, Send back, Reject; the warehouse it ships from; the order's details.
 
-import { DIVISIONS, divisionOf, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel } from "@2mg/api/divisions";
+import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, CircleX, PencilLine, TriangleAlert, Undo2 } from "lucide-react";
@@ -510,7 +510,8 @@ function CompleteDetails({ data }: { data: OrderDetail }) {
             ))}
           </select>
         </label>
-        {(SUB_DIVISIONS[value.division] ?? []).length > 0 ? (
+        {/* RX Business has none: its orders go by their MedRep's HQ (28 Nov, PLAN 31). */}
+        {NO_SUB_DIVISION.includes(value.division) ? null : (SUB_DIVISIONS[value.division] ?? []).length > 0 ? (
           <label className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-slate-600">Sub-division</span>
             <select
@@ -538,7 +539,7 @@ function CompleteDetails({ data }: { data: OrderDetail }) {
         <p className="-mt-1 text-xs text-slate-500 sm:col-span-2">
           Division: the sales tracker's channel the order counts for (RX Business and MD Telesales,
           Javed's; B2B, BID and CLIDP, Subir's; TeleSales and HOSP, Vanessa's; MT, Mhalou's).
-          Sub-division: the area within it.
+          Sub-division: the area within it (none for RX Business: its orders go by the MedRep's HQ).
         </p>
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">Payment terms</span>
