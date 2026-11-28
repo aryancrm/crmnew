@@ -28,8 +28,8 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useState } from "react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
@@ -440,9 +440,26 @@ const whoLine = (visit: VisitCard) =>
  *  visits to pick from (or someone not on the list), then what is done, then Stop working. */
 function Now({ data }: { data: MrHome }) {
   const navigate = useNavigate();
-  const [adding, setAdding] = useState(false);
   const day = data.day;
   const at = data.visits.find((one) => one.status === "planned" && one.checkedInAt);
+  // "Log the call" on the Home's route (28 Nov): today's visit to that doctor, picked already; not
+  // while another call is open (it is closed first).
+  const [params, setParams] = useSearchParams();
+  const callFor = Number(params.get("call")) || null;
+  // Already on today's visits: that visit opens (one visit to a customer a day).
+  const already = callFor ? data.visits.find((one) => one.client.id === callFor) : undefined;
+  useEffect(() => {
+    if (already) navigate(`/visits/${already.id}`, { replace: true });
+  }, [already, navigate]);
+  const [adding, setAdding] = useState(Boolean(callFor) && !at && !already);
+  const stopAdding = () => {
+    setAdding(false);
+    if (callFor) {
+      const next = new URLSearchParams(params);
+      next.delete("call");
+      setParams(next, { replace: true });
+    }
+  };
   const open = data.visits.filter((one) => one.status === "planned" && !one.checkedInAt);
   const over = data.visits.filter((one) => one.status !== "planned");
   return (
@@ -520,7 +537,15 @@ function Now({ data }: { data: MrHome }) {
         </Button>
       )}
 
-      {adding && <AddVisitsDialog day={data.today} today thenOpen onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddVisitsDialog
+          day={data.today}
+          today
+          thenOpen
+          {...(callFor ? { preset: [callFor], kind: "doctor" as const, keepPicker: true } : {})}
+          onClose={stopAdding}
+        />
+      )}
     </section>
   );
 }

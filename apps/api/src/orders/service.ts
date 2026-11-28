@@ -965,7 +965,8 @@ function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[]): strin
     case "finance_check":
       return "Finance is checking the payment";
     case "ready_for_invoice":
-      return "Finance is making the invoice";
+      // The invoice is made when Management approves; Finance checks what is owed, then Dispatch (28 Nov).
+      return "Finance is checking it, then Dispatch";
     case "ready_for_dispatch":
       return "Dispatch is packing it";
     case "packing":

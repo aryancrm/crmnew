@@ -2913,6 +2913,8 @@ export function OrderNew({
                   ["Division", [pickedDivision, pickedSubDivision].filter(Boolean).join(" · ")],
                   ["Pays", paymentTerm || terms],
                   ["Source", source],
+                  // The doctor who sent them, or who is named on it (28 Nov: the window left it out).
+                  ...(doctor ? ([[source === REFERRAL_SOURCE ? "Sent by" : "Doctor", doctor.name]] as const) : []),
                   ["Date needed", expectedOn ? dayLabel(expectedOn) : ""],
                   ["Deliver to", address],
                   [
@@ -2921,6 +2923,9 @@ export function OrderNew({
                       ...Object.entries(papers)
                         .filter(([, file]) => file)
                         .map(([kind]) => PAPERS.find((paper) => paper.kind === kind)?.label ?? kind),
+                      ...(rxDivision && !forPatient && !papers.prescription && !onFile.has("prescription") && noRxReason.trim()
+                        ? [`no prescription: ${noRxReason.trim()}`]
+                        : []),
                       ...(proofMissing && noProof && !papers.payment_proof
                         ? [`no proof: ${NO_PROOF_REASONS.find((one) => one.value === noProof)?.label}`]
                         : []),

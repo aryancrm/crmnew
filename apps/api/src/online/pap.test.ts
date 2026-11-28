@@ -462,8 +462,13 @@ describe("PAP cases", () => {
     expect(((await without.json()) as { error: { field?: string } }).error.field).toBe("doctorId");
     const handed = await post("ryan", "/api/leads/hand-to-pap", { name: "Lito Cruz", phone: "0918 222 3333", agency: "dswd", doctorId: doctor?.id });
     expect(handed.status, await handed.clone().text()).toBe(200);
-    await db.execute(sql`update person set channel_id = ${ryan?.channelId} where id = ${ryan?.id}`);
     const id = ((await handed.json()) as { id: number }).id;
+    // On the Rx CHC's Home: their patient with PAP, waiting for the letter (it read 0: only cases
+    // assigned to them counted, and every one is PAP's since 22 Nov).
+    const day = await read<{ pap: { pending: number; rows: { leadId: number }[] } }>("ryan", "/api/rx/day");
+    expect(day.pap.rows.map((row) => row.leadId)).toContain(id);
+    expect(day.pap.pending).toBeGreaterThanOrEqual(1);
+    await db.execute(sql`update person set channel_id = ${ryan?.channelId} where id = ${ryan?.id}`);
     expect((await lead("paula", id)).lead.doctor).toBe(doctor?.name);
 
     // PAP works it to the order: the order names the doctor and counts for Ryan.

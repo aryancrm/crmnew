@@ -13,6 +13,11 @@ import { seatWords } from "../seat-words";
 import { shortPeso } from "../ceo";
 import { CARD, count, dayLabel, PageHead, PageState, Tabs } from "../ui";
 import { EmptyState } from "../no-results";
+import { hqName } from "../team/hq-name";
+
+/** An area as its HQ in a word ("RX | TAFT" → TAFT: no Zoho-era names, 28 Nov); a name with no
+ *  parts as it is. */
+const hqOf = (area: string | null, seller: string | null) => (area && area.includes("|") ? hqName(area, seller) : area);
 
 const STATE_SUB: Record<ReorderState, string> = {
   soon: "Their refill falls in the next two days: reach them before they run out.",
@@ -59,7 +64,8 @@ export function ToCallPage() {
     setParams(copy, { replace: true });
   };
   const of = (key: ReorderState | "ok") => data.counts.find((one) => one.state === key);
-  const areaName = area ? data.areas.find((one) => String(one.areaId) === area)?.area : null;
+  const picked = area ? data.areas.find((one) => String(one.areaId) === area) : null;
+  const areaName = picked ? hqOf(picked.area, picked.seller) : null;
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -135,7 +141,7 @@ export function ToCallPage() {
                 {!own && (
                   <td className="px-3 py-2.5 text-slate-600">
                     {row.seller ?? <span className="text-slate-400">No seller</span>}
-                    {row.area && <div className="text-[11.5px] text-slate-400">{row.area}</div>}
+                    {row.area && <div className="text-[11.5px] text-slate-400">{hqOf(row.area, row.seller)}</div>}
                   </td>
                 )}
                 <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">
@@ -199,7 +205,7 @@ export function ToCallPage() {
                   <td className="px-4 py-2">
                     {row.areaId ? (
                       <button type="button" className="font-semibold text-slate-900 hover:underline" onClick={() => set("area", String(row.areaId))}>
-                        {row.area}
+                        {hqOf(row.area, row.seller)}
                       </button>
                     ) : (
                       <span className="font-semibold text-slate-500">{row.area}</span>

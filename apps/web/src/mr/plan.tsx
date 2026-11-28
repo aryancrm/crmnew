@@ -330,6 +330,7 @@ export function AddVisitsDialog({
   today: forToday,
   fixedDay,
   thenOpen,
+  keepPicker,
   onClose,
 }: {
   day: string;
@@ -343,6 +344,8 @@ export function AddVisitsDialog({
   /** The tour plan's day: the day isn't asked. */
   fixedDay?: boolean;
   thenOpen?: boolean;
+  /** The list stays on screen with the preset ticked (the Home's "Log the call": whom it is shows). */
+  keepPicker?: boolean;
   onClose: () => void;
 }) {
   const queries = useQueryClient();
@@ -366,7 +369,7 @@ export function AddVisitsDialog({
     placeholderData: (previous) => previous,
   });
   const allCities = useQuery({ queryKey: ["mr", "cities"], queryFn: () => api<{ cities: string[] }>("/api/mr/cities"), staleTime: 5 * 60_000 });
-  const presetOnly = Boolean(preset?.length);
+  const presetOnly = Boolean(preset?.length) && !keepPicker;
   const dayAsked = !forToday && !fixedDay;
   // Why is asked once today's work has started, or once the month's plan is approved (the API says so too).
   const needWhy = Boolean(approved) || (day === today && Boolean(home.data?.day)) || Boolean(action.at("why"));

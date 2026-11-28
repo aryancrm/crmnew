@@ -208,7 +208,9 @@ export async function measure(
     const [rx] = await rows<{ approved: number; visited: number; listed: number; listedVisited: number }>(
       db,
       sql`select
-          (select count(*) from lead l where l.assigned_to = ${personId} and l.road = 'gl'
+          -- Their patients' letters: on the cases they handed to PAP too (PAP works them; the sale
+          -- and the letter stay theirs, 28 Nov).
+          (select count(*) from lead l where (l.assigned_to = ${personId} or l.origin_person_id = ${personId}) and l.road = 'gl'
             and l.gl_letter_on between ${first}::date and ${upTo}::date)::int as approved,
           (select count(distinct v.customer_id) from visit v join customer c on c.id = v.customer_id
             where v.person_id = ${personId} and v.status = 'done' and c.kind = 'doctor'

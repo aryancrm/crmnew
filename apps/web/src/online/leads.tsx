@@ -387,9 +387,18 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
               </NoResults>
             ) : data.queue === "active" ? (
               pap ? (
-                <EmptyState title="No open PAP case.">
-                  Add one with New PAP case: the patient, the agency (DSWD, PCSO…), then the guarantee letter's papers.
-                </EmptyState>
+                // Only PAP opens a case itself; a seller hands the patient over (28 Nov: it told
+                // everyone to press a New PAP case they don't have).
+                data.can.add ? (
+                  <EmptyState title="No open PAP case.">
+                    Add one with New PAP case: the patient, the agency (DSWD, PCSO…), then the guarantee letter's papers.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No patient with PAP now.">
+                    A patient paying by a guarantee letter goes to PAP: pick Guarantee letter on the enquiry, or Hand to PAP on a new
+                    order. They show here while PAP works them; the sale stays yours.
+                  </EmptyState>
+                )
               ) : (
                 <EmptyState title="No open enquiry.">Add one with New lead.</EmptyState>
               )

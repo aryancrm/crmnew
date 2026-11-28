@@ -119,7 +119,8 @@ export function RxHome() {
                     <Phone className="size-3" /> Call
                   </a>
                 )}
-                <Link to="/visits" className="rounded-lg bg-brand px-2 py-1 text-[12px] font-semibold text-white">
+                {/* Today's visit to this doctor on My day (it opened the list of past calls, 28 Nov). */}
+                <Link to={`/field?call=${doctor.customerId}`} className="rounded-lg bg-brand px-2 py-1 text-[12px] font-semibold text-white">
                   Log the call
                 </Link>
               </li>

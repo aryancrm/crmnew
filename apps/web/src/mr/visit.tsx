@@ -359,6 +359,12 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
       navigate("/field");
     });
   const isMet = meeting === "met";
+  const stillToAnswer = [
+    ...(meeting ? [] : ["did you meet them"]),
+    ...(isMet && !nature ? ["visit nature"] : []),
+    ...(outcome ? [] : ["what came of it"]),
+    ...(productive ? [] : ["was the call productive"]),
+  ];
   return (
     <>
       <Step n={3} title="What happened? (the call)">
@@ -560,9 +566,13 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
           </Label>
           <Photos data={data} />
           <Problem message={action.general(["meeting", "nature", "outcome", "productive", "chanceAmount", "chanceOn", "followUp", "nextDay"])} />
-          <Button variant="primary" className="w-full" disabled={action.busy || !meeting || !outcome || !productive || (isMet && !nature)} onClick={close}>
+          <Button variant="primary" className="w-full" disabled={action.busy || stillToAnswer.length > 0} onClick={close}>
             <Check size={16} /> {action.busy ? "Closing…" : "Close the call"}
           </Button>
+          {/* What keeps it grey, said (28 Nov: it stayed grey without a word). */}
+          {stillToAnswer.length > 0 && !action.busy && (
+            <p className="text-center text-[12px] font-medium text-amber-700">Still to answer: {stillToAnswer.join(", ")}.</p>
+          )}
           <p className="text-center text-[11px] text-slate-500">Your phone's place and the time are kept when you close.</p>
         </div>
       </Step>

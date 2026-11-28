@@ -73,11 +73,13 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
     due: doctor.tier ? TIER_VISITS[doctor.tier as 1 | 2 | 3] : 0,
     light: (doctor.refillOn && doctor.refillOn <= soon ? "red" : doctor.lastMonth && !doctor.thisMonth ? "yellow" : "green") as "red" | "yellow" | "green",
   }));
+  // Their guarantee-letter patients: since 22 Nov every one is handed to PAP, who works the case,
+  // and stays theirs (the case's "came from"); they read 0 before (28 Nov).
   const pap = await rows<RxDay["pap"]["rows"][number]>(
     db,
     sql`select l.id::int as "leadId", coalesce(l.patient_name, l.name) as patient, l.agency,
         to_char(l.gl_applied_on, 'YYYY-MM-DD') as "appliedOn", to_char(l.gl_letter_on, 'YYYY-MM-DD') as "letterOn"
-      from lead l where l.assigned_to = ${me.id} and l.road = 'gl' and l.state = 'open'
+      from lead l where (l.assigned_to = ${me.id} or l.origin_person_id = ${me.id}) and l.road = 'gl' and l.state = 'open'
         and (l.gl_letter_on is null or l.gl_letter_on >= ${first}::date)
       order by l.gl_letter_on nulls first, l.gl_applied_on nulls last limit 50`,
   );

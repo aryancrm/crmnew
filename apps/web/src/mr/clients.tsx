@@ -147,7 +147,10 @@ export function MrClientsPage() {
         </div>
       )}
       {scope === "team" && <TeamSwitch field />}
-      <div className="text-sm font-medium text-slate-900">All ({data.rows.length}{data.more ? "+" : ""})</div>
+      <div className="text-sm font-medium text-slate-900">
+        {kind === "all" ? "All" : TAB_WORDS[kind]} ({data.rows.length}
+        {data.more ? "+" : ""})
+      </div>
       {/* The customers as cards in the order cards' style, four to a row (Aryan, 27 Nov): a black
           initials circle, the name, its code, a solid pill for its kind with its city, the orders
           and what they owe, then under a thin line who visits and when. Pressing one opens the same
@@ -164,7 +167,10 @@ export function MrClientsPage() {
                 : one.customerKind === "drugstore"
                   ? "bg-amber-600"
                   : "bg-slate-700";
-          const details = [one.category ? `Category ${one.category}` : null, one.specialty, one.detail].filter(Boolean).join(" · ");
+          // Not the kind again ("Patient" under the Patient pill, 28 Nov).
+          const details = [one.category ? `Category ${one.category}` : null, one.specialty, one.detail]
+            .filter((part): part is string => Boolean(part) && part?.toLowerCase() !== kindWord.toLowerCase())
+            .join(" · ");
           return (
             <li key={one.id} className="min-w-0">
               <button
