@@ -1,4 +1,4 @@
-// The field's visits (SEFMED's Visits, docs/PLAN.md 22), on the CRM's own visits: tabs KOLs ·
+// The field's visits (SEFMED's Visits, docs/PLAN.md 22), on the CRM's own visits: tabs All · KOLs ·
 // Hospitals · KBLs, a day or a month, the state (New, At the place, Closed, Skipped, Missed) with
 // counts; each card opens the visit. A MedRep adds visits (on the day itself with why); a team lead
 // picks one of the team or everyone (the team switch narrows it), the head and the CEO the same.
@@ -17,10 +17,19 @@ import { AddVisitsDialog } from "./plan";
 import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMrMe } from "./parts";
 import { EmptyState } from "../no-results";
 
+/** All kinds first, then the three. */
+type KindTab = ClientKind | "all";
+const KIND_TAB_KEYS: KindTab[] = ["all", ...CLIENT_KINDS];
+
 export function MrVisitsPage() {
   const [params, setParams] = useSearchParams();
   const mr = useMrMe();
-  const kind = (params.get("kind") as ClientKind) ?? "doctor";
+  // Opens on every kind together (28 Nov, the flow): the Home's "Visits closed", a person's row in
+  // Field this month, Team today's Call Champion and a MedRep's own "Visits · N today" each count
+  // every kind, and the list opened on the doctors only (2 of 3 on the copy). KOLs, Hospitals and
+  // KBLs are a press away.
+  const asked = params.get("kind");
+  const kind: KindTab = KIND_TAB_KEYS.includes(asked as KindTab) ? (asked as KindTab) : "all";
   const month = params.get("month");
   const day = params.get("day");
   const person = params.get("person");
@@ -60,15 +69,17 @@ export function MrVisitsPage() {
           )
         }
       />
+      {/* Four on a phone's width without breaking a word: each keeps to one line (28 Nov). */}
       <div className="flex rounded-full bg-sky-600 p-1">
-        {CLIENT_KINDS.map((one) => (
+        {KIND_TAB_KEYS.map((one) => (
           <button
             key={one}
             type="button"
-            onClick={() => set({ kind: one })}
-            className={`flex-1 rounded-full px-3 py-2 text-sm font-bold ${kind === one ? "bg-white text-sky-800" : "text-white"}`}
+            onClick={() => set({ kind: one === "all" ? null : one })}
+            className={`flex-1 rounded-full px-2 py-2 text-[13px] font-bold whitespace-nowrap sm:px-3 sm:text-sm ${kind === one ? "bg-white text-sky-800" : "text-white"}`}
           >
-            {KIND_TABS[one]} <span className="text-xs opacity-70">({data.counts[one]})</span>
+            {one === "all" ? "All" : KIND_TABS[one]}{" "}
+            <span className="text-xs opacity-70">({one === "all" ? data.counts.doctor + data.counts.hospital + data.counts.firm : data.counts[one]})</span>
           </button>
         ))}
       </div>
@@ -142,7 +153,7 @@ export function MrVisitsPage() {
       </ul>
       {shown.length === 0 && (
         <div className={CARD}>
-          <EmptyState title={<>No {KIND_TABS[kind]} visits here.</>}>
+          <EmptyState title={kind === "all" ? "No visits here." : <>No {KIND_TABS[kind]} visits here.</>}>
             Visits on this day or month show here. Try another state or day.{" "}
             {data.can.work && (
               <button type="button" className="font-semibold text-sky-700" onClick={() => setAdding(true)}>Add a visit</button>
@@ -150,7 +161,7 @@ export function MrVisitsPage() {
           </EmptyState>
         </div>
       )}
-      {adding && <AddVisitsDialog day={data.day && data.day >= data.today ? data.day : data.today} kind={params.get("kind") ? kind : undefined} onClose={() => setAdding(false)} />}
+      {adding && <AddVisitsDialog day={data.day && data.day >= data.today ? data.day : data.today} kind={kind === "all" ? undefined : kind} onClose={() => setAdding(false)} />}
     </div>
   );
 }

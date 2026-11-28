@@ -58,7 +58,8 @@ export function HeadquartersPage() {
       },
       { replace: true },
     );
-  const [doctor, setDoctor] = useState<HqDoctor | null>(null);
+  // The doctor whose orders are open: from an HQ's lists, or from this month's list under the figures.
+  const [doctor, setDoctor] = useState<{ key: string; name: string; hospital: string | null } | null>(null);
   // Prescription sales' own parts, merged here (Aryan, 28 Nov, PLAN 263): how many doctors wrote this
   // month and how many for the first time, the team's and each HQ's; the top doctors of all HQs.
   const rx = useQuery({ queryKey: ["rx", "business", ""], queryFn: () => api<RxBusiness>("/api/rx/business") });
@@ -130,6 +131,11 @@ export function HeadquartersPage() {
           </div>
         </section>
       )}
+      {/* Who those doctors are, by name and HQ, one press from the figures (28 Nov, the flow: it took
+          up to 11 presses, HQ by HQ). The same doctors the two figures count. */}
+      {data.month === current && (data.prescribers ?? []).length > 0 && (
+        <Prescribers list={data.prescribers} onDoctor={(one) => setDoctor({ key: one.key, name: one.name, hospital: null })} />
+      )}
 
       {count_ === 0 ? (
         <section className={`${CARD} px-5 py-8 text-center text-sm text-slate-500`}>No headquarters in your team yet.</section>
@@ -148,7 +154,7 @@ export function HeadquartersPage() {
                 </span>
               </header>
 
-              <Row hqs={channel.hqs} picked={picked} pace={pace} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
+              <Row hqs={channel.hqs} picked={picked} pace={pace} walk={walk} onPick={(seatId) => setPicked(picked === seatId ? null : seatId)} />
 
               {chosen?.online ? (
                 // MD Telesales' ON SITE people work the Online desk, not doctors (Aryan, 28 Nov).
@@ -225,9 +231,12 @@ const slashBreaks = (name: string) =>
     </Fragment>
   ));
 
-/** The channel's HQs across, a line from each down to the person working it. */
-function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; onPick: (seatId: number) => void; pace: number }) {
+/** The channel's HQs across, a line from each down to the person working it; under the person, their
+ *  page in one press (28 Nov, the flow: it took two, the HQ and then their name). */
+function Row({ hqs, picked, onPick, pace, walk }: { hqs: Hq[]; picked: number | null; onPick: (seatId: number) => void; pace: number; walk: number[] }) {
   const half = `${50 / Math.max(1, hqs.length)}%`;
+  // The person's page knows its way back here (this HQ and month as they are) and walks the HQs.
+  const { search } = useLocation();
   return (
     <div className="overflow-x-auto px-4 pt-5 pb-4 sm:px-5">
       {/* Each column at least as wide as its longest word, so an HQ's name never breaks inside a
@@ -279,11 +288,72 @@ function Row({ hqs, picked, onPick, pace }: { hqs: Hq[]; picked: number | null; 
               >
                 {hq.person ?? "Empty"}
               </button>
+              {hq.person && (
+                <Link
+                  to={`/my-team/seat/${hq.seatId}`}
+                  state={{ from: `/headquarters${search}`, walk }}
+                  title={`${hq.person}'s page`}
+                  className="mt-1 rounded px-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                >
+                  Page →
+                </Link>
+              )}
             </div>
           );
         })}
       </div>
     </div>
+  );
+}
+
+/** This month's prescribing doctors by name, each with their HQ (28 Nov, the flow): the very doctors
+ *  the two figures above count, the biggest first; a press opens all their orders. */
+function Prescribers({ list, onDoctor }: { list: Headquarters["prescribers"]; onDoctor: (one: Headquarters["prescribers"][number]) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? list : list.slice(0, 12);
+  const fresh = list.filter((one) => one.isNew).length;
+  return (
+    <section aria-label="Doctors who wrote this month" className={`${CARD} min-w-0`}>
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-slate-100 px-4 py-2.5">
+        <h2 className="text-[14px] font-semibold text-slate-900">
+          Who wrote this month{" "}
+          <span className="font-normal text-slate-500">
+            · {count(list.length, "doctor")}, {fresh} new
+          </span>
+        </h2>
+        <p className="text-[12px] text-slate-500">Press a doctor for all their orders</p>
+      </header>
+      <ul className="grid sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((one) => (
+          <li key={one.key} className="min-w-0">
+            <button type="button" onClick={() => onDoctor(one)} className="flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-slate-50">
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[13px] font-semibold text-slate-900">{one.name}</span>
+                  {one.isNew && (
+                    <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                      New
+                    </span>
+                  )}
+                </span>
+                <span className="block truncate text-[11.5px] text-slate-500">{one.hqs.join(" · ")}</span>
+              </span>
+              <span className="shrink-0 text-right text-[12px] tabular-nums">
+                <span className="block font-semibold text-slate-900" title={exactPeso(one.value)}>
+                  {shortPeso(one.value)}
+                </span>
+                <span className="block text-slate-500">{count(one.orders, "order")}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {list.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)} className="w-full border-t border-slate-100 px-4 py-2 text-[12.5px] font-semibold text-emerald-700 hover:bg-slate-50">
+          Show all {list.length}
+        </button>
+      )}
+    </section>
   );
 }
 

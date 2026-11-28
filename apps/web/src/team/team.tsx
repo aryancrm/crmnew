@@ -178,22 +178,19 @@ export function TeamSalesPage() {
       {!whole && rxMentor && <MyKpis month={data.month < current ? data.month : undefined} />}
       {/* The month at a glance under My KPIs, without what My KPIs says (28 Nov, his plan's point 1). */}
       {!whole && rxMentor && data.month === current && <HeadGlance board={board.data} />}
-      {/* First, as his plan's Home has them (Aryan, 28 Nov, PLAN 259): how the month's orders came
-          (doctor referral, doctor dispense, guarantee letters, others), then the team's tree (each
-          HQ and who works it; the channels' tiles a press away). */}
-      {!whole && <OrderWaysCard month={asked} />}
-      {/* The last six months by way (point 6); a month opens its own Home. */}
-      {!whole && rxMentor && <MonthsCard month={asked} />}
       {/* Where his team's orders stand now, as on the CEO's Home (Aryan, 28 Nov: "the CEO's Home shows
-          which order is at Management, which at Finance; it should show on Javed's too", PLAN 274). */}
+          which order is at Management, which at Finance; it should show on Javed's too", PLAN 274).
+          Right under the five numbers (28 Nov, the flow: his morning check of what is stuck comes
+          first; it sat below the month's ways and the six months, a screen down). */}
       {!whole && rxMentor && board.data && ordersNow && (
         // The whole card opens the team's orders, and each desk's count its own orders (28 Nov, the
         // walk: only the corner link opened, and the desks' counts opened nothing).
-        <div onClick={openOnPress("/orders")} className="cursor-pointer">
+        // The open orders are the Business orders' "Open now" tab, the same count (28 Nov, the flow).
+        <div onClick={openOnPress("/orders?stage=open")} className="cursor-pointer">
         <OrdersNowCard
           board={board.data}
           title="Orders right now"
-          to="/orders"
+          to="/orders?stage=open"
           desks={DESK_ORDERS}
           head={
             <>
@@ -208,6 +205,12 @@ export function TeamSalesPage() {
         />
         </div>
       )}
+      {/* Then, as his plan's Home has them (Aryan, 28 Nov, PLAN 259): how the month's orders came
+          (doctor referral, doctor dispense, guarantee letters, others), then the team's tree (each
+          HQ and who works it; the channels' tiles a press away). */}
+      {!whole && <OrderWaysCard month={asked} />}
+      {/* The last six months by way (point 6); a month opens its own Home. */}
+      {!whole && rxMentor && <MonthsCard month={asked} />}
       {/* The orders each person placed (Aryan, 28 Nov: "on Javed's screen, like the Orders tab"). */}
       {!whole && <OrdersByPerson month={asked} board={board.data} />}
       {!whole && top && <TeamDrill top={top} pace={data.pace} running={data.running} me={me} range={span} />}

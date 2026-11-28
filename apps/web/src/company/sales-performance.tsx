@@ -8,11 +8,11 @@
 import type { SalesPerformance } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, TrendingUp } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { counted } from "../ceo";
 import { EmptyState } from "../no-results";
-import { TeamSwitch, useTeamUnit } from "../team/switch";
+import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { useHqNames } from "../team/hq-name";
 import { CARD, PageHead, PageState } from "../ui";
 
@@ -40,8 +40,21 @@ function Bar({ value }: { value: number | null }) {
   );
 }
 
-/** A table with Zoho-like headings, a person per row and the Grand Total in red at the foot. */
-function Table({ title, head, rows, foot }: { title: string; head: string[]; rows: React.ReactNode[][]; foot: React.ReactNode[] }) {
+/** A table with Zoho-like headings, a person per row and the Grand Total in red at the foot. A row
+ *  with `opens` opens its page pressed anywhere (28 Nov). */
+function Table({
+  title,
+  head,
+  rows,
+  foot,
+  opens,
+}: {
+  title: string;
+  head: string[];
+  rows: React.ReactNode[][];
+  foot: React.ReactNode[];
+  opens?: (((event: React.MouseEvent) => void) | null)[];
+}) {
   return (
     <section className={`${CARD} mb-5 overflow-hidden`}>
       <h2 className="border-b border-slate-100 bg-head px-4 py-2 text-center text-[13px] font-bold tracking-wide text-slate-800 uppercase">{title}</h2>
@@ -58,7 +71,11 @@ function Table({ title, head, rows, foot }: { title: string; head: string[]; row
           </thead>
           <tbody>
             {rows.map((cells, r) => (
-              <tr key={r} className="border-t border-slate-100 hover:bg-slate-50/60">
+              <tr
+                key={r}
+                onClick={opens?.[r] ?? undefined}
+                className={`border-t border-slate-100 hover:bg-slate-50/60 ${opens?.[r] ? "cursor-pointer" : ""}`}
+              >
                 {cells.map((cell, c) => (
                   <td key={c} className={`px-3 py-2 tabular-nums ${c === 0 ? "font-medium text-slate-900" : "text-right"}`}>
                     {cell}
@@ -130,6 +147,42 @@ export function SalesPerformancePage() {
     for (const [k, v] of Object.entries(next)) v ? out.set(k, v) : out.delete(k);
     setParams(out);
   };
+  // A person's row opens their page (28 Nov, Aryan's "Yes, start"), as Sales vs target's rows do:
+  // pressed anywhere, knowing its way back here, its Previous / Next walking these rows in their
+  // order. In the Sales calls tab a person's row opens Calls for them and these days. A seller's own
+  // report (no team page behind it) stays as it was.
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const here = `${pathname}${search}`;
+  const opensRows = Boolean(r && r.scope !== "self");
+  const pressed = (to: string, state?: { from: string; walk: number[] }) => (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection()?.toString()) return;
+    navigate(to, state ? { state } : undefined);
+  };
+  const seatOf = (key: string) => (opensRows ? r?.seatOf[key] : undefined);
+  /** A table's person rows: the name a link to their page, and each row's press. */
+  const personRows = (list: { key: string; name: string; channel: string }[]) => {
+    const walk = [...new Set(list.flatMap((x) => (seatOf(x.key) ? [seatOf(x.key) as number] : [])))];
+    return {
+      name: (x: { key: string; name: string; channel: string }) => {
+        const seat = seatOf(x.key);
+        return seat ? (
+          <Link to={`/my-team/seat/${seat}`} state={{ from: here, walk }} className="hover:underline">
+            {seller(x)}
+          </Link>
+        ) : (
+          seller(x)
+        );
+      },
+      opens: list.map((x) => {
+        const seat = seatOf(x.key);
+        return seat ? pressed(`/my-team/seat/${seat}`, { from: here, walk }) : null;
+      }),
+    };
+  };
+  const callsOf = (key: string) =>
+    opensRows && key.startsWith("P") ? withUnit(`/calls?${new URLSearchParams({ person: key.slice(1), from, to })}`, unit) : null;
   const weekHeads = r?.weeks.map((w) => w.label) ?? [];
   const tabs: [string, string][] = [
     ["values", "Revenue"],
@@ -210,30 +263,58 @@ export function SalesPerformancePage() {
               </button>
             ))}
           </div>
-          {tab === "values" && (
-            <Table
-              title="Values"
-              head={["Sales person", "Target", "110%", ...weekHeads, "Total ach", "%age", "BTD"]}
-              rows={r.revenue.rows.map((x) => [seller(x), peso(x.target), peso(x.target110), ...x.weeks.map(peso), <b key="t">{peso(x.total)}</b>, <Pct key="p" value={x.pct} />, peso(x.btd)])}
-              foot={["Grand Total", peso(r.revenue.total.target), peso(r.revenue.total.target110), ...r.revenue.total.weeks.map(peso), peso(r.revenue.total.total), r.revenue.total.pct === null ? "—" : `${r.revenue.total.pct.toFixed(2)}%`, peso(r.revenue.total.btd)]}
-            />
-          )}
-          {(tab === "tlb" || tab === "billing") && (
-            <Table
-              title={tab === "tlb" ? "TLB · different SKUs sold" : "Billing efficiency · different customers billed"}
-              head={["Sales person", "Target", ...weekHeads, "Total ach", "%age"]}
-              rows={(tab === "tlb" ? r.tlb : r.billing).rows.map((x) => [seller(x), count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
-              foot={(() => {
-                const t = (tab === "tlb" ? r.tlb : r.billing).total;
-                return ["Grand Total", count(t.target), ...t.weeks.map(count), count(t.total), t.pct === null ? "—" : `${t.pct.toFixed(2)}%`];
-              })()}
-            />
-          )}
+          {tab === "values" &&
+            (() => {
+              const people = personRows(r.revenue.rows);
+              return (
+                <Table
+                  title="Values"
+                  head={["Sales person", "Target", "110%", ...weekHeads, "Total ach", "%age", "BTD"]}
+                  rows={r.revenue.rows.map((x) => [people.name(x), peso(x.target), peso(x.target110), ...x.weeks.map(peso), <b key="t">{peso(x.total)}</b>, <Pct key="p" value={x.pct} />, peso(x.btd)])}
+                  opens={people.opens}
+                  foot={["Grand Total", peso(r.revenue.total.target), peso(r.revenue.total.target110), ...r.revenue.total.weeks.map(peso), peso(r.revenue.total.total), r.revenue.total.pct === null ? "—" : `${r.revenue.total.pct.toFixed(2)}%`, peso(r.revenue.total.btd)]}
+                />
+              );
+            })()}
+          {(tab === "tlb" || tab === "billing") &&
+            (() => {
+              const list = (tab === "tlb" ? r.tlb : r.billing).rows;
+              const people = personRows(list);
+              return (
+                <Table
+                  title={tab === "tlb" ? "TLB · different SKUs sold" : "Billing efficiency · different customers billed"}
+                  head={["Sales person", "Target", ...weekHeads, "Total ach", "%age"]}
+                  rows={list.map((x) => [people.name(x), count(x.target), ...x.weeks.map(count), <b key="t">{count(x.total)}</b>, <Pct key="p" value={x.pct} />])}
+                  opens={people.opens}
+                  foot={(() => {
+                    const t = (tab === "tlb" ? r.tlb : r.billing).total;
+                    return ["Grand Total", count(t.target), ...t.weeks.map(count), count(t.total), t.pct === null ? "—" : `${t.pct.toFixed(2)}%`];
+                  })()}
+                />
+              );
+            })()}
           {tab === "calls" && (
             <Table
               title="Sales calls"
               head={["Sales person", ...(r.days.length ? r.days.map(dayHead) : weekHeads), "Grand total"]}
-              rows={r.calls.rows.map((x) => [x.name, ...(r.days.length ? x.days : x.weeks).map((n) => (n ? n : "")), <b key="t">{x.total}</b>])}
+              rows={r.calls.rows.map((x) => {
+                const calls = callsOf(x.key);
+                return [
+                  calls ? (
+                    <Link key="n" to={calls} className="hover:underline">
+                      {x.name}
+                    </Link>
+                  ) : (
+                    x.name
+                  ),
+                  ...(r.days.length ? x.days : x.weeks).map((n) => (n ? n : "")),
+                  <b key="t">{x.total}</b>,
+                ];
+              })}
+              opens={r.calls.rows.map((x) => {
+                const calls = callsOf(x.key);
+                return calls ? pressed(calls) : null;
+              })}
               foot={["Grand Total", ...(r.days.length ? r.calls.total.days : r.calls.total.weeks), r.calls.total.total]}
             />
           )}
@@ -267,12 +348,18 @@ export function SalesPerformancePage() {
           {tab === "daily" &&
             (r.days.length ? (
               <>
-                <Table
-                  title="Daily sales by salesperson (CHC)"
-                  head={["Sales person", ...r.days.map(dayHead), "Grand total"]}
-                  rows={r.daily.people.map((x) => [seller(x), ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
-                  foot={["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))]}
-                />
+                {(() => {
+                  const people = personRows(r.daily.people);
+                  return (
+                    <Table
+                      title="Daily sales by salesperson (CHC)"
+                      head={["Sales person", ...r.days.map(dayHead), "Grand total"]}
+                      rows={r.daily.people.map((x) => [people.name(x), ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
+                      opens={people.opens}
+                      foot={["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))]}
+                    />
+                  );
+                })()}
                 <Table
                   title="Daily sales by channel"
                   head={["Channel", ...r.days.map(dayHead), "Grand total"]}

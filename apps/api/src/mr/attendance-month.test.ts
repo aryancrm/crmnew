@@ -12,6 +12,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import type { AttendanceMonth as HrMonth, AttendanceToday, Me } from "../types";
 import type { AttendanceMonth as FieldMonth } from "./team";
+import type { TeamToday } from "./words";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -100,5 +101,27 @@ describe("the field's Attendance report", () => {
     const ryan = today.people.find((one) => one.personId === ids.ryan);
     expect(ryan?.month.absentDays).toBe(field.totals.absent);
     expect(ryan?.month.days).toBe(field.totals.present);
+  });
+
+  it("Team today's rows say this month's absent days, as View attendance and Who's working count them (28 Nov)", async () => {
+    const team = await read<TeamToday>("daniel", "/api/mr/team");
+    const field = await read<FieldMonth>("daniel", `/api/mr/reports/attendance?person=${ids.ryan}`);
+    const hr = await read<AttendanceToday>("daniel", "/api/hr/attendance");
+    const row = team.people.find((one) => one.id === ids.ryan);
+    // The same days on all three.
+    expect(row?.absent).toBe(field.days.filter((one) => one.mark === "absent").length);
+    expect(row?.absent).toBe(field.totals.absent);
+    expect(row?.absent).toBe(hr.people.find((one) => one.personId === ids.ryan)?.month.absentDays);
+    // A day at work this month is not absent: one day in, one absent fewer, on all three.
+    const workday = field.days.find((one) => one.mark === "absent")?.day;
+    if (!workday) return;
+    await db.execute(
+      sql`insert into attendance (person_id, day, time_in, in_source, last_seen)
+        values (${ids.ryan}, ${workday}::date, (${workday}::date + time '08:00') at time zone 'Asia/Manila', 'hr',
+          (${workday}::date + time '17:00') at time zone 'Asia/Manila')`,
+    );
+    const after = (await read<TeamToday>("daniel", "/api/mr/team")).people.find((one) => one.id === ids.ryan);
+    expect(after?.absent).toBe((row?.absent ?? 0) - 1);
+    expect(after?.absent).toBe((await read<FieldMonth>("daniel", `/api/mr/reports/attendance?person=${ids.ryan}`)).totals.absent);
   });
 });

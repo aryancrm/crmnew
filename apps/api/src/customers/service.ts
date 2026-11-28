@@ -248,6 +248,13 @@ const under = sql`coalesce(u.id, d.id)`;
 
 // ---------------------------------------------------------------- reading
 
+/** Whom the list's tiles "Ordered this month" and "No order yet" count (alias `c`): one rule for the
+ *  tile and for the list it opens (28 Nov, Aryan's "Yes, start": each tile opens what it counts). */
+const ORDERED_THIS_MONTH = sql`c.id in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled')
+            and date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila'))`;
+const NEVER_ORDERED = sql`(c.id not in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled'))
+            and c.id not in (select p.customer_id from past_order p where p.status <> 'void'))`;
+
 export async function listCustomers(
   db: Database,
   me: Me,
@@ -261,6 +268,8 @@ export async function listCustomers(
     sort?: string;
     /** Only those who owe money (past due, when "overdue"). */
     owes?: "any" | "overdue";
+    /** Only those the tiles count (28 Nov): who ordered this month, or who never ordered. */
+    ordered?: "month" | "never";
   },
 ): Promise<CustomerList> {
   const today = todayManila();
@@ -271,6 +280,8 @@ export async function listCustomers(
   if (filter.review) conditions.push(sql`c.review = 'to_review'`);
   if (filter.owes === "any") conditions.push(sql`${owedOf(today)} > 0`);
   if (filter.owes === "overdue") conditions.push(sql`${overdueOf(today)} > 0`);
+  if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
+  if (filter.ordered === "never") conditions.push(NEVER_ORDERED);
   // One seat's customers: those of its area (a lead's person page, an empty seat's too).
   if (filter.seat)
     conditions.push(sql`c.area_id = (select s.area_id from seat s where s.id = ${filter.seat})`);
@@ -342,10 +353,8 @@ export async function listCustomers(
       db,
       sql`${team(me)} select count(*)::int as "all",
           count(*) filter (where c.review = 'to_review')::int as "toCheck",
-          count(*) filter (where c.id in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled')
-            and date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')))::int as "orderedThisMonth",
-          count(*) filter (where c.id not in (select o.customer_id from sales_order o where o.status not in ('draft', 'cancelled'))
-            and c.id not in (select p.customer_id from past_order p where p.status <> 'void'))::int as "neverOrdered"
+          count(*) filter (where ${ORDERED_THIS_MONTH})::int as "orderedThisMonth",
+          count(*) filter (where ${NEVER_ORDERED})::int as "neverOrdered"
         from customer c where ${kindScope}`,
     ),
   ]);

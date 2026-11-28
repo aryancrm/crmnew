@@ -27,8 +27,9 @@ const outcomeLabel = (key: string) => OUTCOMES.find((o) => o.key === key)?.label
 const todayIn = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 
 /** Log a call. On a customer's own page (`customer`) it is that customer's, with no search, and
- *  closes once saved (25 Nov: what a seller does with a customer, on the customer's page). */
-export function LogCall({ customer, onSaved }: { customer?: { id: number; name: string }; onSaved?: () => void } = {}) {
+ *  closes once saved (25 Nov: what a seller does with a customer, on the customer's page). With
+ *  `onClose`, it folds away again (a lead's Calls, 28 Nov). */
+export function LogCall({ customer, onSaved, onClose }: { customer?: { id: number; name: string }; onSaved?: () => void; onClose?: () => void } = {}) {
   const queries = useQueryClient();
   const action = useAction();
   const [text, setText] = useState(customer?.name ?? "");
@@ -58,6 +59,11 @@ export function LogCall({ customer, onSaved }: { customer?: { id: number; name: 
       {!customer && (
         <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold text-slate-900">
           <PhoneCall className="size-4 text-brand" /> Log a call
+          {onClose && (
+            <button type="button" aria-label="Close" onClick={onClose} className="ml-auto rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+              <X className="size-4" />
+            </button>
+          )}
         </h2>
       )}
       <Problem message={action.problem?.message} />
@@ -155,6 +161,13 @@ export function Calls() {
     for (const [k, v] of Object.entries(next)) v ? out.set(k, v) : out.delete(k);
     setParams(out);
   };
+  // A lead or head reads the team's calls first (28 Nov, Aryan's "Yes, start"): the table and the
+  // list come first and "Log a call" is a button above them that unfolds the form. A seller, who
+  // logs calls all day, keeps the form open on top, as before.
+  const reads = !(me.data?.role === "medrep" || me.data?.role === "online");
+  const [logging, setLogging] = useState(false);
+  /** "28 Nov" for a day's count's hover words. */
+  const dayWords = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" });
   return (
     <div>
       <PageHead
@@ -167,13 +180,18 @@ export function Calls() {
             <input type="date" className="field !w-40" value={from} max={to} onChange={(event) => set({ from: event.target.value })} aria-label="From" />
             <span className="text-slate-400">to</span>
             <input type="date" className="field !w-40" value={to} min={from} max={today} onChange={(event) => set({ to: event.target.value })} aria-label="To" />
+            {data?.can.log && reads && !logging && (
+              <Button variant="primary" onClick={() => setLogging(true)}>
+                <PhoneCall className="size-4" /> Log a call
+              </Button>
+            )}
           </div>
         }
       />
       <div className="mb-4">
         <TeamSwitch />
       </div>
-      {data?.can.log && <LogCall />}
+      {data?.can.log && (!reads ? <LogCall /> : logging && <LogCall onSaved={() => setLogging(false)} onClose={() => setLogging(false)} />)}
       <PageState query={query} what="the calls" />
       {data && many && (
         <section className={`${CARD} mb-4 overflow-x-auto p-0`}>
@@ -199,12 +217,37 @@ export function Calls() {
                         {named(id, name)}
                       </button>
                     </td>
-                    {days.map((d) => (
-                      <td key={d} className="px-2 py-2 text-right tabular-nums">
-                        {mine.find((p) => p.day === d)?.n ?? ""}
-                      </td>
-                    ))}
-                    <td className="px-4 py-2 text-right font-semibold tabular-nums">{mine.reduce((s, p) => s + p.n, 0)}</td>
+                    {/* Each count opens what it counted (28 Nov): a day's, that person's calls that
+                        day; the total, theirs over the days shown. */}
+                    {days.map((d) => {
+                      const n = mine.find((p) => p.day === d)?.n;
+                      return (
+                        <td key={d} className="px-2 py-2 text-right tabular-nums">
+                          {n ? (
+                            <button
+                              type="button"
+                              title={`${named(id, name)}'s calls on ${dayWords(d)}`}
+                              onClick={() => set({ person: String(id), from: d, to: d })}
+                              className="rounded px-1 font-medium text-sky-700 hover:bg-sky-50 hover:underline"
+                            >
+                              {n}
+                            </button>
+                          ) : (
+                            ""
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="px-4 py-2 text-right font-semibold tabular-nums">
+                      <button
+                        type="button"
+                        title={`${named(id, name)}'s calls in these days`}
+                        onClick={() => set({ person: String(id) })}
+                        className="rounded px-1 text-sky-700 hover:bg-sky-50 hover:underline"
+                      >
+                        {mine.reduce((s, p) => s + p.n, 0)}
+                      </button>
+                    </td>
                   </tr>
                 );
               })}

@@ -54,6 +54,9 @@ export function SalesVsTargetPage() {
   const TH = "px-3 py-2 text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase";
   // A month gone by has no today: its figure is its last day's ("On 31 Oct").
   const todayWord = data.month < current ? `On ${Number(data.day.slice(8, 10))} ${monthName(data.month).slice(0, 3)}` : "Today";
+  // Targets for the same month and team, beside the month (28 Nov, the flow: it was only at the
+  // table's foot, which stays too).
+  const targetsHref = withUnit(`/targets${data.month < current ? `?month=${data.month}` : ""}`, unit);
 
   return (
     <div className={`mx-auto w-full max-w-6xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
@@ -61,15 +64,20 @@ export function SalesVsTargetPage() {
         title="Sales vs target"
         sub="Each HQ's target for the month, what it sold (without VAT), the balance to do, today's sales and the share done. Press an HQ for its person's page."
         actions={
-          <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
-            <button type="button" aria-label="Month before" onClick={() => goTo(shiftMonth(data.month, -1))} className={arrow}>
-              <ChevronLeft className="size-4" />
-            </button>
-            <span className="min-w-32 px-1 text-center text-sm font-semibold text-slate-900">{monthName(data.month)}</span>
-            <button type="button" aria-label="Month after" disabled={data.month >= current} onClick={() => goTo(shiftMonth(data.month, 1))} className={arrow}>
-              <ChevronRight className="size-4" />
-            </button>
-          </nav>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to={targetsHref} className={`${CARD} inline-flex h-10 items-center px-3 text-sm font-semibold text-emerald-700 hover:bg-slate-50`}>
+              Set targets
+            </Link>
+            <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
+              <button type="button" aria-label="Month before" onClick={() => goTo(shiftMonth(data.month, -1))} className={arrow}>
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="min-w-32 px-1 text-center text-sm font-semibold text-slate-900">{monthName(data.month)}</span>
+              <button type="button" aria-label="Month after" disabled={data.month >= current} onClick={() => goTo(shiftMonth(data.month, 1))} className={arrow}>
+                <ChevronRight className="size-4" />
+              </button>
+            </nav>
+          </div>
         }
       />
       <TeamSwitch />
@@ -171,7 +179,7 @@ export function SalesVsTargetPage() {
           </table>
           <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] text-slate-500">
             The share is green when it keeps up with the month ({pace}% gone), amber when behind, red when far behind.{" "}
-            <Link to="/targets" className="font-semibold text-sky-700 hover:underline">
+            <Link to={targetsHref} className="font-semibold text-sky-700 hover:underline">
               Set targets
             </Link>{" "}
             ·{" "}

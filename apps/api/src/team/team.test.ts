@@ -13,6 +13,7 @@ import type {
   MyOrders,
   OrderForList,
   OrgTree,
+  SeatOwed,
   TeamBoard,
   TeamTerritories,
 } from "../types";
@@ -327,5 +328,23 @@ describe("Whole business's medicines sold", () => {
     // Only the days picked.
     const past = await board("daniel", "?from=2020-01-01&to=2020-01-31");
     expect(past.topMedicines).toEqual([]);
+  });
+
+  it("opens a person's \"They owe\" customer by customer, adding up to the board's figure (28 Nov)", async () => {
+    const seen = await board("daniel");
+    const pasay = seen.seats.find((seat) => seat.area?.name === "HOS | Pasay");
+    // This CRM's open invoice and Zoho's unpaid one above, on the seat and its HQ's customer.
+    expect(pasay?.owed).toBeGreaterThan(11200000);
+    const owed = await read<SeatOwed>("daniel", `/api/team/seat/${pasay?.seatId}/owed`);
+    expect(owed.owed).toBe(pasay?.owed);
+    expect(owed.overdue).toBe(pasay?.overdue);
+    expect(owed.rows.reduce((sum, one) => sum + one.owed, 0)).toBe(pasay?.owed);
+    expect(owed.rows.find((one) => one.name === "Pasay City General")).toMatchObject({ kind: "hospital", invoices: 2 });
+    // Another seat's customers are not in it; a seller can't read the team's.
+    for (const seat of seen.seats.filter((one) => one.seatId !== pasay?.seatId)) {
+      const other = await read<SeatOwed>("daniel", `/api/team/seat/${seat.seatId}/owed`);
+      expect(other.owed).toBe(seat.owed);
+    }
+    expect((await get("ryan", `/api/team/seat/${pasay?.seatId}/owed`)).status).toBe(403);
   });
 });

@@ -420,7 +420,8 @@ export type VisitPage = {
 export type VisitList = {
   today: string;
   person: { id: number; name: string } | null;
-  kind: ClientKind;
+  /** "all": every kind together (the All tab, 28 Nov). */
+  kind: ClientKind | "all";
   day: string | null;
   month: string | null;
   counts: Record<ClientKind, number>;
@@ -563,6 +564,8 @@ export type TeamToday = {
     bookedAmount: number;
     at: string | null;
     report: "open" | "sent" | "seen" | null;
+    /** Absent days in the day's month so far, as View attendance and Who's working count them (28 Nov). */
+    absent: number;
   }[];
   totals: { people: number; started: number; planned: number; done: number; missed: number; bookedAmount: number; reportsToSee: number };
   /** plansMonth: the month (YYYY-MM) of the oldest tour plan waiting, null when none waits. */

@@ -137,4 +137,25 @@ describe("daily sales performance", () => {
     expect(total.target).not.toBeNull();
     expect(total.btd).toBe(Math.max(0, (total.target ?? 0) - total.total));
   });
+
+  it("names each person row's own page, the seat they hold today, as Sales vs target opens it (28 Nov)", async () => {
+    const today = todayManila();
+    for (const who of ["daniel", "naresh"]) {
+      const report = await read<SalesPerformance>(who, `/api/sales-performance?from=${on(1)}&to=${today}`);
+      const people = report.revenue.rows.filter((r) => r.key.startsWith("P"));
+      expect(people.some((r) => report.seatOf[r.key]), who).toBe(true);
+      // Only people's rows, each the seat that person holds today; a Zoho name tied to nobody has none.
+      expect(Object.keys(report.seatOf).every((key) => key.startsWith("P"))).toBe(true);
+      for (const [key, seat] of Object.entries(report.seatOf)) {
+        const [held] = await rows<{ n: number }>(
+          db,
+          sql`select count(*)::int as n from seat_holder h where h.seat_id = ${seat} and h.person_id = ${Number(key.slice(1))}
+            and h.kind = 'holder' and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date)`,
+        );
+        expect(held?.n, `${who} ${key}`).toBe(1);
+      }
+    }
+    // A seller's own report has no team page behind it.
+    expect((await read<SalesPerformance>("ryan", `/api/sales-performance?from=${on(1)}&to=${today}`)).seatOf).toEqual({});
+  });
 });

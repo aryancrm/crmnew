@@ -47,6 +47,19 @@ export function CollectionsPage() {
   });
   const data = query.data;
   if (!data) return <PageState query={query} what="the money to collect" />;
+  // Cash on delivery on its way (28 Nov, Aryan's "Yes, start"): one line under the total, kept apart
+  // from what is owed (not owed until delivered, 15 Nov), as the CEO's Home keeps it. It opens those
+  // orders: a seller's own (as this page counts theirs) and a lead's team's on their orders page; the
+  // office's on the money owed page, where it is kept apart too (the whole company's, so not with a
+  // team picked).
+  const office = ["ceo", "admin", "finance"].includes(me?.role ?? "");
+  const seller = me?.role === "medrep" || me?.role === "online";
+  const onDeliveryHref = office
+    ? unit
+      ? null
+      : "/owed"
+    : withUnit(`/orders?${new URLSearchParams({ cod: "1", ...(seller ? { own: "1" } : {}), show: "Cash on delivery on its way" })}`, unit);
+  const onDeliveryWords = `On delivery: ${shortPeso(data.onDelivery.amount)} · ${count(data.onDelivery.orders)} ${data.onDelivery.orders === 1 ? "order" : "orders"}`;
   return (
     <div className="mx-auto max-w-5xl">
       <PageHead
@@ -63,6 +76,18 @@ export function CollectionsPage() {
             {` owed by ${count(data.customers)} customer${data.customers === 1 ? "" : "s"} · `}
             <span title={exactPeso(data.pastDue)}>{shortPeso(data.pastDue)}</span>
             {" past due · age counted from the oldest unpaid invoice"}
+            {data.onDelivery.orders > 0 && (
+              <div className="mt-0.5" title={exactPeso(data.onDelivery.amount)}>
+                {onDeliveryHref ? (
+                  <Link to={onDeliveryHref} className="font-semibold text-sky-700 hover:underline">
+                    {onDeliveryWords}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-sky-700">{onDeliveryWords}</span>
+                )}
+                {" · cash on delivery on its way, owed once delivered"}
+              </div>
+            )}
           </>
         }
       />

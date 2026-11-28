@@ -398,10 +398,14 @@ export function OrderNew({
   const forWhom = useQuery({
     queryKey: ["orders", "for", customerId],
     queryFn: () => api<OrderForList>(`/api/orders/for${customerId ? `?customerId=${customerId}` : ""}`),
+    // A new order asks whose it is first, before the customer (28 Nov, Aryan's "Yes, start": the
+    // lead set the customer, then scrolled down for the person, then back up to see the Division
+    // and HQ follow): read at once for a lead or head. A MedRep's and the Online desk's never.
     enabled:
-      (Boolean(customerId) || Boolean(forPerson)) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
-    // The person stays theirs while the customer's own MedRep is read (the list is the same).
-    placeholderData: forPerson ? (previous) => previous : undefined,
+      (Boolean(customerId) || Boolean(forPerson) || !fixId) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+    // The person picked stays while the customer's own MedRep is read (the list is the same), so
+    // the Division and HQ don't jump back to the lead's own for a moment.
+    placeholderData: (previous) => previous,
   });
   useEffect(() => {
     if (medrepTouched) return;
@@ -1303,6 +1307,38 @@ export function OrderNew({
           </span>
         }
       >
+        {/* Whose order it is, first (28 Nov, Aryan's "Yes, start"): a lead or head sets the person
+            before anything else and the Division and HQ below follow at once; it was asked in
+            part 2 only once a customer was picked, so he scrolled down for it and back up. Left
+            alone it still becomes the customer's own MedRep once the customer is picked, as before;
+            from a person's page (?for=) it starts as theirs. A MedRep's form never shows it. */}
+        {forWhom.data?.can && !fixId && (
+          <label className="flex flex-col gap-1">
+            <Label text="Whose order is it?" />
+            <select
+              aria-label="Whose order is it?"
+              value={medrepId ?? ""}
+              onChange={(event) => {
+                setMedrepTouched(true);
+                setMedrepId(event.target.value ? Number(event.target.value) : null);
+              }}
+              className={FIELD}
+            >
+              <option value="">Mine (no MedRep: an empty seat's customer)</option>
+              {forWhom.data.medreps.map((rep) => (
+                <option key={rep.id} value={rep.id}>
+                  {rep.name}
+                  {rep.login ? ` · ${rep.login}` : ""}
+                  {rep.area ? ` · ${rep.area}` : ""}
+                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
+                </option>
+              ))}
+            </select>
+            <span className={HELP}>
+              The order counts for this MedRep's sales and target, and they follow it like their own.
+            </span>
+          </label>
+        )}
         {/* The order's Division: the sales tracker's eight channels (Aryan, 19 Nov: "we have 8
             channels"), their own marked, any other one pick away; the sub-division, the order
             types, the customer list and the papers follow it. */}
@@ -1720,33 +1756,7 @@ export function OrderNew({
             )}
           </div>
         ) : null}
-        {picked && forWhom.data?.can && !fixId && (
-          <label className={`${BOX} flex flex-col gap-1.5`}>
-            <span className="text-xs font-semibold text-slate-700">Whose order is it?</span>
-            <select
-              value={medrepId ?? ""}
-              onChange={(event) => {
-                setMedrepTouched(true);
-                setMedrepId(event.target.value ? Number(event.target.value) : null);
-              }}
-              className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Mine (no MedRep: an empty seat's customer)</option>
-              {forWhom.data.medreps.map((rep) => (
-                <option key={rep.id} value={rep.id}>
-                  {rep.name}
-                  {rep.login ? ` · ${rep.login}` : ""}
-                  {rep.area ? ` · ${rep.area}` : ""}
-                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
-                </option>
-              ))}
-            </select>
-            <span className="text-[11px] text-slate-500">
-              The order counts for this MedRep's sales and target, and they follow it like their
-              own.
-            </span>
-          </label>
-        )}
+        {/* "Whose order is it?" is asked first now, in part 1 (28 Nov). */}
         {picked ? null : customerId ? (
           <PageState query={customer} what="the customer" />
         ) : (

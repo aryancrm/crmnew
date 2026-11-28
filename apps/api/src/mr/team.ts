@@ -12,7 +12,7 @@ import { attendanceDays } from "../hr/attendance";
 import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso } from "../inventory/service";
-import type { Me } from "../types";
+import type { AttendanceDay, Me } from "../types";
 import { accessOf, fieldPerson, inTeam, leadOf, mustSee, mustUse, teamSql } from "./access";
 import { cardColumns, cardFrom, type CardSql, toCard } from "./cards";
 import { seen } from "../customers/service";
@@ -46,7 +46,7 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
   await mustLook(db, me);
   const today = todayManila();
   const day = asked.day && DAY.test(asked.day) && asked.day <= today ? asked.day : today;
-  const people = await rows<TeamToday["people"][number]>(
+  const listed = await rows<Omit<TeamToday["people"][number], "absent">>(
     db,
     sql`${teamSql(me)} select p.id::int as id, p.name, ${iso("d.started_at")} as started, d.work_type as "workType",
         coalesce(to_json(d.cities), '[]'::json) as cities, ${iso("d.ended_at")} as ended,
@@ -77,6 +77,10 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
       having p.role = 'medrep' or d.id is not null or count(v.id) > 0
       order by d.started_at is null, p.name`,
   );
+  // Each one's absent days this month on their row (28 Nov, the flow): the days View attendance
+  // marks absent, which Who's working counts too (Marwin 8 on the copy).
+  const absences = await monthAbsences(db, listed.map((one) => one.id), day);
+  const people = listed.map((one) => ({ ...one, absent: absences.get(one.id) ?? 0 }));
   const [waiting] = await rows<TeamToday["waiting"]>(
     db,
     sql`${teamSql(me)} select
@@ -279,25 +283,7 @@ export async function attendanceMonth(
   for (let at = first; at <= last; at = addDays(at, 1)) {
     const work = worked.find((one) => one.day === at);
     const one = hrDay.get(at);
-    const mark: AttendanceMonth["days"][number]["mark"] =
-      work || one?.timeIn
-        ? "present"
-        : at > today
-          ? "ahead"
-          : one?.kind === "before"
-            ? "before"
-            : one?.leave
-              ? "leave"
-              : one?.kind === "holiday"
-                ? "holiday"
-                : one?.kind === "rest"
-                  ? "weekly_off"
-                  : one?.absent
-                    ? "absent"
-                    : one?.form
-                      ? "covered"
-                      : // Today, a working day not started yet.
-                        "ahead";
+    const mark = markOf(at, today, Boolean(work), one);
     days.push({ day: at, mark, startedAt: work?.startedAt ?? one?.timeIn ?? null, workType: work?.workType ?? null });
   }
   const count = (mark: AttendanceMonth["days"][number]["mark"]) => days.filter((one) => one.mark === mark).length;
@@ -308,6 +294,64 @@ export async function attendanceMonth(
     totals: { present: count("present"), absent: count("absent"), leave: count("leave"), weeklyOff: count("weekly_off"), holiday: count("holiday") },
     people,
   };
+}
+
+/** A day's mark on the Attendance report: present when the field day was started or HR has a time
+ *  in that day; otherwise HR's own reading of it (before joining, leave, holiday, rest, absent, a
+ *  form). The report and Team today's "absent this month" both read it, so they never differ. */
+function markOf(at: string, today: string, fieldDay: boolean, one: AttendanceDay | undefined): AttendanceMonth["days"][number]["mark"] {
+  return fieldDay || one?.timeIn
+    ? "present"
+    : at > today
+      ? "ahead"
+      : one?.kind === "before"
+        ? "before"
+        : one?.leave
+          ? "leave"
+          : one?.kind === "holiday"
+            ? "holiday"
+            : one?.kind === "rest"
+              ? "weekly_off"
+              : one?.absent
+                ? "absent"
+                : one?.form
+                  ? "covered"
+                  : // Today, a working day not started yet.
+                    "ahead";
+}
+
+/** Each person's absent days in the month of `day`, as the Attendance report (Team today → a person
+ *  → View attendance) marks them, which Who's working counts too (28 Nov, the flow: Team today's
+ *  rows say it). Everyone's at once. */
+async function monthAbsences(db: Database, ids: number[], day: string): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  if (!ids.length) return out;
+  const today = todayManila();
+  const first = `${day.slice(0, 7)}-01`;
+  const last = addDays(`${addDays(first, 32).slice(0, 7)}-01`, -1);
+  const list = sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const [people, worked] = await Promise.all([
+    rows<{ id: number; hiredOn: string | null }>(
+      db,
+      sql`select p.id::int as id, (select to_char(e.hire_date, 'YYYY-MM-DD') from employee e where e.person_id = p.id) as "hiredOn"
+        from person p where p.id in (${list})`,
+    ),
+    rows<{ personId: number; day: string }>(
+      db,
+      sql`select person_id::int as "personId", to_char(day, 'YYYY-MM-DD') as day
+        from field_day where person_id in (${list}) and day between ${first}::date and ${last}::date`,
+    ),
+  ]);
+  const hr = await attendanceDays(db, people, first, last);
+  for (const person of people) {
+    const fieldDays = new Set(worked.filter((one) => one.personId === person.id).map((one) => one.day));
+    const days = hr.get(person.id)?.days ?? [];
+    out.set(person.id, days.filter((one) => markOf(one.day, today, fieldDays.has(one.day), one) === "absent").length);
+  }
+  return out;
 }
 
 /** The field people of a lead's team (the team switch's box; everyone's for the CEO). */

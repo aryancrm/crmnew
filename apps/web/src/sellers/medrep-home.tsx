@@ -40,7 +40,7 @@ import { MyKpis as KpiPanel } from "../kpis/my-kpis";
 import { headsMenuName } from "../menus";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { FieldDayCard } from "../mr/home";
-import { hqName } from "../team/hq-name";
+import { hqName, useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
 
 const NEWS: Record<StockNews["kind"], { label: string; style: string }> = {
@@ -58,14 +58,15 @@ const rangeWords = (from: string | null, to: string | null) =>
 
 /** The days and statuses a Home's figure counted, when it opened My orders (28 Nov, review), or
  *  the one person Team today opened them for (28 Nov, the walk). */
-type Picked = { from: string | null; to: string | null; statuses: string | null; own?: boolean; person?: string | null };
+type Picked = { from: string | null; to: string | null; statuses: string | null; own?: boolean; person?: string | null; cod?: boolean };
 const NONE: Picked = { from: null, to: null, statuses: null };
+// `cod`: the cash on delivery on its way that Collections' "On delivery" line opens (28 Nov).
 const pickedQuery = (picked: Picked) =>
-  `${picked.from ? `&from=${picked.from}` : ""}${picked.to ? `&to=${picked.to}` : ""}${picked.statuses ? `&statuses=${picked.statuses}` : ""}${picked.own ? "&own=1" : ""}${picked.person ? `&person=${encodeURIComponent(picked.person)}` : ""}`;
+  `${picked.from ? `&from=${picked.from}` : ""}${picked.to ? `&to=${picked.to}` : ""}${picked.statuses ? `&statuses=${picked.statuses}` : ""}${picked.own ? "&own=1" : ""}${picked.person ? `&person=${encodeURIComponent(picked.person)}` : ""}${picked.cod ? "&cod=1" : ""}`;
 
 const useMine = (stage: MyOrderStage = "all", page = 1, unit: string | null = null, division: string | null = null, picked: Picked = NONE) =>
   useQuery({
-    queryKey: ["orders", "mine", stage, page, unit, division, picked.from, picked.to, picked.statuses, Boolean(picked.own), picked.person ?? null],
+    queryKey: ["orders", "mine", stage, page, unit, division, picked.from, picked.to, picked.statuses, Boolean(picked.own), picked.person ?? null, Boolean(picked.cod)],
     queryFn: () =>
       api<MyOrders>(
         withUnit(
@@ -773,6 +774,14 @@ const STAGE_TABS: { key: MyOrderStage; label: string }[] = [
   { key: "delivered", label: "Delivered this month" },
   { key: "cancelled", label: "Cancelled" },
 ];
+/** A lead's and head's tabs: "Open now" after All (28 Nov, Aryan's "Yes, start"): every order not
+ *  delivered, cancelled or returned, the Home's "Orders right now" open count, in one press. A
+ *  MedRep's tabs stay as they were. */
+const TEAM_TABS: { key: MyOrderStage; label: string }[] = [
+  STAGE_TABS[0] as (typeof STAGE_TABS)[number],
+  { key: "open", label: "Open now" },
+  ...STAGE_TABS.slice(1),
+];
 
 /** The order banner's parcel in the portal's four colours (Aryan, 26 Nov): the top yellow, the
  *  front blue, the side red, a green plus. */
@@ -805,18 +814,38 @@ export function MyOrdersPage() {
     statuses: params.get("statuses"),
     own: params.get("own") === "1",
     person: params.get("person"),
+    cod: params.get("cod") === "1",
   };
   const shown = params.get("show");
   // The person and their banner stay on through the tabs and the pages.
   const keepPerson = picked.person ? { person: picked.person, ...(shown ? { show: shown } : {}) } : {};
   const mine = useMine(stage, page, unit, division, picked);
   const data = mine.data;
+  // Each person after their HQ, as Team today names them ("TAFT · Marwin Dy").
+  const { named } = useHqNames();
   const clearPicked = () => {
     const next = new URLSearchParams(params);
-    for (const key of ["from", "to", "statuses", "own", "person", "show", "page"]) next.delete(key);
+    for (const key of ["from", "to", "statuses", "own", "person", "show", "page", "cod"]) next.delete(key);
     setParams(next, { replace: true });
   };
   const team = me?.role === "team_lead" || me?.role === "manager";
+  /** The "Whose" pick: one person's orders (the same ?person= as Team today's "View orders"), or
+   *  everyone's. The banner's words follow it, unless a Home's figure gave its own. */
+  const pickPerson = (id: string) => {
+    const next = new URLSearchParams(params);
+    const said = next.get("show");
+    const ours = !said || said.startsWith("Orders of ");
+    const one = data?.byPerson.find((person) => String(person.id) === id);
+    if (id && one) {
+      next.set("person", id);
+      if (ours) next.set("show", `Orders of ${named(one.id, one.name)}`);
+    } else {
+      next.delete("person");
+      if (ours) next.delete("show");
+    }
+    next.delete("page");
+    setParams(next, { replace: true });
+  };
   // A head's banner names the page as his menu does (Javed's and Subir's "Business orders").
   const menuName = headsMenuName(me, "/orders");
   if (!data) return <PageState query={mine} what="your orders" />;
@@ -841,7 +870,7 @@ export function MyOrdersPage() {
         </div>
       )}
       {/* What a Home's figure opened: its orders only, with the way back to them all (28 Nov). */}
-      {(picked.from || picked.to || picked.statuses || picked.own || picked.person) && (
+      {(picked.from || picked.to || picked.statuses || picked.own || picked.person || picked.cod) && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
           <span>
             {shown ?? "The orders"}
@@ -917,6 +946,27 @@ export function MyOrdersPage() {
                 })}
               </div>
             )}
+              {/* Whose orders, beside the Divisions (28 Nov, Aryan's "Yes, start"): each person with
+                  their count in the list as it stands, one press to only theirs (the same ?person= as
+                  Team today's "View orders"); "Everyone" brings all back. */}
+              {team && data.byPerson.length > 0 && (
+                <label className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-500">Whose</span>
+                  <select
+                    aria-label="Whose orders"
+                    value={picked.person ?? ""}
+                    onChange={(event) => pickPerson(event.target.value)}
+                    className="select-arrow h-8 max-w-[16rem] rounded-lg border border-slate-200 bg-white pr-8 pl-2.5 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                  >
+                    <option value="">Everyone · {count(data.byPerson.reduce((sum, one) => sum + one.orders, 0))}</option>
+                    {data.byPerson.map((one) => (
+                      <option key={one.id} value={one.id}>
+                        {named(one.id, one.name)} · {count(one.orders)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {/* Every seller's own way in, as the hub's "+ New Order" on My Orders; on one person's
                   orders it starts as theirs, as on their page (28 Nov). */}
               <Link
@@ -973,7 +1023,7 @@ export function MyOrdersPage() {
           aria-label="Orders"
           className="flex gap-0.5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
         >
-          {STAGE_TABS.map((tab) => {
+          {(team ? TEAM_TABS : STAGE_TABS).map((tab) => {
             const selected = tab.key === data.stage;
             return (
               <button

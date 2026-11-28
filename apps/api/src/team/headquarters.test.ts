@@ -10,7 +10,7 @@ import { migrate } from "../db/migrate";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { DoctorHistory, Headquarters, HqDoctors, HqOnline, HqPeople, MyHqDoctors, OrderWays, TeamHqs } from "../types";
+import type { DoctorHistory, Headquarters, HqDoctors, HqOnline, HqPeople, MyHqDoctors, OrderWays, RxBusiness, TeamHqs } from "../types";
 import { hqOf } from "./headquarters";
 
 const PASSWORD = "test-password-1";
@@ -113,6 +113,17 @@ describe("headquarters", () => {
     expect(hq?.referral).toMatchObject({ doctors: 1, month: { doctors: 1, patients: 1, value: 120000 } });
     expect(hq?.referral.top[0]?.name).toBe("Dr. Hq Sender");
     expect(hq?.doctors).toBeGreaterThanOrEqual(2);
+    // This month's prescribing doctors by name, each with their HQ (28 Nov, the flow): as many as
+    // the figure above them counts, and as many new ones as "New doctors".
+    const rx = (await (await get("rosa", "/api/rx/business")).json()) as RxBusiness;
+    expect(data.prescribers.length).toBe(rx.summary.prescribers);
+    expect(data.prescribers.filter((one) => one.isNew).length).toBe(rx.summary.newPrescribers);
+    expect(new Set(data.prescribers.map((one) => one.key)).size).toBe(data.prescribers.length);
+    expect(data.prescribers.find((one) => one.key === "dr. hq buyer")).toMatchObject({ name: "Dr. Hq Buyer", hqs: [hq?.hq], orders: 1, value: 300000, isNew: true });
+    expect(data.prescribers.find((one) => one.key === "dr. hq sender")).toMatchObject({ hqs: [hq?.hq], orders: 1, value: 120000 });
+    // A month gone by has no list (nor the figure).
+    const before = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+    expect(((await (await get("rosa", `/api/headquarters?month=${before}`)).json()) as Headquarters).prescribers).toEqual([]);
 
     // Pressing the person: their doctors by way (28 Nov, PLAN 261).
     const doctors = (await (await get("rosa", `/api/headquarters/${joy?.seat}/doctors`)).json()) as HqDoctors;

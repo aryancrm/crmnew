@@ -98,6 +98,27 @@ describe("office or field (docs/PLAN.md 29)", () => {
   });
 });
 
+describe("the Country Mentor's menu (28 Nov, the flow)", () => {
+  const head = (role: "manager" | "team_lead", seat: Seat): Me => ({ ...medrep(seat), role, roleLabel: role }) as unknown as Me;
+  const mentor = head("manager", { channel: "RX", title: "PH Country Mentor", business: "RX" });
+
+  it("has Refills due for his team's patients beside his customers, with no count of another list", () => {
+    const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
+    expect(lookUp?.items.slice(0, 2).map((one) => [one.label, one.to])).toEqual([
+      ["Doctors & patients", "/customers"],
+      ["Refills due", "/to-call?kind=patient"],
+    ]);
+    // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
+    expect(lookUp?.items[1]?.badge).toBeUndefined();
+  });
+
+  it("leaves the phone's tabs and every other lead's call list where they were", () => {
+    expect(spaceFor(mentor, "/").tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
+    const coach = spaceFor(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }), "/");
+    expect(coach.groups[0]?.items.some((one) => one.to === "/to-call" && one.label === "Refills due")).toBe(true);
+  });
+});
+
 /** The folders lit (open, in green) on a page. */
 const litFolders = (space: Space, to: string) => {
   const [pathname = "", query] = to.split("?");

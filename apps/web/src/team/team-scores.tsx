@@ -5,7 +5,8 @@
 
 import type { TeamScores } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { TeamSwitch, useTeamUnit, withUnit } from "./switch";
 import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
@@ -28,6 +29,16 @@ export function TeamScoresPage() {
     queryKey: ["scores", "team", month, unit],
     queryFn: () => api<TeamScores>(withUnit(`/api/scores/team${month ? `?month=${month}` : ""}`, unit)),
   });
+  // A Home's Score questions "Answer" opens here at the questions (#questions), not at the top above
+  // every row (28 Nov, the flow): once per link followed, after they have drawn.
+  const location = useLocation();
+  const scrolledFor = useRef<string | null>(null);
+  const asked = Boolean(query.data?.disputes.length);
+  useEffect(() => {
+    if (!asked || location.hash !== "#questions" || scrolledFor.current === location.key) return;
+    scrolledFor.current = location.key;
+    requestAnimationFrame(() => document.getElementById("questions")?.scrollIntoView({ block: "start" }));
+  }, [asked, location.hash, location.key]);
   const data = query.data;
   if (!data) return <PageState query={query} what="the team's scorecards" />;
   // Each person once: someone holding two seats (Honey, a lead) has one card, so one row.
@@ -175,7 +186,11 @@ export function TeamScoresPage() {
           </tbody>
         </table>
       </div>
-      {data.disputes.length > 0 && <Disputes disputes={data.disputes} canAnswer />}
+      {data.disputes.length > 0 && (
+        <div id="questions" className="scroll-mt-20">
+          <Disputes disputes={data.disputes} canAnswer />
+        </div>
+      )}
     </div>
   );
 }

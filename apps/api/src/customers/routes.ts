@@ -102,6 +102,7 @@ export function customerRoutes(
         sort: query.sort,
         owes: query.owes === "any" || query.owes === "overdue" ? query.owes : undefined,
         seat: Number(query.seat) || undefined,
+        ordered: query.ordered === "month" || query.ordered === "never" ? query.ordered : undefined,
       }),
     );
   });

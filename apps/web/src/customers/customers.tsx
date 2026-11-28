@@ -59,11 +59,14 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const owes = params.get("owes") ?? "";
+  // The customers a tile counted (28 Nov, Aryan's "Yes, start"): "Ordered this month" and "No order
+  // yet" open the very customers they count.
+  const ordered = params.get("ordered") === "month" || params.get("ordered") === "never" ? (params.get("ordered") as string) : "";
   const query = useQuery({
-    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes],
+    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes, ordered],
     queryFn: () =>
       api<CustomerList>(
-        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}`,
+        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}${ordered ? `&ordered=${ordered}` : ""}`,
       ),
     placeholderData: (previous) => previous,
   });
@@ -85,6 +88,13 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
     : // A head's list is named as his menu names it (Javed's "Doctors & patients", 28 Nov).
       (kindLabel?.plural ?? headsMenuName(me, "/customers") ?? "Customers");
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  // The kinds the team has (a customer of the kind in view) as one-press tabs beside the search, with
+  // their counts (28 Nov, Aryan's "Yes, start"); the other kinds stay in the box. The same ?kind= as
+  // ever, so a link from Whole business's customers by kind lands on its tab. A MedRep's own area
+  // keeps its coloured tiles and the box.
+  const teamKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) > 0);
+  const otherKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) === 0);
+  const kindTabs = !kind && !mine && teamKinds.length > 0;
   const label = (key: CustomerKind) => data.kinds.find((entry) => entry.key === key)?.label ?? key;
   const plural = (kindLabel?.plural ?? "Customers").toLowerCase();
   /** This list's address with some of its filters changed. */
@@ -187,25 +197,41 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                     })
                     .join(" · ")
             }
-            to={hrefWith({ review: "", medrep: "", q: "" })}
+            to={hrefWith({ review: "", medrep: "", q: "", ordered: "" })}
           />
           <Figure
             label="New, Management to check"
             value={count(data.summary.toCheck)}
             sub={data.summary.toCheck ? "their papers, checked once" : "none waiting"}
             tone={data.summary.toCheck ? "warn" : undefined}
-            to={data.can.manage ? hrefWith({ review: "1" }) : undefined}
+            to={data.can.manage ? hrefWith({ review: "1", ordered: "" }) : undefined}
           />
+          {/* Each opens the customers it counts (28 Nov): the tiles count every customer of the
+              kind in view, so the search, the person and "who owes" are cleared with it. */}
           <Figure
             label="Ordered this month"
             value={count(data.summary.orderedThisMonth)}
             sub={`of ${count(data.summary.all)} ${plural}`}
+            to={hrefWith({ ordered: "month", review: "", medrep: "", q: "", owes: "" })}
           />
           <Figure
             label="No order yet"
             value={count(data.summary.neverOrdered)}
             sub={data.summary.neverOrdered ? "never ordered" : "everyone has ordered"}
+            to={hrefWith({ ordered: "never", review: "", medrep: "", q: "", owes: "" })}
           />
+        </div>
+      )}
+      {/* What a tile opened, and the way back to every customer (28 Nov). */}
+      {!mine && ordered && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+          <span>
+            {ordered === "month" ? "Ordered this month" : "No order yet"} · {count(data.total)}{" "}
+            {data.total === 1 ? (kindLabel?.label ?? "customer").toLowerCase() : plural}
+          </span>
+          <button type="button" onClick={() => set({ ordered: "", page: "" })} className="font-semibold underline underline-offset-2">
+            Show every customer
+          </button>
         </div>
       )}
 
@@ -272,6 +298,40 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm transition-colors hover:border-slate-300"
           />
         </div>
+        {kindTabs && (
+          // As Business orders' tabs: a soft grey track, the picked one a raised white chip.
+          <div
+            role="tablist"
+            aria-label="Kinds of customer"
+            className="flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 text-[13px] [scrollbar-width:none]"
+          >
+            {[
+              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (data.counts[entry.key] ?? 0), 0) },
+              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: data.counts[entry.key] ?? 0 })),
+            ].map((tab) => {
+              const on = (picked ?? "") === tab.key;
+              return (
+                <button
+                  key={tab.key || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => set({ kind: tab.key, page: "" })}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 whitespace-nowrap transition-colors ${
+                    on ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {tab.name}
+                  <span
+                    className={`inline-grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold text-slate-900 tabular-nums ${on ? "bg-slate-100" : "bg-white"}`}
+                  >
+                    {count(tab.n)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <select
           aria-label="Who owes"
           className="select-arrow h-10 w-36 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
@@ -294,21 +354,40 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           <option value="recent">Ordered lately</option>
           <option value="quiet">Longest without an order</option>
         </select>
-        {!kind && (
-          <select
-            aria-label="Kind of customer"
-            className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
-            value={picked ?? ""}
-            onChange={(event) => set({ kind: event.target.value || (hospitalsFirst ? "all" : ""), page: "" })}
-          >
-            <option value="">All kinds</option>
-            {data.kinds.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.plural}
-                {data.counts[entry.key] ? ` (${count(data.counts[entry.key] as number)})` : ""}
-              </option>
-            ))}
-          </select>
+        {kindTabs ? (
+          // The kinds the team has none of yet, still a pick away.
+          otherKinds.length > 0 && (
+            <select
+              aria-label="Other kinds of customer"
+              className="select-arrow h-10 w-40 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+              value={otherKinds.some((entry) => entry.key === picked) ? picked : ""}
+              onChange={(event) => set({ kind: event.target.value, page: "" })}
+            >
+              <option value="">Other kinds</option>
+              {otherKinds.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.plural}
+                </option>
+              ))}
+            </select>
+          )
+        ) : (
+          !kind && (
+            <select
+              aria-label="Kind of customer"
+              className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+              value={picked ?? ""}
+              onChange={(event) => set({ kind: event.target.value || (hospitalsFirst ? "all" : ""), page: "" })}
+            >
+              <option value="">All kinds</option>
+              {data.kinds.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.plural}
+                  {data.counts[entry.key] ? ` (${count(data.counts[entry.key] as number)})` : ""}
+                </option>
+              ))}
+            </select>
+          )
         )}
         {data.can.manage && (
           <button
@@ -368,7 +447,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this MedRep"}.`}>
               Pick Every MedRep to see everyone's.
             </NoResults>
-          ) : q || review || picked || medrep ? (
+          ) : q || review || picked || medrep || ordered ? (
             <NoResults title="No customer matches.">Try other words, or clear the filters.</NoResults>
           ) : (
             <EmptyState title="No customers yet.">Customers show here once one is added.</EmptyState>

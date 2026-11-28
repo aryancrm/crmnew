@@ -1595,7 +1595,9 @@ export type MyOrderStage =
   | "dispatch"
   | "held"
   | "delivered"
-  | "cancelled";
+  | "cancelled"
+  /** Every order not delivered, cancelled or returned: the Home's "Orders right now" open ones (28 Nov). */
+  | "open";
 
 export type MyOrders = {
   stage: MyOrderStage;
@@ -1625,6 +1627,9 @@ export type MyOrders = {
    *  Division's order; their screen says what came from which), and the one picked, if any. */
   byDivision: { division: string; orders: number; value: number }[];
   division: string | null;
+  /** A lead's or head's list: each seller with their orders in the list as it stands (its tab,
+   *  Division, days), the "Whose" pick (28 Nov); the one picked is there at 0 when it has none. */
+  byPerson: { id: number; name: string; orders: number }[];
   cards: OrderCard[];
   total: number;
   page: number;
@@ -5980,6 +5985,9 @@ export type Collections = {
   /** Of the total, what is owed on invoices past their due date (every owing customer's too). */
   pastDue: number;
   customers: number;
+  /** Cash on delivery on its way (invoiced, not delivered yet): not owed until delivered (15 Nov),
+   *  so kept apart from the total, as the CEO's Home keeps it; and on how many orders (28 Nov). */
+  onDelivery: { amount: number; orders: number };
   buckets: { key: "ok" | "d60" | "d75" | "d90"; label: string; amount: number }[];
   rows: {
     customerId: number;
@@ -6318,6 +6326,20 @@ export type Headquarters = {
   own: { seatId: number; person: string | null; sold: number; today: number }[];
   sold: number;
   today: number;
+  /** The running month's prescribing doctors by name (28 Nov, the flow): the very doctors "Doctors
+   *  prescribing" counts, each once, the biggest first; the HQs they wrote through (the latest
+   *  first), their orders and value (centavos) this month, and whether it is their first month with
+   *  us ("New doctors"). Empty for a month gone by. */
+  prescribers: {
+    key: string;
+    name: string;
+    customerId: number | null;
+    hqs: string[];
+    orders: number;
+    value: number;
+    lastOn: string;
+    isNew: boolean;
+  }[];
 };
 
 /** A head's last six months by way (28 Nov, his plan's point 6): orders placed, as "How the month's
@@ -6433,6 +6455,15 @@ export type TeamHqs = { people: { personId: number; hq: string }[] };
  *  ordered for from their own seat. */
 export type SeatCustomers = {
   rows: { id: number; name: string; kind: CustomerKind; specialty: string | null; city: string | null; orders: number; lastOrderAt: string | null }[];
+};
+
+/** What one seat's customers owe, customer by customer (28 Nov, the flow): the invoices the team
+ *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
+ *  Centavos; the oldest unpaid invoice's day. */
+export type SeatOwed = {
+  rows: { customerId: number; name: string; kind: CustomerKind; owed: number; overdue: number; invoices: number; oldestOn: string }[];
+  owed: number;
+  overdue: number;
 };
 
 /** Whom a head can put in an HQ (28 Nov, PLAN 264): the people working their HQs (with the HQ and
@@ -7922,6 +7953,9 @@ export type SalesPerformance = {
   /** The one business line shown, when one was picked. */
   channel: string | null;
   scope: "company" | "team" | "self";
+  /** Each person row's page (their seat today), by the row's key (28 Nov): a lead's, a head's and
+   *  the office's; none on a seller's own report. */
+  seatOf: Record<string, number>;
 };
 
 /** The month's target sheet (Aryan, 18 Nov 2026): each row as the company's sheet has it, with

@@ -1,14 +1,17 @@
 // A team lead's (or a head's) team, read from the seats under them in the company's tree, for the
-// days picked (this month unless chosen): six figures in plain words, sales day by day, where the
-// orders stand now, the team as a chart, one card per team (division) and per person, who sold
-// most, the medicines that sold, customers by kind, how long orders wait at each step, and what
-// needs the lead now. A seat opens its own page. The CEO and the Admin open any box (?unit=).
+// days picked (this month unless chosen): six figures in plain words, everyone in one table right
+// under them (Team performance, 28 Nov), sales day by day, where the orders stand now, the team as
+// a chart, one card per team (division) and per person, who sold most, the medicines that sold,
+// customers by kind (each opening its list), how long orders wait at each step, and what needs the
+// lead now. A seat opens its own page, whose tiles open what they count. The CEO and the Admin open
+// any box (?unit=).
 
 import type {
   CustomerList,
   MyOrderStage,
   MyOrders,
   SeatCustomers,
+  SeatOwed,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -35,7 +38,7 @@ import {
   UserPlus,
   UserRoundX,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { hqOfSeat } from "./hq-name";
@@ -103,6 +106,8 @@ function Tile({
   title,
   note,
   children,
+  to,
+  onPress,
 }: {
   icon: ReactNode;
   tint: string;
@@ -111,27 +116,49 @@ function Tile({
   title?: string;
   note: ReactNode;
   children?: ReactNode;
+  /** The page that lists what it counts (a link, as the Homes' figures). */
+  to?: string;
+  /** Or the list on this page that holds what it counts (a person's page's tabs). */
+  onPress?: () => void;
 }) {
-  return (
-    <div className={`${CARD} flex min-w-0 items-center gap-3 p-4`}>
+  const body = (
+    <>
       {children ?? (
         <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${tint}`}>
           {icon}
         </span>
       )}
-      <div className="min-w-0">
-        <div className="text-xs font-medium text-slate-500">{label}</div>
-        <div
+      {/* Spans shown as blocks, so a tile that is a button holds only what a button may. */}
+      <span className="block min-w-0">
+        <span className="block text-xs font-medium text-slate-500">{label}</span>
+        <span
           title={title}
-          className="text-xl font-semibold tracking-tight text-slate-900 tabular-nums"
+          className="block text-xl font-semibold tracking-tight text-slate-900 tabular-nums"
         >
           {value}
-        </div>
+        </span>
         {/* Two lines at most, never cut short (28 Nov: "of ₱1.9M targ…", "Paid by cust…"). */}
-        <div className="line-clamp-2 text-[11px] leading-snug text-slate-500">{note}</div>
-      </div>
-    </div>
+        <span className="line-clamp-2 text-[11px] leading-snug text-slate-500">{note}</span>
+      </span>
+    </>
   );
+  const frame = `${CARD} flex min-w-0 items-center gap-3 p-4`;
+  // A tile that opens what it counts, pressed anywhere on it, looks as the Homes' figures do when
+  // pressed (28 Nov, the flow).
+  const pressable = "w-full text-left transition-colors hover:border-slate-300 hover:bg-slate-50/60";
+  if (to)
+    return (
+      <Link to={to} className={`${frame} ${pressable}`}>
+        {body}
+      </Link>
+    );
+  if (onPress)
+    return (
+      <button type="button" onClick={onPress} className={`${frame} ${pressable}`}>
+        {body}
+      </button>
+    );
+  return <div className={frame}>{body}</div>;
 }
 
 function Panel({
@@ -843,6 +870,22 @@ export function MyTeamPage() {
         </section>
       )}
 
+      {/* Everyone in one table, right under the six figures, the charts after it (28 Nov, the flow:
+          it sat below the charts, the team chart and the cards). Only its place changed. */}
+      {selling && (
+        <Panel
+          title="Team performance"
+          note={`${data.seats.filter((seat) => seat.person && seat.today > 0).length} of ${data.seats.filter((seat) => seat.person).length} sold today · ${rangeWords}`}
+        >
+          <PerformanceTable
+            seats={data.seats}
+            units={data.units}
+            pace={pace}
+            seatHref={seatHref}
+          />
+        </Panel>
+      )}
+
       {selling && (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Panel
@@ -968,20 +1011,6 @@ export function MyTeamPage() {
         </div>
       )}
 
-      {selling && (
-        <Panel
-          title="Team performance"
-          note={`${data.seats.filter((seat) => seat.person && seat.today > 0).length} of ${data.seats.filter((seat) => seat.person).length} sold today · ${rangeWords}`}
-        >
-          <PerformanceTable
-            seats={data.seats}
-            units={data.units}
-            pace={pace}
-            seatHref={seatHref}
-          />
-        </Panel>
-      )}
-
       <section aria-label="People" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900">
@@ -1031,6 +1060,10 @@ export function MyTeamPage() {
                 label: KIND_WORD[one.kind] ?? one.kind,
                 sub: `${counted(one.orders, "order")} · ${shortPeso(one.value)}`,
                 value: one.customers,
+                // Each kind opens its own list (28 Nov, the flow): Doctors & patients on that kind,
+                // whose count is this one. Not inside one team's box: that list has no team switch,
+                // so it would count the whole business's.
+                to: unit ? undefined : `/customers?kind=${one.kind}`,
               }))}
               format={(value) => String(value)}
               color="bg-violet-500"
@@ -1061,6 +1094,9 @@ export function MyTeamPage() {
   );
 }
 
+/** The statuses "Orders placed" counts: every order but one sent back (a draft) or cancelled. */
+const PLACED = "pending_approval,finance_check,ready_for_invoice,ready_for_dispatch,packing,shipped,completed,on_hold,exception";
+
 const STAGES: { key: MyOrderStage; label: string }[] = [
   { key: "all", label: "All" },
   { key: "sent_back", label: "Sent back" },
@@ -1079,6 +1115,7 @@ const BACK_WORDS: [string, string][] = [
   ["/team-scores", "Scorecards"],
   ["/collections", "Collections"],
   ["/targets", "Targets"],
+  ["/sales-performance", "Sales performance"],
 ];
 
 export function TeamSeatPage() {
@@ -1095,21 +1132,37 @@ export function TeamSeatPage() {
   const stage = (params.get("stage") ?? "all") as MyOrderStage;
   const page = Number(params.get("page")) || 1;
   const board = useBoard(unit, params.get("from"), params.get("to"));
+  // "Orders placed" pressed: the orders it counted, placed in the days shown, none sent back or
+  // cancelled (28 Nov, the flow: each tile opens what it counts, as the Homes' figures do).
+  const placedIn = params.get("counted") === "placed" && board.data ? { from: board.data.from, to: board.data.to } : null;
   const orders = useQuery({
-    queryKey: ["orders", "mine", "seat", id, stage, page],
-    queryFn: () => api<MyOrders>(`/api/orders/mine?seat=${id}&stage=${stage}&page=${page}`),
-    enabled: tab === "orders",
+    queryKey: ["orders", "mine", "seat", id, stage, page, placedIn?.from ?? "", placedIn?.to ?? ""],
+    queryFn: () =>
+      api<MyOrders>(
+        `/api/orders/mine?seat=${id}&stage=${stage}&page=${page}${placedIn ? `&from=${placedIn.from}&to=${placedIn.to}&statuses=${PLACED}` : ""}`,
+      ),
+    enabled: tab === "orders" && (params.get("counted") !== "placed" || Boolean(placedIn)),
     placeholderData: (previous) => previous,
   });
+  // The tabs, where a pressed tile brings the page.
+  const tabsAt = useRef<HTMLDivElement>(null);
   // A lead's own work (a lead's seat, no HQ): their own customers, those they added and those they
   // ordered for, not an HQ's (28 Nov, "His own line": Javed's page said "No customer in this area").
   const shown = board.data?.seats.find((one) => String(one.seatId) === id);
   const ownLine = Boolean(shown?.lead && !shown.area);
+  // "They owe" pressed: the customers who owe, what each owes, adding up to the tile (28 Nov, the flow).
+  const owing = tab === "customers" && params.get("counted") === "owed";
+  // An HQ's customers come 50 a page (28 Nov, the flow: the tab listed the first 50 of them only).
   const customers = useQuery({
-    queryKey: ["customers", "seat", id, ownLine],
+    queryKey: ["customers", "seat", id, ownLine, ownLine ? 1 : page],
     queryFn: () =>
-      ownLine ? api<SeatCustomers>(`/api/team/seat/${id}/customers`) : api<CustomerList>(`/api/customers?seat=${id}`),
-    enabled: tab === "customers" && Boolean(shown),
+      ownLine ? api<SeatCustomers>(`/api/team/seat/${id}/customers`) : api<CustomerList>(`/api/customers?seat=${id}&page=${page}`),
+    enabled: tab === "customers" && !owing && Boolean(shown),
+  });
+  const owed = useQuery({
+    queryKey: ["team", "seat", id, "owed"],
+    queryFn: () => api<SeatOwed>(`/api/team/seat/${id}/owed`),
+    enabled: owing && Boolean(shown),
   });
   if (!board.data) return <PageState query={board} what="the seat" />;
   const keep = new URLSearchParams();
@@ -1137,6 +1190,8 @@ export function TeamSeatPage() {
   const tone: Tone = seat.person ? toneOf(seat.sold, seat.target, pace) : "vacant";
   const share = seat.target ? seat.sold / seat.target : null;
   const unitName = board.data.units.find((one) => one.id === seat.unitId)?.name ?? "";
+  // A tab, a chip or a tile pressed keeps the way back and the Previous / Next the page was opened
+  // with (28 Nov, the flow: a press dropped them, and Back said "Whole business").
   const set = (next: Record<string, string | null>) =>
     setParams(
       (now) => {
@@ -1145,10 +1200,21 @@ export function TeamSeatPage() {
           value ? out.set(key, value) : out.delete(key);
         return out;
       },
-      { replace: true },
+      { replace: true, state: opened },
     );
   const data = orders.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const listed = !ownLine && customers.data ? (customers.data as CustomerList) : null;
+  const customerPages = listed ? Math.max(1, Math.ceil(listed.total / listed.pageSize)) : 1;
+  // A tile pressed: its list in the tabs, the page brought to them (28 Nov, the flow).
+  const openTab = (next: Record<string, string | null>) => {
+    set({ ...next, page: null });
+    tabsAt.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  // The Delivered tile and the "Delivered this month" tab count the same orders when the days shown
+  // are this month's (the first look); another range's deliveries have no tab of their own.
+  const deliveredThisMonth =
+    board.data.from === `${board.data.today.slice(0, 7)}-01` && board.data.to >= board.data.today;
   const days = board.data.daily.map((one, n) => ({
     ...one,
     sold: seat.spark[n] ?? 0,
@@ -1328,7 +1394,9 @@ export function TeamSeatPage() {
       <RangePicker />
 
       {/* Three across until the screen is wide enough for six, as Whole business's own figures:
-          six across at 1366 cut every second line (28 Nov). */}
+          six across at 1366 cut every second line (28 Nov). Each count opens what it counted (28
+          Nov, the flow), in the tabs just under them: their orders, their customers, and the
+          customers who owe them, customer by customer. */}
       <section className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <Tile
           icon={<ShoppingCart className="size-5" />}
@@ -1350,6 +1418,7 @@ export function TeamSeatPage() {
           label="Orders placed"
           value={count(seat.placed)}
           note={shortPeso(seat.placedValue)}
+          onPress={() => openTab({ tab: null, stage: null, counted: "placed" })}
         />
         <Tile
           icon={<Truck className="size-5" />}
@@ -1361,6 +1430,8 @@ export function TeamSeatPage() {
               ? `Oldest open ${waited(seat.oldest.since)} ${STEP_SHORT[seat.oldest.status] ?? ""}`
               : "Nothing waiting"
           }
+          // Its tab, "Delivered this month", counts what this tile does when the days are this month's.
+          onPress={deliveredThisMonth ? () => openTab({ tab: null, stage: "delivered", counted: null }) : undefined}
         />
         <Tile
           icon={<UserPlus className="size-5" />}
@@ -1368,6 +1439,7 @@ export function TeamSeatPage() {
           label="Customers"
           value={count(seat.customers)}
           note={`+${seat.newCustomers} new`}
+          onPress={() => openTab({ tab: "customers", stage: null, counted: null })}
         />
         <Tile
           icon={<Banknote className="size-5" />}
@@ -1375,19 +1447,18 @@ export function TeamSeatPage() {
           label="They owe"
           value={shortPeso(seat.owed)}
           note={seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}
+          onPress={() => openTab({ tab: "customers", stage: null, counted: "owed" })}
         />
       </section>
 
-      <Panel title="Sold day by day">
-        <DayBars days={days} />
-      </Panel>
-
-      <div className="flex gap-1 border-b border-slate-200">
+      {/* Their orders and customers right under the figures, so they read with no scroll; the day
+          by day chart after them (28 Nov, the flow: the chart stood between). */}
+      <div ref={tabsAt} className="flex scroll-mt-20 gap-1 border-b border-slate-200">
         {(["orders", "customers"] as const).map((key) => (
           <button
             key={key}
             type="button"
-            onClick={() => set({ tab: key === "orders" ? null : key, stage: null, page: null })}
+            onClick={() => set({ tab: key === "orders" ? null : key, stage: null, page: null, counted: null })}
             className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === key ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}
           >
             {key === "orders" ? "Orders" : `Customers · ${seat.customers}`}
@@ -1400,29 +1471,52 @@ export function TeamSeatPage() {
           <PageState query={orders} what="the seat's orders" />
         ) : (
           <div className={`space-y-4 ${orders.isPlaceholderData ? "opacity-60" : ""}`}>
-            <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
-              {STAGES.map((one) => {
-                const picked = one.key === data.stage;
-                return (
-                  <button
-                    key={one.key}
-                    type="button"
-                    onClick={() => set({ stage: one.key === "all" ? null : one.key, page: null })}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${picked ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
-                  >
-                    {one.label}
-                    <span
-                      className={`rounded-full px-1.5 text-[10px] tabular-nums ${picked ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}
+            {placedIn ? (
+              // What "Orders placed" counted, with the way back to all their orders (as a Home's
+              // figure opens My orders). An order Zoho kept is counted above, not listed here.
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+                <span>
+                  Orders placed · {placedIn.from === placedIn.to ? short(placedIn.from) : `${short(placedIn.from)} – ${short(placedIn.to)}`} ·{" "}
+                  {count(data.total)}
+                  {seat.placed > data.total ? ` · ${count(seat.placed - data.total)} more placed in Zoho, counted above, not listed` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => set({ counted: null, page: null })}
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Show all their orders
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+                {STAGES.map((one) => {
+                  const picked = one.key === data.stage;
+                  return (
+                    <button
+                      key={one.key}
+                      type="button"
+                      onClick={() => set({ stage: one.key === "all" ? null : one.key, page: null })}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${picked ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
                     >
-                      {count(data.counts[one.key])}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      {one.label}
+                      <span
+                        className={`rounded-full px-1.5 text-[10px] tabular-nums ${picked ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}
+                      >
+                        {count(data.counts[one.key])}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {data.cards.length === 0 ? (
               <div className={CARD}>
-                <EmptyState title="No order here.">Orders in this tab show here. Try another tab.</EmptyState>
+                {placedIn ? (
+                  <EmptyState title="No order placed in these days.">Their orders placed in the days picked show here.</EmptyState>
+                ) : (
+                  <EmptyState title="No order here.">Orders in this tab show here. Try another tab.</EmptyState>
+                )}
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -1440,72 +1534,137 @@ export function TeamSeatPage() {
                 ))}
               </div>
             )}
-            {pages > 1 && (
-              <div className="flex items-center justify-end gap-2 text-xs text-slate-500">
-                Page {data.page} of {pages}
-                <button
-                  type="button"
-                  disabled={data.page <= 1}
-                  onClick={() => set({ page: String(data.page - 1) })}
-                  className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white disabled:opacity-40"
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  disabled={data.page >= pages}
-                  onClick={() => set({ page: String(data.page + 1) })}
-                  className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white disabled:opacity-40"
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="size-4" />
-                </button>
-              </div>
-            )}
+            {pages > 1 && <Pager page={data.page} pages={pages} onPage={(next) => set({ page: String(next) })} />}
+          </div>
+        )
+      ) : owing ? (
+        !owed.data ? (
+          <PageState query={owed} what="what their customers owe" />
+        ) : (
+          <div className="space-y-4">
+            {/* What "They owe" counted, with the way back to all their customers. */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+              <span>
+                Customers who owe · {count(owed.data.rows.length)} ·{" "}
+                <span title={exactPeso(owed.data.owed)}>{shortPeso(owed.data.owed)}</span>
+                {owed.data.overdue ? ` · ${shortPeso(owed.data.overdue)} past due` : " · nothing past due"}
+              </span>
+              <button
+                type="button"
+                onClick={() => set({ counted: null, page: null })}
+                className="font-semibold underline underline-offset-2"
+              >
+                Show all their customers
+              </button>
+            </div>
+            <section className={`${CARD} overflow-hidden`}>
+              {owed.data.rows.length === 0 ? (
+                <EmptyState title="Nobody owes them now.">Their customers who owe show here, with what each owes.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {owed.data.rows.map((row) => (
+                    <li key={row.customerId}>
+                      <Link
+                        to={`/customers/${row.customerId}`}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-slate-900">{row.name}</span>
+                          <span className="block truncate text-xs text-slate-500">
+                            {KIND_WORD[row.kind] ?? row.kind} · {counted(row.invoices, "invoice")} · oldest {short(row.oldestOn)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          <span className="block text-sm font-semibold text-slate-900" title={exactPeso(row.owed)}>
+                            {shortPeso(row.owed)}
+                          </span>
+                          <span className={`block text-xs ${row.overdue ? "font-semibold text-rose-600" : "text-slate-400"}`}>
+                            {row.overdue ? `${shortPeso(row.overdue)} past due` : "not past due"}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         )
       ) : !customers.data ? (
         <PageState query={customers} what="the seat's customers" />
       ) : (
-        <section className={`${CARD} overflow-hidden`}>
-          {customers.data.rows.length === 0 ? (
-            ownLine ? (
-              <EmptyState title="No customer of their own yet.">The customers they add or order for themselves show here.</EmptyState>
+        <div className="space-y-4">
+          <section className={`${CARD} overflow-hidden`}>
+            {customers.data.rows.length === 0 ? (
+              ownLine ? (
+                <EmptyState title="No customer of their own yet.">The customers they add or order for themselves show here.</EmptyState>
+              ) : (
+                <EmptyState title={hqOfSeat(seat) ? "No customer in this HQ yet." : "No customer here yet."}>
+                  The customers of this seat's HQ show here.
+                </EmptyState>
+              )
             ) : (
-              <EmptyState title={hqOfSeat(seat) ? "No customer in this HQ yet." : "No customer here yet."}>
-                The customers of this seat's HQ show here.
-              </EmptyState>
-            )
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {customers.data.rows.map((row) => (
-                <li key={row.id}>
-                  <Link
-                    to={`/customers/${row.id}`}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900">
-                        {row.name}
+              <ul className="divide-y divide-slate-100">
+                {customers.data.rows.map((row) => (
+                  <li key={row.id}>
+                    <Link
+                      to={`/customers/${row.id}`}
+                      className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">
+                          {row.name}
+                        </span>
+                        <span className="block truncate text-xs text-slate-500">
+                          {[KIND_WORD[row.kind] ?? row.kind, row.specialty, row.city]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
                       </span>
-                      <span className="block truncate text-xs text-slate-500">
-                        {[KIND_WORD[row.kind] ?? row.kind, row.specialty, row.city]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {counted(row.orders, "order")}
+                        {row.lastOrderAt ? ` · last ${waited(row.lastOrderAt)} ago` : ""}
                       </span>
-                    </span>
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      {counted(row.orders, "order")}
-                      {row.lastOrderAt ? ` · last ${waited(row.lastOrderAt)} ago` : ""}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {customerPages > 1 && <Pager page={page} pages={customerPages} onPage={(next) => set({ page: String(next) })} />}
+        </div>
       )}
+
+      <Panel title="Sold day by day">
+        <DayBars days={days} />
+      </Panel>
+    </div>
+  );
+}
+
+/** Page n of m, with the arrows: a person's orders and their HQ's customers. */
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
+  return (
+    <div className="flex items-center justify-end gap-2 text-xs text-slate-500">
+      Page {page} of {pages}
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1)}
+        className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white disabled:opacity-40"
+        aria-label="Previous page"
+      >
+        <ChevronLeft className="size-4" />
+      </button>
+      <button
+        type="button"
+        disabled={page >= pages}
+        onClick={() => onPage(page + 1)}
+        className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white disabled:opacity-40"
+        aria-label="Next page"
+      >
+        <ChevronRight className="size-4" />
+      </button>
     </div>
   );
 }

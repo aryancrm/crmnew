@@ -1232,13 +1232,18 @@ const MY_STAGES: Record<Exclude<MyOrderStage, "all">, SQL> = {
   delivered: sql`o.status = 'completed' and date_trunc('month', o.delivered_on) = date_trunc('month', (now() at time zone 'Asia/Manila')::date)`,
   // The Home's Cancelled tile opens these (28 Nov, PLAN 31; it opened every order).
   cancelled: sql`o.status = 'cancelled'`,
+  // Every order still open: not delivered, cancelled or returned (28 Nov, Aryan's "Yes, start": a
+  // lead's "Open now" tab). The statuses the Home's "Orders right now" counts open (its desks, on
+  // hold, sent back), so the tab's count is the Home's.
+  open: sql`(o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped', 'on_hold', 'exception')
+    or (o.status = 'draft' and o.sent_back_at is not null))`,
 };
 
 /** A person's own orders (a team lead's: the team's), where they stand, and this month's sales. */
 export async function myOrders(
   db: Database,
   me: Me,
-  filter: { stage?: string; page?: number; seat?: number; person?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean },
+  filter: { stage?: string; page?: number; seat?: number; person?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean; cod?: boolean },
 ): Promise<MyOrders> {
   const stage: MyOrderStage =
     filter.stage && filter.stage in MY_STAGES ? (filter.stage as MyOrderStage) : "all";
@@ -1252,35 +1257,49 @@ export async function myOrders(
   const scope = filter.person ? sql`${seatScope} and o.medrep_id = ${filter.person}` : seatScope;
   // One Division picked (the split by Division on top): the list and its counts read only it.
   const division = divisionOf(filter.division);
-  // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
-  // Online desk otherwise works every case's order, 28 Nov, Codex's review).
-  const ownScope = filter.own ? sql`${scope} and (o.medrep_id = ${me.id} or o.raised_by = ${me.id})` : scope;
-  const byDivisionScope = division ? sql`${ownScope} and o.division = ${division}` : ownScope;
   // The days the orders were placed, when a Home's figure opens them (28 Nov, review: a tile counted
   // the day's orders and opened every order): the counts and the list read only those days.
   const DAY = /^\d{4}-\d{2}-\d{2}$/;
   const from = DAY.test(filter.from ?? "") ? (filter.from as string) : null;
   const to = DAY.test(filter.to ?? "") ? (filter.to as string) : null;
   const placedOn = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
-  const scoped =
-    from || to
-      ? sql`${byDivisionScope} ${from ? sql`and ${placedOn} >= ${from}::date` : sql``} ${to ? sql`and ${placedOn} <= ${to}::date` : sql``}`
-      : byDivisionScope;
   // The statuses a Home's figure counted (Pending validation: Management or Finance), else the tab's.
   const statuses = (filter.statuses ?? "")
     .split(",")
     .map((one) => one.trim())
     .filter((one): one is OrderStatus => one in STATUS_LABEL);
-  const where = filter.statuses === "placed"
-    ? sql`${scoped} and o.status <> 'draft'`
-    : statuses.length
-    ? sql`${scoped} and o.status in (${sql.join(statuses.map((one) => sql`${one}`), sql`, `)})`
-    : stage === "all"
-      ? scoped
-      : sql`${scoped} and ${MY_STAGES[stage]}`;
+  // The list's own narrowing, on a scope: with the one person picked (the list and its tabs), and
+  // without (28 Nov: the "Whose" pick's counts, each what picking that person shows).
+  const narrowed = (base: SQL) => {
+    // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
+    // Online desk otherwise works every case's order, 28 Nov, Codex's review).
+    const ownScope = filter.own ? sql`${base} and (o.medrep_id = ${me.id} or o.raised_by = ${me.id})` : base;
+    const byDivisionScope = division ? sql`${ownScope} and o.division = ${division}` : ownScope;
+    // Cash on delivery on its way, as Collections' "On delivery" line counts it (28 Nov): an open
+    // cash-on-delivery invoice on an order not delivered yet.
+    const codScope = filter.cod
+      ? sql`${byDivisionScope} and o.status <> 'completed' and exists (select 1 from invoice i where i.order_id = o.id
+          and i.status = 'open' and i.total > i.paid and i.terms = 'cod')`
+      : byDivisionScope;
+    const inDays =
+      from || to
+        ? sql`${codScope} ${from ? sql`and ${placedOn} >= ${from}::date` : sql``} ${to ? sql`and ${placedOn} <= ${to}::date` : sql``}`
+        : codScope;
+    const listed = filter.statuses === "placed"
+      ? sql`${inDays} and o.status <> 'draft'`
+      : statuses.length
+      ? sql`${inDays} and o.status in (${sql.join(statuses.map((one) => sql`${one}`), sql`, `)})`
+      : stage === "all"
+        ? inDays
+        : sql`${inDays} and ${MY_STAGES[stage]}`;
+    return { scoped: inDays, where: listed };
+  };
+  const { scoped, where } = narrowed(scope);
+  // A lead's or head's whole list (not one seat's): each person's count for the "Whose" pick.
+  const leads = (me.role === "team_lead" || me.role === "manager") && !filter.seat;
   const thisMonth = sql`date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')`;
   const placed = sql`o.status not in ('draft', 'cancelled')`;
-  const [counts, held, sales, found, byDivision, listed] = await Promise.all([
+  const [counts, held, sales, found, byDivision, listed, byPerson] = await Promise.all([
     rows<Record<MyOrderStage, number>>(
       db,
       sql`${team(me)} select count(*)::int as "all",
@@ -1290,7 +1309,8 @@ export async function myOrders(
           count(*) filter (where ${MY_STAGES.dispatch})::int as dispatch,
           count(*) filter (where ${MY_STAGES.held})::int as held,
           count(*) filter (where ${MY_STAGES.delivered})::int as delivered,
-          count(*) filter (where ${MY_STAGES.cancelled})::int as cancelled
+          count(*) filter (where ${MY_STAGES.cancelled})::int as cancelled,
+          count(*) filter (where ${MY_STAGES.open})::int as open
         from sales_order o where ${scoped}`,
     ),
     rows<MyOrders["held"][number]>(
@@ -1332,7 +1352,28 @@ export async function myOrders(
     filter.statuses
       ? rows<{ n: number }>(db, sql`${team(me)} select count(*)::int as n from sales_order o where ${where}`)
       : Promise.resolve(null),
+    // Whose orders the list holds (28 Nov, the "Whose" pick beside the Divisions): each seller's count
+    // in the list as it stands (its tab, Division, days), not narrowed to the one person, so each
+    // count is what picking them shows.
+    leads
+      ? rows<MyOrders["byPerson"][number]>(
+          db,
+          sql`${team(me)} select o.medrep_id::int as id, p.name, count(*)::int as orders
+            from sales_order o join person p on p.id = o.medrep_id where ${narrowed(seatScope).where}
+            group by o.medrep_id, p.name order by count(*) desc, p.name`,
+        )
+      : Promise.resolve([]),
   ]);
+  // The one person picked stays in the pick at 0 (none in this tab), so the pick says whose list it
+  // is and can be undone: someone of the reader's team, or whose orders the reader sees.
+  const pickedPerson =
+    leads && filter.person && !byPerson.some((one) => one.id === filter.person)
+      ? await rows<MyOrders["byPerson"][number]>(
+          db,
+          sql`${team(me)} select p.id::int as id, p.name, 0 as orders from person p where p.id = ${filter.person}
+            and (p.id in (select id from team) or exists (select 1 from sales_order o where o.medrep_id = p.id and ${seatScope}))`,
+        )
+      : [];
   const counted = counts[0] ?? {
     all: 0,
     sent_back: 0,
@@ -1342,6 +1383,7 @@ export async function myOrders(
     held: 0,
     delivered: 0,
     cancelled: 0,
+    open: 0,
   };
   return {
     stage,
@@ -1359,6 +1401,7 @@ export async function myOrders(
     },
     byDivision,
     division,
+    byPerson: [...byPerson, ...pickedPerson],
     cards: await toCards(db, me, found),
     total: listed ? (listed[0]?.n ?? 0) : counted[stage],
     page,

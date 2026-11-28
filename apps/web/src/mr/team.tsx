@@ -86,6 +86,7 @@ export function FieldTodayCard() {
 
 export function TeamHome() {
   const navigate = useNavigate();
+  const me = useMe().data;
   const mr = useMrMe();
   const unit = useTeamUnit();
   const query = useQuery({
@@ -172,10 +173,12 @@ export function TeamHome() {
                   <span className="min-w-0">
                     <span className="block font-semibold text-sky-800">{named(one.id, one.name)}</span>
                     <span className="block text-xs text-slate-500">
-                      {one.done} closed of {one.visits} visits{one.visits > one.planned ? ` (${one.visits - one.planned} added on the day)` : ""}
+                      {one.done} closed of {one.visits} {one.visits === 1 ? "visit" : "visits"}{one.visits > one.planned ? ` (${one.visits - one.planned} added on the day)` : ""}
                       {one.missed ? ` · ${one.missed} missed` : ""}
                       {one.bookedAmount ? ` · ${peso(one.bookedAmount)} ordered` : ""}
                       {one.at ? ` · at ${one.at}` : ""}
+                      {/* This month's absences, as View attendance and Who's working count them (28 Nov, the flow). */}
+                      {one.absent > 0 && <span className="text-rose-700 sm:whitespace-nowrap"> · {one.absent} absent this month</span>}
                     </span>
                     {placeOf.has(one.id) && (
                       <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-700">
@@ -302,7 +305,12 @@ export function TeamHome() {
             { label: "View visits", onPick: () => navigate(`/visits?person=${picked.id}`) },
             { label: "View expenses", onPick: () => navigate(`/visits/expenses?person=${picked.id}`) },
             { label: "Manage tour plan", onPick: () => navigate(`/field/plan?person=${picked.id}`) },
-            { label: "View attendance", onPick: () => navigate(`/field/reports?view=attendance&person=${picked.id}`) },
+            {
+              label: "View attendance",
+              // The row's count, on the button that opens those days (28 Nov).
+              hint: picked.absent > 0 ? `${picked.absent} absent this month` : undefined,
+              onPick: () => navigate(`/field/reports?view=attendance&person=${picked.id}`),
+            },
             { label: "Day report", onPick: () => navigate(`/field/day-report?person=${picked.id}`) },
             // Only this person's orders (28 Nov, the walk: "Team orders" opened every order of the
             // business): the order list read for them, its banner naming them, "Show all" beside it.
@@ -310,6 +318,13 @@ export function TeamHome() {
               label: "View orders",
               onPick: () =>
                 navigate(`/orders?${new URLSearchParams({ person: String(picked.id), show: `Orders of ${named(picked.id, picked.name)}` })}`),
+            },
+            // An order in their name from here (28 Nov, the flow: only their page in Whole business had
+            // it): the order form starts as theirs. A lead's own orders start from the top bar.
+            {
+              label: "New order for them",
+              hidden: !lead || picked.id === me?.id,
+              onPick: () => navigate(`/orders/new?for=${picked.id}`),
             },
           ]}
         />

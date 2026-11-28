@@ -390,6 +390,21 @@ describe("up the line", () => {
     const list = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=hospital`);
     expect(list.rows.map((one) => one.id).sort()).toEqual([visits.hospital, visits.hospital2].sort());
   });
+
+  it("lists every kind's visits together on the All tab, the three tabs added up (28 Nov)", async () => {
+    const all = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=all`);
+    expect(all.kind).toBe("all");
+    expect(all.rows.length).toBe(all.counts.doctor + all.counts.hospital + all.counts.firm);
+    expect(all.rows.map((one) => one.id)).toEqual(expect.arrayContaining([visits.doctor, visits.hospital, visits.hospital2]));
+    for (const kind of ["doctor", "hospital", "firm"] as const) {
+      const tab = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=${kind}`);
+      expect(tab.counts).toEqual(all.counts);
+      expect(tab.rows.length).toBe(all.counts[kind]);
+      expect(all.rows.map((one) => one.id)).toEqual(expect.arrayContaining(tab.rows.map((one) => one.id)));
+    }
+    // With no kind asked, the list is still the doctors', as before.
+    expect((await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}`)).kind).toBe("doctor");
+  });
 });
 
 describe("expenses", () => {

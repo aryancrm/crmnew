@@ -76,9 +76,12 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
   const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
   const day = today < last ? today : last;
   const { seatIds } = await teamSeats(db, me, me.unit ?? null);
-  const empty: Headquarters = { month, day, channels: [], own: [], sold: 0, today: 0 };
+  const empty: Headquarters = { month, day, channels: [], own: [], sold: 0, today: 0, prescribers: [] };
   if (!seatIds.length) return empty;
   const seats: SQL = sql.join(seatIds.map((id) => sql`${id}`), sql`, `);
+  // The running month's prescribing doctors by name (28 Nov, the flow: Javed pressed up to 11 HQ
+  // boxes to see who wrote); none for a month gone by, which has no such figure above it.
+  const prescribers = month === today.slice(0, 7) ? await monthPrescribers(db, seatIds, first, today) : [];
 
   // Every selling seat with a territory: an HQ.
   const hqs = await rows<{
@@ -131,7 +134,7 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     ).filter((one) => one.sold > 0 || one.today > 0);
   if (!hqs.length) {
     const own = await ownWork();
-    return { ...empty, own, sold: own.reduce((sum, one) => sum + one.sold, 0), today: own.reduce((sum, one) => sum + one.today, 0) };
+    return { ...empty, own, prescribers, sold: own.reduce((sum, one) => sum + one.sold, 0), today: own.reduce((sum, one) => sum + one.today, 0) };
   }
   const hqSeats = sql.join(hqs.map((one) => sql`${one.seatId}`), sql`, `);
   const changeable = await hqBoxes(db, me);
@@ -293,7 +296,64 @@ export async function headquarters(db: Database, me: Me, asked: { month?: string
     own,
     sold: list.reduce((sum, one) => sum + one.sold, 0) + own.reduce((sum, one) => sum + one.sold, 0),
     today: list.reduce((sum, one) => sum + one.today, 0) + own.reduce((sum, one) => sum + one.today, 0),
+    prescribers,
   };
+}
+
+/** This month's prescribing doctors by name (28 Nov, the flow): the very doctors "Doctors
+ *  prescribing" and "New doctors" count on this page (rx/business.ts: the orders through a doctor on
+ *  the team's field seats since the 1st, each doctor once; new when their first order with us
+ *  anywhere came this month), so the list is as long as the figure. Each with the HQs they wrote
+ *  through, the latest first (a lead's own seat by the lead's name), their orders and value. */
+async function monthPrescribers(db: Database, seatIds: number[], first: string, today: string): Promise<Headquarters["prescribers"]> {
+  // The field's seats, as the figure reads them: an Online desk HQ's orders are no doctor's way.
+  const field = (
+    await rows<{ id: number }>(
+      db,
+      sql`select id::int as id from seat where id in (${sql.join(seatIds.map((id) => sql`${id}`), sql`, `)}) and module <> 'online'`,
+    )
+  ).map((one) => one.id);
+  if (!field.length) return [];
+  const found = await rows<{
+    key: string;
+    name: string;
+    customerId: number | null;
+    seats: number[];
+    orders: number;
+    value: number;
+    lastOn: string;
+    isNew: boolean;
+  }>(
+    db,
+    sql`with rx as materialized ${doctorOrders(sql.join(field.map((id) => sql`${id}`), sql`, `))},
+        cur as materialized (select * from rx where day >= ${first}::date),
+        firsts as materialized (select x.dkey, min(x.day) as since from ${doctorOrders()} x
+          where x.dkey in (select dkey from cur) group by x.dkey)
+      select cur.dkey as key, max(cur.doctor) as name, max(cur.doctor_id)::int as "customerId",
+        array_agg(cur.seat::int order by cur.day desc, cur.ref desc) as seats,
+        count(*)::int as orders, coalesce(sum(cur.total), 0)::float8 as value,
+        to_char(max(cur.day), 'YYYY-MM-DD') as "lastOn", coalesce(bool_or(f.since >= ${first}::date), false) as "isNew"
+      from cur left join firsts f on f.dkey = cur.dkey
+      group by cur.dkey
+      order by value desc, name`,
+  );
+  if (!found.length) return [];
+  const used = [...new Set(found.flatMap((one) => one.seats))];
+  const places = await rows<{ seatId: number; lead: boolean; area: string | null; person: string | null }>(
+    db,
+    sql`select s.id::int as "seatId", s.lead, a.name as area,
+        (select p.name from seat_holder h join person p on p.id = h.person_id where h.seat_id = s.id and h.kind = 'holder'
+          and ${inForce("h", today)} order by h.starts_on desc limit 1) as person
+      from seat s left join area a on a.id = s.area_id where s.id in (${sql.join(used.map((id) => sql`${id}`), sql`, `)})`,
+  );
+  // An HQ in a word, as the boxes say it; a lead's own seat is no HQ: the lead's name (as Own work).
+  const nameOf = new Map(
+    places.map((one) => [one.seatId, !one.lead && one.area ? hqOf(one.area, one.person) : (one.person ?? "Own work")]),
+  );
+  return found.map(({ seats, ...one }) => ({
+    ...one,
+    hqs: [...new Set(seats.map((seat) => nameOf.get(seat) ?? "—"))],
+  }));
 }
 
 /** The ways a doctor's order counts as (Aryan, 28 Nov: a guarantee letter is a patient's order, a

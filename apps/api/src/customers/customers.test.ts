@@ -158,6 +158,30 @@ describe("who sees which customers", () => {
     const kindAll = await list("sarla", `?kind=${none}`);
     expect(picked.byRep.reduce((sum, rep) => sum + rep.count, picked.unassigned)).toBe(kindAll.total);
   });
+
+  it("opens from the tiles the very customers they count: ordered this month, never ordered (28 Nov)", async () => {
+    // San Juan de Dios (Ryan's area) orders this month, so the tile has someone to open.
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    await db.execute(
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${ids.sanjuan}, ${ryan?.id}, ${ryan?.id}, 'pending_approval', 'cod', 1000, now())`,
+    );
+    for (const who of ["sarla", "daniel", "ryan"])
+      for (const kind of ["", "hospital", "patient"]) {
+        const all = await list(who, `?kind=${kind}`);
+        const month = await list(who, `?kind=${kind}&ordered=month`);
+        const never = await list(who, `?kind=${kind}&ordered=never`);
+        expect(month.total, `${who} ${kind} this month`).toBe(all.summary.orderedThisMonth);
+        expect(never.total, `${who} ${kind} never`).toBe(all.summary.neverOrdered);
+        // The tiles themselves stay what they were.
+        expect(month.summary).toEqual(all.summary);
+        expect(never.summary).toEqual(all.summary);
+      }
+    const office = await list("sarla", "?ordered=month");
+    expect(office.total).toBeGreaterThan(0);
+    expect(office.rows.every((row) => row.orders > 0)).toBe(true);
+    expect((await list("sarla", "?ordered=never")).rows.every((row) => row.orders === 0)).toBe(true);
+  });
 });
 
 describe("adding a customer", () => {

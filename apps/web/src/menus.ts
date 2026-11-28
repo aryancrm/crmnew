@@ -796,8 +796,12 @@ function withSalesLinks(me: Me, space: Space): Space {
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];
 /** Links about the people under a lead: their team, scores, targets, visits and attendance. */
 const TEAM_LINKS = ["/my-team", "/sales-vs-target", "/team-scores", "/targets", "/hr/attendance", "/field/report", "/rx/field", "/calls", "/sales-performance"];
-/** What a lead looks things up in: customers and the stock. */
-const LOOK_UP_LINKS = ["/customers", "/medicines"];
+/** The patients' refills page, as the Home's Patients' refills card opens it (the Country Mentor's
+ *  menu, 28 Nov). */
+const PATIENT_REFILLS = "/to-call?kind=patient";
+/** What a lead looks things up in: customers and the stock (and the Country Mentor's patients'
+ *  refills, with his customers; every other lead's call list stays with their day's work). */
+const LOOK_UP_LINKS = ["/customers", "/medicines", PATIENT_REFILLS];
 /** Splits a lead's links into the day's work, the team and the look-ups, keeping their order. A
  *  "Team" heading over a single link would say nothing, so one team link stays with the work. */
 function sortLead(items: MenuItem[]): { work: MenuItem[]; team: MenuItem[]; lookUp: MenuItem[] } {
@@ -1366,6 +1370,10 @@ function ownDesk(me: Me): Space {
               "Attendance",
             ),
             { to: "/customers", label: "Doctors & patients", icon: Users },
+            // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
+            // beside his customers under Look up. No count beside it: the menu's refills count is the
+            // doctors' and businesses' list, not the patients'.
+            { to: PATIENT_REFILLS, label: "Refills due", icon: Pill },
           ]),
           icon: Users,
         };

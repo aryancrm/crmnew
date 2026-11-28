@@ -11,7 +11,8 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
 import { seedPapRep } from "./seed-team";
-import type { Me, MyOrders, OrderDetail } from "../types";
+import { todayManila } from "../inventory/rules";
+import type { Collections, Me, MyOrders, OrderDetail, TeamBoard } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -120,6 +121,60 @@ describe("a Home's statuses on the team's list", () => {
     const none = await read<MyOrders>("daniel", "/api/orders/mine?statuses=packing");
     expect(none.total).toBe(0);
     expect(none.cards).toEqual([]);
+  });
+});
+
+describe("the team's list: open now, whose, cash on delivery on its way (28 Nov)", () => {
+  it("counts in Open now what the Home's Orders right now calls open", async () => {
+    const today = todayManila();
+    const open = await read<MyOrders>("daniel", "/api/orders/mine?stage=open");
+    const board = await read<TeamBoard>("daniel", `/api/team/board?from=${today.slice(0, 8)}01&to=${today}`);
+    expect(open.counts.open).toBeGreaterThan(0);
+    expect(open.counts.open).toBe(board.totals.waiting + board.totals.stopped);
+    expect(open.total).toBe(open.counts.open);
+    const still = ["pending_approval", "finance_check", "ready_for_invoice", "ready_for_dispatch", "packing", "shipped", "on_hold", "exception", "draft"];
+    expect(open.cards.every((card) => still.includes(card.status))).toBe(true);
+    // The other tabs keep their counts; Open now is the desks, on hold and sent back added up.
+    const all = await read<MyOrders>("daniel", "/api/orders/mine");
+    expect(open.counts.open).toBe(all.counts.management + all.counts.finance + all.counts.dispatch + all.counts.held + all.counts.sent_back);
+  });
+
+  it("gives each person's count in the list as it stands, each what picking them shows", async () => {
+    for (const stage of ["all", "open", "management"] as const) {
+      const list = await read<MyOrders>("daniel", `/api/orders/mine?stage=${stage}`);
+      expect(list.byPerson.length).toBeGreaterThan(0);
+      expect(list.byPerson.reduce((sum, one) => sum + one.orders, 0)).toBe(list.counts[stage]);
+      for (const one of list.byPerson)
+        expect((await read<MyOrders>("daniel", `/api/orders/mine?stage=${stage}&person=${one.id}`)).total, `${stage} ${one.name}`).toBe(one.orders);
+    }
+    // The one picked stays in the pick at 0 where they have none.
+    const cancelled = await read<MyOrders>("daniel", `/api/orders/mine?stage=cancelled&person=${ids.ryan}`);
+    expect(cancelled.byPerson.find((one) => one.id === ids.ryan)).toMatchObject({ name: "Ryan" });
+    // A MedRep's own list has no pick.
+    expect((await read<MyOrders>("ryan", "/api/orders/mine")).byPerson).toEqual([]);
+  });
+
+  it("opens Collections' cash on delivery on its way: the same orders, kept apart from what is owed", async () => {
+    const before = await read<Collections>("daniel", "/api/my/collections");
+    const customerId = await added("sarla", { kind: "hospital", name: "On Delivery Test Hospital", city: "Pasay" });
+    const orderId = await placed("ryan", customerId);
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, by_person)
+        values ('TEST-COD-1', ${orderId}, ${customerId}, '2mg', 'cod', current_date, current_date, 12345, ${ids.ryan})`,
+    );
+    for (const [who, own] of [["daniel", ""], ["ryan", "&own=1"]] as const) {
+      const money = await read<Collections>(who, "/api/my/collections");
+      const orders = await read<MyOrders>(who, `/api/orders/mine?cod=1${own}`);
+      expect(money.onDelivery.orders, who).toBeGreaterThan(0);
+      expect(orders.counts.all, who).toBe(money.onDelivery.orders);
+      expect(orders.cards.map((card) => card.id), who).toContain(orderId);
+    }
+    const after = await read<Collections>("daniel", "/api/my/collections");
+    expect(after.onDelivery.amount - before.onDelivery.amount).toBe(12345);
+    expect(after.onDelivery.orders - before.onDelivery.orders).toBe(1);
+    // Not owed until delivered (15 Nov): the total and its customers stay as they were.
+    expect(after.total).toBe(before.total);
+    expect(after.customers).toBe(before.customers);
   });
 });
 

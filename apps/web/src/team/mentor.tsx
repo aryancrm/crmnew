@@ -295,7 +295,8 @@ function Questions({ data }: { data: TeamScores }) {
         <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
           <MessageSquareWarning className="size-4 text-slate-500" /> Score questions
         </h2>
-        <Link to="/team-scores" className="text-[12px] font-semibold text-emerald-700 hover:underline">
+        {/* Down to the questions on Scorecards, not its top above every row (28 Nov, the flow). */}
+        <Link to={open.length ? "/team-scores#questions" : "/team-scores"} className="text-[12px] font-semibold text-emerald-700 hover:underline">
           Answer
         </Link>
       </div>

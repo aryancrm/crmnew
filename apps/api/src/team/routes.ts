@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
 import { teamAccounts } from "./accounts";
-import { seatOwnCustomers, teamBoard, territories } from "./service";
+import { seatOwed, seatOwnCustomers, teamBoard, territories } from "./service";
 import { orderWays } from "./ways";
 import { doctorHistory, headquarters, hqDoctors, myHqDoctors, teamHqs } from "./headquarters";
 import { addHq, closeHq, hqPeople, renameHq, setHqPerson, setHqTowns } from "./hq-change";
@@ -24,6 +24,8 @@ export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.use("/api/team/seat/*", signedIn);
   // A lead's own work's customers, for their own page (28 Nov, "His own line").
   app.get("/api/team/seat/:id/customers", async (c) => c.json(await seatOwnCustomers(db, c.get("me"), idParam(c))));
+  // What a seat's customers owe, customer by customer: the board's "They owe", opened (28 Nov).
+  app.get("/api/team/seat/:id/owed", async (c) => c.json(await seatOwed(db, c.get("me"), idParam(c))));
   app.use("/api/team/territories", signedIn);
   // The map: each area of the seats in view, the shapes its cities cover (read, never typed).
   app.get("/api/team/territories", async (c) =>

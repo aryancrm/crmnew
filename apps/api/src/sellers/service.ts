@@ -219,6 +219,15 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean }
       group by c.id, c.name, c.kind, c.phone
       order by min(inv.issued_on), sum(inv.owed) desc`,
   );
+  // Cash on delivery on its way (28 Nov, Aryan's "Yes, start"): invoiced, not delivered yet, so not
+  // owed (15 Nov) and not in the total above; said apart under it, as the CEO's Home keeps it, with
+  // the orders it is on. The same invoices the total leaves out, of the same people.
+  const [onDelivery] = await rows<Collections["onDelivery"]>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where i.status = 'open' and i.total > i.paid and i.terms = 'cod' and o.status <> 'completed' and ${whose}`,
+  );
   const flag = (age: number): Collections["rows"][number]["flag"] => (age >= 90 ? "d90" : age >= 75 ? "d75" : age >= 60 ? "d60" : "ok");
   const withFlags = found.map(({ area, pastDue: _pastDue, ...row }) => ({ ...row, hq: area ? hqOf(area, row.seller) : null, flag: flag(row.age) }));
   const sum = (key: Collections["rows"][number]["flag"]) => withFlags.filter((row) => row.flag === key).reduce((total, row) => total + row.owed, 0);
@@ -228,6 +237,7 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean }
     // Past due, from the same rows as the total: every owing customer's, not only those listed.
     pastDue: found.reduce((total, row) => total + row.pastDue, 0),
     customers: withFlags.length,
+    onDelivery: onDelivery ?? { amount: 0, orders: 0 },
     buckets: [
       { key: "ok", label: "Under 60 days", amount: sum("ok") },
       { key: "d60", label: "60–74 days", amount: sum("d60") },

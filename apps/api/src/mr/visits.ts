@@ -701,8 +701,8 @@ export async function visitPage(db: Database, me: Me, visitId: number): Promise<
   };
 }
 
-/** A person's visits on a day (today by default) or over a month, in one tab (KOLs · Hospitals ·
- *  KBLs); a lead picks one of the team, or the whole team (the team switch narrows it). */
+/** A person's visits on a day (today by default) or over a month, in one tab (All · KOLs ·
+ *  Hospitals · KBLs); a lead picks one of the team, or the whole team (the team switch narrows it). */
 export async function visitList(
   db: Database,
   me: Me,
@@ -714,8 +714,12 @@ export async function visitList(
   const everyone = access !== "mr" && (asked.person === "all" || (!asked.person && access === "viewer"));
   const personId = everyone ? null : Number(asked.person) || me.id;
   if (personId !== null) await mustSee(db, me, personId);
-  const kind = (CLIENT_KINDS as string[]).includes(asked.kind ?? "") ? (asked.kind as ClientKind) : "doctor";
-  const kinds = kind === "firm" ? sql`('drugstore', 'distributor')` : kind === "doctor" ? sql`('doctor')` : sql`('hospital')`;
+  // "all": every kind the field visits, in one list (28 Nov, the flow: the Home's "Visits closed 3"
+  // opened the doctors only, 2 of the 3); its rows are the three tabs' counts added up.
+  const kind: ClientKind | "all" =
+    asked.kind === "all" ? "all" : (CLIENT_KINDS as string[]).includes(asked.kind ?? "") ? (asked.kind as ClientKind) : "doctor";
+  const kinds =
+    kind === "all" ? FIELD_KINDS : kind === "firm" ? sql`('drugstore', 'distributor')` : kind === "doctor" ? sql`('doctor')` : sql`('hospital')`;
   const month = asked.month && MONTH.test(asked.month) ? asked.month : null;
   const day = month ? null : asked.day && DAY.test(asked.day) ? asked.day : today;
   const when = month

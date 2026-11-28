@@ -16,7 +16,7 @@
 // team's pivots did.
 
 import { seatsUnder } from "../org/scope";
-import { soldFor } from "../org/service";
+import { inForce, soldFor } from "../org/service";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
@@ -255,6 +255,27 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     .map((row) => ({ key: row.key, name: row.name, channel: row.channel, days: showDays ? days.map((day) => sales(rowsByKey.get(row.key) as Row, (d) => d === day)) : [], total: row.total }))
     .sort((a, b) => b.total - a.total);
 
+  // Each person's page, the seat they hold today (28 Nov, Aryan's "Yes, start": a person's row opens
+  // it, as Sales vs target's rows do). For a lead, a head and the office; a seller's own report has
+  // no team page behind it.
+  const scope: SalesPerformance["scope"] = whole && !asked.lead ? "company" : asked.lead ? "team" : CALLERS.includes(me.role) && !["team_lead", "manager"].includes(me.role) ? "self" : "team";
+  const withPerson = [...new Set(ordered.flatMap((row) => (row.personId ? [row.personId] : [])))];
+  const seats =
+    scope !== "self" && withPerson.length
+      ? await rows<{ personId: number; seatId: number }>(
+          db,
+          sql`select distinct on (h.person_id) h.person_id::int as "personId", h.seat_id::int as "seatId"
+            from seat_holder h join seat s on s.id = h.seat_id and s.active
+            where h.person_id in (${sql.join(withPerson.map((id) => sql`${id}`), sql`, `)}) and h.kind = 'holder' and ${inForce("h", todayManila())}
+            order by h.person_id, s.lead desc, h.starts_on, h.id`,
+        )
+      : [];
+  const seatOf: Record<string, number> = {};
+  for (const row of ordered) {
+    const seat = seats.find((one) => one.personId === row.personId);
+    if (seat) seatOf[row.key] = seat.seatId;
+  }
+
   return {
     from,
     to,
@@ -292,6 +313,7 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     },
     daily: { people: dailyPeople },
     channel,
-    scope: whole && !asked.lead ? "company" : asked.lead ? "team" : CALLERS.includes(me.role) && !["team_lead", "manager"].includes(me.role) ? "self" : "team",
+    scope,
+    seatOf,
   };
 }

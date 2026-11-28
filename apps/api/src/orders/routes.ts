@@ -214,6 +214,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         to: c.req.query("to") || undefined,
         statuses: c.req.query("statuses") || undefined,
         own: c.req.query("own") === "1",
+        cod: c.req.query("cod") === "1",
       }),
     ),
   );

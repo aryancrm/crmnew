@@ -21,6 +21,7 @@ import type {
   OrderStatus,
   OrgUnitKind,
   SeatCustomers,
+  SeatOwed,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -204,6 +205,43 @@ export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Pr
       order by c.name limit 200`,
   );
   return { rows: found };
+}
+
+/** What one seat's customers owe, customer by customer (28 Nov, the flow: "They owe" on a person's
+ *  page opens what it counts): the very invoices the board counts on the seat (teamBoard's owed),
+ *  so the rows add up to its figure: this CRM's open invoices of the seat's orders, cash on delivery
+ *  once delivered, past due by the due day (credit from delivery); and Zoho's unpaid invoices of the
+ *  customers of the seat's HQ. */
+export async function seatOwed(db: Database, me: Me, seatId: number): Promise<SeatOwed> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const today = todayManila();
+  const zohoOwed = sql`(round(d.total * d.fx_rate)::bigint - round((d.total - d.balance) * d.fx_rate)::bigint)`;
+  const found = await rows<SeatOwed["rows"][number]>(
+    db,
+    sql`select c.id::int as "customerId", c.name, c.kind, sum(x.owed)::float8 as owed, sum(x.overdue)::float8 as overdue,
+        count(*)::int as invoices, to_char(min(x.issued_on), 'YYYY-MM-DD') as "oldestOn"
+      from (
+        select o.customer_id, (i.total - i.paid)::float8 as owed,
+          (case when not (i.terms in ('cod', 'days') and o.status <> 'completed') and i.due_on < ${today}::date
+            then i.total - i.paid else 0 end)::float8 as overdue,
+          i.issued_on
+        from invoice i join sales_order o on o.id = i.order_id
+        where o.seat_id = ${seatId} and i.status = 'open' and not (i.terms = 'cod' and o.status <> 'completed')
+        union all
+        select d.customer_id, ${zohoOwed}::float8, (case when d.due_date < ${today}::date then ${zohoOwed} else 0 end)::float8, d.doc_date
+        from book_doc d join customer zc on zc.id = d.customer_id join seat s on s.area_id = zc.area_id and s.active
+        where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.balance > 0 and s.id = ${seatId}
+      ) x join customer c on c.id = x.customer_id
+      group by c.id, c.name, c.kind
+      having sum(x.owed) <> 0 or sum(x.overdue) <> 0
+      order by sum(x.owed) desc, c.name`,
+  );
+  return {
+    rows: found,
+    owed: found.reduce((sum, one) => sum + one.owed, 0),
+    overdue: found.reduce((sum, one) => sum + one.overdue, 0),
+  };
 }
 
 const STEP_OF = sql`case when st.status = 'pending_approval' then 'management'
