@@ -2979,6 +2979,10 @@ export type CaseHistory = {
     leadId: number | null;
     medicines: string | null;
     invoiceBalance: number | null;
+    /** Who sold it (the order's MedRep). */
+    seller?: string | null;
+    /** False: the reader may not open it (another seller's order): listed, not linked. */
+    open?: boolean;
   }[];
   enquiries: {
     id: number;
@@ -6912,8 +6916,10 @@ export type TelesalesTeam = {
 export type B2cDay = {
   today: string;
   replyMinutes: number;
-  /** The playbook's 8:00 questions, each green or red, with what to do. */
-  pulse: { key: string; question: string; value: string; green: boolean; action: string; to: string }[];
+  /** The playbook's 8:00 questions, each green or red, with what to do. `to` is the page each
+   *  opens (empty when `list` says the rows open on the Home: the day's invoices, today's late
+   *  replies). */
+  pulse: { key: string; question: string; value: string; green: boolean; action: string; to: string; list?: "invoices" | "late" }[];
   waiting: {
     leadId: number;
     code: string | null;
@@ -6927,8 +6933,17 @@ export type B2cDay = {
     unassigned: boolean;
   }[];
   refills: Reorders["rows"];
-  orders: { quoted: number; atFinance: number; toShip: number; day3: number };
+  /** Her orders now (the ones she sold, credited to her seat, as My KPIs and My orders count them);
+   *  `held`: on hold or sent back to her. */
+  orders: { quoted: number; atFinance: number; toShip: number; day3: number; held: number };
   day3: { orderId: number; code: string; customerId: number; customer: string; phone: string | null; deliveredOn: string }[];
+  /** The last working day (the invoice tile's) and its invoices as My KPIs counts a day's: this
+   *  CRM's (with their order) and Zoho's, without VAT. */
+  invoiceDay: string;
+  invoices: { orderId: number | null; code: string; invoice: string; customer: string; sales: number }[];
+  /** Today's replies past the 15 minutes, the oldest first: the enquiry, when its message came in,
+   *  how long it waited (or has waited, still unanswered). */
+  late: { leadId: number; code: string | null; name: string; at: string; minutes: number; answered: boolean }[];
 };
 
 /** The coach's B2C desk now. */

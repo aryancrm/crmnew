@@ -364,7 +364,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   <strong className="font-semibold text-slate-800 tabular-nums">
                     {data.cards.length}
                   </strong>{" "}
-                  of {count(data.total)} enquiries
+                  of {count(data.total)} {data.total === 1 ? "enquiry" : "enquiries"}
                   {q && <span className="ml-1">matching “{q}”</span>}
                 </span>
               )}

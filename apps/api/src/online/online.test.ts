@@ -1,7 +1,8 @@
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ticked } from "../testing/approve";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/index";
+import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
@@ -47,6 +48,14 @@ const fieldOf = async (response: Response) => {
   };
   return body.error?.field ?? Object.keys(body.error?.fields ?? {})[0];
 };
+/** How a customer is filed to pay: their terms and days. */
+const filedAs = async (customerId: number) =>
+  (
+    await rows<{ terms: string; days: number | null }>(
+      db,
+      sql`select payment_terms as terms, payment_days::int as days from customer where id = ${customerId}`,
+    )
+  )[0];
 async function addLead(body: object): Promise<number> {
   const response = await post("jane", "/api/leads", {
     source: "messenger",
@@ -216,6 +225,8 @@ describe("a regular enquiry", () => {
     });
     expect(order.papers.map((paper) => paper.kind)).toEqual(["prescription"]);
     expect(order.order.customerReview).toBe("to_review");
+    // Paid in advance: filed as paying in advance (the full check, 29 Nov).
+    expect(await filedAs(order.order.customerId)).toEqual({ terms: "advance", days: null });
     now = await lead("jane", id);
     expect(now.step.value).toBe("ordered");
     expect(now.next).toBe("Dispatch packs it");
@@ -310,6 +321,10 @@ describe("the other roads", () => {
     expect((await post("jane", `/api/leads/${id}/quote-sent`, { via: "messenger" })).status).toBe(
       200,
     );
+    // The activity names the way as the case does (the full check, 29 Nov: "sent by messenger.").
+    expect((await lead("jane", id)).events.map((event) => event.message)).toContain(
+      `Quotation sent by Messenger. (${(await lead("jane", id)).lead.code})`,
+    );
     expect((await post("jane", `/api/leads/${id}/gl`, { appliedOn: todayManila() })).status).toBe(
       200,
     );
@@ -363,6 +378,9 @@ describe("the other roads", () => {
       paymentTerms: "days",
       paymentDays: 60,
     });
+    // The new patient is filed as the letter's order is (billed to the agency, 60 days), not
+    // "Pays in advance" (the full check, 29 Nov, I3 #12).
+    expect(await filedAs(order.order.customerId)).toEqual({ terms: "days", days: 60 });
     expect(order.papers.map((paper) => paper.kind).sort()).toEqual([
       "gl",
       "med_cert",
@@ -409,6 +427,9 @@ describe("the agent takes the case to Paid", () => {
     ).id;
     let now = await lead("jane", id);
     expect(now.order).toMatchObject({ status: "pending_approval" });
+    // Cash on delivery: the new patient is filed as paying on delivery, so his page, statement and
+    // the order form's "As on their file" say so (the full check, 29 Nov, I1b #11: "In advance").
+    expect(await filedAs(now.lead.customerId as number)).toEqual({ terms: "cod", days: null });
     expect(now.order?.trail.finance.state).toBe("later");
     expect(now.order?.trail.check.state).toBe("waiting");
     // Checked as every channel's order (19 Nov): the discount, the patient's ID not on it yet, and
@@ -568,6 +589,44 @@ describe("the agent takes the case to Paid", () => {
         })
       ).status,
     ).not.toBe(200);
+  });
+});
+
+describe("a returning patient", () => {
+  // The full check, 29 Nov (I3 #6): ENQ-00026's number had 4 orders through a MedRep, and the case
+  // said "Orders on 0917 333 2211 · 0 orders" until its own order was placed.
+  it("a case shows the number's earlier orders before its own is placed, whoever sold them", async () => {
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where name = 'Ryan'`);
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (kind, name, phone, phone_key, city, added_by)
+        values ('patient', 'Walk Test Referred Patient', '0917 333 2211', '9173332211', 'Pasay', ${ryan?.id}) returning id::int as id`,
+    );
+    const [earlier] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, code)
+        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'cod', ${medicine.price * 2}, '2MG-RET-1') returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price)
+        values (${earlier?.id}, ${medicine.id}, 2, 'patient', ${medicine.price}, ${medicine.price})`,
+    );
+    const id = await addLead({ name: "Walk Test Referred Patient", phone: "0917 333 2211", source: "phone" });
+    const now = await lead("jane", id);
+    expect(now.order).toBeNull();
+    expect(now.history.customerId).toBe(patient?.id);
+    expect(now.history.ordersTotal).toBe(1);
+    const row = now.history.orders.find((one) => one.id === earlier?.id);
+    expect(row).toMatchObject({ code: "2MG-RET-1", seller: "Ryan", open: false });
+    expect(row?.medicines).toContain("× 2");
+    // Once placed, the case's order joins them under the same patient.
+    await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] });
+    await file("jane", id, "rx");
+    expect((await post("jane", `/api/leads/${id}/order`, { pay: "cod" })).status).toBe(200);
+    const after = await lead("jane", id);
+    expect(after.lead.customerId).toBe(patient?.id);
+    expect(after.history.ordersTotal).toBe(2);
+    expect(after.history.orders.find((one) => one.id === after.order?.id)?.open).toBe(true);
   });
 });
 

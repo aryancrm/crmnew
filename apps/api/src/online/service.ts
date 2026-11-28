@@ -696,7 +696,7 @@ async function orderTrail(db: Runner, orderId: number): Promise<CaseOrderTrail> 
   const [picks, money, checks] = await Promise.all([
     rows<{ medicine: string; batchNo: string; expiresOn: string; qty: number }>(
       db,
-      sql`select m.name || coalesce(' ' || m.strength, '') as medicine, b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
+      sql`select medicine_label(m.name, m.strength) as medicine, b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id where p.order_id = ${orderId} and p.active order by p.id`,
     ),
     orderMoney(db, orderId),
@@ -857,7 +857,14 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
     pointsByPhone(db, row.phoneKey),
     pointsProgram(db),
     row.orderId && row.orderStatus ? orderTrail(db, row.orderId) : Promise.resolve(null),
-    caseHistory(db, { id, phoneKey: row.phoneKey, customerId: row.customerId }),
+    // Before the order, the patient the number finds is the case's customer too (the full check,
+    // I3 #6); a business buying is picked from the list, never found by number.
+    caseHistory(db, {
+      id,
+      phoneKey: row.phoneKey,
+      customerId: row.customerId,
+      patientName: row.buyerKind ? null : (row.patientName ?? row.name),
+    }, me),
     // When they need their medicines again: kept on the customer once the order is placed.
     row.customerId ? refillOf(db, me, row.customerId) : Promise.resolve(null),
   ]);
@@ -1001,7 +1008,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
           }
         : null,
     journey: journeyOf(row, facts, step),
-    events,
+    events: events.map((one) => (one.kind === "quote" ? { ...one, message: sentLineNow(one.message) } : one)),
     agents,
     history,
     refill,
@@ -1497,7 +1504,8 @@ export async function saveQuote(
     price: number | null;
   }>(
     db,
-    sql`select m.id::int as id, m.name || coalesce(' ' || m.strength, '') as name, m.vat, m.rx, m.pack_size::int as "packSize",
+    // The medicine said once (medicine_label, the full check: "AnnaGet 1mg 1mg" on the quotation).
+    sql`select m.id::int as id, medicine_label(m.name, m.strength) as name, m.vat, m.rx, m.pack_size::int as "packSize",
         (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list}) as price
       from medicine m where m.active and m.id in (${sql.join(
         ids.map((value) => sql`${value}`),
@@ -1577,7 +1585,22 @@ export async function saveQuote(
   });
 }
 
-const SENT_VIA = ["messenger", "sms", "viber", "whatsapp", "email", "printed"];
+/** How a quotation went, in the case's words (the full check, 29 Nov, I1b #12: the activity said
+ *  "Quotation sent by messenger."). */
+const SENT_VIA_LABEL: Record<string, string> = {
+  messenger: "Messenger",
+  sms: "SMS",
+  viber: "Viber",
+  whatsapp: "WhatsApp",
+  email: "Email",
+  printed: "Printed",
+};
+const SENT_VIA = Object.keys(SENT_VIA_LABEL);
+const sentWords = (via: string) => (via === "printed" ? "Quotation printed." : `Quotation sent by ${SENT_VIA_LABEL[via] ?? via}.`);
+/** An activity line written before 29 Nov ("Quotation sent by messenger.") in today's words. */
+const sentLineNow = (message: string) =>
+  message.replace(/^Quotation sent by (messenger|sms|viber|whatsapp|email|printed)\./, (_, via: string) => sentWords(via));
+
 export async function quoteSent(db: Database, me: Me, id: number, via: string): Promise<void> {
   await leadGate(db, me, id, "work", "send a quotation");
   if (!SENT_VIA.includes(via)) throw new Refusal(400, "invalid", "Say how it was sent.", "via");
@@ -1591,13 +1614,7 @@ export async function quoteSent(db: Database, me: Me, id: number, via: string): 
     await tx.execute(
       sql`update lead set quote_sent_via = ${via}, quote_sent_at = now() where id = ${id}`,
     );
-    await note(
-      tx,
-      id,
-      me,
-      "quote",
-      `Quotation sent by ${via === "sms" ? "SMS" : via}. (${lead.code})`,
-    );
+    await note(tx, id, me, "quote", `${sentWords(via)} (${lead.code})`);
   });
 }
 
@@ -1879,6 +1896,9 @@ const ORDER_PAPER: Record<LeadPaperKind, string> = {
   unsorted: "other",
 };
 
+/** A guarantee letter's order: billed to the agency, paid on its claim, 60 days (PLAN 7.1). */
+const GL_TERMS = { terms: "days", days: 60 } as const;
+
 /** The customer on file for a case: linked, else (a patient) found by the number, else added now.
  *  A business buyer not picked from the file is added as that kind, for Management to check. */
 async function patientOf(
@@ -1901,10 +1921,11 @@ async function patientOf(
       originArea: number | null;
       originRole: string | null;
       origin: number | null;
+      road: LeadRoad;
     }>(
       tx,
       sql`select customer_id::int as "customerId", name, patient_name as patient, phone, phone_key as key, email, city, address,
-          buyer_kind as buyer, origin_person_id::int as origin,
+          buyer_kind as buyer, origin_person_id::int as origin, road,
           (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea",
           (select p.role from person p where p.id = lead.origin_person_id) as "originRole"
         from lead where id = ${id} for update`,
@@ -1955,10 +1976,17 @@ async function patientOf(
         `This number is ${found.name}'s in the CRM: the case and its order are under that name, not ${patient}. If it is another person, tell Management before the order goes on.`,
       );
     if (!customerId) {
+      // Filed with how the order is paid (the full check, 29 Nov, I1b #11, I3 #12: every new patient
+      // was filed "Pays in advance", so his page, his statement and the order form's "As on their
+      // file" said so though he paid cash on delivery): cash on delivery as cash on delivery; a
+      // guarantee letter's as its order is filed (billed to the agency, 60 days); in advance only
+      // when paid in advance.
+      const terms = lead.road === "gl" ? GL_TERMS : pays === "cod" ? { terms: "cod", days: null } : { terms: "advance", days: null };
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, review, added_by)
-          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId}, 'advance', 'to_review', ${me.id})
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, payment_days, review, added_by)
+          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId},
+            ${terms.terms}, ${terms.days}, 'to_review', ${me.id})
           returning id::int as id`,
       );
       customerId = made?.id as number;
@@ -2017,6 +2045,8 @@ export async function orderFromLead(
   // Every case's order goes Management → Finance → Dispatch, like any MedRep order (Aryan, 18 Nov:
   // the Online desk's work goes to Management and to Finance too; its agent keeps the money's proof).
   const pap = row.desk === "pap";
+  // Where the order came from, in a line: "PAP case ENQ-00023 (Phone) · GL PCSO-0001 (PCSO)".
+  const caseLine = `${pap ? "PAP case" : "Online enquiry"} ${row.code} (${SOURCE_LABEL[row.source]})${row.buyerKind ? ` · B2B ${buyerWord(row.buyerKind)}` : ""}${row.road === "gl" && row.glLetterNo ? ` · GL ${row.glLetterNo}${row.agency ? ` (${row.agency.toUpperCase()})` : ""}` : ""}`;
   const customerId = await patientOf(db, me, id, paying);
   // A senior's or PWD's case: the order works the relief out on every line (the law's 20% and no
   // VAT, or a lower quoted price or promo without VAT, never both); their ID is on the case's papers.
@@ -2056,13 +2086,18 @@ export async function orderFromLead(
       deliveryAddress: [row.address, row.city].filter(Boolean).join(", ") || null,
       receiver: row.buyerKind ? row.name : (row.patientName ?? row.name),
       receiverPhone: row.phone,
-      note: `${pap ? "PAP case" : "Online enquiry"} ${row.code} (${SOURCE_LABEL[row.source]})${row.buyerKind ? ` · B2B ${buyerWord(row.buyerKind)}` : ""}${row.road === "gl" && row.glLetterNo ? ` · GL ${row.glLetterNo}${row.agency ? ` (${row.agency.toUpperCase()})` : ""}` : ""}`,
+      // A PAP order's note is left empty: an order's note is what its seller wrote, and Management
+      // reads it as "The MedRep wrote: …" (the full check, 29 Nov, I3 #16: "The MedRep wrote: PAP
+      // case ENQ-00023…" though Marwin wrote nothing). Where it came from goes on the order's
+      // timeline below instead. The Online desk's orders keep theirs (read as the case's, not the
+      // seller's words, since they carry their case).
+      note: pap ? null : caseLine,
     },
     {
       // A guarantee letter's order is paid by the agency on its claim: billed, not paid first.
       terms:
         row.road === "gl"
-          ? { terms: "days", days: 60 }
+          ? { ...GL_TERMS }
           : paying === "terms"
             ? undefined
             : { terms: paying === "cod" ? "cod" : "advance", days: null },
@@ -2099,7 +2134,7 @@ export async function orderFromLead(
           orderId,
           me,
           "paper",
-          `From the ${pap ? "PAP case" : "Online enquiry"} ${row.code}: its papers came with it.`,
+          pap ? `From the ${caseLine}: its papers came with it.` : `From the Online enquiry ${row.code}: its papers came with it.`,
         );
         if (pap) {
           await tx.execute(

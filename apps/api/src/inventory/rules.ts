@@ -42,13 +42,23 @@ export function inventoryCan(me: Me): InventoryCan {
  *  200mg", "zinacef 500mg 500mg": some names already carry the strength). The strength is added only
  *  when the name doesn't end with it; a name ending in the strength's number ("AzaGet 200" with
  *  "200mg") takes the strength's unit in its place. The data stays as Inventory typed it. The
- *  screens' twin is apps/web/src/inventory/names.ts. */
+ *  screens' twin is apps/web/src/inventory/names.ts; the database's, for a list made in SQL, is
+ *  medicine_label(name, strength) (migration 0176): the three say one label.
+ *  The full check (29 Nov): nor when the name has it as its own words anywhere ("AnnaGet 1mg
+ *  tablet" + "1mg"), never as part of another number ("AmloGet 15mg tab" + "5mg" adds it). */
 export function medicineLabel(name: string, strength: string | null | undefined): string {
   const named = name.trim();
   const strong = (strength ?? "").trim();
   if (!strong) return named;
   const flat = (text: string) => text.toLowerCase().replace(/\s+/g, "");
   if (flat(named).endsWith(flat(strong))) return named;
+  const target = flat(strong);
+  const words = named.toLowerCase().split(/\s+/);
+  for (let first = 0; first < words.length; first++) {
+    let run = "";
+    for (let next = first; next < words.length && run.length < target.length; next++) run += words[next];
+    if (run === target) return named;
+  }
   const lead = /^\d+(?:[.,]\d+)?/.exec(strong)?.[0];
   if (lead && (named === lead || named.endsWith(` ${lead}`))) return `${named.slice(0, named.length - lead.length).trimEnd()} ${strong}`.trim();
   return `${named} ${strong}`;
