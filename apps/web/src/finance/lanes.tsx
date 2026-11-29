@@ -14,7 +14,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { ConfirmPaymentDialog, RecordPaymentDialog, useMoney } from "./parts";
-import { ReasonDialog, waited } from "../orders/parts";
+import { FINANCE_HOLDS, ReasonDialog, waited } from "../orders/parts";
 import { count, dayLabel, PageState, peso } from "../ui";
 import { useWorkClock } from "../work-clock";
 import { Figure } from "../home/figures";
@@ -319,6 +319,9 @@ export function FinanceLanes() {
           code={holding.code}
           what="hold"
           financeHold
+          // The same one-press reasons as the cards and the order page (29 Nov, the re-check): a hold
+          // for the missing proof ends by itself once the seller adds it; any other stays.
+          presets={FINANCE_HOLDS}
           onClose={() => setHolding(null)}
         />
       )}
