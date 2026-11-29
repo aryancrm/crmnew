@@ -2806,6 +2806,56 @@ Business MedReps; press every button and make each screen follow it.
 | How the business comes | the doctor buys from us (Doctor dispense) or the doctor refers the patient (Doctor referral) | from an online enquiry |
 | Not theirs | the online enquiries | towns, field visits, tour plans, doctors' ways |
 
+## 33. Admin, HR and the CEO: who does what, acting through an account, the log, one org chart (plan, 29 Nov 2026, on the `hr` branch)
+
+The backend developer, 29 Nov: "Admin with the authentication, security, and the system's technical processes; HR holds people
+and employee IDs and things inside the system because they are the one handling it"; the CEO sees things inside the business.
+
+**Who does what**
+- **Admin**: sign-in, security and the system's technical side. Makes each **account as an empty shell** (a login, its password,
+  two-step sign-in), blocks and unlocks accounts, ends sessions, sees who signed in from where; the company's details, online
+  pages and mail, the desks' shared password, data checks, slow screens, the companies on the server; reads the whole log.
+  Does no people work as itself.
+- **HR**: the people and everything about them inside the system. Adds the person with their **employee ID**, **pairs** them
+  with an account shell (and hands an account from one person to another), gives the **position and the place in the
+  hierarchy** by the org chart, and is the **only one who builds teams and seats**; moves, leavers, coming back, records,
+  attendance, leave, payroll, documents.
+- **CEO**: sees the business (reports, figures, the company tree, the log), look only; targets, prices, yes or no on asks
+  for people.
+
+**Acting through an account (the borrowed power)**: "like using the power of HR, borrowed, but still with your identity in it".
+1. The Admin signs in to its own account; on the org tree it opens any account's screen (HR's, Finance's, a MedRep's).
+2. It looks only, as today; a bar says "Admin (name) looking as (account)".
+3. To change something: **Act as (account)** and the Admin's **own password again** (and its two-step code when it has one
+   on). The account's password is never asked.
+4. The acting session ends at the first of: a day; **15 minutes idle** (no press, typing or scroll; the page loading or
+   refreshing itself doesn't count); going back to the Admin's side; signing out or closing the browser. Then it is look only
+   again; acting again asks the password again.
+5. Everything done in it is written with **both names**: done by the Admin, through the account.
+
+**The activity log**: every change and every security event, in one list nobody can change or delete (the Admin neither):
+when (to the second, Manila), who really did it, through which account (or their own), what, on which record (a link),
+before and after, from where (device, IP), and the session it was in. Sign-ins and sign-outs, wrong passwords, two-step on or
+off, every look and every acting session (its start, its end and why). The orders', money's and stock's own logs stay and
+show in the same list. The Admin and the CEO read all of it; HR the lines about people. Filter by person, account, day,
+kind, session; export.
+
+**Two-step sign-in is not required** (29 Nov): it stays each person's own choice, with a reminder that stays (a note on Home
+and in the account menu, a button to turn it on) until they do.
+
+**One org chart**: today the same chart is shown and changed in six places (the Company tree, Teams & people, the old Company
+chart, Vacant seats, HR's Positions, HR's People moves). One **Org chart** page becomes the only place it is changed (HR's,
+or the Admin acting through HR); every other place reads the same chart and only shows it. Dragging works (today it is built
+but switched off, and people and seats can't be dragged): a person onto a vacant seat, a seat to another team (with its
+customers and sales), a team under another, an account onto a person (pairing). Each drop asks its day and reason
+(transfer, promotion, handover) in a short box, is written in the log, and can be undone for a few seconds. Search the whole
+chart; "no seat yet" and new joiners in a side list to drag from; on a phone, a "Move to…" button.
+
+**Order of work**: (1) the activity log, with who and through whom; (2) acting through an account: password again, 15
+minutes idle, a day at most; (3) the split: the Admin's account shells and security, HR's people, employee IDs and the org
+chart, the CEO looking; (4) one org chart with dragging; (5) the two-step reminder; (6) the tests (the 130-person one and
+the acting ones) and this plan kept current.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -4619,3 +4669,4 @@ Business MedReps; press every button and make each screen follow it.
 - 28 Nov (303), recorded by the bidding-side developer ("the process box at the bottom right went away when I signed out; it should open again after I log in"): **the status box follows a running Fetch now on any page**, not only on the page that pressed it: after signing in again, or opened on another laptop, it shows the fetch running (and how it ended, for 10 minutes after the press) until a person closes it. The robot run on this computer also writes what it prints to `.data/robot.log`, to look at a failed Sync without the terminal. Checked: web typecheck.
 - 28 Nov (304), recorded by the bidding-side developer ("most of these tenders say none of ours, which is impossible: we only fetch the tenders that have a molecule we offer"; "after fetching, the screen must reload by itself"): **Opportunities lists only the tenders asking for one of our medicines** (on the notice page or in its papers). PS-PhilGEPS's Bid Match holds everything the portal matched to the company's registered categories (vaccines, dialysis, antibiotics…): those now stay under Everything found. A PS-PhilGEPS tender whose page the robot has not read yet says **not read yet** instead of "none of ours" (the robot now hands in when it read each page, `page_read_at`). **The Tender finder refreshes itself**: every 15 seconds while a fetch runs (a person's or the hourly one) and for 3 minutes after, otherwise every minute; a notice's page every minute. Every fetch still reads all of Bid Match (765 tenders on 28 Nov). The local medicine list is 6 oncology molecules; whether the real list is longer is the bidding team's to say. Checked: tender tests (47, one new), hand-over tests, both typechecks.
 - 29 Nov (305), Aryan, going to sleep: "run the full check across screens together, with more than one MedRep, because 11 MedReps will work together; check the whole Prescription business well; my team member also changed some things, they must not clash; then put it live". **The full check:** five checkers worked the practice copy at the same time: three MedReps (a day each: visits, an order from a visit, patients' orders with the refill set by hand, a patient handed to PAP, a withdrawn order), Mary Jane and Rachelle on the Online desk (enquiries to orders, cash on delivery and paid in advance, a lost one, a returning patient), PAP (papers, letter, order, claim, paid), the office road (27 orders taken from Management to delivered, 24 paid, with send-backs, holds, a cancel and its restore) and Javed, Honey and the CEO watching every figure; 13 sellers' morning pages were also opened all at once (each under a second). They pressed every button and followed each figure to every screen: about 75 faults. Five fixers, each with its own screens and a map of where their screens meet, fixed them; three re-checkers then pressed every fix again on the copy. **Fixed:** refills sit with whoever sold the last order and every list names that seller (Honey gets her teams' patients' refills); a phone typed with spaces is found; an Online desk agent's My orders are her own (the desk's on their own tab) and her Home's figures open their lists, with a box for an order on hold or sent back and "Needs you" clearing once a hold ends; a case shows the number's earlier orders; a patient is filed as he pays (cash on delivery, a letter's 60 days; migration 0176 re-files those a case filed "in advance" wrongly); money owed by one rule on every screen (advance pay not yet checked by Finance apart, the agencies' money named "The agency pays", a letter order not billed yet owing nothing); the cards say which papers are missing; waits in office hours on the order page too, written one way everywhere; no courier without a delivery address; "Delivered" where an order is delivered but not paid, "Completed" once paid; "Not checked yet" for a customer Management hasn't checked; Speed's slowest tenth never below the average; a patient's payment without the business fields; one company target (the target sheet's: two old demo MedReps' ₱450,000 left it); people counted once (Honey's two seats are one person); the head's own line inside his total and the grand total of the target sheet; the CEO's figures equal what they open (orders right now, enquiries with PAP's cases apart, supplier bills with the openings apart, channel rows adding up); the field today counts every visit of the day; a rest day, a holiday or leave isn't an absence; "seen enough" by one rule (the doctor's tier, else the visit class); a head opens his own day; NBD counts each customer once; a medicine named once everywhere ("AnnaGet 1mg"; Books and BIR keep their printed words); words ("1 day", "1 piece", "just now", Messenger, page titles as the menus say). **Brought in:** IT3's tender finder work (302–304). **Held for Aryan:** the finance branch (Finance in one workspace, payroll to the books, bank rules, money columns made wider; its migrations clash with ours and it changes the books). **The second round** (three re-checkers on the copy, then the fixers again): All orders has "Open now" (the CEO's "Orders right now" opens it); a desk's wait is the current stay on the order page too, and the CEO's oldest says "<1m in office hours" on evenings and weekends; a Finance hold stays unless it was for the missing proof (one-press reasons in Finance's hold window); a page that is out of date can't move an order ("has moved on: it is now with Finance. Look again."); heads read "Sent back to <seller>"; the All orders board says what the order page says; the medicine picker names a medicine once; the refills By seller has every column, so each line adds up to the seller's own list; Javed's menu has "Doctors to call"; the back label names the page by the link that fits; NBD finds a case's patient by the number; the company chart and "Working today" count the 110 people; the field box counts those due at work ("3 of 3 started · 8 on a rest day"); advance money waiting for Finance's check and the agencies' part named on the heads' money and a seat's page; the case's journey says Dispatch delivers and Finance records the money; the Leads chips count their tab. Questions 55–76. Checked: all API (1,046) and screen (98) tests, alone, both type checks and the web build; three rounds on the practice copy (the full check, the re-check, the last check), each fix pressed and its figures followed to every screen they reach. Left small: the head's "Own line" row on the refills page opens no list; one sent-back order's page runs two lines together.
+- 29 Nov (306), the backend developer: Admin for sign-in, security and the system's technical side; HR for the people, their employee IDs and the org chart (HR only builds teams and seats); the CEO sees the business. The Admin acts through any account with its own password again (15 minutes idle, a day at most), everything logged with both names; two-step sign-in not required, with reminders; one org chart with dragging. Plan in section 33.
