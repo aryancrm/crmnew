@@ -44,6 +44,7 @@ import type {
   OrderPaper,
   OrderStatus,
   CollectedLater,
+  MoneyReceived,
   OwedGlance,
   OwedInvoices,
   OwedList,
@@ -1643,6 +1644,78 @@ export async function customerStatement(
     lines,
     closing: balance,
     aging: aging ?? { current: 0, d30: 0, d60: 0, older: 0 },
+  };
+}
+
+/**
+ * Money received (29 Nov, Finance rebuilt: it replaces Payments received and Due payments' Collected):
+ * every payment recorded in a month (Manila), newest first, each with the order it went on (one
+ * number), how that order was due (its way, as Money to collect says it), how the money came, who
+ * recorded it, and a part payment named: what was still owed right after it and what is owed now.
+ * The very payments Payments received lists for the month; its money in is what the board and the
+ * CEO call collected (points, tax withheld, a customer's credit and deductions settle invoices
+ * without money, so they are counted apart). Money on Zoho's invoices from before is recorded in
+ * Books.
+ */
+export async function moneyReceived(db: Database, me: Me, asked: { month?: string | null } = {}): Promise<MoneyReceived> {
+  allow(me, FINANCE_READ_ROLES, "see the money received");
+  const today = todayManila();
+  const month = /^\d{4}-\d{2}$/.test(asked.month ?? "") ? (asked.month as string) : today.slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const found = await rows<
+    Omit<MoneyReceived["rows"][number], "methodLabel" | "money" | "way" | "wayWords" | "part"> & {
+      termsKey: string;
+      payDays: number | null;
+      agencyKey: string | null;
+      total: number;
+      balanceNow: number;
+      settledThen: number;
+    }
+  >(
+    db,
+    sql`select p.id::int as id, ${day("p.paid_on")} as "paidOn", ${iso("p.at")} as at, p.amount::int as amount, p.method,
+        p.reference, case when ${glOrderSql} then p.payer end as payer, p.deduction_kind as "deductionKind", who.name as by,
+        i.id::int as "invoiceId", o.id::int as "orderId", o.code as "orderCode", p.customer_id::int as "customerId",
+        c.name as customer, rep.name as seller,
+        coalesce(u.name, (select u2.name from seat_holder h join seat s2 on s2.id = h.seat_id join org_unit u2 on u2.id = s2.unit_id
+          where h.person_id = o.medrep_id and h.kind = 'holder' order by h.starts_on desc limit 1)) as team,
+        case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as "agencyKey",
+        case when i.terms = 'days' and o.pay_by is not null then 'by_date' else i.terms end as "termsKey",
+        o.payment_days::int as "payDays", i.total::int as total, (i.total - i.paid)::int as "balanceNow",
+        (i.status = 'cancelled') as cancelled,
+        -- What was settled on its invoice with it: this payment and those before it, in their order.
+        (select coalesce(sum(q.amount), 0) from payment q where q.invoice_id = i.id and q.active
+          and (q.paid_on < p.paid_on or (q.paid_on = p.paid_on and q.id <= p.id)))::int as "settledThen"
+      ${paymentFrom} join person rep on rep.id = o.medrep_id
+        left join seat s on s.id = o.seat_id left join org_unit u on u.id = s.unit_id
+      where p.active and to_char(p.paid_on, 'YYYY-MM') = ${month}
+      order by p.paid_on desc, p.at desc, p.id desc`,
+  );
+  const shaped = found.map(({ termsKey, payDays, agencyKey, total, balanceNow, settledThen, ...row }) => {
+    const agency = agencyKey === null ? null : (agencyShort(agencyKey) ?? "");
+    const leftThen = Math.max(0, total - settledThen);
+    return {
+      ...row,
+      methodLabel: METHOD_LABEL[row.method],
+      money: !NOT_CASH_SET.has(row.method),
+      ...wayOfPaying(termsKey === "by_date" ? "days" : termsKey, payDays, agency, termsKey === "by_date"),
+      // A part payment: the invoice still owed something right after it (a cancelled one owes nothing).
+      part: !row.cancelled && leftThen > 0 ? { leftThen, leftNow: Math.max(0, balanceNow) } : null,
+    };
+  });
+  const sumOf = (list: typeof shaped) => list.reduce((sum, row) => sum + row.amount, 0);
+  return {
+    month,
+    monthLabel: new Date(Date.UTC(year ?? 2026, (monthNumber ?? 1) - 1, 1)).toLocaleString("en-PH", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+    today,
+    rows: shaped,
+    money: sumOf(shaped.filter((row) => row.money)),
+    notMoney: sumOf(shaped.filter((row) => !row.money)),
+    payments: shaped.length,
   };
 }
 

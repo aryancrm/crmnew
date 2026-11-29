@@ -1,13 +1,15 @@
-// Finance's Due payments as the page draws it (Aryan, 29 Nov afternoon: "one Due, left to collect,
-// and one Collected, that's all"): two tabs; every way of paying in Due's one list (one order of
-// each here); the figures above it add up to the total; one ID a row; Collected with no terms.
-import type { CollectedLater, Me, OwedInvoices } from "@2mg/api/types";
+// Money to collect as the page draws it (29 Nov, Finance rebuilt): the Invoices page's look (tabs
+// with counts and money, chips by way, one summary line, the list right away); every way of paying
+// in the one list (one order of each here); every figure the list it opens, All = Late + Due now +
+// With the rider; one number a row (the order's); a part payment named; Record payment on each row;
+// By customer (and seller, team) by age, adding up; the old addresses' filters land on their tab.
+import type { Me, OwedInvoices } from "@2mg/api/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { CollectPage, collectedFigures, dueFigures, standOf } from "./collect";
+import { collectFigures, MoneyToCollectPage, owedBy, standOf } from "./collect";
 
 const sarla = { id: 654, name: "Sarla Devi", email: null, role: "finance", roleLabel: "Finance" } as unknown as Me;
 
@@ -41,12 +43,12 @@ const row = (over: Partial<Row>): Row => ({
   ...over,
 });
 
-// One order of each way and standing.
+// One order of each way and standing; the PCSO letter part paid (₱2,000 of ₱25,870.80 in).
 const rows: Row[] = [
   row({ invoiceId: 11, invoiceCode: "2MG-SI-000011", orderId: 11, orderCode: "2MG-500011", customerId: 11, customer: "Cod Due Hospital", deliveredOn: "2026-11-29", dueOn: "2026-11-29" }),
   row({ invoiceId: 12, invoiceCode: "2MG-SI-000012", orderId: 12, orderCode: "2MG-500012", customerId: 12, customer: "Cod Late Hospital", deliveredOn: "2026-11-17", dueOn: "2026-11-17", state: "late", daysLate: 12, total: 50000, balance: 50000 }),
   row({
-    invoiceId: 13, invoiceCode: "2MG-SI-000013", orderId: 13, orderCode: "2MG-500013", customerId: 13, customer: "Rider Cash Patient", kind: "patient",
+    invoiceId: 13, invoiceCode: "2MG-SI-000013", orderId: 13, orderCode: "2MG-500013", customerId: 13, customer: "Rider Cash Patient", kind: "patient", medrepId: 611, medrep: "Rachelle Upao", team: "MD Telesales",
     deliveredOn: "2026-11-29", dueOn: "2026-11-29", total: 30000, balance: 30000, riderCash: 30000, codCash: { amount: 30000, by: "Rider Juan", on: "2026-11-29" },
   }),
   row({ invoiceId: 14, invoiceCode: "2MG-SI-000014", orderId: 14, orderCode: "2MG-500014", customerId: 14, customer: "Cod Waiting Patient", state: "on_delivery", total: 20000, balance: 20000 }),
@@ -60,7 +62,7 @@ const rows: Row[] = [
   }),
   row({
     invoiceId: 17, invoiceCode: "2MG-SI-000017", orderId: 17, orderCode: "2MG-500017", customerId: 17, customer: "Letter Patient PCSO", kind: "patient", agency: "PCSO",
-    terms: "Guarantee letter · PCSO", way: "gl", wayWords: "Guarantee letter · PCSO", deliveredOn: "2026-11-29", total: 2587080, balance: 2587080,
+    terms: "Guarantee letter · PCSO", way: "gl", wayWords: "Guarantee letter · PCSO", deliveredOn: "2026-11-29", total: 2587080, paid: 200000, balance: 2387080,
   }),
   row({
     invoiceId: 18, invoiceCode: "2MG-SI-000018", orderId: 18, orderCode: "2MG-500018", customerId: 18, customer: "Letter Patient DSWD", kind: "patient", agency: "DSWD",
@@ -74,75 +76,24 @@ const rows: Row[] = [
 const owed: OwedInvoices = {
   today: "2026-11-29",
   rows,
-  checking: [],
-  totals: { owed: 3163639, overdue: 105000, onDelivery: 20000, invoices: 8, customers: 8, checking: 0 },
-};
-
-type Paid = CollectedLater["rows"][number];
-const paid = (over: Partial<Paid>): Paid => ({
-  invoiceId: 1,
-  invoiceCode: "2MG-SI-000001",
-  orderId: 1,
-  orderCode: "2MG-500001",
-  customer: "Customer",
-  medrep: "Marwin Dy",
-  terms: "COD",
-  total: 100000,
-  paidOn: "2026-11-29",
-  by: "Sarla Devi",
-  delivered: true,
-  customerId: 1,
-  team: "RX Business",
-  way: "cod",
-  wayWords: "Cash on delivery",
-  agency: null,
-  methods: ["Cash"],
-  amount: 100000,
-  payments: 1,
-  balance: 0,
-  cancelled: false,
-  ...over,
-});
-const collected: CollectedLater = {
-  rows: [
-    paid({ invoiceId: 11, invoiceCode: "2MG-SI-000011", orderId: 11, orderCode: "2MG-500011", customer: "Cod Due Hospital" }),
-    paid({
-      invoiceId: 15, invoiceCode: "2MG-SI-000015", orderId: 15, orderCode: "2MG-500015", customer: "Thirty Days Hospital", terms: "30 days", way: "credit",
-      wayWords: "Credit · 30 days", methods: ["Bank transfer", "Cash"], amount: 50000, payments: 2, total: 250000, balance: 200000,
-    }),
-    paid({
-      invoiceId: 17, invoiceCode: "2MG-SI-000017", orderId: 17, orderCode: "2MG-500017", customer: "Letter Patient PCSO", terms: "Guarantee letter · PCSO",
-      way: "gl", wayWords: "Guarantee letter · PCSO", agency: "PCSO", methods: ["Check"], amount: 21559, total: 21559,
-    }),
-    paid({
-      invoiceId: 20, invoiceCode: "2MG-SI-000020", orderId: 20, orderCode: "2MG-500020", customer: "Advance Doctor", terms: "Advance", way: "advance",
-      wayWords: "In advance", methods: ["Bank transfer"], amount: 316890, total: 316890, delivered: false,
-    }),
-  ],
-  month: "2026-11",
-  monthLabel: "November 2026",
-  from: "2026-11-01",
-  to: "2026-11-30",
-  payments: 5,
-  sum: 488449,
-  notMoney: 0,
+  checking: [row({ invoiceId: 20, orderId: 20, orderCode: "2MG-500020", state: "checking", terms: "Advance", way: "advance", wayWords: "In advance", total: 21126, balance: 21126 })],
+  totals: { owed: 2963639, overdue: 105000, onDelivery: 20000, invoices: 8, customers: 8, checking: 21126 },
 };
 
 const page = (path: string) => {
   const queries = new QueryClient();
   queries.setQueryData(ME, sarla);
   queries.setQueryData(["finance", "collect", "owed"], owed);
-  queries.setQueryData(["finance", "collect", "collected", "2026-11"], collected);
   return renderToString(
     <QueryClientProvider client={queries}>
       <MemoryRouter initialEntries={[path]}>
-        <CollectPage />
+        <MoneyToCollectPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 };
 
-/** The page's words in order, each piece of text apart: "Cash on delivery | ₱1,800 | 3 orders". */
+/** The page's words in order, each piece of text apart: "Late | 2 · ₱1,050". */
 const words = (html: string) =>
   html
     .replace(/<!-- -->/g, "")
@@ -153,140 +104,112 @@ const words = (html: string) =>
     .map((one) => one.trim())
     .filter(Boolean)
     .join(" | ");
-/** The table's header cells and its rows, each row's cells' words. */
+/** The table's header cells and its body rows, each row's words. */
 const table = (html: string) => {
   const body = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
   const heads = [...body.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((one) => one[1] as string);
-  const trs = [...body.slice(body.indexOf("<tbody")).matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((one) => words(one[1] as string));
-  return { heads, trs };
+  const tbody = body.slice(body.indexOf("<tbody"), body.indexOf("</tbody>"));
+  const trs = [...tbody.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((one) => words(one[1] as string));
+  const foot = body.includes("<tfoot") ? words(body.slice(body.indexOf("<tfoot"))) : "";
+  return { heads, trs, foot };
 };
+const ids = (trs: string[]) => trs.map((one) => one.split(" | ")[1]);
 
-describe("Due payments has two tabs", () => {
-  it("Due (open first) and Collected, nothing else", () => {
-    const html = page("/collect");
-    const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]*)/g)].map((one) => [one[2], one[1]]);
-    expect(tabs).toEqual([
-      ["Due", "true"],
-      ["Collected", "false"],
-    ]);
-    // An old address's tab (a way of paying) opens Due too.
-    expect(page("/collect?tab=cod")).toContain("Total due");
+describe("Money to collect, in the Invoices page's look", () => {
+  const html = page("/finance/collect");
+  const text = words(html);
+  it("has its tabs with counts and money (not delivered yet apart, not owed), one summary line, the list right away", () => {
+    expect(text).toContain(
+      "All | 8 · ₱29,636.39 | Late | 2 · ₱1,050 | Due now | 5 · ₱28,286.39 | With the rider | 1 · ₱300 | Not delivered yet | 1 · ₱200 | not owed yet",
+    );
+    expect(text).toContain("8 orders · ₱29,636.39 still owed · ₱1,050 late");
+    // Advance pay not checked yet: apart, where Finance checks it.
+    expect(text).toContain("₱211.26 paid in advance waits for the check");
+    expect(html).toContain('href="/finance/prepaid"');
+    expect(text).toContain("Cash on delivery | 3 · ₱1,800 | Credit | 2 · ₱3,200 | Guarantee letter | 2 · ₱24,086.39 | From before | 1 · ₱550");
+    // No big boxes: the search and the table come right under the tabs.
+    expect(html.indexOf("Order, customer or seller")).toBeLessThan(html.indexOf("<table"));
+    expect([...html.matchAll(/role="tab"/g)]).toHaveLength(5);
   });
-});
 
-describe("Due: every way of paying in one list", () => {
-  const html = page("/collect");
-  const { heads, trs } = table(html);
-  it("has every order of every way together, late first, then due now, the rider's cash, not delivered yet", () => {
-    expect(heads).toEqual(["Order", "Customer", "Seller", "How it is paid", "Where it stands", "Delivered", "To pay by", "Still to pay", ""]);
-    const ids = trs.map((one) => one.split(" | ")[0]);
-    expect(ids).toEqual([
-      "INV-000123",
-      "2MG-500012",
-      "2MG-500011",
-      "2MG-500015",
-      "2MG-500017",
-      "2MG-500016",
-      "2MG-500018",
-      "2MG-500013",
-      // The section's line, then cash on delivery not delivered yet.
-      "Not delivered yet · not owed yet · ₱200 · 1 order",
-      "2MG-500014",
-    ]);
-    expect(trs[0]).toBe("INV-000123 | Old Zoho Hospital | Pasay | Marwin Dy | RX Business | From before | Late 30 days | — | 30 Oct 2026 | ₱550 | Record in Books");
-    expect(trs[1]).toContain("2MG-500012 | Cod Late Hospital | Pasay | Marwin Dy | RX Business | Cash on delivery | Late 12 days |");
-    expect(trs[3]).toBe("2MG-500015 | Thirty Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 30 days | Due | 29 Nov 2026 | 29 Dec 2026 | ₱2,500 | Record payment");
+  it("lists every way together, late first, then due now and the rider's cash, one number a row, Record payment on each", () => {
+    const { heads, trs } = table(html);
+    expect(heads).toEqual(["Delivered", "Order", "Customer", "Seller", "How it is paid", "Where it stands", "Still owed", ""]);
+    expect(ids(trs)).toEqual(["INV-000123", "2MG-500012", "2MG-500011", "2MG-500015", "2MG-500017", "2MG-500016", "2MG-500018", "2MG-500013"]);
+    expect(trs[0]).toBe("— | INV-000123 | Old Zoho Hospital | Pasay | Marwin Dy | RX Business | From before | Late 30 days | To pay by 30 Oct | ₱550 | Record in Books");
+    expect(trs[3]).toBe(
+      "29 Nov | 2MG-500015 | Thirty Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 30 days | Due | To pay by 29 Dec | ₱2,500 | Record payment",
+    );
+    // A part payment named, what is left as still owed, of what was billed; a letter has no day to
+    // pay by. On a phone its card says "Part paid · ₱23,870.80 left".
+    expect(trs[4]).toBe(
+      "29 Nov | 2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | Part paid | ₱23,870.80 | of ₱25,870.80 | Record payment",
+    );
+    expect(html).toContain("Part paid · ₱23,870.80 left");
     // Credit not delivered yet: owed, its own days from delivery.
-    expect(trs[5]).toBe("2MG-500016 | Forty Five Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 45 days | Due | Not yet | 45 days after delivery | ₱700 | Record payment");
-    // A guarantee letter is one way like the others, no day to pay by.
-    expect(trs[4]).toBe("2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | 29 Nov 2026 | — | ₱25,870.80 | Record payment");
-    expect(trs[7]).toContain("Cash on delivery | Cash with the rider | ₱300 with Rider Juan, 29 Nov 2026: record it once it is in the bank");
-    expect(trs[9]).toContain("2MG-500014 | Cod Waiting Patient | Pasay | Marwin Dy | RX Business | Cash on delivery | Not delivered yet | Not yet | — | ₱200 | After delivery");
-  });
-
-  it("shows one ID a row: the order's (an invoice from before, its number in Books), never the invoice's beside it", () => {
+    expect(trs[5]).toBe(
+      "Not yet | 2MG-500016 | Forty Five Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 45 days | Due | To pay by 45 days after delivery | ₱700 | Record payment",
+    );
+    expect(trs[7]).toContain("Cash on delivery | With the rider | ₱300 with Rider Juan, 29 Nov 2026: record it once it is in the bank");
     expect(html).not.toContain("2MG-SI-");
     expect(html).not.toContain("SO-00099");
-    for (const one of trs.filter((tr) => !tr.startsWith("Not delivered yet"))) {
-      expect(one.match(/2MG-5\d{5}|INV-\d{6}/g)).toHaveLength(1);
-    }
+    for (const one of trs) expect(one.match(/2MG-5\d{5}|INV-\d{6}/g)).toHaveLength(1);
   });
 
-  it("adds every figure up to the total: the ways (each agency within the letters'), and the standings", () => {
-    const figures = dueFigures(rows);
-    expect(figures.total).toEqual({ amount: 3163639, orders: 8 });
-    expect(figures.total.amount).toBe(owed.totals.owed);
-    expect(figures.ways.map((one) => [one.key, one.amount, one.orders])).toEqual([
-      ["cod", 180000, 3],
-      ["credit", 320000, 2],
-      ["gl", 2608639, 2],
-      ["before", 55000, 1],
-    ]);
-    expect(figures.ways.reduce((total, one) => total + one.amount, 0)).toBe(figures.total.amount);
-    expect(figures.ways.reduce((total, one) => total + one.orders, 0)).toBe(figures.total.orders);
-    expect(figures.agencies.map((one) => [one.agency, one.amount])).toEqual([
-      ["PCSO", 2587080],
+  it("adds every figure up: All = Late + Due now + With the rider, the ways to the tab, the letters' agencies to their way", () => {
+    const figures = collectFigures(rows, "all", null, null);
+    const tabs = Object.fromEntries(figures.tabs.map((one) => [one.key, one.amount])) as Record<string, number>;
+    expect(tabs.all).toBe(owed.totals.owed);
+    expect((tabs.late ?? 0) + (tabs.due ?? 0) + (tabs.rider ?? 0)).toBe(tabs.all);
+    expect(tabs.late).toBe(owed.totals.overdue);
+    expect(tabs.waiting).toBe(owed.totals.onDelivery);
+    expect(figures.ways.reduce((total, one) => total + one.amount, 0)).toBe(tabs.all);
+    const letters = collectFigures(rows, "all", "gl", null);
+    expect(letters.agencies.map((one) => [one.key, one.amount])).toEqual([
+      ["PCSO", 2387080],
       ["DSWD", 21559],
     ]);
-    expect(figures.agencies.reduce((total, one) => total + one.amount, 0)).toBe(figures.ways.find((one) => one.key === "gl")?.amount);
-    const stands = Object.fromEntries(figures.stands.map((one) => [one.key, one.amount])) as Record<"late" | "due" | "rider" | "waiting", number>;
-    expect(stands).toEqual({ late: 105000, due: 3028639, rider: 30000, waiting: 20000 });
-    expect(stands.late + stands.due + stands.rider).toBe(figures.total.amount);
-    expect(stands.late).toBe(owed.totals.overdue);
-    expect(stands.waiting).toBe(owed.totals.onDelivery);
+    expect(letters.agencies.reduce((total, one) => total + one.amount, 0)).toBe(figures.ways.find((one) => one.key === "gl")?.amount);
     expect(rows.map(standOf)).toEqual(["due", "late", "rider", "waiting", "due", "due", "due", "due", "late"]);
   });
 
-  it("says the figures on the page, each a filter, cash on delivery not delivered yet apart", () => {
-    const text = words(html);
-    expect(text).toContain("Total due | ₱31,636.39 | 8 orders · 8 customers");
-    expect(text).toContain("Not counting ₱200 of cash on delivery not delivered yet (1 order): owed once delivered.");
-    expect(text).toContain(
-      "Where it comes from | Cash on delivery | ₱1,800 | 3 orders | · +₱200 not delivered yet | Credit terms | ₱3,200 | 2 orders | Guarantee letters | ₱26,086.39 | 2 orders | From before | ₱550 | 1 order",
-    );
-    expect(text).toContain("Guarantee letters by agency: | PCSO | ₱25,870.80 | 1 order | DSWD | ₱215.59 | 1 order");
-    expect(text).toContain(
-      "How it stands | Late | ₱1,050 | 2 orders | Due now | ₱30,286.39 | 5 orders | Cash with the rider | ₱300 | 1 order | Not delivered yet | ₱200 | 1 order | · not owed yet",
-    );
-    expect([...html.matchAll(/aria-pressed="(true|false)"/g)]).toHaveLength(4 + 2 + 4);
+  it("opens what each figure says: a tab, a way, an agency, the tab within the way", () => {
+    const late = page("/finance/collect?tab=late");
+    expect(ids(table(late).trs)).toEqual(["INV-000123", "2MG-500012"]);
+    expect(words(late)).toContain("2 orders · ₱1,050 late");
+    const waiting = table(page("/finance/collect?tab=waiting"));
+    expect(waiting.trs).toEqual([
+      "Not yet | 2MG-500014 | Cod Waiting Patient | Pasay | Marwin Dy | RX Business | Cash on delivery | Not delivered yet | ₱200 | After delivery",
+    ]);
+    const letters = page("/finance/collect?way=gl");
+    expect(ids(table(letters).trs)).toEqual(["2MG-500017", "2MG-500018"]);
+    // Within the way, the tabs count its orders; the agencies show once Guarantee letter is picked.
+    expect(words(letters)).toContain("All | 2 · ₱24,086.39 | Late | 0 · ₱0 | Due now | 2 · ₱24,086.39");
+    expect(words(letters)).toContain("PCSO | 1 · ₱23,870.80 | DSWD | 1 · ₱215.59");
+    expect(ids(table(page("/finance/collect?way=gl&agency=DSWD")).trs)).toEqual(["2MG-500018"]);
+    expect(words(page("/finance/collect"))).not.toContain("PCSO | 1 ·");
   });
 
-  it("opens a way's orders when its figure is pressed, the figure beside the list", () => {
-    const letters = page("/collect?way=gl");
-    expect(words(letters)).toContain("Guarantee letters: ₱26,086.39 · 2 orders | Show all");
-    expect(table(letters).trs.map((one) => one.split(" | ")[0])).toEqual(["2MG-500017", "2MG-500018"]);
-    const pcso = page("/collect?agency=PCSO");
-    expect(table(pcso).trs.map((one) => one.split(" | ")[0])).toEqual(["2MG-500017"]);
-    const late = page("/collect?stand=late");
-    expect(words(late)).toContain("Late: ₱1,050 · 2 orders | Show all");
-    expect(table(late).trs.map((one) => one.split(" | ")[0])).toEqual(["INV-000123", "2MG-500012"]);
-    const cod = page("/collect?way=cod");
-    expect(words(cod)).toContain("Cash on delivery: ₱1,800 · 3 orders · +₱200 not delivered yet (1 order) | Show all");
+  it("groups by customer, seller or team by age, adding up, each line opening its orders", () => {
+    const byCustomer = table(page("/finance/collect?view=customer"));
+    expect(byCustomer.heads).toEqual(["Customer", "How it is paid", "Orders", "Not due yet", "1–30 days", "31–60 days", "61–90 days", "Over 90 days", "Still owed"]);
+    expect(byCustomer.trs[0]).toBe("Old Zoho Hospital | Pasay · Marwin Dy | From before | 1 | — | ₱550 | — | — | — | ₱550");
+    expect(byCustomer.foot).toBe("Every customer | 8 | ₱28,586.39 | ₱1,050 | — | — | — | ₱29,636.39");
+    const sellers = owedBy(collectFigures(rows, "all", null, null).list, "seller");
+    expect(sellers.map((one) => [one.name, one.total])).toEqual([
+      ["Marwin Dy", 2933639],
+      ["Rachelle Upao", 30000],
+    ]);
+    expect(table(page("/finance/collect?view=team")).heads[0]).toBe("Team");
+    // A customer's line opens their orders.
+    const one = page("/finance/collect?customer=17");
+    expect(ids(table(one).trs)).toEqual(["2MG-500017"]);
+    expect(words(one)).toContain("Letter Patient PCSO");
   });
-});
 
-describe("Collected: the money that came in, one row per order", () => {
-  const html = page("/collect?tab=collected&month=2026-11");
-  const { heads, trs } = table(html);
-  it("has no terms column: how it was due, how it was paid, the day, who, how much", () => {
-    expect(heads).toEqual(["Order", "Customer", "Seller", "How it was due", "Paid how", "Received on", "Recorded by", "Amount"]);
-    expect(heads).not.toContain("Terms");
-    expect(trs[1]).toBe(
-      "2MG-500015 | Thirty Days Hospital | Marwin Dy | RX Business | Credit · 30 days | Bank transfer, Cash | 29 Nov 2026 · 2 payments | Sarla Devi | ₱500 | Part paid · ₱2,000 left",
-    );
-    expect(trs[3]).toBe("2MG-500020 | Advance Doctor | Marwin Dy | RX Business | In advance | Bank transfer | 29 Nov 2026 | Sarla Devi | ₱3,168.90 | Paid in full");
-    expect(html).not.toContain("2MG-SI-");
-  });
-  it("puts the month's total on top, the same as Payments received, each way's part of it a filter", () => {
-    const text = words(html);
-    expect(text).toContain("Collected in November 2026 | ₱4,884.49 | 5 payments on 4 orders");
-    expect(text).toContain("The same money as | Payments received in November 2026 | ; money on invoices from before is recorded in Books.");
-    expect(html).toContain('href="/payments?month=2026-11"');
-    const figures = collectedFigures(collected.rows);
-    expect(figures.total.amount).toBe(collected.sum);
-    expect(figures.ways.reduce((total, one) => total + one.amount, 0)).toBe(collected.sum);
-    expect(text).toContain(
-      "How it was due | Cash on delivery | ₱1,000 | 1 order | Credit terms | ₱500 | 1 order | Guarantee letters | ₱215.59 | 1 order | In advance | ₱3,168.90 | 1 order",
-    );
+  it("lands the old addresses' filters on their tab or grouping", () => {
+    expect(ids(table(page("/finance/collect?stand=late")).trs)).toEqual(["INV-000123", "2MG-500012"]);
+    expect(table(page("/finance/collect?by=medrep")).heads[0]).toBe("Seller");
+    expect(table(page("/finance/collect?by=customer&only=late")).foot).toBe("Every customer | 2 | — | ₱1,050 | — | — | — | ₱1,050");
   });
 });

@@ -4391,6 +4391,55 @@ export type Statement = {
  *  the switch (Zoho's). */
 export type PayWay = "cod" | "credit" | "gl" | "advance" | "before";
 
+/** Money received (29 Nov, Finance rebuilt): every payment recorded in a month, newest first, with
+ *  the order it went on, how that order was due, how the money came and who recorded it; a part
+ *  payment named. Its money in is what the board and the CEO call collected; what settled invoices
+ *  without money (points, tax withheld, a customer's credit, deductions) is counted apart. Every
+ *  payment of the month is Payments received's. */
+export type MoneyReceived = {
+  month: string;
+  /** "November 2026". */
+  monthLabel: string;
+  today: string;
+  rows: {
+    id: number;
+    paidOn: string;
+    /** When it was recorded. */
+    at: string;
+    amount: number;
+    method: PaymentMethod;
+    methodLabel: string;
+    /** Money in (cash, bank, check, e-wallet, other); false for points, tax withheld, a customer's
+     *  credit or a deduction. */
+    money: boolean;
+    reference: string | null;
+    /** Who recorded it. */
+    by: string;
+    /** A guarantee letter's: the agency paid it, or the patient (the rest of a short letter). */
+    payer: "customer" | "agency" | null;
+    deductionKind: DeductionKind | "retention" | null;
+    invoiceId: number;
+    orderId: number;
+    orderCode: string;
+    customerId: number;
+    customer: string;
+    seller: string;
+    team: string | null;
+    /** How the order was due, as Money to collect names it. */
+    way: PayWay;
+    wayWords: string;
+    /** A part payment: what was still owed right after it, and what is owed now (0: paid since);
+     *  null when it settled the invoice. */
+    part: { leftThen: number; leftNow: number } | null;
+    /** Its invoice was cancelled after (its money is on Refunds owed). */
+    cancelled: boolean;
+  }[];
+  /** The month's money in, what settled without money, and how many payments in all. */
+  money: number;
+  notMoney: number;
+  payments: number;
+};
+
 /** Every unpaid invoice, one line each: whose (customer, MedRep, team), when it was made and the day
  *  it was due, how late, what is left. Cash on delivery not delivered yet is kept apart. */
 /** The money that came in over some days, one row per order: Due payments' "Collected" (29 Nov:
