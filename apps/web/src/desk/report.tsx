@@ -25,6 +25,12 @@ const took = (minutes: number | null) => {
 type Desk = DeskReport["desk"];
 type Done = Pick<DeskReport["people"][number], "done" | "packed" | "shipped">;
 const DESK_WORDS: Record<Desk, string> = { management: "Management", finance: "Finance", dispatch: "Dispatch" };
+/** An order each desk moves on twice, in two of its columns. */
+const MOVED_TWICE: Record<Desk, string> = {
+  management: "an order held, then approved, is in Held and in Approved",
+  finance: "an order held, then let go, is in Held and in Let go to Dispatch",
+  dispatch: "an order packed, then shipped, is in Packed and in Shipped",
+};
 
 /** The page's title, as the person's menu names it: their own desk's "Team figures"; another
  *  desk's (the CEO, the Admin) "Management team figures". */
@@ -88,7 +94,9 @@ export function DeskReportPage() {
     <div>
       <PageHead
         title={figuresTitle(desk, own !== null)}
-        sub={`Each person: hours taking orders, orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}.`}
+        // What they did counts each time, so an order moved on twice is in two columns; Speed counts
+        // each person's orders once (29 Nov, R6: "43 let go to Dispatch, 7 held" read as Speed's 44).
+        sub={`Each person: hours taking orders, orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}. What they did counts each time: ${MOVED_TWICE[desk]}.`}
         actions={
           <span className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-semibold">
             {ranges.map((one) => (

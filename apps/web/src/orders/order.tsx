@@ -785,7 +785,10 @@ export function Order() {
     ) : (
       <StepPanel number={numberOf("placed")} title="The order as placed">
         <div className="flex flex-col gap-4">
-          <Lines data={data} />
+          {/* The medicines as ordered, without the stock column: stock is the stock check's, Management's
+              (Aryan, 19 Nov), whose part anyone can open, and a medicine's name opens its stock. Here it
+              read like free pieces and pushed the amount off a phone (29 Nov, R6). */}
+          <Lines data={data} stock={false} />
           <Documents data={data} />
         </div>
       </StepPanel>

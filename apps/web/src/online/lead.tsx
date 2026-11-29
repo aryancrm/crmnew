@@ -374,9 +374,14 @@ export function LeadPage() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                 <span className="shrink-0 text-slate-400">Intake {intakeAt}</span>
+                {/* Each person by what they are (29 Nov, R6: the PAP person read "MedRep" beside the
+                    MedRep who sent the patient): the seller who sent the patient, PAP who has the case. */}
                 {lead.cameFrom && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="The sale counts where the patient came from">
-                    From {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
+                  <span
+                    className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800"
+                    title={`The ${lead.cameFrom.desk ? "Online desk agent" : "MedRep"} who sent the patient: the sale counts there`}
+                  >
+                    From {lead.cameFrom.desk ? "Online desk agent" : "MedRep"} {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
                   </span>
                 )}
                 {/* The doctor who sent the patient: the order PAP places names them (28 Nov). */}
@@ -387,9 +392,9 @@ export function LeadPage() {
                 )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
-                  {/* A seller reading his patient's case sees who at PAP has it (29 Nov: "MedRep
-                      Fhaye Norella" read as a second MedRep beside him). */}
-                  <span className="text-slate-400">{lead.desk === "pap" ? (watching ? "With PAP" : "MedRep") : "Owner"}</span>
+                  {/* Who at PAP has the case, in the same words for everyone, PAP's own person too (29 Nov:
+                      "MedRep Fhaye Norella" read as a second MedRep beside the one who sent the patient). */}
+                  <span className="text-slate-400">{lead.desk === "pap" ? "With PAP" : "Owner"}</span>
                   {data.can.work && data.agents.length > 0 && lead.desk !== "pap" ? (
                     <select
                       aria-label="Case owner"

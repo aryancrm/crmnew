@@ -107,9 +107,11 @@ export type Badge =
   | "refills"
   | "latePayments"
   | "signUps"
-  // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5).
+  // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5); and
+  // the checked ones for Management to credit (29 Nov, R6).
   | "returnsToCheck"
-  | "returnsToApprove";
+  | "returnsToApprove"
+  | "returnsToCredit";
 export type MenuItem = {
   to: string;
   label: string;
@@ -412,6 +414,7 @@ const ordersApp = (me: Me): Space => ({
         { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
         { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
         { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
+        { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
         { to: "/customers?review=1", label: "Customers to check", icon: UserPlus, badge: "customers" },
         { to: "/desk/team?desk=management", label: "Management team figures", icon: BarChart3 },
       ],
@@ -1136,6 +1139,9 @@ function ownDesk(me: Me): Space {
                   // Orders that haven't moved for two days at Finance or Dispatch, to chase.
                   { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
                   { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
+                  // Goods Dispatch has checked, for Management to credit: counted as the page's
+                  // "Checked: to credit" (29 Nov, R6: only To decide counted them).
+                  { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
                 ],
                 "Stopped",
               ),

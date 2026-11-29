@@ -1205,6 +1205,9 @@ export type OrderDashboard = {
     returnsToCheck: number;
     /** Returns waiting for Management's word (its menu's "Returns to approve"). */
     returnsToApprove: number;
+    /** Returns whose goods Dispatch has checked, for Management to credit (its menu's "Returns to
+     *  credit", the page's "Checked: to credit"). */
+    returnsToCredit: number;
   };
   tiles: {
     today: number;
@@ -2496,7 +2499,8 @@ export type LeadCard = {
   sourceLabel: string;
   caseType: CaseType;
   road: LeadRoad;
-  /** Who a PAP case came from, with the channel its sale counts in ("Ryan · HOSP"); null otherwise. */
+  /** Who a PAP case came from, by what they are, with the channel its sale counts in ("MedRep Ryan ·
+   *  HOSP"); null otherwise. */
   cameFrom?: string | null;
   /** The doctor who sent the patient (a guarantee letter handed to PAP), named on the case's card
    *  (29 Nov: "My patients with PAP" cards didn't say which doctor). */
@@ -2607,8 +2611,9 @@ export type LeadCase = {
     canvass: { vendor: string; amount: number }[];
     /** online: the Online desk's; pap: a PAP MedRep's patient-assistance case. */
     desk: "online" | "pap";
-    /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in. */
-    cameFrom: { id: number; name: string; channel: string | null } | null;
+    /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in.
+     *  `desk`: they are on the Online desk (else a MedRep), so the case names them so (29 Nov, R6). */
+    cameFrom: { id: number; name: string; channel: string | null; desk?: boolean } | null;
     /** The doctor who sent the patient (a guarantee letter an Rx CHC handed over): the order names them. */
     doctor: string | null;
     state: "open" | "lost";
@@ -8022,6 +8027,9 @@ export type BookList = {
   page: number;
   perPage: number;
   total: number;
+  /** Bills only: what the bills listed still have to be paid, in pesos (a bill in another currency at
+   *  its rate), as the CEO's "Supplier bills unpaid" adds it up. */
+  owed?: number;
   rows: BookRow[];
 };
 

@@ -46,7 +46,7 @@ import type {
   Vat,
 } from "../types";
 import { caseHistory } from "./case-history";
-import { deskAgentSql, deskEnquirySql, waitsForAnswerSql } from "./desk";
+import { deskAgentSql, deskEnquirySql, deskPersonSql, waitsForAnswerSql } from "./desk";
 import {
   type CaseFacts,
   deskStepOf,
@@ -122,6 +122,7 @@ type LeadRow = {
   originPersonId: number | null;
   originName: string | null;
   originChannel: string | null;
+  originDesk: boolean;
   doctorId: number | null;
   doctorName: string | null;
   state: "open" | "lost";
@@ -179,6 +180,8 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
     where oh.person_id = l.origin_person_id and oh.starts_on <= (now() at time zone 'Asia/Manila')::date
       and (oh.ends_on is null or oh.ends_on >= (now() at time zone 'Asia/Manila')::date)
     order by (oh.kind = 'holder') desc, os.lead desc, oh.starts_on, oh.id limit 1) as "originChannel",
+  -- Whether they are on the Online desk (else a MedRep): the case names them so (29 Nov, R6).
+  (l.origin_person_id is not null and ${deskPersonSql(sql`l.origin_person_id`)}) as "originDesk",
   -- The doctor who sent the patient (a guarantee letter handed to PAP): their order names them.
   (select d.id from customer d where d.id = l.doctor_id and d.kind = 'doctor' and d.active)::int as "doctorId",
   (select d.name from customer d where d.id = l.doctor_id) as "doctorName",
@@ -293,7 +296,8 @@ function cardOf(row: LeadRow): LeadCard {
     interest: interestOf(row),
     owner: row.assignedName,
     desk: row.desk,
-    cameFrom: row.originName ? [row.originName, row.originChannel].filter(Boolean).join(" · ") : null,
+    // Named by what they are, as the case names them (29 Nov, R6): "MedRep Marwin Dy · RX Business".
+    cameFrom: row.originName ? [`${row.originDesk ? "Online desk agent" : "MedRep"} ${row.originName}`, row.originChannel].filter(Boolean).join(" · ") : null,
     doctor: row.doctorName,
     step: words,
     stepIndex: index,
@@ -982,7 +986,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       claimRef: row.claimRef,
       canvass: row.canvass,
       desk: row.desk,
-      cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel } : null,
+      cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel, desk: Boolean(row.originDesk) } : null,
       doctor: row.doctorName ? row.doctorName : null,
       state: row.state,
       lostReason: row.lostReason,
@@ -1035,10 +1039,13 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
           }
         : null,
     journey: journeyOf(row, facts, step),
-    events: events.map((one) => (one.kind === "quote" ? { ...one, message: sentLineNow(one.message) } : one)),
+    events: events.map((one) => (one.kind === "quote" ? { ...one, message: sentLineNow(one.message) } : one.kind === "gl" ? { ...one, message: glLineNow(one.message) } : one)),
     agents,
     history,
-    refill,
+    // The day of the next refill is set from the case by whoever works it (caseRefill's gate): a head
+    // reading his people's case, or Management, sees it without "Set the day" (29 Nov, R6: Javed and
+    // Honey picked a day and Save was refused, "That case isn't one of yours").
+    refill: refill ? { ...refill, canSet: refill.canSet && work } : null,
     buyers: BUYER_BUSINESSES,
     can: {
       work: work && row.state === "open",
@@ -1262,7 +1269,7 @@ export async function caseRefill(
     me,
     "status",
     input.on
-      ? `Next refill set for ${new Date(`${input.on}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}${said ? ` (${said.slice(0, 200)})` : ""}.`
+      ? `Next refill set for ${plainDay(input.on)}${said ? ` (${said.slice(0, 200)})` : ""}.`
       : "Next refill taken off: their usual gap counts.",
   );
 }
@@ -1642,6 +1649,18 @@ const sentWords = (via: string) => (via === "printed" ? "Quotation printed." : `
 const sentLineNow = (message: string) =>
   message.replace(/^Quotation sent by (messenger|sms|viber|whatsapp|email|printed)\./, (_, via: string) => sentWords(via));
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day in the case's activity as the screens write one: "2026-11-29" → "29 Nov 2026" (29 Nov, R6:
+ *  "Guarantee letter: applied on 2026-11-29"). */
+export const plainDay = (day: string) => {
+  const [year, month, date] = day.split("-");
+  return `${Number(date)} ${MONTHS[Number(month) - 1]} ${year}`;
+};
+/** A guarantee letter's or a claim's line written before 29 Nov ("applied on 2026-11-29") with its
+ *  days in today's words. */
+const glLineNow = (message: string) =>
+  message.replace(/\b(applied on|valid until|sent to the agency on) (\d{4}-\d{2}-\d{2})\b/g, (_, words: string, day: string) => `${words} ${plainDay(day)}`);
+
 export async function quoteSent(db: Database, me: Me, id: number, via: string): Promise<void> {
   await leadGate(db, me, id, "work", "send a quotation");
   if (!SENT_VIA.includes(via)) throw new Refusal(400, "invalid", "Say how it was sent.", "via");
@@ -1705,10 +1724,10 @@ export async function saveGl(db: Database, me: Me, id: number, input: GlInput): 
         where id = ${id}`,
     );
     const said = [
-      input.appliedOn ? `applied on ${input.appliedOn}` : null,
+      input.appliedOn ? `applied on ${plainDay(input.appliedOn)}` : null,
       clean(input.letterNo) ? `letter ${clean(input.letterNo)}` : null,
       input.amount ? `for ${peso(input.amount)}` : null,
-      input.expiresOn ? `valid until ${input.expiresOn}` : null,
+      input.expiresOn ? `valid until ${plainDay(input.expiresOn)}` : null,
       input.verify ? "verified" : before?.verified ? "no longer verified" : null,
     ].filter(Boolean);
     await note(tx, id, me, "gl", `Guarantee letter: ${said.join(", ") || "cleared"}.`);
@@ -1749,7 +1768,7 @@ export async function saveClaim(
       me,
       "gl",
       input.sentOn
-        ? `Claim sent to the agency on ${input.sentOn}${clean(input.ref) ? ` (ref. ${clean(input.ref)})` : ""}.`
+        ? `Claim sent to the agency on ${plainDay(input.sentOn)}${clean(input.ref) ? ` (ref. ${clean(input.ref)})` : ""}.`
         : "Claim not sent yet.",
     );
   });

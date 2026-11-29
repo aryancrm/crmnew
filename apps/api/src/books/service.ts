@@ -37,6 +37,11 @@ const liveStatus = (today: string) => sql`case
     when d.kind in ('bill', 'invoice') and d.status = 'overdue' and (d.balance = 0 or d.due_date >= ${today}::date) then case when d.balance = 0 then 'paid' else 'open' end
     else d.status end`;
 
+/** A bill with money still to pay (alias `r`): a balance left, not void, a draft or waiting for
+ *  approval. One rule with the CEO's "Supplier bills unpaid" and the payables (sales/service.ts,
+ *  `payables` below): Bills to pay lists the very bills they count (29 Nov, R6). */
+const UNPAID = sql`(r.balance > 0 and r.status not in ('void', 'draft', 'pending_approval'))`;
+
 /** A Zoho sales order's dots, from Zoho's list when it was read (its own words), else its lines. */
 const dotOf = (word: SQL, lines: SQL) => sql`case
     when ${word} in ('invoiced', 'paid', 'shipped', 'fulfilled', 'packed', 'closed') then 'full'
@@ -119,17 +124,27 @@ export async function bookList(
     from book_doc d left join supplier s on s.id = d.supplier_id left join customer c on c.id = d.customer_id where d.kind = ${kind}
     ${crmLight(kind, today)})`;
   const views = await rows<{ key: string; count: number }>(db, sql`select r.status as key, count(*)::int as count from ${light} r group by 1 order by 2 desc`);
+  // "All" is every document once: a view gathering several states (below) is not added to it again.
+  const all = views.reduce((sum, v) => sum + v.count, 0);
   if (kind === "sales_order") {
     const [open] = await rows<{ n: number }>(db, sql`select count(*)::int as n from ${light} r where r.open`);
     if (open?.n) views.unshift({ key: "zoho_to_finish", count: open.n });
   }
-  const view = asked.view && views.some((v) => v.key === asked.view) ? asked.view : "all";
+  // Bills to pay: every bill with money still to pay, part paid and overdue ones too, as the CEO's
+  // "Supplier bills unpaid" and Books' payables count them (29 Nov, R6), its count even when none.
+  if (kind === "bill") {
+    const [unpaid] = await rows<{ n: number }>(db, sql`select count(*)::int as n from ${light} r where ${UNPAID}`);
+    views.unshift({ key: "unpaid", count: unpaid?.n ?? 0 });
+  }
+  // A view asked for is that view, also when nothing is in it: an empty list, never every document
+  // (29 Nov, R6: Bills to pay listed the one paid bill when no bill was to pay).
+  const view = asked.view && /^[a-z_]{1,40}$/.test(asked.view) ? asked.view : "all";
   const perPage = [10, 25, 50, 100, 200].includes(asked.perPage ?? 0) ? (asked.perPage as number) : 25;
   const page = Math.max(1, asked.page ?? 1);
   const q = asked.q?.trim();
   const where = sql.join(
     [
-      view === "all" ? sql`true` : view === "zoho_to_finish" ? sql`r.open` : sql`r.status = ${view}`,
+      view === "all" ? sql`true` : view === "zoho_to_finish" ? sql`r.open` : view === "unpaid" ? UNPAID : sql`r.status = ${view}`,
       q ? sql`(r.number ilike ${`%${q}%`} or r.reference ilike ${`%${q}%`} or r.party ilike ${`%${q}%`})` : sql`true`,
       asked.party ? sql`r."partyId" = ${asked.party}` : sql`true`,
       // The Purchases board's stages (a purchase order still to come in, or come in and not billed).
@@ -146,6 +161,17 @@ export async function bookList(
   const by = LIGHT_SORTS[asked.sort ?? "date"] ?? LIGHT_SORTS.date;
   const dir = asked.dir === "asc" ? sql`asc` : sql`desc`;
   const [count] = await rows<{ n: number }>(db, sql`select count(*)::int as n from ${light} r where ${where}`);
+  // What the bills listed still have to be paid, in pesos (a bill in dollars at its rate), as the
+  // CEO's "Supplier bills unpaid" adds it up: the figure beside Bills to pay (29 Nov, R6).
+  const [owed] =
+    kind === "bill"
+      ? await rows<{ owed: number }>(
+          db,
+          sql`select coalesce(sum(round(d.balance * d.fx_rate)), 0)::bigint::float8 as owed from book_doc d
+            where d.balance > 0 and d.status not in ('void', 'draft', 'pending_approval')
+              and d.id in (select r.id from ${light} r where ${where})`,
+        )
+      : [];
   const pageRows = await rows<{ id: number }>(db, sql`select r.id from ${light} r where ${where} order by ${by} ${dir} nulls last, length(r.number) ${dir}, r.number ${dir}, r.id desc limit ${perPage} offset ${(page - 1) * perPage}`);
   const ids = pageRows.map((row) => row.id);
   const zoho = ids.filter((id) => id > 0);
@@ -158,11 +184,12 @@ export async function bookList(
   return {
     kind,
     today,
-    views: [{ key: "all", count: views.reduce((sum, v) => sum + v.count, 0) }, ...views],
+    views: [{ key: "all", count: all }, ...views],
     view,
     page,
     perPage,
     total: count?.n ?? 0,
+    ...(owed ? { owed: owed.owed } : {}),
     rows: ids.map((id) => byId.get(id)).filter((row): row is BookRow => Boolean(row)),
   };
 }

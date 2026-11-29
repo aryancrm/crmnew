@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -173,10 +173,20 @@ describe("the office desks' menus (29 Nov, the office pages' check)", () => {
       to: "/returns?status=requested",
       badge: "returnsToApprove",
     });
+    // The goods Dispatch has checked, for Management to credit: counted on its menu as the page's
+    // "Checked: to credit" tab and To decide's "Returns to credit" (29 Nov, R6: it had no count).
+    expect(links(desks.Management).find((one) => one.label === "Returns to credit")).toMatchObject({
+      to: "/returns?status=checked",
+      badge: "returnsToCredit",
+    });
     // The CEO's and the Admin's Dispatch and Orders apps, the same links with the same counts.
     const ceo = (path: string) =>
       allItems(spaceFor({ ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me, path).groups.flatMap((group) => group.items));
     expect(ceo("/dispatch").find((one) => one.label === "Returns to check")?.badge).toBe("returnsToCheck");
+    const orders = appsFor({ ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me).find((one) => one.key === "orders");
+    const theirs = allItems(orders?.groups.flatMap((group) => group.items) ?? []);
+    expect(theirs.find((one) => one.label === "Returns to approve")?.badge).toBe("returnsToApprove");
+    expect(theirs.find((one) => one.label === "Returns to credit")).toMatchObject({ to: "/returns?status=checked", badge: "returnsToCredit" });
   });
 
   it("gives Management every customer in one list, first in its Customers folder", () => {
