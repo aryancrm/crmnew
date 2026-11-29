@@ -11,6 +11,7 @@
 // - the customer's orders folded to one line, as "Orders on <number>" under the case's head: a
 //   patient's by their number, a business's by the customer on file, only those the reader may open.
 
+import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail, OrderHistory } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
@@ -60,9 +61,8 @@ export function PayRoadBox({ order, road }: { order: Order; road: PayRoad }) {
   const agency = agencyOf(order);
   const words =
     road === "gl"
-      ? agency
-        ? `GL — ${agency}`
-        : "Guarantee letter — the agency pays"
+      ? // One way of paying, named as the others are (29 Nov, Aryan: "it is just one way").
+        letterWay(agency)
       : (ROADS.find((item) => item.key === road)?.line ?? "");
   const choice = (key: PayRoad, label: string) => (
     <span

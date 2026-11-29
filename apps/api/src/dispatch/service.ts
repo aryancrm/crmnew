@@ -19,6 +19,7 @@ import type {
   OrderStatus,
   PackInput,
   PackPlan,
+  ShipAddress,
   ShipInput,
   ShipmentList,
   ShipmentRow,
@@ -439,22 +440,42 @@ export async function shipOrder(
     const order = await lockOrder(tx, orderId);
     if (!orderActions(me, order).ship) throw notNow(order);
     await mustBePicked(tx, orderId);
-    const [to] = await rows<{ address: string | null; receiver: string | null; phone: string | null; onOrder: string | null }>(
+    const [was] = await rows<{ onOrder: string | null }>(
       tx,
-      sql`select coalesce(o.delivery_address, c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone,
-          nullif(trim(o.delivery_address), '') as "onOrder"
-        from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+      sql`select nullif(trim(o.delivery_address), '') as "onOrder" from sales_order o where o.id = ${orderId}`,
     );
-    // A courier needs the address it takes the parcel to: the order's, as the Ship window and the
-    // printed slip show it (29 Nov, the full check: 2MG-500035 went by LBC while its window said "No
-    // delivery address on the order"). Picked up here needs none.
-    if (input.method === "courier" && !to?.onOrder)
+    // Where it goes: the address in the Ship window (filled from the order, else from the customer's
+    // last address on file; Dispatch may change it, even after the invoice), else the order's own.
+    // A courier and our own rider both need it (29 Nov: a courier was refused without one; Aryan:
+    // "our own rider needs an address too, common sense"). Picked up here needs none.
+    const typed = clean(input.address);
+    const address = typed ?? was?.onOrder ?? null;
+    if (!address)
       throw new Refusal(
         409,
         "no_address",
-        "No delivery address on the order, so a courier can't take it. Hold it (Address or receiver problem) for the address to be put on, or hand it over here (Picked up here).",
-        "method",
+        `No delivery address on the order, so ${input.method === "courier" ? "a courier" : "our rider"} can't take it. Type where it goes in the Ship window, or hand it over here (Picked up here).`,
+        "address",
       );
+    // A changed address is the order's from now on, and its timeline says who changed it, when (the
+    // line's time), what it was and what it is.
+    if (typed && typed !== was?.onOrder) {
+      await tx.execute(
+        sql`update sales_order set delivery_address = ${typed}, updated_at = now() where id = ${orderId}`,
+      );
+      await logEvent(
+        tx,
+        orderId,
+        me,
+        "dispatch",
+        `Delivery address ${was?.onOrder ? "changed" : "put on"} by ${me.name} (Dispatch): ${was?.onOrder ? `was "${was.onOrder}", ` : ""}now "${typed}".`,
+      );
+    }
+    const [to] = await rows<{ address: string | null; receiver: string | null; phone: string | null }>(
+      tx,
+      sql`select coalesce(nullif(trim(o.delivery_address), ''), c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone
+        from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+    );
     await tx.execute(
       sql`update sales_order set status = 'shipped', delivery_method = ${input.method},
           courier = ${input.method === "courier" ? courier : null}, tracking = ${input.method === "courier" ? tracking : null},
@@ -477,6 +498,30 @@ export async function shipOrder(
       "shipped",
     );
   });
+}
+
+/** The delivery address the Ship window starts from (29 Nov, Aryan: "the address fills itself from
+ *  what was given before, and Dispatch can edit it"): the order's own, else the customer's last
+ *  address on file: the newest earlier order's delivery address, else the address on their file. */
+export async function shipAddress(db: Database, me: Me, orderId: number): Promise<ShipAddress> {
+  allow(me, DISPATCH_READ_ROLES, "see where an order goes");
+  const [found] = await rows<{ onOrder: string | null; lastOrder: string | null; customer: string | null }>(
+    db,
+    sql`select nullif(trim(o.delivery_address), '') as "onOrder",
+        (select nullif(trim(p.delivery_address), '') from sales_order p
+          where p.customer_id = o.customer_id and p.id <> o.id and p.status <> 'cancelled' and nullif(trim(p.delivery_address), '') is not null
+          order by coalesce(p.submitted_at, p.created_at) desc, p.id desc limit 1) as "lastOrder",
+        nullif(concat_ws(', ', nullif(trim(c.address), ''), nullif(trim(c.city), '')), '') as customer
+      from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+  );
+  if (!found) throw new Refusal(404, "not_found", "No such order.");
+  return found.onOrder
+    ? { onOrder: found.onOrder, address: found.onOrder, from: "order" }
+    : found.lastOrder
+      ? { onOrder: null, address: found.lastOrder, from: "last_order" }
+      : found.customer
+        ? { onOrder: null, address: found.customer, from: "customer" }
+        : { onOrder: null, address: null, from: null };
 }
 
 /** The courier's tracking number, added or corrected after it left. */

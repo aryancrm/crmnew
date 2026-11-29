@@ -6,6 +6,7 @@
 // Board (lazy), with its own read. On a phone the three columns are three tabs.
 
 import { rememberConfirm } from "./undo";
+import { letterWay } from "@2mg/api/divisions";
 import type { FinanceBoard, FinanceCollect, FinanceOrderCard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { FileText, ImageOff, StickyNote, TriangleAlert } from "lucide-react";
@@ -38,9 +39,10 @@ const MAIN =
 const QUIET =
   "h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
+// A guarantee letter is one way of paying, named as the others are (29 Nov, Aryan: "it is just one way").
 const termsWord = (card: FinanceOrderCard) =>
   card.gl
-    ? "The agency pays (guarantee letter)"
+    ? letterWay(card.agency)
     : card.terms === "days"
     ? `${card.paymentDays} days after delivery${card.paymentTerm ? ` (${card.paymentTerm})` : ""}`
     : card.terms === "cod"
@@ -521,11 +523,16 @@ function CollectCard({
                 : "bg-slate-100 text-slate-700"
           }`}
         >
+          {/* A letter's money and the cash a rider holds are never late on a fixed day (29 Nov). */}
           {late
             ? `${row.daysLate} ${row.daysLate === 1 ? "day" : "days"} late`
-            : row.daysLate === 0
-              ? "Due today"
-              : `Due in ${-row.daysLate} ${row.daysLate === -1 ? "day" : "days"}`}
+            : (row.riderCash ?? 0) > 0
+              ? "Cash with the rider: Finance records it"
+              : row.letter != null
+                ? letterWay(row.letter)
+                : row.daysLate === 0
+                  ? "Due today"
+                  : `Due in ${-row.daysLate} ${row.daysLate === -1 ? "day" : "days"}`}
         </span>
       </div>
       <div className="flex items-end justify-between gap-2">
@@ -539,7 +546,7 @@ function CollectCard({
         </div>
         <div className="text-right text-[11px] text-slate-500">
           <div>of {peso(row.total)}</div>
-          <div>due {dayLabel(row.dueOn)}</div>
+          {row.letter == null && <div>due {dayLabel(row.dueOn)}</div>}
         </div>
       </div>
       {row.terms === "cod" && (

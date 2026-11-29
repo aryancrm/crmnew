@@ -6,6 +6,7 @@
 // rider or courier collected and who has it, and Finance records the payment once it is in the
 // bank. Its people press Start at the top of the menu; the orders are shared out among them.
 
+import { agencyShort, letterWay } from "@2mg/api/divisions";
 import type { DispatchBoard, DispatchCard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Printer, Snowflake } from "lucide-react";
@@ -332,11 +333,17 @@ function Payment({ card, stage, today }: { card: DispatchCard; stage: Stage; tod
         <div className="mt-1 text-[11px]">{pay.paid ? paid : <span className="text-slate-600">Finance checking the payment</span>}</div>
       </div>
     );
-  const late = stage === "done" && !pay.paid && pay.dueOn !== null && pay.dueOn < today;
+  // A guarantee letter is one way of paying, named as the others are, never late (29 Nov).
+  const letter = pay.letter != null;
+  const late = !letter && stage === "done" && !pay.paid && pay.dueOn !== null && pay.dueOn < today;
   return (
     <div className="text-[12px]">
       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-        {pay.payBy ? `Pays by ${dayLabel(pay.payBy)}` : `On terms · ${pay.days ?? 30} days`}
+        {letter
+          ? letterWay(agencyShort(pay.letter))
+          : pay.payBy
+            ? `Pays by ${dayLabel(pay.payBy)}`
+            : `On terms · ${pay.days ?? 30} days`}
       </span>
       <div className="mt-1 text-[11px]">
         {pay.paid ? (
@@ -347,7 +354,7 @@ function Payment({ card, stage, today }: { card: DispatchCard; stage: Stage; tod
           <span className="font-semibold text-rose-700">{peso(pay.balance)} late since {dayLabel(pay.dueOn ?? today)}</span>
         ) : (
           <span className="text-slate-600">
-            {peso(pay.balance)} due {pay.dueOn ? dayLabel(pay.dueOn) : "after delivery"} · Finance collects
+            {letter ? peso(pay.balance) : `${peso(pay.balance)} due ${pay.dueOn ? dayLabel(pay.dueOn) : "after delivery"}`} · Finance collects
           </span>
         )}
       </div>

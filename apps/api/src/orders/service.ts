@@ -15,6 +15,7 @@ import {
   invoiceOnApproval,
   refreshInvoice,
   financeCounts,
+  advanceToCheck,
   moneyOf,
   ownDues,
   orderMoney,
@@ -23,7 +24,6 @@ import { Refusal } from "../http";
 import { buyerLabel, todayManila } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inventory/service";
 import { notify } from "../notify/service";
-import { AGENCY_SHORT } from "../online/journey";
 import { PAP_CHANNEL, reliefPrice, SOURCE_LABEL } from "../online/rules";
 import { creditedTo, inForce, loginDomain } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
@@ -78,6 +78,9 @@ import {
   REFERRAL_SOURCE,
   subDivisionOfArea,
   termsOfLabel,
+  agencyShort,
+  letterWay,
+  tidyReason,
 } from "./divisions";
 import { logEvent, peso } from "./events";
 import {
@@ -266,9 +269,9 @@ const viaSql = sql.raw(`(select jsonb_build_object('code', l.code, 'source', coa
 /** A guarantee letter's order is PAP's (alias `o`; Aryan, 26 Nov: "write everywhere that it is
  *  PAP's", as an order says its channel): its PAP case and who works it, when it has one. */
 const papSql = sql`(case when o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl')
-  then coalesce((select jsonb_build_object('code', l.code, 'leadId', l.id::int, 'by', p.name)
+  then coalesce((select jsonb_build_object('code', l.code, 'leadId', l.id::int, 'by', p.name, 'agency', coalesce(l.agency, nullif(o.source, '')))
     from lead l left join person p on p.id = l.assigned_to where l.order_id = o.id and l.road = 'gl' order by l.id desc limit 1),
-    jsonb_build_object('code', null, 'leadId', null, 'by', null)) end)`;
+    jsonb_build_object('code', null, 'leadId', null, 'by', null, 'agency', nullif(o.source, ''))) end)`;
 
 const rowColumns = sql`
   o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, rep.name as medrep,
@@ -1351,6 +1354,8 @@ export async function orderBoard(
     ].sort((x, y) => x.name.localeCompare(y.name)),
     byRep,
     can: orderCan(me),
+    // Finance's Home: the advance payments waiting for its money check, each opening its order (29 Nov).
+    advance: desk === "finance" ? await advanceToCheck(db) : null,
   };
 }
 
@@ -2327,6 +2332,13 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         and o.status not in ('draft', 'cancelled') and o.created_at > now() - interval '180 days'
       group by o.payment_term order by count(*) desc, max(o.created_at) desc limit 4`,
   );
+  // Read only by someone who may see the customer (anyone else: nothing to say).
+  const letter = customerId
+    ? await customerDetail(db, me, customerId).then(
+        ({ customer }) => letterTermsOnFile(customer),
+        () => null,
+      )
+    : null;
   return {
     last: last
       ? {
@@ -2340,8 +2352,15 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         }
       : null,
     myTerms: mine.map((row) => row.term),
+    letter,
   };
 }
+
+/** A guarantee-letter patient whose file carries his letter's terms (some days, as a PAP case files
+ *  him; the customer's `letter`, customers/service.ts): his own plain order starts on cash on
+ *  delivery, not on the letter's terms (29 Nov, Aryan's answers). His way's words, or null. */
+export const letterTermsOnFile = (customer: { paymentTerms: PaymentTerms; letter?: string | null }): string | null =>
+  customer.paymentTerms === "days" ? (customer.letter ?? null) : null;
 
 /** Keeps the order's lines as they stand now as its next version (1 = as placed). */
 const VERSION_LABEL: Record<OrderVersion["kind"], string> = {
@@ -2484,13 +2503,22 @@ export async function placeOrder(
         sql`select id::int as id from warehouse where active order by is_default desc, id limit 1`,
       )
     : [];
-  // The Payment Terms the MedRep agreed with the customer ("PDC 30"), else the customer's own.
+  // The Payment Terms the MedRep agreed with the customer ("PDC 30"), else the customer's own. A
+  // guarantee-letter patient's file carries his letter's terms (the agency pays, on its claim): his
+  // own plain order starts on cash on delivery (29 Nov, Aryan's answers), never on the letter's days.
   const paymentTerm = clean(input.paymentTerm);
+  const letterPatient =
+    !options.terms &&
+    !paymentTerm &&
+    type !== "gl" &&
+    letterTermsOnFile(customer) !== null;
   const terms =
     options.terms ??
     (paymentTerm
       ? termsOfLabel(paymentTerm)
-      : { terms: customer.paymentTerms, days: customer.paymentDays });
+      : letterPatient
+        ? { terms: "cod" as PaymentTerms, days: null }
+        : { terms: customer.paymentTerms, days: customer.paymentDays });
   const [placer] = await rows<{
     name: string;
     division: string | null;
@@ -2843,14 +2871,8 @@ export async function actOnOrder(
         await set(
           sql`status = ${next}, warehouse_id = ${place.id}, approved_at = now(), approved_by = ${me.id}, flag_reason = null`,
         );
-        // A guarantee letter's order is paid by the agency on its claim, not by the patient on credit
-        // (29 Nov, the re-check: it said "Credit customer: Finance checks what the customer owes").
-        const agency =
-          order.letterAgency === null
-            ? null
-            : order.letterAgency
-              ? (AGENCY_SHORT[order.letterAgency.toLowerCase()] ?? order.letterAgency.toUpperCase())
-              : "The agency";
+        // A guarantee letter's order names its way as any other (29 Nov, the re-check: it said "Credit
+        // customer: Finance checks what the customer owes"; Aryan: "it is just one way").
         await logEvent(
           tx,
           id,
@@ -2858,8 +2880,8 @@ export async function actOnOrder(
           "status",
           `Approved. Ships from ${place.name.replace(/\.$/, "")}. ${
             next === "ready_for_invoice"
-              ? agency
-                ? `Guarantee letter: ${agency} pays it after the delivery, on its claim. Finance checks it and lets it go.`
+              ? order.letterAgency !== null
+                ? `${letterWay(agencyShort(order.letterAgency))}: Finance checks it and lets it go.`
                 : `${order.terms === "cod" ? "Cash on delivery" : "Credit customer"}: Finance checks what the customer owes and lets it go.`
               : "It goes to Finance to check the payment."
           }`,
@@ -2869,10 +2891,13 @@ export async function actOnOrder(
         await invoiceOnApproval(tx, me, id);
         return;
       }
-      case "send_back":
+      case "send_back": {
+        // The check's name first, never glued after the words (29 Nov, the re-check: 2MG-500074 read
+        // "…unchanged.RX & documents:").
+        const why = reason ? tidyReason(reason) : reason;
         await clearChecks(tx, id);
         await set(
-          sql`status = 'draft', flag_reason = ${reason}, sent_back_count = sent_back_count + 1, sent_back_reason = ${reason},
+          sql`status = 'draft', flag_reason = ${why}, sent_back_count = sent_back_count + 1, sent_back_reason = ${why},
             sent_back_at = now(), sent_back_by = ${me.id}, reply = null`,
         );
         return logEvent(
@@ -2880,8 +2905,9 @@ export async function actOnOrder(
           id,
           me,
           "status",
-          `Sent back to the MedRep to fix and place again. Reason: ${reason}`,
+          `Sent back to the MedRep to fix and place again. Reason: ${why}`,
         );
+      }
       // No longer offered (Aryan, 23 Nov: "Reject and Put on hold do the same: keep one"); kept
       // for an old page still open, where it does what it always did: a hold with its reason.
       case "reject":

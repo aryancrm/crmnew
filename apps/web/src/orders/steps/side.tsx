@@ -1,5 +1,6 @@
 // What sits beside an order's steps on its page (orders/order.tsx): its money and its timeline.
 
+import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail } from "@2mg/api/types";
 import { useState } from "react";
 import { count, peso, timeLabel } from "../../ui";
@@ -81,7 +82,8 @@ export function MoneyCard({ data }: { data: OrderDetail }) {
           <>
             <div className={`${row} mt-1 border-t border-slate-200 pt-1.5 text-xs text-slate-500`}>
               <dt>Invoice {invoice.code}</dt>
-              <dd>due {invoice.dueOn}</dd>
+              {/* A guarantee letter's has no day to pay by: its way, as the others name theirs (29 Nov). */}
+              <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${invoice.dueOn}`}</dd>
             </div>
             <div className={row}>
               <dt className="text-slate-600">Received</dt>

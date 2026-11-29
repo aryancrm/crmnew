@@ -206,7 +206,8 @@ describe("the timeline's words", () => {
     await db.execute(sql`update sales_order set order_type = 'gl', source = 'pcso', payment_terms = 'days', payment_days = 60 where id = ${letter}`);
     await approve(letter);
     const messages = (await detail("sarla", letter)).events.map((event) => event.message);
-    expect(messages.some((message) => message.includes("Guarantee letter: PCSO pays it after the delivery, on its claim."))).toBe(true);
+    // A guarantee letter named as one way of paying (Aryan, 29 Nov: "it is just one way").
+    expect(messages.some((message) => message.includes("Guarantee letter · PCSO: Finance checks it and lets it go."))).toBe(true);
     expect(messages.some((message) => message.includes("Credit customer"))).toBe(false);
   });
 });

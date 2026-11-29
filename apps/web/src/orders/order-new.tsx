@@ -1039,10 +1039,15 @@ export function OrderNew({
     setFindMedicine("");
   }
 
+  // A guarantee-letter patient's file carries his letter's terms: his own plain order starts on cash
+  // on delivery (29 Nov, Aryan's answers), as the API places it.
+  const letterPatient = usual.data?.letter != null && orderType !== "gl" && !fixId && !management;
   // How this order is paid, as its payment terms say (picked, or else the customer's file).
   const orderTerms: "advance" | "cod" | "days" | null = paymentTerm.trim()
     ? termsOfLabel(paymentTerm).terms
-    : (picked?.paymentTerms ?? null);
+    : letterPatient
+      ? "cod"
+      : (picked?.paymentTerms ?? null);
   const listTotal = lines.reduce((sum, line) => sum + line.qty * listOf(line), 0);
   const total = lines.reduce((sum, line) => sum + line.qty * eachOf(line), 0);
   const warnings: string[] = [];
@@ -1080,6 +1085,18 @@ export function OrderNew({
   );
 
   if (fixId && !fixing.data) return <PageState query={fixing} what="the order" />;
+  // PAP brings orders by a guarantee letter, from its PAP case (Aryan, 29 Nov: "Fhaye can't place
+  // orders: she is only a way to bring letter orders"): the form isn't offered (the API refuses a
+  // plain order too). Fixing her letter order sent back stays.
+  if (!fixId && !management && me?.role === "medrep" && me.channel?.code === "PAP")
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-700 shadow-2xs">
+        PAP brings orders by a guarantee letter: start a PAP case.{" "}
+        <Link to="/pap?new=1" className="font-semibold text-emerald-700 hover:underline">
+          New PAP case
+        </Link>
+      </div>
+    );
   if (changing && changing.status !== "pending_approval")
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 shadow-2xs">
@@ -1348,11 +1365,13 @@ export function OrderNew({
     ? customer.data?.kinds.find((kind) => kind.key === picked.kind)?.label
     : "";
   const terms = picked
-    ? picked.paymentTerms === "days"
-      ? `${picked.paymentDays} days after delivery`
-      : picked.paymentTerms === "cod"
-        ? "Cash on delivery"
-        : "Pays in advance"
+    ? letterPatient
+      ? "Cash on delivery"
+      : picked.paymentTerms === "days"
+        ? `${picked.paymentDays} days after delivery`
+        : picked.paymentTerms === "cod"
+          ? "Cash on delivery"
+          : "Pays in advance"
     : "";
   // The terms first in the list: the customer's last order's, then the seller's most used (29 Nov).
   const usualTerms = [
@@ -2145,7 +2164,7 @@ export function OrderNew({
               {/* Left empty, the order goes on the customer's file's terms: said as theirs (29 Nov,
                   the walk: "Usual: Pays in advance" read as his usual, while his last order was COD). */}
               <option value="">
-                {picked ? `As on their file: ${terms}` : "-- Not set --"}
+                {picked ? (letterPatient ? `${terms}: their own order, not the letter's` : `As on their file: ${terms}`) : "-- Not set --"}
               </option>
               {/* His few usual terms first (29 Nov, the walk's flow ideas: a long scroll each time):
                   the customer's last order's and the ones he uses most; then every term. */}

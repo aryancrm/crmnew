@@ -11,6 +11,8 @@
 // - Each Monday: batches on the shelves expiring within 90 days, to the stock desk.
 // - From the 25th: a rep holding samples or gifts who hasn't counted them this month.
 // - Each morning from 8: the CEO's summary of yesterday (sold, collected, owed, stuck, to decide).
+// - Each morning from 8: Finance, how many advance payments wait for its money check (the money,
+//   the oldest), opening the oldest order (29 Nov, Aryan: "a reminder for advance money: yes").
 
 import { type SQL, sql } from "drizzle-orm";
 import { makeDueRecurring } from "../books/recurring";
@@ -20,6 +22,7 @@ import { notify, peopleIn } from "../notify/service";
 import { stuckNow } from "../orders/clock";
 import { NEVER_STUCK } from "../orders/rules";
 import { duesSql } from "../finance/dues";
+import { advanceToCheck } from "../finance/service";
 
 const peso = (centavos: number) => `₱${Math.round(centavos / 100).toLocaleString("en-PH")}`;
 const list = (values: readonly string[]): SQL => sql.join(values.map((value) => sql`${value}`), sql`, `);
@@ -167,6 +170,35 @@ async function ceoMorning(db: Database, day: string, hour: number): Promise<numb
   return 1;
 }
 
+/** Office-hours minutes in words, as the screens write a wait ("3h 7m", "2d 4h"). */
+function took(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 1) return "<1m";
+  if (whole < 60) return `${whole}m`;
+  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
+  const hours = Math.floor((whole % 1440) / 60);
+  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
+}
+
+/** Each morning from 8, Finance is told how many advance payments wait for its money check, the
+ *  money and the oldest (Finance's Home lists each, opening its order). Nothing waiting: no line. */
+async function financeMorning(db: Database, day: string, hour: number): Promise<number> {
+  if (hour < 8) return 0;
+  const waiting = await advanceToCheck(db);
+  const oldest = waiting.orders[0];
+  if (!waiting.count || !oldest) return 0;
+  await notify(db, {
+    to: await peopleIn(db, ["finance"]),
+    kind: "to_finance",
+    title: `${waiting.count} advance ${waiting.count === 1 ? "payment waits" : "payments wait"} for your money check: ${peso(waiting.amount)}`,
+    body: `The oldest: ${oldest.code} (${oldest.customer}), ${peso(oldest.amount)}, waiting ${took(oldest.minutes)} in office hours. Each is on your Home.`,
+    link: `/orders/${oldest.id}`,
+    orderId: oldest.id,
+    key: `auto:advance-check:${day}`,
+  });
+  return 1;
+}
+
 /** Runs every automation once; each tells an event only once, whenever it runs. */
 export async function runAutomations(db: Database, now = new Date()): Promise<Record<string, number>> {
   const { day, hour, weekday, monday } = manilaNow(now);
@@ -177,6 +209,7 @@ export async function runAutomations(db: Database, now = new Date()): Promise<Re
     expiring: weekday === 1 ? await expiringStock(db, day, monday) : 0,
     samples: await samplesToCount(db, day),
     morning: await ceoMorning(db, day, hour),
+    advance: await financeMorning(db, day, hour),
     // Recurring expenses and bills taken over from Zoho (docs/BOOKS-PLAN.md B8).
     recurring: await makeDueRecurring(db, day),
   };

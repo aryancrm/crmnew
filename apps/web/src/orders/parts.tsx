@@ -298,6 +298,12 @@ export function ReasonDialog({
               className={`${INPUT} min-h-24`}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              // The words typed go after what the window starts with ("RX & documents: "), never
+              // before it (29 Nov, the re-check: 2MG-500074 read "…unchanged.RX & documents:").
+              onFocus={(event) => {
+                const end = event.currentTarget.value.length;
+                event.currentTarget.setSelectionRange(end, end);
+              }}
               autoFocus
             />
             </>

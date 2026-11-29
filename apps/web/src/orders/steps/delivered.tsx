@@ -1,8 +1,10 @@
 // The Delivered step on an order's page (orders/order.tsx): who received it, when, the signed
 // receipt.
 
+import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail } from "@2mg/api/types";
 import { CircleCheck } from "lucide-react";
+import { agencyOf } from "../order-head";
 import { type DispatchAsk } from "../../dispatch/parts";
 import { Button, dayLabel } from "../../ui";
 import { Fact, Facts, NextButton, StepPanel } from "./frame";
@@ -57,7 +59,10 @@ export function DeliveredStep({
           ["Address", order.deliveryAddress],
           [
             "How it pays",
-            order.paymentTerms === "days"
+            // A guarantee letter is one way of paying, named as the others are (29 Nov).
+            order.type === "gl"
+              ? letterWay(agencyOf(order))
+              : order.paymentTerms === "days"
               ? `Credit · ${order.paymentDays} days`
               : order.paymentTerms === "cod"
                 ? "Cash on delivery"

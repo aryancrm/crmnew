@@ -133,10 +133,9 @@ describe("what customers owe, on Finance's page", () => {
     letters = await read<GlMoneyList>("fiona", "/api/finance/gl");
     row = letters.rows.find((one) => one.orderId === id);
     expect(row).toMatchObject({ stage: "deliver", owed: invoice?.balance });
-    // On Customers owe: owed to us, the agency's, said so.
+    // On Customers owe: owed to us, its way named as any other's (29 Nov: "it is just one way").
     const owed = await read<OwedInvoices>("fiona", "/api/finance/owed/invoices");
-    expect(owed.rows.find((one) => one.invoiceId === invoice?.id)).toMatchObject({ agency: "PCSO" });
-    expect(owed.totals.agency).toBeGreaterThanOrEqual(invoice?.balance as number);
+    expect(owed.rows.find((one) => one.invoiceId === invoice?.id)).toMatchObject({ agency: "PCSO", terms: "Guarantee letter · PCSO" });
     expect(owed.rows.filter((one) => one.agency === null).every((one) => one.orderId !== id)).toBe(true);
     // Finance's board says the same figures as the page it opens (it left a letter's order not
     // delivered yet out of what is owed).
@@ -147,7 +146,7 @@ describe("what customers owe, on Finance's page", () => {
     const sent = await post("fiona", `/api/finance/orders/${id}/invoice`, {});
     expect(sent.status, await sent.clone().text()).toBe(200);
     const events = (await read<OrderDetail>("fiona", `/api/orders/${id}`)).events.map((event) => event.message);
-    expect(events).toContain("Checked by Finance: PCSO pays on its guarantee letter, claimed after the delivery. It goes to Dispatch.");
+    expect(events).toContain("Checked by Finance: Guarantee letter · PCSO. It goes to Dispatch.");
     expect(events.some((message) => message.includes("the customer pays"))).toBe(false);
   });
 });

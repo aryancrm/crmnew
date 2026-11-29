@@ -19,6 +19,7 @@ import {
   packOrder,
   packPlan,
   setTracking,
+  shipAddress,
   shipOrder,
   takeOrder,
   unpackOrder,
@@ -75,6 +76,8 @@ export function dispatchRoutes(
     await afterStockIn(db);
     return c.json({ ok: true });
   });
+  // Where the Ship window starts: the order's address, else the customer's last on file (29 Nov).
+  app.get("/api/dispatch/orders/:id/address", async (c) => c.json(await shipAddress(db, c.get("me"), idParam(c))));
   app.post("/api/dispatch/orders/:id/ship", async (c) => {
     const input = await readBody(
       c,
@@ -86,6 +89,7 @@ export function dispatchRoutes(
         rider: optional(80),
         addressChecked: z.boolean().optional(),
         note: optional(300),
+        address: optional(300),
       }),
     );
     await shipOrder(db, c.get("me"), idParam(c), input);
