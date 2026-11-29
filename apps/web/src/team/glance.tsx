@@ -11,6 +11,7 @@ import type {
   SpeedReport,
   TeamBoard,
 } from "@2mg/api/types";
+import { AGENCY_SHORT } from "@2mg/api/journey";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -556,18 +557,19 @@ const _AGE: {
   { key: "onDelivery", label: "Due on delivery", color: "bg-sky-400" },
 ];
 
-/** Whose a guarantee letter's money is, in Collections' words ("The agency pays: PCSO's guarantee
- *  letter"; part of it: "₱216 of it the agency pays: …"). */
-export function agencyWords(part: { amount: number; agency: string | null }, owed: number): string {
-  const whose = part.agency ? `${part.agency}'s guarantee letter` : "a guarantee letter";
-  return part.amount >= owed ? `The agency pays: ${whose}` : `${shortPeso(part.amount)} of it the agency pays: ${whose}`;
+/** A guarantee letter is one way of paying, like cash on delivery or paid in advance (Aryan, 29 Nov:
+ *  "why do you treat the guarantee letter so separately? It is just one way"): said as the way,
+ *  "Guarantee letter · PCSO", never as a figure or a sentence of its own. */
+export function letterWay(agency: string | null | undefined): string {
+  const name = agency?.trim() ? (AGENCY_SHORT[agency.trim().toLowerCase()] ?? agency.trim()) : null;
+  return name ? `Guarantee letter · ${name}` : "Guarantee letter";
 }
 
 /** What customers owe, big: how late it is and who owes most, from the same report as its page;
  *  cash on delivery not delivered yet is said apart, not in the total. `apart` (the CEO's Home, 29
  *  Nov): what else waits, named, by the one rule (finance/dues.ts): paid in advance and not checked
- *  by Finance yet (not owed till then), and of the total the guarantee letters' money the agencies
- *  pay, patient by patient (not the patients' own debt). */
+ *  by Finance yet (not owed till then). The owed figure is one: a guarantee letter's money is in it
+ *  with no figure of its own, its patients' rows saying their way ("Guarantee letter · PCSO"). */
 export function OwedCard({
   apart,
 }: {
@@ -587,8 +589,8 @@ export function OwedCard({
   const { shown, seeAll } = useSeeAll(customers, 5);
   if (!data) return null;
   const total = data.totals.owed;
-  const agency = apart?.agency;
-  const agencyOf = new Map((agency?.customers ?? []).map((one) => [one.customerId, one]));
+  // Whose rows are paid by a guarantee letter: the row says its way, nothing more.
+  const agencyOf = new Map((apart?.agency?.customers ?? []).map((one) => [one.customerId, one]));
   const awaiting = apart?.awaitingCheck;
   const ages = [
     { label: "Not due yet", color: "bg-emerald-500", amount: data.ages.notDue },
@@ -626,11 +628,6 @@ export function OwedCard({
               </span>
             )}
           </div>
-          {agency && agency.amount > 0 && (
-            <div className="mt-0.5 text-xs text-violet-800" title={exactPeso(agency.amount)}>
-              Of it {shortPeso(agency.amount)} the agencies pay: guarantee letters of {counted(agency.customers.length, "patient")}
-            </div>
-          )}
         </>
       }
     >
@@ -672,16 +669,16 @@ export function OwedCard({
                   {row.name}
                 </span>
                 <span className="block truncate text-[11px] text-slate-500">
-                  {[row.medrep, row.team, counted(row.invoices, "invoice")]
+                  {[
+                    row.medrep,
+                    row.team,
+                    // The way they pay, as any other way is said (29 Nov: one way, not a line apart).
+                    agencyOf.has(row.id) ? letterWay(agencyOf.get(row.id)?.agency) : null,
+                    counted(row.invoices, "invoice"),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
-                {/* A guarantee letter's money is the agency's to pay, as Collections says it. */}
-                {agencyOf.has(row.id) && (
-                  <span className="block truncate text-[11px] font-medium text-violet-800">
-                    {agencyWords(agencyOf.get(row.id) as { amount: number; agency: string | null }, row.total)}
-                  </span>
-                )}
               </span>
               <span className="shrink-0 text-right">
                 <span className="block text-[13px] font-semibold tabular-nums text-slate-900">

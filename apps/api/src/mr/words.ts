@@ -185,6 +185,10 @@ export const MISS_WORDS: Record<MissReason, string> = {
   other: "Others",
 };
 
+/** A day nobody stopped, as every page says it (Aryan, 29 Nov: "it simply turns off by itself at
+ *  midnight"; mr/day-end.ts). */
+export const ENDED_BY_ITSELF = "Ended by itself at midnight";
+
 export type VisitStatus = "planned" | "done" | "skipped" | "missed";
 /** A visit as the list shows it: New (not checked in), At the place, Closed, Skipped, Missed. */
 export const STATE_WORDS = {
@@ -264,6 +268,9 @@ export type DayState = {
   startedAt: string;
   startPlace: string | null;
   endedAt: string | null;
+  /** Nobody stopped it: it ended by itself at the midnight after its day (Aryan, 29 Nov), its
+   *  `endedAt` that midnight, its day report not sent. */
+  endedByItself: boolean;
   endPlace: string | null;
   onBreak: boolean;
   breakSince: string | null;
@@ -450,6 +457,9 @@ export type DayReport = {
   person: { id: number; name: string };
   state: DayState | null;
   workedMinutes: number;
+  /** A day that ended by itself (not stopped): its hours run to the last thing done in the field
+   *  that day, this moment (as HR ends a day nobody ended at the last thing they did); else null. */
+  workedTo: string | null;
   visits: {
     planned: number;
     done: number;
@@ -578,6 +588,8 @@ export type TeamToday = {
     workType: WorkType | null;
     cities: string[];
     ended: string | null;
+    /** Their day wasn't stopped: it ended by itself at midnight (Aryan, 29 Nov). */
+    endedByItself: boolean;
     onBreak: boolean;
     /** Visits of the tour plan, and all the day's visits (added on the day too). */
     planned: number;
@@ -595,12 +607,14 @@ export type TeamToday = {
     absent: number;
     /** Why they are not due at work that day, when they haven't started it: a rest day (off their
      *  schedule), a holiday (their town's too) or approved leave, as Who's working reads the day
-     *  (29 Nov); null when they are due (or started). */
-    off: "rest" | "holiday" | "leave" | null;
+     *  (29 Nov); approved work from home (wfh) or official business (ob), no absence either (Aryan,
+     *  29 Nov); null when they are due (or started). */
+    off: "rest" | "holiday" | "leave" | "wfh" | "ob" | null;
   }[];
   /** visits: all the day's visits (the tour plan's and those added on the day), as each row and the
    *  day's visits list count them; planned: the tour plan's only. off: the people not due at work
-   *  that day (a rest day, a holiday, leave) who didn't start it, left out of the day's attendance. */
+   *  that day (a rest day, a holiday, leave) or working from home or on official business, who
+   *  didn't start a field day, left out of the day's attendance (neither present nor absent). */
   totals: {
     people: number;
     started: number;

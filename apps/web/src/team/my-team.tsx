@@ -56,7 +56,7 @@ import { AskForPersonDialog } from "../org/areas-requests";
 import { lookAs } from "../shell";
 import { Bars, DayBars, Donut, Ring, Spark } from "./charts";
 import { DeskWork } from "./desk-work";
-import { agencyWords } from "./glance";
+import { letterWay } from "./glance";
 import { OfficeWork } from "./office-work";
 import { RangePicker, short } from "./range";
 import { TeamChart } from "./tree";
@@ -1024,11 +1024,11 @@ export function MyTeamPage() {
             label="Customers owe"
             value={shortPeso(totals.owed)}
             title={exactPeso(totals.owed)}
-            // Paid in advance and not checked by Finance yet: not owed, named apart; of the total, the
-            // agencies' money named too (29 Nov).
+            // Paid in advance and not checked by Finance yet: not owed, named apart (29 Nov). A
+            // guarantee letter is one way of paying (Aryan, 29 Nov): in the one figure, no line of its own.
             note={`${totals.overdue ? `${shortPeso(totals.overdue)} past due` : "Nothing past due"}${
-              totals.agencyOwed ? ` · of it ${shortPeso(totals.agencyOwed)} the agencies pay` : ""
-            }${totals.awaitingCheck?.orders ? ` · ${shortPeso(totals.awaitingCheck.amount)} paid in advance, Finance checking it, apart` : ""}`}
+              totals.awaitingCheck?.orders ? ` · ${shortPeso(totals.awaitingCheck.amount)} paid in advance, Finance checking it, apart` : ""
+            }`}
           />
         </section>
       )}
@@ -1491,16 +1491,9 @@ export function TeamSeatPage() {
           ? `${stopped} order${stopped === 1 ? "" : "s"} stopped (on hold or sent back): see why below.`
           : "Nothing stopped.",
         `${seat.newCustomers} customer${seat.newCustomers === 1 ? "" : "s"} added in these days.`,
-        // The agencies' part named, as Collections and the CEO's card say it (29 Nov, the re-check:
-        // "₱25.9K owed by their customers" was all PCSO's guarantee-letter money).
+        // One figure owed, however it is paid: a guarantee letter is one way of paying (Aryan, 29 Nov).
         seat.owed
-          ? `${shortPeso(seat.owed)} owed by their customers${seat.overdue ? `, ${shortPeso(seat.overdue)} of it past due` : ""}${
-              seat.agencyOwed
-                ? seat.agencyOwed >= seat.owed
-                  ? "; all of it a guarantee letter's money the agency pays"
-                  : `; ${shortPeso(seat.agencyOwed)} of it a guarantee letter's money the agency pays`
-                : ""
-            }.`
+          ? `${shortPeso(seat.owed)} owed by their customers${seat.overdue ? `, ${shortPeso(seat.overdue)} of it past due` : ""}.`
           : "Their customers owe nothing.",
         // Their last order placed in this CRM (Zoho's history counts in Sold, not here).
         seat.lastOrderAt ? `Last order placed ${short(manilaDay(seat.lastOrderAt))}.` : null,
@@ -1694,10 +1687,8 @@ export function TeamSeatPage() {
           tint={seat.overdue ? "bg-rose-50 text-rose-600" : "bg-slate-50 text-slate-600"}
           label="They owe"
           value={shortPeso(seat.owed)}
-          // Of it, the guarantee letters' money is the agencies' (29 Nov, the re-check).
-          note={`${seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}${
-            seat.agencyOwed ? ` · of it ${shortPeso(seat.agencyOwed)} the agencies pay` : ""
-          }`}
+          // One figure, however it is paid (29 Nov: a guarantee letter is one way of paying).
+          note={seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}
           onPress={() => openTab({ tab: "customers", stage: null, counted: "owed" })}
         />
       </section>
@@ -1799,7 +1790,6 @@ export function TeamSeatPage() {
                 Customers who owe · {count(owed.data.rows.length)} ·{" "}
                 <span title={exactPeso(owed.data.owed)}>{shortPeso(owed.data.owed)}</span>
                 {owed.data.overdue ? ` · ${shortPeso(owed.data.overdue)} past due` : " · nothing past due"}
-                {owed.data.agencyOwed ? ` · of it ${shortPeso(owed.data.agencyOwed)} the agencies pay` : ""}
               </span>
               <button
                 type="button"
@@ -1823,14 +1813,12 @@ export function TeamSeatPage() {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold text-slate-900">{row.name}</span>
                           <span className="block truncate text-xs text-slate-500">
-                            {KIND_WORD[row.kind] ?? row.kind} · {counted(row.invoices, "invoice")} · oldest {short(row.oldestOn)}
+                            {/* The way they pay when it is a guarantee letter, said as a way is (29 Nov:
+                                one way, not a line apart). */}
+                            {KIND_WORD[row.kind] ?? row.kind}
+                            {row.agencyOwed ? ` · ${letterWay(row.agency)}` : ""} · {counted(row.invoices, "invoice")} · oldest{" "}
+                            {short(row.oldestOn)}
                           </span>
-                          {/* A guarantee letter's money is the agency's to pay, as Collections says it. */}
-                          {row.agencyOwed ? (
-                            <span className="block truncate text-xs font-medium text-violet-800">
-                              {agencyWords({ amount: row.agencyOwed, agency: row.agency ?? null }, row.owed)}
-                            </span>
-                          ) : null}
                         </span>
                         <span className="shrink-0 text-right tabular-nums">
                           <span className="block text-sm font-semibold text-slate-900" title={exactPeso(row.owed)}>

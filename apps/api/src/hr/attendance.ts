@@ -604,9 +604,14 @@ export async function attendanceToday(
     counts: {
       working: out.filter((one) => one.today.working).length,
       done: out.filter((one) => one.today.timeIn && !one.today.working).length,
+      // Not one on approved work from home or official business: working, not missing (Aryan,
+      // 29 Nov: "someone working from home isn't absent").
       notIn: out.filter(
         (one) =>
-          !one.today.timeIn && one.today.kind === "work" && (!one.today.leave || one.today.halfDay),
+          !one.today.timeIn &&
+          one.today.kind === "work" &&
+          (!one.today.leave || one.today.halfDay) &&
+          !one.today.form,
       ).length,
       onLeave: out.filter((one) => one.today.leave).length,
       late: out.filter((one) => one.today.lateMinutes > 0).length,

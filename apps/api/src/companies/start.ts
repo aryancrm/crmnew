@@ -15,6 +15,7 @@ import { seedDemoFinance } from "../finance/seed";
 import { ensureCompanyTree, makeFirstAdmin } from "../first-admin";
 import { seedDemoAttendance } from "../hr/seed";
 import { seedDemoInventory } from "../inventory/seed";
+import { endDaysLeftOpen } from "../mr/day-end";
 import { seedModernTrade } from "../mt/seed";
 import { seedDemoOnline } from "../online/seed";
 import { seedDemoOrders } from "../orders/seed";
@@ -57,6 +58,14 @@ const lockScores = (db: Database, start: CompanyStart) =>
   lockDue(db)
     .then((locked) => locked && sayer(start.label)(`scores: ${locked} monthly cards locked`))
     .catch((error) => console.error("scores: couldn't lock the month", error));
+
+// A day left open ends by itself at midnight (Aryan, 29 Nov: "no telling anyone, it simply turns off
+// by itself at midnight"): a field day nobody stopped and a desk start left open, closed by this
+// timer with no one pressing anything; nobody is told.
+const endOpenDays = (db: Database, start: CompanyStart) =>
+  endDaysLeftOpen(db)
+    .then((ended) => (ended.fieldDays || ended.deskStarts) && sayer(start.label)(`days left open: ${ended.fieldDays} field days and ${ended.deskStarts} desk starts ended by themselves at midnight`))
+    .catch((error) => console.error("days left open: couldn't end them", error));
 
 // The CRM tells the right person what needs them (stuck orders, expiring licences and stock, late
 // customers, samples to count, the CEO's morning): only messages, each told once.
@@ -118,13 +127,15 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   await projectOrg(db);
   await fillOrderSeats(db);
   await lockScores(db, start);
+  await endOpenDays(db, start);
   void automate(db, start);
 }
 
-/** Every quarter of an hour: the tree, the month's scorecards, the planner's sizes, the messages. */
+/** Every quarter of an hour: the tree, the month's scorecards, the days left open, the planner's sizes, the messages. */
 export function companyTick(db: Database, start: CompanyStart): void {
   projectOrg(db).catch((error) => console.error("org: couldn't bring the tree up to date", error));
   void lockScores(db, start);
+  void endOpenDays(db, start);
   void freshen(db, start);
   void automate(db, start);
 }
