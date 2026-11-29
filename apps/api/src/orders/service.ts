@@ -2822,7 +2822,7 @@ export async function actOnOrder(
           throw new Refusal(
             409,
             "checks_open",
-            `Check first: ${open.map((key) => CHECK_LABEL[key]).join(", ")}. Open the order and approve each.`,
+            `Check first: ${[...new Set(open.map((key) => CHECK_LABEL[key]))].join(", ")}. Open the order and approve each.`,
           );
         const [place] = input.warehouseId
           ? await rows<{ id: number; name: string }>(
@@ -3542,11 +3542,14 @@ export const CHECK_KEYS = ["papers", "price", "stock", "customer"] as const;
  *  check is Confirm payment or sending the order on, as before. */
 export const FINANCE_CHECK_KEYS = ["finance_papers", "finance_dues", "finance_credit"] as const;
 export type OrderCheckKey = (typeof CHECK_KEYS)[number] | (typeof FINANCE_CHECK_KEYS)[number];
+/** The papers and the customer are one check on the order's page, "Customer & papers" (Aryan, 29 Nov:
+ *  "they belong together"; "a customer doesn't have a licence"): either key approves both. */
+const CUSTOMER_AND_PAPERS: readonly OrderCheckKey[] = ["papers", "customer"];
 const CHECK_LABEL: Record<OrderCheckKey, string> = {
-  papers: "Documents",
+  papers: "Customer & papers",
   price: "Medicines & price",
   stock: "Stock & warehouse",
-  customer: "Customer & licence",
+  customer: "Customer & papers",
   finance_papers: "Papers (Finance)",
   finance_dues: "Owed from before",
   finance_credit: "Credit limit",
@@ -3592,8 +3595,8 @@ export async function clearChecks(tx: Runner, orderId: number, key?: OrderCheckK
 }
 
 /** Management approves one check of an order that the system found something on (Aryan, 19 Nov:
- *  "each with its own approve; what the system finds fine is ticked by itself"); Documents also
- *  marks its papers read by hand. The order itself is approved with the Approve action, once
+ *  "each with its own approve; what the system finds fine is ticked by itself"); Customer & papers
+ *  also marks its papers read by hand. The order itself is approved with the Approve action, once
  *  every check is fine or approved. */
 export async function approveCheck(db: Database, me: Me, orderId: number, key: string): Promise<void> {
   const finance = (FINANCE_CHECK_KEYS as readonly string[]).includes(key);
@@ -3622,20 +3625,23 @@ export async function approveCheck(db: Database, me: Me, orderId: number, key: s
         throw new Refusal(409, "short_stock", `Not in stock: ${shortWords(short)}. Press Wait for stock, or change the medicines.`);
     }
   }
+  // "Customer & papers" is one press for both (29 Nov): the papers read and the customer checked.
+  const keys: readonly OrderCheckKey[] = CUSTOMER_AND_PAPERS.includes(check) ? CUSTOMER_AND_PAPERS : [check];
   await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`insert into order_check (order_id, check_key, by_person) values (${orderId}, ${check}, ${me.id})
-        on conflict (order_id, check_key) do update set by_person = excluded.by_person, at = now()`,
-    );
-    if (check === "papers")
+    for (const one of keys)
+      await tx.execute(
+        sql`insert into order_check (order_id, check_key, by_person) values (${orderId}, ${one}, ${me.id})
+          on conflict (order_id, check_key) do update set by_person = excluded.by_person, at = now()`,
+      );
+    if (keys.includes("papers"))
       await tx.execute(
         sql`update sales_order set papers_checked_by = ${me.id}, papers_checked_at = now() where id = ${orderId} and papers_checked_at is null`,
       );
-    // Management's "Customer & licence" on a new customer's order checks the customer too, as "Mark
+    // Management's "Customer & papers" on a new customer's order checks the customer too, as "Mark
     // checked" on their page does (Aryan, 29 Nov, decision 1): it leaves "New: Management checks it"
     // everywhere, and their other orders no longer ask for it.
     const marked =
-      check === "customer" && CUSTOMER_MANAGE_ROLES.includes(me.role)
+      keys.includes("customer") && CUSTOMER_MANAGE_ROLES.includes(me.role)
         ? await rows<{ id: number }>(
             tx,
             sql`update customer set review = 'ok', reviewed_by = ${me.id}, reviewed_at = now()

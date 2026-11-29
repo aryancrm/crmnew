@@ -243,8 +243,9 @@ export function termsOfLabel(label: string): {
  *  "Guarantee letter · PCSO", the agency's short name when the order names one. */
 export const letterWay = (agency?: string | null): string => `Guarantee letter${agency ? ` · ${agency}` : ""}`;
 
-/** The names of Management's checks a send-back reason starts with, as its order page names them. */
-const CHECK_NAMES = ["RX & documents", "Documents", "Medicines & price", "Stock & warehouse", "Customer & licence"];
+/** The names of Management's checks a send-back reason starts with, as its order page names them
+ *  (since 29 Nov "Customer & papers"; the older names stay for reasons written before). */
+const CHECK_NAMES = ["Customer & papers", "RX & documents", "Documents", "Medicines & price", "Stock & warehouse", "Customer & licence"];
 
 /** A send-back reason with its check's name first (29 Nov, the re-check: the reason window opened
  *  with "RX & documents: " and the words typed went before it, so 2MG-500074's page read
