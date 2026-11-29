@@ -17,6 +17,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamIds } from "../org/scope";
 import { isPapRep, LEAD_READ_ROLES, roadStepOf, SOURCE_LABEL, stepsOf } from "../online/rules";
+import { deskAgentSql, deskEnquirySql, waitsForAnswerSql } from "../online/desk";
 import { headsTeamCase, mayOnCase } from "../online/service";
 import { doctorOrders } from "../rx/doctors";
 import type { LeadRoad, LeadSource, Me, OrderStatus, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
@@ -196,7 +197,7 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
       to_char(${came}, 'YYYY-MM-DD') as on, l.state = 'lost' as lost, nullif(trim(l.lost_reason), '') as why,
       (o.id is not null and o.status not in ('cancelled', 'draft')) as ordered,
       o.id::int as "orderId", o.code as "orderCode", o.total::float8 as value,
-      (l.state = 'open' and l.awaiting_reply) as awaiting,
+      (l.desk = 'online' and ${waitsForAnswerSql("l")}) as awaiting,
       (select min(m.at)::text from lead_message m where m.lead_id = l.id and m.direction = 'in') as "firstIn",
       -- The first reply after the first message in, in minutes (none yet: null).
       (extract(epoch from (
@@ -281,12 +282,12 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
       // Each case counts for whoever worked its HQ on the day it came in, as on Headquarters.
       sql`select ${caseColumns}
         from lead l
-          join seat_holder h on h.person_id = l.assigned_to and h.seat_id in (${list(online)}) and h.kind = 'holder'
+          join seat_holder h on h.person_id = ${deskAgentSql("l")} and h.seat_id in (${list(online)}) and h.kind = 'holder'
             and h.starts_on <= ${came} and (h.ends_on is null or h.ends_on >= ${came})
           join seat s on s.id = h.seat_id left join area a on a.id = s.area_id
-          left join person p on p.id = l.assigned_to
+          left join person p on p.id = ${deskAgentSql("l")}
           left join sales_order o on o.id = l.order_id
-        where l.desk = 'online' and ${came} between ${first}::date and ${today}::date
+        where ${deskEnquirySql("l")} and ${came} between ${first}::date and ${today}::date
         order by l.first_contact_at desc, l.id desc`,
     ),
     // Waiting for a reply now, whichever month it came in, with whoever works the HQ today.
@@ -298,7 +299,7 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
           join seat s on s.id = h.seat_id left join area a on a.id = s.area_id
           left join person p on p.id = l.assigned_to
           left join sales_order o on o.id = l.order_id
-        where l.desk = 'online' and l.state = 'open' and l.awaiting_reply
+        where l.desk = 'online' and ${waitsForAnswerSql("l")}
         order by l.first_contact_at desc, l.id desc`,
     ),
   ]);

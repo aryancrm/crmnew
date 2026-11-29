@@ -17,6 +17,7 @@ import { askedToSee } from "../field/visits";
 import { doctorsByPerson } from "../rx/doctors";
 import { incrementOf, type Recipe, RECIPES, scoreOf } from "./recipes";
 import { companyKey } from "../companies/context";
+import { deskAgentSql } from "../online/desk";
 
 const WHOLE = ["ceo", "admin"];
 
@@ -155,7 +156,7 @@ export async function measure(
               and n.issued_on between ${first}::date and ${upTo}::date))::int as "cameBack",
         -- Every enquiry that came to them this month: whether the month has anything to score. NBD
         -- counts its own way (newBusiness, below).
-        (select count(*) from lead l where l.assigned_to = ${personId}
+        (select count(*) from lead l where ${deskAgentSql("l")} = ${personId}
           and (l.first_contact_at at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)::int as enquiries,
         (select count(*) from sales_order o where ${mine} and o.status <> 'draft'
           and (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)::int as orders,
@@ -347,7 +348,8 @@ async function newBusiness(db: Database, personId: number, first: string, upTo: 
             (select c.id from customer c where c.active and c.kind = 'patient' and c.phone_key = l.phone_key
               order by (lower(c.name) = lower(coalesce(l.patient_name, l.name))) desc, c.id limit 1) end) as customer_id
         from lead l
-        where l.assigned_to = ${personId}
+        -- Hers though she handed it to PAP (Aryan, 29 Nov: PAP is only the way a letter order comes).
+        where ${deskAgentSql("l")} = ${personId}
           and (l.first_contact_at at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)
       select k.id::int as "leadId", k.customer_id::int as "customerId" from came k
       where not (k.customer_id is not null and (
