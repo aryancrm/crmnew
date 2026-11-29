@@ -40,7 +40,7 @@ const marwin = { id: 603, name: "Marwin Dy", phone: null, email: null, since: "2
 describe("each person once on Whole business", () => {
   it("adds a person's seats into one row and one card, every team named, the empty seats kept apart", () => {
     const seats = [
-      seat({ seatId: 166, unitId: 9, lead: true, title: "Sales Coach", person: honey, sold: 100, today: 10, placed: 1, owed: 50, spark: [1, 2], stages: { management: 1, finance: 0, dispatch: 0, road: 0, held: 0, sentBack: 0 } }),
+      seat({ seatId: 166, unitId: 9, lead: true, title: "Sales Coach", person: honey, sold: 100, today: 10, placed: 1, owed: 50, agencyOwed: 30, spark: [1, 2], stages: { management: 1, finance: 0, dispatch: 0, road: 0, held: 0, sentBack: 0 } }),
       seat({ seatId: 537, unitId: 302, area: { name: "RX | TAFT", cities: [] }, person: marwin, sold: 500, target: 1000, placed: 3 }),
       seat({ seatId: 628, unitId: 302, lead: true, title: "Sales Coach – RX Business", person: honey, sold: 66, placed: 2, owed: 5, spark: [3, 4], stages: { management: 0, finance: 2, dispatch: 0, road: 0, held: 1, sentBack: 0 } }),
       seat({ seatId: 700, unitId: 302, area: { name: "RX | NCL", cities: [] } }),
@@ -49,7 +49,7 @@ describe("each person once on Whole business", () => {
     expect(once.map((one) => one.seatId)).toEqual([166, 537, 700]);
     expect(once.filter((one) => one.person).length).toBe(2);
     const merged = once[0];
-    expect(merged).toMatchObject({ seatIds: [166, 628], unitIds: [9, 302], sold: 166, today: 10, placed: 3, owed: 55, target: null, spark: [4, 6] });
+    expect(merged).toMatchObject({ seatIds: [166, 628], unitIds: [9, 302], sold: 166, today: 10, placed: 3, owed: 55, agencyOwed: 30, target: null, spark: [4, 6] });
     expect(merged?.stages).toEqual({ management: 1, finance: 2, dispatch: 0, road: 0, held: 1, sentBack: 0 });
     // A seat of one person alone, and an empty seat, are as they were.
     expect(once[1]).toMatchObject({ seatIds: [537], sold: 500, target: 1000 });

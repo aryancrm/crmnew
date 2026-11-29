@@ -29,7 +29,8 @@ import type {
   TeamTerritories,
 } from "../types";
 import { hqOf } from "./hq-name";
-import { awaitingCheckSql, notOwedYetSql } from "./owed";
+import { AGENCY_SHORT } from "../online/journey";
+import { agencyOfOrderSql, agencyOwedSql, awaitingCheckSql, notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
 const WHOLE: Role[] = ["ceo", "admin"];
@@ -223,17 +224,22 @@ export async function seatOwed(db: Database, me: Me, seatId: number): Promise<Se
   const zohoOwed = sql`(round(d.total * d.fx_rate)::bigint - round((d.total - d.balance) * d.fx_rate)::bigint)`;
   const found = await rows<SeatOwed["rows"][number]>(
     db,
+    // Of what each owes, the guarantee letters' money the agencies haven't paid (team/owed.ts, as
+    // Collections names it; 29 Nov, the re-check: Rachelle's ₱25.9K was all PCSO's letter money).
     sql`select c.id::int as "customerId", c.name, c.kind, sum(x.owed)::float8 as owed, sum(x.overdue)::float8 as overdue,
-        count(*)::int as invoices, to_char(min(x.issued_on), 'YYYY-MM-DD') as "oldestOn"
+        count(*)::int as invoices, to_char(min(x.issued_on), 'YYYY-MM-DD') as "oldestOn",
+        coalesce(sum(x.agency), 0)::float8 as "agencyOwed", min(x.agency_name) filter (where x.agency > 0) as agency
       from (
         select o.customer_id, (i.total - i.paid)::float8 as owed,
           (case when not ${notDueSql} and i.due_on < ${today}::date
             then i.total - i.paid else 0 end)::float8 as overdue,
-          i.issued_on
+          i.issued_on,
+          (case when ${agencyOwedSql} then i.total - i.paid else 0 end)::float8 as agency, ${agencyOfOrderSql} as agency_name
         from invoice i join sales_order o on o.id = i.order_id
         where o.seat_id = ${seatId} and i.status = 'open' and not ${notOwedYetSql}
         union all
-        select d.customer_id, ${zohoOwed}::float8, (case when d.due_date < ${today}::date then ${zohoOwed} else 0 end)::float8, d.doc_date
+        select d.customer_id, ${zohoOwed}::float8, (case when d.due_date < ${today}::date then ${zohoOwed} else 0 end)::float8, d.doc_date,
+          0::float8, null::text
         from book_doc d join customer zc on zc.id = d.customer_id join seat s on s.area_id = zc.area_id and s.active
         where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.balance > 0 and s.id = ${seatId}
       ) x join customer c on c.id = x.customer_id
@@ -241,10 +247,12 @@ export async function seatOwed(db: Database, me: Me, seatId: number): Promise<Se
       having sum(x.owed) <> 0 or sum(x.overdue) <> 0
       order by sum(x.owed) desc, c.name`,
   );
+  const named = found.map((row) => ({ ...row, agency: row.agency ? (AGENCY_SHORT[row.agency.toLowerCase()] ?? row.agency) : null }));
   return {
-    rows: found,
+    rows: named,
     owed: found.reduce((sum, one) => sum + one.owed, 0),
     overdue: found.reduce((sum, one) => sum + one.overdue, 0),
+    agencyOwed: found.reduce((sum, one) => sum + (one.agencyOwed ?? 0), 0),
   };
 }
 
@@ -552,6 +560,19 @@ export async function teamBoard(
       from invoice i join sales_order o on o.id = i.order_id
       where o.seat_id in (${list}) and i.status = 'open' and i.total > i.paid and ${awaitingCheckSql}`,
   );
+  // Of what each seat's customers owe, the guarantee letters' money the agencies haven't paid
+  // (team/owed.ts): named apart beside it (29 Nov, the re-check: Rachelle's seat page said "₱25.9K
+  // owed by their customers", all of it PCSO's letter money).
+  const agencyBySeat = new Map(
+    (
+      await rows<{ seatId: number; amount: number }>(
+        db,
+        sql`select o.seat_id::int as "seatId", sum(i.total - i.paid)::float8 as amount
+          from invoice i join sales_order o on o.id = i.order_id
+          where o.seat_id in (${list}) and ${agencyOwedSql} group by 1`,
+      )
+    ).map((one) => [one.seatId, one.amount]),
+  );
 
   const dayNames = dayList(from, days);
   const sumOf = <T extends { seatId: number }>(
@@ -620,6 +641,7 @@ export async function teamBoard(
       },
       oldest: old ? { status: old.status, since: old.since, minutes: old.minutes } : null,
       owed: m?.owed ?? 0,
+      agencyOwed: agencyBySeat.get(seat.seatId) ?? 0,
       overdue: m?.overdue ?? 0,
       customers: seat.customers,
       lastOrderAt: n?.lastOrderAt ?? null,
@@ -705,6 +727,7 @@ export async function teamBoard(
       owed: total((card) => card.owed),
       overdue: total((card) => card.overdue),
       awaitingCheck: awaitingCheck ?? { amount: 0, orders: 0 },
+      agencyOwed: total((card) => card.agencyOwed ?? 0),
       vacant: cards.filter((card) => !card.person).length,
       people: new Set(cards.flatMap((card) => (card.person ? [card.person.id] : []))).size,
     },

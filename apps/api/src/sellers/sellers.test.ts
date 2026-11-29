@@ -4,7 +4,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { Collections, District, Huddle, MyScore, Pulse, TeamBoard, TeamHuddle, TeamLetters } from "../types";
+import type { Collections, District, Huddle, MyScore, Pulse, SeatOwed, TeamBoard, TeamHuddle, TeamLetters } from "../types";
 import { seedHospitalBoxes } from "./seed";
 
 const PASSWORD = "test-password-1";
@@ -270,6 +270,16 @@ describe("one owed rule: Collections, the team board, a head's letters card (29 
     const ryans = (await (await get("ryan", "/api/my/collections?all=1&gl=1")).json()) as Collections;
     expect(ryans.rows.map((one) => one.customer)).toContain("Agency Only Patient");
     expect(every.rows.length).toBeGreaterThan(letters.rows.length);
+    // A person's page names the agencies' part of what their customers owe (29 Nov, the re-check:
+    // Rachelle's "₱25.9K owed by their customers" was all PCSO's letter money): the board's card and
+    // its "They owe" list, patient by patient.
+    const team = (await (await get("daniel", "/api/team/board")).json()) as TeamBoard;
+    const seat = team.seats.find((one) => one.seatId === ryan?.seat);
+    expect(seat?.agencyOwed).toBeGreaterThanOrEqual(21600);
+    expect(team.totals.agencyOwed).toBe(team.seats.reduce((sum, one) => sum + (one.agencyOwed ?? 0), 0));
+    const owing = (await (await get("daniel", `/api/team/seat/${ryan?.seat}/owed`)).json()) as SeatOwed;
+    expect(owing.rows.find((one) => one.name === "Agency Only Patient")).toMatchObject({ owed: 27600, agencyOwed: 21600, agency: "PCSO" });
+    expect(owing.agencyOwed).toBe(seat?.agencyOwed);
   });
 });
 

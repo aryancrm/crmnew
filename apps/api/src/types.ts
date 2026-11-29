@@ -3890,6 +3890,9 @@ export type TeamSeatCard = {
    *  hours, the road's on the clock, 29 Nov). */
   oldest: { status: OrderStatus; since: string; minutes?: number } | null;
   owed: number;
+  /** Of `owed`, the guarantee letters' money the agencies haven't paid yet (team/owed.ts, 29 Nov):
+   *  named apart, the agency's, not the patients' own debt. */
+  agencyOwed?: number;
   overdue: number;
   customers: number;
   lastOrderAt: string | null;
@@ -4007,6 +4010,8 @@ export type TeamBoard = {
     /** Paid in advance on the seats' orders, the money Finance hasn't checked yet: not in `owed`
      *  (dues.ts), said apart beside it (29 Nov). */
     awaitingCheck?: { amount: number; orders: number };
+    /** Of `owed`, the guarantee letters' money the agencies haven't paid yet (29 Nov). */
+    agencyOwed?: number;
     vacant: number;
     people: number;
   };
@@ -6794,9 +6799,23 @@ export type SeatCustomers = {
  *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
  *  Centavos; the oldest unpaid invoice's day. */
 export type SeatOwed = {
-  rows: { customerId: number; name: string; kind: CustomerKind; owed: number; overdue: number; invoices: number; oldestOn: string }[];
+  rows: {
+    customerId: number;
+    name: string;
+    kind: CustomerKind;
+    owed: number;
+    overdue: number;
+    invoices: number;
+    oldestOn: string;
+    /** Of what they owe, a guarantee letter's money the agency hasn't paid yet, and that agency in a
+     *  word (29 Nov): the agency's, not the patient's own debt. */
+    agencyOwed?: number;
+    agency?: string | null;
+  }[];
   owed: number;
   overdue: number;
+  /** Of the total, the agencies' money (29 Nov). */
+  agencyOwed?: number;
 };
 
 /** Whom a head can put in an HQ (28 Nov, PLAN 264): the people working their HQs (with the HQ and
