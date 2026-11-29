@@ -9,7 +9,8 @@ import { allow, may, onlineDesk, Refusal } from "../http";
 import { addDays, EXPIRING_DAYS, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
-import { countBothOrders } from "../rx/doctors";
+import { AGENCY_SHORT } from "../online/journey";
+import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { hqOf } from "../team/hq-name";
 import type { Role } from "../people/roles";
@@ -26,6 +27,7 @@ import type {
   CustomerRow,
   Me,
   MyArea,
+  PaymentTerms,
   ToCollect,
 } from "../types";
 
@@ -178,11 +180,43 @@ export function seen(me: Me): SQL {
 
 /** What a customer (alias `c`) owes: every open invoice, cash on delivery once delivered; past
  *  due by its due day (credit counts from delivery). Zoho's unpaid invoices and opening balances
- *  with this CRM's. */
+ *  with this CRM's. A guarantee letter's order is owed like any other, in the one figure (Aryan,
+ *  29 Nov: "it is just one way"; as Collections counts it), but never past due on a fixed day while
+ *  the agency hasn't paid (it pays when it pays: dues.ts `gl_waiting`). */
 export const owedOf = (today: string) =>
-  sql`(select coalesce(sum(dd.balance), 0)::float8 from ${duesSql(today)} dd where dd.customer_id = c.id and not dd.cod_waiting and not dd.gl_waiting)`;
+  sql`(select coalesce(sum(dd.balance), 0)::float8 from ${duesSql(today)} dd where dd.customer_id = c.id and not dd.cod_waiting)`;
 const overdueOf = (today: string) =>
   sql`(select coalesce(sum(dd.balance), 0)::float8 from ${duesSql(today)} dd where dd.customer_id = c.id and not dd.on_delivery and dd.late > 0 and not dd.gl_waiting)`;
+
+/** A guarantee letter as a way of paying, in words (Aryan, 29 Nov: "it is just one way", like cash
+ *  on delivery): "Guarantee letter · PCSO", the agency named as Collections names it, or
+ *  "Guarantee letter" alone when no agency is known. */
+export const letterWay = (agency: string | null | undefined): string =>
+  agency ? `Guarantee letter · ${AGENCY_SHORT[agency.toLowerCase()] ?? agency}` : "Guarantee letter";
+
+/** How an order or a customer pays, in words, a guarantee letter's (`letter`, from letterWay) one of
+ *  them: "Cash on delivery", "In advance", "60 days", "Guarantee letter · PCSO". */
+export const wayWords = (terms: PaymentTerms, days: number | null, letter: string | null = null): string =>
+  letter ?? (terms === "cod" ? "Cash on delivery" : terms === "advance" ? "In advance" : days ? `${days} days` : "On credit");
+
+/** A guarantee-letter patient (alias `c`, 29 Nov): a patient a letter case was filed for (not one
+ *  lost before any order), or with a letter order (its type, or a letter case's order). The letter's
+ *  agency: the latest case's, else the latest letter order's (its source when an agency); '' when
+ *  none is known; null for anyone else. */
+const letterAgencySql = sql`case when c.kind = 'patient' and (
+    exists (select 1 from lead gl where gl.customer_id = c.id and gl.road = 'gl' and (gl.state <> 'lost' or gl.order_id is not null))
+    or exists (select 1 from sales_order gso where gso.customer_id = c.id and gso.status not in ('draft', 'cancelled')
+      and (gso.order_type = 'gl' or exists (select 1 from lead gc where gc.order_id = gso.id and gc.road = 'gl'))))
+  then coalesce(
+    (select gl.agency from lead gl where gl.customer_id = c.id and gl.road = 'gl' and gl.agency is not null
+      and (gl.state <> 'lost' or gl.order_id is not null) order by gl.first_contact_at desc, gl.id desc limit 1),
+    (select gso.source from sales_order gso where gso.customer_id = c.id and gso.status not in ('draft', 'cancelled')
+      and gso.order_type = 'gl' and gso.source in (${sql.join(
+        GL_SOURCES.map((one) => sql`${one}`),
+        sql`, `,
+      )}) order by coalesce(gso.submitted_at, gso.created_at) desc, gso.id desc limit 1),
+    '') end`;
+
 /** How a list of customers is ordered: by name, who owes most, the latest order, or the longest
  *  without one (never ordered first). The latest order is the list's own (`ob.last_at`, below):
  *  Zoho's history and, for a doctor, the patients he sent count (29 Nov). */
@@ -448,7 +482,7 @@ export async function listCustomers(
 export async function customerDetail(db: Database, me: Me, id: number): Promise<CustomerDetail> {
   const today = todayManila();
   const [found, doctors, areas, papers] = await Promise.all([
-    rows<Omit<CustomerDetail["customer"], "hq"> & { licenceExpires: string | null; leadArea: boolean }>(
+    rows<Omit<CustomerDetail["customer"], "hq" | "letter"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
@@ -472,7 +506,9 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
             ${me.role === "medrep" ? sql`coalesce((${seen(me)}), false)` : sql`coalesce(c.area_id = ${me.area?.id ?? null}, false)`} as "inMyArea",
             ${owedOf(today)} as owed, ${overdueOf(today)} as overdue,
             coalesce((select max(dd.late)::int from ${duesSql(today)} dd
-              where dd.customer_id = c.id and not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0) as "overdueDays"
+              where dd.customer_id = c.id and not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0) as "overdueDays",
+            -- A guarantee-letter patient pays by the letter, one way among the others (29 Nov).
+            ${letterAgencySql} as "letterAgency"
           from customer c
           left join area a on a.id = c.area_id
           left join channel ch on ch.id = a.channel_id
@@ -498,7 +534,7 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
   ]);
   const [row] = found;
   if (!row) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
-  const { leadArea: lead, ...customer } = row;
+  const { leadArea: lead, letterAgency, ...customer } = row;
   const standing = await standingOf(db, id, customer.kind);
   const expires = customer.licenceExpires;
   const licenceState = !customer.licenceNo
@@ -514,7 +550,12 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
     kinds: CUSTOMER_KINDS,
     areas,
     // The HQ it belongs to, shown in place of the territory's whole name (28 Nov).
-    customer: { ...customer, licenceState, hq: hqOfCustomer({ ...customer, leadArea: lead }) },
+    customer: {
+      ...customer,
+      licenceState,
+      hq: hqOfCustomer({ ...customer, leadArea: lead }),
+      letter: letterAgency === null ? null : letterWay(letterAgency),
+    },
     doctors,
     standing,
     papers: papers.map((paper) => ({ ...paper, kindLabel: CUSTOMER_PAPER_LABEL[paper.kind] })),

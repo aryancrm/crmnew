@@ -5,7 +5,7 @@
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
 import { allItems, appsFor, spaceFor } from "../menus";
-import { listTitle } from "./customers";
+import { CHECK_TITLE, listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 
 const person = (over: Partial<Me>): Me =>
@@ -70,6 +70,12 @@ describe("the menus say what their pages say", () => {
       ["PAP cases", "/pap"],
       ["Guarantee letters", "/finance/gl"],
     ]);
+  });
+
+  it("Management's Customers to check: the page says the menu's words (Aryan, 29 Nov)", () => {
+    const management = person({ role: "management", roleLabel: "Management", title: "Management" });
+    expect(menuLabel(management, "/customers?review=1")).toBe("Customers to check");
+    expect(CHECK_TITLE).toBe(menuLabel(management, "/customers?review=1"));
   });
 
   it("the Online desk's guarantee-letter cases: My patients with PAP, as the page", () => {

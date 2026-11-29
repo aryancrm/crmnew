@@ -271,6 +271,8 @@ export function customerRoutes(
         state: c.req.query("state"),
         kind: c.req.query("kind"),
         area: Number(c.req.query("area")) || undefined,
+        // One seller's line, as a By seller row opens it (a head's own line has no HQ).
+        seller: Number(c.req.query("seller")) || undefined,
       }),
     ),
   );

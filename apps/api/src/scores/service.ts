@@ -281,14 +281,37 @@ export async function measure(
     extra = decided > 0;
   }
   if (recipe.key === "pap") {
-    const [g] = await rows<{ n: number }>(
+    // PAP's own work, counted on her own cases (Aryan, 29 Nov: "another measure: how many"): the
+    // orders she places are credited to the seller, so her sales and invoices never were hers.
+    const inMonth = (column: SQL) => sql`(${column} between ${first}::date and ${upTo}::date)`;
+    const placed = sql`exists (select 1 from sales_order o where o.id = l.order_id and o.status not in ('draft', 'cancelled')
+      and ${inMonth(sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`)})`;
+    const agencyPaid = sql`exists (select 1 from invoice i join payment p on p.invoice_id = i.id
+      where i.order_id = l.order_id and i.status <> 'cancelled' and p.active and p.payer = 'agency' and p.method <> 'deduction'
+        and ${inMonth(sql`p.paid_on`)})`;
+    const [g] = await rows<{ cases: number; letters: number; orders: number; claims: number; paid: number }>(
       db,
-      sql`select count(*)::int as n from lead l where l.assigned_to = ${personId} and l.road = 'gl'
-        and l.gl_letter_on between ${first}::date and ${upTo}::date`,
+      sql`select
+          count(*) filter (where exists (select 1 from lead_event e where e.lead_id = l.id and e.by_person = ${personId}
+              and ${inMonth(sql`(e.at at time zone 'Asia/Manila')::date`)})
+            or exists (select 1 from gl_money_mark m where m.order_id = l.order_id and m.by_person = ${personId}
+              and ${inMonth(sql`(m.at at time zone 'Asia/Manila')::date`)})
+            or ${inMonth(sql`l.gl_applied_on`)} or ${inMonth(sql`l.gl_letter_on`)} or ${inMonth(sql`l.claim_sent_on`)} or ${placed})::int as cases,
+          count(*) filter (where ${inMonth(sql`l.gl_letter_on`)})::int as letters,
+          count(*) filter (where ${placed})::int as orders,
+          count(*) filter (where ${inMonth(sql`l.claim_sent_on`)})::int as claims,
+          count(*) filter (where ${agencyPaid})::int as paid
+        from lead l where l.assigned_to = ${personId} and l.road = 'gl'`,
     );
-    values.pap = g?.n ?? 0;
-    notes.pap = `${values.pap} guarantee letter${values.pap === 1 ? "" : "s"} received`;
-    extra = Boolean(g?.n);
+    const counted = { cases: g?.cases ?? 0, pap: g?.letters ?? 0, orders: g?.orders ?? 0, claims: g?.claims ?? 0, paid: g?.paid ?? 0 };
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    Object.assign(values, counted);
+    notes.cases = `${plural(counted.cases, "case", "cases")} worked this month`;
+    notes.pap = `${plural(counted.pap, "guarantee letter", "guarantee letters")} received`;
+    notes.orders = `${plural(counted.orders, "letter order", "letter orders")} placed`;
+    notes.claims = `${plural(counted.claims, "claim", "claims")} sent to the agency`;
+    notes.paid = `${plural(counted.paid, "claim", "claims")} paid by the agency`;
+    extra = Object.values(counted).some((n) => n > 0);
   }
   // A month with no target, no sale, no order and no enquiry has nothing to score (days without
   // an invoice alone don't make a card).

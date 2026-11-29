@@ -705,6 +705,10 @@ export type CustomerDetail = {
     overdue: number;
     /** Days the oldest past-due invoice is late (0 when none). */
     overdueDays: number;
+    /** A guarantee-letter patient's way of paying in words, "Guarantee letter · PCSO" (the agency
+     *  left out when not known), shown where "Cash on delivery" names another's (Aryan, 29 Nov: a
+     *  letter is one payment way among the others); null for everyone else. */
+    letter?: string | null;
   };
   /** A hospital's doctors. */
   doctors: { id: number; name: string; specialty: string | null }[];
@@ -3175,6 +3179,9 @@ export type CustomerPage = CustomerDetail & {
     medicines: string | null;
     leadId: number | null;
     invoice: { id: number; code: string; balance: number; state: InvoiceState } | null;
+    /** How it is paid, in words: "Cash on delivery", "In advance", "60 days", "Guarantee letter ·
+     *  PCSO" (29 Nov: each row names its way, a letter one of them). */
+    way?: string;
   }[];
   medicines: {
     id: number;
@@ -3201,6 +3208,11 @@ export type CustomerPage = CustomerDetail & {
     paid: number;
     balance: number;
     state: InvoiceState;
+    /** How it is paid, in words, as an order's row says it (29 Nov). */
+    way?: string;
+    /** No fixed day to pay by: a guarantee letter's the agency hasn't paid yet (it pays when it
+     *  pays; finance/dues.ts `gl_waiting`), so no due day is shown and it is never late. */
+    noDueDay?: boolean;
   }[];
   payments: {
     id: number;
