@@ -56,6 +56,7 @@ import { AskForPersonDialog } from "../org/areas-requests";
 import { lookAs } from "../shell";
 import { Bars, DayBars, Donut, Ring, Spark } from "./charts";
 import { DeskWork } from "./desk-work";
+import { agencyWords } from "./glance";
 import { OfficeWork } from "./office-work";
 import { RangePicker, short } from "./range";
 import { TeamChart } from "./tree";
@@ -503,6 +504,7 @@ export function oncePerPerson(seats: TeamSeatCard[]): PersonSeat[] {
       },
       oldest: !one.oldest ? seat.oldest : !seat.oldest ? one.oldest : (seat.oldest.minutes ?? 0) > (one.oldest.minutes ?? 0) ? seat.oldest : one.oldest,
       owed: add(one.owed, seat.owed),
+      agencyOwed: add(one.agencyOwed ?? 0, seat.agencyOwed ?? 0),
       overdue: add(one.overdue, seat.overdue),
       customers: add(one.customers, seat.customers),
       lastOrderAt: !one.lastOrderAt ? seat.lastOrderAt : !seat.lastOrderAt ? one.lastOrderAt : seat.lastOrderAt > one.lastOrderAt ? seat.lastOrderAt : one.lastOrderAt,
@@ -996,7 +998,17 @@ export function MyTeamPage() {
             tint="bg-sky-50 text-sky-700"
             label="Delivered"
             value={count(totals.delivered)}
-            note={`${totals.waiting} on their way now`}
+            // On their way is on the road (shipped), as "Orders right now" says it; the rest still in
+            // the office, said so (29 Nov, the re-check: "2 on their way now" were both at Management
+            // or Finance, "On the road 0" beside it).
+            note={[
+              `${count(data.stagesNow.road)} on the road now`,
+              data.stagesNow.management + data.stagesNow.finance + data.stagesNow.dispatch
+                ? `${count(data.stagesNow.management + data.stagesNow.finance + data.stagesNow.dispatch)} not shipped yet`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           />
           <Tile
             icon={<UserPlus className="size-5" />}
@@ -1012,10 +1024,11 @@ export function MyTeamPage() {
             label="Customers owe"
             value={shortPeso(totals.owed)}
             title={exactPeso(totals.owed)}
-            // Paid in advance and not checked by Finance yet: not owed, named apart (29 Nov).
+            // Paid in advance and not checked by Finance yet: not owed, named apart; of the total, the
+            // agencies' money named too (29 Nov).
             note={`${totals.overdue ? `${shortPeso(totals.overdue)} past due` : "Nothing past due"}${
-              totals.awaitingCheck?.orders ? ` · ${shortPeso(totals.awaitingCheck.amount)} paid in advance, Finance checking it, apart` : ""
-            }`}
+              totals.agencyOwed ? ` · of it ${shortPeso(totals.agencyOwed)} the agencies pay` : ""
+            }${totals.awaitingCheck?.orders ? ` · ${shortPeso(totals.awaitingCheck.amount)} paid in advance, Finance checking it, apart` : ""}`}
           />
         </section>
       )}
@@ -1478,8 +1491,16 @@ export function TeamSeatPage() {
           ? `${stopped} order${stopped === 1 ? "" : "s"} stopped (on hold or sent back): see why below.`
           : "Nothing stopped.",
         `${seat.newCustomers} customer${seat.newCustomers === 1 ? "" : "s"} added in these days.`,
+        // The agencies' part named, as Collections and the CEO's card say it (29 Nov, the re-check:
+        // "₱25.9K owed by their customers" was all PCSO's guarantee-letter money).
         seat.owed
-          ? `${shortPeso(seat.owed)} owed by their customers${seat.overdue ? `, ${shortPeso(seat.overdue)} of it past due` : ""}.`
+          ? `${shortPeso(seat.owed)} owed by their customers${seat.overdue ? `, ${shortPeso(seat.overdue)} of it past due` : ""}${
+              seat.agencyOwed
+                ? seat.agencyOwed >= seat.owed
+                  ? "; all of it a guarantee letter's money the agency pays"
+                  : `; ${shortPeso(seat.agencyOwed)} of it a guarantee letter's money the agency pays`
+                : ""
+            }.`
           : "Their customers owe nothing.",
         // Their last order placed in this CRM (Zoho's history counts in Sold, not here).
         seat.lastOrderAt ? `Last order placed ${short(manilaDay(seat.lastOrderAt))}.` : null,
@@ -1673,7 +1694,10 @@ export function TeamSeatPage() {
           tint={seat.overdue ? "bg-rose-50 text-rose-600" : "bg-slate-50 text-slate-600"}
           label="They owe"
           value={shortPeso(seat.owed)}
-          note={seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}
+          // Of it, the guarantee letters' money is the agencies' (29 Nov, the re-check).
+          note={`${seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}${
+            seat.agencyOwed ? ` · of it ${shortPeso(seat.agencyOwed)} the agencies pay` : ""
+          }`}
           onPress={() => openTab({ tab: "customers", stage: null, counted: "owed" })}
         />
       </section>
@@ -1775,6 +1799,7 @@ export function TeamSeatPage() {
                 Customers who owe · {count(owed.data.rows.length)} ·{" "}
                 <span title={exactPeso(owed.data.owed)}>{shortPeso(owed.data.owed)}</span>
                 {owed.data.overdue ? ` · ${shortPeso(owed.data.overdue)} past due` : " · nothing past due"}
+                {owed.data.agencyOwed ? ` · of it ${shortPeso(owed.data.agencyOwed)} the agencies pay` : ""}
               </span>
               <button
                 type="button"
@@ -1800,6 +1825,12 @@ export function TeamSeatPage() {
                           <span className="block truncate text-xs text-slate-500">
                             {KIND_WORD[row.kind] ?? row.kind} · {counted(row.invoices, "invoice")} · oldest {short(row.oldestOn)}
                           </span>
+                          {/* A guarantee letter's money is the agency's to pay, as Collections says it. */}
+                          {row.agencyOwed ? (
+                            <span className="block truncate text-xs font-medium text-violet-800">
+                              {agencyWords({ amount: row.agencyOwed, agency: row.agency ?? null }, row.owed)}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="shrink-0 text-right tabular-nums">
                           <span className="block text-sm font-semibold text-slate-900" title={exactPeso(row.owed)}>
