@@ -1,6 +1,7 @@
-// Who the listed work is from: one chip per MedRep with how many they have in the list, so
-// Management can tell the many MedReps' work apart and pick one to see only theirs. The
-// Orders boards and the customer lists draw it under their search.
+// Who the listed work is from: one chip per seller with how many they have in the list, so
+// Management can tell the many sellers' work apart and pick one to see only theirs. The customer
+// lists draw it under their search. "Every seller", not "Every MedRep" (29 Nov, the office pages'
+// check): it holds the Online desk, PAP and the heads too.
 
 import { avatarTone, initials } from "./look";
 import { count } from "./ui";
@@ -42,7 +43,7 @@ export function RepStrip({
           ...reps,
           {
             id: pickedId,
-            name: everyone.find((one) => one.id === pickedId)?.name ?? "MedRep",
+            name: everyone.find((one) => one.id === pickedId)?.name ?? "Seller",
             channel: null,
             area: null,
             count: 0,
@@ -58,7 +59,7 @@ export function RepStrip({
     }`;
   return (
     <fieldset className="min-w-0">
-      <legend className="sr-only">By MedRep</legend>
+      <legend className="sr-only">By seller</legend>
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
         <button
           type="button"
@@ -66,7 +67,7 @@ export function RepStrip({
           onClick={() => onPick("")}
           className={`${chip(!pickedId)} pl-2.5`}
         >
-          <span className="font-semibold">Every MedRep</span>
+          <span className="font-semibold">Every seller</span>
           {/* What pressing it lists, picked or not (28 Nov: it said 5 while a MedRep was picked, then
               listed 6, those nobody looks after among them). */}
           <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">

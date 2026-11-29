@@ -138,4 +138,14 @@ describe("to decide", () => {
     expect(await count()).toBe(1);
     expect((await post("ryan", "/api/customers/import", { rows })).status).toBe(403);
   });
+  it("names a tour plan's month in plain words (29 Nov: \"tour plan for 2026-12\")", async () => {
+    await db.execute(
+      sql`insert into visit_plan (person_id, month, status, sent_at) select id, '2026-12-01', 'sent', now() from person where name = 'Ryan'`,
+    );
+    const [ryan] = await rows_(`select id::int as n from person where name = 'Ryan'`);
+    const plan = (await read<Decisions>("sarla", "/api/decisions")).forMe.find((one) => one.key === `plan:${ryan?.n}:2026-12`);
+    expect(plan?.label).toBe("Ryan's tour plan for December 2026");
+    // The page it opens keeps the month as the address carries it.
+    expect(plan?.to).toBe(`/field/plan?person=${ryan?.n}&month=2026-12`);
+  });
 });

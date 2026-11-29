@@ -302,7 +302,10 @@ const lookedAfter = sql`
         where p.area_id is not null and p.role = 'medrep' and p.active
           and not exists (select 1 from seat s where s.area_id = p.area_id and s.active)
     ) k order by k.area_id, k.rank, k.starts_on desc nulls last, k.holding desc nulls last, k.name) u on u.area_id = c.area_id
-  left join (select distinct on (l.customer_id) l.customer_id, p.id, p.name, ch.code as channel from lead l join person p on p.id = l.assigned_to
+  -- The Admin is no seller (29 Nov, the office pages' check): an enquiry left with the Admin makes
+  -- no one "under" him, as the Admin owns no enquiry now (W1).
+  left join (select distinct on (l.customer_id) l.customer_id, p.id, p.name, ch.code as channel from lead l
+      join person p on p.id = l.assigned_to and p.role <> 'admin'
       left join channel ch on ch.id = p.channel_id
     where l.customer_id is not null order by l.customer_id, l.first_contact_at desc) d on d.customer_id = c.id and u.id is null
   -- A lead's or a head's own customer (no HQ, added by them: their own line, 28 Nov) is under them
@@ -404,8 +407,9 @@ export async function listCustomers(
             c.specialty, h.name as "worksAt", c.review,
             -- Whom the person looking after them reports to: the customer is "under" them too.
             ${holderBoss} as manager,
-            -- A patient with no area is looked after by whoever works their latest enquiry.
-            (select a2.name from lead l join person a2 on a2.id = l.assigned_to
+            -- A patient with no area is looked after by whoever works their latest enquiry (never the
+            -- Admin, who is no seller: 29 Nov, as the strip's "under" counts them).
+            (select a2.name from lead l join person a2 on a2.id = l.assigned_to and a2.role <> 'admin'
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
             ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
@@ -424,9 +428,11 @@ export async function listCustomers(
       db,
       sql`${team(me)} select count(*)::int as count from customer c ${filter.medrep ? lookedAfter : sql``} where ${where}`,
     ),
-    rows<{ kind: CustomerKind; count: number }>(
+    rows<{ kind: CustomerKind; count: number; toCheck: number }>(
       db,
-      sql`${team(me)} select c.kind, count(*)::int as count from customer c where c.active and ${seen(me)} group by c.kind`,
+      // Each kind's customers, and of them those still to check (Customers to check's kind tabs).
+      sql`${team(me)} select c.kind, count(*)::int as count, count(*) filter (where c.review = 'to_review')::int as "toCheck"
+        from customer c where c.active and ${seen(me)} group by c.kind`,
     ),
     rows<CustomerList["byRep"][number] & { none: boolean }>(
       db,
@@ -469,6 +475,10 @@ export async function listCustomers(
     can: customerCan(me),
     kinds: CUSTOMER_KINDS,
     counts: Object.fromEntries(byKind.map((row) => [row.kind, row.count])),
+    // On Customers to check its kind tabs count the list shown: those still to check (29 Nov).
+    ...(filter.review
+      ? { checkCounts: Object.fromEntries(byKind.filter((row) => row.toCheck > 0).map((row) => [row.kind, row.toCheck])) }
+      : {}),
     total: counted[0]?.count ?? 0,
     page,
     pageSize: PAGE_SIZE,

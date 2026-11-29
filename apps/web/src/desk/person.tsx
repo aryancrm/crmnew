@@ -10,6 +10,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
 import { CARD, PageHead, PageState, peso } from "../ui";
+import { doneColumns } from "./report";
 
 const manila = (offsetDays = 0) =>
   new Date(Date.now() + offsetDays * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
@@ -22,6 +23,9 @@ const at = (iso: string) =>
   new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 const OUTCOME: Record<DeskPerson["done"][number]["outcome"], { word: string; tone: string }> = {
   done: { word: "Approved", tone: "bg-emerald-100 text-emerald-800" },
+  // Dispatch's two steps, each its own (29 Nov, the office pages' check).
+  packed: { word: "Packed", tone: "bg-emerald-100 text-emerald-800" },
+  shipped: { word: "Shipped", tone: "bg-emerald-100 text-emerald-800" },
   sent_back: { word: "Sent back", tone: "bg-amber-100 text-amber-800" },
   held: { word: "Held", tone: "bg-orange-100 text-orange-800" },
   rejected: { word: "Cancelled", tone: "bg-rose-100 text-rose-700" },
@@ -51,7 +55,10 @@ export function DeskPersonPage() {
     placeholderData: keepPreviousData,
   });
   const data = query.data;
-  const doneWord = desk === "management" ? "Approved" : desk === "finance" ? "Let go to Dispatch" : "Packed or shipped";
+  // What "done" is at each desk: at Dispatch (whose packing and shipping are said apart) the one
+  // move left is a box opened again, back to be packed.
+  const doneWord = desk === "management" ? "Approved" : desk === "finance" ? "Let go to Dispatch" : "Unpacked";
+  const columns = doneColumns(desk);
   const f = data?.figures;
 
   return (
@@ -60,7 +67,7 @@ export function DeskPersonPage() {
         title={data ? data.person.name : "…"}
         sub={
           data
-            ? `${data.person.title ?? (desk === "management" ? "Management" : desk === "finance" ? "Finance" : "Dispatch")} · ${data.person.startedAt ? `started today at ${new Date(data.person.startedAt).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}` : "not started today"}`
+            ? `${data.person.title ?? (desk === "management" ? "Management" : desk === "finance" ? "Finance" : "Dispatch")} · ${data.person.startedAt ? `taking orders since ${new Date(data.person.startedAt).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}` : "not taking orders today"}`
             : undefined
         }
         actions={
@@ -82,13 +89,13 @@ export function DeskPersonPage() {
       <PageState query={query} what="their figures" />
       {data && f && (
         <>
-          <section className={`mb-4 grid grid-cols-3 gap-3 sm:grid-cols-5 ${desk === "management" ? "xl:grid-cols-9" : "xl:grid-cols-8"}`}>
+          <section className={`mb-4 grid grid-cols-3 gap-3 sm:grid-cols-5 ${desk === "finance" ? "xl:grid-cols-8" : "xl:grid-cols-9"}`}>
             {(
               [
-                ["Hours started", f.hours ? f.hours.toFixed(1) : "—"],
+                ["Hours taking orders", f.hours ? f.hours.toFixed(1) : "—"],
                 ["Given", f.given],
                 ["Took over", f.took],
-                [doneWord, f.done],
+                ...columns.map((column) => [column.word, column.of(f)] as [string, number]),
                 ...(desk === "management" ? ([["Sent back", f.sentBack]] as [string, number][]) : []),
                 ["Held", f.held],
                 ["Time per order", took(f.medianMinutes)],
@@ -97,7 +104,7 @@ export function DeskPersonPage() {
               ] as [string, string | number][]
             ).map(([label, value]) => (
               <div key={label} className={`${CARD} px-3.5 py-2.5`}>
-                <div className={`text-[20px] font-bold tabular-nums ${label === "Late" && Number(value) > 0 ? "text-rose-700" : label === doneWord ? "text-emerald-700" : "text-slate-900"}`}>
+                <div className={`text-[20px] font-bold tabular-nums ${label === "Late" && Number(value) > 0 ? "text-rose-700" : columns.some((column) => column.word === label) ? "text-emerald-700" : "text-slate-900"}`}>
                   {value}
                 </div>
                 <div className="text-[12px] text-slate-500">{label}</div>

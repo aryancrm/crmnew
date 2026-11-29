@@ -4,7 +4,10 @@
 // 30 days), each order with how it is paid and its own buttons. Dispatch marks an order delivered
 // only with the photo of the signed receipt; on a cash-on-delivery order it notes how much the
 // rider or courier collected and who has it, and Finance records the payment once it is in the
-// bank. Its people press Start at the top of the menu; the orders are shared out among them.
+// bank. Its people press Take orders at the top of the menu; the orders are shared out among them.
+// The page is titled by the stage open, as the menu's three links name them, and its counts are
+// said once, on the stages (29 Nov, the office pages' check: four boxes over the stages said the
+// same counts again; On hold has its own menu link).
 
 import { agencyShort, letterWay } from "@2mg/api/divisions";
 import type { DispatchBoard, DispatchCard } from "@2mg/api/types";
@@ -14,25 +17,30 @@ import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
-import { Figure } from "../home/figures";
 import { todayWords } from "../home/home";
 import { ReasonDialog } from "../orders/parts";
 import { count, dayLabel, PageState, peso } from "../ui";
 import { type DispatchAsk, DispatchDialogs } from "./parts";
 
 type Stage = "pending" | "road" | "done";
-type Paying = "all" | "cod" | "advance" | "days";
+type Paying = "all" | "cod" | "advance" | "letter" | "days";
 
-const STAGES: { key: Stage; number: number; title: string; hint: string }[] = [
+export const STAGES: { key: Stage; number: number; title: string; hint: string }[] = [
   { key: "pending", number: 1, title: "To pack & ship", hint: "Came for dispatch: pack it, then ship it" },
   { key: "road", number: 2, title: "On the road", hint: "Sent: mark it delivered with the signed receipt" },
   { key: "done", number: 3, title: "Delivered", hint: "Delivered: cash on delivery noted, then Finance" },
 ];
 
+/** How an order is paid, as one way: a guarantee letter is its own way, never "on terms" (Aryan,
+ *  29 Nov: "Guarantee letter · PCSO", one payment way), whatever its invoice's terms say. */
+export const wayOf = (card: Pick<DispatchCard, "pay">): Exclude<Paying, "all"> | null =>
+  !card.pay ? null : card.pay.letter != null ? "letter" : card.pay.terms;
+
 const PAYING: { key: Paying; label: string }[] = [
   { key: "all", label: "All" },
   { key: "cod", label: "Cash on delivery" },
   { key: "advance", label: "Prepaid" },
+  { key: "letter", label: "Guarantee letter" },
   { key: "days", label: "On terms" },
 ];
 
@@ -76,7 +84,7 @@ export function DispatchHome() {
     ? { pending: data.counts.toPack + data.counts.toShip, road: data.counts.road, done: data.counts.done }
     : { pending: 0, road: 0, done: 0 };
   const here = lists[stage];
-  const ofKind = (kind: Paying) => (kind === "all" ? here : here.filter((card) => card.pay?.terms === kind));
+  const ofKind = (kind: Paying) => (kind === "all" ? here : here.filter((card) => wayOf(card) === kind));
   const shown = ofKind(paying);
   const ask = (what: NonNullable<DispatchAsk>["what"], card: DispatchCard) =>
     setAsking({
@@ -86,23 +94,19 @@ export function DispatchHome() {
       collect: what === "cod" ? (card.pay?.balance ?? 0) : card.collect,
       carrier: card.cod?.by ?? card.rider ?? card.courier,
     });
-  const counts = data?.counts;
 
   return (
     <div className="mx-auto max-w-screen-2xl">
       <div className="min-w-0 space-y-4">
         <div>
           <div className="text-xs text-slate-500">{todayWords()}</div>
-          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">Dispatch desk</h1>
+          {/* The menu's word for the stage open: To pack & ship, On the road, Delivered. */}
+          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">
+            {STAGES.find((one) => one.key === stage)?.title}
+          </h1>
           <div className="mt-0.5 text-xs text-slate-500">
-            Every order to pack and ship, shared automatically among the people started (left).
+            Every order to pack and ship, shared automatically among the people taking orders (left).
           </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Figure label="To pack" value={counts ? count(counts.toPack) : "—"} sub="approved and invoiced" to="/" tone={counts && counts.toPack > 0 ? "warn" : undefined} />
-          <Figure label="To ship" value={counts ? count(counts.toShip) : "—"} sub="packed, waiting for the courier" to="/" />
-          <Figure label="On the road" value={counts ? count(counts.road) : "—"} sub={counts ? `${count(counts.delivered)} delivered today` : undefined} to="/?tab=road" />
-          <Figure label="On hold" value={counts ? count(counts.held) : "—"} sub="held with a reason" to="/dispatch/hold" />
         </div>
 
         {/* The three stages, in the order the warehouse works them. */}
@@ -134,7 +138,8 @@ export function DispatchHome() {
                   </span>
                 </span>
                 <span className="block truncate text-[11px] text-slate-500">
-                  {one.key === "done" && data ? `The last ${data.doneDays} days` : one.hint}
+                  {/* Today's deliveries, which the box over the stages said, said here once. */}
+                  {one.key === "done" && data ? `The last ${data.doneDays} days · ${count(data.counts.delivered)} today` : one.hint}
                 </span>
               </span>
             </button>
@@ -304,7 +309,9 @@ function Payment({ card, stage, today }: { card: DispatchCard; stage: Stage; tod
   const pay = card.pay;
   if (!pay) return <span className="text-[12px] text-slate-400">No invoice yet</span>;
   const paid = <span className="text-[11px] font-semibold text-emerald-700">Paid ✓</span>;
-  if (pay.terms === "cod") {
+  // The way the "Paid by" chips count it, so a row says what its chip says.
+  const way = wayOf(card);
+  if (way === "cod") {
     return (
       <div className="text-[12px]">
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
@@ -326,7 +333,7 @@ function Payment({ card, stage, today }: { card: DispatchCard; stage: Stage; tod
       </div>
     );
   }
-  if (pay.terms === "advance")
+  if (way === "advance")
     return (
       <div className="text-[12px]">
         <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Prepaid</span>
@@ -334,7 +341,7 @@ function Payment({ card, stage, today }: { card: DispatchCard; stage: Stage; tod
       </div>
     );
   // A guarantee letter is one way of paying, named as the others are, never late (29 Nov).
-  const letter = pay.letter != null;
+  const letter = way === "letter";
   const late = !letter && stage === "done" && !pay.paid && pay.dueOn !== null && pay.dueOn < today;
   return (
     <div className="text-[12px]">
@@ -411,7 +418,7 @@ function Actions({
       </>
     );
   // Delivered: a cash-on-delivery order whose money isn't recorded yet takes the cash note.
-  if (card.pay?.terms === "cod" && !card.pay.paid && card.pay.balance > 0)
+  if (card.pay && wayOf(card) === "cod" && !card.pay.paid && card.pay.balance > 0)
     return (
       <button type="button" className={card.cod ? QUIET : MAIN} onClick={() => ask("cod", card)}>
         {card.cod ? "Change cash note" : "Note the cash"}
