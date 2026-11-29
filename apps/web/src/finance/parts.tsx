@@ -42,7 +42,7 @@ export function InvoiceStatus({ state }: { state: InvoiceState }) {
  *  payment reads "Part paid" there, not the same amount twice ("Part paid · ₱X left" elsewhere; 29 Nov). */
 export const besideBalance = (state: InvoiceState): InvoiceState => ({
   ...state,
-  word: state.word.replace(/^Part paid · ₱[\d,.]+ left/, "Part paid"),
+  word: (state.word ?? "").replace(/^Part paid · ₱[\d,.]+ left/, "Part paid"),
 });
 
 /** Centavos as the pesos typed in a box: 150000 → "1500.00". */

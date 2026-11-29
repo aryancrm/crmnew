@@ -48,6 +48,7 @@ import { placesOrders, useMe } from "../auth";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { PAPER_ACCEPT } from "../photo";
+import { givenAndKept, wentBack } from "../finance/money";
 import { besideBalance } from "../finance/parts";
 import {
   type BadgeTone,
@@ -905,7 +906,15 @@ function Medicines({ data }: { data: CustomerPage }) {
   );
 }
 
-function Money({ data }: { data: CustomerPage }) {
+/** Their invoices, and their payments with what went back to them (exported for its test). */
+export function Money({ data }: { data: CustomerPage }) {
+  const refunds = data.refunds ?? [];
+  const back = givenAndKept(refunds);
+  // Their payments and what went back to them, newest first (on one day what went back after the money in).
+  const moves = [
+    ...data.payments.map((payment) => ({ kind: "payment" as const, day: payment.paidOn, payment })),
+    ...refunds.map((refund) => ({ kind: "back" as const, day: refund.refundedOn, refund })),
+  ].sort((a, b) => (a.day !== b.day ? (a.day < b.day ? 1 : -1) : a.kind === b.kind ? 0 : a.kind === "back" ? -1 : 1));
   return (
     <>
       <SectionPanel icon={FileText} title={`Invoices · ${count(data.invoices.length)}`} flush>
@@ -956,10 +965,16 @@ function Money({ data }: { data: CustomerPage }) {
       </SectionPanel>
       <SectionPanel
         icon={Banknote}
-        title={`Payments received · ${count(data.payments.length)}`}
+        // What went back to them is listed with their payments, each as it is (29 Nov, R6: money given
+        // back showed only in Activity): the payments less it are their "Paid".
+        title={[
+          `Payments received · ${count(data.payments.length)}`,
+          ...(back.given.n ? [`given back · ${count(back.given.n)}`] : []),
+          ...(back.kept.n ? [`kept as credit · ${count(back.kept.n)}`] : []),
+        ].join(" · ")}
         flush
       >
-        {data.payments.length === 0 ? (
+        {moves.length === 0 ? (
           <div className="p-4 sm:p-5">
             <div className="rounded-xl border border-dashed border-slate-200">
             <EmptyState title="No payments yet.">Payments received from them show here.</EmptyState>
@@ -967,28 +982,51 @@ function Money({ data }: { data: CustomerPage }) {
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {data.payments.map((payment) => (
-              <li
-                key={payment.id}
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5"
-              >
-                <span className="w-28 shrink-0 text-slate-500">{dayLabel(payment.paidOn)}</span>
-                <span className="min-w-0 flex-1 text-slate-700">
-                  {payment.methodLabel}
-                  {payment.reference ? ` · ${payment.reference}` : ""}
-                  <span className="text-xs text-slate-400"> · by {payment.by}</span>
-                </span>
-                <Link
-                  to={`/invoices/${payment.invoiceId}`}
-                  className="text-xs font-medium text-blue-700 hover:underline"
+            {moves.map((move) =>
+              move.kind === "payment" ? (
+                <li
+                  key={`payment-${move.payment.id}`}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5"
                 >
-                  {payment.invoiceCode}
-                </Link>
-                <span className="w-24 text-right font-semibold text-emerald-700 tabular-nums">
-                  {peso(payment.amount)}
-                </span>
-              </li>
-            ))}
+                  <span className="w-28 shrink-0 text-slate-500">{dayLabel(move.payment.paidOn)}</span>
+                  <span className="min-w-0 flex-1 text-slate-700">
+                    {move.payment.methodLabel}
+                    {move.payment.reference ? ` · ${move.payment.reference}` : ""}
+                    <span className="text-xs text-slate-400"> · by {move.payment.by}</span>
+                  </span>
+                  <Link
+                    to={`/invoices/${move.payment.invoiceId}`}
+                    className="text-xs font-medium text-blue-700 hover:underline"
+                  >
+                    {move.payment.invoiceCode}
+                  </Link>
+                  <span className="w-24 text-right font-semibold text-emerald-700 tabular-nums">
+                    {peso(move.payment.amount)}
+                  </span>
+                </li>
+              ) : (
+                <li
+                  key={`back-${move.refund.id}`}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5"
+                >
+                  <span className="w-28 shrink-0 text-slate-500">{dayLabel(move.refund.refundedOn)}</span>
+                  <span className="min-w-0 flex-1 text-slate-700">
+                    {wentBack(move.refund)}
+                    {move.refund.reference ? ` · ${move.refund.reference}` : ""}
+                    <span className="text-xs text-slate-400"> · by {move.refund.by}</span>
+                  </span>
+                  <Link
+                    to={`/invoices/${move.refund.invoiceId}`}
+                    className="text-xs font-medium text-blue-700 hover:underline"
+                  >
+                    {move.refund.invoiceCode}
+                  </Link>
+                  <span className="w-24 text-right font-semibold text-slate-600 tabular-nums">
+                    −{peso(move.refund.amount)}
+                  </span>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </SectionPanel>

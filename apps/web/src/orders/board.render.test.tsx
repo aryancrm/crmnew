@@ -478,7 +478,7 @@ describe("Refunds & returns: each return on one tab (29 Nov, R5)", () => {
     // The copy read "Credited 2 · To give back 1 · All 2".
     expect(text).toContain("Credited | 1");
     expect(text).toContain("To give back | 1");
-    expect(text).toContain("Given back | 0");
+    expect(text).toContain("Given back or kept as credit | 0");
     expect(text).toContain("Cancelled | 1");
     expect(text).toContain("All | 3");
     // All lists those three rows: two returns' cards and the refund's row, RET-00003 as that row only.

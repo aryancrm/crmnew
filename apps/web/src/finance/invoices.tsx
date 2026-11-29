@@ -19,7 +19,7 @@ import {
   RemovePaymentDialog,
   besideBalance,
 } from "./parts";
-import { recordedAt } from "./money";
+import { givenAndKept, keptAsCredit, recordedAt, wentBack } from "./money";
 import { RecordInPlace } from "../orders/sales-order";
 import { SendToCustomer } from "../orders/send-update";
 import {
@@ -421,11 +421,18 @@ export function Invoice() {
         )}
         {data.refunds.length > 0 && (
           <div className="border-t border-line-soft px-5 py-3 text-[13px]">
-            <div className="mb-1 font-semibold">Given back</div>
+            {/* Each as it is: given back as money, or kept as the customer's credit (29 Nov, R6). */}
+            <div className="mb-1 font-semibold">
+              {data.refunds.every(keptAsCredit)
+                ? "Kept as credit"
+                : data.refunds.some(keptAsCredit)
+                  ? "Given back or kept as credit"
+                  : "Given back"}
+            </div>
             {data.refunds.map((refund) => (
               <div key={refund.id} className="flex justify-between gap-3 py-1">
                 <span>
-                  {dayLabel(refund.refundedOn)} · {refund.methodLabel}
+                  {dayLabel(refund.refundedOn)} · {wentBack(refund)}
                   {refund.reference ? ` · ${refund.reference}` : ""} · by {refund.by}
                 </span>
                 <span className="font-semibold tabular-nums">{peso(refund.amount)}</span>
@@ -474,6 +481,7 @@ export function Invoice() {
  *  the dark heading, then Sub Total, Zoho's tax lines, Total, Payment Made and Balance Due. */
 function InvoicePaper({ data }: { data: InvoiceDetail }) {
   const { invoice, company } = data;
+  const back = givenAndKept(data.refunds);
   const own = invoice.invoiceFrom === "2mg";
   // A guarantee letter whose rest the company let go is settled, never "Paid" (29 Nov, R5).
   const letGo = invoice.letGo ?? 0;
@@ -588,7 +596,9 @@ function InvoicePaper({ data }: { data: InvoiceDetail }) {
           )}
           {/* The rest of a guarantee letter the company let go: not a payment (29 Nov, R5). */}
           {letGo > 0 && <TotalRow label="Let go (letter paid short)" value={`(-) ${plain(letGo)}`} red />}
-          {invoice.refunded > 0 && <TotalRow label="Given back" value={plain(invoice.refunded)} />}
+          {/* What went back, each as it is: money given back, money kept as their credit (29 Nov, R6). */}
+          {back.given.amount > 0 && <TotalRow label="Given back" value={plain(back.given.amount)} />}
+          {back.kept.amount > 0 && <TotalRow label="Kept as credit" value={plain(back.kept.amount)} />}
           {invoice.balance < 0 ? (
             <TotalRow label="To give back" value={php(invoice.refundOwed)} strong shaded />
           ) : (

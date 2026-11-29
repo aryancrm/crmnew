@@ -5,6 +5,7 @@ import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail } from "@2mg/api/types";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { billSettled, wentBack } from "../../finance/money";
 import { count, dayLabel, peso, timeLabel } from "../../ui";
 import { type MoneyLine, MoneySummary } from "../money";
 
@@ -24,7 +25,8 @@ export const moneyLinesOf = (data: OrderDetail): MoneyLine[] =>
 /** The order's money, plainly (Aryan, 19 Nov: "show the money section properly"): each medicine
  *  whole (its name, pieces × price, free goods marked); then, as the old CRM's card (27 Nov), what
  *  it comes to at the list price, what came off (below the list, senior / PWD, free goods), the
- *  total; then the bill: its number, when it is due, what came in and what is still owed. Where the
+ *  total; then the bill: its number, when it is due, the money that came in, what settled it without
+ *  money (each by its name), where money paid beyond it went, and what is still owed. Where the
  *  page shows the medicines already (Management's Medicines & price), only the money (29 Nov). The
  *  invoice's number is said on the invoice itself (29 Nov): here "the invoice", a press away. */
 export function MoneyCard({
@@ -40,6 +42,7 @@ export function MoneyCard({
   const { order } = data;
   const invoice = data.money.invoice;
   const letGo = invoice?.letGo ?? 0;
+  const settled = billSettled(data.money);
   const goods = data.items.reduce((sum, item) => sum + item.amount, 0);
   const free = data.items.filter((item) => item.free).length;
   const row = "flex items-baseline justify-between gap-3";
@@ -111,23 +114,66 @@ export function MoneyCard({
               {/* A guarantee letter's has no day to pay by: its way, as the others name theirs (29 Nov). */}
               <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${dayLabel(invoice.dueOn)}`}</dd>
             </div>
-            {/* A guarantee letter's rest the company let go is no money received: said apart, and
-                nothing owed then reads "Settled", never "Paid" (29 Nov, R5: "Still owed: Paid" on
-                2MG-500036, ₱200 received and ₱15.59 let go). */}
+            {/* Received is the money that came in, as Money received counts it; what settled the bill
+                without money says its own name (a customer's credit used, tax withheld, a deduction;
+                the points are said above). A guarantee letter's rest the company let go is no money
+                received: said apart, and nothing owed then reads "Settled", never "Paid" (29 Nov, R5:
+                "Still owed: Paid" on 2MG-500036, ₱200 received and ₱15.59 let go). */}
             <div className={row}>
               <dt className="text-slate-600">Received</dt>
-              <dd className="tabular-nums">{peso(invoice.paid - letGo)}</dd>
+              <dd className="tabular-nums">{peso(settled.money)}</dd>
             </div>
+            {settled.credit > 0 && (
+              <div className={row}>
+                <dt className="text-slate-600">From their credit</dt>
+                <dd className="tabular-nums">{peso(settled.credit)}</dd>
+              </div>
+            )}
+            {settled.withheld > 0 && (
+              <div className={row}>
+                <dt className="text-slate-600">Tax withheld (2307)</dt>
+                <dd className="tabular-nums">{peso(settled.withheld)}</dd>
+              </div>
+            )}
+            {settled.deducted > 0 && (
+              <div className={row}>
+                <dt className="text-slate-600">Deducted by the customer</dt>
+                <dd className="tabular-nums">{peso(settled.deducted)}</dd>
+              </div>
+            )}
             {letGo > 0 && (
               <div className={row}>
                 <dt className="text-slate-600">Let go (letter paid short)</dt>
                 <dd className="tabular-nums">{peso(letGo)}</dd>
               </div>
             )}
+            {/* Where money paid beyond the bill (a return lowered it) went, each as it is: given back,
+                or kept as their credit with where it was used; still to give back while Finance hasn't
+                (29 Nov, R6: 2MG-500084 and 2MG-500086 read "Received ₱1,056.30 · Still owed: Paid",
+                the ₱422.52 kept and the ₱316.89 given back only in the timeline). */}
+            {data.money.refunds.map((refund) => (
+              <div key={refund.id} className={`${row} text-slate-600`}>
+                <dt>{wentBack(refund)}</dt>
+                <dd className="tabular-nums">{peso(refund.amount)}</dd>
+              </div>
+            ))}
+            {settled.toGiveBack > 0 && (
+              <div className={`${row} text-amber-800`}>
+                <dt>{invoice.status === "cancelled" ? "To give back (the order was cancelled)" : "To give back (paid beyond the bill)"}</dt>
+                <dd className="tabular-nums">{peso(settled.toGiveBack)}</dd>
+              </div>
+            )}
+            {/* A cancelled bill owes nothing and was never paid in full: never "Paid". */}
             <div className={`${row} font-semibold`}>
               <dt>Still owed</dt>
-              <dd className={`tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
-                {invoice.balance > 0 ? peso(invoice.balance) : letGo > 0 ? "Settled" : "Paid"}
+              <dd className={`tabular-nums ${invoice.balance > 0 ? "text-rose-700" : invoice.status === "cancelled" ? "text-slate-600" : "text-emerald-700"}`}>
+                {invoice.balance > 0
+                  ? peso(invoice.balance)
+                  : invoice.status === "cancelled"
+                    ? "Nothing (cancelled)"
+                    : letGo > 0
+                      ? "Settled"
+                      : "Paid"}
               </dd>
             </div>
           </>

@@ -94,6 +94,47 @@ export const partPaidWords = (left: number) => `Part paid · ${screenPeso(left)}
  *  only when paid in full). */
 export const settledWords = (letGo: number) => `Settled · ${screenPeso(letGo)} let go`;
 
+/** A statement line said as it is (29 Nov, R6: money kept as the customer's credit read "Refund ·
+ *  Credit", a guarantee letter's rest let go "Payment · Deduction"): what the line is, and its note in
+ *  the words the other screens use. Money given back is "Given back" with how it went; money paid
+ *  beyond a bill that Finance kept is "Kept as credit" (no money went out) with where it was used
+ *  since; a credit used is "Credit used" with where it was kept; a letter's rest let go is the
+ *  company's, never a payment; points, tax withheld and a customer's deduction by their own names. */
+export function statementWords(move: {
+  kind: "invoice" | "payment" | "refund";
+  /** An invoice's order number. */
+  note: string | null;
+  method: PaymentMethod | null;
+  deductionKind: string | null;
+  reference: string | null;
+  /** A credit used: kept from one of our bills ("kept"), or Zoho's credit note or advance ("zoho"). */
+  source: "kept" | "zoho" | null;
+  /** A credit kept: the invoices it was used on since. */
+  usedOn: string | null;
+}): { what: string; note: string | null } {
+  const with_ = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ") || null;
+  if (move.kind === "invoice" || !move.method) return { what: "Invoice", note: move.note };
+  if (move.kind === "refund")
+    return move.method === "credit"
+      ? { what: "Kept as credit", note: move.usedOn ? `used on ${move.usedOn}` : "for their next invoice" }
+      : { what: "Given back", note: with_(METHOD_LABEL[move.method], move.reference) };
+  if (move.method === "credit")
+    return {
+      what: "Credit used",
+      note: move.reference ? (move.source === "kept" ? `kept from ${move.reference}` : `credit ${move.reference}`) : null,
+    };
+  if (move.method === "deduction")
+    return move.deductionKind === "gl_waived"
+      ? { what: "Let go (letter paid short)", note: null }
+      : {
+          what: METHOD_LABEL.deduction,
+          note: with_(DEDUCTION_LABEL[move.deductionKind as keyof typeof DEDUCTION_LABEL], move.reference),
+        };
+  if (move.method === "points" || move.method === "withholding")
+    return { what: METHOD_LABEL[move.method], note: move.reference };
+  return { what: "Payment", note: with_(METHOD_LABEL[move.method], move.reference) };
+}
+
 /** The order timeline's line when an order is complete (delivered, and nothing owed): paid in full,
  *  or settled when a guarantee letter's rest was let go (29 Nov, R5: "Completed: delivered and
  *  paid" on an order whose rest was let go). Pesos as the timeline writes them, with centavos. */

@@ -8,7 +8,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { MoneyReceivedPage, receivedFigures } from "./received";
+import { MoneyReceivedPage, receivedFigures, receivedRead } from "./received";
 
 const sarla = { id: 654, name: "Sarla Devi", email: null, role: "finance", roleLabel: "Finance" } as unknown as Me;
 
@@ -177,5 +177,54 @@ describe("a guarantee letter paid short, its rest let go (29 Nov, R5)", () => {
     expect(without).toContain("Guarantee letter shortfall let go");
     expect(without).not.toContain("Deducted by the customer");
     expect(without).toContain("a guarantee letter's rest let go");
+  });
+});
+
+describe("days picked on the CEO's Home open here as they are (29 Nov, R6: with October picked it opened November)", () => {
+  const week: MoneyReceived = { ...received, range: { from: "2026-11-23", to: "2026-11-29", label: "Nov 23 – Nov 29" } };
+  const render = (path: string) => {
+    const queries = new QueryClient();
+    queries.setQueryData(ME, sarla);
+    queries.setQueryData(["finance", "received", "2026-11-23", "2026-11-29"], week);
+    queries.setQueryData(["finance", "received", "2026-10"], {
+      ...received,
+      month: "2026-10",
+      monthLabel: "October 2026",
+      rows: [],
+      money: 0,
+      notMoney: 0,
+      payments: 0,
+    });
+    return renderToString(
+      <QueryClientProvider client={queries}>
+        <MemoryRouter initialEntries={[path]}>
+          <MoneyReceivedPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+  it("reads the days as the Home says them, with one press to their whole month, no month arrows", () => {
+    const html = render("/finance/received?from=2026-11-23&to=2026-11-29");
+    expect(words(html)).toContain("Nov 23 – Nov 29");
+    expect(html).toContain('aria-label="The whole of November 2026"');
+    expect(html).not.toContain('aria-label="Month before"');
+    expect(words(html)).toContain("5 payments · ₱4,884.49 received");
+  });
+  it("opens a month picked on that month, empty when nothing came in", () => {
+    const text = words(render("/finance/received?month=2026-10"));
+    expect(text).toContain("October 2026");
+    expect(text).toContain("Nothing here in October 2026.");
+  });
+  it("reads the same list as the CEO's card: one address and one key for the same days", () => {
+    expect(receivedRead({ month: "2026-10" })).toEqual({
+      key: ["finance", "received", "2026-10"],
+      api: "/api/finance/received?month=2026-10",
+      page: "/finance/received?month=2026-10",
+    });
+    expect(receivedRead({ month: "2026-11", range: { from: "2026-11-23", to: "2026-11-29" } })).toEqual({
+      key: ["finance", "received", "2026-11-23", "2026-11-29"],
+      api: "/api/finance/received?from=2026-11-23&to=2026-11-29",
+      page: "/finance/received?from=2026-11-23&to=2026-11-29",
+    });
   });
 });
