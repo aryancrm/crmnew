@@ -475,8 +475,13 @@ export function OrderNew({
   const [tenderId, setTenderId] = useState<number | null>(null);
   // The hub's "Customer remarks": what Management reads with the order (needed, as in the hub).
   const [note, setNote] = useState("");
-  // Where the order came from: the hub's Source list (needed).
-  const [source, setSource] = useState("");
+  // Where the order came from: the hub's Source list (needed). Opened from a doctor's page's "New
+  // order ▾" (?source=, 29 Nov, the doctor master): the way picked there, his clinic's or a patient's
+  // he sent, changed as any other choice.
+  const [source, setSource] = useState(() => {
+    const asked = !fix && !management ? params.get("source") : null;
+    return asked && (ORDER_SOURCES as readonly string[]).includes(asked) ? asked : "";
+  });
   // The hub's last step: a Confirm window, and "why are you proceeding?" when a medicine is short.
   const [confirming, setConfirming] = useState(false);
   // The "Hand to PAP" window (a guarantee-letter patient, 22 Nov).
@@ -642,8 +647,9 @@ export function OrderNew({
   // A draft saved on this device comes back when the form is opened again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only once, when the person is known
   useEffect(() => {
-    // Not on an order started for one person either (28 Nov): a saved draft is someone else's order.
-    if (!me || params.get("customer") || forPerson || fix) return;
+    // Not on an order started for one person either (28 Nov): a saved draft is someone else's order;
+    // nor on one started for a doctor's patient (?doctor=, the doctor master's "A patient he sent").
+    if (!me || params.get("customer") || params.get("doctor") || forPerson || fix) return;
     const draft = readDraft(me.id);
     if (!draft) return;
     setCustomerId(draft.customerId);

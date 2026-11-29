@@ -11,17 +11,16 @@ import { type Database, rows } from "../db/index";
 import { keptUsedOnSql } from "../finance/credit";
 import { duesSql, glWaitingSql, letGoOf } from "../finance/dues";
 import { completedLineNow, DEDUCTION_LABEL, invoiceState, METHOD_LABEL, partPaidWords } from "../finance/rules";
-import { addDays, medicineLabel, todayManila } from "../inventory/rules";
+import { medicineLabel, todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
 import { caseProgress } from "../online/service";
 import { isPapRep, LEAD_READ_ROLES } from "../online/rules";
 import { STATUS_LABEL } from "../orders/rules";
 import { inForce } from "../org/service";
 import { pointsByPhone } from "../points/service";
-import { doctorOrderMoney, doctorOrders, GL_SOURCES } from "../rx/doctors";
-import { seatsInView } from "../team/headquarters";
-import { hqOf } from "../team/hq-name";
-import type { CustomerPage, CustomerSent, DeductionKind, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
+import { GL_SOURCES } from "../rx/doctors";
+import type { CustomerPage, DeductionKind, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
+import { doctorMaster } from "./doctor";
 import { refillOf } from "./reorders";
 import { customerDetail, letterWay, wayWords } from "./service";
 
@@ -317,7 +316,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
           (select p.name from person p where p.id = ${b2bOwner} and p.active and person_works(p.id) = 'office')) as office`,
   );
   const patient = detail.customer.kind === "patient";
-  const [points, refill, calls, papCases, sentBy, sent] = await Promise.all([
+  const [points, refill, calls, papCases, sentBy, doctor] = await Promise.all([
     patient ? pointsByPhone(db, phone) : null,
     refillOf(db, me, id),
     // The calls logged with them (29 Nov, the walk: "Log a call" saved one that showed nowhere here).
@@ -335,8 +334,9 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
                 order by l.first_contact_at desc, l.id desc limit 1))`,
         )
       : Promise.resolve([]),
-    // A doctor's patients, beside what he bought (29 Nov, decision 8).
-    detail.customer.kind === "doctor" ? sentPatients(db, me, id, today) : Promise.resolve(null),
+    // A doctor's master (29 Nov): his buying both ways, the patients he sent beside what he bought
+    // (decision 8), his letters and visits, as Headquarters counts them (customers/doctor.ts).
+    detail.customer.kind === "doctor" ? doctorMaster(db, me, id, today) : Promise.resolve(null),
   ]);
 
   return {
@@ -426,121 +426,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     calls,
     papCases,
     sentBy: sentBy[0] ?? null,
-    sent,
-  };
-}
-
-/** What Zoho's older statuses mean, in words (as a doctor's history says them). */
-const ZOHO_WORDS: Record<string, string> = {
-  draft: "Draft",
-  confirmed: "Confirmed",
-  open: "Open",
-  invoiced: "Invoiced",
-  partially_invoiced: "Partly invoiced",
-  closed: "Delivered",
-  fulfilled: "Delivered",
-  void: "Cancelled",
-};
-
-/** The patients a doctor sent (Aryan, 29 Nov, decision 8: "a doctor's own page shows the patients
- *  he sent, beside what he bought, with their money"). The orders are rx/doctors.ts doctorOrders' by
- *  his record (`cus:<id>`) whose way is a referral (a patient sent, a guarantee
- *  letter's among them), exactly as My prescriptions' and Headquarters' "Doctor referral" rows
- *  count them: so this month's and the last 12 months' figures (to the day, as theirs), and what
- *  is not paid yet (rx/doctors.ts doctorOrderMoney, their reading too), are theirs; an HQ's line
- *  here is that HQ's row. A name typed on a Zoho order is never matched to him (27 Nov: one
- *  doctor, one record). Read through the HQs the one looking may read, as those rows are: a
- *  MedRep his own HQ (his My prescriptions), a team lead or head their team's (Headquarters);
- *  everyone else who may open the doctor (the CEO, the Admin, Management, Finance…) every HQ's. */
-async function sentPatients(db: Database, me: Me, id: number, today: string): Promise<CustomerSent> {
-  const first = `${today.slice(0, 7)}-01`;
-  const scope = me.role === "medrep" || me.role === "team_lead" || me.role === "manager" ? await seatsInView(db, me) : null;
-  const since = addDays(today, -364);
-  const ways = sql.join(
-    ["Patient order referred by doctor", ...GL_SOURCES].map((one) => sql`${one}`),
-    sql`, `,
-  );
-  const found = await rows<{
-    seat: number | null;
-    day: string;
-    total: number;
-    way: string | null;
-    buyer: number | null;
-    origin: "crm" | "zoho";
-    ref: number;
-    code: string;
-    status: string;
-  }>(
-    db,
-    sql`select x.seat::int as seat, to_char(x.day, 'YYYY-MM-DD') as day, x.total::float8 as total, x.way, x.buyer::int as buyer,
-        x.origin, x.ref::int as ref, x.code, x.status
-      from ${doctorOrders(scope ? sql.join([0, ...scope].map((one) => sql`${one}`), sql`, `) : undefined)} x
-      where x.dkey = ${`cus:${id}`} and x.way in (${ways}) and x.day <= ${today}::date
-      order by x.day desc, x.ref desc`,
-  );
-  const recent = found.filter((one) => one.day >= since);
-  const older = found.filter((one) => one.day < since);
-  const crmIds = recent.filter((one) => one.origin === "crm").map((one) => one.ref);
-  const buyers = [...new Set(recent.map((one) => one.buyer).filter((one): one is number => one !== null))];
-  const seats = [...new Set(recent.map((one) => one.seat).filter((one): one is number => one !== null))];
-  const list = (ids: number[]) => (ids.length ? sql.join(ids.map((one) => sql`${one}`), sql`, `) : sql`0`);
-  const [money, types, names, places] = await Promise.all([
-    doctorOrderMoney(db, recent),
-    rows<{ id: number; type: string | null }>(db, sql`select id::int as id, order_type as type from sales_order where id in (${list(crmIds)})`),
-    rows<{ id: number; name: string }>(db, sql`select id::int as id, name from customer where id in (${list(buyers)})`),
-    // Each HQ in a word with who works it now, as a doctor's history names it.
-    rows<{ seatId: number; area: string | null; person: string | null }>(
-      db,
-      sql`select s.id::int as "seatId", a.name as area, (select p.name from seat_holder h join person p on p.id = h.person_id
-          where h.seat_id = s.id and h.kind = 'holder' and h.ends_on is null order by h.starts_on desc limit 1) as person
-        from seat s left join area a on a.id = s.area_id where s.id in (${list(seats)})`,
-    ),
-  ]);
-  const letterOrder = new Set(types.filter((one) => one.type === "gl").map((one) => one.id));
-  const nameOf = new Map(names.map((one) => [one.id, one.name]));
-  const placeOf = new Map(places.map((one) => [one.seatId, { hq: one.area ? hqOf(one.area, one.person) : null, person: one.person }]));
-  const orders: CustomerSent["orders"] = recent.map((one) => {
-    const paid = money.get(`${one.origin}:${one.ref}`) ?? { pending: 0, invoiced: false };
-    const place = one.seat !== null ? placeOf.get(one.seat) : undefined;
-    return {
-      orderId: one.origin === "crm" ? one.ref : null,
-      code: one.code,
-      day: one.day,
-      patientId: one.buyer,
-      patient: one.buyer !== null ? (nameOf.get(one.buyer) ?? null) : null,
-      hq: place?.hq ?? null,
-      person: place?.person ?? null,
-      value: one.total,
-      status: one.origin === "crm" ? (STATUS_LABEL[one.status as OrderStatus] ?? one.status) : (ZOHO_WORDS[one.status] ?? one.status),
-      pending: paid.pending,
-      invoiced: paid.invoiced,
-      letter: (GL_SOURCES as readonly string[]).includes(one.way ?? "") || (one.origin === "crm" && letterOrder.has(one.ref)),
-    };
-  });
-  const bySeat = new Map<number | null, CustomerSent["hqs"][number]>();
-  for (const one of recent) {
-    const place = one.seat !== null ? placeOf.get(one.seat) : undefined;
-    const at = bySeat.get(one.seat) ?? { seatId: one.seat, hq: place?.hq ?? null, person: place?.person ?? null, orders: 0, value: 0, thisMonth: 0 };
-    at.orders += 1;
-    at.value += one.total;
-    if (one.day >= first) at.thisMonth += one.total;
-    bySeat.set(one.seat, at);
-  }
-  const month = recent.filter((one) => one.day >= first);
-  return {
-    month: today.slice(0, 7),
-    since,
-    thisMonth: { orders: month.length, value: month.reduce((sum, one) => sum + one.total, 0) },
-    year: {
-      orders: recent.length,
-      value: recent.reduce((sum, one) => sum + one.total, 0),
-      patients: buyers.length,
-    },
-    pending: orders.reduce((sum, one) => sum + one.pending, 0),
-    waiting: orders.filter((one) => one.orderId !== null && !one.invoiced).reduce((sum, one) => sum + one.value, 0),
-    hqs: [...bySeat.values()].sort((a, b) => b.value - a.value),
-    orders,
-    older: { orders: older.length, value: older.reduce((sum, one) => sum + one.total, 0) },
+    doctor,
   };
 }
 
