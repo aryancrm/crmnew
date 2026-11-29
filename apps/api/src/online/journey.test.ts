@@ -3,7 +3,7 @@
 // guarantee letter's application and letter after the quotation.
 
 import { describe, expect, it } from "vitest";
-import { journeyStops } from "./journey";
+import { journeyStops, ROAD_STEP_DATA } from "./journey";
 
 const lead = (more: Record<string, unknown>) => ({
   state: "new",
@@ -80,5 +80,21 @@ describe("the case journey, papers first", () => {
     }
     expect(current(journeyStops(facts("confirmed")))).toBe("packed");
     expect(current(journeyStops(facts("shipped")))).toBe("pickup");
+  });
+});
+
+// The re-check (29 Nov): the steps after the order told the Online desk to "release and deliver"
+// and "record payment"; Dispatch delivers every case's order and Finance records its money, as
+// the order page says.
+describe("who does the steps after the order", () => {
+  it("names Dispatch for the delivery and Finance for the money, on every road", () => {
+    for (const steps of Object.values(ROAD_STEP_DATA)) {
+      expect(steps.find((step) => step.value === "ordered")?.hint).toContain("Dispatch delivers it");
+      for (const step of steps) {
+        expect(step.hint).not.toContain("record payment");
+        expect(step.hint).not.toContain("release and deliver");
+      }
+    }
+    expect(ROAD_STEP_DATA.regular.find((step) => step.value === "payment")?.hint).toContain("Finance records the payment");
   });
 });

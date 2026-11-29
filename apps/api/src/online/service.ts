@@ -705,9 +705,11 @@ async function orderTrail(db: Runner, orderId: number): Promise<CaseOrderTrail> 
   const held =
     (order.status === "on_hold" || order.status === "exception") &&
     (order.heldRole ?? "management") === "management";
+  // The proof of an advance payment is Finance's check, not Management's (the re-check, 29 Nov: the
+  // case put "no proof of payment" under Management check): the case shows it on Finance's line.
   const check: CaseOrderTrail["check"] =
     order.status === "pending_approval"
-      ? { state: "waiting", by: null, at: null, reasons: checks.map((found) => found.text) }
+      ? { state: "waiting", by: null, at: null, reasons: checks.filter((found) => found.kind !== "papers").map((found) => found.text) }
       : held
         ? { state: "held", by: null, at: null, reasons: order.flagReason ? [order.flagReason] : [] }
         : order.status === "draft"
@@ -1075,7 +1077,10 @@ export async function leadGate(
   // A head reads his people's guarantee-letter cases, never works them (29 Nov).
   const team = Boolean(lead?.team) && need === "read";
   if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed || team))
-    throw new Refusal(403, "forbidden", `Your role can't ${what}.`);
+    // Whoever hands patients over reads the cases they handed: another's case isn't theirs, as
+    // every other refusal says (the re-check, 29 Nov: a MedRep opening another's guarantee-letter
+    // case read "Your role can't see a case").
+    throw new Refusal(403, "forbidden", may(me, HAND_OVER_ROLES) ? "That case isn't one of yours." : `Your role can't ${what}.`);
   if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
   if (!team && !mayOnCase(me, lead, "read"))
     throw new Refusal(404, "not_found", "That case isn't one of yours.");

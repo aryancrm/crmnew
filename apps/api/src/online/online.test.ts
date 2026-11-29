@@ -197,6 +197,13 @@ describe("a regular enquiry", () => {
     const placed = await post("jane", `/api/leads/${id}/order`, { pay: "advance" });
     expect(placed.status).toBe(200);
     const orderId = ((await placed.json()) as { id: number }).id;
+    // Paid in advance with no slip yet: that is Finance's check, said on Finance's line, not under
+    // Management's (the re-check, 29 Nov: "no proof of payment" sat under Management check).
+    const placedCase = await lead("jane", id);
+    expect(placedCase.order).toMatchObject({ terms: "advance", proof: false });
+    expect(placedCase.order?.trail.check.state).toBe("waiting");
+    expect(placedCase.order?.trail.check.reasons.join(" ")).not.toContain("proof of payment");
+    expect(placedCase.order?.trail.finance.state).toBe("later");
     // Management approves every order (Aryan, 17 Nov); approved, it goes to Finance with its
     // invoice, then to Dispatch (Aryan, 18 Nov: a case's order too).
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`))).status).toBe(200);
@@ -648,6 +655,15 @@ describe("the desk", () => {
     expect(active.cards.some((card) => card.id === id)).toBe(false);
     expect(active.counts.all).toBe(active.counts.active + active.counts.done + active.counts.lost);
     expect(Object.values(active.steps).reduce((sum, n) => sum + n, 0)).toBe(active.counts.active);
+    // The step chips count the tab's own cards and say what the tabs say (the re-check, 29 Nov:
+    // under Active "Done 0" beside "Completed 9", and "Lost" counting every lost case): Active holds
+    // none done or lost (the screen shows no chip for them); All's are the tabs' own.
+    expect(active.steps.done).toBe(0);
+    expect(active.steps.lost).toBe(0);
+    const every = await read<LeadDesk>("jane", "/api/leads?queue=all");
+    expect(every.steps.done).toBe(every.counts.done);
+    expect(every.steps.lost).toBe(every.counts.lost);
+    expect(every.steps.lost).toBeGreaterThan(0);
     expect(
       (await read<LeadDesk>("jane", "/api/leads?queue=all&q=9990000")).cards.map((card) => card.id),
     ).toEqual([id]);

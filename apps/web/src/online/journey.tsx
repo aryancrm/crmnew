@@ -253,22 +253,27 @@ export function LeadJourney({
         : rxDone || quoted
           ? does("ready to place", `${worker} places it`)
           : undefined,
-    // Packing is the warehouse's step, once the order is confirmed
+    // Packing, the delivery and the money are the office's, for every case's order as the order
+    // page says (the re-check, 29 Nov: the case told the Online desk "pack the medicines", "hand
+    // over, take the photo" and "record payment", Dispatch's and Finance's jobs): who does them,
+    // whoever reads it. The desk's own steps keep their "do it" words.
     packed: order?.packed_by__name
       ? `by ${String(order.packed_by__name)}`
       : order?.state === "confirmed" && !order.packed_at
-        ? does("pack the medicines", "Dispatch packs it")
+        ? "Dispatch packs it"
         : undefined,
     pickup: pickedUp
       ? road === "agency"
         ? photoOnFile
           ? "photo on file"
           : does("photo needed", `${worker} takes the photo`)
-        : does("check delivery proof", "delivered")
+        : "delivered"
       : order && !office
         ? road === "discount" && !docsApproved
           ? "documents first"
-          : does("hand over, take the photo", "Dispatch delivers it")
+          : road === "agency"
+            ? "Dispatch delivers it"
+            : "Dispatch delivers it, with the photo"
         : undefined,
     photo: photoSent
       ? photoSentOn
@@ -294,7 +299,7 @@ export function LeadJourney({
         : settled
           ? "payment received"
           : pickedUp
-            ? does("record payment", "the payment comes in")
+            ? "Finance records the money"
             : undefined,
   };
   const journey = journeyStops({

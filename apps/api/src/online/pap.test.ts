@@ -100,7 +100,15 @@ describe("PAP cases", () => {
     const online = await read<LeadDesk>("jane", "/api/leads?queue=all");
     expect(online.cards.map((card) => card.id)).not.toContain(id);
     expect((await get("jane", `/api/leads/${id}`)).status).toBe(404);
-    expect((await get("ryan", `/api/leads/${id}`)).status).toBe(403);
+    // A MedRep reads the cases he handed over; another's says so, as every other refusal does (the
+    // re-check, 29 Nov: "Your role can't see a case." to a MedRep opening another's letter case).
+    const ryans = await get("ryan", `/api/leads/${id}`);
+    expect(ryans.status).toBe(403);
+    expect(((await ryans.json()) as { error: { message: string } }).error.message).toBe("That case isn't one of yours.");
+    // Finance reads no case at all: its role is said.
+    expect(((await (await get("fiona", `/api/leads/${id}`)).json()) as { error: { message: string } }).error.message).toBe(
+      "Your role can't see a case.",
+    );
     // A seller reads only the cases they handed to PAP (22 Nov): none yet. Finance reads none.
     expect((await read<LeadDesk>("ryan", "/api/leads?desk=pap&queue=all")).cards).toHaveLength(0);
     expect((await get("fiona", "/api/leads?desk=pap")).status).toBe(403);

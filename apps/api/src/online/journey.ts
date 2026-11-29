@@ -31,11 +31,14 @@ const OPENING: RoadStepData[] = [
   },
 ];
 
+// Dispatch delivers every case's order and Finance records its money, as the order page says (the
+// re-check, 29 Nov: these told the Online desk to "release and deliver" and "record payment").
 const AFTER_DELIVERY: RoadStepData[] = [
-  { value: "invoice", label: "Delivered", hint: "order complete — record payment when received" },
-  { value: "payment", label: "Awaiting payment", hint: "invoice issued — record payment" },
+  { value: "invoice", label: "Delivered", hint: "delivered — Finance records the payment when it comes in" },
+  { value: "payment", label: "Awaiting payment", hint: "delivered, not paid yet — Finance records the payment" },
   { value: "done", label: "Done", hint: "delivered and settled; refill when due" },
 ];
+const ORDERED = "Management and Finance check it, Dispatch delivers it";
 
 /** Every road's steps, in the order the road walks them. */
 export const ROAD_STEP_DATA: Record<Road, RoadStepData[]> = {
@@ -44,7 +47,7 @@ export const ROAD_STEP_DATA: Record<Road, RoadStepData[]> = {
     { value: "quoted", label: "Quoted", hint: "the buyer decides" },
     { value: "papers", label: "Papers", hint: "anything missing comes in" },
     { value: "ready", label: "Ready", hint: "accepted — place the order" },
-    { value: "ordered", label: "Ordered", hint: "release and deliver" },
+    { value: "ordered", label: "Ordered", hint: ORDERED },
     ...AFTER_DELIVERY,
   ],
   discount: [
@@ -52,7 +55,7 @@ export const ROAD_STEP_DATA: Record<Road, RoadStepData[]> = {
     { value: "quoted", label: "Quoted", hint: "the buyer decides, the discount counted" },
     { value: "papers", label: "Senior / PWD ID", hint: "Senior citizen or PWD ID on file" },
     { value: "ready", label: "Ready", hint: "20% off + no VAT — place the order" },
-    { value: "ordered", label: "Ordered", hint: "release and deliver" },
+    { value: "ordered", label: "Ordered", hint: ORDERED },
     ...AFTER_DELIVERY,
   ],
   gl: [
@@ -67,7 +70,7 @@ export const ROAD_STEP_DATA: Record<Road, RoadStepData[]> = {
     { value: "waiting", label: "At the agency", hint: "DSWD days, OVP weeks — follow up" },
     { value: "verify", label: "Letter in", hint: "verify the GL and the papers" },
     { value: "ready", label: "Ready", hint: "letter verified — place the order" },
-    { value: "ordered", label: "Ordered", hint: "release and deliver" },
+    { value: "ordered", label: "Ordered", hint: ORDERED },
     {
       value: "claim",
       label: "Photo to agency",
