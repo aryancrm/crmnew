@@ -5,6 +5,7 @@
 
 import { areasUnder, peopleUnder, seatsUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
+import { NOT_CASH } from "../finance/rules";
 import { reorders } from "../customers/reorders";
 import { type Database, rows } from "../db/index";
 import { glWaitingSql, notDueSql } from "../finance/dues";
@@ -333,7 +334,10 @@ async function actualsOf(db: Database, personIds: number[], day: string) {
         (select count(*) from invoice i join sales_order o on o.id = i.order_id
           where (o.medrep_id = p.id or o.raised_by = p.id) and i.status <> 'cancelled' and i.issued_on = ${day}::date)::int as invoices,
         (coalesce((select sum(pm.amount) from payment pm join invoice i on i.id = pm.invoice_id join sales_order o on o.id = i.order_id
-          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date), 0)
+          -- Money that came in only, as Money received's "Money in" (29 Nov, R6): never a payment taken off,
+          -- nor points, tax withheld, a customer's credit used or a rest let go.
+          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date and pm.active
+            and pm.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})), 0)
           -- And what was taken here on Zoho's unpaid invoices of the customers of the seller's areas.
           + coalesce((select sum(k.amount) from book_doc r join book_link k on k.from_doc = r.id join book_doc i on i.id = k.to_doc and i.kind = 'invoice'
               join customer c on c.id = i.customer_id

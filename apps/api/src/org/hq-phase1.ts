@@ -173,12 +173,42 @@ const run = async (tx: Runner, say: Say): Promise<boolean> => {
   await remove(tx, say, "area", areaIds, new Set([]), new Set(["*"]));
   // What only describes the person (sign-ins, their HR trail, their own pages) goes with them;
   // anything they did that others keep (an order, a customer) keeps its row, the pointer emptied.
+  const describes = new Set(["session", "seat_holder", "hr_event", "person_photo", "person_two_step", "person_device", "notification", "message_read", "attendance", "employee"]);
+  // Nothing with history is deleted (29 Nov, live: 50 customers there name one of them as who added
+  // them, a pointer that can't be emptied): a person whose name stays on something they did is
+  // archived instead: off every team, list and sign-in (active = false), their seat holdings ended,
+  // nobody reporting to them; the record stays, so what they did still says who did it.
+  const kept = new Set<number>();
+  if (personIds.length) {
+    const list = sql.join(personIds.map((id) => sql`${id}`), sql`, `);
+    for (const ref of await referencesTo(tx, "person")) {
+      if (ref.nullable || describes.has(ref.child)) continue;
+      const held = await rows<{ id: number }>(
+        tx,
+        sql`select distinct ${sql.identifier(ref.col)}::int as id from ${sql.identifier(ref.child)} where ${sql.identifier(ref.col)} in (${list})`,
+      );
+      for (const one of held) {
+        if (!kept.has(one.id)) say(`keep person ${one.id} (${people.find((p) => p.id === one.id)?.name}): ${ref.child}.${ref.col} names them`);
+        kept.add(one.id);
+      }
+    }
+  }
+  if (kept.size) {
+    const list = sql.join([...kept].map((id) => sql`${id}`), sql`, `);
+    say(`archive ${kept.size} person row(s) with history: ${[...kept].join(", ")}`);
+    await tx.execute(sql`update person set active = false where id in (${list})`);
+    await tx.execute(sql`delete from session where person_id in (${list})`);
+    await tx.execute(
+      sql`update seat_holder set ends_on = greatest(starts_on, (now() at time zone 'Asia/Manila')::date) where person_id in (${list}) and ends_on is null`,
+    );
+    await tx.execute(sql`update person set reports_to = null where reports_to in (${list})`);
+  }
   await remove(
     tx,
     say,
     "person",
-    personIds,
-    new Set(["session", "seat_holder", "hr_event", "person_photo", "person_two_step", "person_device", "notification", "message_read", "attendance", "employee"]),
+    personIds.filter((id) => !kept.has(id)),
+    describes,
     new Set(["*"]),
   );
 
@@ -204,6 +234,8 @@ const run = async (tx: Runner, say: Say): Promise<boolean> => {
       say(`${seats.n} other seat(s) in ${name} (closed ones too) up into ${up === mdTelesales ? "MD Telesales" : "RX Business"}`);
       await tx.execute(sql`update seat set unit_id = ${up} where unit_id in (${ids})`);
     }
+    // A request for a seat in one of these boxes goes up with the seats (its box is required).
+    await tx.execute(sql`update seat_request set unit_id = ${up} where unit_id in (${ids})`);
     // Innermost first, so no box is left pointing at a deleted one.
     for (const one of tree)
       await remove(tx, say, "org_unit", [one.id], new Set(["org_request", "message", "unit_view"]), new Set(["*"]));
