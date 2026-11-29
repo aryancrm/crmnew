@@ -1,9 +1,9 @@
 // Finance's other pages as they draw (29 Nov, the structure check): each fact once, the page's main
-// thing first. Customers owe us names a letter patient's way on their row and lists the money not
-// owed yet by its order only; Invoices has no column saying the company on every row; Payments
-// received says a payment's day once; Guarantee letters opens on the work waiting, keeps the tab
-// picked, its tabs in a letter's order, no case number and no "not the patient's debt".
-import type { GlMoneyList, GlMoneyRow, InvoiceList, InvoiceRow, OwedInvoices, PaymentList, PaymentRow } from "@2mg/api/types";
+// thing first. Invoices has no column saying the company on every row; Guarantee letters opens on
+// the work waiting, keeps the tab picked, its tabs in a letter's order, no case number and no "not
+// the patient's debt". (Customers owe us and Payments received are Money to collect and Money
+// received since Finance was rebuilt, 29 Nov: their tests are collect.render and received.render.)
+import type { GlMoneyList, GlMoneyRow, InvoiceList, InvoiceRow } from "@2mg/api/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
@@ -11,8 +11,6 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { GlMoneyPage } from "./gl";
 import { Invoices } from "./invoices";
-import { Payments } from "./money";
-import { OwedReport } from "./owed";
 
 /** The page's words in order, each piece of text apart: "2MG-500075 | Dr. Walk Test | ₱105.63". */
 const words = (html: string) =>
@@ -36,64 +34,6 @@ const draw = (at: string, data: [readonly unknown[], unknown][], page: ReactNode
     </QueryClientProvider>,
   );
 };
-
-describe("Customers owe us", () => {
-  const row = (over: Partial<OwedInvoices["rows"][number]>): OwedInvoices["rows"][number] => ({
-    invoiceId: 40,
-    invoiceCode: "2MG-SI-000040",
-    orderId: 542,
-    orderCode: "2MG-500042",
-    customerId: 9001,
-    customer: "Mr2 Test GL Patient",
-    kind: "patient",
-    city: "Manila",
-    medrepId: 7,
-    medrep: "Marwin Dy",
-    team: "RX Business",
-    issuedOn: "2026-11-29",
-    dueOn: null,
-    deliveredOn: "2026-11-29",
-    terms: "Guarantee letter · PCSO",
-    way: "gl",
-    wayWords: "Guarantee letter · PCSO",
-    total: 2587080,
-    paid: 0,
-    balance: 2587080,
-    state: "due",
-    daysLate: 0,
-    codCash: null,
-    riderCash: 0,
-    agency: "PCSO",
-    ...over,
-  });
-  const checking = [
-    row({ invoiceId: 51, invoiceCode: "2MG-SI-000051", orderId: 628, orderCode: "2MG-500075", customerId: 9002, customer: "Dr. Walk Test", kind: "doctor", terms: "Advance", way: "advance", wayWords: "In advance", agency: null, total: 10563, balance: 10563, state: "checking", dueOn: "2026-11-29" }),
-    row({ invoiceId: 52, invoiceCode: "2MG-SI-000052", orderId: 629, orderCode: "2MG-500076", customerId: 9002, customer: "Dr. Walk Test", kind: "doctor", terms: "Advance", way: "advance", wayWords: "In advance", agency: null, total: 10563, balance: 10563, state: "checking", dueOn: "2026-11-29" }),
-  ];
-  const data: OwedInvoices = {
-    today: "2026-11-29",
-    rows: [row({}), row({ invoiceId: 60, invoiceCode: "2MG-SI-000060", orderId: 560, orderCode: "2MG-500060", customerId: 9003, customer: "Olivarez Hospital", kind: "hospital", terms: "30 days", way: "credit", wayWords: "Credit · 30 days", agency: null, total: 500000, balance: 500000, dueOn: "2026-12-29" })],
-    checking,
-    totals: { owed: 3087080, overdue: 0, onDelivery: 0, invoices: 2, customers: 2, checking: 21126 },
-  };
-  const text = words(draw("/owed", [[["finance", "owed", "invoices"], data]], <OwedReport />));
-
-  it("names a letter patient's way on their row, as any customer's, with one total", () => {
-    expect(text).toContain("Mr2 Test GL Patient | Guarantee letter · PCSO | Patient · Manila · Marwin Dy · RX Business | 1 invoice | — | nothing late | ₱25.9K");
-    expect(text).toContain("Olivarez Hospital | Credit · 30 days | Hospital · Manila · Marwin Dy · RX Business");
-    expect(text).not.toMatch(/agency pays|patient's debt/i);
-  });
-
-  it("lists advance pay not checked yet by its order, only what differs from row to row", () => {
-    const apart = text.slice(text.lastIndexOf("Paid in advance, money not checked yet"));
-    expect(apart).toBe(
-      "Paid in advance, money not checked yet | Order | Customer | MedRep · team | Made | Left to pay | 2MG-500075 | Dr. Walk Test | Marwin Dy | RX Business | 29 Nov 2026 | ₱105.63 | 2MG-500076 | Dr. Walk Test | Marwin Dy | RX Business | 29 Nov 2026 | ₱105.63",
-    );
-    expect(text).not.toContain("2MG-SI-000051");
-    expect(text).not.toContain("Finance checks it");
-    expect(text).not.toContain("In advance");
-  });
-});
 
 describe("Invoices", () => {
   const invoice = (over: Partial<InvoiceRow>): InvoiceRow => ({
@@ -143,50 +83,6 @@ describe("Invoices", () => {
   });
 });
 
-describe("Payments received", () => {
-  const payment = (over: Partial<PaymentRow>): PaymentRow => ({
-    id: 166,
-    invoiceId: 53,
-    invoiceCode: "2MG-SI-000053",
-    orderId: 632,
-    orderCode: "2MG-500079",
-    customerId: 9004,
-    customer: "R4 Test Advance No Proof",
-    amount: 316890,
-    method: "bank",
-    methodLabel: "Bank transfer",
-    reference: "R4-TEST-2MG-500079",
-    paidOn: "2026-11-29",
-    note: null,
-    proofId: null,
-    by: "Sarla Devi",
-    // 10:39 in the morning in Manila.
-    at: "2026-11-29T02:39:00Z",
-    active: true,
-    removedReason: null,
-    ...over,
-  });
-  const list: PaymentList = {
-    rows: [payment({}), payment({ id: 107, reference: "DSWD-CHK-I3-01", paidOn: "2026-11-27", at: "2026-11-29T01:05:00Z", amount: 21559 })],
-    total: 2,
-    page: 1,
-    pageSize: 25,
-    sum: 338449,
-    byMethod: [{ method: "bank", label: "Bank transfer", amount: 338449, count: 2 }],
-    byDay: [],
-    month: "2026-11",
-    monthLabel: "November 2026",
-    methods: [],
-  };
-  const text = words(draw("/payments", [[["finance", "payments", ""], list]], <Payments />));
-
-  it("says a payment's day once: recorded that day, only its time", () => {
-    expect(text).toContain("29 Nov 2026 | R4 Test Advance No Proof | 2MG-SI-000053 | 2MG-500079 | Bank transfer | R4-TEST-2MG-500079 | Sarla Devi | 10:39 AM | ₱3,168.90");
-    // Recorded on another day than it was paid: that day is said.
-    expect(text).toMatch(/27 Nov 2026 \| R4 Test Advance No Proof .*DSWD-CHK-I3-01 \| Sarla Devi \| Nov 29, 9:05 AM \| ₱215\.59/);
-  });
-});
-
 describe("Guarantee letters", () => {
   const letter = (over: Partial<GlMoneyRow>): GlMoneyRow => ({
     orderId: 620,
@@ -231,7 +127,8 @@ describe("Guarantee letters", () => {
     const html = draw("/finance/gl", [[["finance", "gl"], list()]], <GlMoneyPage />);
     expect(html).toMatch(/aria-selected="true"[^>]*>Claim to send/);
     const text = words(html);
-    expect(text).toContain("Not billed yet | Not delivered yet | Claim to send · 1 | Waiting for the agency · 1 | To confirm | Paid short | Done · 1 | All · 3");
+    // The Invoices page's tabs (29 Nov, Finance rebuilt): each with its count.
+    expect(text).toContain("Not billed yet | 0 | Not delivered yet | 0 | Claim to send | 1 | Waiting for the agency | 1 | To confirm | 0 | Paid short | 0 | Done | 1 | All | 3");
     expect(text).toContain("Delivered: the claim goes to the agency");
     expect(text).toContain("2MG-500071 | I3 Rachelle GL Patient | PAP: Fhaye Norella · sale: Marwin Dy | PCSO");
     expect(text).not.toContain("I1 Patient Taft GL");
@@ -247,7 +144,9 @@ describe("Guarantee letters", () => {
     const html = draw("/finance/gl?tab=agency", [[["finance", "gl"], list()]], <GlMoneyPage />);
     expect(html).toMatch(/aria-selected="true"[^>]*>Waiting for the agency/);
     const text = words(html);
-    expect(text).toContain("Claim sent, nothing paid yet. Agencies take weeks, often months. Still owed here: ₱25,870.80.");
+    // No money total of its own (29 Nov, Finance rebuilt: a letter's money is Money to collect's).
+    expect(text).toContain("1 letter | · Claim sent, nothing paid yet. Agencies take weeks, often months.");
+    expect(text).not.toContain("Still owed here");
     expect(text).toContain("2MG-500069 | I1 Patient Taft GL | PAP: Fhaye Norella · sale: Marwin Dy | PCSO | Letter PCSO-I3-0001");
     expect(text).not.toMatch(/ENQ-000/);
     expect(text).not.toMatch(/patient's debt|agency pays/i);

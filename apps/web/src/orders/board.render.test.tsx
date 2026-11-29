@@ -10,7 +10,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { Returns } from "./all-returns";
+import { RefundsAndReturns } from "../finance/refunds";
 import { OrderCardItem, OrdersToCheck } from "./board";
 
 const person = (over: Partial<Me>): Me =>
@@ -337,11 +337,13 @@ describe("the queues' words (29 Nov, the review)", () => {
       queries.setQueryData(ME, management);
       const status = new URLSearchParams(address.split("?")[1] ?? "").get("status") ?? "";
       queries.setQueryData(["returns", status], { rows: [], counts: {} });
+      // The page at /returns is Refunds & returns since Finance was rebuilt (29 Nov): it reads the refunds too.
+      queries.setQueryData(["finance", "refunds"], { owed: [], done: [], can: { refund: false } });
       return words(
         renderToString(
           <QueryClientProvider client={queries}>
             <MemoryRouter initialEntries={[address]}>
-              <Returns />
+              <RefundsAndReturns />
             </MemoryRouter>
           </QueryClientProvider>,
         ),

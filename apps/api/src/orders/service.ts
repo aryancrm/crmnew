@@ -1316,14 +1316,20 @@ export async function orderBoard(
 
   const picked = status ? sql`o.status = ${status}` : inTab(tab);
   const [counts, statusCounts, found, choices, byRep] = await Promise.all([
-    rows<Partial<Record<BoardTab, number>>>(
+    rows<Partial<Record<BoardTab, number>> & { boardPrepaid: number; boardSum: number }>(
       db,
       sql`${team(me)} select ${sql.join(
         keys.map(
           (key) => sql`count(*) filter (where ${inTab(key)})::int as ${sql.raw(`"${key}"`)}`,
         ),
         sql`, `,
-      )} ${from} where ${scope}`,
+      )},
+        -- The list shown (the tab or step picked, every filter): how many of it are paid in advance
+        -- (Finance's "Paid in advance" chip, once its Prepaid orders page) and its money, for the
+        -- queue's one summary line (29 Nov, Finance rebuilt).
+        count(*) filter (where ${picked} and o.payment_terms = 'advance')::int as "boardPrepaid",
+        coalesce(sum(o.total) filter (where ${picked}), 0)::float8 as "boardSum"
+        ${from} where ${scope}`,
     ),
     rows<{ status: OrderStatus; n: number }>(
       db,
@@ -1358,11 +1364,14 @@ export async function orderBoard(
         order by count(*) desc, sum(o.total) desc, rep.name`,
     ),
   ]);
+  const { boardPrepaid = 0, boardSum = 0, ...tabCounts } = counts[0] ?? { boardPrepaid: 0, boardSum: 0 };
   return {
     desk,
     tab,
     status,
-    counts: counts[0] ?? {},
+    counts: tabCounts,
+    prepaid: boardPrepaid,
+    sum: Math.round(boardSum),
     byStatus: Object.fromEntries(statusCounts.map((row) => [row.status, row.n])),
     cards: await toCards(db, me, found, desk === "management" ? viewerOf(me) : desk),
     // Every channel, in the company's order (Aryan, 19 Nov: the list showed only the channels with

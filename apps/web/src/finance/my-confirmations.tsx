@@ -1,5 +1,7 @@
-// What a Finance person confirmed, over the days picked (the hub's "My confirmations"): each
-// order with when it was checked and its amount, and the total.
+// What this login confirmed, over the days picked (the hub's "My confirmations"): each order with
+// when it was checked and its amount, and the total. Named as Finance's menu names it,
+// "Confirmations by this login" (29 Nov: the desk's shared screen is one login for several people,
+// so not "My").
 
 import type { MyConfirmations as Confirmed } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +25,7 @@ export function MyConfirmations() {
   return (
     <div className="mx-auto max-w-[72rem]">
       <PageHead
-        title="My confirmations"
+        title="Confirmations by this login"
         sub={
           data
             ? `${count(data.rows.length)} ${data.rows.length === 1 ? "order" : "orders"} · ${peso(data.total)}`
@@ -34,12 +36,12 @@ export function MyConfirmations() {
         <RangePicker />
       </div>
       {!data ? (
-        <PageState query={query} what="your confirmations" />
+        <PageState query={query} what="the confirmations" />
       ) : (
         <Card className="overflow-x-auto">
           {data.rows.length === 0 ? (
             <EmptyState title="Nothing confirmed on these days.">
-              Orders you confirm show here with when you checked them. Try other days.
+              Orders confirmed by this login show here with when they were checked. Try other days.
             </EmptyState>
           ) : (
             <table className="t">

@@ -152,11 +152,11 @@ describe("the office desks' menus (29 Nov, the office pages' check)", () => {
     }
   });
 
-  it("leaves Finance's menu as it was (it is rebuilt on its own): its Team figures once, where it stood", () => {
+  it("keeps Finance's Team figures once, in its own work (its menu rebuilt on its own: finance/finance-menus.test.ts)", () => {
     const finance = office("finance", "Finance");
     expect(links(finance).filter((one) => one.to === "/desk/team").length).toBe(1);
     expect(finance.groups[0]?.items.some((one) => one.to === "/desk/team")).toBe(true);
-    expect(links(finance).find((one) => one.to === "/owed" && !one.children)?.label).toBe("Customers owe");
+    expect(links(finance).find((one) => one.to === "/finance/collect" && !one.children)?.label).toBe("Money to collect");
   });
 
   it("names Medicines & stock as its page does", () => {
