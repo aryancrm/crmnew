@@ -43,6 +43,7 @@ import { counted, exactPeso, monthName, shortPeso } from "../ceo";
 import { took } from "../desk/speed";
 import type { Node } from "../company/sales-tree";
 import { MyKpis } from "../kpis/my-kpis";
+import { offLine } from "../mr/team";
 import { CARD, count, dayLabel, peso, useOpenOnPress } from "../ui";
 import { Donut } from "./charts";
 import { TeamDrill } from "./drill";
@@ -222,16 +223,11 @@ export function fieldVisits(field: Pick<TeamToday, "people" | "totals">): number
   return totals.visits ?? field.people.reduce((sum, one) => sum + one.visits, 0);
 }
 
-/** Who is due at work in the field today and who is off, in Team today's words: everyone listed but
- *  those on a rest day, a holiday or leave who didn't start ("8 on a rest day · 1 on leave"). */
+/** Who is due at work in the field today and who is off, in Team today's words (its own offLine):
+ *  everyone listed but those on a rest day, a holiday, leave, work from home or official business who
+ *  didn't start ("8 on a rest day · 1 on leave · 1 working from home"; 29 Nov: none is an absence). */
 export function fieldDue(field: Pick<TeamToday, "people" | "totals">): { due: number; off: string } {
-  const n = (why: "rest" | "holiday" | "leave") => field.people.filter((one) => !one.started && one.off === why).length;
-  return {
-    due: field.totals.people - field.totals.off,
-    off: [n("rest") ? `${n("rest")} on a rest day` : null, n("holiday") ? `${n("holiday")} on a holiday` : null, n("leave") ? `${n("leave")} on leave` : null]
-      .filter(Boolean)
-      .join(" · "),
-  };
+  return { due: field.totals.people - field.totals.off, off: offLine(field.people) };
 }
 
 /** "15 people in 2 teams": the people in his boxes and the teams right under him, as Whole business

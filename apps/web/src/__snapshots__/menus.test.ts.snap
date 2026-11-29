@@ -1881,14 +1881,11 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
 exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
 {
   "cta": {
-    "label": "Create New Order",
-    "short": "New order",
-    "to": "/orders/new",
-  },
-  "cta2": {
     "label": "New PAP case",
+    "short": "New case",
     "to": "/pap?new=1",
   },
+  "cta2": null,
   "desk": "Patient Assistance (PAP)",
   "groups": [
     {

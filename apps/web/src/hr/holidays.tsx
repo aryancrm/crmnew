@@ -1,10 +1,13 @@
 // HR's holidays: the national ones (the company's calendar, what desks' clocks stop on) and the
 // local ones of a province or one town (the 2026 proclamations, and any HR adds). A person's local
 // holidays follow their work town (their record, else their seat's area's first city): attendance
-// and payroll count them. HR and the Admin add and archive (never deleted); the CEO reads.
+// and payroll count them. HR, the Admin and the CEO add and archive (never deleted); a press on a
+// day of the month's calendar marks it the company's holiday with a name, or unmarks it (Aryan,
+// 29 Nov: "let the CEO or the Admin mark the month's holidays on a calendar; those days don't
+// count"): attendance, the scorecards, the field's plans and every desk's clock then skip it.
 
 import type { HolidayRow, HolidayYear } from "@2mg/api/types";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, ChevronLeft, ChevronRight, List, Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -52,6 +55,17 @@ const longDay = (day: string) =>
     month: "long",
     timeZone: "UTC",
   });
+
+/** After a holiday is marked or unmarked: the lists, and what counts working days on this screen
+ *  (the desks' clock reads /api/hr/calendar, kept an hour otherwise; attendance; the field's). */
+async function holidaysChanged(queries: QueryClient) {
+  await Promise.all([
+    queries.invalidateQueries({ queryKey: ["hr", "holidays"] }),
+    queries.invalidateQueries({ queryKey: ["work-calendar"] }),
+    queries.invalidateQueries({ queryKey: ["attendance"] }),
+    queries.invalidateQueries({ queryKey: ["mr"] }),
+  ]);
+}
 
 /** A holiday as a small bar in its day: a regular one solid green, a special day light blue, a local one violet. */
 function chipTone(one: HolidayRow) {
@@ -187,7 +201,8 @@ export function HrHolidaysPage() {
     placeholderData: (previous) => previous,
   });
   const [adding, setAdding] = useState(false);
-  const [archiving, setArchiving] = useState<HolidayRow | null>(null);
+  // `unmark`: opened from a day of the calendar, said as unmarking it (the same archive, kept).
+  const [archiving, setArchiving] = useState<{ holiday: HolidayRow; unmark: boolean } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const view = params.get("view") === "list" ? "list" : "calendar";
   const today = todayDay();
@@ -217,13 +232,15 @@ export function HrHolidaysPage() {
       ? today
       : (inMonth[0]?.day ?? `${monthKey}-01`);
   const pickedList = byDay.get(picked) ?? [];
+  // The company's own (national) holiday of the picked day: one a day, what a press marks.
+  const pickedNational = pickedList.some((one) => one.scope === "national");
   const goMonth = (step: number) => {
     const at = new Date(Date.UTC(year, month - 1 + step, 1));
     setPickedDay(null);
     set({ year: String(at.getUTCFullYear()), month: String(at.getUTCMonth() + 1) });
   };
 
-  const row = (one: HolidayRow) => (
+  const row = (one: HolidayRow, unmark = false) => (
     <li key={`${one.scope}-${one.id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
       <div className="flex min-w-0 items-start gap-3">
         <span className="w-24 shrink-0 text-slate-600 tabular-nums">{dayWords(one.day)}</span>
@@ -243,8 +260,8 @@ export function HrHolidaysPage() {
         <Pill tone={one.kind === "regular" ? "brand" : "info"}>{one.kind === "regular" ? "Regular holiday" : "Special day"}</Pill>
         {one.scope === "local" && <Pill tone="violet">Local</Pill>}
         {data.can.change && !one.archived && (
-          <Button small onClick={() => setArchiving(one)}>
-            Archive
+          <Button small onClick={() => setArchiving({ holiday: one, unmark })}>
+            {unmark ? "Unmark" : "Archive"}
           </Button>
         )}
       </span>
@@ -255,7 +272,9 @@ export function HrHolidaysPage() {
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
         title={`Holidays · ${data.year}`}
-        sub="National holidays for everyone; local ones for the people of that province or town (their work town, else their seat's area's first city). Attendance and payroll count each person's own."
+        sub={`${
+          data.can.change ? "Press a day to mark it a holiday or unmark it: a day marked isn't a working day anywhere (attendance, scorecards, every desk's clock). " : ""
+        }National holidays for everyone; local ones for the people of that province or town (their work town, else their seat's area's first city). Attendance and payroll count each person's own.`}
         actions={
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Show as">
@@ -389,13 +408,18 @@ export function HrHolidaysPage() {
               </span>
             </h2>
             {pickedList.length > 0 ? (
-              <ul className="divide-y divide-slate-100">{pickedList.map(row)}</ul>
+              <ul className="divide-y divide-slate-100">{pickedList.map((one) => row(one, true))}</ul>
             ) : (
               <p className="px-4 py-5 text-sm text-slate-500">
-                A working day{data.town ? ` in ${data.town}` : data.province ? ` in ${data.province}` : ""}. Press a day with a
-                coloured mark to see its holidays.
+                A working day{data.town ? ` in ${data.town}` : data.province ? ` in ${data.province}` : ""}.{" "}
+                {data.can.change
+                  ? "Mark it a holiday below, or press another day."
+                  : "Press a day with a coloured mark to see its holidays."}
               </p>
             )}
+            {/* A press on a day marks it the company's holiday, with a name (Aryan, 29 Nov); a day
+                marked already shows Unmark on its row above. */}
+            {data.can.change && !pickedNational && <MarkDay key={picked} day={picked} />}
           </section>
         </>
       ) : (
@@ -414,7 +438,7 @@ export function HrHolidaysPage() {
             <h2 className="border-b border-slate-100 px-4 py-2 text-sm font-semibold text-slate-900">
               {monthWords(`${key}-01`)} ({list.length})
             </h2>
-            <ul className="divide-y divide-slate-100">{list.map(row)}</ul>
+            <ul className="divide-y divide-slate-100">{list.map((one) => row(one))}</ul>
           </section>
         ))}
         </>
@@ -431,12 +455,64 @@ export function HrHolidaysPage() {
           >
             {showArchived ? "Hide" : "Show"} {archived.length} archived
           </button>
-          {showArchived && <ul className="divide-y divide-slate-100 bg-slate-50/60">{archived.map(row)}</ul>}
+          {showArchived && <ul className="divide-y divide-slate-100 bg-slate-50/60">{archived.map((one) => row(one))}</ul>}
         </section>
       )}
       {adding && <AddHoliday year={year} onClose={() => setAdding(false)} />}
-      {archiving && <ArchiveHoliday holiday={archiving} onClose={() => setArchiving(null)} />}
+      {archiving && (
+        <ArchiveHoliday holiday={archiving.holiday} unmark={archiving.unmark} onClose={() => setArchiving(null)} />
+      )}
     </div>
+  );
+}
+
+/** A day pressed on the calendar, for those who keep the holidays (HR, the Admin, the CEO; Aryan,
+ *  29 Nov): mark it the company's holiday with a name, so it is no working day for anyone. */
+function MarkDay({ day }: { day: string }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<"regular" | "special">("special");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const done = await action.run(() =>
+      api("/api/hr/holidays", { body: { day, name, kind, province: null, town: null } }),
+    );
+    if (done) {
+      setName("");
+      await holidaysChanged(queries);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3 border-t border-slate-100 px-4 py-4">
+      <div>
+        <div className="text-sm font-semibold text-slate-900">Mark {dayWords(day)} as a holiday</div>
+        <p className="mt-0.5 text-xs text-slate-500">
+          For everyone: it stops being a working day in attendance, the scorecards and every desk's clock.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] sm:items-end">
+        <Label text="Name *" error={action.at("name")}>
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className={FIELD}
+            maxLength={160}
+            placeholder="Bonifacio Day"
+          />
+        </Label>
+        <Label text="Kind" error={action.at("kind")}>
+          <select value={kind} onChange={(event) => setKind(event.target.value as "regular" | "special")} className={FIELD}>
+            <option value="special">Special (non-working) day</option>
+            <option value="regular">Regular holiday</option>
+          </select>
+        </Label>
+        <Button type="submit" variant="primary" disabled={action.busy || !name.trim()}>
+          {action.busy ? "Marking…" : "Mark as a holiday"}
+        </Button>
+      </div>
+      <Problem message={action.general(["name", "kind"])} />
+    </form>
   );
 }
 
@@ -469,7 +545,7 @@ function AddHoliday({ year, onClose }: { year: number; onClose: () => void }) {
       }),
     );
     if (done) {
-      await queries.invalidateQueries({ queryKey: ["hr", "holidays"] });
+      await holidaysChanged(queries);
       onClose();
     }
   }
@@ -561,14 +637,23 @@ function AddHoliday({ year, onClose }: { year: number; onClose: () => void }) {
   );
 }
 
-function ArchiveHoliday({ holiday, onClose }: { holiday: HolidayRow; onClose: () => void }) {
+/** Archives a holiday; from a day of the calendar it is said as unmarking the day (the same, kept). */
+function ArchiveHoliday({ holiday, unmark = false, onClose }: { holiday: HolidayRow; unmark?: boolean; onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();
   const [note, setNote] = useState("");
   return (
-    <Dialog title={`Archive ${holiday.name}?`} sub={`${dayWords(holiday.day)} · ${where(holiday)}`} onClose={onClose} busy={action.busy}>
+    <Dialog
+      title={unmark ? `Unmark ${holiday.name}?` : `Archive ${holiday.name}?`}
+      sub={`${dayWords(holiday.day)} · ${where(holiday)}`}
+      onClose={onClose}
+      busy={action.busy}
+    >
       <div className="flex flex-col gap-3 text-sm text-slate-700">
-        <p>It stops counting from now on and stays on the list as archived. Released payslips stay as they were.</p>
+        <p>
+          {unmark ? "The day counts as a working day again from now on; the holiday" : "It stops counting from now on and"} stays
+          on the list as archived. Released payslips stay as they were.
+        </p>
         <Label text="Why (optional)">
           <input value={note} onChange={(event) => setNote(event.target.value)} className={FIELD} maxLength={300} />
         </Label>
@@ -585,12 +670,12 @@ function ArchiveHoliday({ holiday, onClose }: { holiday: HolidayRow; onClose: ()
                 api(`/api/hr/holidays/${holiday.scope}/${holiday.id}/archive`, { body: { note: note.trim() || null } }),
               );
               if (done) {
-                await queries.invalidateQueries({ queryKey: ["hr", "holidays"] });
+                await holidaysChanged(queries);
                 onClose();
               }
             }}
           >
-            {action.busy ? "Archiving…" : "Archive"}
+            {action.busy ? (unmark ? "Unmarking…" : "Archiving…") : unmark ? "Unmark" : "Archive"}
           </Button>
         </div>
       </div>

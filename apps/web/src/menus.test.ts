@@ -159,3 +159,31 @@ describe("the sidebar lights one folder at a time", () => {
       }
     });
 });
+
+describe("PAP's menu (Aryan, 29 Nov: PAP only brings orders by a guarantee letter)", () => {
+  it("has no plain Create New Order: its button starts a PAP case, in the field and in the office", () => {
+    for (const works of [undefined, "field", "office"] as const) {
+      const space = spaceFor({ ...medrep(MEDREPS["PAP MedRep"] as Seat), ...(works ? { works } : {}) } as Me, "/");
+      expect(space.cta, String(works)).toEqual({ to: "/pap?new=1", label: "New PAP case", short: "New case" });
+      expect(space.cta2, String(works)).toBeUndefined();
+      // The letter orders she placed from her cases stay a press away.
+      expect(pages(space), String(works)).toContain("/orders");
+    }
+  });
+
+  it("leaves the CEO's and the Admin's Holidays a press away (29 Nov: they mark the month's holidays)", () => {
+    for (const role of ["ceo", "admin"] as const) {
+      const space = spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/");
+      const links = allItems(space.groups.flatMap((group) => group.items)).filter((one) => one.to === "/hr/holidays");
+      // Once: the CEO's HR app folder doesn't say it again.
+      expect(links.map((one) => one.label), role).toEqual(["Holidays"]);
+    }
+  });
+
+  it("leaves every other MedRep's Create New Order where it was", () => {
+    for (const [kind, seat] of Object.entries(MEDREPS)) {
+      if (kind === "PAP MedRep" || kind === "Online B2C") continue;
+      expect(spaceFor(medrep(seat), "/").cta?.to, kind).toBe("/orders/new");
+    }
+  });
+});

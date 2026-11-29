@@ -8,7 +8,7 @@
 
 import type { LeadQueue, TeamToday } from "@2mg/api/mr";
 import type { LivePeople } from "@2mg/api/types";
-import { MEETING_WORDS, WORK_WORDS } from "@2mg/api/mr";
+import { ENDED_BY_ITSELF, MEETING_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery } from "@tanstack/react-query";
 import { Trophy } from "lucide-react";
 import { useState } from "react";
@@ -52,7 +52,8 @@ export function FieldTodayCard() {
   const dayVisits = `/visits?person=all&day=${data.day}`;
   // Named only when they have visits today and haven't started: a TeleSales or bidding seat under
   // the same head has no field day to start, and must not read as late.
-  // Not one who is off that day (a rest day, a holiday, leave), as Javed's box (29 Nov).
+  // Not one who is off that day (a rest day, a holiday, leave, work from home, official business),
+  // as Javed's box (29 Nov).
   const idle = data.people.filter((one) => !one.started && one.visits > 0 && !one.off);
   const at = data.people.filter((one) => one.at && !one.ended);
   return (
@@ -71,7 +72,9 @@ export function FieldTodayCard() {
         <Figure label="Ordered at visits" value={t.bookedAmount ? peso(t.bookedAmount) : "—"} to={dayVisits} />
         <Figure label="Waiting for you" value={w.reports + w.judge + w.plans + w.deviations + w.expenses} to="/field/team" />
       </div>
-      {offLine(data.people) && <p className="text-[13px] text-slate-600">Not due at work today: {offLine(data.people)}.</p>}
+      {/* Not in the field today, and why: a rest day, a holiday, leave, work from home or official
+          business, none of them an absence (29 Nov). */}
+      {offLine(data.people) && <p className="text-[13px] text-slate-600">Not in the field today: {offLine(data.people)}.</p>}
       {(idle.length > 0 || at.length > 0) && (
         <p className="text-[13px] text-slate-600">
           {at.length > 0 && <>Now at a customer: {at.map((one) => `${named(one.id, one.name)} (${one.at})`).join(", ")}. </>}
@@ -122,8 +125,9 @@ export function TeamHome() {
   if (!data) return <PageState query={query} what="the team" />;
   const t = data.totals;
   const present = data.people.filter((one) => one.started).length;
-  // Who was due at work: not those on a rest day, a holiday or leave who didn't start (29 Nov, the
-  // walk: on Sunday the 8 resting read "Absent" and the day 27.3% present).
+  // Who was due at work: not those on a rest day, a holiday, leave, work from home or official
+  // business who didn't start (29 Nov, the walk: on Sunday the 8 resting read "Absent" and the day
+  // 27.3% present).
   const due = t.people - t.off;
   const offWords = offLine(data.people);
   const lead = mr.data?.access === "lead";
@@ -203,9 +207,21 @@ export function TeamHome() {
                     )}
                   </span>
                   <span className="shrink-0 text-right">
-                    {/* Not due that day: Who's working's word (Rest day, Holiday, On leave), not Absent. */}
+                    {/* Not due that day: Who's working's word (Rest day, Holiday, On leave, Work from home,
+                        Official business), not Absent. */}
                     <span className={`block text-sm font-semibold ${one.started ? "text-sky-600" : one.off ? "text-slate-500" : "text-rose-600"}`}>
-                      {one.started ? (one.ended ? "Day closed" : one.onBreak ? "On a break" : "Present") : one.off ? OFF_WORDS[one.off] : "Absent"}
+                      {/* A day gone by that nobody stopped ended by itself at midnight (29 Nov). */}
+                      {one.started
+                        ? one.ended
+                          ? one.endedByItself
+                            ? ENDED_BY_ITSELF
+                            : "Day closed"
+                          : one.onBreak
+                            ? "On a break"
+                            : "Present"
+                        : one.off
+                          ? OFF_WORDS[one.off]
+                          : "Absent"}
                     </span>
                     {one.started && (
                       // "Head quarter · Manila · since 12:01 AM" (29 Nov, the walk: it read "Head quarter-Manila At: 12:01 AM").
@@ -236,7 +252,8 @@ export function TeamHome() {
               <Figure label="Today" value={data.closed.today} />
             </div>
             <div className="px-4 pb-3 text-xs text-slate-500">
-              {/* Of those due at work: a rest day, a holiday or leave isn't an absence (29 Nov). */}
+              {/* Of those due at work: a rest day, a holiday, leave, work from home or official business
+                  isn't an absence (29 Nov). */}
               Attendance today: {due ? `${Math.round((present / due) * 1000) / 10}% present` : "nobody due at work"}
               {offWords ? ` · ${offWords}` : ""}
             </div>
@@ -315,7 +332,9 @@ export function TeamHome() {
           title={named(picked.id, picked.name)}
           sub={
             picked.started
-              ? `${picked.workType ? WORK_WORDS[picked.workType] : ""} since ${clockOf(picked.started)}`
+              ? `${picked.workType ? WORK_WORDS[picked.workType] : ""} since ${clockOf(picked.started)}${
+                  picked.endedByItself ? ` · ${ENDED_BY_ITSELF.toLowerCase()}` : ""
+                }`
               : picked.off
                 ? `${OFF_WORDS[picked.off]} today`
                 : "Absent today"
@@ -360,20 +379,27 @@ export function TeamHome() {
   );
 }
 
-/** Why someone isn't due at work that day, in Who's working's words (hr/attendance.tsx). */
-const OFF_WORDS: Record<NonNullable<TeamToday["people"][number]["off"]>, string> = {
+/** Why someone isn't due in the field that day, in Who's working's words (hr/attendance.tsx): a
+ *  rest day, a holiday, leave, or approved work from home or official business (Aryan, 29 Nov:
+ *  "someone working from home isn't absent"). */
+export const OFF_WORDS: Record<NonNullable<TeamToday["people"][number]["off"]>, string> = {
   rest: "Rest day",
   holiday: "Holiday",
   leave: "On leave",
+  wfh: "Work from home",
+  ob: "Official business",
 };
 
-/** Those not due at work that day, by why: "8 on a rest day · 1 on leave" (empty when none). */
-function offLine(people: TeamToday["people"]): string {
-  const n = (off: keyof typeof OFF_WORDS) => people.filter((one) => one.off === off).length;
+/** Those not in the field that day, by why: "8 on a rest day · 1 on leave · 1 working from home"
+ *  (empty when none). Javed's field box says it the same way (team/head-home.tsx fieldDue). */
+export function offLine(people: Pick<TeamToday["people"][number], "off" | "started">[]): string {
+  const n = (off: keyof typeof OFF_WORDS) => people.filter((one) => !one.started && one.off === off).length;
   return [
     n("rest") ? `${n("rest")} on a rest day` : null,
     n("holiday") ? `${n("holiday")} on a holiday` : null,
     n("leave") ? `${n("leave")} on leave` : null,
+    n("wfh") ? `${n("wfh")} working from home` : null,
+    n("ob") ? `${n("ob")} on official business` : null,
   ]
     .filter(Boolean)
     .join(" · ");

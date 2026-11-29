@@ -227,8 +227,9 @@ export function AtWorkCard() {
   const late = (data?.people ?? [])
     .filter((one) => one.today.lateMinutes > 0)
     .sort((a, b) => b.today.lateMinutes - a.today.lateMinutes);
+  // Not one on approved work from home or official business (29 Nov: not missing), as the API counts.
   const notIn = (data?.people ?? []).filter(
-    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave,
+    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave && !one.today.form,
   );
   const lateList = useSeeAll(late, 4);
   if (!data) return null;

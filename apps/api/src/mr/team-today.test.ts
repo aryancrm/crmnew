@@ -136,4 +136,63 @@ describe("Team today's field figures", () => {
       expect(team.people.filter((one) => one.started && one.off !== null)).toEqual([]);
     }
   });
+
+  // Aryan, 29 Nov: "someone working from home isn't absent" (and official business): Team today and
+  // the person's sheet say so, they aren't counted absent, and Who's working doesn't list them as
+  // not in.
+  it("say Work from home or Official business for one on an approved form, never Absent", async () => {
+    const today = todayManila();
+    const worked = new Set(
+      (
+        await rows<{ day: string }>(
+          db,
+          sql`select to_char(day, 'YYYY-MM-DD') as day from field_day where person_id = ${ids.ryan}`,
+        )
+      ).map((one) => one.day),
+    );
+    const absentDays = (await attendanceDays(db, [{ id: ids.ryan as number, hiredOn: "2025-01-01" }], addDays(today, -35), addDays(today, -1)))
+      .get(ids.ryan as number)
+      ?.days.filter((one) => one.absent && !worked.has(one.day))
+      .map((one) => one.day);
+    // Not the newest one, which the case above keeps as absent.
+    const [home, business] = (absentDays ?? []).slice(0, -1);
+    expect(home && business).toBeTruthy();
+    const notInBefore = async (day: string) => (await read<AttendanceToday>("daniel", `/api/hr/attendance?day=${day}`)).counts.notIn;
+    const before = { home: await notInBefore(home as string), business: await notInBefore(business as string) };
+    const absentBefore = (await read<TeamToday>("daniel", `/api/mr/team?day=${home}`)).people.find((one) => one.id === ids.ryan)?.absent ?? 0;
+    await db.execute(
+      sql`insert into hr_form (person_id, kind, day, reason, status, made_by)
+        values (${ids.ryan}, 'wfh', ${home}::date, 'Reports from home', 'approved', ${ids.ryan})`,
+    );
+    await db.execute(
+      sql`insert into hr_form (person_id, kind, day, from_time, to_time, place, reason, status, made_by)
+        values (${ids.ryan}, 'ob', ${business}::date, '08:00', '16:00', 'DOH office', 'Licence papers', 'approved', ${ids.ryan})`,
+    );
+    for (const [day, off, word] of [
+      [home, "wfh", "wfh"],
+      [business, "ob", "ob"],
+    ] as const) {
+      const team = await read<TeamToday>("daniel", `/api/mr/team?day=${day}`);
+      const row = team.people.find((one) => one.id === ids.ryan);
+      expect(row?.started, day).toBeNull();
+      expect(row?.off, day).toBe(off);
+      // Off, so not in the day's attendance: neither present nor absent, as HR counts it.
+      expect(team.totals.off).toBe(team.people.filter((one) => one.off).length);
+      // Who's working: the form on the day, not absent, not among those not in.
+      const hr = await read<AttendanceToday>("daniel", `/api/hr/attendance?day=${day}`);
+      const there = hr.people.find((one) => one.personId === ids.ryan);
+      expect(there?.today).toMatchObject({ form: word, absent: false });
+      expect(hr.counts.notIn, `${day} not in`).toBe(before[off === "wfh" ? "home" : "business"] - 1);
+      // The field's Attendance report marks it covered, not absent.
+      const month = await read<{ days: { day: string; mark: string }[] }>(
+        "daniel",
+        `/api/mr/reports/attendance?person=${ids.ryan}&month=${(day as string).slice(0, 7)}`,
+      );
+      expect(month.days.find((one) => one.day === day)?.mark, day).toBe("covered");
+    }
+    // This month's absences on his row drop by the days covered in that month.
+    const absentAfter = (await read<TeamToday>("daniel", `/api/mr/team?day=${home}`)).people.find((one) => one.id === ids.ryan)?.absent ?? 0;
+    const covered = [home, business].filter((one) => (one as string).slice(0, 7) === (home as string).slice(0, 7)).length;
+    expect(absentAfter).toBe(absentBefore - covered);
+  });
 });

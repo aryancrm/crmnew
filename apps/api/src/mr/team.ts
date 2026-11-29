@@ -16,6 +16,7 @@ import { iso } from "../inventory/service";
 import type { AttendanceDay, Me } from "../types";
 import { accessOf, fieldPerson, inTeam, leadOf, mustSee, mustUse, teamSql } from "./access";
 import { cardColumns, cardFrom, type CardSql, toCard } from "./cards";
+import { DAY_END, DAY_ENDED_BY_ITSELF } from "./day-end";
 import { seen } from "../customers/service";
 import { FIELD_READ_ROLES } from "../field/visits";
 import type { LeadQueue, MrMe, TeamToday, VisitCard } from "./words";
@@ -53,9 +54,11 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
   const listed = await rows<Omit<TeamToday["people"][number], "absent" | "off">>(
     db,
     sql`${teamSql(me)} select p.id::int as id, p.name, ${iso("d.started_at")} as started, d.work_type as "workType",
-        coalesce(to_json(d.cities), '[]'::json) as cities, ${iso("d.ended_at")} as ended,
+        coalesce(to_json(d.cities), '[]'::json) as cities,
+        -- A day gone by that nobody stopped ended by itself at midnight (Aryan, 29 Nov).
+        ${iso(DAY_END)} as ended, ${DAY_ENDED_BY_ITSELF} as "endedByItself",
         coalesce((select e.kind = 'break' from field_day_event e where e.day_id = d.id and e.kind in ('break', 'resume')
-          order by e.at desc, e.id desc limit 1), false) and d.ended_at is null as "onBreak",
+          order by e.at desc, e.id desc limit 1), false) and ${sql.raw(DAY_END)} is null as "onBreak",
         count(v.id) filter (where not v.unplanned)::int as planned,
         count(v.id)::int as visits,
         count(v.id) filter (where v.status = 'done')::int as done,
@@ -84,7 +87,8 @@ export async function teamToday(db: Database, me: Me, asked: { day?: string | nu
   // Each one's absent days this month on their row (28 Nov, the flow): the days View attendance
   // marks absent, which Who's working counts too (Marwin 8 on the copy). And why one who hasn't
   // started isn't due that day, as Who's working says it (29 Nov, the walk: on Sunday the 8 who
-  // rested read "Absent" and the day 27.3% present): a rest day, a holiday, leave.
+  // rested read "Absent" and the day 27.3% present): a rest day, a holiday, leave; or approved work
+  // from home or official business (Aryan, 29 Nov: "someone working from home isn't absent").
   const marks = await monthMarks(db, listed.map((one) => one.id), day);
   const people = listed.map((one) => ({
     ...one,
@@ -340,7 +344,8 @@ function markOf(at: string, today: string, fieldDay: boolean, one: AttendanceDay
  *  → View attendance) marks them, which Who's working counts too (28 Nov, the flow: Team today's
  *  rows say it); and why they aren't due at work on `day` itself when HR reads it so: their rest
  *  day, a holiday (their town's too) or approved leave (29 Nov: Team today said "Absent" where Who's
- *  working said "Rest day"). Everyone's at once. */
+ *  working said "Rest day"), or approved work from home or official business with no field day
+ *  (Aryan, 29 Nov: not absent). Everyone's at once. */
 async function monthMarks(
   db: Database,
   ids: number[],
@@ -376,7 +381,20 @@ async function monthMarks(
     const onDay = that ? mark(that) : null;
     out.set(person.id, {
       absent: days.filter((one) => mark(one) === "absent").length,
-      off: onDay === "weekly_off" ? "rest" : onDay === "holiday" ? "holiday" : onDay === "leave" ? "leave" : null,
+      // Approved work from home or official business is no absence (Aryan, 29 Nov: "someone working
+      // from home isn't absent"): said as such, as HR's day sheet says it.
+      off:
+        onDay === "weekly_off"
+          ? "rest"
+          : onDay === "holiday"
+            ? "holiday"
+            : onDay === "leave"
+              ? "leave"
+              : onDay === "covered"
+                ? that?.form === "ob"
+                  ? "ob"
+                  : "wfh"
+                : null,
     });
   }
   return out;

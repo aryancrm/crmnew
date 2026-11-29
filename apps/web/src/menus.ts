@@ -1079,8 +1079,10 @@ function ownDesk(me: Me): Space {
           fieldFolder("Visits", "My visits"),
           numbersFolder(),
         ]),
-        cta: newOrder,
-        ...(pap ? { cta2: { to: "/pap?new=1", label: "New PAP case" } } : {}),
+        // PAP brings orders only by a guarantee letter (Aryan, 29 Nov: "she can't place orders, she
+        // is only a way to bring letter orders"): her button starts a PAP case, whose letter order
+        // she places from the case; no plain "Create New Order".
+        cta: pap ? { to: "/pap?new=1", label: "New PAP case", short: "New case" } : newOrder,
       };
     }
     case "management":
@@ -1734,6 +1736,9 @@ function ownDesk(me: Me): Space {
                   // has the same chart ("Org chart") and every team ("Every team"); Channels stays
                   // the Admin's page.
                   { to: "/company/map", label: "Map", icon: MapPin },
+                  // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
+                  // "let the CEO or the Admin mark the month's holidays on a calendar").
+                  { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
@@ -1843,6 +1848,8 @@ function adminPanel(me: Me): Space {
         title: "Company",
         items: [
           { to: "/settings", label: "Company details", icon: Building2 },
+          // The month's calendar: the Admin marks the company's holidays (Aryan, 29 Nov).
+          { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
