@@ -3,7 +3,7 @@
 
 import type { Role } from "../people/roles";
 import { letterWay } from "../orders/divisions";
-import type { DeductionKind, InvoiceFrom, InvoiceState, PaymentMethod, PaymentTerms, Vat } from "../types";
+import type { DeductionKind, InvoiceFrom, InvoiceState, PaymentMethod, PaymentTerms, PayWay, Vat } from "../types";
 
 /** Who confirms payments, makes invoices and records money. */
 export const FINANCE_ROLES: readonly Role[] = ["finance", "admin"];
@@ -130,6 +130,27 @@ export function invoiceState(
     tone: "plain",
     overdueDays: 0,
   };
+}
+
+/**
+ * How an invoice is paid, as Due payments lists and filters it (Aryan, 29 Nov: one Due list with
+ * every way in it, each a filter; payment terms aren't fixed 30 or 45 days, "anything can happen"):
+ * cash on delivery, credit of any days or by a date, a guarantee letter of its agency (one way like
+ * the others), in advance, or an invoice from before the switch (Zoho's, `terms` "zoho"). `agency`
+ * is a letter order's agency ("PCSO"; "" unnamed), null on every other.
+ */
+export function wayOfPaying(
+  terms: string,
+  days: number | null,
+  agency: string | null,
+  byDate = false,
+): { way: PayWay; wayWords: string } {
+  if (agency !== null) return { way: "gl", wayWords: letterWay(agency) };
+  if (terms === "zoho") return { way: "before", wayWords: "From before" };
+  if (terms === "cod") return { way: "cod", wayWords: "Cash on delivery" };
+  if (terms === "advance") return { way: "advance", wayWords: "In advance" };
+  if (byDate) return { way: "credit", wayWords: "Credit · by a date" };
+  return { way: "credit", wayWords: days ? `Credit · ${days} ${days === 1 ? "day" : "days"}` : "Credit" };
 }
 
 /** The age brackets of what customers owe, by days past the due date. */

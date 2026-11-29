@@ -184,8 +184,14 @@ export function financeRoutes(
   app.get("/api/finance/refunds", async (c) => c.json(await refundsOwed(db, c.get("me"))));
   app.get("/api/finance/owed/invoices", async (c) => c.json(await owedInvoices(db, c.get("me"))));
   app.get("/api/finance/owed/glance", async (c) => c.json(await owedGlance(db, c.get("me"))));
+  // A month ("?month=2026-11", as Payments received reads it), else the last days (30 unless asked).
   app.get("/api/finance/collected", async (c) =>
-    c.json(await collectedLater(db, c.get("me"), Number(c.req.query("days") ?? 30) || 30)),
+    c.json(
+      await collectedLater(db, c.get("me"), {
+        month: c.req.query("month") ?? null,
+        days: Number(c.req.query("days") ?? 30) || 30,
+      }),
+    ),
   );
   app.get("/api/finance/statement/:id", async (c) =>
     c.json(
