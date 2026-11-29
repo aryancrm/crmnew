@@ -4,7 +4,7 @@
 // and the step being worked on the right. Management, Finance and Dispatch each open on their
 // own step; the step open is in the address (?step=).
 
-import { ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
+import { NO_SUB_DIVISION, ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, PencilLine, Phone, Play, RotateCcw, TriangleAlert, Undo2, UserRound } from "lucide-react";
@@ -16,7 +16,7 @@ import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/p
 import { ConfirmPaymentDialog, InvoiceStatus, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
 import { ApproveDialog, shipsFromOf } from "./approve-dialog";
-import { PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
+import { FINANCE_HOLDS, PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
 import { AskUpBox } from "./asks";
 import { agencyOf, CustomerOrders, OrderJourney, PayRoadBox, payRoadOf } from "./order-head";
 import { OrderReturnsBox, RefundButton } from "./returns";
@@ -51,12 +51,19 @@ function stepsOf(data: OrderDetail) {
   const stageAt = (key: string) => data.stages.find((stage) => stage.key === key)?.at ?? null;
   const stageBy = (key: string) => data.events.findLast((event) => event.stage === key)?.by ?? null;
   const held = order.status === "on_hold" || order.status === "exception";
+  // Where it stands held: the desk that holds it, or, for Management's hold, the step it stopped at
+  // (29 Nov, the re-check: held at Finance's step after the approval, the road read "Finance check ·
+  // took <1m" as if done).
   const heldAt: StepKey | null = held
     ? order.heldRole === "finance"
       ? "finance"
       : order.heldRole === "dispatch"
         ? "dispatch"
-        : "management"
+        : ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "")
+          ? "finance"
+          : ["ready_for_dispatch", "packing", "shipped"].includes(order.heldFrom ?? "")
+            ? "dispatch"
+            : "management"
     : null;
   const invoice = money.invoice;
   // Past Finance with its invoice but never checked there: the switch said no Finance. An Online
@@ -175,8 +182,12 @@ function stepsOf(data: OrderDetail) {
   const took = (key: StepKey) => {
     const at = data.steps.filter((step) => AT[key]?.includes(step.status));
     if (at.length === 0) return null;
-    const minutes = at.reduce((sum, step) => sum + step.minutes, 0);
-    return { minutes, open: at.some((step) => step.leftAt === null) };
+    // While it is there, its wait is this stay, as Speed and the Homes count it (29 Nov, the re-check:
+    // an approval taken back added its first stay at Management to the second, "waiting 3h 7m" where
+    // Speed said "<1m"); once it has left, what it took there in all.
+    const now = at.find((step) => step.leftAt === null);
+    if (now) return { minutes: now.minutes, open: true };
+    return { minutes: at.reduce((sum, step) => sum + step.minutes, 0), open: false };
   };
   return {
     steps: steps.map((item) => ({ ...item, took: took(item.key) })),
@@ -224,8 +235,14 @@ export function Order() {
   const [moreOpen, setMoreOpen] = useState(false);
   // Management's two looks of its check: step by step, or everything on one page.
   const [pageLook, pickPageLook] = useLook("crm:order-look", ORDER_LOOKS);
-  const data = query.data;
-  if (!data) return <PageState query={query} what="this order" />;
+  const raw = query.data;
+  if (!raw) return <PageState query={query} what="this order" />;
+  // An invoice cancelled while the order goes on (its approval taken back, or the order restored)
+  // isn't its bill now: it is made good again when Management approves (29 Nov, the re-check: the
+  // page said "Cancelled" under the total and showed 2MG-SI-000045 on an order back at Management).
+  const voided =
+    raw.money.invoice?.status === "cancelled" && raw.order.status !== "cancelled" ? raw.money.invoice : null;
+  const data: OrderDetail = voided ? { ...raw, money: { ...raw.money, invoice: null } } : raw;
   const { order, can } = data;
   const { steps, current } = stepsOf(data);
   // Finance's own step: held there (its hold, or an older one stopped at Finance), or where it stands.
@@ -233,7 +250,14 @@ export function Order() {
     (order.status === "on_hold" || order.status === "exception") &&
     (order.heldRole === "finance" ||
       (!order.heldRole && ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "")));
+  // Held at Finance's step by Management (it stopped there after its approval).
+  const heldAtFinance =
+    (order.status === "on_hold" || order.status === "exception") &&
+    ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "");
   const financeShape = steps.find((item) => item.key === "finance")?.shape;
+  // A Division with no Sub-divisions (RX Business) shows none, whatever an older order kept (29 Nov,
+  // the re-check: "RX Business · MD Telesales · HQ TAFT" on Marwin's order).
+  const shownSub = NO_SUB_DIVISION.includes(order.division ?? "") ? null : order.subDivision;
   // A page opened from here (the PAP case, the customer) comes back here (29 Nov, the brief's rule:
   // every opened page has one way back, to where it came from).
   const backHere = { from: `${location.pathname}${location.search}`, label: order.code };
@@ -257,7 +281,7 @@ export function Order() {
   const fine = (key: CheckKey) => approvedChecks.has(key) || (key !== "papers" && states[key].ok);
   async function approveOrder() {
     const choice = { warehouseId: shipsFrom ? Number(shipsFrom) : null, finance: order.leadId ? undefined : order.financeCheck };
-    if (await act.act(order.id, "approve", choice)) approvedNow();
+    if (await act.act(order.id, "approve", { ...choice, seen: order.status })) approvedNow();
   }
   /** Approves a check the system found something on; the last one approves the order (19 Nov). */
   async function approveOne(key: CheckKey) {
@@ -623,7 +647,7 @@ export function Order() {
           small
           variant={item.danger ? "danger" : "plain"}
           disabled={act.busy}
-          onClick={() => (item.reason ? setAsking(item.action) : act.act(order.id, item.action))}
+          onClick={() => (item.reason ? setAsking(item.action) : act.act(order.id, item.action, { seen: order.status }))}
         >
           <item.icon className="size-3.5" aria-hidden="true" /> {item.label}
         </Button>
@@ -633,7 +657,7 @@ export function Order() {
           small
           disabled={act.busy}
           title="Hold it until what it needs is on the shelf; you are told when it comes in"
-          onClick={() => act.act(order.id, "hold", { stock: true })}
+          onClick={() => act.act(order.id, "hold", { stock: true, seen: order.status })}
         >
           <Hourglass className="size-3.5" aria-hidden="true" /> Wait for stock
         </Button>
@@ -1035,7 +1059,7 @@ export function Order() {
                       {data.money.invoice.code}
                     </Link>
                   ) : (
-                    "Made when approved"
+                    voided ? `Made again when approved (${voided.code}, cancelled till then)` : "Made when approved"
                   ),
                 )}
                 {/* The order's type, picked first (19 Nov); Senior / PWD shows as its ID above. */}
@@ -1054,7 +1078,7 @@ export function Order() {
                   fact(
                     "Division",
                     // Each word once (29 Nov, the full check: "MD Telesales · MD Telesales · HQ ON SITE").
-                    [...new Set([order.division, order.subDivision, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
+                    [...new Set([order.division, shownSub, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
                       .filter(Boolean))]
                       .join(" · "),
                   )}
@@ -1062,8 +1086,13 @@ export function Order() {
                 {order.channel && order.channel !== order.division && fact("Channel", order.channel)}
                 {/* The HQ it was placed from, then the MedRep ("TAFT · Marwin Dy"); the seat's login
                     it was sold as on hover. */}
+                {/* Whose sale it is, by their work (29 Nov, the re-check: an Online desk agent read "MedRep"). */}
                 {fact(
-                  "MedRep",
+                  order.sellerRole === "online"
+                    ? "Online desk"
+                    : order.sellerRole === "team_lead" || order.sellerRole === "manager"
+                      ? "Sold by"
+                      : "MedRep",
                   <span title={order.hq && order.soldAs ? `Sold as ${order.soldAs}` : undefined}>{withHq(order.hq, order.medrep)}</span>,
                 )}
                 {fact(
@@ -1114,7 +1143,7 @@ export function Order() {
                     {data.money.invoice.code}
                   </Link>
                 ) : (
-                  <span className="text-ink-2">Made when Management approves</span>
+                  <span className="text-ink-2">{voided ? `Made again when Management approves (${voided.code}, cancelled till then)` : "Made when Management approves"}</span>
                 )}
               </div>
               {order.warehouse && (
@@ -1129,7 +1158,7 @@ export function Order() {
             <h2 className="text-sm font-semibold text-ink">Order details</h2>
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
               {detail("Division", order.division)}
-              {detail("Sub-division", order.subDivision)}
+              {detail("Sub-division", shownSub)}
               {detail("Payment terms", order.paymentTerm ?? pays)}
               {detail("Customer PO", order.customerPo)}
               {detail("Doctor", order.doctor)}
@@ -1301,7 +1330,7 @@ export function Order() {
                               type="button"
                               disabled={act.busy}
                               title="Hold it until what it needs is on the shelf; you are told when it comes in"
-                              onClick={() => act.act(order.id, "hold", { stock: true })}
+                              onClick={() => act.act(order.id, "hold", { stock: true, seen: order.status })}
                               className="rounded-lg bg-amber-500 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
                             >
                               Wait for stock
@@ -1468,6 +1497,10 @@ export function Order() {
                         checked it" while Finance held it). */}
                     {heldByFinance
                       ? `On hold at Finance: ${order.flagReason ?? "no reason given"}. It goes on once Finance takes it off hold.`
+                      : heldAtFinance
+                        ? // Management's hold placed after its approval, at Finance's step (29 Nov, the
+                          // re-check: it said "Comes to Finance once Management approves").
+                          `On hold at Finance's step, by Management: ${order.flagReason ?? "no reason given"}. It goes on once Management takes it off hold.`
                       : ["finance_check", "ready_for_invoice"].includes(order.status)
                         ? "With Finance now: they check the payment (or what the customer owes) and send it to Dispatch."
                         : financeShape === "done"
@@ -1543,9 +1576,16 @@ export function Order() {
           // Finance's hold carries screenshots for the seller; Management's is words only.
           financeHold={desk === "finance" && ["finance_check", "ready_for_invoice"].includes(order.status)}
           seller={order.medrep}
+          seen={order.status}
           choices={asking === "resume" ? data.resumeTo : []}
           initial={askFrom.initial}
-          presets={asking === "hold" && desk === "dispatch" ? DISPATCH_HOLDS : (askFrom.presets ?? [])}
+          presets={
+            asking === "hold" && desk === "dispatch"
+              ? DISPATCH_HOLDS
+              : asking === "hold" && desk === "finance" && order.status === "finance_check"
+                ? FINANCE_HOLDS
+                : (askFrom.presets ?? [])
+          }
           onClose={() => {
             setAsking(null);
             setAskFrom({});
@@ -1561,7 +1601,7 @@ export function Order() {
           problem={act.problem?.message ?? null}
           onClose={() => setApproveWindow(false)}
           onApprove={async (choice) => {
-            if (await act.act(order.id, "approve", choice)) {
+            if (await act.act(order.id, "approve", { ...choice, seen: order.status })) {
               setApproveWindow(false);
               approvedNow();
             }

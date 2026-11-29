@@ -85,6 +85,7 @@ import { avatarTone, initials } from "../look";
 import { OrderChecksBox } from "./parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
+import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
 /** The price a kind of customer usually gets. */
@@ -1048,7 +1049,7 @@ export function OrderNew({
   for (const line of lines) {
     const row = byId.get(line.medicineId);
     if (!row) continue;
-    const name = [row.name, row.strength].filter(Boolean).join(" ");
+    const name = medicineLabel(row.name, row.strength);
     if (line.free)
       warnings.push(`${name} × ${count(line.qty)} given free (${line.reason.trim() || "promo"})`);
     if (line.qty > row.free)
@@ -2545,7 +2546,7 @@ export function OrderNew({
                       Free
                     </span>
                     <span className="text-sm font-semibold text-slate-900">
-                      {[row.name, row.strength].filter(Boolean).join(" ")}
+                      {medicineLabel(row.name, row.strength)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
@@ -2605,7 +2606,7 @@ export function OrderNew({
               <div className="flex justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="text-sm font-semibold tracking-tight text-slate-900">
-                    {[row.name, row.strength].filter(Boolean).join(" ")}
+                    {medicineLabel(row.name, row.strength)}
                     {row.pack ? (
                       <span className="font-normal text-slate-500">, {row.pack.toLowerCase()}</span>
                     ) : null}

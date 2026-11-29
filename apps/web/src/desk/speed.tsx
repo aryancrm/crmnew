@@ -291,7 +291,7 @@ export function SpeedPage() {
                               )}
                             </span>
                             <span className="block text-[11px] text-slate-400">
-                              {person.orders} orders · half within {took(person.medianMinutes)}
+                              {person.orders} {person.orders === 1 ? "order" : "orders"} · half within {took(person.medianMinutes)}
                             </span>
                           </span>
                           <span className="relative h-3 rounded-full bg-slate-100">
@@ -350,7 +350,7 @@ export function SpeedPage() {
             <div>
               <div className="text-sm font-semibold text-slate-900">Placed to delivered</div>
               <div className="text-[11px] text-slate-500">
-                {data.endToEnd.orders} orders delivered in these days
+                {data.endToEnd.orders} {data.endToEnd.orders === 1 ? "order" : "orders"} delivered in these days
               </div>
             </div>
           </div>

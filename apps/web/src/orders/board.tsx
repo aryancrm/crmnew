@@ -43,8 +43,9 @@ import { ConfirmPaymentDialog, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
 import { avatarTone, dayHeading, initials, PRIMARY_SM, QUIET_SM } from "../look";
 import { Checks, checksOf } from "./checks";
-import { PapChip, ReasonDialog, useOrderAction, waited } from "./parts";
+import { FINANCE_HOLDS, PapChip, ReasonDialog, useOrderAction, waited } from "./parts";
 import { count, Dialog, dayLabel, PageState, peso } from "../ui";
+import { medicineLabel } from "../inventory/names";
 import { useWorkClock } from "../work-clock";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 
@@ -232,7 +233,7 @@ export function OrdersToCheck({
   // Dispatch's On hold page is only its holds: to pack, to ship, on the road and delivered are its
   // Home's three tabs, so they aren't said a second time here (23 Nov).
   const TABS = all
-    ? [{ key: "all" as const, label: "All orders" }, ...ALL_TABS]
+    ? [{ key: "all" as const, label: "All orders" }, { key: "open" as const, label: "Open now" }, ...ALL_TABS]
     : desk === "dispatch" && defaultTab === "hold"
       ? DESK_TABS[desk].filter((one) => one.key === "hold")
       : DESK_TABS[desk];
@@ -255,7 +256,8 @@ export function OrdersToCheck({
   const side = false;
   const [checking, setChecking] = useState(false);
   const shown = Number(params.get("shown")) || 0;
-  const tab = (params.get("tab") ?? defaultTab) as BoardTab;
+  // ?stage=open (the CEO's "Orders right now", as My orders' Open now) opens All orders' Open now (29 Nov).
+  const tab = (params.get("tab") ?? (all && params.get("stage") === "open" ? "open" : defaultTab)) as BoardTab;
   const status = params.get("status") ?? "";
   const channel = params.get("channel") ?? "";
   const medrep = params.get("medrep") ?? "";
@@ -339,7 +341,8 @@ export function OrdersToCheck({
     : defaultTab === "hold"
       ? "On hold"
       : defaultTab === "sent"
-        ? "Sent back to MedReps"
+        ? // The menu's word: it holds the Online desk's sent-back orders too (29 Nov, the re-check).
+          "Sent back"
         : desk === "dispatch"
           ? embedded
             ? "To pack and ship"
@@ -418,7 +421,7 @@ export function OrdersToCheck({
     for (const card of clean) {
       const done = finance
         ? await money.send(`/api/finance/orders/${card.id}/invoice`, {})
-        : await order.act(card.id, "approve");
+        : await order.act(card.id, "approve", { seen: card.status });
       if (!done) break;
     }
     setApprovingAll(false);
@@ -462,7 +465,7 @@ export function OrdersToCheck({
       }
       // Management says why it can go on (the hub's Resume); Finance and Dispatch lift their own.
       onResume={() =>
-        manager ? setAsking({ card, what: "resume" }) : order.act(card.id, "resume")
+        manager ? setAsking({ card, what: "resume" }) : order.act(card.id, "resume", { seen: card.status })
       }
       onAsk={(what) => setAsking({ card, what })}
       onTake={dispatch && data.can.dispatch ? (release) => take(card.id, release) : undefined}
@@ -587,7 +590,7 @@ export function OrdersToCheck({
                       type="button"
                       role="tab"
                       aria-selected={selected}
-                      onClick={() => set({ tab: "", status: "", shown: "", look: selected ? "" : item.key })}
+                      onClick={() => set({ tab: "", stage: "", status: "", shown: "", look: selected ? "" : item.key })}
                       className={`flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
                         selected
                           ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
@@ -612,7 +615,7 @@ export function OrdersToCheck({
                     role="tab"
                     aria-selected={selected}
                     onClick={() =>
-                      set({ tab: item.key === defaultTab ? "" : item.key, status: "", shown: "", look: "" })
+                      set({ tab: item.key === defaultTab ? "" : item.key, stage: "", status: "", shown: "", look: "" })
                     }
                     className={`flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
                       selected
@@ -814,7 +817,14 @@ export function OrdersToCheck({
             data.desk === "finance" && ["finance_check", "ready_for_invoice"].includes(asking.card.status)
           }
           seller={asking.card.medrep}
-          presets={asking.what === "hold" && data.desk === "dispatch" ? DISPATCH_HOLDS : []}
+          seen={asking.card.status}
+          presets={
+            asking.what === "hold" && data.desk === "dispatch"
+              ? DISPATCH_HOLDS
+              : asking.what === "hold" && data.desk === "finance" && asking.card.status === "finance_check"
+                ? FINANCE_HOLDS
+                : []
+          }
           onClose={() => setAsking(null)}
         />
       )}
@@ -1805,11 +1815,11 @@ function MedicineCheck() {
                 className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-slate-50"
                 onClick={() => {
                   setPickedId(row.id);
-                  setTyped([row.name, row.strength].filter(Boolean).join(" "));
+                  setTyped(medicineLabel(row.name, row.strength));
                 }}
               >
                 <span className="font-semibold text-slate-800">
-                  {[row.name, row.strength].filter(Boolean).join(" ")}
+                  {medicineLabel(row.name, row.strength)}
                 </span>
                 {row.sku && <span className="text-slate-500"> · {row.sku}</span>}
               </button>
@@ -1833,7 +1843,7 @@ function MedicineCheck() {
               to={`/medicines/${data.medicine.id}`}
               className="text-sm font-semibold tracking-tight text-slate-900 hover:text-emerald-800"
             >
-              {[data.medicine.name, data.medicine.strength].filter(Boolean).join(" ")}
+              {medicineLabel(data.medicine.name, data.medicine.strength)}
               {data.medicine.pack ? `, ${data.medicine.pack.toLowerCase()}` : ""}
             </Link>
             <div className="text-[11px] text-slate-500">
@@ -1932,7 +1942,7 @@ function StockWatch() {
                 to={`/medicines/${row.id}`}
                 className="min-w-0 truncate text-slate-700 hover:text-emerald-800"
               >
-                {[row.name, row.strength].filter(Boolean).join(" ")}
+                {medicineLabel(row.name, row.strength)}
               </Link>
               {row.status === "out" ? (
                 <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">

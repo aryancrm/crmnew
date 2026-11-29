@@ -439,6 +439,8 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         stock: z.boolean().optional(),
         // Taking it off hold: the step it goes on from (Management may pick an earlier one).
         to: z.enum(["pending_approval", "finance_check", "ready_for_invoice", "ready_for_dispatch", "packing", "shipped"]).optional(),
+        // Where the page showed it: refused when it has moved on since (29 Nov, the re-check).
+        seen: z.string().max(40).optional(),
       }),
     );
     const before = await actOnOrder(db, c.get("me"), idParam(c), action, input);

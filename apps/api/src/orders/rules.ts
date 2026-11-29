@@ -245,6 +245,19 @@ export const DESK_TABS: Record<Desk, Partial<Record<BoardTab, OrderStatus[]>>> =
       "exception",
       "cancelled",
     ],
+    // Every order still open, as My orders' "Open now" (MY_STAGES.open): at a desk, on hold, or sent
+    // back to its seller (29 Nov, the re-check: the CEO's "Orders right now" opened every order).
+    // Its own rule on the board (orders/service.ts), these statuses and the sent-back drafts.
+    open: [
+      "pending_approval",
+      "finance_check",
+      "ready_for_invoice",
+      "ready_for_dispatch",
+      "packing",
+      "shipped",
+      "on_hold",
+      "exception",
+    ],
     finance: ["finance_check", "ready_for_invoice"],
     dispatch: ["ready_for_dispatch", "packing", "shipped"],
     hold: ["on_hold", "exception"],
@@ -298,6 +311,33 @@ export const STEP_OF: Record<OrderStatus, number> = {
   exception: 1,
   cancelled: 0,
 };
+
+/** Where an order is now, in a few words, for a press made on a page that showed it elsewhere. */
+export const WHERE_NOW: Record<OrderStatus, string> = {
+  draft: "sent back to its seller",
+  pending_approval: "waiting for Management",
+  finance_check: "with Finance",
+  ready_for_invoice: "with Finance",
+  ready_for_dispatch: "with Dispatch",
+  packing: "with Dispatch, packed",
+  shipped: "on its way",
+  completed: "delivered",
+  on_hold: "on hold",
+  exception: "an exception",
+  cancelled: "cancelled",
+};
+
+/** How a seller's withdrawal starts on the timeline ("Withdrawn by Marwin Dy before Management
+ *  acted on it"): Speed reads it to leave the withdrawal out of Management's time (29 Nov). */
+export const WITHDRAWN_BY = "Withdrawn by ";
+
+/** A Finance hold that waits only for the proof of payment, so the proof ends it by itself: placed
+ *  with no proof on the order, and its reason speaks of the proof or the slip (as Finance's one-press
+ *  "No proof of payment yet" does, web orders/parts.tsx FINANCE_HOLDS). A hold keeps no reason code;
+ *  any other is kept until Finance lifts it (29 Nov, the re-check). */
+export function proofHold(reason: string | null, proofBefore: boolean): boolean {
+  return !proofBefore && /\b(proof|slip)/i.test(reason ?? "");
+}
 
 /** Whose move it is, in one line. */
 export const NEXT_OF: Record<OrderStatus, string> = {

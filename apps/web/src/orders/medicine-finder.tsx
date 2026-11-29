@@ -9,6 +9,7 @@
 import type { BuyerType, Catalogue, CatalogueRow } from "@2mg/api/types";
 import { ChevronDown, Search } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { medicineLabel } from "../inventory/names";
 import { VAT_WORDS } from "../inventory/vat";
 import { peso } from "../ui";
 
@@ -245,7 +246,7 @@ export function MedicineFinder({
                       <span className="min-w-0">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-[13px] font-semibold text-slate-900">
-                            {[row.name, row.strength].filter(Boolean).join(" ")}
+                            {medicineLabel(row.name, row.strength)}
                           </span>
                           {wanted(row) && !why && <Tag tone="green">Asked for</Tag>}
                           {row.rx && <Tag tone="sky">Rx</Tag>}
@@ -330,7 +331,7 @@ function Details({
   return (
     <aside className="hidden max-h-96 overflow-y-auto border-l border-slate-100 bg-slate-50/60 p-3 text-[12px] md:block">
       <div className="font-semibold text-slate-900">
-        {[row.name, row.strength].filter(Boolean).join(" ")}
+        {medicineLabel(row.name, row.strength)}
       </div>
       <div className="text-[11px] text-slate-500">
         {[row.generic, row.form].filter(Boolean).join(" · ")}
