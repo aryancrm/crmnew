@@ -106,7 +106,10 @@ export type Badge =
   | "decisions"
   | "refills"
   | "latePayments"
-  | "signUps";
+  | "signUps"
+  // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5).
+  | "returnsToCheck"
+  | "returnsToApprove";
 export type MenuItem = {
   to: string;
   label: string;
@@ -408,7 +411,7 @@ const ordersApp = (me: Me): Space => ({
         ...orderLinks,
         { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
         { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
-        { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX },
+        { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
         { to: "/customers?review=1", label: "Customers to check", icon: UserPlus, badge: "customers" },
         { to: "/desk/team?desk=management", label: "Management team figures", icon: BarChart3 },
       ],
@@ -481,7 +484,7 @@ const dispatchApp: Space = {
         { to: "/dispatch", label: "Orders to check", icon: ClipboardCheck, badge: "dispatch" },
         { to: "/shipments", label: "On the road", icon: Truck },
         { to: "/dispatch/hold", label: "On hold", icon: TriangleAlert },
-        { to: "/returns?status=approved", label: "Returns to check", icon: PackageX },
+        { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
       ],
     },
   ],
@@ -1132,7 +1135,7 @@ function ownDesk(me: Me): Space {
                   { to: "/on-hold", label: "On hold", icon: TriangleAlert, badge: "flagged" },
                   // Orders that haven't moved for two days at Finance or Dispatch, to chase.
                   { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
-                  { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX },
+                  { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
                 ],
                 "Stopped",
               ),
@@ -1646,7 +1649,7 @@ function ownDesk(me: Me): Space {
                 icon: TriangleAlert,
                 badge: "dispatchHeld",
               },
-              { to: "/returns?status=approved", label: "Returns to check", icon: PackageX },
+              { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
             ],
           },
           {

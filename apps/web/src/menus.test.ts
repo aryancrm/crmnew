@@ -164,6 +164,21 @@ describe("the office desks' menus (29 Nov, the office pages' check)", () => {
       expect(links(space).find((one) => one.to === "/medicines" && !one.children)?.label, name).toBe("Medicines & stock");
   });
 
+  it("counts the returns waiting beside their links, as To pack & ship counts its orders (29 Nov, R5)", () => {
+    expect(links(desks.Dispatch).find((one) => one.label === "Returns to check")).toMatchObject({
+      to: "/returns?status=approved",
+      badge: "returnsToCheck",
+    });
+    expect(links(desks.Management).find((one) => one.label === "Returns to approve")).toMatchObject({
+      to: "/returns?status=requested",
+      badge: "returnsToApprove",
+    });
+    // The CEO's and the Admin's Dispatch and Orders apps, the same links with the same counts.
+    const ceo = (path: string) =>
+      allItems(spaceFor({ ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me, path).groups.flatMap((group) => group.items));
+    expect(ceo("/dispatch").find((one) => one.label === "Returns to check")?.badge).toBe("returnsToCheck");
+  });
+
   it("gives Management every customer in one list, first in its Customers folder", () => {
     const space = desks.Management;
     const folderOf = space.groups.flatMap((group) => group.items).find((one) => one.label === "Customers");

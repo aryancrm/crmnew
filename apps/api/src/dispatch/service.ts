@@ -95,12 +95,14 @@ type ItemRow = {
   medicine: string;
   qty: number;
   packSize: number;
+  /** Given free (a promo's free pieces, or Management's free goods). */
+  free: boolean;
 };
 const itemsOf = (db: Runner, orderId: number) =>
   rows<ItemRow>(
     db,
     sql`select i.id::int as "itemId", i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
-        i.qty::int as qty, m.pack_size::int as "packSize"
+        i.qty::int as qty, m.pack_size::int as "packSize", i.free
       from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId} order by i.id`,
   );
 
@@ -168,6 +170,7 @@ export async function packPlan(db: Database, me: Me, orderId: number): Promise<P
         medicine: item.medicine,
         qty: item.qty,
         packSize: item.packSize,
+        free: item.free,
         batches: batches.map(({ batchId, batchNo, expiresOn, onShelf }) => ({
           batchId,
           batchNo,
@@ -721,24 +724,29 @@ export async function failedDelivery(
 export async function dispatchCounts(
   db: Runner,
   me: Me,
-): Promise<{ toPack: number; toShip: number; onTheWay: number; heldByDispatch: number }> {
+): Promise<{ toPack: number; toShip: number; onTheWay: number; heldByDispatch: number; returnsToCheck: number }> {
   if (!DISPATCH_READ_ROLES.includes(me.role))
-    return { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0 };
+    return { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0, returnsToCheck: 0 };
   const [counted] = await rows<{
     toPack: number;
     toShip: number;
     onTheWay: number;
     heldByDispatch: number;
+    returnsToCheck: number;
   }>(
     db,
     sql`select count(*) filter (where status = 'ready_for_dispatch')::int as "toPack",
         count(*) filter (where status = 'packing')::int as "toShip",
         count(*) filter (where status = 'shipped')::int as "onTheWay",
         count(*) filter (where status in ('on_hold', 'exception')
-          and (held_role = 'dispatch' or held_from in ('ready_for_dispatch', 'packing', 'shipped')))::int as "heldByDispatch"
+          and (held_role = 'dispatch' or held_from in ('ready_for_dispatch', 'packing', 'shipped')))::int as "heldByDispatch",
+        -- Returns Management approved whose goods come back: Dispatch checks them when they come, the
+        -- menu's "Returns to check" (29 Nov, R5: it had no count while one waited), as its page's
+        -- "Goods to check" counts them.
+        (select count(*) from sales_return r where r.status = 'approved')::int as "returnsToCheck"
       from sales_order where status in ('ready_for_dispatch', 'packing', 'shipped', 'on_hold', 'exception')`,
   );
-  return counted ?? { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0 };
+  return counted ?? { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0, returnsToCheck: 0 };
 }
 
 const SHIPMENT_TABS: Record<ShipmentTab, SQL> = {

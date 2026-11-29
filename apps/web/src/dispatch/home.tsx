@@ -230,10 +230,26 @@ export function DispatchHome() {
   );
 }
 
+/** What goes, a medicine a line with its free pieces named beside the paid ones ("AnnaGet 1mg × 130
+ *  + 130 free"), so the line adds up to the pieces under it (29 Nov, R5: "AnnaGet 1mg × 130 · 260
+ *  pieces" hid the 130 free); a medicine given only free, "× 10 free". */
+export function whatGoes(items: DispatchCard["items"]): string[] {
+  const byName = new Map<string, { paid: number; free: number }>();
+  for (const item of items) {
+    const one = byName.get(item.name) ?? { paid: 0, free: 0 };
+    if (item.free) one.free += item.qty;
+    else one.paid += item.qty;
+    byName.set(item.name, one);
+  }
+  return [...byName].map(([name, { paid, free }]) =>
+    paid && free ? `${name} × ${count(paid)} + ${count(free)} free` : paid ? `${name} × ${count(paid)}` : `${name} × ${count(free)} free`,
+  );
+}
+
 /** One order: who it is for, what goes, where it stands, how it is paid, its buttons. */
 function Row({ card, stage, today, children }: { card: DispatchCard; stage: Stage; today: string; children?: ReactNode }) {
   const late = card.expectedOn !== null && card.expectedOn < today;
-  const items = card.items.filter((item) => !item.free);
+  const items = whatGoes(card.items);
   const cold = card.items.some((item) => item.cold);
   return (
     <li className="grid gap-x-4 gap-y-2 px-4 py-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,auto)] lg:items-center">
@@ -247,8 +263,8 @@ function Row({ card, stage, today, children }: { card: DispatchCard; stage: Stag
         </div>
       </div>
       <div className="min-w-0 text-[12px] text-slate-700">
-        <div className="truncate">
-          {items.slice(0, 2).map((item) => `${item.name} × ${count(item.qty)}`).join(", ")}
+        <div className="truncate" title={items.join(", ")}>
+          {items.slice(0, 2).join(", ")}
           {items.length > 2 && ` +${items.length - 2} more`}
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-slate-500">

@@ -7,6 +7,10 @@
 // to check), the tab kept in the address for the way back. One summary line, the search, the list.
 // Management's "Returns to approve", Dispatch's "Returns to check", To decide's "Returns to credit"
 // and every message open it on their own tab (?status=…); Refunds owed's old address on the money.
+// Each return is on exactly one tab, the one of the step it has reached (29 Nov, R5: RET-00003, a
+// paid order its return cancelled, was under Credited and To give back at once, the tabs adding up
+// to 3 while All said 2): a credited return whose money is to give back is on To give back, one whose
+// money was given back on Given back, each as its refund's row; All is every row of the tabs.
 
 import type { RefundList, RefundOwed, ReturnList, ReturnRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +27,7 @@ import { RefundDialog } from "./parts";
 
 type ReturnStatus = ReturnRow["status"];
 /** A tab: a return's step, the money to give back ("refunds"), what was given back ("given"), all. */
-export type RefundsTab = Exclude<ReturnStatus, "cancelled"> | "refunds" | "given" | "all";
+export type RefundsTab = ReturnStatus | "refunds" | "given" | "all";
 
 /** Who reads Finance's lists, the refunds among them (the API's FINANCE_READ_ROLES). */
 const MONEY_READERS = ["finance", "admin", "ceo", "management"];
@@ -37,6 +41,9 @@ const TABS: { key: RefundsTab; label: string; money?: boolean }[] = [
   { key: "refunds", label: "To give back", money: true },
   { key: "given", label: "Given back", money: true },
   { key: "rejected", label: "Not approved" },
+  // Taken back by who asked, before the goods were checked: on a tab of its own, so the tabs add up
+  // to All (29 Nov, R5; they were only in All).
+  { key: "cancelled", label: "Cancelled" },
   { key: "all", label: "All" },
 ];
 
@@ -49,8 +56,6 @@ const WORK: Record<string, RefundsTab[]> = {
   admin: ["requested", "approved", "checked", "refunds"],
   dispatch: ["approved"],
 };
-
-const RETURN_STEPS: ReturnStatus[] = ["requested", "approved", "checked", "received", "rejected", "cancelled"];
 
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
@@ -67,11 +72,10 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
   const title = useMenuLabel(`${location.pathname}${location.search}`, money ? "Refunds & returns" : "Returns");
   const tabs = TABS.filter((tab) => money || !tab.money);
   const picked = tabs.find((tab) => tab.key === asked)?.key ?? null;
-  // The returns of one step are read by their step (as before), the rest all at once.
-  const step = picked && RETURN_STEPS.includes(picked as ReturnStatus) ? (picked as ReturnStatus) : null;
+  // Every return at once: each tab's count is read off the very rows it lists.
   const returns = useQuery({
-    queryKey: ["returns", step ?? ""],
-    queryFn: () => api<ReturnList>(`/api/returns${step ? `?status=${step}` : ""}`),
+    queryKey: ["returns", ""],
+    queryFn: () => api<ReturnList>("/api/returns"),
     placeholderData: (previous) => previous,
   });
   const refunds = useQuery({
@@ -83,17 +87,24 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
   const [giving, setGiving] = useState<RefundOwed | null>(null);
   if (!returns.data) return <PageState query={returns} what="the returns" />;
   if (money && !refunds.data) return <PageState query={refunds} what="the refunds" />;
-  const counts = returns.data.counts;
-  const owed = refunds.data?.owed ?? [];
-  const done = refunds.data?.done ?? [];
+  const owed = money ? (refunds.data?.owed ?? []) : [];
+  const done = money ? (refunds.data?.done ?? []) : [];
+  // Where each return is: a credited one whose order has money to give back is that refund's row on
+  // To give back, one whose order's money was given back (and none is left to give) that refund's row
+  // on Given back; every other return a card on its own step's tab. Without the money tabs (a MedRep,
+  // Dispatch) a credited return stays on Credited.
+  const owedOn = new Set(owed.map((row) => row.orderId));
+  const givenOn = new Set(done.map((row) => row.orderId));
+  const onMoney = (row: ReturnRow) => row.status === "received" && (owedOn.has(row.orderId) || givenOn.has(row.orderId));
+  const cards = returns.data.rows.filter((row) => !onMoney(row));
   const countOf = (key: RefundsTab) =>
     key === "refunds"
       ? owed.length
       : key === "given"
         ? done.length
         : key === "all"
-          ? RETURN_STEPS.reduce((sum, one) => sum + (counts[one] ?? 0), 0)
-          : (counts[key] ?? 0);
+          ? cards.length + owed.length + done.length
+          : cards.filter((row) => row.status === key).length;
   const tab: RefundsTab =
     picked ?? (start && tabs.some((one) => one.key === start) ? start : undefined) ?? (WORK[me?.role ?? ""] ?? []).find((key) => countOf(key) > 0) ?? "all";
   const pick = (key: RefundsTab) => {
@@ -106,8 +117,8 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
     const text = texts.filter(Boolean).join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   };
-  // A step's returns came read by it; All's are every one (the old page's All, cancelled ones too).
-  const returnRows = returns.data.rows.filter(
+  // A step's returns; All's are every card, the refunds' rows with them.
+  const returnRows = cards.filter(
     (row) => (tab === "all" || row.status === tab) && hits(row.code, row.orderCode, row.customer, row.medrep, row.reasonLabel, row.note),
   );
   const owedRows = owed.filter((row) => hits(row.orderCode, row.customer, row.reason));
@@ -121,11 +132,17 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
         }`
       : tab === "given"
         ? `${plural(doneRows.length, "refund", "refunds")} given back · ${peso(doneRows.reduce((sum, row) => sum + row.amount, 0))}${done.length >= 50 ? " · the latest 50" : ""}`
-        : `${plural(returnRows.length, "return", "returns")}${
-            tab === "checked" || tab === "received"
-              ? ` · ${peso(returnRows.reduce((sum, row) => sum + row.credit, 0))} ${tab === "checked" ? "to credit" : "credited"}`
-              : ""
-          }`;
+        : tab === "all"
+          ? [
+              plural(returnRows.length, "return", "returns"),
+              ...(owedRows.length ? [`${plural(owedRows.length, "refund", "refunds")} to give back`] : []),
+              ...(doneRows.length ? [`${plural(doneRows.length, "refund", "refunds")} given back`] : []),
+            ].join(" · ")
+          : `${plural(returnRows.length, "return", "returns")}${
+              tab === "checked" || tab === "received"
+                ? ` · ${peso(returnRows.reduce((sum, row) => sum + row.credit, 0))} ${tab === "checked" ? "to credit" : "credited"}`
+                : ""
+            }`;
 
   return (
     <div className="mx-auto max-w-[88rem]">
@@ -172,6 +189,29 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
         <OwedList rows={owedRows} searching={words.length > 0} canGive={Boolean(refunds.data?.can.refund)} onGive={setGiving} />
       ) : tab === "given" ? (
         <GivenList rows={doneRows} searching={words.length > 0} />
+      ) : tab === "all" && (owedRows.length > 0 || doneRows.length > 0) ? (
+        // All: every row of the tabs, the returns' cards, then the refunds to give back and given back.
+        <div className="space-y-4">
+          {returnRows.length > 0 && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {returnRows.map((row) => (
+                <ReturnCard key={row.id} row={row} showOrder />
+              ))}
+            </div>
+          )}
+          {owedRows.length > 0 && (
+            <section aria-label="To give back" className="space-y-2">
+              <h2 className="text-[13px] font-semibold text-slate-700">To give back</h2>
+              <OwedList rows={owedRows} searching={words.length > 0} canGive={Boolean(refunds.data?.can.refund)} onGive={setGiving} />
+            </section>
+          )}
+          {doneRows.length > 0 && (
+            <section aria-label="Given back" className="space-y-2">
+              <h2 className="text-[13px] font-semibold text-slate-700">Given back</h2>
+              <GivenList rows={doneRows} searching={words.length > 0} />
+            </section>
+          )}
+        </div>
       ) : returnRows.length === 0 ? (
         <div className={CARD}>
           {words.length ? (

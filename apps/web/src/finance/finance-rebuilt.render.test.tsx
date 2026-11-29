@@ -400,11 +400,12 @@ const refunds: RefundList = {
   ],
   can: { refund: true },
 };
-const refundsPage = (at: string, me: Me, money: RefundList | null = refunds, list: ReturnList = everyReturn, step = "") =>
+// Every return is read at once, whatever the tab (29 Nov, R5: each tab counts the rows it lists).
+const refundsPage = (at: string, me: Me, money: RefundList | null = refunds, list: ReturnList = everyReturn) =>
   draw(
     at,
     me,
-    [[["returns", step], list], ...(money ? ([[["finance", "refunds"], money]] as [readonly unknown[], unknown][]) : [])],
+    [[["returns", ""], list], ...(money ? ([[["finance", "refunds"], money]] as [readonly unknown[], unknown][]) : [])],
     <RefundsAndReturns />,
   );
 
@@ -413,8 +414,9 @@ describe("Refunds & returns, one page (once Refunds owed and Returns)", () => {
     const html = refundsPage("/returns", finance);
     const text = words(html);
     expect(text).toContain("Refunds & returns");
+    // All is every row of the tabs, which add up to it (29 Nov, R5: All said 2 beside 5).
     expect(text).toContain(
-      "Waiting for Management | 1 | Goods to check | 0 | Checked: to credit | 1 | Credited | 0 | To give back | 2 | Given back | 1 | Not approved | 0 | All | 2",
+      "Waiting for Management | 1 | Goods to check | 0 | Checked: to credit | 1 | Credited | 0 | To give back | 2 | Given back | 1 | Not approved | 0 | Cancelled | 0 | All | 5",
     );
     expect(html).toMatch(/aria-selected="true"[^>]*>To give back/);
     // One line: how many, how much, the oldest wait; the list as many as the tab says.
@@ -458,17 +460,17 @@ describe("Refunds & returns, one page (once Refunds owed and Returns)", () => {
   });
 
   it("opens Management's Returns to approve, To decide's Returns to credit and Refunds owed's old address on their own tab", () => {
-    expect(refundsPage("/returns?status=requested", management, refunds, returns([returned({})]), "requested")).toMatch(
+    expect(refundsPage("/returns?status=requested", management, refunds, returns([returned({})]))).toMatch(
       /aria-selected="true"[^>]*>Waiting for Management/,
     );
-    const credit = refundsPage("/returns?status=checked", management, refunds, returns([returned({ id: 32, status: "checked", credit: 21126 })]), "checked");
+    const credit = refundsPage("/returns?status=checked", management, refunds, returns([returned({ id: 32, status: "checked", credit: 21126 })]));
     expect(credit).toMatch(/aria-selected="true"[^>]*>Checked: to credit/);
     expect(words(credit)).toContain("1 return · ₱211.26 to credit");
     expect(refundsPage("/returns?status=refunds", management)).toMatch(/aria-selected="true"[^>]*>To give back/);
     // Each titled as its menu names the address: Management's, Dispatch's, Finance's own.
-    expect(words(refundsPage("/returns?status=requested", management, refunds, returns([returned({})]), "requested"))).toMatch(/^Returns to approve \|/);
+    expect(words(refundsPage("/returns?status=requested", management, refunds, returns([returned({})])))).toMatch(/^Returns to approve \|/);
     const check = returns([returned({ status: "approved" })]);
-    expect(words(refundsPage("/returns?status=approved", dispatch, null, check, "approved"))).toMatch(/^Returns to check \|/);
+    expect(words(refundsPage("/returns?status=approved", dispatch, null, check))).toMatch(/^Returns to check \|/);
     expect(words(refundsPage("/returns", finance))).toMatch(/^Refunds & returns \|/);
   });
 });
