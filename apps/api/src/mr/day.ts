@@ -451,7 +451,7 @@ export async function sendDayReport(
         where person_id = ${me.id} and day = ${today}::date and status = 'planned' for update`,
     );
     if (open.some((one) => one.checkedIn))
-      throw new Refusal(409, "invalid", "Close the call you are at before you stop working.", "missed");
+      throw new Refusal(409, "invalid", "Close the visit you are at before you stop working.", "missed");
     const given = new Map((input.missed ?? []).map((one) => [one.visitId, one]));
     if (open.some((one) => !given.has(one.id)))
       throw new Refusal(400, "invalid", "Give the reason for each visit not done today.", "missed");

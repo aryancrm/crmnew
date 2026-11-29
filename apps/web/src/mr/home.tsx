@@ -72,7 +72,7 @@ export function MrDay() {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const pause = useAction();
-  // "Log the call" (the route's, here or on the Home: ?call=<doctor>) is read here, whatever the day
+  // "Visit" (the route's, here or on the Home: ?call=<doctor>) is read here, whatever the day
   // stands at (29 Nov: pressed before Start working it opened nothing): a doctor already on today's
   // visits opens that visit; else the picker opens with him ticked, for today, or for tomorrow once
   // today's day is closed (the walk, 29 Nov: a visit went on a closed day). Not while another call
@@ -143,11 +143,11 @@ export function MrDay() {
       )}
     </>
   );
-  // "Log the call" pressed while at another customer: that call is closed first.
+  // "Visit" pressed while at another customer: that visit is closed first.
   const waits =
     callFor && at && !already ? (
       <div className="rounded-2xl bg-amber-50 px-4 py-3 text-[13px] text-amber-900 ring-1 ring-amber-200">
-        You are at <b>{at.client.name}</b>: close that call first, then press Log the call again.
+        You are at <b>{at.client.name}</b>: close that visit first, then press Visit again.
       </div>
     ) : null;
 
@@ -356,7 +356,7 @@ function MyDayCard() {
     nextIsMyDay = true;
   } else if (at) {
     line = <><b className="font-medium text-white">You are at {at.client.name}</b> since {clockOf(at.checkedInAt)}.</>;
-    next = <Link to={`/visits/${at.id}`} className={go}>Say what happened and close the call <ChevronRight size={16} /></Link>;
+    next = <Link to={`/visits/${at.id}`} className={go}>Say what happened and close the visit <ChevronRight size={16} /></Link>;
   } else if (open.length) {
     line = <><b className="font-medium text-white">Where are you going now?</b> {open.length} visit{open.length === 1 ? "" : "s"} left today, next {open[0]?.client.name}.</>;
     next = <Link to="/field" className={go}>Open my day <ChevronRight size={16} /></Link>;
@@ -707,7 +707,7 @@ function Now({ data, onAdd }: { data: MrHome; onAdd: () => void }) {
           <div className="mt-1 text-lg font-bold text-slate-900">{at.client.name}</div>
           <div className="text-xs text-slate-600">{whoLine(at)}</div>
           <Button variant="primary" className="mt-3 w-full" onClick={() => navigate(`/visits/${at.id}`)}>
-            Say what happened and close the call <ChevronRight size={16} />
+            Say what happened and close the visit <ChevronRight size={16} />
           </Button>
         </div>
       ) : (

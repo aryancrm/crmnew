@@ -11,11 +11,15 @@
 // the two ways said as placed; the doctors behind "Doctors prescribing" and "New doctors" named, the
 // new ones marked (a figure named nobody); the HQ's doctor lists with names whole on a phone, "not
 // paid yet" for what is invoiced and unpaid, a doctor's window on the way pressed.
+//
+// 29 Nov, later (Aryan: "My doctors and My prescriptions: why two separate pages?"): an Rx CHC's own
+// is the Prescriptions part of My doctors (MyPrescriptions, the same figures); /rx/business opens it
+// there. A lead's or head's Prescription sales stays here.
 
 import type { HqDoctor, KpiPanel, MyHqDoctors, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
@@ -27,16 +31,39 @@ const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-PH")} ${n === 1 ? one : many}`;
 
-function useRx(unit: number | null = null) {
+function useRx(unit: number | null = null, enabled = true) {
   return useQuery({
     queryKey: ["rx", "business", unit ?? ""],
     queryFn: () => api<RxBusiness>(withUnit("/api/rx/business", unit ? String(unit) : null)),
+    enabled,
   });
 }
 
+/** An Rx CHC's prescriptions, the Prescriptions part of My doctors: what My prescriptions showed, the
+ *  very same figures (the month placed · invoiced, the two ways, the doctors who wrote, his HQ's two
+ *  doctor lists with "not paid yet", a doctor's window by the way pressed). */
+export function MyPrescriptions() {
+  const query = useRx();
+  if (!query.data) return <PageState query={query} what="your prescriptions" />;
+  return (
+    <>
+      {query.data.summary.lastOrderOn && (
+        <p className="mb-2 text-right text-[12px] text-slate-500">Orders counted up to {day(query.data.summary.lastOrderOn)}</p>
+      )}
+      <Business data={query.data} own />
+    </>
+  );
+}
+
+/** An Rx CHC's prescriptions are a part of My doctors (29 Nov, Aryan: "why two separate pages?"):
+ *  this address opens it there. A lead's or head's Prescription sales stays here. */
+export const MY_PRESCRIPTIONS = "/rx/doctors?view=prescriptions";
+
 export function RxBusinessPage() {
   const me = useMe().data;
-  const query = useRx();
+  const rxChc = me?.role === "medrep" && me.channel?.code === "RX";
+  const query = useRx(null, !rxChc);
+  if (rxChc) return <Navigate to={MY_PRESCRIPTIONS} replace />;
   if (!query.data) return <PageState query={query} what="the prescription sales" />;
   const own = me?.role === "medrep";
   return (
@@ -63,9 +90,9 @@ export function RxBusinessCard({ unit = null }: { unit?: number | null }) {
 }
 
 /** An Rx CHC's Home: the month's two doctor ways in one line (Aryan, 28 Nov, PLAN 31: the Home's
- *  card repeated My prescriptions); pressed anywhere, My prescriptions opens with the whole of it.
- *  `bare`: no card of its own (the Home's card holds it with the PAP line, 29 Nov). The orders
- *  are as placed (not invoiced yet among them): it says so. */
+ *  card repeated My prescriptions); pressed anywhere, My doctors opens on its Prescriptions part
+ *  with the whole of it (one page since 29 Nov). `bare`: no card of its own (the Home's card holds
+ *  it with the PAP line, 29 Nov). The orders are as placed (not invoiced yet among them): it says so. */
 export function RxWaysLine({ bare = false }: { bare?: boolean }) {
   const query = useRx();
   const open = useOpenOnPress();
@@ -74,7 +101,7 @@ export function RxWaysLine({ bare = false }: { bare?: boolean }) {
   return (
     <section
       aria-label="My prescriptions this month"
-      onClick={open("/rx/business")}
+      onClick={open(MY_PRESCRIPTIONS)}
       className={`${bare ? "" : CARD} flex cursor-pointer flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-slate-50`}
     >
       <span className="text-sm font-bold text-slate-900">My prescriptions · placed this month</span>
@@ -88,7 +115,7 @@ export function RxWaysLine({ bare = false }: { bare?: boolean }) {
         Doctor dispense <b className="text-slate-900 tabular-nums" title={exactPeso(w.dispense.value)}>{shortPeso(w.dispense.value)}</b>
         <span className="text-slate-500">· {count(w.dispense.orders, "order")}</span>
       </span>
-      <Link to="/rx/business" className="ml-auto text-xs font-semibold text-emerald-700 hover:underline">
+      <Link to={MY_PRESCRIPTIONS} className="ml-auto text-xs font-semibold text-emerald-700 hover:underline">
         Open
       </Link>
     </section>

@@ -54,7 +54,8 @@ export function MrVisitsPage() {
     setParams(out, { replace: true });
   };
   // The page's title is the menu's word for it (29 Nov, the walk: "Visits" under "My doctor calls"):
-  // one's own "My doctor calls" (an Rx CHC) or "My visits", the team's "Team visits".
+  // one's own "My visits" (an Rx CHC's too since 29 Nov: Aryan, "a call is a phone call"), the
+  // team's "Team visits".
   const own = useMenuLabel("/visits", "My visits");
   const team = useMenuLabel("/visits?person=all", "Team visits");
   const data = query.data;
