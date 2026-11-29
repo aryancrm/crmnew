@@ -28,6 +28,7 @@ const line = (over: Partial<Reorders["areas"][number]>): Reorders["areas"][numbe
   seller: null,
   sellerId: null,
   handSet: 0,
+  soon: 0,
   due: 0,
   late: 0,
   atRisk: 0,
@@ -73,7 +74,8 @@ const reorders: Reorders = {
     },
   ],
   areas: [
-    line({ areaId: 339, area: "RX | TAFT", seller: "Marwin Dy", sellerId: 1, handSet: 3, ok: 7 }),
+    // One of Marwin's due in two days (29 Nov, the re-check: on no column, so his lines read 14 of 15).
+    line({ areaId: 339, area: "RX | TAFT", seller: "Marwin Dy", sellerId: 1, handSet: 3, ok: 7, soon: 1 }),
     line({ areaId: 345, area: "B2C | Rachelle Upao", seller: "Rachelle Upao", sellerId: 2, handSet: 2, due: 1, ok: 1 }),
     line({ areaId: null, area: "Own line", seller: "Javed Shaikh", sellerId: 563, ok: 1 }),
   ],
@@ -114,9 +116,10 @@ describe("a head's patients' refills", () => {
     expect(text).toContain("Walk Test Referred Patient | patient | Manila | Last: AbiraGet 250mg × 1 | Rachelle Upao | ON SITE");
   });
   it("has a By seller line for each seller's list with its Next refills, and the head's own line apart", () => {
-    expect(text).toContain("HQ · seller | Next refills | On time | Due | Late | At risk | Lost");
-    expect(text).toContain("TAFT | Marwin Dy | 3 | 7 | 0 | 0 | 0 | 0");
-    expect(text).toContain("ON SITE | Rachelle Upao | 2 | 1 | 1 | 0 | 0 | 0");
-    expect(text).toContain("Own line | Javed Shaikh | 0 | 1 | 0 | 0 | 0 | 0");
+    // Every state of a seller's list has its column: on time, in 2 days, due, late, at risk, lost.
+    expect(text).toContain("HQ · seller | Next refills | On time | In 2 days | Due | Late | At risk | Lost");
+    expect(text).toContain("TAFT | Marwin Dy | 3 | 7 | 1 | 0 | 0 | 0 | 0");
+    expect(text).toContain("ON SITE | Rachelle Upao | 2 | 1 | 0 | 1 | 0 | 0 | 0");
+    expect(text).toContain("Own line | Javed Shaikh | 0 | 1 | 0 | 0 | 0 | 0 | 0");
   });
 });

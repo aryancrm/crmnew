@@ -119,6 +119,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** On a lead's menu, under Look up whatever its address (the Country Mentor's doctors' refills
+   *  beside his patients' refills, 29 Nov); every other lead's call list stays with their work. */
+  lookUp?: boolean;
 };
 
 /** A list of pages under one name: a press unfolds it, and it is open while any of them is. */
@@ -446,7 +449,9 @@ const financeApp: Space = {
         { to: "/finance/prepaid", label: "Prepaid orders", icon: CreditCard },
         { to: "/collect", label: "Due payments", icon: Wallet },
         { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake },
-        { to: "/purchases/bills?view=open", label: "Supplier bills to pay", icon: Receipt },
+        // Named as the page names itself (29 Nov, the re-check: "Supplier bills to pay" opened
+        // "Bills"); it opens on the bills to pay.
+        { to: "/purchases/bills?view=open", label: "Bills", icon: Receipt },
         { to: "/desk/team?desk=finance", label: "Finance team figures", icon: BarChart3 },
         ...moneyLinks,
       ],
@@ -503,9 +508,11 @@ const papApp: Space = {
   groups: [
     {
       items: [
-        { to: "/pap", label: "Guarantee-letter cases", icon: HeartHandshake },
+        // Each named as its page names itself, as PAP's and Finance's own menus (29 Nov, the re-check:
+        // "Guarantee-letter cases" opened "PAP cases", "Guarantee letters' money" "Guarantee letters").
+        { to: "/pap", label: "PAP cases", icon: HeartHandshake },
         // Their money, months after the delivery: marked by PAP, confirmed by Finance (26 Nov).
-        { to: "/finance/gl", label: "Guarantee letters' money", icon: Banknote },
+        { to: "/finance/gl", label: "Guarantee letters", icon: Banknote },
       ],
     },
   ],
@@ -805,8 +812,9 @@ const LOOK_UP_LINKS = ["/customers", "/medicines", PATIENT_REFILLS];
 /** Splits a lead's links into the day's work, the team and the look-ups, keeping their order. A
  *  "Team" heading over a single link would say nothing, so one team link stays with the work. */
 function sortLead(items: MenuItem[]): { work: MenuItem[]; team: MenuItem[]; lookUp: MenuItem[] } {
-  const lookUp = items.filter((item) => LOOK_UP_LINKS.includes(item.to));
-  const rest = items.filter((item) => !LOOK_UP_LINKS.includes(item.to));
+  const looked = (item: MenuItem) => LOOK_UP_LINKS.includes(item.to) || Boolean(item.lookUp);
+  const lookUp = items.filter(looked);
+  const rest = items.filter((item) => !looked(item));
   const team = rest.filter((item) => TEAM_LINKS.includes(item.to));
   if (team.length < 2) return { work: rest, team: [], lookUp };
   return { work: rest.filter((item) => !TEAM_LINKS.includes(item.to)), team, lookUp };
@@ -1049,8 +1057,9 @@ function ownDesk(me: Me): Space {
           ...(pap
             ? [
                 { to: "/pap", label: "PAP cases", icon: HeartHandshake, short: "Cases" },
-                // The letters' money after the delivery: she marks what came in (26 Nov).
-                { to: "/finance/gl", label: "GL money", icon: Banknote, short: "Money" },
+                // The letters' money after the delivery: she marks what came in (26 Nov). Named as the
+                // page names itself (29 Nov, the re-check: "GL money" opened "Guarantee letters").
+                { to: "/finance/gl", label: "Guarantee letters", icon: Banknote, short: "Money" },
               ]
             : []),
           ordersLink("My orders"),
@@ -1390,6 +1399,9 @@ function ownDesk(me: Me): Space {
             // doctors' and businesses' list, not the patients'. Named as the page and the Home's card
             // name it (29 Nov, the full check: the menu said "Refills due" over "Patients' refills").
             { to: PATIENT_REFILLS, label: "Patients' refills", icon: Pill },
+            // And his doctors' and businesses' refills beside it, with that count, named as the page
+            // names them (29 Nov, the re-check: no menu or Home link opened them).
+            { to: "/to-call", label: seatWords(me).toCall, icon: PhoneCall, badge: "refills", lookUp: true },
           ]),
           icon: Users,
         };
@@ -1569,9 +1581,10 @@ function ownDesk(me: Me): Space {
               { to: "/collect", label: "Due payments", icon: Wallet, short: "Due", badge: "latePayments" },
               // Guarantee letters: the agency pays months after the delivery; PAP marks it, Finance confirms (26 Nov).
               { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "GL" },
-              // Money going out, every day: refunds owed to customers and suppliers' bills to pay.
+              // Money going out, every day: refunds owed to customers and suppliers' bills to pay (the
+              // Bills page, opened on the bills to pay: named as the page names itself, 29 Nov).
               { to: "/refunds", label: "Refunds owed", icon: Undo2, badge: "refunds", short: "Refunds" },
-              { to: "/purchases/bills?view=open", label: "Supplier bills to pay", icon: Receipt, short: "Bills" },
+              { to: "/purchases/bills?view=open", label: "Bills", icon: Receipt, short: "Bills" },
               { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
               folder("Money", Banknote, moneyLinks.filter((link) => link.to !== "/refunds"), "Money"),
               // Another app, so a link (↗), never a folder: its pages are Books' own menu.
