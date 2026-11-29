@@ -281,7 +281,10 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
           {data.queue !== "lost" && (
             <fieldset className="-mx-1 mt-2 flex min-w-0 items-center gap-0.5 overflow-x-auto border-t border-slate-100 px-1 pt-2 [scrollbar-width:none]">
               <legend className="sr-only">Enquiries by step</legend>
-              {STEP_LINE.map((item, index) => {
+              {/* The chips count the tab's own cards: a tab that can't hold a step's cards shows
+                  no chip for it (the re-check, 29 Nov: under Active, "Done 0" opened "No enquiry
+                  matches" beside the tab "Completed 9"). */}
+              {STEP_LINE.filter((item) => item.key !== "done" || data.queue === "all" || data.queue === "done").map((item, index) => {
                 const n = data.steps[item.key] ?? 0;
                 const on = (view === "board" ? step : data.step) === item.key;
                 return (
@@ -309,19 +312,25 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   </Fragment>
                 );
               })}
-              <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-slate-200" />
-              <button
-                type="button"
-                onClick={() => set({ queue: "lost", at: "" })}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              >
-                <span>Lost</span>
-                <span
-                  className={`font-bold tabular-nums ${data.counts.lost ? "text-rose-700" : "text-slate-400"}`}
-                >
-                  {data.counts.lost}
-                </span>
-              </button>
+              {/* Lost cards are in All alone (and their own tab): the chip counts All's, as its
+                  other chips do (it counted every lost case under any tab). */}
+              {data.queue === "all" && (
+                <>
+                  <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => set({ queue: "lost", at: "" })}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <span>Lost</span>
+                    <span
+                      className={`font-bold tabular-nums ${data.steps.lost ? "text-rose-700" : "text-slate-400"}`}
+                    >
+                      {data.steps.lost ?? 0}
+                    </span>
+                  </button>
+                </>
+              )}
             </fieldset>
           )}
 

@@ -2163,7 +2163,7 @@ function orderWord(order: NonNullable<LeadCase["order"]>, pap = false): string {
 }
 
 /** The order on the case, from its placing to its handover: Management's check, Finance's check
- *  (18 Nov: every case's order), Dispatch's packing and road, then the agent hands it over. */
+ *  (18 Nov: every case's order), Dispatch's packing, road and hand-over (Dispatch delivers it). */
 function PlacedOrder({
   data,
   order,
@@ -2188,6 +2188,12 @@ function PlacedOrder({
   const stopped = check.state === "held" || check.state === "sent_back";
   const paidAhead =
     order.terms === "advance" && trail.invoice !== null && trail.invoice.balance > 0;
+  // Paid in advance with no proof on the order yet: Finance's check needs it, so it is said on
+  // Finance's line (the re-check, 29 Nov: it sat under Management check).
+  const proofLine =
+    order.terms === "advance" && !order.proof ? (
+      <span className="block text-[12px] text-amber-800">No proof of payment yet: put the slip on the order</span>
+    ) : null;
   return (
     <StepPanel
       number="3"
@@ -2271,6 +2277,7 @@ function PlacedOrder({
             title={
               <>
                 <b>Finance check</b> · waiting
+                {proofLine}
               </>
             }
             note={
@@ -2299,6 +2306,7 @@ function PlacedOrder({
             title={
               <>
                 <b>Finance check</b> · after Management
+                {proofLine}
               </>
             }
           />
