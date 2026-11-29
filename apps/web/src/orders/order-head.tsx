@@ -101,7 +101,11 @@ type Stop = {
   x: number;
   y: number;
   label: string;
+  /** Who did it (or does it), or what stops it there. */
   hint?: string;
+  /** When it was done, on its own line, so a long name never cuts it off (29 Nov: the page's top
+   *  facts leave "Placed" and the seller to the journey's first stop). */
+  when?: string;
   /** Said on hover when the hint is short of it (which papers are missing). */
   more?: string;
   took?: JourneyStep["took"];
@@ -179,12 +183,14 @@ export function OrderJourney({
           : state.management === "done"
             ? "checked"
             : "on file";
-  const hintOf = (item: JourneyStep) => {
-    const done = stateOf(item.shape) === "done";
-    const at =
-      item.when && done ? (item.key === "delivered" ? dayLabel(item.when.slice(0, 10)) : short(item.when)) : null;
-    return [item.who, at].filter(Boolean).join(" · ");
-  };
+  // Who on one line, when on the next (a long name cut the time off: "TAFT · Marwin Dy · Nov 29…").
+  const hintOf = (item: JourneyStep) => item.who;
+  const whenOf = (item: JourneyStep) =>
+    item.when && stateOf(item.shape) === "done"
+      ? item.key === "delivered"
+        ? dayLabel(item.when.slice(0, 10))
+        : short(item.when)
+      : undefined;
 
   const X = road
     ? {
@@ -203,7 +209,7 @@ export function OrderJourney({
   const width = X.paid + 75;
 
   const stops: Stop[] = [
-    { key: "placed", step: "placed", x: X.placed, y: main, label: "Placed", hint: hintOf(step("placed")), state: state.placed, faint: false },
+    { key: "placed", step: "placed", x: X.placed, y: main, label: "Placed", hint: hintOf(step("placed")), when: whenOf(step("placed")), state: state.placed, faint: false },
   ];
   if (road)
     for (const lane of ["gl", "regular", "senior"] as const) {
@@ -234,6 +240,7 @@ export function OrderJourney({
       // Held at this stop: said so (29 Nov, the re-check: Management's hold at Finance's step read
       // "Finance check · took <1m", as if done).
       hint: now === "held" ? "On hold here" : proof ? "Proof of payment missing" : hintOf(step(key)),
+      when: now === "held" || proof ? undefined : whenOf(step(key)),
       // The same words as the step it opens (Finance check), where the proof's box is.
       more: proof ? "Missing: Proof of payment, added on Finance check" : undefined,
       // Only a stop it stands at or has passed says how long: one not reached yet (or not again, after
@@ -266,6 +273,7 @@ export function OrderJourney({
     y: main,
     label: "Paid",
     hint: hintOf(step("paid")),
+    when: whenOf(step("paid")),
     took: step("paid").took,
     state: state.paid,
     faint: false,
@@ -321,8 +329,8 @@ export function OrderJourney({
       {!cancelled && (
         <>
           {/* Phones: the same road as a list, each stop with who and when (29 Nov, the walk: the
-              page said its steps three times; this one list replaces the side list "Where the
-              order is", whose who and when it now carries). A stop opens its step below. */}
+              page said its steps three times; this is the order's one road, no list of it at the
+              side). A stop opens its part below. */}
           <ol aria-label="Order journey steps" className="flex flex-col border-t border-slate-100 bg-slate-50/50 px-3 py-2 sm:hidden">
             {stops
               .filter((stop) => !stop.faint)
@@ -377,9 +385,9 @@ export function OrderJourney({
                       {(stop.more ?? stop.hint) && (
                         <span className="block text-[11px] leading-snug text-slate-500">{stop.more ?? stop.hint}</span>
                       )}
-                      {stop.took && (
-                        <span className={`block text-[10px] font-semibold ${stop.took.open ? "text-amber-700" : "text-slate-400"}`}>
-                          {tookWords(stop.took)}
+                      {(stop.when || stop.took) && (
+                        <span className={`block text-[10px] font-semibold ${stop.took?.open ? "text-amber-700" : "text-slate-400"}`}>
+                          {[stop.when, stop.took ? tookWords(stop.took) : null].filter(Boolean).join(" · ")}
                         </span>
                       )}
                     </span>
@@ -441,7 +449,7 @@ export function OrderJourney({
                     }}
                     className={`${clickable ? "cursor-pointer" : ""} ${stop.faint ? "opacity-70" : ""} focus:outline-none`}
                   >
-                    <title>{[stop.label, stop.more ?? stop.hint].filter(Boolean).join(" · ")}</title>
+                    <title>{[stop.label, stop.more ?? stop.hint, stop.when].filter(Boolean).join(" · ")}</title>
                     {(stop.state === "current" || stop.state === "held") && (
                       <circle cx={stop.x} cy={stop.y} r={radius + 6} className={stop.state === "held" ? "fill-rose-100" : "fill-amber-100"} />
                     )}
@@ -501,14 +509,14 @@ export function OrderJourney({
                         {clip(stop.hint)}
                       </text>
                     )}
-                    {stop.took && !above && (
+                    {(stop.when || stop.took) && !above && (
                       <text
                         x={stop.x}
                         y={stop.y + 61}
                         textAnchor="middle"
-                        className={`text-[9px] font-semibold ${stop.took.open ? "fill-amber-700" : "fill-slate-400"}`}
+                        className={`text-[9px] font-semibold ${stop.took?.open ? "fill-amber-700" : "fill-slate-400"}`}
                       >
-                        {tookWords(stop.took)}
+                        {clip([stop.when, stop.took ? tookWords(stop.took) : null].filter(Boolean).join(" · "), 30)}
                       </text>
                     )}
                   </g>

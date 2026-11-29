@@ -3,15 +3,15 @@
 // back; the warehouse it ships from; the order's details.
 
 import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel, tidyReason } from "@2mg/api/divisions";
-import type { OrderAction, OrderDetail, PaperKind } from "@2mg/api/types";
+import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, CircleX, PencilLine, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../../api";
-import { CustomerStory } from "../../customers/prices";
+import { CustomerSummary } from "./customer";
 import { ApproveDialog, shipsFromOf } from "../approve-dialog";
-import { checksOf } from "../checks";
+import { checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "../checks";
 import { LinesEditor } from "../lines-editor";
 import { useOrderAction } from "../parts";
 import { manilaToday } from "../../team/range";
@@ -92,18 +92,6 @@ export function sendBackFrom(data: OrderDetail, key: CheckKey): AskFrom {
   };
 }
 
-/** The papers each kind of buyer is checked by, in a word each: a patient's prescription and ID
- *  (and the senior / PWD ID or the agency's letter when the order's road asks for it), a business's
- *  PO when it came with one, a prescription Division's prescription. */
-const PAPER_WORD: Partial<Record<PaperKind, string>> = {
-  prescription: "Prescription",
-  valid_id: "ID",
-  senior_id: "Senior / PWD ID",
-  gl: "Guarantee letter",
-  po: "Their PO",
-  med_cert: "Medical certificate",
-};
-
 /** How each check stands on this order: fine, or what needs a look. */
 export function checkStates(data: OrderDetail): Record<CheckKey, { ok: boolean; note: string }> {
   const list = checksOf({
@@ -122,30 +110,22 @@ export function checkStates(data: OrderDetail): Record<CheckKey, { ok: boolean; 
     const warn = keys.map(of).find((one) => one?.tone === "warn");
     return warn ? { ok: false, note: warn.label } : { ok: true, note: fine };
   };
-  // What each check says when it is fine: the main facts, as Finance's do (Aryan, 19 Nov).
+  // What each check says when it is fine: the main facts, as Finance's do (Aryan, 19 Nov), in the
+  // words the board's cards use too (checks.tsx).
   const { order, dues } = data;
-  const paid = data.items.filter((item) => !item.free);
-  const atList = paid.every((item) => item.unitPrice >= item.listPrice);
   const fill = data.warehouseFill ?? [];
   const from = fill.find((one) => String(one.id) === shipsFromOf(fill, firstPick(fill)))?.name ?? order.warehouse;
-  const owes = dues.owed > 0 ? `owes ${peso(dues.owed)}, nothing overdue` : "owes nothing";
   // Customer & papers says what is checked for who the customer is (Aryan, 29 Nov): a patient's
   // papers ("Prescription · ID · owes nothing"), a doctor's PRC licence, a business's licence and BIR
   // papers; never a licence for a patient. What needs a look takes its half's place, in amber.
-  const patient = forPatient(data);
-  const customerWords = patient
-    ? owes
-    : order.customerKind === "doctor"
-      ? `${order.licenceNo ? "PRC licence" : "No PRC licence on file"} · ${owes}`
-      : [
-          order.licenceExpires
-            ? `Licence till ${dayLabel(order.licenceExpires)}`
-            : order.licenceNo
-              ? "Licence on file"
-              : "No licence on file",
-          data.paperList.some((row) => row.kind === "bir_2303" && row.onFile) ? "BIR papers" : "No BIR papers",
-          owes,
-        ].join(" · ");
+  const customerWords = customerWordsOf({
+    patient: forPatient(data),
+    kind: order.customerKind,
+    licenceNo: order.licenceNo,
+    licenceExpires: order.licenceExpires,
+    bir: data.paperList.some((row) => row.kind === "bir_2303" && row.onFile),
+    owed: dues.owed,
+  });
   // The papers this buyer is expected to send, read from what is on file.
   const missing = data.paperList.filter(
     (row) => row.needed && !row.onFile && row.kind !== "payment_proof" && row.kind !== "dr",
@@ -156,13 +136,7 @@ export function checkStates(data: OrderDetail): Record<CheckKey, { ok: boolean; 
     : // On file but not read by a person yet: to check, never fine by itself (Aryan, 19 Nov).
       paper?.tone === "warn"
       ? { ok: false, note: paper.label }
-      : {
-          ok: true,
-          note: data.paperList
-            .filter((row) => row.needed && row.kind !== "payment_proof" && row.kind !== "dr")
-            .map((row) => PAPER_WORD[row.kind] ?? row.label)
-            .join(" · "),
-        };
+      : { ok: true, note: paperWordsOf(data.paperList.filter((row) => row.needed)) };
   // The cards' customer check (checksOf) covers every customer finding (CUSTOMER_FINDINGS).
   const customer = state(["customer"], customerWords);
   return {
@@ -170,10 +144,7 @@ export function checkStates(data: OrderDetail): Record<CheckKey, { ok: boolean; 
       ok: papers.ok && customer.ok,
       note: [papers.note, customer.note].filter(Boolean).join(" · "),
     },
-    price: state(
-      ["price", "note"],
-      `${count(paid.length)} ${paid.length === 1 ? "medicine" : "medicines"}${atList ? " at list price" : ""} · ${peso(order.total)}`,
-    ),
+    price: state(["price", "note"], priceWordsOf(data.items, order.total)),
     stock: state(["stock"], `In stock${from ? ` · ships from ${from}` : ""}`),
   };
 }
@@ -347,6 +318,9 @@ export function ManagementStep({
   onWarehouse: (value: string) => void;
 }) {
   const { order, can } = data;
+  // A page opened from here (the customer's) comes back here.
+  const location = useLocation();
+  const back = { from: `${location.pathname}${location.search}`, label: order.code };
   const shows = (key: CheckKey) => !check || check === key;
   const at = check ? CHECKS.findIndex((item) => item.key === check) : -1;
   const after = at >= 0 ? CHECKS[at + 1] : undefined;
@@ -453,7 +427,9 @@ export function ManagementStep({
           </Link>
         </div>
       )}
-      {shows("papers") && <CustomerStory orderId={order.id} name={order.customer} />}
+      {shows("papers") && (
+        <CustomerSummary customerId={order.customerId} orderId={order.id} name={order.customer} back={back} />
+      )}
       {shows("papers") && <LicenceFacts order={order} />}
       {check === "papers" ? (
         <Documents data={data} />

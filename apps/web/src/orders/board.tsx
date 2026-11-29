@@ -16,7 +16,7 @@ import type {
   OrderCard,
   OrderStatus,
   Overview,
-  OwedList,
+  OwedGlance,
   PaymentList,
   SearchResult,
 } from "@2mg/api/types";
@@ -44,8 +44,8 @@ import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/p
 import { ConfirmPaymentDialog, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
 import { avatarTone, dayHeading, initials, PRIMARY_SM, QUIET_SM } from "../look";
-import { Checks, checksOf } from "./checks";
-import { FINANCE_HOLDS, PapChip, ReasonDialog, useOrderAction, waited } from "./parts";
+import { Checks, checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "./checks";
+import { FINANCE_HOLDS, ReasonDialog, useOrderAction, waited } from "./parts";
 import { count, Dialog, dayLabel, PageState, peso } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { took, useWorkClock } from "../work-clock";
@@ -58,9 +58,17 @@ const ALL_TABS: { key: BoardTab; label: string; dot?: string }[] = [
   { key: "finance", label: "With Finance" },
   { key: "dispatch", label: "With Dispatch" },
   { key: "hold", label: "On hold", dot: "bg-amber-500" },
+  // Not moved for 48 office hours, at any desk: the "Stuck over 2 days" link opens it (29 Nov, the
+  // review: it was a list of its own, "0 total" beside "Total orders: 0").
+  { key: "stuck", label: "Stuck over 2 days", dot: "bg-rose-500" },
   { key: "cancelled", label: "Cancelled" },
-  { key: "done", label: "Delivered today" },
+  // Every delivered order (29 Nov: "Delivered today" left the older ones in no tab).
+  { key: "done", label: "Delivered" },
 ];
+/** What a tab of All orders means, said under the tabs when it is picked. */
+const TAB_WORDS: Partial<Record<BoardTab, string>> = {
+  stuck: "Orders that haven't moved from the step they are at for more than two working days, at any desk.",
+};
 /** Each desk's own tabs only (Aryan, 19 Nov: "on top only what is this desk's; where every order
  *  stands is All orders' in Look up"). */
 const DESK_TABS: Record<Desk, { key: BoardTab; label: string; dot?: string }[]> = {
@@ -86,13 +94,13 @@ const DESK_TABS: Record<Desk, { key: BoardTab; label: string; dot?: string }[]> 
   ],
 };
 /** Under Needs you, a filter per check with something on it (Aryan, 19 Nov: "papers not complete,
- *  payment not right: their filters on top"): Management's four checks, Finance's four. */
+ *  payment not right: their filters on top"): Management's three checks (29 Nov: the customer and
+ *  their papers are one, "Customer & papers"), Finance's four. */
 const LOOKS: Partial<Record<Desk, { key: string; label: string }[]>> = {
   management: [
-    { key: "paper", label: "Documents" },
+    { key: "papers", label: "Customer & papers" },
     { key: "price", label: "Medicines & price" },
     { key: "stock", label: "Stock" },
-    { key: "customer", label: "Customer & licence" },
   ],
   finance: [
     { key: "proof", label: "Payment" },
@@ -266,7 +274,9 @@ export function OrdersToCheck({
   const channel = params.get("channel") ?? "";
   const medrep = params.get("medrep") ?? "";
   // A check's filter under Needs you (Management's, Finance's): only the orders with something on it.
-  const look = params.get("look") ?? "";
+  const asked = params.get("look") ?? "";
+  // Management's older filters (Documents, Customer & licence) are Customer & papers now (29 Nov).
+  const look = desk === "management" && (asked === "paper" || asked === "customer") ? "papers" : asked;
   const q = params.get("q") ?? "";
   const [typed, setTyped] = useState(q);
   const set = (changes: Record<string, string>) => {
@@ -648,6 +658,10 @@ export function OrdersToCheck({
                 );
               })}
             </div>
+            {/* What the tab picked means, when its name doesn't say it all (Stuck over 2 days). */}
+            {!data.status && TAB_WORDS[data.tab] && (
+              <p className="mt-2 px-1 text-xs text-slate-500">{TAB_WORDS[data.tab]}</p>
+            )}
 
             <div className="mt-2.5 flex flex-col gap-2 border-t border-slate-100 pt-2.5 lg:flex-row lg:items-center">
               <div className="relative w-full lg:max-w-sm">
@@ -743,6 +757,8 @@ export function OrdersToCheck({
               cards={data.cards}
               faded={query.isPlaceholderData}
               checks={!dispatch}
+              desk={data.desk}
+              manage={finance ? data.can.finance : dispatch ? data.can.dispatch : data.can.manage}
             />
           ) : data.cards.length > 0 && view === "board" ? (
             <OrdersLanes
@@ -861,22 +877,54 @@ export function OrdersToCheck({
   );
 }
 
-/** Management's checks on a card, as the Leads card's road: the next thing to look at, then each
- *  check as a step (green fine, amber to look at); a step opens that check on the order. */
-const CARD_CHECKS = [
-  { key: "price", label: "Price", check: "price" },
-  { key: "stock", label: "Stock", check: "stock" },
-  { key: "customer", label: "Customer", check: "customer" },
-  { key: "paper", label: "Papers", check: "papers" },
-] as const;
+/** Management's three checks on a card, as the order's page has them (29 Nov: the customer and their
+ *  papers are one check, "Customer & papers"), each in the page's words: green fine, amber what
+ *  needs a look, which takes its half's place ("Papers to check · Not checked yet"); what the
+ *  customer is checked by said for who they are, never a licence for a patient. */
+function managementChecksOf(card: OrderCard) {
+  const all = checksOf({ ...card, manual: true });
+  const warnOf = (key: string) => all.find((one) => one.key === key && one.tone === "warn");
+  const paper = warnOf("paper");
+  const customer = warnOf("customer");
+  const price = warnOf("price") ?? warnOf("note");
+  const stock = warnOf("stock");
+  return [
+    {
+      key: "papers",
+      label: "Customer & papers",
+      check: "papers",
+      warn: Boolean(paper || customer),
+      note: [
+        paper ? paper.label : paperWordsOf(card.neededPapers ?? []),
+        customer
+          ? customer.label
+          : customerWordsOf({
+              patient: card.customerKind === "patient" || Boolean(card.patientOrder),
+              kind: card.customerKind,
+              licenceNo: card.licenceNo ?? null,
+              licenceExpires: card.licenceExpires ?? null,
+              bir: Boolean(card.birOnFile),
+              owed: card.owedBefore ?? 0,
+            }),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
+    { key: "price", label: "Price", check: "price", warn: Boolean(price), note: price ? price.label : priceWordsOf(card.items, card.total) },
+    {
+      key: "stock",
+      label: "Stock",
+      check: "stock",
+      warn: Boolean(stock),
+      note: stock ? stock.label : `In stock${card.warehouse ? ` · ships from ${card.warehouse}` : ""}`,
+    },
+  ];
+}
 
 function CheckSteps({ card }: { card: OrderCard }) {
   const navigate = useNavigate();
-  // The proof of payment is Finance's to check, not Management's; papers are read by hand.
-  const all = checksOf({ ...card, manual: true }).filter((one) => one.key !== "proof");
-  const tone = (key: string) => all.find((one) => one.key === key)?.tone ?? "ok";
-  const warns = all.filter((one) => one.tone === "warn");
-  const fine = CARD_CHECKS.filter((step) => tone(step.key) !== "warn").length;
+  const checks = managementChecksOf(card);
+  const fine = checks.filter((step) => !step.warn).length;
   const go = (check: string) => (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
     navigate(`/orders/${card.id}?step=management&check=${check}`);
@@ -887,44 +935,35 @@ function CheckSteps({ card }: { card: OrderCard }) {
         <span>Next action</span>
         <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
       </div>
-      <p
-        className="mb-2 line-clamp-2 text-[11px] leading-snug font-medium text-slate-800"
-        title={warns.map((one) => one.title).join("\n") || undefined}
-      >
-        {warns.length
-          ? `Look at: ${warns.map((one) => one.label).join(", ")}`
-          : card.papersCheckedAt
-            ? "Everything checks out: approve it"
-            : "Nothing flagged: read the documents, then approve"}
+      <p className="mb-2 line-clamp-2 text-[11px] leading-snug font-medium text-slate-800">
+        {checkingNextOf(card, "management")}
       </p>
       <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-slate-500">
         <span className="font-semibold text-slate-700">Management check</span>
         <span className="text-[9px] text-slate-400">
-          {fine} of {CARD_CHECKS.length} fine
+          {fine} of {checks.length} fine
         </span>
       </div>
-      <div className="grid grid-cols-4 gap-1">
-        {CARD_CHECKS.map((step) => {
-          const warn = tone(step.key) === "warn";
-          return (
-            <button
-              key={step.key}
-              type="button"
-              onClick={go(step.check)}
-              title={`Open the ${step.label.toLowerCase()} check`}
-              className="group/step flex flex-col gap-1 rounded py-0.5 text-left"
+      <div className="grid grid-cols-3 gap-1.5">
+        {checks.map((step) => (
+          <button
+            key={step.key}
+            type="button"
+            onClick={go(step.check)}
+            title={step.note}
+            className="group/step flex min-w-0 flex-col gap-1 rounded py-0.5 text-left"
+          >
+            <span
+              className={`h-1.5 w-full rounded-full ${step.warn ? "bg-amber-400 ring-2 ring-amber-100" : "bg-emerald-500"}`}
+            />
+            <span
+              className={`text-[10px] font-semibold group-hover/step:underline ${step.warn ? "text-amber-700" : "text-slate-600"}`}
             >
-              <span
-                className={`h-1.5 w-full rounded-full ${warn ? "bg-amber-400 ring-2 ring-amber-100" : "bg-emerald-500"}`}
-              />
-              <span
-                className={`text-[10px] font-semibold group-hover/step:underline ${warn ? "text-amber-700" : "text-slate-600"}`}
-              >
-                {step.label}
-              </span>
-            </button>
-          );
-        })}
+              {step.label}
+            </span>
+            <span className="line-clamp-2 text-[9.5px] leading-tight text-slate-500">{step.note}</span>
+          </button>
+        ))}
       </div>
     </>
   );
@@ -932,10 +971,9 @@ function CheckSteps({ card }: { card: OrderCard }) {
 
 /** Which of Management's checks have something on a card: its filters under Needs you (19 Nov). */
 function managementWarns(card: OrderCard): string[] {
-  const found = checksOf({ ...card, manual: true });
-  return CARD_CHECKS.filter((one) => found.find((check) => check.key === one.key)?.tone === "warn").map(
-    (one) => one.key,
-  );
+  return managementChecksOf(card)
+    .filter((one) => one.warn)
+    .map((one) => one.key);
 }
 
 /** Finance's Papers check on a card, as the order's page reads it (steps/finance.tsx financeChecks):
@@ -971,8 +1009,8 @@ const FINANCE_CHECKS = [
   { key: "credit", label: "Credit limit", fine: "Within the limit", warnKinds: ["credit"] },
 ] as const;
 
-function FinanceSteps({ card }: { card: OrderCard }) {
-  const navigate = useNavigate();
+/** Finance's four checks on a card, each with its words: green fine, amber to look at, grey to know. */
+function financeStepsOf(card: OrderCard) {
   const paper = financePaper(card);
   // What each one means for Finance's money, in its own words (Aryan, 19 Nov: the strip's data
   // relevant): how this order pays, what is overdue, and its credit against the limit.
@@ -998,13 +1036,54 @@ function FinanceSteps({ card }: { card: OrderCard }) {
           : `Within the ${peso(card.creditLimit)} limit`;
     return null;
   };
-  const steps = FINANCE_CHECKS.map((step) => {
+  return FINANCE_CHECKS.map((step) => {
     if (step.key === "paper") return { ...step, warn: paper.warn, info: false, note: paper.note };
     const hit = card.findings.find((one) => (step.warnKinds as readonly string[]).includes(one.kind));
     // A sale on credit with no limit set: grey, for Finance to set one (never a stop by itself).
     const info = !hit && step.key === "credit" && (card.paymentTerms === "days" || Boolean(card.payBy)) && card.creditLimit === null;
     return { ...step, warn: Boolean(hit), info, note: hit ? hit.short : (fineNote(step.key) ?? step.fine), title: hit?.text };
   });
+}
+
+/** Whose checks a card shows: Management's while it waits for whoever decides it (Management, or the
+ *  order's own approver), Finance's while it is with Finance; none for anyone else. */
+function checkingDeskOf(
+  card: OrderCard,
+  desk: Desk,
+  manage: boolean,
+  me: { id: number; role: string } | null | undefined,
+): "management" | "finance" | null {
+  if (
+    desk === "management" &&
+    manage &&
+    card.status === "pending_approval" &&
+    (card.approverId == null || card.approverId === me?.id || me?.role === "admin")
+  )
+    return "management";
+  if (desk === "finance" && manage && (card.status === "finance_check" || card.status === "ready_for_invoice")) return "finance";
+  return null;
+}
+
+/** The move a desk makes next on a card it checks, said once: the check bar says what is marked,
+ *  this line only what to do (29 Nov, the review: "Look at: No Prescription" said the bar again on
+ *  every card). The queue's Table says the very same words. */
+function checkingNextOf(card: OrderCard, desk: "management" | "finance"): string {
+  if (desk === "management")
+    return managementChecksOf(card).some((one) => one.warn)
+      ? "Look at what is marked, then approve it"
+      : card.papersCheckedAt
+        ? "Everything checks out: approve it"
+        : "Nothing flagged: read the papers, then approve";
+  return financeStepsOf(card).some((one) => one.warn)
+    ? `Approve or hold what is marked, then ${card.status === "finance_check" ? "confirm the payment" : "send it on"}`
+    : card.status === "finance_check"
+      ? "Everything checks out: check it and send it on"
+      : "Everything checks out: send it to Dispatch";
+}
+
+function FinanceSteps({ card }: { card: OrderCard }) {
+  const navigate = useNavigate();
+  const steps = financeStepsOf(card);
   const warns = steps.filter((one) => one.warn);
   const go = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
@@ -1016,9 +1095,7 @@ function FinanceSteps({ card }: { card: OrderCard }) {
         <span>Next action</span>
         <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
       </div>
-      <p className="mb-2 line-clamp-2 text-[11px] leading-snug font-medium text-slate-800" title={warns.map((one) => one.note).join("\n") || undefined}>
-        {warns.length ? `Look at: ${warns.map((one) => one.note).join(", ")}` : card.status === "finance_check" ? "Everything checks out: check it and send it on" : "Everything checks out: send it to Dispatch"}
-      </p>
+      <p className="mb-2 line-clamp-2 text-[11px] leading-snug font-medium text-slate-800">{checkingNextOf(card, "finance")}</p>
       <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-slate-500">
         <span className="font-semibold text-slate-700">Finance check</span>
         <span className="text-[9px] text-slate-400">
@@ -1111,9 +1188,10 @@ export function OrderCardItem({
     desk === "management" &&
     manage &&
     (card.approverId == null || card.approverId === me?.id || me?.role === "admin");
-  const checking = pending && decides;
+  const checksHere = checkingDeskOf(card, desk, manage, me);
+  const checking = checksHere === "management";
   // Finance's own checks on its cards while the order is with Finance.
-  const financeChecking = desk === "finance" && atFinance && Boolean(manage);
+  const financeChecking = checksHere === "finance";
   // Waiting on the desk that reads it: the clock (and New, Late) count from reaching this step.
   const waitingHere =
     pending ||
@@ -1130,6 +1208,12 @@ export function OrderCardItem({
   const kind = KIND_BADGE[card.customerKind] ?? KIND_BADGE.hospital;
   const stepIdx = Math.min(card.step, STRIP.length - 1);
   const open = () => navigate(`/orders/${card.id}`);
+  // A cancelled card says "Cancelled" once, on its last line; its why is the reason alone, when there
+  // is one (29 Nov, the review: "Why · Cancelled · Cancelled").
+  const cancelled = card.status === "cancelled";
+  const nextWords = cancelled
+    ? (card.flagReason ?? card.next.replace(/^Cancelled(: )?/, "")).trim()
+    : card.next;
 
   return (
     <>
@@ -1295,8 +1379,14 @@ export function OrderCardItem({
                 Online · {card.via.source}
               </span>
             )}
-            <PapChip pap={card.pap} />
-            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+            <span
+              title={
+                card.pap
+                  ? `A guarantee-letter order: PAP's${card.pap.by ? `, worked by ${card.pap.by}` : ""}${card.pap.code ? ` (case ${card.pap.code})` : ""}`
+                  : undefined
+              }
+              className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+            >
               {termsOf(card)}
             </span>
             {card.customerCity && (
@@ -1361,7 +1451,7 @@ export function OrderCardItem({
                   <span className="truncate">{placedBy(card)}</span>
                 </span>
               )}
-              {!checking && !offRoad && <Checks card={card} small wrap />}
+              {!checking && !financeChecking && !offRoad && <Checks card={card} small wrap />}
             </div>
           )}
           {/* Who sent the patient, on a referral (29 Nov: the card didn't name the doctor); the
@@ -1441,12 +1531,12 @@ export function OrderCardItem({
         >
           {checking && <CheckSteps card={card} />}
           {financeChecking && <FinanceSteps card={card} />}
-          {!checking && !financeChecking && (
+          {!checking && !financeChecking && nextWords && (
             <>
               <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
                 {/* Completed is delivered and paid, as the order's page and its road say (29 Nov, the
                     full check: a delivered letter's order the agency hasn't paid read "Completed"). */}
-                <span>{finished ? (card.paid ? "Completed" : "Delivered") : card.status === "cancelled" ? "Why" : card.status === "draft" ? "What to fix" : "Next action"}</span>
+                <span>{finished ? (card.paid ? "Completed" : "Delivered") : cancelled ? "Why" : card.status === "draft" ? "What to fix" : "Next action"}</span>
                 {finished ? (
                   <CheckCheck className="size-3.5 text-emerald-600" />
                 ) : (
@@ -1455,9 +1545,9 @@ export function OrderCardItem({
               </div>
               <p
                 className={`mb-2 line-clamp-2 text-[11px] leading-snug font-medium ${stopped ? "text-rose-700" : "text-slate-800"}`}
-                title={card.next}
+                title={nextWords}
               >
-                {card.next}
+                {nextWords}
               </p>
               {/* The MedRep answered the hold: said on the card, so the desk knows it is its turn (23 Nov). */}
               {stopped && card.reply && (
@@ -1971,17 +2061,20 @@ function StockWatch() {
   );
 }
 
-/** Finance's right-hand boxes: what customers owe and who is latest, what came in this month. */
+/** Finance's right-hand boxes: what customers owe and who is latest, what came in this month. What
+ *  is owed is the figure Due payments, Customers owe and Collections show (29 Nov: this box added the
+ *  advance payments Finance hasn't checked yet, owed by nobody until then; those wait in the box
+ *  above the cards). */
 function MoneyGlance() {
   const owed = useQuery({
-    queryKey: ["finance", "owed", ""],
-    queryFn: () => api<OwedList>("/api/finance/owed"),
+    queryKey: ["finance", "owed", "glance"],
+    queryFn: () => api<OwedGlance>("/api/finance/owed/glance"),
   });
   const paid = useQuery({
     queryKey: ["finance", "payments", ""],
     queryFn: () => api<PaymentList>("/api/payments"),
   });
-  const late = (owed.data?.rows ?? []).filter((row) => row.overdue > 0).slice(0, 5);
+  const late = (owed.data?.customers ?? []).filter((row) => row.late > 0).slice(0, 5);
   return (
     <>
       <div className={`${BOX} flex flex-col gap-2.5`}>
@@ -2000,7 +2093,7 @@ function MoneyGlance() {
             <div className="grid grid-cols-2 gap-1.5">
               <div className="rounded-xl bg-slate-50 p-2">
                 <div className="text-base leading-tight font-bold text-slate-900 tabular-nums">
-                  {peso(owed.data.totals.total)}
+                  {peso(owed.data.totals.owed)}
                 </div>
                 <div className="text-[10px] text-slate-500">Owed in all</div>
               </div>
@@ -2023,20 +2116,20 @@ function MoneyGlance() {
               <ul className="flex flex-col">
                 {late.map((row) => (
                   <li
-                    key={row.customerId}
+                    key={row.id}
                     className="flex items-center justify-between gap-3 border-b border-slate-100 py-1.5 text-xs last:border-b-0"
                   >
                     <Link
-                      to={`/invoices?customer=${row.customerId}&tab=unpaid`}
+                      to={`/invoices?customer=${row.id}&tab=unpaid`}
                       className="min-w-0 truncate text-slate-700 hover:text-emerald-800"
                     >
-                      {row.customer}
+                      {row.name}
                     </Link>
                     <span className="shrink-0 text-right">
                       <span className="font-semibold text-rose-700 tabular-nums">
-                        {peso(row.overdue)}
+                        {peso(row.late)}
                       </span>
-                      <span className="ml-1 text-[10px] text-slate-500">{row.oldestDays}d</span>
+                      <span className="ml-1 text-[10px] text-slate-500">{row.oldest}d</span>
                     </span>
                   </li>
                 ))}
@@ -2093,13 +2186,24 @@ function OrdersCardTable({
   cards,
   faded,
   checks = true,
+  desk,
+  manage,
 }: {
   cards: OrderCard[];
   faded: boolean;
   /** Management's and Finance's checks; Dispatch's table leaves them out. */
   checks?: boolean;
+  /** Whose queue it is, and whether the reader works it: its Next says what the cards say. */
+  desk: Desk;
+  manage: boolean;
 }) {
   const navigate = useNavigate();
+  const me = useMe().data;
+  // The very words its card says next (a desk checking it: the move; else the order's next step).
+  const nextOf = (card: OrderCard) => {
+    const kind = checkingDeskOf(card, desk, manage, me);
+    return kind ? checkingNextOf(card, kind) : card.next;
+  };
   const head = "whitespace-nowrap px-3 py-2 text-left font-semibold";
   return (
     <div
@@ -2167,7 +2271,8 @@ function OrdersCardTable({
               </td>
               {checks && (
                 <td className="px-3 py-2">
-                  <Checks card={card} small />
+                  {/* As its card: Management's own checking reads the papers by hand too ("Papers to check"). */}
+                  <Checks card={{ ...card, manual: checkingDeskOf(card, desk, manage, me) === "management" }} small />
                 </td>
               )}
               <td className="px-3 py-2 text-slate-700">{placedBy(card)}</td>
@@ -2186,8 +2291,8 @@ function OrdersCardTable({
                   {statusWord(card)}
                 </span>
               </td>
-              <td className="max-w-[16rem] px-3 py-2 text-slate-600" title={card.next}>
-                <span className="line-clamp-2">{card.next}</span>
+              <td className="max-w-[16rem] px-3 py-2 text-slate-600" title={nextOf(card)}>
+                <span className="line-clamp-2">{nextOf(card)}</span>
               </td>
               <td className="px-3 py-2 whitespace-nowrap text-slate-500">
                 {dayLabel(card.placedOn)}
