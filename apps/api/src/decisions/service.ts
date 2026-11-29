@@ -21,6 +21,13 @@ import { teamSamples } from "../samples/service";
 import { COMPLAINT_ROLES } from "../complaints/service";
 import type { Decisions, DecisionLine, Me, Role } from "../types";
 
+/** A month ("2026-12") in plain words: "December 2026" (29 Nov, the office pages' check: "tour plan
+ *  for 2026-12"). */
+export const monthWords = (month: string) => {
+  const [year = 2000, number = 1] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 /** A desk's list the person may not open counts as nothing waiting there. */
 async function ifAllowed<T>(work: () => Promise<T>): Promise<T | null> {
   try {
@@ -80,7 +87,7 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
         order by v.month, p.name`,
     );
     for (const plan of plans)
-      forMe.push({ key: `plan:${plan.personId}:${plan.month}`, label: `${plan.name}'s tour plan for ${plan.month}`, count: 1, to: `/field/plan?person=${plan.personId}&month=${plan.month}`, kind: "people" });
+      forMe.push({ key: `plan:${plan.personId}:${plan.month}`, label: `${plan.name}'s tour plan for ${monthWords(plan.month)}`, count: 1, to: `/field/plan?person=${plan.personId}&month=${plan.month}`, kind: "people" });
   }
 
   // The field's day (docs/PLAN.md 22), from the lead's own pages: day reports to see, calls left

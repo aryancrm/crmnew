@@ -36,7 +36,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
@@ -534,11 +534,43 @@ function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""):
   return best.trail;
 }
 
-/** A small round ‹ (to the page before, else Home) and where the page sits. */
+/** The same words, whatever their spaces and capitals. */
+const sameWords = (one: string, other: string) =>
+  one.replace(/\s+/g, " ").trim().toLowerCase() === other.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The trail as shown: its last part left out when the page's own title says the same. */
+export const trailShown = (trail: string[], title: string | null): string[] => {
+  const last = trail[trail.length - 1];
+  return last !== undefined && title !== null && sameWords(last, title) ? trail.slice(0, -1) : trail;
+};
+
+/** The open page's own title (its first heading), read as the page draws it: it comes after the
+ *  page's data, and changes with the page. */
+function usePageTitle(near: RefObject<HTMLElement | null>): string | null {
+  const [title, setTitle] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const page = near.current?.parentElement;
+    if (!page) return;
+    const read = () => setTitle(page.querySelector("h1")?.textContent ?? null);
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(page, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [near]);
+  return title;
+}
+
+/** A small round ‹ (to the page before, else Home) and where the page sits. The page's own title
+ *  isn't said twice: the trail's last part is left out when the title right under it says the same
+ *  (29 Nov, the office pages' check: "Speed" over Speed, "Calls" over Calls, "Shipments" over
+ *  Shipments). */
 function PageBack({ trail }: { trail: string[] }) {
   const navigate = useNavigate();
+  const self = useRef<HTMLElement>(null);
+  const shown = trailShown(trail, usePageTitle(self));
   return (
     <nav
+      ref={self}
       aria-label="Where you are"
       className="mb-3 flex flex-wrap items-center gap-1 text-xs text-slate-500 print:hidden"
     >
@@ -553,10 +585,10 @@ function PageBack({ trail }: { trail: string[] }) {
       >
         <ChevronLeft className="size-4" />
       </button>
-      {trail.map((part, n) => (
+      {shown.map((part, n) => (
         <span key={part} className="flex items-center gap-1">
           {n > 0 && <ChevronRight className="size-3" />}
-          <span className={n === trail.length - 1 ? "font-semibold text-slate-700" : ""}>
+          <span className={n === shown.length - 1 ? "font-semibold text-slate-700" : ""}>
             {part}
           </span>
         </span>

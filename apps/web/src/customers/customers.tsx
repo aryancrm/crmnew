@@ -133,8 +133,11 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   // their counts (28 Nov, Aryan's "Yes, start"); the other kinds stay in the box. The same ?kind= as
   // ever, so a link from Whole business's customers by kind lands on its tab. A MedRep's own area
   // keeps its coloured tiles and the box.
-  const teamKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) > 0);
-  const otherKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) === 0);
+  // On Customers to check they count the customers to check, the list shown (29 Nov, the office
+  // pages' check: "All 39" over a list of 12).
+  const kindCounts = review && data.checkCounts ? data.checkCounts : data.counts;
+  const teamKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) > 0);
+  const otherKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) === 0);
   const kindTabs = !kind && !mine && teamKinds.length > 0;
   const label = (key: CustomerKind) => data.kinds.find((entry) => entry.key === key)?.label ?? key;
   const plural = (kindLabel?.plural ?? "Customers").toLowerCase();
@@ -162,7 +165,9 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             </h1>
             {review ? (
               <p className="mt-0.5 max-w-2xl text-[13px] text-slate-500">
-                Hospitals, doctors and patients a MedRep added. Their orders go through; check each one's details and mark it checked.
+                {/* One true sentence (29 Nov, the office pages' check): every kind a seller adds waits
+                    here, and their orders go through meanwhile. */}
+                Customers a seller added, of every kind. Their orders go through meanwhile; check each one's details and mark it checked.
               </p>
             ) : mine && area.data?.area ? (
               // The area under the title (Aryan, 27 Nov): its name with a short line, then the
@@ -228,9 +233,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 ? !review && !q && !medrep && data.byRep.length
                   ? `looked after by ${count(data.byRep.length)}`
                   : undefined
-                : data.kinds
+                : // Every kind it counts, so they add up to it (29 Nov, the office pages' check: "39 = 2
+                  // hospitals · 11 doctors · 25 patients" left out 1 drugstore).
+                  data.kinds
                     .filter((entry) => data.counts[entry.key])
-                    .slice(0, 3)
                     .map((entry) => {
                       // "1 hospital · 4 patients" (28 Nov, the walk: it said "1 hospitals").
                       const n = data.counts[entry.key] ?? 0;
@@ -344,8 +350,8 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             className="flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 text-[13px] [scrollbar-width:none]"
           >
             {[
-              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (data.counts[entry.key] ?? 0), 0) },
-              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: data.counts[entry.key] ?? 0 })),
+              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (kindCounts[entry.key] ?? 0), 0) },
+              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: kindCounts[entry.key] ?? 0 })),
             ].map((tab) => {
               const on = (picked ?? "") === tab.key;
               return (
@@ -421,7 +427,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
               {data.kinds.map((entry) => (
                 <option key={entry.key} value={entry.key}>
                   {entry.plural}
-                  {data.counts[entry.key] ? ` (${count(data.counts[entry.key] as number)})` : ""}
+                  {kindCounts[entry.key] ? ` (${count(kindCounts[entry.key] as number)})` : ""}
                 </option>
               ))}
             </select>
@@ -479,14 +485,14 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       {data.rows.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
           {review && !q && !medrep ? (
-            <EmptyState title="Nothing to check: every customer a MedRep added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
-              The next customer a MedRep adds shows here.
+            <EmptyState title="Nothing to check: every customer a seller added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
+              The next customer a seller adds shows here.
             </EmptyState>
           ) : medrep && !q && !review && !owes ? (
             // One person picked who has none of this kind: said by name (28 Nov, the walk: Mary
             // Jane with Doctors picked read "No customer matches").
-            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this MedRep"}.`}>
-              Pick Every MedRep to see everyone's.
+            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this seller"}.`}>
+              Pick Every seller to see everyone's.
             </NoResults>
           ) : q || review || picked || medrep || ordered ? (
             <NoResults title="No customer matches.">Try other words, or clear the filters.</NoResults>
@@ -772,7 +778,9 @@ function CustomerCard({
           </div>
           {row.sent ? (
             <div className="text-[11.5px] text-slate-500 tabular-nums">
-              +{count(row.sent)} by {row.sent === 1 ? "a patient" : "patients"} he sent
+              {/* Plain words (29 Nov, the office pages' check: "+1 by a patient he sent"): what it counts is
+                  orders, of the patients he sent. */}
+              +{count(row.sent)} {row.sent === 1 ? "order" : "orders"} from patients he sent
             </div>
           ) : null}
           <div

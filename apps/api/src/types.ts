@@ -31,8 +31,11 @@ export type DeskReport = {
     hours: number;
     given: number;
     took: number;
-    /** Approved (Management) or let go to Dispatch (Finance). */
+    /** Approved (Management) or let go to Dispatch (Finance); Dispatch's packed and shipped together. */
     done: number;
+    /** Dispatch's two steps apart: orders packed, orders shipped (each order once in each). */
+    packed: number;
+    shipped: number;
     sentBack: number;
     held: number;
     rejected: number;
@@ -51,13 +54,14 @@ export type DeskPerson = {
   person: { id: number; name: string; title: string | null; startedAt: string | null };
   figures: DeskReport["people"][number];
   open: { id: number; code: string; customer: string; total: number; status: string; since: string }[];
-  /** Each order they moved on: approved / checked (done), sent back, held, rejected. */
+  /** Each order they moved on: approved / checked (done), packed or shipped (Dispatch), sent back,
+   *  held, rejected. */
   done: {
     id: number;
     code: string;
     customer: string;
     total: number;
-    outcome: "done" | "sent_back" | "held" | "rejected" | "moved";
+    outcome: "done" | "packed" | "shipped" | "sent_back" | "held" | "rejected" | "moved";
     at: string;
     minutes: number;
   }[];
@@ -617,6 +621,9 @@ export type CustomerList = {
   kinds: { key: CustomerKind; label: string; plural: string }[];
   /** How many customers of each kind this person can see. */
   counts: Partial<Record<CustomerKind, number>>;
+  /** On Customers to check (?review=1): those still to check, of each kind, for the list's kind
+   *  tabs (29 Nov: they counted every customer, "All 39" over a list of 12). */
+  checkCounts?: Partial<Record<CustomerKind, number>>;
   total: number;
   page: number;
   pageSize: number;

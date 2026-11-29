@@ -101,3 +101,54 @@ describe("the customers list", () => {
     expect(html).toMatch(/class="min-w-0 basis-full[^"]*sm:\[&amp;_fieldset&gt;div\]:flex-wrap"/);
   });
 });
+
+/** The office's whole list: every kind (a drugstore too), 12 of 39 still to check. */
+const officeList = (over: Partial<CustomerList>): CustomerList => ({
+  ...list([row({ kind: "doctor", name: "Dr. Sent Patients", sent: 2, orders: 0, review: "ok" })]),
+  kinds: [
+    { key: "hospital", label: "Hospital", plural: "Hospitals" },
+    { key: "doctor", label: "Doctor", plural: "Doctors" },
+    { key: "patient", label: "Patient", plural: "Patients" },
+    { key: "drugstore", label: "Drugstore", plural: "Drugstores" },
+  ],
+  counts: { hospital: 2, doctor: 11, patient: 25, drugstore: 1 },
+  summary: { all: 39, toCheck: 12, orderedThisMonth: 33, neverOrdered: 5 },
+  ...over,
+});
+
+describe("Management's customers (29 Nov, the office pages' check)", () => {
+  const management = person({ role: "management", roleLabel: "Management", title: "Operations management" });
+
+  it("is titled All customers as the menu names it, its box names every kind, and a doctor's card says what it counts", () => {
+    const text = words(draw(management, officeList({})));
+    expect(text).toMatch(/^All customers \|/);
+    expect(text).toContain("Customers | 39 | 2 hospitals · 11 doctors · 25 patients · 1 drugstore");
+    expect(text).toContain("+2 orders from patients he sent");
+    expect(text).not.toContain("by a patient");
+    // The sellers' strip says sellers: it holds the Online desk, PAP and the heads too.
+    expect(text).toContain("Every seller");
+    expect(text).not.toContain("Every MedRep");
+  });
+
+  it("counts the list shown on Customers to check's kind tabs, and says one true sentence", () => {
+    const queries = new QueryClient();
+    queries.setQueryData(ME, management);
+    queries.setQueryData(
+      ["customers", "list", "", "", 1, true, "", "", "", ""],
+      officeList({ checkCounts: { hospital: 2, doctor: 3, patient: 6, drugstore: 1 }, total: 12 }),
+    );
+    const text = words(
+      renderToString(
+        <QueryClientProvider client={queries}>
+          <MemoryRouter initialEntries={["/customers?review=1"]}>
+            <Customers />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(text).toContain("All | 12 | Hospitals | 2 | Doctors | 3 | Patients | 6 | Drugstores | 1");
+    expect(text).toContain("Customers a seller added, of every kind. Their orders go through meanwhile");
+    // The box over the list still counts every customer, apart.
+    expect(text).toContain("Customers | 39 |");
+  });
+});

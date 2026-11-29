@@ -339,6 +339,10 @@ export async function deskReport(
             and b.person_id <> p.id and b.how in ('given', 'took')))::int as given,
         (select count(*) from order_assignment a where a.person_id = p.id and a.desk = ${desk} and a.how = 'took' and ${day(sql`a.at`)})::int as took,
         (select count(*) from acted x where x.by_person = p.id and x.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped'))::int as done,
+        -- Dispatch's two steps apart (29 Nov, the office pages' check: "Packed or shipped 66" was 33
+        -- orders each counted twice, once packed and once shipped): together they make "done".
+        (select count(*) from acted x where x.by_person = p.id and x.went = 'packing')::int as packed,
+        (select count(*) from acted x where x.by_person = p.id and x.went = 'shipped')::int as shipped,
         (select count(*) from acted x where x.by_person = p.id and x.went = 'draft')::int as "sentBack",
         (select count(*) from acted x where x.by_person = p.id and x.went in ('on_hold', 'exception'))::int as held,
         (select count(*) from acted x where x.by_person = p.id and x.went = 'cancelled')::int as rejected,
@@ -395,7 +399,9 @@ export async function deskPerson(
           from order_step st where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
         )
         select o.id::int as id, o.code, c.name as customer, o.total::int as total,
-          case when m.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped') then 'done'
+          -- Dispatch's moves by their step: packed, or shipped (29 Nov).
+          case when m.went = 'packing' then 'packed' when m.went = 'shipped' then 'shipped'
+            when m.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch') then 'done'
             when m.went = 'draft' then 'sent_back' when m.went in ('on_hold', 'exception') then 'held'
             when m.went = 'cancelled' then 'rejected' else 'moved' end as outcome,
           to_char(m.left_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,

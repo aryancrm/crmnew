@@ -2080,7 +2080,7 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": {
-    "label": "Log a call",
+    "label": "Visit a doctor",
     "to": "/field",
   },
   "desk": "Rx CHC",
@@ -2107,19 +2107,9 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
               "to": "/rx/doctors",
             },
             {
-              "icon": "Stethoscope",
-              "label": "My prescriptions",
-              "to": "/rx/business",
-            },
-            {
               "icon": "BuildingComplex",
               "label": "All my customers",
               "to": "/field/clients",
-            },
-            {
-              "icon": "HeartHandshake",
-              "label": "My patients with PAP",
-              "to": "/pap",
             },
           ],
           "icon": "Stethoscope",
@@ -2136,7 +2126,7 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
             },
             {
               "icon": "CalendarCheck",
-              "label": "My doctor calls",
+              "label": "My visits",
               "to": "/visits",
             },
             {
@@ -2156,8 +2146,8 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
             },
           ],
           "icon": "CalendarCheck",
-          "label": "Calls",
-          "short": "Calls",
+          "label": "Visits",
+          "short": "Visits",
           "to": "/field",
         },
         {
@@ -2166,6 +2156,11 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "label": "Refills due",
           "short": "Refills",
           "to": "/to-call",
+        },
+        {
+          "icon": "HeartHandshake",
+          "label": "My patients with PAP",
+          "to": "/pap",
         },
         {
           "children": [
