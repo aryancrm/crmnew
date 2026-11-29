@@ -2961,6 +2961,51 @@ Business MedReps; press every button and make each screen follow it.
     (change log 288).
 54. ~~**The towns inside an HQ**~~ answered 28 Nov: yes, Javed sets them, on a page apart from
     Headquarters (change log 288).
+55. **Days left in the month** (Sales vs target, Targets, a seat's page): count working days, as
+    the scorecards do, or calendar days? On Sun 29 Nov they said "1 day left" while Mon 30 Nov is a
+    holiday (change log 305).
+56. **The Online desk's refills**: one list for the whole desk, or each agent her own patients (as
+    today)? The heading says the desk's.
+57. **Cash paid at the door**: it reads "Overdue 1 day" (Management's check, the CEO's Home) until
+    Finance records the rider's cash in the bank. Right?
+58. **NBD**: an enquiry from someone who already ordered (any order not cancelled, even not invoiced
+    yet) is not new business. Right?
+59. **Team today**: someone on approved official business or working from home who hasn't started a
+    field day reads "Absent" (Who's working says "Not in yet"). Change it?
+60. **A guarantee-letter patient's own file** says "60 days after delivery", like his letter's order;
+    his own later orders start so unless the seller picks others. Or cash on delivery?
+61. **"New order" from the Online desk's refill rows** opens the order form with no case, so Javed's
+    Online desk counts miss it. Should it open a case?
+62. **A case typed by hand and left at "New"** isn't counted on the desk's waiting tiles (Messenger
+    chats only). Count it?
+63. **Customers to check**: Management's menu says "Customers to check", the page "New customers to
+    check" (decision 7 keeps "New customers" for a first invoiced order). Same words?
+64. **Our rider and the address**: a courier is refused without a delivery address; should our own
+    rider be too?
+65. **An invoiced order's address** can't be changed (only Dispatch's hold and Management taking it
+    back). Or should Dispatch type the address when shipping?
+66. **Javed reading the Online desk's cases** (read only), as decision 5 lets him read guarantee-letter
+    cases? His Online desk rows open nothing until then.
+67. **Advance pay waiting for Finance's check**: shown apart, not owed; should someone be told?
+68. **Honey reading her team's guarantee-letter cases** (Javed can, decision 5)?
+69. **Fhaye's score card** counts "days with an invoice": her orders are credited to the MedRep or the
+    desk, so it can never count her work. Another measure for PAP?
+70. **An enquiry the desk hands to PAP** leaves Javed's Online desk count (it shows on the Guarantee
+    letters card). Keep it there too?
+71. **"Admin" as an owner** of Online desk enquiries: take it off the list?
+72. **Fhaye's "Create New Order"** for a MedRep's patient (not a letter) would be her own sale (MD
+    Telesales · ON SITE). Whose should it be?
+73. **Mary Jane's attendance on 17–18 Nov** (Metro Manila special non-working days) reads absent:
+    is her place of work Metro Manila?
+74. **Still open from 301**: a day never stopped (tell him and Honey the next morning?); an order from
+    a doctor's visit starting on "No PO · Doctor dispense"; about 28 more test-looking items; whether
+    a team lead reads the cases.
+75. **A Finance hold and a new proof**: the hold ends by itself when the seller adds a payment proof
+    only if it was for the missing proof (no proof on the order when held, and its reason says proof
+    or slip; Finance's one-press "No proof of payment yet"); every other hold stays, its reason kept
+    (change log 305). Right?
+76. **A guarantee-letter patient's own page** says "Owed now ₱0" while Collections and the CEO's
+    card list the agency's money under his name ("The agency pays"). Keep it so?
 
 ## 14. Change log
 
@@ -4573,3 +4618,4 @@ Business MedReps; press every button and make each screen follow it.
 - 28 Nov (302), recorded by the bidding-side developer ("free the button as soon as the fetch finishes"): a portal's **Fetch now can be pressed again as soon as its fetch has finished**; before, it rested 10 minutes after every press (182). Only a press still waiting for its run holds the button (45 minutes at most); the status box still shows how the last fetch ended. Found on a laptop the same day: right after a fresh PS-PhilGEPS log-in (1:25 PM) the Sync said the session had ended, yet the card still says Connected; to look into. Checked: the tender tests (46), both typechecks.
 - 28 Nov (303), recorded by the bidding-side developer ("the process box at the bottom right went away when I signed out; it should open again after I log in"): **the status box follows a running Fetch now on any page**, not only on the page that pressed it: after signing in again, or opened on another laptop, it shows the fetch running (and how it ended, for 10 minutes after the press) until a person closes it. The robot run on this computer also writes what it prints to `.data/robot.log`, to look at a failed Sync without the terminal. Checked: web typecheck.
 - 28 Nov (304), recorded by the bidding-side developer ("most of these tenders say none of ours, which is impossible: we only fetch the tenders that have a molecule we offer"; "after fetching, the screen must reload by itself"): **Opportunities lists only the tenders asking for one of our medicines** (on the notice page or in its papers). PS-PhilGEPS's Bid Match holds everything the portal matched to the company's registered categories (vaccines, dialysis, antibiotics…): those now stay under Everything found. A PS-PhilGEPS tender whose page the robot has not read yet says **not read yet** instead of "none of ours" (the robot now hands in when it read each page, `page_read_at`). **The Tender finder refreshes itself**: every 15 seconds while a fetch runs (a person's or the hourly one) and for 3 minutes after, otherwise every minute; a notice's page every minute. Every fetch still reads all of Bid Match (765 tenders on 28 Nov). The local medicine list is 6 oncology molecules; whether the real list is longer is the bidding team's to say. Checked: tender tests (47, one new), hand-over tests, both typechecks.
+- 29 Nov (305), Aryan, going to sleep: "run the full check across screens together, with more than one MedRep, because 11 MedReps will work together; check the whole Prescription business well; my team member also changed some things, they must not clash; then put it live". **The full check:** five checkers worked the practice copy at the same time: three MedReps (a day each: visits, an order from a visit, patients' orders with the refill set by hand, a patient handed to PAP, a withdrawn order), Mary Jane and Rachelle on the Online desk (enquiries to orders, cash on delivery and paid in advance, a lost one, a returning patient), PAP (papers, letter, order, claim, paid), the office road (27 orders taken from Management to delivered, 24 paid, with send-backs, holds, a cancel and its restore) and Javed, Honey and the CEO watching every figure; 13 sellers' morning pages were also opened all at once (each under a second). They pressed every button and followed each figure to every screen: about 75 faults. Five fixers, each with its own screens and a map of where their screens meet, fixed them; three re-checkers then pressed every fix again on the copy. **Fixed:** refills sit with whoever sold the last order and every list names that seller (Honey gets her teams' patients' refills); a phone typed with spaces is found; an Online desk agent's My orders are her own (the desk's on their own tab) and her Home's figures open their lists, with a box for an order on hold or sent back and "Needs you" clearing once a hold ends; a case shows the number's earlier orders; a patient is filed as he pays (cash on delivery, a letter's 60 days; migration 0176 re-files those a case filed "in advance" wrongly); money owed by one rule on every screen (advance pay not yet checked by Finance apart, the agencies' money named "The agency pays", a letter order not billed yet owing nothing); the cards say which papers are missing; waits in office hours on the order page too, written one way everywhere; no courier without a delivery address; "Delivered" where an order is delivered but not paid, "Completed" once paid; "Not checked yet" for a customer Management hasn't checked; Speed's slowest tenth never below the average; a patient's payment without the business fields; one company target (the target sheet's: two old demo MedReps' ₱450,000 left it); people counted once (Honey's two seats are one person); the head's own line inside his total and the grand total of the target sheet; the CEO's figures equal what they open (orders right now, enquiries with PAP's cases apart, supplier bills with the openings apart, channel rows adding up); the field today counts every visit of the day; a rest day, a holiday or leave isn't an absence; "seen enough" by one rule (the doctor's tier, else the visit class); a head opens his own day; NBD counts each customer once; a medicine named once everywhere ("AnnaGet 1mg"; Books and BIR keep their printed words); words ("1 day", "1 piece", "just now", Messenger, page titles as the menus say). **Brought in:** IT3's tender finder work (302–304). **Held for Aryan:** the finance branch (Finance in one workspace, payroll to the books, bank rules, money columns made wider; its migrations clash with ours and it changes the books). **The second round** (three re-checkers on the copy, then the fixers again): All orders has "Open now" (the CEO's "Orders right now" opens it); a desk's wait is the current stay on the order page too, and the CEO's oldest says "<1m in office hours" on evenings and weekends; a Finance hold stays unless it was for the missing proof (one-press reasons in Finance's hold window); a page that is out of date can't move an order ("has moved on: it is now with Finance. Look again."); heads read "Sent back to <seller>"; the All orders board says what the order page says; the medicine picker names a medicine once; the refills By seller has every column, so each line adds up to the seller's own list; Javed's menu has "Doctors to call"; the back label names the page by the link that fits; NBD finds a case's patient by the number; the company chart and "Working today" count the 110 people; the field box counts those due at work ("3 of 3 started · 8 on a rest day"); advance money waiting for Finance's check and the agencies' part named on the heads' money and a seat's page; the case's journey says Dispatch delivers and Finance records the money; the Leads chips count their tab. Questions 55–76. Checked: all API (1,046) and screen (98) tests, alone, both type checks and the web build; three rounds on the practice copy (the full check, the re-check, the last check), each fix pressed and its figures followed to every screen they reach. Left small: the head's "Own line" row on the refills page opens no list; one sent-back order's page runs two lines together.
