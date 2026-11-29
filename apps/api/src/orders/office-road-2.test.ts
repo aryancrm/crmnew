@@ -276,5 +276,8 @@ describe("All orders' Delivered and Stuck over 2 days, the cards' Customer & pap
     // To pack: one name for the step everywhere (it was "Ready For Dispatch" on cards and pages).
     await db.execute(sql`update sales_order set status = 'ready_for_dispatch' where id = ${id}`);
     expect((await detail("sarla", id)).order.statusLabel).toBe("To pack");
+    // On the way: the road's step, one name (round 3: it was "In Transit" here, "On the way" on the cards).
+    await db.execute(sql`update sales_order set status = 'shipped' where id = ${id}`);
+    expect((await detail("sarla", id)).order.statusLabel).toBe("On the way");
   });
 });

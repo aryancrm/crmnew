@@ -25,8 +25,18 @@ export const moneyLinesOf = (data: OrderDetail): MoneyLine[] =>
  *  whole (its name, pieces × price, free goods marked); then, as the old CRM's card (27 Nov), what
  *  it comes to at the list price, what came off (below the list, senior / PWD, free goods), the
  *  total; then the bill: its number, when it is due, what came in and what is still owed. Where the
- *  page shows the medicines already (Management's Medicines & price), only the money (29 Nov). */
-export function MoneyCard({ data, lines = true }: { data: OrderDetail; lines?: boolean }) {
+ *  page shows the medicines already (Management's Medicines & price), only the money (29 Nov). The
+ *  invoice's number is said on the invoice itself (29 Nov): here "the invoice", a press away. */
+export function MoneyCard({
+  data,
+  lines = true,
+  onInvoice,
+}: {
+  data: OrderDetail;
+  lines?: boolean;
+  /** Opens the invoice in place on the order's page (29 Nov): its number is said on the invoice. */
+  onInvoice?: () => void;
+}) {
   const { order } = data;
   const invoice = data.money.invoice;
   const goods = data.items.reduce((sum, item) => sum + item.amount, 0);
@@ -88,7 +98,15 @@ export function MoneyCard({ data, lines = true }: { data: OrderDetail; lines?: b
         {invoice ? (
           <>
             <div className={`${row} mt-1 border-t border-slate-200 pt-1.5 text-xs text-slate-500`}>
-              <dt>Invoice {invoice.code}</dt>
+              <dt>
+                {onInvoice ? (
+                  <button type="button" onClick={onInvoice} className="font-semibold text-brand-dark hover:underline">
+                    The invoice
+                  </button>
+                ) : (
+                  "The invoice"
+                )}
+              </dt>
               {/* A guarantee letter's has no day to pay by: its way, as the others name theirs (29 Nov). */}
               <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${invoice.dueOn}`}</dd>
             </div>

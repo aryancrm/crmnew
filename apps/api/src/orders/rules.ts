@@ -33,7 +33,9 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   // of to pack, packed and on the road.
   ready_for_dispatch: "To pack",
   packing: "Packed",
-  shipped: "In Transit",
+  // The road's step, one name everywhere (29 Nov, round 3: "In Transit" here, "On the way" on the
+  // queue's line and the cards).
+  shipped: "On the way",
   // The hub calls a delivered order "completed"; it is only complete once its invoice is paid,
   // which the road shows apart (docs/PLAN.md 4.5), so the word here is what happened: delivered.
   completed: "Delivered",

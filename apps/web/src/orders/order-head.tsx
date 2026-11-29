@@ -540,21 +540,30 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
   const [open, setOpen] = useState<boolean | null>(null);
   const history = query.data;
   if (!history) return null;
+  // The customer's other orders: this one isn't one of them, and with none the bar isn't drawn (29 Nov,
+  // round 3: "Orders on 0917 640 0004 · 1 order" listed only the order being read).
+  const self = history.orders.find((row) => row.id === orderId);
+  const others = history.ordersTotal - (self ? 1 : 0);
+  if (others <= 0) return null;
+  // The cancelled counted apart, as the customer's page counts them (29 Nov, the walk: this said
+  // "4 orders" while their page said "Orders · 3", a cancelled one being the fourth).
+  const cancelled = (history.cancelledTotal ?? 0) - (self?.status === "cancelled" ? 1 : 0);
+  const live = others - cancelled;
+  // Only live orders are numbered (Order 3, 2, 1, newest first), this one counted in, so each keeps
+  // its number; a cancelled one says so instead.
+  let next = history.ordersTotal - (history.cancelledTotal ?? 0);
+  const numbered = new Map(
+    history.orders.slice(0, 11).map((row) => [row.id, row.status === "cancelled" ? "Cancelled" : `Order ${next--}`]),
+  );
+  const listed = history.orders.filter((row) => row.id !== orderId).slice(0, 10);
+  const more = others - listed.length;
+  const labels = listed.map((row) => numbered.get(row.id) ?? row.code);
   // Open at first while the list is short, as on the case page; a long one starts folded.
-  const shown = open ?? history.orders.length <= 5;
-  const latest = history.orders[0];
+  const shown = open ?? listed.length <= 5;
+  const latest = listed[0];
   const number = history.number
     ? `0${history.number}`.replace(/^0(9\d{2})(\d{3})(\d{4})$/, "0$1 $2 $3")
     : null;
-  const listed = history.orders.slice(0, 10);
-  const more = history.ordersTotal - listed.length;
-  // The cancelled counted apart, as the customer's page counts them (29 Nov, the walk: this said
-  // "4 orders" while their page said "Orders · 3", a cancelled one being the fourth).
-  const cancelled = history.cancelledTotal ?? 0;
-  const live = history.ordersTotal - cancelled;
-  // Only live orders are numbered (Order 3, 2, 1, newest first); a cancelled one says so instead.
-  let next = live;
-  const labels = listed.map((row) => (row.status === "cancelled" ? "Cancelled" : `Order ${next--}`));
   return (
     <section className="mt-4 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -577,7 +586,7 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
           <span className="min-w-0 text-xs text-slate-500 max-sm:basis-full max-sm:pl-6 sm:truncate">
             {[
               !number && history.code ? history.customer : "",
-              `${live} ${live === 1 ? "order" : "orders"}`,
+              `${live} other ${live === 1 ? "order" : "orders"}`,
               cancelled ? `${cancelled} cancelled` : "",
               latest && !shown ? `latest ${latest.code} · ${peso(latest.total)} · ${latest.statusLabel}` : "",
             ]

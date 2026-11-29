@@ -272,6 +272,11 @@ describe("Management's queue: three checks, the customer and their papers one (2
     // Its checks as the card's: the papers to read too.
     expect(text).toContain("Papers to check");
     expect(text).toContain("Not checked yet");
+    // A letter's order: its way of paying, as its card says it (round 3: "PAP · GL").
+    const letter = card({ id: 7003, code: "2MG-509003", orderType: "gl", channel: "PAP", pap: { leadId: 1, code: "ENQ-1", by: "Test PAP", agency: "pcso" } as OrderCard["pap"] });
+    const table = words(drawBoard(management, board([letter]), "/?view=table"));
+    expect(table).toContain("Guarantee letter · PCSO");
+    expect(table).not.toContain("PAP · GL");
   });
 });
 

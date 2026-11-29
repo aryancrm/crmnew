@@ -2279,7 +2279,15 @@ function OrdersCardTable({
               <td className="px-3 py-2 text-slate-600">
                 {card.channel ?? "—"}
                 {card.via && <div className="text-[11px] font-semibold text-violet-700">Online · {card.via.source}</div>}
-                {card.pap && <div className="text-[11px] font-semibold text-fuchsia-700">PAP · GL{card.pap.by ? ` · ${card.pap.by}` : ""}</div>}
+                {/* A letter's order: its way of paying, as its card says it (29 Nov, round 3: "PAP · GL"). */}
+                {isLetter(card) && (
+                  <div
+                    className="text-[11px] font-semibold text-slate-700"
+                    title={card.pap?.by ? `PAP's, worked by ${card.pap.by}${card.pap.code ? ` (case ${card.pap.code})` : ""}` : undefined}
+                  >
+                    {letterOf(card)}
+                  </div>
+                )}
               </td>
               <td className="px-3 py-2 text-right font-semibold text-slate-900 tabular-nums">
                 {peso(card.total)}

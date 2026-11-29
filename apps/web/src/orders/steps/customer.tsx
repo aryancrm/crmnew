@@ -55,7 +55,9 @@ export function CustomerSummary({
   const bought = totals.bought + (before?.bought ?? 0);
   // Their orders but this one (a cancelled one isn't a purchase): none means a first order.
   const others = data.orders.filter((row) => row.id !== orderId && row.status !== "cancelled").length + (before?.orders ?? 0);
-  const recent = data.orders.slice(0, 8);
+  // Their other orders, this one left out (29 Nov, round 3: a list holding only the order being read).
+  const otherOrders = data.orders.filter((row) => row.id !== orderId);
+  const recent = otherOrders.slice(0, 8);
   const since = [totals.firstOrderAt ? manilaDay(totals.firstOrderAt) : null, before?.firstOn ?? null]
     .filter((day): day is string => Boolean(day))
     .sort()[0];
@@ -115,11 +117,11 @@ export function CustomerSummary({
             className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-900 pointer-coarse:min-h-11"
           >
             <ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-            Recent orders ({count(recent.length)}
-            {data.orders.length > recent.length ? ` of ${count(data.orders.length)}` : ""})
+            Their other orders ({count(recent.length)}
+            {otherOrders.length > recent.length ? ` of ${count(otherOrders.length)}` : ""})
           </button>
         ) : (
-          <span className="text-slate-500">No orders yet</span>
+          <span className="text-slate-500">No other orders</span>
         )}
         <Link to={`/customers/${customerId}`} state={back} className="font-semibold text-emerald-700 hover:underline">
           Whole history →

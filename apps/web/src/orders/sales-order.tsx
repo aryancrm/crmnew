@@ -8,7 +8,7 @@
 import type { CompanyInfo, DocLine, SalesOrderDoc } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { SendToCustomer } from "./send-update";
@@ -246,6 +246,10 @@ export function MoreInformation({
 }
 
 /** The record's own bar above the paper, as Zoho's: its number, then its buttons. */
+/** A paper drawn inside another page (an order's invoice on the order's page, 29 Nov): no way back of
+ *  its own there, the page has one. */
+export const RecordInPlace = createContext(false);
+
 export function RecordBar({
   title,
   children,
@@ -258,9 +262,10 @@ export function RecordBar({
   back?: { to: string; label: string };
 }) {
   const navigate = useNavigate();
+  const inPlace = useContext(RecordInPlace);
   return (
     <div className="mx-auto w-full max-w-[800px] print:hidden">
-      {back ? (
+      {inPlace ? null : back ? (
         <Link
           to={back.to}
           className="mb-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-ink"
