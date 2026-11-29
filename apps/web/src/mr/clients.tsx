@@ -50,6 +50,7 @@ const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
   patient: "patient",
 };
 const isFieldKind = (tab: ClientTab): tab is ClientKind => (CLIENT_KINDS as string[]).includes(tab);
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 /** The page's title for a tab, in the words the field's "Whom are you going to see?" uses (28 Nov,
  *  the walk: Team today's "Doctors" and "Firms" opened pages titled "KOLs" and "KBLs"). The tabs
  *  keep the MedReps' own words. */
@@ -327,7 +328,7 @@ export function MrClientsPage() {
             { label: "Add order", hidden: !member, onPick: () => navigate(`/orders/new?customer=${picked.id}`) },
             { label: "Hand to PAP", hint: "a guarantee letter", hidden: !member || !picked.patient || picked.papOpen, onPick: () => navigate(`/orders/new?customer=${picked.id}&pap=1`) },
             { label: "View last five visits", hidden: picked.patient, onPick: () => setLastFive(picked.id) },
-            { label: "Call history", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
+            { label: "Visits and phone calls", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
             {
               label: "Ask to take off the list",
               hidden: picked.patient || mr.data?.access !== "mr" || scope !== "mine",
@@ -427,7 +428,7 @@ function CallLines({ visits, phone }: { visits: VisitPage["history"]; phone: Pho
   ].sort((a, b) => b.at - a.at);
   if (!items.length)
     return (
-      <EmptyState art={<NoInvoicesArt size={72} />} title="No calls yet.">
+      <EmptyState art={<NoInvoicesArt size={72} />} title="No visit or phone call yet.">
         Visits and phone calls to this customer show here.
       </EmptyState>
     );
@@ -724,8 +725,10 @@ export function FieldPanel({ data }: { data: ClientPage }) {
             <span className="block">{c.visitsAMonth ?? "—"}</span>
           )}
           <span className="block text-[12px] text-slate-500">
-            {data.calls} {data.calls === 1 ? "call" : "calls"} in all
-            {data.phoneCalls ? ` (${data.phoneCalls} by phone)` : ""}
+            {/* Visits are visits and a phone call a phone call (Aryan, 29 Nov: "a call is a phone
+                call"); the same figures as before (calls in all, of them by phone). */}
+            {plural(data.calls - data.phoneCalls, "visit")} closed
+            {data.phoneCalls ? ` and ${plural(data.phoneCalls, "phone call")}` : ""} in all
           </span>
         </Info>
         <Info label="Place">{c.pin ? <a className="text-sky-700 hover:underline" href={directions(c)} target="_blank" rel="noreferrer">Pinned · directions</a> : "Not pinned yet (pinned from a check-in)"}</Info>
@@ -736,9 +739,9 @@ export function FieldPanel({ data }: { data: ClientPage }) {
       </div>
       <div>
         <div className="mb-1 flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold text-slate-900">{showCalls ? "Call history" : "Last five visits"}</h3>
+          <h3 className="text-[13px] font-semibold text-slate-900">{showCalls ? "Visits and phone calls" : "Last five visits"}</h3>
           <button type="button" onClick={() => setShowCalls(!showCalls)} className="text-xs font-semibold text-sky-700 hover:underline">
-            {showCalls ? "Last five visits" : "Call history"}
+            {showCalls ? "Last five visits" : "Visits and phone calls"}
           </button>
         </div>
         {showCalls ? (

@@ -171,7 +171,14 @@ export async function clientsIn(
           and v.day >= ${`${today.slice(0, 7)}-01`}::date)) as row
       ${clientFrom} where c.active and c.kind in ${kindsOf(kind)} and not ${offList} and ${seen(me)}
         ${cities.length ? sql`and ${TOWN_KEY} in (${sql.join(cities.map((one) => sql`${one}`), sql`, `)})` : sql``}
-        ${find ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`})` : sql``}
+        ${
+          // A doctor by his PRC number too, as All my customers finds him (29 Nov: typed before adding
+          // him as a new doctor, the one already on the list shows).
+          find
+            ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`}
+                or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`}))`
+            : sql``
+        }
       order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit 300`,
   );
   return found.map((one) => one.row);

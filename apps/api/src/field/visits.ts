@@ -318,7 +318,7 @@ export async function reportVisit(
     if (visit.status !== "planned")
       throw new Refusal(409, "invalid", "That visit is already closed.");
     if (!visit.checkedInAt)
-      throw new Refusal(400, "invalid", "Check in at the doctor first, then report the call.");
+      throw new Refusal(400, "invalid", "Check in at the doctor first, then report the visit.");
     if (ids.size) {
       const found = await rows<{ id: number }>(
         tx,

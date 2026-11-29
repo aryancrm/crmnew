@@ -103,7 +103,7 @@ export function RxRoute({ limit = ROUTE_MOST }: { limit?: number }) {
             const page = `/customers/${doctor.customerId}`;
             const phone = doctor.phone && doctor.phone.replace(/\D/g, "").length >= 7 ? doctor.phone.replace(/\s/g, "") : null;
             return (
-              // The whole row opens the doctor; the call and Log the call keep their own jobs.
+              // The whole row opens the doctor; the phone and Visit keep their own jobs.
               <li key={doctor.customerId} onClick={open(page)} className="flex cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-slate-50/70">
                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">{n + 1}</span>
                 {/* Name and reason wrap on a phone rather than cut (the reason is the point). */}
@@ -134,12 +134,14 @@ export function RxRoute({ limit = ROUTE_MOST }: { limit?: number }) {
                     to={`/visits/${visit.id}`}
                     className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${visit.status === "done" ? "text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50" : "bg-brand text-white hover:bg-brand-dark"}`}
                   >
-                    {visit.status === "done" ? "Seen today" : visit.status === "planned" ? "Open the call" : "Today's visit"}
+                    {visit.status === "done" ? "Seen today" : visit.status === "planned" ? "Open the visit" : "Today's visit"}
                   </Link>
                 ) : (
-                  // Today's visit to this doctor on My day, picked already (28 Nov).
+                  // Today's visit to this doctor on My day, picked already (28 Nov). "Visit", as the top
+                  // button's "Visit a doctor" (Aryan, 29 Nov: a "call" is a phone call to him; that is
+                  // logged on the doctor's own page).
                   <Link to={`/field?call=${doctor.customerId}`} className="shrink-0 rounded-lg bg-brand px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap text-white hover:bg-brand-dark">
-                    Log the call
+                    Visit
                   </Link>
                 )}
               </li>

@@ -9,17 +9,24 @@
 // lists (joined by the doctor's record); a tier tile opens that tier (?tier=, the Home's tier links
 // too); the light says what it is about, orders ("On track" stood beside "never visited" and read
 // like visits); a doctor's last order and refill count the patients he sent (/api/rx/day).
+//
+// 29 Nov, later (Aryan: "My doctors and My prescriptions: why two separate pages?"): one page. An
+// Rx CHC switches between Doctors (all of the above) and Prescriptions (what My prescriptions
+// showed, the same figures); on each doctor's row his month by way says what is not paid yet, and a
+// way pressed opens his orders on it (the patients he sent among them).
 
 import type { HqDoctor, MyHqDoctors, RxChase, RxDay, RxField } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { HeartHandshake, Phone } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, HeartHandshake, Phone } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
 import { EmptyState } from "../no-results";
-import { History } from "../team/headquarters";
-import { CARD, count, Dialog, dayLabel, PageHead, PageState, Problem, peso, useAction, useOpenOnPress } from "../ui";
+import { type DoctorWay, History } from "../team/headquarters";
+import { CARD, count, Dialog, dayLabel, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
+import { MyPrescriptions } from "./rx-business";
 // Today's route and /api/rx/day's one cache are My day's shared file (one route for My day and the
 // Home, 29 Nov).
 import { useRxDay } from "./rx-route";
@@ -184,8 +191,8 @@ function Fact({ label, value, warn }: { label: string; value: string; warn?: boo
 }
 
 /** The doctors to chase, at the top of My doctors (29 Nov): ordered last month, not yet this month,
- *  through his HQ, the most first. A row opens the doctor's orders (My prescriptions' box); Log the
- *  call opens today's visit to them on My day. */
+ *  through his HQ, the most first. A row opens the doctor's orders (the Prescriptions part's
+ *  window); Visit opens today's visit to them on My day. */
 function ToChase({ chase, today, onDoctor }: { chase: RxChase[]; today: string; onDoctor: (one: RxChase) => void }) {
   const last = monthWord(lastMonthOf(today));
   const now = monthWord(today.slice(0, 7));
@@ -228,9 +235,11 @@ function ToChase({ chase, today, onDoctor }: { chase: RxChase[]; today: string; 
                   <Phone className="size-3.5" />
                 </a>
               )}
+              {/* Today's visit to them on My day, as the route's Visit (a phone call is logged on the
+                  doctor's own page). */}
               {one.customerId !== null && (
                 <Link to={`/field?call=${one.customerId}`} className="shrink-0 rounded-lg bg-brand px-2 py-1 text-[12px] font-semibold text-white">
-                  Log the call
+                  Visit
                 </Link>
               )}
             </li>
@@ -241,39 +250,115 @@ function ToChase({ chase, today, onDoctor }: { chase: RxChase[]; today: string; 
   );
 }
 
-/** A doctor's money this month by way, from My prescriptions' lists (the same figures). */
-type Ways = { referral: HqDoctor["month"] | null; dispense: HqDoctor["month"] | null };
+/** A doctor on each of the HQ's two lists (the Prescriptions part's, the same figures): the patients
+ *  he sent (referral) and what he bought (dispense), the month's, and what is not paid yet. */
+type Ways = { referral: HqDoctor | null; dispense: HqDoctor | null };
 
-function WaysBox({ ways, month }: { ways: Ways; month: string }) {
-  const part = (label: string, colour: string, value: HqDoctor["month"] | null) => (
-    <span className="min-w-0 px-2.5 py-1.5">
-      <span className="flex items-center gap-1 text-[11px] text-slate-500">
-        <span className={`size-2 rounded-full ${colour}`} aria-hidden="true" />
-        {label} · {month}
-      </span>
-      <span className="block text-[12.5px] text-slate-700 tabular-nums">
-        {value && value.orders > 0 ? (
-          <>
-            <b className="text-slate-900" title={exactPeso(value.value)}>
-              {shortPeso(value.value)}
-            </b>{" "}
-            · {plural(value.orders, "order")}
-          </>
-        ) : (
-          "—"
+/** A doctor's month by way on his row, and what is still not paid on that way's orders (as the
+ *  Prescriptions part says it); a way pressed opens his orders on it, the patients he sent among
+ *  them (29 Nov: My prescriptions and My doctors one page). */
+function WaysBox({ ways, month, onWay }: { ways: Ways; month: string; onWay: (doctor: HqDoctor, way: DoctorWay) => void }) {
+  const part = (way: DoctorWay, label: string, colour: string, doctor: HqDoctor | null) => {
+    const value = doctor?.month;
+    const inner = (
+      <>
+        <span className="flex items-center gap-1 text-[11px] text-slate-500">
+          <span className={`size-2 rounded-full ${colour}`} aria-hidden="true" />
+          {label} · {month}
+          {/* It opens his orders on this way: said by the arrow. */}
+          {doctor && <ChevronRight className="ml-auto size-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+        </span>
+        <span className="block text-[12.5px] text-slate-700 tabular-nums">
+          {value && value.orders > 0 ? (
+            <>
+              <b className="text-slate-900" title={exactPeso(value.value)}>
+                {shortPeso(value.value)}
+              </b>{" "}
+              · {plural(value.orders, "order")}
+            </>
+          ) : (
+            "—"
+          )}
+        </span>
+        {doctor && doctor.pending >= 100 && (
+          <span className="block text-[11.5px] font-semibold text-amber-700 tabular-nums" title={exactPeso(doctor.pending)}>
+            {shortPeso(doctor.pending)} not paid yet
+          </span>
         )}
-      </span>
-    </span>
-  );
+      </>
+    );
+    // A way with orders opens them (the 12 months' too); one with none has nothing to open.
+    return doctor ? (
+      <button
+        type="button"
+        onClick={() => onWay(doctor, way)}
+        className="flex min-w-0 flex-col justify-start px-2.5 py-1.5 text-left hover:bg-slate-50"
+        title={`${label}: all the orders`}
+      >
+        {inner}
+      </button>
+    ) : (
+      <span className="min-w-0 px-2.5 py-1.5">{inner}</span>
+    );
+  };
   return (
     <span className="mt-1.5 grid grid-cols-2 divide-x divide-slate-200 rounded-lg border border-slate-200">
-      {part("Referral", "bg-emerald-600", ways.referral)}
-      {part("Dispense", "bg-teal-600", ways.dispense)}
+      {part("referral", "Referral", "bg-emerald-600", ways.referral)}
+      {part("dispense", "Dispense", "bg-teal-600", ways.dispense)}
     </span>
   );
 }
 
+type Part = "doctors" | "prescriptions";
+
+/** My doctors, one page (Aryan, 29 Nov: "My doctors and My prescriptions: why two separate
+ *  pages?"): an Rx CHC switches between his doctors (to chase, tiers, visits, each doctor's month by
+ *  way) and his prescriptions (what My prescriptions showed, the same figures: placed · invoiced,
+ *  the two ways, the doctors who wrote, the HQ's doctor lists with "not paid yet"). The
+ *  prescriptions part has its own address (?view=prescriptions; /rx/business opens it too). A
+ *  lead or head reading his own day has the doctors only, as before. */
 export function RxDoctorsPage() {
+  const me = useMe().data;
+  const [params, setParams] = useSearchParams();
+  const rxChc = me?.role === "medrep" && me.channel?.code === "RX";
+  const part: Part = rxChc && params.get("view") === "prescriptions" ? "prescriptions" : "doctors";
+  const pick = (next: Part) =>
+    setParams(
+      (now) => {
+        const out = new URLSearchParams(now);
+        out.delete("tier");
+        if (next === "prescriptions") out.set("view", "prescriptions");
+        else out.delete("view");
+        return out;
+      },
+      { replace: true },
+    );
+  const switcher = rxChc ? (
+    <Tabs
+      tabs={[
+        { key: "doctors", label: "Doctors" },
+        { key: "prescriptions", label: "Prescriptions" },
+      ]}
+      value={part}
+      onChange={pick}
+    />
+  ) : null;
+  return part === "prescriptions" ? <PrescriptionsPart switcher={switcher} /> : <DoctorsPart switcher={switcher} />;
+}
+
+/** The prescriptions part: My prescriptions as it was (sellers/rx-business.tsx, the same figures). */
+function PrescriptionsPart({ switcher }: { switcher: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-5xl">
+      <PageHead title="My doctors" sub="This month's sales through your doctors: the patients they sent (referral) and what they bought (dispense).">
+        {switcher}
+      </PageHead>
+      <MyPrescriptions />
+    </div>
+  );
+}
+
+function DoctorsPart({ switcher }: { switcher: ReactNode }) {
   const queries = useQueryClient();
   const query = useRxDay();
   // My prescriptions' two lists, for each doctor's month by way (one figure on both pages).
@@ -283,7 +368,8 @@ export function RxDoctorsPage() {
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const [picked, setShow] = useState<"listed" | "others" | null>(null);
-  const [window, setWindow] = useState<{ key: string; name: string } | null>(null);
+  // A doctor's orders window: from To chase (all of them), or a way pressed on his row (that way's).
+  const [window, setWindow] = useState<{ key: string; name: string; hospital: string | null; way: DoctorWay | null } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="your doctors" />;
   const asked = Number(params.get("tier"));
@@ -309,7 +395,8 @@ export function RxDoctorsPage() {
     ["dispense", hq.data?.dispense ?? []],
   ] as const)
     for (const one of list)
-      if (one.customerId) money.set(one.customerId, { ...(money.get(one.customerId) ?? { referral: null, dispense: null }), [way]: one.month });
+      if (one.customerId) money.set(one.customerId, { ...(money.get(one.customerId) ?? { referral: null, dispense: null }), [way]: one });
+  const openWay = (doctor: HqDoctor, way: DoctorWay) => setWindow({ key: doctor.key, name: doctor.name, hospital: doctor.hospital, way });
   const month = new Date(`${(hq.data?.month ?? data.today.slice(0, 7))}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
   const waysOf = (doctor: Doctor): Ways => money.get(doctor.customerId) ?? { referral: null, dispense: null };
   // A doctor's tier: 1, 2 or 3, or off the list (the table's and the phone's). Only an Rx CHC keeps
@@ -374,8 +461,10 @@ export function RxDoctorsPage() {
       <PageHead
         title="My doctors"
         sub={`${plural(listed.length, "doctor")} on my list · Tier 1 seen four times a month, Tier 2 twice, Tier 3 once · the list stays with the seat`}
-      />
-      <ToChase chase={data.chase ?? []} today={data.today} onDoctor={(one) => setWindow({ key: one.key, name: one.name })} />
+      >
+        {switcher}
+      </PageHead>
+      <ToChase chase={data.chase ?? []} today={data.today} onDoctor={(one) => setWindow({ key: one.key, name: one.name, hospital: null, way: null })} />
       {/* A tier tile shows that tier's doctors; pressed again, every tier (29 Nov, ?tier=). */}
       <div className="mb-3 grid grid-cols-3 gap-2 sm:gap-3">
         {data.tiers.map((one) => {
@@ -444,7 +533,7 @@ export function RxDoctorsPage() {
             <div className="mt-1 text-[12px] text-slate-600">
               Visits {doctor.tier ? `${doctor.visits}/${doctor.due}` : doctor.visits} · {visitsWord(doctor)}
             </div>
-            <WaysBox ways={waysOf(doctor)} month={month} />
+            <WaysBox ways={waysOf(doctor)} month={month} onWay={openWay} />
             <div className="mt-1.5 text-[12px] text-slate-600">{orderWords(doctor)}</div>
             <div className="mt-2 flex items-center gap-2">
               <span className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Tier</span>
@@ -473,14 +562,31 @@ export function RxDoctorsPage() {
             )}
             {shown.map((doctor) => {
               const ways = waysOf(doctor);
-              const cell = (value: HqDoctor["month"] | null) =>
-                value && value.orders > 0 ? (
-                  <span title={exactPeso(value.value)}>
-                    <b className="text-slate-900">{shortPeso(value.value)}</b> · {plural(value.orders, "order")}
-                  </span>
+              // A way's month, and what is not paid yet on it; pressed, his orders on that way.
+              const cell = (one: HqDoctor | null, way: DoctorWay) => {
+                const value = one?.month;
+                const words =
+                  value && value.orders > 0 ? (
+                    <span title={exactPeso(value.value)}>
+                      <b className="text-slate-900">{shortPeso(value.value)}</b> · {plural(value.orders, "order")}
+                    </span>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  );
+                return one ? (
+                  <button type="button" onClick={() => openWay(one, way)} className="text-left hover:underline">
+                    {words}
+                    {one.pending >= 100 && (
+                      <span className="font-semibold text-amber-700" title={exactPeso(one.pending)}>
+                        {" "}
+                        · {shortPeso(one.pending)} not paid yet
+                      </span>
+                    )}
+                  </button>
                 ) : (
-                  <span className="text-slate-300">—</span>
+                  words
                 );
+              };
               return (
                 // The whole row opens the doctor (28 Nov, review); the tier buttons keep their own job.
                 <tr key={doctor.customerId} onClick={openRow(`/customers/${doctor.customerId}`)} className="cursor-pointer hover:bg-slate-50/60">
@@ -500,11 +606,11 @@ export function RxDoctorsPage() {
                   <td className="px-3 py-2.5 text-[12px] text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <span className="size-2 rounded-full bg-emerald-600" aria-hidden="true" />
-                      {cell(ways.referral)}
+                      {cell(ways.referral, "referral")}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="size-2 rounded-full bg-teal-600" aria-hidden="true" />
-                      {cell(ways.dispense)}
+                      {cell(ways.dispense, "dispense")}
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-slate-600">
@@ -524,7 +630,7 @@ export function RxDoctorsPage() {
           </tbody>
         </table>
       </div>
-      {window && <History doctor={{ key: window.key, name: window.name, hospital: null }} onClose={() => setWindow(null)} mine />}
+      {window && <History doctor={{ key: window.key, name: window.name, hospital: window.hospital }} way={window.way} onClose={() => setWindow(null)} mine />}
     </div>
   );
 }
