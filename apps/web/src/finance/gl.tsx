@@ -2,30 +2,38 @@
 // after the claim, often months later and often less than its letter, and the patient may pay the
 // rest. The PAP person follows each one up and marks what came in, with its proof; Finance confirms
 // each mark against the bank (only then is it a payment) or refuses it, saying why, and alone lets
-// the rest go. One page for both, the CEO and the Admin: every letter by where its money stands.
+// the rest go. One page for both, the CEO and the Admin: every letter by where its money stands,
+// the tabs in the order a letter goes through, opening on the work waiting (else All) and keeping
+// the tab picked in the address, so coming back from an order shows it again (29 Nov, the
+// structure check: it opened on "Waiting for the agency · 1" beside "Claim to send · 3").
 
 import type { GlMark, GlMoneyList, GlMoneyRow, GlStage, PaymentMethod } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, Dialog, Field, INPUT, PageHead, PageState, Problem, peso, useAction } from "../ui";
 import { HowFields, todayManila, useMoneyAccount } from "./parts";
 
 type Tab = GlStage | "confirm" | "all";
 
+/** In the order a letter goes through: billed at Management's approval, delivered, its claim sent,
+ *  the agency paying (PAP marks the money, Finance confirms it), short or done. */
 const TABS: { key: Tab; label: string; hint: string }[] = [
-  { key: "confirm", label: "To confirm", hint: "Money PAP marked as received: check it in the bank, then confirm it, or say why not." },
-  { key: "claim", label: "Claim to send", hint: "Delivered: the claim goes to the agency (PAP or Finance marks it sent)." },
-  { key: "agency", label: "Waiting for the agency", hint: "Claim sent, nothing paid yet. Agencies take weeks, often months: not the patient's debt meanwhile." },
-  { key: "short", label: "Paid short", hint: "The agency paid less than its letter: the patient pays the rest, or Finance lets it go." },
-  { key: "deliver", label: "Not delivered yet", hint: "The medicine is on its way: the claim goes after the delivery." },
   // Not billed yet (29 Nov, the full check: an order waiting for Management was counted "Still owed"
   // and "on its way"): no invoice, so nothing is owed on it until Management approves it.
   { key: "approve", label: "Not billed yet", hint: "Waiting for Management's approval: no invoice yet, so nothing is owed on it till then." },
+  { key: "deliver", label: "Not delivered yet", hint: "The medicine is on its way: the claim goes after the delivery." },
+  { key: "claim", label: "Claim to send", hint: "Delivered: the claim goes to the agency (PAP or Finance marks it sent)." },
+  { key: "agency", label: "Waiting for the agency", hint: "Claim sent, nothing paid yet. Agencies take weeks, often months." },
+  { key: "confirm", label: "To confirm", hint: "Money PAP marked as received: check it in the bank, then confirm it, or say why not." },
+  { key: "short", label: "Paid short", hint: "The agency paid less than its letter: the patient pays the rest, or Finance lets it go." },
   { key: "done", label: "Done", hint: "Nothing owed." },
   { key: "all", label: "All", hint: "Every guarantee letter." },
 ];
+/** What waits on someone now, the first with any opening the page: money to confirm, a claim to
+ *  send, the rest of a short payment. Nothing waiting: All. */
+const WORK: (GlStage | "confirm")[] = ["confirm", "claim", "short"];
 const AGENCY: Record<string, string> = { dswd: "DSWD", pcso: "PCSO", ovp: "OVP", op: "OP" };
 const dayWords = (day: string | null) =>
   day
@@ -34,13 +42,19 @@ const dayWords = (day: string | null) =>
 
 export function GlMoneyPage() {
   const query = useQuery({ queryKey: ["finance", "gl"], queryFn: () => api<GlMoneyList>("/api/finance/gl") });
-  const [picked, setPicked] = useState<Tab | null>(null);
+  const [params, setParams] = useSearchParams();
+  const picked = TABS.find((one) => one.key === params.get("tab"))?.key ?? null;
+  const setPicked = (key: Tab) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", key);
+    setParams(next, { replace: true });
+  };
   const [marking, setMarking] = useState<GlMoneyRow | null>(null);
   const [confirming, setConfirming] = useState<{ row: GlMoneyRow; mark: GlMark } | null>(null);
   const [refusing, setRefusing] = useState<GlMark | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the guarantee letters" />;
-  const tab: Tab = picked ?? (data.counts.confirm > 0 ? "confirm" : "agency");
+  const tab: Tab = picked ?? WORK.find((key) => data.counts[key] > 0) ?? "all";
   const shown = data.rows.filter((row) =>
     tab === "all" ? true : tab === "confirm" ? row.marks.some((mark) => mark.state === "waiting") : row.stage === tab,
   );
@@ -49,7 +63,7 @@ export function GlMoneyPage() {
     <div className="mx-auto max-w-[80rem]">
       <PageHead
         title="Guarantee letters"
-        sub="The medicine goes first; the agency pays later, often months later and often less than its letter. PAP marks what comes in, Finance confirms it against the bank."
+        sub="The medicine goes first; the agency's money comes later, often months later and often less than its letter. PAP marks what comes in, Finance confirms it against the bank."
       />
       <div className="mb-3 flex flex-wrap gap-1.5" role="tablist">
         {TABS.map((one) => {
@@ -129,17 +143,10 @@ function Row({
             {row.orderCode}
           </Link>
           <div className="font-medium text-slate-900">{row.patient}</div>
+          {/* The order and the letter say which it is: no case number beside them (29 Nov). */}
           <div className="text-[11px] text-slate-500">
             {row.papBy ? `PAP: ${row.papBy}` : "PAP"}
             {row.seller ? ` · sale: ${row.seller}` : ""}
-            {row.leadId ? (
-              <>
-                {" · "}
-                <Link to={`/leads/${row.leadId}`} className="hover:underline">
-                  {row.caseCode}
-                </Link>
-              </>
-            ) : null}
           </div>
         </td>
         <td className="px-3 py-2">

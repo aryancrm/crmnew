@@ -6,6 +6,13 @@ import { type SQL, sql } from "drizzle-orm";
  *  an order Management let skip Finance is left as it was. */
 export const awaitingPaymentSql = sql`(i.terms = 'advance' and o.finance_check and o.finance_checked_at is null)`;
 
+/** An advance payment Finance can check now (aliases `i`, `o`): money still to come in on its open
+ *  invoice, the order at Finance's payment check. One on hold waits for the hold's answer first: it
+ *  is on Finance's On hold tab, not its Needs you (29 Nov, the structure check: the Home said "2
+ *  advance payments wait" over a list of 1). Finance's Home, its morning reminder and that
+ *  reminder's line under Needs you read this one rule. */
+export const advanceAtCheckSql = sql`(i.status = 'open' and i.total > i.paid and ${awaitingPaymentSql} and o.status = 'finance_check')`;
+
 /** A guarantee letter's order (alias `o`): its type, or the PAP case it came from. Never null (an
  *  order with no type would make it so, and hide every other debt where it is or-ed in). A
  *  guarantee letter is one way of paying among the others (Aryan, 29 Nov: "it is just one way"). */

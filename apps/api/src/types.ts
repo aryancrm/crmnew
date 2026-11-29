@@ -3674,11 +3674,15 @@ export type FinanceOrderCard = {
 
 /** The advance payments waiting for Finance's money check (29 Nov, Aryan: "a reminder for advance
  *  money waiting for Finance's check: yes"): how many, the money, the oldest's wait in office hours
- *  (minutes), and each order, the oldest first (at most 50). */
+ *  (minutes), and each order, the oldest first (at most 50). Only the orders at Finance's check, the
+ *  ones its Home's Needs you lists; those on hold apart (`held`). */
 export type AdvanceToCheck = {
   count: number;
   amount: number;
   oldestMinutes: number;
+  /** Advance payments not checked yet whose order is on hold (Finance's On hold tab): not in
+   *  `count`, so the Home can say "1 more is on hold". */
+  held: number;
   orders: {
     id: number;
     code: string;
