@@ -102,12 +102,12 @@ export async function salesVsTarget(db: Database, me: Me, asked: { month?: strin
     rows<{ name: string; qty: number; value: number }>(
       db,
       sql`select name, sum(qty)::float8 as qty, sum(value)::float8 as value from (
-          select m.name || coalesce(' ' || m.strength, '') as name, oi.qty::numeric as qty,
+          select medicine_label(m.name, m.strength) as name, oi.qty::numeric as qty,
             round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end) as value
           from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
           where i.status <> 'cancelled' and i.issued_on between ${first}::date and ${day}::date and o.seat_id in (${hqSeats})
           union all
-          select coalesce(m.name || coalesce(' ' || m.strength, ''), nullif(trim(l.item_name), ''), 'Not named'), coalesce(l.qty, 0), round(coalesce(l.amount, 0) * d.fx_rate)
+          select coalesce(medicine_label(m.name, m.strength), nullif(trim(l.item_name), ''), 'Not named'), coalesce(l.qty, 0), round(coalesce(l.amount, 0) * d.fx_rate)
           from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
             join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
           where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.voided_at is null

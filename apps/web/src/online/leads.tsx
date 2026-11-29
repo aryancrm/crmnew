@@ -93,6 +93,9 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const q = params.get("q") ?? "";
   // What a Home figure counted, when it opened the desk (Codex's review, 28 Nov).
   const only = Object.hasOwn(ONLY, params.get("only") ?? "") ? (params.get("only") as string) : "";
+  // One month's enquiries (by first contact), as the CEO's "Enquiries this month" counts them (29 Nov,
+  // the full check: its figure opened every month's). The desk's address already took it.
+  const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : "";
   const view: DeskView =
     params.get("view") === "table" ? "table" : params.get("view") === "board" ? "board" : "cards";
   const sort = deskSortOf(params.get("sort"));
@@ -136,6 +139,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
     shown: shown ? String(shown) : "",
     desk: pap ? "pap" : "",
     only,
+    month,
   }).toString();
   const query = useQuery({
     queryKey: ["leads", "desk", search],
@@ -211,6 +215,17 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
       </div>
 
       <div className="mt-4 space-y-4">
+        {/* One month's, as the figure that opened it counted them, with the way back to every month. */}
+        {month && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+            <span>
+              Came in {data.months.find((one) => one.key === month)?.label ?? month} · {count(data.total)}
+            </span>
+            <button type="button" onClick={() => set({ month: "" })} className="font-semibold underline underline-offset-2">
+              Show every month
+            </button>
+          </div>
+        )}
         {/* Only what the Home's figure counted, with the way back to every enquiry. */}
         {only && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
