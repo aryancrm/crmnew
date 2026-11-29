@@ -676,8 +676,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         position: words(120),
         salary: pesos,
         allowance: pesos,
-        loginEmail: z.string().max(200),
-        password: z.string().max(200),
+        accountId: z.number({ error: "Pick the account the Admin made for them." }).int().positive("Pick the account the Admin made for them."),
       }),
     );
     return c.json(await addJoiner(db, c.get("me"), input));

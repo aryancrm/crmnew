@@ -50,6 +50,7 @@ import {
   Megaphone,
   MessagesSquare,
   NotebookPen,
+  KeyRound,
   Network,
   PackageCheck,
   PackageX,
@@ -1655,6 +1656,10 @@ function ownDesk(me: Me): Space {
           { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
           { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
+          // The org chart is HR's (docs/PLAN.md 33): its teams and seats, who sits where, moves.
+          { to: "/people", label: "Org chart", icon: Network },
+          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+          { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1734,6 +1739,9 @@ function ownDesk(me: Me): Space {
                   // has the same chart ("Org chart") and every team ("Every team"); Channels stays
                   // the Admin's page.
                   { to: "/company/map", label: "Map", icon: MapPin },
+                  // The CEO's yes or no on a team's ask for people (docs/PLAN.md 33); HR builds it.
+                  { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
+                  { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
@@ -1818,17 +1826,12 @@ function adminPanel(me: Me): Space {
         items: [
           { to: "/", label: "Channels", icon: Network },
           // The same tree the CEO has: who is under whom, changed from a box's panel.
+          // The tree to open anyone's screen from: to look, or to act after its own password
+          // again (docs/PLAN.md 33). Building it and moving people in it are HR's.
           { to: "/company/sales", label: "Company tree", icon: Network },
+          // The accounts: empty shells HR gives to people, logins, passwords, sessions, two-step.
+          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
           { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/people", label: "Teams & people", icon: Users },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          {
-            to: "/people?tab=requests",
-            label: "Asks for people",
-            icon: UserPlus,
-            badge: "orgRequests",
-          },
           { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/targets", label: "Targets", icon: Target },
           // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
@@ -1854,7 +1857,6 @@ function adminPanel(me: Me): Space {
     ],
   };
 }
-const ADMIN_PANEL_PATHS = ["/people"];
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
@@ -1862,10 +1864,8 @@ export function spaceFor(me: Me, pathname: string): Space {
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
-  if (me.role === "ceo")
-    return under(pathname, ADMIN_PANEL_PATHS)
-      ? { ...adminPanel(me), back: { to: "/", label: `Back to ${me.roleLabel}` } }
-      : desk;
+  // The CEO sees the business (docs/PLAN.md 33): its own sidebar everywhere, the chart read only.
+  if (me.role === "ceo") return desk;
   // A page the person's own sidebar lists (Management's "Medicines & stock", say) keeps that
   // sidebar: following one's own link never swaps the menu for another app's.
   const listed = desk.groups.some((group) =>

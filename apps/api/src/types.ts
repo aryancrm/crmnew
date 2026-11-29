@@ -4948,6 +4948,8 @@ export type HrRecordInput = Partial<{
 export type JoinerForm = {
   today: string;
   seats: { id: number; title: string; team: string; channel: string | null; area: string | null }[];
+  /** The accounts the Admin made and nobody holds yet (docs/PLAN.md 33): HR pairs one with the joiner. */
+  accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
 /** A new joiner. HR types the login email and password they hand over; nothing is sent. */
@@ -4962,8 +4964,8 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  loginEmail: string;
-  password: string;
+  /** The Admin's account the joiner is given (docs/PLAN.md 33): its login and password are the Admin's. */
+  accountId: number;
 };
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
@@ -8485,3 +8487,26 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 /** `link` only when the email didn't go, for the Admin to pass on. */
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
+
+/** The Admin's accounts page (docs/PLAN.md 33): each login, who holds it, its security. */
+export type AdminAccount = {
+  id: number;
+  name: string;
+  email: string | null;
+  role: Role;
+  roleLabel: string;
+  active: boolean;
+  /** Nobody holds it yet: HR gives it to a joiner. */
+  open: boolean;
+  seat: string | null;
+  employeeCode: string | null;
+  twoStep: boolean;
+  lastSignInAt: string | null;
+  madeAt: string;
+  /** A one-time password waits to be changed at the first sign-in. */
+  mustChangePassword: boolean;
+  lockedUntil: string | null;
+  sessions: number;
+};
+
+export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };

@@ -84,7 +84,7 @@ describe("signatures", () => {
 
 describe("printouts", () => {
   let leaveId = 0;
-  it("open for an approved leave only, to the person, the approver, HR, the CEO and the Admin", async () => {
+  it("open for an approved leave only, to the person, the approver, HR and the CEO", async () => {
     const body = new FormData();
     for (const [key, value] of Object.entries({ kind: "lwop", from: soon[0] as string, to: soon[0] as string, reason: "Errand" }))
       body.set(key, value);
@@ -92,9 +92,9 @@ describe("printouts", () => {
     leaveId = ((await asked.json()) as { id: number }).id;
     expect((await get("ryan", `/api/hr/print/leave/${leaveId}`)).status).toBe(409);
     expect((await send("daniel", `/api/hr/leave/${leaveId}/decide`, { approve: true })).status).toBe(200);
-    for (const who of ["ryan", "daniel", "helen", "naresh", "admin"])
+    for (const who of ["ryan", "daniel", "helen", "naresh"])
       expect((await get(who, `/api/hr/print/leave/${leaveId}`)).status).toBe(200);
-    for (const who of ["jane", "irene", "sarla"])
+    for (const who of ["jane", "irene", "sarla", "admin"])
       expect((await get(who, `/api/hr/print/leave/${leaveId}`)).status).toBe(403);
     expect((await get("helen", "/api/hr/print/leave/999999")).status).toBe(404);
   });
@@ -128,9 +128,9 @@ describe("printouts", () => {
     const { id } = (await made.json()) as { id: number };
     expect((await get("ryan", `/api/hr/print/form/${id}`)).status).toBe(409);
     expect((await send("helen", `/api/hr/forms/${id}/decide`, { approve: true })).status).toBe(200);
-    for (const who of ["ryan", "daniel", "helen", "naresh", "admin"])
+    for (const who of ["ryan", "daniel", "helen", "naresh"])
       expect((await get(who, `/api/hr/print/form/${id}`)).status).toBe(200);
-    expect((await get("jane", `/api/hr/print/form/${id}`)).status).toBe(403);
+    for (const who of ["jane", "admin"]) expect((await get(who, `/api/hr/print/form/${id}`)).status).toBe(403);
     const paper = await read<Printout>("ryan", `/api/hr/print/form/${id}`);
     expect(paper.title).toBe("Overtime Requisition Form");
     expect(paper.fields).toEqual(

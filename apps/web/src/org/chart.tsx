@@ -260,18 +260,21 @@ function Box({ node, hit, unfolded, onFold, open }: { node: Node; hit: boolean; 
           items={
             holder
               ? [
-                  { label: "See their screens (read only)", icon: <Eye size={14} />, onClick: () => lookAs(holder.personId) },
-                  {
-                    label: "Give a new password…",
-                    icon: <KeyRound size={14} />,
-                    onClick: () => {
-                      // The API makes a new password: their old one stops working at once.
-                      if (!window.confirm(`Give ${holder.name} a new password? Their old one stops working and they are signed out.`)) return;
-                      run(`/api/org/people/${holder.personId}/password`, (answer) => open({ kind: "login", name: holder.name, login: answer as OrgLogin }));
-                    },
-                  },
+                  // Screens, passwords and two-step are the Admin's (docs/PLAN.md 33).
                   ...(admin
-                    ? [{ label: "Reset two-step sign-in…", icon: <ShieldOff size={14} />, onClick: () => open({ kind: "twoStep", holder }) }]
+                    ? [
+                        { label: "See their screens (act after your password)", icon: <Eye size={14} />, onClick: () => lookAs(holder.personId) },
+                        {
+                          label: "Give a new password…",
+                          icon: <KeyRound size={14} />,
+                          onClick: () => {
+                            // The API makes a new password: their old one stops working at once.
+                            if (!window.confirm(`Give ${holder.name} a new password? Their old one stops working and they are signed out.`)) return;
+                            run(`/api/org/people/${holder.personId}/password`, (answer) => open({ kind: "login", name: holder.name, login: answer as OrgLogin }));
+                          },
+                        },
+                        { label: "Reset two-step sign-in…", icon: <ShieldOff size={14} />, onClick: () => open({ kind: "twoStep", holder }) },
+                      ]
                     : []),
                   { label: "Someone covers (leave)", onClick: () => open({ kind: "cover", seat }) },
                   { label: "No longer with us…", icon: <UserMinus size={14} />, danger: true, onClick: () => open({ kind: "leave", holder }) },

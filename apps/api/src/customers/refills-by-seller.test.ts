@@ -71,7 +71,7 @@ beforeAll(async () => {
   // An Online desk seat under the MD Telesales coach, with its own HQ, as Mary Jane's and Rachelle's.
   const [naresh] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'naresh@2mg.test'`);
   const [telesales] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where name = 'MD Telesales' and active`);
-  const odette = await addPerson(db, { id: naresh?.id, name: "Naresh", role: "ceo" } as Me, {
+  const odette = await addPerson(db, { id: naresh?.id, name: "Naresh", role: "hr" } as Me, {
     name: "Odette",
     email: "odette@2mg.test",
     password: PASSWORD,

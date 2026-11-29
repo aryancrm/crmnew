@@ -63,7 +63,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "admin", "daniel", "ryan", "sarla", "vanessa"])
+  for (const name of ["helen", "naresh", "admin", "daniel", "ryan", "sarla", "vanessa"])
     await signIn(name, `${name}@2mg.test`, PASSWORD);
 });
 
@@ -86,12 +86,14 @@ describe("the company's tree", () => {
     expect((await me("sarla")).reportsTo?.name).toBe("Naresh");
     // Only the CEO and the Admin change the tree.
     expect((await get("daniel", "/api/org")).status).toBe(403);
-    expect((await read<OrgTree>("admin", "/api/org")).can.change).toBe(true);
+    // HR changes the chart; the Admin and the CEO read it (docs/PLAN.md 33).
+    expect((await read<OrgTree>("helen", "/api/org")).can.change).toBe(true);
+    expect((await read<OrgTree>("admin", "/api/org")).can.change).toBe(false);
   });
 
   it("adds a MedRep with a login, an area and a boss in one step", async () => {
     const ncr1 = await unitNamed("NCR 1");
-    const response = await send("naresh", "/api/org/people", {
+    const response = await send("helen", "/api/org/people", {
       name: "Lito Cruz",
       email: "Lito@2mg.test",
       phone: "0917 555 0101",
@@ -120,7 +122,7 @@ describe("the company's tree", () => {
         .response.status,
     ).toBe(200);
     // The same email can't sign in twice.
-    const twice = await send("naresh", "/api/org/people", {
+    const twice = await send("helen", "/api/org/people", {
       name: "Someone",
       email: "lito@2mg.test",
       unitId: ncr1?.id,
@@ -131,7 +133,7 @@ describe("the company's tree", () => {
     expect(await fieldOf(twice)).toBe("email");
     // An area another seat holds can't be given again.
     const pasay = (await tree()).areas.find((area) => area.name === "HOS | Pasay");
-    const taken = await send("naresh", "/api/org/seats", {
+    const taken = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -140,7 +142,7 @@ describe("the company's tree", () => {
     expect(taken.status).toBe(409);
     expect(await fieldOf(taken)).toBe("areaId");
     // A team takes one lead seat.
-    const lead = await send("naresh", "/api/org/seats", {
+    const lead = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "Second lead",
       module: "team_lead",
@@ -149,17 +151,17 @@ describe("the company's tree", () => {
     expect(lead.status).toBe(409);
     // The screens follow the place on the tree (20 Nov): a team lead's work only with the seat that
     // leads its team, and a lead seat is never a MedRep's.
-    const leadsNobody = await send("naresh", "/api/org/seats", { unitId: ncr1?.id, title: "Coach beside the lead", module: "team_lead" });
+    const leadsNobody = await send("helen", "/api/org/seats", { unitId: ncr1?.id, title: "Coach beside the lead", module: "team_lead" });
     expect(leadsNobody.status).toBe(400);
     expect(await fieldOf(leadsNobody)).toBe("module");
-    const sellerLeads = await send("naresh", "/api/org/seats", { unitId: ncr1?.id, title: "A MedRep leading", module: "medrep", lead: true });
+    const sellerLeads = await send("helen", "/api/org/seats", { unitId: ncr1?.id, title: "A MedRep leading", module: "medrep", lead: true });
     expect(sellerLeads.status).toBe(400);
   });
 
   it("adds someone under a person from the chart, with their employee ID, and moves them to another team", async () => {
     const ncr1 = await unitNamed("NCR 1");
     const ryanSeat = ncr1?.seats.find((seat) => seat.holder?.name === "Ryan");
-    const response = await send("naresh", "/api/org/people", {
+    const response = await send("helen", "/api/org/people", {
       name: "Chart Person",
       unitId: ncr1?.id,
       title: "MedRep",
@@ -174,12 +176,12 @@ describe("the company's tree", () => {
     const [code] = await rows<{ code: string }>(db, sql`select e.employee_code as code from employee e join person p on p.id = e.person_id where p.name = 'Chart Person'`);
     expect(code?.code).toBe("2MG-0907");
     // The same employee ID can't be given twice.
-    const twice = await send("naresh", "/api/org/people", { name: "Other", unitId: ncr1?.id, title: "MedRep", module: "medrep", employeeCode: "2MG-0907" });
+    const twice = await send("helen", "/api/org/people", { name: "Other", unitId: ncr1?.id, title: "MedRep", module: "medrep", employeeCode: "2MG-0907" });
     expect(twice.status).toBe(409);
     expect(await fieldOf(twice)).toBe("employeeCode");
     // Moved across: to another team, under that team's lead.
     const other = (await tree()).units.find((unit) => unit.kind === "team" && unit.id !== ncr1?.id && unit.seats.some((one) => one.lead && one.holder));
-    const moved = await send("naresh", `/api/org/seats/${added.seatId}`, { unitId: other?.id, reportsToSeatId: null }, "PATCH");
+    const moved = await send("helen", `/api/org/seats/${added.seatId}`, { unitId: other?.id, reportsToSeatId: null }, "PATCH");
     expect(moved.status).toBe(200);
     const after = (await tree()).units.find((unit) => unit.id === other?.id)?.seats.find((one) => one.id === added.seatId);
     expect(after?.boss).toBe(other?.seats.find((one) => one.lead)?.holder?.name);
@@ -188,7 +190,7 @@ describe("the company's tree", () => {
   it("puts the people of a team under whoever fills its empty lead seat", async () => {
     const mindanao = await unitNamed("Mindanao");
     const rep = (await (
-      await send("naresh", "/api/org/people", {
+      await send("helen", "/api/org/people", {
         name: "Ana Reyes",
         email: "ana@2mg.test",
         password: "ana-password-1",
@@ -203,7 +205,7 @@ describe("the company's tree", () => {
     // The team lead's seat is empty: she reports to the division's head meanwhile.
     expect((await me("ana")).reportsTo?.name).toBe("Vanessa");
     const leadSeat = mindanao?.seats.find((seat) => seat.lead);
-    const filled = await send("naresh", "/api/org/people", {
+    const filled = await send("helen", "/api/org/people", {
       name: "Bea Santos",
       email: "bea@2mg.test",
       password: "bea-password-1",
@@ -218,7 +220,7 @@ describe("the company's tree", () => {
     const board = await read<OrderBoard>("bea", "/api/orders/board?desk=all");
     expect(board).toBeTruthy();
     // A filled seat can't be filled again.
-    const again = await send("naresh", "/api/org/people", {
+    const again = await send("helen", "/api/org/people", {
       name: "X",
       email: "x@2mg.test",
       seatId: leadSeat?.id,
@@ -230,7 +232,7 @@ describe("the company's tree", () => {
     const rx = await unitNamed("Prescription Business");
     const lines = (await tree()).units.filter((unit) => unit.parentId === rx?.id);
     const dispensing = lines.find((unit) => unit.name === "Doctor dispensing");
-    await send("naresh", "/api/org/people", {
+    await send("helen", "/api/org/people", {
       name: "Joy Lim",
       email: "joylim@2mg.test",
       password: "joy-password-1",
@@ -248,7 +250,7 @@ describe("the company's tree", () => {
       .find((seat) => seat.holder?.name === "Daniel");
     // A lead's seat isn't covered by someone else (26 Nov: "when the team lead is vacant, supervision
     // goes straight to the one above; it isn't their task"): refused, and Joy stays with Naresh.
-    const cover = await send("naresh", `/api/org/seats/${headSeat?.id}/cover`, {
+    const cover = await send("helen", `/api/org/seats/${headSeat?.id}/cover`, {
       personId: daniel?.holder?.personId,
       until: addDays(todayManila(), 10),
       reason: "Until the RX head joins",
@@ -298,13 +300,15 @@ describe("the company's tree", () => {
     );
     expect(sold?.seatId).toBe(ryanSeat?.id);
 
-    // Nobody marks themselves as left; the Admin can't remove the CEO.
+    // Nobody marks themselves as left; leavers are HR's (docs/PLAN.md 33), and HR can't remove the CEO.
     const naresh = await me("naresh");
-    expect((await send("naresh", `/api/org/people/${naresh.id}/leave`, {})).status).toBe(400);
-    expect((await send("admin", `/api/org/people/${naresh.id}/leave`, {})).status).toBe(403);
+    const helen = await me("helen");
+    expect((await send("helen", `/api/org/people/${helen.id}/leave`, {})).status).toBe(400);
+    expect((await send("naresh", `/api/org/people/${naresh.id}/leave`, {})).status).toBe(403);
+    expect((await send("helen", `/api/org/people/${naresh.id}/leave`, {})).status).toBe(403);
 
     const ryan = await me("ryan");
-    const left = await send("naresh", `/api/org/people/${ryan.id}/leave`, { reason: "Resigned" });
+    const left = await send("helen", `/api/org/people/${ryan.id}/leave`, { reason: "Resigned" });
     expect(left.status).toBe(200);
     expect(((await left.json()) as { vacant: string[] }).vacant).toEqual(["MedRep"]);
     expect((await get("ryan", "/api/me")).status).toBe(401);
@@ -318,7 +322,7 @@ describe("the company's tree", () => {
     expect(seen.rows.map((row) => row.name)).toContain("Pasay General Hospital");
 
     // The next MedRep takes the same seat and finds the area's customers and its orders.
-    await send("naresh", "/api/org/people", {
+    await send("helen", "/api/org/people", {
       name: "Mika Tan",
       email: "mika@2mg.test",
       password: "mika-password-1",
@@ -353,7 +357,7 @@ describe("the company's tree", () => {
       seat: "MedRep",
       unit: "NCR 1",
       endReason: "Resigned",
-      endedBy: "Naresh",
+      endedBy: "Helen",
     });
   });
 
@@ -362,13 +366,13 @@ describe("the company's tree", () => {
     const lito = ncr1?.seats.find((seat) => seat.holder?.name === "Lito Cruz");
     const mindanao = await unitNamed("Mindanao");
     const spare = (await (
-      await send("naresh", "/api/org/seats", {
+      await send("helen", "/api/org/seats", {
         unitId: mindanao?.id,
         title: "MedRep",
         module: "medrep",
       })
     ).json()) as { seatId: number };
-    const moved = await send("naresh", `/api/org/seats/${spare.seatId}/fill`, {
+    const moved = await send("helen", `/api/org/seats/${spare.seatId}/fill`, {
       personId: lito?.holder?.personId,
       reason: "Moved to Mindanao",
     });
@@ -378,16 +382,16 @@ describe("the company's tree", () => {
     const old = (await unitNamed("NCR 1"))?.seats.find((seat) => seat.id === lito?.id);
     expect(old?.holder).toBeNull();
     // A seat with someone in it, or a team with seats, can't be closed; an empty seat can.
-    expect((await send("naresh", `/api/org/seats/${spare.seatId}/close`)).status).toBe(409);
-    expect((await send("naresh", `/api/org/units/${mindanao?.id}/close`)).status).toBe(409);
-    expect((await send("naresh", `/api/org/seats/${lito?.id}/close`)).status).toBe(200);
+    expect((await send("helen", `/api/org/seats/${spare.seatId}/close`)).status).toBe(409);
+    expect((await send("helen", `/api/org/units/${mindanao?.id}/close`)).status).toBe(409);
+    expect((await send("helen", `/api/org/seats/${lito?.id}/close`)).status).toBe(200);
     expect((await unitNamed("NCR 1"))?.seats.some((seat) => seat.id === lito?.id)).toBe(false);
   });
 
   it("gives a new password once, and the old one stops working", async () => {
     const lito = await me("lito");
     const reset = (await (
-      await send("naresh", `/api/org/people/${lito.id}/password`)
+      await send("admin", `/api/org/people/${lito.id}/password`)
     ).json()) as OrgLogin;
     expect(reset.password).toMatch(/^[A-Za-z0-9]{12}$/);
     expect((await get("lito", "/api/me")).status).toBe(401);
@@ -396,7 +400,7 @@ describe("the company's tree", () => {
 
   it("adds a team, and nobody but the CEO and the Admin changes the tree", async () => {
     const hospital = await unitNamed("Hospital Division");
-    const made = await send("admin", "/api/org/units", {
+    const made = await send("helen", "/api/org/units", {
       name: "Visayas",
       kind: "team",
       parentId: hospital?.id,
@@ -404,7 +408,7 @@ describe("the company's tree", () => {
     expect(made.status).toBe(201);
     expect(
       (
-        await send("admin", "/api/org/units", {
+        await send("helen", "/api/org/units", {
           name: "visayas",
           kind: "team",
           parentId: hospital?.id,

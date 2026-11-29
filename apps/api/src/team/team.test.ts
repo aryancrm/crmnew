@@ -67,7 +67,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
+  for (const name of ["helen", "naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
   const [medicine] = await rows<{ id: number }>(
     db,
     sql`select m.id::int as id from medicine m join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'hospital' limit 1`,
@@ -78,7 +78,7 @@ beforeAll(async () => {
 describe("a team lead's team", () => {
   it("is every seat under them, empty ones too, with where their orders stand", async () => {
     const ncr1 = (await tree()).units.find((unit) => unit.name === "NCR 1");
-    await send("naresh", "/api/org/seats", {
+    await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -222,7 +222,7 @@ describe("a team lead's team", () => {
     const sold = await order("ryan", pasay);
     const mindanao = (await tree()).units.find((unit) => unit.name === "Mindanao");
     const spare = (await (
-      await send("naresh", "/api/org/seats", {
+      await send("helen", "/api/org/seats", {
         unitId: mindanao?.id,
         title: "MedRep",
         module: "medrep",
@@ -230,7 +230,7 @@ describe("a team lead's team", () => {
     ).json()) as { seatId: number };
     const ryan = (await read<{ me: Me }>("ryan", "/api/me")).me.id;
     expect(
-      (await send("naresh", `/api/org/seats/${spare.seatId}/fill`, { personId: ryan })).status,
+      (await send("helen", `/api/org/seats/${spare.seatId}/fill`, { personId: ryan })).status,
     ).toBe(200);
     // Ryan now reports to Vanessa (Mindanao has no lead); his Pasay order stays in Daniel's team.
     expect((await read<{ me: Me }>("ryan", "/api/me")).me.reportsTo?.name).toBe("Vanessa");
@@ -280,7 +280,7 @@ describe("a team lead's team", () => {
 describe("the map's territories", () => {
   it("reads each area's cities as places, with who covers it and under whom, in the viewer's scope", async () => {
     const ncr1 = (await tree()).units.find((unit) => unit.name === "NCR 1");
-    const made = await send("naresh", "/api/org/seats", {
+    const made = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -288,7 +288,7 @@ describe("the map's territories", () => {
     });
     expect(made.ok).toBe(true);
     // The Zoho way of writing a place: "Gen San" is General Santos, "Davao South" Davao del Sur.
-    const south = await send("naresh", "/api/org/seats", {
+    const south = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",

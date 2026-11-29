@@ -10,7 +10,7 @@
 
 import { sql } from "drizzle-orm";
 import { openDatabase, rows } from "../src/db/index";
-import { addSeat, fillSeat, updateSeat } from "../src/org/service";
+import { addSeat, fillSeat, updateSeat, asHr } from "../src/org/service";
 import type { Me } from "../src/types";
 
 const apply = process.argv.includes("--apply");
@@ -59,14 +59,14 @@ if (!team || !vanessa) throw new Error("Hospitals' Mindanao team or Vanessa's se
 console.log(`Claire Gallana: active again, District Sales Coach in Hospitals' Mindanao team (${team.id}), reporting to Vanessa.`);
 if (apply) {
   await db.execute(sql`update person set active = true where id = ${claire.id}`);
-  const { seatId } = await addSeat(db, me, {
+  const { seatId } = await addSeat(db, asHr(me), {
     unitId: team.id,
     title: "District Sales Coach – Mindanao",
     module: "team_lead",
     lead: false,
     reportsToSeatId: vanessa.seatId,
   });
-  await fillSeat(db, me, seatId, { personId: claire.id, reason: "In the November 2026 target sheet (Aryan, 19 Nov)" });
+  await fillSeat(db, asHr(me), seatId, { personId: claire.id, reason: "In the November 2026 target sheet (Aryan, 19 Nov)" });
   console.log(`Seat ${seatId} filled.`);
 }
 process.exit(0);

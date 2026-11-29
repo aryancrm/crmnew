@@ -15,7 +15,8 @@ import { type Account, answerGate, caseOf, chatOf, type IncomingFile, keepMessag
 import { graph } from "./graph";
 import { seal, unseal } from "./secrets";
 
-export const CHANNEL_ROLES = ["admin", "ceo"] as const;
+/** The company's online pages and mailboxes: the system's set-up, the Admin's (docs/PLAN.md 33). */
+export const CHANNEL_ROLES = ["admin"] as const;
 
 export type MessengerEvent = {
   sender: { id: string };

@@ -28,7 +28,7 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["admin", "ryan", "sarla"]) {
+  for (const name of ["helen", "admin", "ryan", "sarla"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -140,7 +140,7 @@ describe("targets on seats", () => {
       db,
       sql`insert into person (name, role, password_hash, active) values ('New CHC Cavite', 'medrep', 'x', true) returning id::int as id`,
     );
-    const filled = await post("admin", `/api/org/seats/${cavite?.seatId}/fill`, { personId: person?.id });
+    const filled = await post("helen", `/api/org/seats/${cavite?.seatId}/fill`, { personId: person?.id });
     expect(filled.status, await filled.clone().text()).toBe(200);
     const [carried] = await rows<{ amount: number }>(
       db,

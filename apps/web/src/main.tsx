@@ -23,6 +23,7 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
+import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
 import { Customers } from "./customers/customers";
@@ -252,6 +253,7 @@ createRoot(root).render(
             <Route path="password" element={<ChangePassword />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
             <Route path="admin/sign-ups" element={<AdminSignUps />} />
+            <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />

@@ -27,7 +27,7 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "admin", "daniel", "ryan", "vanessa", "sarla"]) {
+  for (const name of ["helen", "naresh", "admin", "daniel", "ryan", "vanessa", "sarla"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -38,7 +38,7 @@ beforeAll(async () => {
 });
 
 describe("areas", () => {
-  it("are added and changed by the CEO, and take the customers of their cities", async () => {
+  it("are added and changed by HR, and take the customers of their cities", async () => {
     const hosp = (await tree()).channels.find((channel) => channel.code === "HOSP");
     expect(
       (
@@ -49,7 +49,7 @@ describe("areas", () => {
         })
       ).ok,
     ).toBe(true);
-    const made = await send("naresh", "/api/org/areas", {
+    const made = await send("helen", "/api/org/areas", {
       channelId: hosp?.id,
       name: "HOS | Manila",
       cities: ["Manila"],
@@ -59,7 +59,7 @@ describe("areas", () => {
     expect(area).toMatchObject({ cities: ["Manila"], seatId: null, customers: 1 });
     expect(
       (
-        await send("naresh", "/api/org/areas", {
+        await send("helen", "/api/org/areas", {
           channelId: hosp?.id,
           name: "hos | manila",
           cities: [],
@@ -69,7 +69,7 @@ describe("areas", () => {
     expect(
       (
         await send(
-          "naresh",
+          "helen",
           `/api/org/areas/${area?.id}`,
           { cities: ["Manila", "Malabon"] },
           "PATCH",
@@ -155,7 +155,7 @@ describe("a team lead asks for a new person", () => {
         reason: "Hiring",
       })
     ).json()) as { requestId: number };
-    const declined = await send("admin", `/api/org/requests/${asked.requestId}/decide`, {
+    const declined = await send("naresh", `/api/org/requests/${asked.requestId}/decide`, {
       approve: false,
       answer: "Not this quarter",
     });
@@ -205,7 +205,7 @@ describe("a team lead asks for a new region or a new area", () => {
     // A new area, given to a seat of the team that has none (an empty MedRep seat in Visayas).
     expect(
       (
-        await send("naresh", "/api/org/seats", {
+        await send("helen", "/api/org/seats", {
           unitId: visayas?.id,
           title: "MedRep",
           module: "medrep",

@@ -16,7 +16,7 @@ import { allow, Refusal } from "../http";
 import type { Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
 import { sendFromMailbox } from "../online/email";
-import { addPerson, loginDomain, seatLoginOf } from "../org/service";
+import { addPerson, loginDomain, seatLoginOf, asHr } from "../org/service";
 import type { Role } from "../people/roles";
 import type { Me, OrgPersonInput, SignUpInput, SignUpList, SignUpRow, SignUpSent, WelcomeInfo } from "../types";
 import { accountEvent } from "./events";
@@ -236,7 +236,7 @@ export async function acceptSignUp(
   if (asked.status !== "pending") throw new Refusal(409, "not_now", "That sign-up was decided already.");
 
   let token = "";
-  await addPerson(db, me, { ...job, name: shownName(asked), email: asked.email, phone: asked.phone }, async (tx, made) => {
+  await addPerson(db, asHr(me), { ...job, name: shownName(asked), email: asked.email, phone: asked.phone }, async (tx, made) => {
     if (NOT_BY_SIGN_UP.includes(made.module))
       throw new Refusal(400, "invalid", "A CEO or Admin login isn't given by sign-up. Add them from Teams & people.", "module");
     // An address shaped like a seat's login would be typed into that seat's sign-in.

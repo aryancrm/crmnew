@@ -40,7 +40,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "admin"]) {
+  for (const name of ["helen", "ryan", "sarla", "admin"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -138,7 +138,7 @@ describe("an order's Division", () => {
       sql`select u.id::int as id from org_unit u join org_unit p on p.id = u.parent_id
         where p.name = 'Prescription Business' and u.name = 'Doctor dispensing' limit 1`,
     );
-    await addPerson(db, { id: ceo?.id, name: ceo?.name, role: "ceo" } as Me, {
+    await addPerson(db, { id: ceo?.id, name: ceo?.name, role: "hr" } as Me, {
       name: "Rhea Taft",
       email: "rhea@2mg.test",
       unitId: line?.id as number,
@@ -236,7 +236,7 @@ describe("an order's Division", () => {
     // Ryan is given a second seat: B2B's CRR (an account that handles two).
     const tree = await read<OrgTree>("admin", "/api/org");
     const b2b = tree.units.find((unit) => unit.channel?.code === "B2B");
-    const seat = await post("admin", "/api/org/seats", { unitId: b2b?.id, title: "CRR", module: "medrep" });
+    const seat = await post("helen", "/api/org/seats", { unitId: b2b?.id, title: "CRR", module: "medrep" });
     expect(seat.status, await seat.clone().text()).toBe(201);
     const [made] = await rows<{ id: number }>(db, sql`select max(id)::int as id from seat`);
     await db.execute(

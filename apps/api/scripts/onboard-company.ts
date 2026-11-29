@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../src/db/index";
-import { addPerson, addSeat, addUnit, fillSeat, fillSeatLogins, projectOrg, updateUnit } from "../src/org/service";
+import { addPerson, addSeat, addUnit, fillSeat, fillSeatLogins, projectOrg, updateUnit, asHr } from "../src/org/service";
 import type { Me, OrgUnitKind, Role } from "../src/types";
 import { tieZohoSeller } from "../src/zoho/sellers";
 import { openTarget, ROOT } from "./zoho-files";
@@ -253,7 +253,7 @@ const me = {
 
 /** Added with no password yet: scripts/give-passwords.ts hands theirs out. */
 async function withoutPassword(input: Parameters<typeof addPerson>[2]) {
-  const added = await addPerson(db, me, input);
+  const added = await addPerson(db, asHr(me), input);
   await db.execute(sql`update person set password_pending = true where id = ${added.personId}`);
   return added;
 }
@@ -351,7 +351,7 @@ for (const unit of chart) {
   if (!parentId) throw new Error(`No parent for ${unit.id}`);
   madeUnits.push(known.names[0] as string);
   if (write) {
-    const { unitId } = await addUnit(db, me, { name: known.names[0] as string, kind: known.kind, parentId, channelId: channel?.id ?? null });
+    const { unitId } = await addUnit(db, asHr(me), { name: known.names[0] as string, kind: known.kind, parentId, channelId: channel?.id ?? null });
     unitIds.set(unit.id, unitId);
   } else unitIds.set(unit.id, -1);
 }
@@ -460,13 +460,13 @@ for (const seat of seats) {
   const newArea = sells && !areaId ? { name: areaName(seat), cities: await freeCities(unitId, citiesOf(seat)) } : null;
   // The Finance Mentor is the COO too: a second seat for the same person.
   if (seat.role === "finance-mentor" && already) {
-    const seatId = reuse ?? (await addSeat(db, me, { unitId, title: seat.title, module: seat.module, lead: seat.lead })).seatId;
-    await fillSeat(db, me, seatId, { personId: already, keepOther: true, reason: "Also Finance Mentor" });
+    const seatId = reuse ?? (await addSeat(db, asHr(me), { unitId, title: seat.title, module: seat.module, lead: seat.lead })).seatId;
+    await fillSeat(db, asHr(me), seatId, { personId: already, keepOther: true, reason: "Also Finance Mentor" });
     Object.assign(row, { status: "second seat", personId: already, seatId });
     continue;
   }
   if (!seat.who) {
-    const { seatId } = await addSeat(db, me, {
+    const { seatId } = await addSeat(db, asHr(me), {
       unitId,
       title: seat.title,
       module: seat.module,

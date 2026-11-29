@@ -90,18 +90,18 @@ describe("people's papers", () => {
     expect((await upload("helen", ryan, { kind: "other", title: "A page" }, page)).status).toBe(400);
   });
 
-  it("only HR and the Admin add papers", async () => {
+  it("only HR adds papers (the Admin by acting through HR's account)", async () => {
     const ryan = ids.ryan as number;
-    for (const who of ["naresh", "daniel", "ryan"])
+    for (const who of ["naresh", "admin", "daniel", "ryan"])
       expect((await upload(who, ryan, { kind: "other", title: "Try" }, contract())).status).toBe(403);
-    expect((await upload("admin", ryan, { kind: "government_id", title: "UMID" }, contract())).status).toBe(200);
+    expect((await upload("helen", ryan, { kind: "government_id", title: "UMID" }, contract())).status).toBe(200);
   });
 
-  it("is read by HR, the CEO, the Admin and the person; not by a lead or a colleague", async () => {
+  it("is read by HR, the CEO and the person; not by the Admin, a lead or a colleague", async () => {
     const ryan = ids.ryan as number;
-    for (const who of ["helen", "naresh", "admin", "ryan"])
+    for (const who of ["helen", "naresh", "ryan"])
       expect((await get(who, `/api/hr/people/${ryan}/papers`)).status).toBe(200);
-    for (const who of ["daniel", "marco"])
+    for (const who of ["admin", "daniel", "marco"])
       expect((await get(who, `/api/hr/people/${ryan}/papers`)).status).toBe(403);
     const mine = await read<HrPapers>("ryan", `/api/hr/people/${ryan}/papers`);
     expect(mine.can).toEqual({ add: false, archive: false });

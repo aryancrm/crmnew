@@ -355,14 +355,13 @@ describe("turning it off", () => {
     expect(cookiesOf(await login("ryan"))).toContain("sid=");
   });
 
-  it("a password given by the Admin or HR leaves it on", async () => {
+  it("a password given by the Admin leaves it on; HR gives none (docs/PLAN.md 33)", async () => {
     await turnOn("ryan");
     const id = await idOf("ryan");
     const given = await post(`/api/org/people/${id}/password`, {}, await signIn("admin"));
     const { password } = (await given.json()) as { password: string };
     expect(await (await login("ryan", password)).json()).toMatchObject({ twoStep: true });
-    expect((await post(`/api/hr/people/${id}/login`, { password: "given-by-hr-9" }, await signIn("helen"))).status).toBe(200);
-    expect(await (await login("ryan", "given-by-hr-9")).json()).toMatchObject({ twoStep: true });
+    expect((await post(`/api/hr/people/${id}/login`, { password: "given-by-hr-9" }, await signIn("helen"))).status).toBe(403);
   });
 
   it("only the Admin resets another's", async () => {

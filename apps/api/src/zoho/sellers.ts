@@ -9,7 +9,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
-import { ORG_CHANGE_ROLES } from "../org/service";
+import { ACCOUNT_ROLES } from "../org/service";
 import type { Me, ZohoSellerPlace, ZohoSellers } from "../types";
 import { HUB_SHEET_2026_09 } from "./hub-sheet";
 
@@ -40,7 +40,7 @@ const words = (text: string) =>
     .filter((word) => word.length > 2 && !["vacant", "the", "and"].includes(word));
 
 export async function zohoSellers(db: Database, me: Me): Promise<ZohoSellers> {
-  allow(me, ORG_CHANGE_ROLES, "tie Zoho's salespeople to seats");
+  allow(me, ACCOUNT_ROLES, "tie Zoho's salespeople to seats");
   const [sellers, seats, sales, holders] = await Promise.all([
     rows<Omit<ZohoSellers["sellers"][number], "suggested">>(
       db,
@@ -141,7 +141,7 @@ export async function tieZohoSeller(
   name: string,
   seatId: number | null,
 ): Promise<{ moved: number }> {
-  allow(me, ORG_CHANGE_ROLES, "tie Zoho's salespeople to seats");
+  allow(me, ACCOUNT_ROLES, "tie Zoho's salespeople to seats");
   return db.transaction(async (tx) => {
     const [known] = await rows<{ name: string }>(tx, sql`select seller as name from zoho_contact where seller = ${name} limit 1`);
     if (!known) throw new Refusal(404, "not_found", "No such salesperson in Zoho's orders.");

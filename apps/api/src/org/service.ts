@@ -38,7 +38,19 @@ import type {
   SeatRequestInput,
 } from "../types";
 
-export const ORG_CHANGE_ROLES: Role[] = ["ceo", "admin"];
+/** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 33, 29 Nov: "HR holds
+ *  people and employee IDs"); the Admin does it by acting through HR's account, logged. */
+export const ORG_CHANGE_ROLES: Role[] = ["hr"];
+/** Who reads the whole chart: HR, the CEO (sees the business) and the Admin (opens anyone's screen
+ *  from it). */
+export const ORG_READ_ROLES: Role[] = ["hr", "ceo", "admin"];
+/** Who says yes or no to an ask for people: the CEO, and HR who builds it. */
+export const ORG_DECIDE_ROLES: Role[] = ["ceo", "hr"];
+/** A seed, a script or an accepted sign-up builds the chart as HR would (docs/PLAN.md 33): the name
+ *  on every line stays its own. */
+export const asHr = (me: Me): Me => (ORG_CHANGE_ROLES.includes(me.role) ? me : { ...me, role: "hr" });
+/** Accounts, logins and passwords: the Admin alone (docs/PLAN.md 33). */
+export const ACCOUNT_ROLES: Role[] = ["admin"];
 /** Office or field in words (docs/PLAN.md 29). */
 export const WORKS_WORDS: Record<SeatWorks, string> = { office: "From the office", field: "In the field" };
 
@@ -335,7 +347,7 @@ export async function fillSeatLogins(db: Runner): Promise<void> {
 // ---- Reading the tree ----
 
 export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
-  allow(me, ORG_CHANGE_ROLES, "see and change the company's teams");
+  allow(me, ORG_READ_ROLES, "see the company's teams");
   const today = todayManila();
   const [units, seats, holders, unplaced, channels, areas] = await Promise.all([
     rows<
@@ -441,7 +453,7 @@ export async function personHistory(
   me: Me,
   personId: number,
 ): Promise<OrgPersonHistory> {
-  allow(me, ORG_CHANGE_ROLES, "see a person's seats");
+  allow(me, ORG_READ_ROLES, "see a person's seats");
   const [person] = await rows<OrgPersonHistory["person"]>(
     db,
     sql`select id::int as id, name, email, phone, active, role, title from person where id = ${personId}`,
@@ -1183,7 +1195,7 @@ export async function personLeaves(
 
 /** A new password for someone who forgot theirs, shown once; they change it when they sign in. */
 export async function resetPassword(db: Database, me: Me, personId: number): Promise<OrgLogin> {
-  allow(me, ORG_CHANGE_ROLES, "give a new password");
+  allow(me, ACCOUNT_ROLES, "give a new password");
   const password = freshPassword();
   const hash = await hashPassword(password);
   const [person] = await rows<{ id: number; email: string | null }>(
@@ -1816,7 +1828,9 @@ export async function decideSeatRequest(
   requestId: number,
   input: { approve: boolean; answer?: string | null; password?: string | null },
 ): Promise<{ login: OrgLogin | null }> {
-  allow(me, ORG_CHANGE_ROLES, "decide on new people");
+  allow(me, ORG_DECIDE_ROLES, "decide on new people");
+  // The CEO's yes builds what was asked for, as HR would: the CEO's name stays on every line.
+  const builder: Me = ORG_CHANGE_ROLES.includes(me.role) ? me : { ...me, role: "hr" };
   // Claimed first, so two clicks don't make two seats.
   const [request] = await rows<{
     id: number;
@@ -1868,19 +1882,19 @@ export async function decideSeatRequest(
   if (input.approve && request.kind !== "seat") {
     try {
       if (request.kind === "region") {
-        const { unitId } = await addUnit(db, me, {
+        const { unitId } = await addUnit(db, builder, {
           name: request.title,
           kind: "team",
           parentId: request.unitId,
         });
         if (request.leadPersonId) {
-          const { seatId } = await addSeat(db, me, {
+          const { seatId } = await addSeat(db, builder, {
             unitId,
             title: "Team lead",
             module: "team_lead",
             lead: true,
           });
-          await fillSeat(db, me, seatId, {
+          await fillSeat(db, builder, seatId, {
             personId: request.leadPersonId,
             keepOther: true,
             reason: `Leads the new region ${request.title}`,
@@ -1896,12 +1910,12 @@ export async function decideSeatRequest(
         const channelId = await unitChannel(db, request.unitId);
         if (!channelId)
           throw new Refusal(400, "invalid", "This team has no sales channel, so it has no areas.");
-        const { areaId } = await addArea(db, me, {
+        const { areaId } = await addArea(db, builder, {
           channelId,
           name: request.title,
           cities: request.newAreaCities ?? [],
         });
-        if (request.forSeatId) await updateSeat(db, me, request.forSeatId, { areaId });
+        if (request.forSeatId) await updateSeat(db, builder, request.forSeatId, { areaId });
         await db.execute(
           sql`update seat_request set made_area_id = ${areaId} where id = ${requestId}`,
         );
@@ -1930,7 +1944,7 @@ export async function decideSeatRequest(
     };
     try {
       if (request.personName) {
-        login = await addPerson(db, me, {
+        login = await addPerson(db, builder, {
           name: request.personName,
           phone: request.personPhone,
           password: input.password,
@@ -1940,7 +1954,7 @@ export async function decideSeatRequest(
           sql`update seat_request set seat_id = ${login.seatId}, person_id = ${login.personId} where id = ${requestId}`,
         );
       } else {
-        const made = await addSeat(db, me, seat);
+        const made = await addSeat(db, builder, seat);
         await db.execute(
           sql`update seat_request set seat_id = ${made.seatId} where id = ${requestId}`,
         );

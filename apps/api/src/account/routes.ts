@@ -13,7 +13,9 @@ import type { Database } from "../db/index";
 import { person } from "../db/schema";
 import { allow, type Env, idParam, readBody, Refusal } from "../http";
 import type { ApiError } from "../types";
+import { endAccountSessions, listAccounts, makeAccount } from "./admin-accounts";
 import { accountEvent } from "./events";
+import { setLogin } from "../hr/people";
 import { ownOnly, PHOTO_MAX_BYTES, profileOf, readPhoto, removePhoto, saveContact, savePersonal, savePhoto } from "./profile";
 
 const optional = (max: number) => z.string().max(max).nullable();
@@ -164,4 +166,24 @@ export function accountRoutes(
     await accountEvent(db, me.id, me.id, "devices");
     return c.json({ ok: true });
   });
+
+  // ---- The Admin's accounts (docs/PLAN.md 33): empty shells HR gives to people, logins, passwords,
+  // sessions. The two-step reset is above; a new password is /api/org/people/:id/password. ----
+  app.get("/api/admin/accounts", signedIn, async (c) =>
+    c.json(await listAccounts(db, c.get("me"), { q: c.req.query("q") ?? null })),
+  );
+  app.post("/api/admin/accounts", signedIn, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({ email: z.string().max(200), label: z.string().max(120).nullish() }),
+    );
+    return c.json(await makeAccount(db, c.get("me"), input));
+  });
+  app.post("/api/admin/accounts/:id/email", signedIn, async (c) => {
+    const input = await readBody(c, z.object({ email: z.string().max(200) }));
+    return c.json(await setLogin(db, c.get("me"), idParam(c), { email: input.email }));
+  });
+  app.post("/api/admin/accounts/:id/sessions/end", signedIn, async (c) =>
+    c.json(await endAccountSessions(db, c.get("me"), idParam(c))),
+  );
 }

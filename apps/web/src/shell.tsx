@@ -3,6 +3,7 @@
 
 import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
+import { TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
@@ -362,6 +363,7 @@ export function Shell() {
             }
           />
         </header>
+        {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-6 pb-24 md:px-8 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
@@ -1088,7 +1090,13 @@ function Account({ me, role }: { me: Me; role: string }) {
         className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-1 hover:bg-head"
         aria-label={`${me.name}, ${role}`}
       >
-        <Avatar person={me} />
+        <span className="relative">
+          <Avatar person={me} />
+          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 33). */}
+          {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
+            <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
+          )}
+        </span>
         <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
       </button>
       {open && (

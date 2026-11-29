@@ -28,7 +28,7 @@ beforeAll(async () => {
   await seedDemoTeam(db, PASSWORD);
   expect(await seedB2bTeam(db, PASSWORD)).toBe(true);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["flor", "fritz", "jess", "sam", "ryan", "admin"]) {
+  for (const name of ["flor", "fritz", "jess", "sam", "ryan", "admin", "helen"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -153,7 +153,8 @@ describe("B2B, office or field (docs/PLAN.md 29)", () => {
     const seat = tree.units.flatMap((unit) => unit.seats).find((one) => one.holder?.name === "Flor");
     const made = await app.request(`/api/org/seats/${seat?.id}`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", cookie: cookies.admin as string },
+      // The chart is HR's (docs/PLAN.md 33).
+      headers: { "content-type": "application/json", cookie: cookies.helen as string },
       body: JSON.stringify({ works: "field" }),
     });
     expect(made.status).toBe(200);

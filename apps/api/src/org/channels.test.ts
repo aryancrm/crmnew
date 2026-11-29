@@ -47,7 +47,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "admin", "daniel", "sarla"])
+  for (const name of ["helen", "naresh", "admin", "daniel", "sarla"])
     await signIn(name, `${name}@2mg.test`, PASSWORD);
 });
 
@@ -76,7 +76,7 @@ describe("the Admin panel's channels", () => {
     const md = now.units.find((unit) => unit.name === "MD Telesales");
     expect(md?.kind).toBe("line");
     expect(
-      (await send("admin", `/api/org/units/${md?.id}`, { parentId: company?.id }, "PATCH")).status,
+      (await send("helen", `/api/org/units/${md?.id}`, { parentId: company?.id }, "PATCH")).status,
     ).toBe(200);
     now = await tree();
     expect(now.units.find((unit) => unit.id === md?.id)).toMatchObject({
@@ -90,10 +90,10 @@ describe("the Admin panel's channels", () => {
     expect(
       (await send("daniel", "/api/org/channels", { code: "URO", name: "Uro & Onco Care" })).status,
     ).toBe(403);
-    const badCode = await send("admin", "/api/org/channels", { code: "U R O", name: "Uro" });
+    const badCode = await send("helen", "/api/org/channels", { code: "U R O", name: "Uro" });
     expect(badCode.status).toBe(400);
     expect(await fieldOf(badCode)).toBe("code");
-    const badDivision = await send("admin", "/api/org/channels", {
+    const badDivision = await send("helen", "/api/org/channels", {
       code: "URO",
       name: "Uro & Onco Care",
       division: "Nowhere",
@@ -102,7 +102,7 @@ describe("the Admin panel's channels", () => {
     expect(await fieldOf(badDivision)).toBe("division");
 
     // The hub's word for it (URO) is read as the sales tracker's channel it is part of.
-    const made = await send("admin", "/api/org/channels", {
+    const made = await send("helen", "/api/org/channels", {
       code: "uro",
       name: "Uro & Onco Care",
       division: "URO",
@@ -110,7 +110,7 @@ describe("the Admin panel's channels", () => {
     expect(made.status, await made.clone().text()).toBe(201);
     const { channelId, unitId } = (await made.json()) as { channelId: number; unitId: number };
     expect(
-      (await send("admin", "/api/org/channels", { code: "URO", name: "Something else" })).status,
+      (await send("helen", "/api/org/channels", { code: "URO", name: "Something else" })).status,
     ).toBe(409);
 
     // Its box sits at the top of the company, with the channel on it.
@@ -125,7 +125,7 @@ describe("the Admin panel's channels", () => {
     expect(now.units.find((unit) => unit.id === box?.parentId)?.kind).toBe("company");
 
     // Its head, a team under it, and the team's MedRep with a new area.
-    const head = await send("admin", "/api/org/people", {
+    const head = await send("helen", "/api/org/people", {
       name: "Rosa Lim",
       email: "rosa@2mg.test",
       unitId,
@@ -134,14 +134,14 @@ describe("the Admin panel's channels", () => {
       lead: true,
     });
     expect(head.status, await head.clone().text()).toBe(201);
-    const team = await send("admin", "/api/org/units", {
+    const team = await send("helen", "/api/org/units", {
       name: "Visayas",
       kind: "team",
       parentId: unitId,
     });
     expect(team.status).toBe(201);
     const teamId = ((await team.json()) as { unitId: number }).unitId;
-    const rep = await send("admin", "/api/org/people", {
+    const rep = await send("helen", "/api/org/people", {
       name: "Paolo Reyes",
       email: "paolo@2mg.test",
       unitId: teamId,
@@ -194,7 +194,7 @@ describe("the Admin panel's channels", () => {
     expect(
       (
         await send(
-          "admin",
+          "helen",
           `/api/org/channels/${channelId}`,
           { name: "Uro and Onco Care", division: "RX Business" },
           "PATCH",
@@ -203,20 +203,20 @@ describe("the Admin panel's channels", () => {
     ).toBe(200);
     now = await tree();
     expect(now.units.find((unit) => unit.id === unitId)?.name).toBe("Uro and Onco Care");
-    const busy = await send("admin", `/api/org/channels/${channelId}`, { active: false }, "PATCH");
+    const busy = await send("helen", `/api/org/channels/${channelId}`, { active: false }, "PATCH");
     expect(busy.status).toBe(409);
     expect(await fieldOf(busy)).toBe("active");
   });
 
   it("takes an empty channel out of use, off the CEO's lists, and back again", async () => {
-    const made = await send("admin", "/api/org/channels", {
+    const made = await send("helen", "/api/org/channels", {
       code: "STC",
       name: "Solid Tumor Care",
       division: "RX Business",
     });
     expect(made.status).toBe(201);
     const { channelId } = (await made.json()) as { channelId: number };
-    const out = await send("admin", `/api/org/channels/${channelId}`, { active: false }, "PATCH");
+    const out = await send("helen", `/api/org/channels/${channelId}`, { active: false }, "PATCH");
     expect(out.status, await out.clone().text()).toBe(200);
     expect((await tree()).channels.find((one) => one.id === channelId)?.active).toBe(false);
     const home = await read<CeoHome>("naresh", "/api/ceo/home");
@@ -224,7 +224,7 @@ describe("the Admin panel's channels", () => {
     const menu = await read<{ units: { name: string }[] }>("naresh", "/api/org/menu");
     expect(menu.units.some((unit) => unit.name === "Solid Tumor Care")).toBe(false);
     expect(
-      (await send("admin", `/api/org/channels/${channelId}`, { active: true }, "PATCH")).status,
+      (await send("helen", `/api/org/channels/${channelId}`, { active: true }, "PATCH")).status,
     ).toBe(200);
     expect((await tree()).channels.find((one) => one.id === channelId)?.active).toBe(true);
   });

@@ -37,7 +37,7 @@ import { folderPlaces, openCompanies } from "../src/companies/registry";
 import { readyCompany } from "../src/companies/start";
 import { type Database, rows } from "../src/db/index";
 import { updateRecord } from "../src/hr/people";
-import { addPerson, addUnit, personLeaves } from "../src/org/service";
+import { addPerson, addUnit, personLeaves, asHr } from "../src/org/service";
 import { readXlsxBytes } from "../src/reports/xlsx-read";
 import type { Me } from "../src/types";
 
@@ -172,7 +172,7 @@ const fits = (person: SheetPerson, name: string) => {
 };
 
 const admin = (db: Database, row: { id: number; name: string }): Me =>
-  ({ id: row.id, name: row.name, role: "admin", roleLabel: "Admin", email: null, title: null, mustChangePassword: false, channel: null, area: null, reportsTo: null }) as Me;
+  asHr({ id: row.id, name: row.name, role: "admin", roleLabel: "Admin", email: null, title: null, mustChangePassword: false, channel: null, area: null, reportsTo: null } as Me);
 
 const done: string[] = [];
 const left: string[] = [];
@@ -214,7 +214,7 @@ async function addUnplaced(db: Database, me: Me, domain: string, code: string, p
   let login = workEmail(person, domain) ?? `${base}@${domain}`;
   for (let n = 2; used.has(login) && !person.emails.includes(login); n++) login = `${base}${n}@${domain}`;
   used.add(login);
-  const made = await addPerson(db, me, { name: person.name, email: login, unitId: top?.id, title: "To be placed (HR)", module: "staff", employeeCode: person.id });
+  const made = await addPerson(db, asHr(me), { name: person.name, email: login, unitId: top?.id, title: "To be placed (HR)", module: "staff", employeeCode: person.id });
   await db.execute(sql`update person set password_pending = true where id = ${made.personId}`);
   await updateRecord(db, me, made.personId, { company: person.employer });
   done.push(`[${code}] ${person.id} ${person.name} · added, not on the chart · ${login}`);

@@ -91,22 +91,23 @@ describe("HR's trail", () => {
     expect((await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`)).lines).toHaveLength(before);
   });
 
-  it("writes down a one-time password given, leaving and coming back", async () => {
+  it("writes down a login changed by the Admin, leaving and coming back", async () => {
     const marco = ids.marco as number;
-    expect((await send("helen", `/api/hr/people/${marco}/login`, { password: "given-by-hr-2" })).status).toBe(200);
+    // Logins are the Admin's (docs/PLAN.md 33): HR's trail still says the login changed.
+    expect((await send("helen", `/api/hr/people/${marco}/login`, { email: "marco.new@2mginc.com" })).status).toBe(403);
+    expect((await send("admin", `/api/admin/accounts/${marco}/email`, { email: "marco.new@2mginc.com" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/left`, { reason: "Resigned" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/back`)).status).toBe(200);
     const trail = await read<HrHistory>("helen", `/api/hr/people/${marco}/history`);
     expect(trail.lines.map((one) => one.kind)).toEqual(["back", "left", "login"]);
     expect(trail.lines[1]?.what).toMatch(/^Marked as left \(last day \d{4}-\d{2}-\d{2}\): Resigned(; vacant now: .+)?$/);
-    expect(trail.lines[2]?.what).toBe("One-time password given");
-    expect(JSON.stringify(trail)).not.toContain("given-by-hr-2");
+    expect(trail.lines[2]?.what).toBe("Login email changed");
   });
 
-  it("is read by HR, the CEO and the Admin only, never while looking as someone", async () => {
+  it("is read by HR and the CEO only (the Admin by acting through HR's account)", async () => {
     const ryan = ids.ryan as number;
-    for (const who of ["naresh", "admin"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(200);
-    for (const who of ["daniel", "ryan"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(403);
+    for (const who of ["naresh"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(200);
+    for (const who of ["daniel", "ryan", "admin"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(403);
     expect((await get("helen", "/api/hr/people/999999/history")).status).toBe(404);
   });
 

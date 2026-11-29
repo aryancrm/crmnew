@@ -20,7 +20,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
@@ -82,18 +82,50 @@ export function OrgPage() {
   return <Org tree={query.data} />;
 }
 
-/** What is being dragged in the tree: a seat (with its person) or a whole team. */
-type Dragged = { kind: "seat"; id: number; label: string } | { kind: "unit"; id: number; label: string };
+/** What is being dragged on HR's org chart (docs/PLAN.md 33): a seat (with its person, customers and
+ *  orders) or a whole team onto a team, or a person onto a vacant seat. */
+type Dragged =
+  | { kind: "seat"; id: number; label: string; from: number }
+  | { kind: "unit"; id: number; label: string; from: number | null }
+  | { kind: "person"; id: number; label: string };
 const DRAG_TYPE = "application/x-org-move";
+/** A drop waiting for its yes: onto a team, or a person onto a vacant seat. */
+type Drop = { item: Dragged; to: OrgUnit; seat?: OrgSeat };
+
+/** The page's dragging, for the rows deep inside it: off unless the chart is HR's to change. */
+const DragContext = createContext<{ on: boolean; drop: (drop: Drop) => void }>({ on: false, drop: () => undefined });
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
 
 function Org({ tree }: { tree: OrgTree }) {
   const [params, setParams] = useSearchParams();
   const [pop, setPop] = useState<Pop | null>(null);
   // A drop asks first: "Move Fritzie into CLIDP?" (Aryan, 18 Nov: drag a person to any team; their
   // work follows the team's channel).
-  const [pending, setPending] = useState<{ item: Dragged; to: OrgUnit } | null>(null);
+  const [pending, setPending] = useState<Drop | null>(null);
+  const [moveDay, setMoveDay] = useState(today());
+  const [moveWhy, setMoveWhy] = useState("");
+  const [keepOld, setKeepOld] = useState(false);
+  // A move just made, undone with one press for a few seconds.
+  const [undo, setUndo] = useState<{ said: string; run: () => Promise<unknown> } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [undo]);
   const moveAction = useAction();
   const moveQueries = useQueryClient();
+  const canDrag = tree.can.change;
+  const ask = (drop: Drop) => {
+    // A person is dropped on a vacant seat only; a team never under itself.
+    if (drop.item.kind === "person" && (!drop.seat || drop.seat.holder)) return;
+    if (drop.item.kind === "unit" && (drop.item.id === drop.to.id || drop.item.from === drop.to.id)) return;
+    if (drop.item.kind === "seat" && drop.item.from === drop.to.id) return;
+    setMoveDay(today());
+    setMoveWhy("");
+    setKeepOld(false);
+    moveAction.run(async () => undefined);
+    setPending(drop);
+  };
   const root = tree.units.find((unit) => unit.kind === "company") ?? tree.units[0];
   const picked = tree.units.find((unit) => String(unit.id) === params.get("unit")) ?? root;
   const q = params.get("q") ?? "";
@@ -209,31 +241,93 @@ function Org({ tree }: { tree: OrgTree }) {
       {pending && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">
           <span className="min-w-0 flex-1">
-            Move <b>{pending.item.label}</b> {pending.item.kind === "seat" ? "into" : "under"} <b>{pending.to.name}</b>?{" "}
-            <span className="text-slate-600">
-              {pending.item.kind === "seat" ? "The seat keeps its person, customers and orders; its work follows the team's channel." : "The team moves with all its seats and people."}
-            </span>
+            {pending.item.kind === "person" ? (
+              <>
+                Put <b>{pending.item.label}</b> in <b>{pending.seat?.title}</b> ({pending.to.name})?{" "}
+                <span className="text-slate-600">Their work, team and boss follow the seat from that day; what they sold stays with their old seat.</span>
+              </>
+            ) : (
+              <>
+                Move <b>{pending.item.label}</b> {pending.item.kind === "seat" ? "into" : "under"} <b>{pending.to.name}</b>?{" "}
+                <span className="text-slate-600">
+                  {pending.item.kind === "seat" ? "The seat keeps its person, customers and orders; its work follows the team's channel." : "The team moves with all its seats and people."}
+                </span>
+              </>
+            )}
             {moveAction.problem && <span className="block text-rose-700">{moveAction.problem.message}</span>}
           </span>
+          {pending.item.kind === "person" && (
+            <span className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                From
+                <input type="date" value={moveDay} onChange={(event) => setMoveDay(event.target.value)} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs" />
+              </label>
+              <input
+                aria-label="Why (transfer, promotion, handover…)"
+                value={moveWhy}
+                onChange={(event) => setMoveWhy(event.target.value)}
+                placeholder="Why: transfer, promotion, handover…"
+                className="h-8 w-56 rounded-lg border border-slate-300 bg-white px-2 text-xs"
+              />
+              <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                <input type="checkbox" checked={keepOld} onChange={(event) => setKeepOld(event.target.checked)} />
+                Keep their old seat too
+              </label>
+            </span>
+          )}
           <Button
             variant="primary"
             small
             disabled={moveAction.busy}
             onClick={() =>
               void moveAction.run(async () => {
-                const { item, to } = pending;
-                if (item.kind === "seat") await api(`/api/org/seats/${item.id}`, { method: "PATCH", body: { unitId: to.id } });
-                else await api(`/api/org/units/${item.id}`, { method: "PATCH", body: { parentId: to.id } });
+                const { item, to, seat } = pending;
+                if (item.kind === "person" && seat) {
+                  await api(`/api/org/seats/${seat.id}/fill`, {
+                    body: { personId: item.id, keepOther: keepOld, reason: moveWhy.trim() || null, startsOn: moveDay || null },
+                  });
+                } else if (item.kind === "seat") {
+                  await api(`/api/org/seats/${item.id}`, { method: "PATCH", body: { unitId: to.id } });
+                  setUndo({
+                    said: `${item.label} moved into ${to.name}.`,
+                    run: () => api(`/api/org/seats/${item.id}`, { method: "PATCH", body: { unitId: item.from } }),
+                  });
+                } else if (item.kind === "unit") {
+                  await api(`/api/org/units/${item.id}`, { method: "PATCH", body: { parentId: to.id } });
+                  if (item.from !== null)
+                    setUndo({
+                      said: `${item.label} moved under ${to.name}.`,
+                      run: () => api(`/api/org/units/${item.id}`, { method: "PATCH", body: { parentId: item.from } }),
+                    });
+                }
                 await moveQueries.invalidateQueries();
                 setPending(null);
                 set({ unit: String(to.id) });
               })
             }
           >
-            Move
+            {pending.item.kind === "person" ? "Put them there" : "Move"}
           </Button>
           <Button small onClick={() => setPending(null)}>
             Cancel
+          </Button>
+        </div>
+      )}
+      {undo && !pending && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm shadow-sm">
+          <span className="min-w-0 flex-1">{undo.said}</span>
+          <Button
+            small
+            disabled={moveAction.busy}
+            onClick={() =>
+              void moveAction.run(async () => {
+                await undo.run();
+                setUndo(null);
+                await moveQueries.invalidateQueries();
+              })
+            }
+          >
+            Undo
           </Button>
         </div>
       )}
@@ -242,6 +336,7 @@ function Org({ tree }: { tree: OrgTree }) {
       {tab === "requests" && <RequestsTab tree={tree} />}
       {tab === "approvers" && setsApprovers && <ApproversTab />}
       {tab === "teams" && (
+        <DragContext.Provider value={{ on: canDrag, drop: ask }}>
         <div className="grid items-start gap-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
           <nav
             aria-label="Company tree"
@@ -255,16 +350,15 @@ function Org({ tree }: { tree: OrgTree }) {
                 totals={totals}
                 picked={picked?.id ?? null}
                 onPick={(unit) => set({ unit: String(unit.id), q: null })}
+                onDropItem={canDrag ? (item, to) => ask({ item, to }) : undefined}
               />
             )}
-            {/* Who is under whom is changed in one place, the Company tree (Aryan, 20 and 23 Nov:
-                "keep it one flow, by the sheet"): seats and teams are no longer dragged here. */}
+            {/* The one place the chart is changed: HR's (docs/PLAN.md 33, 29 Nov: "it's easier,
+                UX"); every other screen reads it. */}
             <p className="px-2 pt-2 text-[11px] text-slate-500">
-              To move a seat or a team, use the{" "}
-              <Link to="/company/sales?edit=1&all=1" className="font-semibold text-emerald-700 hover:underline">
-                Company tree → Edit positions
-              </Link>
-              : the one place that says who is under whom (non-sales seats too).
+              {canDrag
+                ? "Drag a team onto another team, a seat onto a team, or a person onto a vacant seat. Each drop asks first."
+                : "HR changes the chart here; every other screen reads it."}
             </p>
           </nav>
           <div className="flex min-w-0 flex-col gap-4">
@@ -305,7 +399,12 @@ function Org({ tree }: { tree: OrgTree }) {
                   {tree.unplaced.map((person) => (
                     <li
                       key={person.id}
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-950"
+                      draggable={canDrag}
+                      onDragStart={(event) =>
+                        event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "person", id: person.id, label: person.name } satisfies Dragged))
+                      }
+                      title={canDrag ? "Drag onto a vacant seat" : undefined}
+                      className={`rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-950 ${canDrag ? "cursor-grab" : ""}`}
                     >
                       <b>{person.name}</b> · {person.roleLabel}
                     </li>
@@ -315,6 +414,7 @@ function Org({ tree }: { tree: OrgTree }) {
             )}
           </div>
         </div>
+        </DragContext.Provider>
       )}
       <OrgPops tree={tree} pop={pop} setPop={setPop} />
     </div>
@@ -441,7 +541,9 @@ function TreeNode({
         type="button"
         onClick={() => onPick(unit)}
         draggable={Boolean(onDropItem) && unit.kind !== "company"}
-        onDragStart={(event) => event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "unit", id: unit.id, label: unit.name } satisfies Dragged))}
+        onDragStart={(event) =>
+          event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "unit", id: unit.id, label: unit.name, from: unit.parentId } satisfies Dragged))
+        }
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
           event.preventDefault();
@@ -770,6 +872,9 @@ export function SeatRow({
   const queries = useQueryClient();
   const act = useAction();
   const holder = seat.holder;
+  const drag = useContext(DragContext);
+  const dragging = drag.on && !fixed;
+  const [over, setOver] = useState(false);
   const run = (path: string, body: object = {}, then?: (answer: unknown) => void) =>
     act.run(async () => {
       const answer = await api(path, { body });
@@ -783,12 +888,41 @@ export function SeatRow({
   ].filter(Boolean);
   return (
     <li
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${holder ? "" : "bg-amber-50/40"}`}
+      draggable={dragging}
+      onDragStart={(event) =>
+        event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "seat", id: seat.id, label: holder ? `${seat.title} (${holder.name})` : seat.title, from: unit.id } satisfies Dragged))
+      }
+      onDragOver={(event) => {
+        if (!dragging || holder || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        if (!dragging || holder) return;
+        event.preventDefault();
+        setOver(false);
+        const raw = event.dataTransfer.getData(DRAG_TYPE);
+        const item = raw ? (JSON.parse(raw) as Dragged) : null;
+        if (item?.kind === "person") drag.drop({ item, to: unit, seat });
+      }}
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${holder ? "" : "bg-amber-50/40"} ${dragging ? "cursor-grab" : ""} ${over ? "ring-2 ring-inset ring-emerald-500" : ""}`}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
           {holder ? (
-            <span className="text-sm font-semibold text-slate-900">{holder.name}</span>
+            <span
+              draggable={dragging}
+              onDragStart={(event) => {
+                // The person alone, onto a vacant seat (the row itself carries the seat).
+                event.stopPropagation();
+                event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "person", id: holder.personId, label: holder.name } satisfies Dragged));
+              }}
+              title={dragging ? "Drag the name onto a vacant seat to move them; drag the row to move the seat" : undefined}
+              className="text-sm font-semibold text-slate-900"
+            >
+              {holder.name}
+            </span>
           ) : (
             <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
               Vacant
@@ -877,21 +1011,27 @@ export function SeatRow({
             },
             ...(holder
               ? [
-                  {
-                    label: "See their screens (read only)",
-                    icon: <Eye size={14} />,
-                    onClick: () => lookAs(holder.personId),
-                  },
-                  {
-                    label: "Give a new password",
-                    icon: <KeyRound size={14} />,
-                    onClick: () => {
-                      if (!window.confirm(`Give ${holder.name} a new password? Their old one stops working and they are signed out.`)) return;
-                      run(`/api/org/people/${holder.personId}/password`, {}, (answer) =>
-                        open({ kind: "login", name: holder.name, login: answer as OrgLogin }),
-                      );
-                    },
-                  },
+                  // Logins and passwords are the Admin's, and so is opening an account's screen
+                  // (docs/PLAN.md 33); HR's chart shows neither.
+                  ...(admin
+                    ? [
+                        {
+                          label: "See their screens (act after your password)",
+                          icon: <Eye size={14} />,
+                          onClick: () => lookAs(holder.personId),
+                        },
+                        {
+                          label: "Give a new password",
+                          icon: <KeyRound size={14} />,
+                          onClick: () => {
+                            if (!window.confirm(`Give ${holder.name} a new password? Their old one stops working and they are signed out.`)) return;
+                            run(`/api/org/people/${holder.personId}/password`, {}, (answer) =>
+                              open({ kind: "login", name: holder.name, login: answer as OrgLogin }),
+                            );
+                          },
+                        },
+                      ]
+                    : []),
                   ...(admin
                     ? [
                         {

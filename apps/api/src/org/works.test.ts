@@ -28,7 +28,7 @@ const me = async (who: string) => (await read<{ me: Me }>(who, "/api/me")).me;
 const ryanSeat = async () =>
   (await read<OrgTree>("admin", "/api/org")).units.flatMap((unit) => unit.seats).find((seat) => seat.holder?.name === "Ryan");
 const setWorks = (works: "office" | "field", seatId: number) =>
-  send("admin", `/api/org/seats/${seatId}`, { works }, "PATCH");
+  send("helen", `/api/org/seats/${seatId}`, { works }, "PATCH");
 
 beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
@@ -36,7 +36,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["admin", "ryan", "sarla", "jane"]) {
+  for (const name of ["helen", "admin", "ryan", "sarla", "jane"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },

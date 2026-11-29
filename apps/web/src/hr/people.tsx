@@ -371,12 +371,11 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
     position: "",
     salary: "",
     allowance: "",
-    loginEmail: "",
-    password: "",
+    accountId: "",
   });
   const [added, setAdded] = useState<{
     personId: number;
-    loginEmail: string;
+    loginEmail: string | null;
   } | null>(null);
   const set = (next: Partial<typeof values>) =>
     setValues((now) => ({ ...now, ...next }));
@@ -391,11 +390,12 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
-      const made = await api<{ personId: number; loginEmail: string }>(
+      const made = await api<{ personId: number; loginEmail: string | null }>(
         "/api/hr/joiners",
         {
           body: {
             ...values,
+            accountId: Number(values.accountId) || 0,
             seatId: Number(values.seatId) || 0,
             employeeCode: values.employeeCode || null,
             position: values.position || null,
@@ -413,8 +413,9 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
     return (
       <HandOver
         name={values.name}
-        loginEmail={added.loginEmail}
-        password={values.password}
+        loginEmail={added.loginEmail ?? ""}
+        password={null}
+        byAdmin
         onClose={onClose}
         onOpen={() => {
           onClose();
@@ -549,33 +550,28 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
             </Label>
           </div>
         </Section>
-        <Section title="Login you give them">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Login email *" error={at("loginEmail")}>
-              <input
-                value={values.loginEmail}
-                onChange={(event) => set({ loginEmail: event.target.value })}
-                className={FIELD}
-                type="email"
-                autoComplete="off"
-                placeholder="juan@2mginc.com"
-              />
-            </Label>
-            <Label text="One-time password *" error={at("password")}>
-              <div className="flex gap-2">
-                <input
-                  value={values.password}
-                  onChange={(event) => set({ password: event.target.value })}
-                  className={`${FIELD} min-w-0 flex-1 font-mono`}
-                  autoComplete="new-password"
-                  placeholder="At least 8 characters"
-                />
-                <Button small onClick={() => set({ password: makePassword() })}>
-                  Make one
-                </Button>
-              </div>
-            </Label>
-          </div>
+        {/* The login is the Admin's (docs/PLAN.md 33): HR gives the joiner an account the Admin made. */}
+        <Section title="Their account">
+          <Label text="Account the Admin made *" error={at("accountId")}>
+            <select
+              value={values.accountId}
+              onChange={(event) => set({ accountId: event.target.value })}
+              className={FIELD}
+            >
+              <option value="">
+                {form.data && form.data.accounts.length === 0 ? "No open account: ask the Admin to make one" : "Pick the account…"}
+              </option>
+              {(form.data?.accounts ?? []).map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.email ?? account.label}
+                  {account.label && account.label !== account.email ? ` · ${account.label}` : ""}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <p className="mt-1.5 text-xs text-slate-500">
+            The Admin makes the login and gives its one-time password; you give it its person and place.
+          </p>
         </Section>
         <Problem
           message={action.general([
@@ -589,8 +585,7 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
             "position",
             "salary",
             "allowance",
-            "loginEmail",
-            "password",
+            "accountId",
           ])}
         />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
@@ -611,12 +606,15 @@ function HandOver({
   name,
   loginEmail,
   password,
+  byAdmin,
   onClose,
   onOpen,
 }: {
   name: string;
   loginEmail: string;
   password: string | null;
+  /** The account is the Admin's: its password comes from the Admin. */
+  byAdmin?: boolean;
   onClose: () => void;
   onOpen?: () => void;
 }) {
@@ -641,6 +639,12 @@ function HandOver({
           <dd className="font-semibold text-slate-900 select-all">
             {loginEmail}
           </dd>
+          {byAdmin && !password && (
+            <>
+              <dt className="text-slate-500">Password</dt>
+              <dd className="text-slate-700">The one-time password the Admin gave with the account</dd>
+            </>
+          )}
           {password && (
             <>
               <dt className="text-slate-500">Password</dt>

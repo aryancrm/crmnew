@@ -126,7 +126,9 @@ describe("HR's holidays", () => {
     expect((await send("helen", "/api/hr/holidays", cebu)).status).toBe(200);
     expect((await send("helen", "/api/hr/holidays", cebu)).status).toBe(409);
     const metro = { day: D[1], name: "Metro day", kind: "special", province: "Metro Manila" };
-    expect((await send("admin", "/api/hr/holidays", metro)).status).toBe(200);
+    // The Admin adds none as itself (docs/PLAN.md 33): only by acting through HR's account.
+    expect((await send("admin", "/api/hr/holidays", metro)).status).toBe(403);
+    expect((await send("helen", "/api/hr/holidays", metro)).status).toBe(200);
     // A national day is one a day: a local one can't sit on it.
     const [national] = await rows<{ day: string }>(
       db,

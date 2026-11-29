@@ -40,10 +40,10 @@ import {
 import { companyKey } from "../companies/context";
 
 /** Who sees everyone's attendance. */
-export const ATTENDANCE_ALL_ROLES: Role[] = ["ceo", "admin", "hr"];
-/** Who changes it (puts a day right, records leave): HR, with the Admin as its backup. The CEO
- *  reads the report. */
-export const ATTENDANCE_WRITE_ROLES: Role[] = ["hr", "admin"];
+export const ATTENDANCE_ALL_ROLES: Role[] = ["ceo", "hr"];
+/** Who changes it (puts a day right, records leave): HR (the Admin by acting through HR's
+ *  account). The CEO reads the report. */
+export const ATTENDANCE_WRITE_ROLES: Role[] = ["hr"];
 const LEAVE_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "other"];
 /** Who sees their own team's (whoever reports to them, down the line). */
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];

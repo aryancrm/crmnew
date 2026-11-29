@@ -14,6 +14,7 @@ import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import {
+  ACCOUNT_ROLES,
   change,
   EMAIL,
   fillSeat,
@@ -44,11 +45,12 @@ import type {
   PersonStage,
 } from "../types";
 
-/** Who sees people's records and pay: HR, the CEO and the Admin. */
-export const HR_ROLES: Role[] = ["hr", "ceo", "admin"];
-/** Who does HR's work (adds joiners, keeps records, logins, leaving): HR, with the Admin as its
- *  backup. The CEO reads. */
-export const HR_WRITE_ROLES: Role[] = ["hr", "admin"];
+/** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 33). The Admin, the system's
+ *  keeper, reads them only by acting through HR's account, logged. */
+export const HR_ROLES: Role[] = ["hr", "ceo"];
+/** Who does HR's work (joiners, records, moves, leaving, pay): HR alone; the Admin by acting
+ *  through HR's account. The CEO reads. */
+export const HR_WRITE_ROLES: Role[] = ["hr"];
 const COMPANIES: readonly Company[] = COMPANY_CODES;
 const CLASSES: Classification[] = ["probationary", "regular", "part_time", "intern"];
 const PHONE = /^\+?[0-9][0-9 -]{6,18}$/;
@@ -372,7 +374,8 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     career,
     can: {
       edit: works,
-      login: works && one.active && one.role !== "ceo" && one.role !== "admin",
+      // Logins and passwords are the Admin's (its Accounts page), not HR's (docs/PLAN.md 33).
+      login: false,
       leave: works && one.active && me.id !== one.personId && one.role !== "ceo",
       // Marked as left by mistake, or back after leaving (the hub couldn't reactivate anyone).
       back: works && !one.active,
@@ -398,14 +401,28 @@ export async function joinerForm(db: Database, me: Me): Promise<JoinerForm> {
         where h.seat_id = s.id and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= ${today}::date))
       order by u.name, s.title`,
   );
-  return { today, seats };
+  return { today, seats, accounts: await openAccounts(db) };
+}
+
+/** An account the Admin made that nobody holds yet (docs/PLAN.md 33): a login, no HR record, no
+ *  seat. HR gives it to a joiner. */
+const OPEN_ACCOUNT = sql`p.active and p.role not in ('ceo', 'admin')
+  and not exists (select 1 from employee e where e.person_id = p.id)
+  and not exists (select 1 from seat_holder h where h.person_id = p.id)`;
+
+export async function openAccounts(db: Runner): Promise<JoinerForm["accounts"]> {
+  return rows<JoinerForm["accounts"][number]>(
+    db,
+    sql`select p.id::int as id, p.email, p.name as label, p.created_at::text as "madeAt"
+      from person p where ${OPEN_ACCOUNT} order by p.created_at desc, p.id desc limit 200`,
+  );
 }
 
 const text = (value: string | null | undefined) => clean(value) ?? null;
 
 /** The email a person signs in with: an address nobody else has, and never another seat's
  *  login ID (that one signs in whoever sits there). */
-async function checkLoginEmail(
+export async function checkLoginEmail(
   tx: Runner,
   typed: string | null | undefined,
   personId: number | null,
@@ -457,12 +474,13 @@ function checkPassword(password: string | null | undefined): string {
   return typed;
 }
 
-/** HR adds a new joiner into a vacant seat, with the login email and password HR made for them. */
+/** HR adds a new joiner into a vacant seat, on an account the Admin made (docs/PLAN.md 33): HR gives
+ *  the person, their employee ID and their place; the login and its password are the Admin's. */
 export async function addJoiner(
   db: Database,
   me: Me,
   input: JoinerInput,
-): Promise<{ personId: number; loginEmail: string }> {
+): Promise<{ personId: number; loginEmail: string | null }> {
   allow(me, HR_WRITE_ROLES, "add new joiners");
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new Refusal(400, "invalid", "Type their full name.", "name");
@@ -489,10 +507,7 @@ export async function addJoiner(
   ] as const)
     if (value !== null && value !== undefined && (!Number.isInteger(value) || value < 0))
       throw new Refusal(400, "invalid", "Type the monthly amount in pesos.", field);
-  // HR hands over a one-time password; the joiner chooses their own at the first sign-in.
-  const password = checkPassword(input.password);
   const code = text(input.employeeCode)?.toUpperCase() ?? null;
-  const hash = await hashPassword(password);
 
   return change(db, async (tx) => {
     const seat = await seatRow(tx, input.seatId, today);
@@ -501,7 +516,13 @@ export async function addJoiner(
     await refuseIfPromised(tx, seat.id, today);
     if (seat.module === "ceo" || seat.module === "admin")
       throw new Refusal(400, "invalid", "That seat isn't filled through HR.", "seatId");
-    const loginEmail = await checkLoginEmail(tx, input.loginEmail, null, seat.id);
+    // The Admin's account, still nobody's.
+    const [account] = await rows<{ id: number; email: string | null }>(
+      tx,
+      sql`select p.id::int as id, p.email from person p where p.id = ${input.accountId} and ${OPEN_ACCOUNT} for update`,
+    );
+    if (!account)
+      throw new Refusal(409, "taken", "That account is given to someone already, or closed. Pick another the Admin made.", "accountId");
     if (code) {
       const [taken] = await rows<{ name: string }>(
         tx,
@@ -514,13 +535,10 @@ export async function addJoiner(
     // A position typed for them is one of HR's list; none typed, the seat's title.
     if (text(input.position)) await refuseUnknownPosition(tx, text(input.position) as string);
     const position = text(input.position) ?? seat.title;
-    const [person] = await rows<{ id: number }>(
-      tx,
-      sql`insert into person (name, email, phone, title, role, password_hash, must_change_password)
-        values (${name}, ${loginEmail}, ${mobile}, ${position}, ${seat.module}, ${hash}, true)
-        returning id::int as id`,
+    await tx.execute(
+      sql`update person set name = ${name}, phone = ${mobile}, title = ${position}, role = ${seat.module} where id = ${account.id}`,
     );
-    const personId = person?.id as number;
+    const personId = account.id;
     await tx.execute(
       sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason, by_person)
         values (${seat.id}, ${personId}, 'holder', ${input.startsOn}::date, 'Joined', ${me.id})`,
@@ -532,8 +550,8 @@ export async function addJoiner(
         values (${personId}, ${input.company}, ${code}, ${input.classification}, ${position}, ${input.startsOn}::date,
           ${mobile}, ${input.salary ?? null}, ${input.allowance ?? null}, ${me.id})`,
     );
-    await hrEvent(tx, personId, me.id, "joined", `Added as a joiner in "${seat.title}" from ${input.startsOn}`);
-    return { personId, loginEmail };
+    await hrEvent(tx, personId, me.id, "joined", `Added as a joiner in "${seat.title}" from ${input.startsOn}, on the account ${account.email ?? account.id}`);
+    return { personId, loginEmail: account.email };
   });
 }
 
@@ -545,7 +563,7 @@ export async function setLogin(
   personId: number,
   input: HrLoginInput,
 ): Promise<{ loginEmail: string | null }> {
-  allow(me, HR_WRITE_ROLES, "change logins");
+  allow(me, ACCOUNT_ROLES, "change logins");
   const changeEmail = input.email !== undefined && input.email !== null;
   const changePassword =
     input.password !== undefined && input.password !== null && input.password !== "";
@@ -559,12 +577,8 @@ export async function setLogin(
       sql`select id::int as id, role, email from person where id = ${personId} and active for update`,
     );
     if (!person) throw new Refusal(404, "not_found", "That person isn't working here any more.");
-    if (person.role === "ceo" || person.role === "admin")
-      throw new Refusal(
-        403,
-        "not_allowed",
-        "The CEO's and the Admin's logins aren't changed here.",
-      );
+    if (person.id === me.id)
+      throw new Refusal(400, "invalid", "Change your own from your profile.");
     let email = person.email;
     if (changeEmail) {
       const [seat] = await rows<{ id: number }>(
