@@ -150,7 +150,7 @@ describe("Money to collect, in the Invoices page's look", () => {
     // A part payment named the one way every screen names it, what is left as still owed, what was
     // billed; a letter has no day to pay by.
     expect(trs[3]).toBe(
-      "29 Nov | 2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | Part paid · ₱23,870.80 left | ₱23,870.80 | billed ₱25,870.80 | Record payment",
+      "29 Nov | 2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | Part paid | ₱23,870.80 | billed ₱25,870.80 | Record payment",
     );
     expect(html).not.toContain("of ₱25,870.80");
     // Credit not delivered yet: owed (in All), its own days from delivery, under Not delivered yet.

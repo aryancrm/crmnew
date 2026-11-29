@@ -156,9 +156,9 @@ function toPayBy(row: Row, today: string): string | null {
   return /^\d+ days?$/.test(row.terms) ? `${row.terms} after delivery` : "After delivery";
 }
 
-/** Where it stands, as a pill, in its tab's words; a part payment named beside it the one way every
- *  screen names it: "Part paid · ₱3,226 left" (29 Nov, R5: here it read "Part paid · ₱3,226 of
- *  ₱5,226"). */
+/** Where it stands, as a pill, in its tab's words; a part payment named beside it: "Part paid" (29 Nov,
+ *  R5: here it read "Part paid · ₱3,226 of ₱5,226"). What is left is the row's own amount, with what
+ *  was billed under it, so the pill doesn't say it again (elsewhere: "Part paid · ₱3,226 left"). */
 function Standing({ row }: { row: Row }) {
   const stand = standOf(row);
   const [tone, words] =
@@ -176,7 +176,7 @@ function Standing({ row }: { row: Row }) {
       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${tone}`}>{words}</span>
       {row.paid > 0 && (
         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-violet-800 ring-1 ring-violet-200">
-          Part paid · {peso(row.balance)} left
+          Part paid
         </span>
       )}
     </span>

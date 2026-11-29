@@ -17,6 +17,7 @@ import {
   RecordPaymentDialog,
   RefundDialog,
   RemovePaymentDialog,
+  besideBalance,
 } from "./parts";
 import { recordedAt } from "./money";
 import { RecordInPlace } from "../orders/sales-order";
@@ -203,7 +204,7 @@ export function Invoices() {
                     )}
                   </td>
                   <td className="whitespace-nowrap">
-                    <InvoiceStatus state={row.state} />
+                    <InvoiceStatus state={besideBalance(row.state)} />
                   </td>
                   <td className="whitespace-nowrap">
                     {row.terms === "advance" || row.letter !== null ? "—" : dayLabel(row.dueOn)}

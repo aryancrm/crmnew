@@ -48,6 +48,7 @@ import { placesOrders, useMe } from "../auth";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { PAPER_ACCEPT } from "../photo";
+import { besideBalance } from "../finance/parts";
 import {
   type BadgeTone,
   CodeChip,
@@ -945,7 +946,7 @@ function Money({ data }: { data: CustomerPage }) {
                     {invoice.balance > 0 ? peso(invoice.balance) : "Nothing owed"}
                   </span>
                   <span className={`${PILL} ${invoiceTone(invoice.state.tone)}`}>
-                    {invoice.state.word}
+                    {besideBalance(invoice.state).word}
                   </span>
                 </Link>
               </li>

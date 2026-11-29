@@ -38,6 +38,13 @@ export function InvoiceStatus({ state }: { state: InvoiceState }) {
   return <Status tone={state.tone === "plain" ? "plain" : state.tone}>{state.word}</Status>;
 }
 
+/** An invoice's state beside its own "Balance due" figure: what is left is that figure, so a part
+ *  payment reads "Part paid" there, not the same amount twice ("Part paid · ₱X left" elsewhere; 29 Nov). */
+export const besideBalance = (state: InvoiceState): InvoiceState => ({
+  ...state,
+  word: state.word.replace(/^Part paid · ₱[\d,.]+ left/, "Part paid"),
+});
+
 /** Centavos as the pesos typed in a box: 150000 → "1500.00". */
 export const asTyped = (centavos: number) => (centavos / 100).toFixed(2);
 /** What was typed, in centavos; NaN when it isn't an amount. */
