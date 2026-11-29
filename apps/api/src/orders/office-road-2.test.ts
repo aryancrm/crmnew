@@ -19,7 +19,7 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { medicineLabel, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import type { Catalogue, MyOrders, OrderBoard, OrderDetail, OrderHistory, SpeedReport } from "../types";
+import type { Catalogue, MyOrders, OrderBoard, OrderDetail, OrderHistory, OrderList, SpeedReport } from "../types";
 import { proofHold } from "./rules";
 
 const PASSWORD = "test-password-1";
@@ -230,5 +230,51 @@ describe("the order page's words", () => {
     expect((await detail("sarla", id)).order.sellerRole).toBe("medrep");
     const history = await read<OrderHistory>("sarla", `/api/orders/${id}/history`);
     expect(history.orders.find((one) => one.id === id)?.medicines).toBe(`${medicine.name} × 1`);
+  });
+});
+
+describe("All orders' Delivered and Stuck over 2 days, the cards' Customer & papers, To pack (29 Nov, the review)", () => {
+  it("lists every delivered order under Delivered, and the stuck ones on their tab as the stuck link counts them", async () => {
+    const hospital = await customer({ kind: "hospital", name: "Round Two Delivered", city: "Pasay", paymentTerms: "cod" });
+    // Delivered three days ago: All orders' Delivered still has it (it said "Delivered today").
+    const old = await placed(hospital, "hospital");
+    await db.execute(
+      sql`update sales_order set status = 'completed', delivered_on = (now() at time zone 'Asia/Manila')::date - 3 where id = ${old}`,
+    );
+    const done = await read<OrderBoard>("naresh", "/api/orders/board?desk=management&tab=done");
+    expect(done.cards.some((card) => card.id === old)).toBe(true);
+    const [delivered] = await rows<{ n: number }>(db, sql`select count(*)::int as n from sales_order where status = 'completed'`);
+    expect(done.counts.done).toBe(delivered?.n);
+    // Not moved for ten days: on Stuck over 2 days, which counts what the stuck link's list counts.
+    const stuck = await placed(hospital, "hospital");
+    await db.execute(sql`update sales_order set status_since = now() - interval '10 days' where id = ${stuck}`);
+    const tab = await read<OrderBoard>("naresh", "/api/orders/board?desk=management&tab=stuck");
+    expect(tab.tab).toBe("stuck");
+    expect(tab.cards.some((card) => card.id === stuck)).toBe(true);
+    expect(tab.cards.some((card) => card.id === old)).toBe(false);
+    const list = await read<OrderList>("naresh", "/api/orders?stuck=1");
+    expect(tab.counts.stuck).toBe(list.total);
+  });
+
+  it("gives a card the facts its Customer & papers says, and names the step To pack", async () => {
+    const hospital = await customer({ kind: "hospital", name: "Round Two Licensed", city: "Pasay", paymentTerms: "cod" });
+    await db.execute(sql`update customer set licence_no = 'LTO-RT-1', licence_expires = '2027-03-03' where id = ${hospital}`);
+    const id = await placed(hospital, "hospital");
+    const patient = await customer({ kind: "patient", name: "Round Two Card Patient", city: "Pasay", phone: "0917 612 2029" });
+    const forPatient = await placed(patient, "patient");
+    const board = await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=needs");
+    // The hospital's licence and its end, its BIR 2303 (not on file), what it owed before.
+    expect(board.cards.find((card) => card.id === id)).toMatchObject({
+      licenceNo: "LTO-RT-1",
+      licenceExpires: "2027-03-03",
+      birOnFile: false,
+      owedBefore: 0,
+    });
+    // A patient's: the papers it needs, the patient's ID among them (never a licence).
+    const kinds = board.cards.find((card) => card.id === forPatient)?.neededPapers?.map((paper) => paper.kind) ?? [];
+    expect(kinds).toContain("valid_id");
+    // To pack: one name for the step everywhere (it was "Ready For Dispatch" on cards and pages).
+    await db.execute(sql`update sales_order set status = 'ready_for_dispatch' where id = ${id}`);
+    expect((await detail("sarla", id)).order.statusLabel).toBe("To pack");
   });
 });

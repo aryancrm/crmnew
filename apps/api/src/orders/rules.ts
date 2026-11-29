@@ -28,7 +28,10 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   pending_approval: "Pending Management Approval",
   finance_check: "With Finance",
   ready_for_invoice: "Finance Check",
-  ready_for_dispatch: "Ready For Dispatch",
+  // One name for the step everywhere (29 Nov, the review: "Ready For Dispatch" on the cards and
+  // Finance's confirmations, "To pack" on the tables and at Dispatch); "With Dispatch" is the group
+  // of to pack, packed and on the road.
+  ready_for_dispatch: "To pack",
   packing: "Packed",
   shipped: "In Transit",
   // The hub calls a delivered order "completed"; it is only complete once its invoice is paid,
@@ -264,11 +267,15 @@ export const DESK_TABS: Record<Desk, Partial<Record<BoardTab, OrderStatus[]>>> =
     dispatch: ["ready_for_dispatch", "packing", "shipped"],
     hold: ["on_hold", "exception"],
     cancelled: ["cancelled"],
+    // All orders' "Delivered": every delivered order (29 Nov, the review: "Delivered today" left
+    // the older ones in no tab).
     done: ["completed"],
     // Sent back to the MedRep (a draft once sent back): waiting for their fix and answer.
     sent: ["draft"],
     // Approved today, wherever they are now (read by the approval's day).
     passed: [],
+    // Not moved from their step for 48 office hours, at any desk (its own rule on the board).
+    stuck: [],
   },
   finance: {
     needs: ["finance_check", "ready_for_invoice"],

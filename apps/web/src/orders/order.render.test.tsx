@@ -1,9 +1,10 @@
 // The order page as it draws (Aryan, 29 Nov: "Timeline · Items · Payment · Dispatch · Documents
 // repeat what is on the side: why repeat?"; "Customer & licence and Documents belong together"; "a
 // customer doesn't have a licence"; "the timeline takes so much room: put it at the very bottom").
-// For every viewer: no tabs box; at the side this desk's checks, then the rest of the order's road
-// (the whole road for whoever only follows it); one timeline, closed, at the very bottom; and
-// "Customer & papers" says what is checked for who the customer is, never a licence for a patient.
+// Then: "this side is the same as the journey, so why repeat?". For every viewer: no tabs box; the
+// journey is the one road and a desk's side keeps only its own checks; one timeline, closed, at the
+// very bottom; the customer's history, the medicines, the hold's reason and who placed it said once;
+// and "Customer & papers" says what is checked for who the customer is, never a licence for a patient.
 import type { Me, OrderDetail } from "@2mg/api/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
@@ -125,10 +126,36 @@ const words = (html: string) =>
     .filter(Boolean)
     .join(" | ");
 
+/** The customer's history as the bar and as their page tell it: 5 orders here, 1 in the old system. */
+const HISTORY = {
+  number: "9170009001",
+  customerId: 92001,
+  customer: "Test Patient One",
+  code: "CUS-92001",
+  orders: [
+    { id: 7001, code: "2MG-509001", total: 316890, status: "pending_approval", statusLabel: "Pending Management Approval", at: "2026-11-29T01:18:35Z", leadId: null, medicines: "Testmed 1mg × 30", invoiceBalance: null },
+  ],
+  ordersTotal: 7,
+  cancelledTotal: 2,
+};
+const CUSTOMER_PAGE = {
+  customer: { id: 92001, kind: "patient", name: "Test Patient One" },
+  totals: { orders: 5, bought: 1200000, owed: 0, overdue: 0, zohoOwed: 0, zohoOverdue: 0, zohoDays: 0, paid: 1200000, firstOrderAt: "2026-03-02T02:00:00Z", lastOrderAt: "2026-11-29T01:18:35Z" },
+  orders: [
+    { id: 7001, code: "2MG-509001", status: "pending_approval", statusLabel: "Pending Management Approval", total: 316890, at: "2026-11-29T01:18:35Z", medrep: "Test Seller", raisedBy: "Test Seller", medicines: "Testmed 1mg × 30", leadId: null, invoice: null },
+    { id: 6990, code: "2MG-508990", status: "completed", statusLabel: "Delivered", total: 210000, at: "2026-10-02T01:00:00Z", medrep: "Test Seller", raisedBy: "Test Seller", medicines: "Testmed 1mg × 20", leadId: null, invoice: null },
+  ],
+};
+const CUSTOMER_PRICES = { past: { orders: 1, bought: 50000, firstOn: "2025-12-01", lastOn: "2025-12-01" } };
+
 const draw = (me: Me, data: OrderDetail, address = `/orders/${data.order.id}`) => {
   const queries = new QueryClient();
   queries.setQueryData(ME, me);
   queries.setQueryData(["orders", "one", data.order.id], data);
+  // The customer's history, for the bar and for Management's Customer & papers.
+  queries.setQueryData(["orders", "history", data.order.id], HISTORY);
+  queries.setQueryData(["customers", "one", data.order.customerId, "page"], CUSTOMER_PAGE);
+  queries.setQueryData(["customers", "prices", data.order.customerId], CUSTOMER_PRICES);
   return renderToString(
     <QueryClientProvider client={queries}>
       <MemoryRouter initialEntries={[address]}>
@@ -139,8 +166,16 @@ const draw = (me: Me, data: OrderDetail, address = `/orders/${data.order.id}`) =
     </QueryClientProvider>,
   );
 };
-/** The side list's words, from its heading to its end. */
-const side = (html: string) => words(html.slice(html.indexOf('aria-label="Steps"'), html.indexOf("</nav>", html.indexOf('aria-label="Steps"'))));
+/** The desk's side list's words, from its heading to its end (none: no side list). */
+const side = (html: string) => {
+  const at = html.indexOf('aria-label="Steps"');
+  return at < 0 ? "" : words(html.slice(at, html.indexOf("</nav>", at)));
+};
+/** A section's own words, by its name. */
+const section = (html: string, label: string) => {
+  const at = html.indexOf(`aria-label="${label}"`);
+  return at < 0 ? "" : words(html.slice(at, html.indexOf("</section>", at)));
+};
 /** The words in the order they come, each found after the one before. */
 const inOrder = (text: string, list: string[]) => {
   let at = -1;
@@ -151,19 +186,52 @@ const inOrder = (text: string, list: string[]) => {
   }
   return "in order";
 };
+const times = (text: string, part: string) => text.split(part).length - 1;
 
 const management = person({ id: 619, name: "Test Manager", role: "management", roleLabel: "Management" });
+const finance = person({ id: 654, role: "finance", roleLabel: "Finance" });
+const dispatch = person({ id: 656, role: "dispatch", roleLabel: "Dispatch" });
+const seller = person({ id: 603, role: "medrep", roleLabel: "MedRep" });
+const ceo = person({ id: 1, role: "ceo", roleLabel: "CEO" });
+
+/** Approved, then held by Finance for a paper (the copy's 2MG-500075, drawn small). */
+const heldByFinance = (can: Partial<OrderDetail["can"]> = {}) =>
+  detail({
+    order: {
+      status: "on_hold",
+      statusLabel: "On Hold",
+      heldRole: "finance",
+      heldFrom: "finance_check",
+      flagReason: "The licence copy to check (test)",
+      approvedAt: "2026-11-29T01:59:00Z",
+      approvedBy: "Test Manager",
+      papersCheckedAt: "2026-11-29T01:59:00Z",
+      customerReview: "ok",
+    },
+    findings: [],
+    can,
+    steps: [
+      { status: "pending_approval", label: "Pending Management Approval", enteredAt: "2026-11-29T01:18:35Z", leftAt: "2026-11-29T01:59:00Z", minutes: 40 },
+      { status: "finance_check", label: "With Finance", enteredAt: "2026-11-29T01:59:00Z", leftAt: "2026-11-29T02:03:00Z", minutes: 4 },
+      { status: "on_hold", label: "On Hold", enteredAt: "2026-11-29T02:03:00Z", leftAt: null, minutes: 30 },
+    ],
+    stages: [
+      { key: "created", label: "Created", at: "2026-11-29T01:18:35Z" },
+      { key: "approved", label: "Management Approved", at: "2026-11-29T01:59:00Z" },
+      { key: "finance_verified", label: "Finance Verified", at: null },
+      { key: "paid", label: "Paid", at: null },
+    ],
+    events: [
+      { id: 1, kind: "status", stage: "created", message: "Test Seller placed this order.", by: "Test Seller", byRole: "MedRep", at: "2026-11-29T01:18:35Z" },
+      { id: 2, kind: "status", stage: "approved", message: "Approved. It goes to Finance to check the payment.", by: "Test Manager", byRole: "Management", at: "2026-11-29T01:59:00Z" },
+      { id: 3, kind: "status", stage: null, message: "Put on hold by Finance. Reason: The licence copy to check (test)", by: "Test Finance", byRole: "Finance", at: "2026-11-29T02:03:00Z" },
+      { id: 4, kind: "paper", stage: null, message: "Proof of payment attached (slip.webp).", by: "Test Seller", byRole: "MedRep", at: "2026-11-29T02:10:00Z" },
+    ],
+  });
 
 describe("the order page, one place for each thing (29 Nov)", () => {
   it("has no tabs box for any viewer; the timeline is one bar, closed, at the very bottom", () => {
-    const viewers = [
-      management,
-      person({ id: 654, role: "finance", roleLabel: "Finance" }),
-      person({ id: 656, role: "dispatch", roleLabel: "Dispatch" }),
-      person({ id: 603, role: "medrep", roleLabel: "MedRep" }),
-      person({ id: 1, role: "ceo", roleLabel: "CEO" }),
-    ];
-    for (const me of viewers) {
+    for (const me of [management, finance, dispatch, seller, ceo]) {
       const html = draw(me, detail({ can: { approve: me.role === "management", send_back: me.role === "management" } }));
       const text = words(html);
       expect(html, me.role).not.toContain('role="tablist"');
@@ -174,16 +242,106 @@ describe("the order page, one place for each thing (29 Nov)", () => {
       expect(html, me.role).not.toContain('id="order-timeline"');
       expect(text, me.role).toContain("Timeline | · 3 entries | · | last: Patient's ID attached (id.webp).");
       expect(html.lastIndexOf('aria-label="Timeline"'), me.role).toBeGreaterThan(html.lastIndexOf("Order total"));
-      expect(html.lastIndexOf('aria-label="Timeline"'), me.role).toBeGreaterThan(html.indexOf("</nav>"));
       // The money once.
       expect(text.match(/Order total/g), me.role).toHaveLength(1);
     }
   });
 
-  it("lists Management's three checks, Customer & papers first, then the rest of the road", () => {
+  it("says the road once, as the journey: no road at the side for any viewer, a desk keeps its own checks", () => {
+    // Every viewer reads the journey, a stop for each step, on a computer and on a phone.
+    for (const me of [management, finance, dispatch, seller, ceo]) {
+      const html = draw(me, detail({ can: { approve: me.role === "management" } }));
+      expect(html, me.role).toContain('aria-label="Order journey steps"');
+      expect(inOrder(words(html), ["Order journey", "Placed", "Management check", "Finance check", "Pack & ship", "Delivered", "Paid"]), me.role).toBe("in order");
+    }
+    // Management: its three checks, nothing of the road.
+    const mine = side(draw(management, detail({ can: { approve: true, send_back: true } })));
+    expect(inOrder(mine, ["Management checks", "Customer & papers", "Medicines & price", "Stock & warehouse"])).toBe("in order");
+    for (const stop of ["Placed", "Finance check", "Pack & ship", "Delivered", "Paid", "After", "Where the order is"]) expect(mine, stop).not.toContain(stop);
+    // Finance: its four checks and its Paid (the money in, its own work).
+    const atFinance = detail({
+      order: { status: "finance_check", statusLabel: "With Finance", approvedAt: "2026-11-29T02:00:00Z", approvedBy: "Test Manager", paymentTerms: "advance" },
+      can: { confirm_payment: true, hold: true },
+      findings: [],
+    });
+    const money = side(draw(finance, atFinance));
+    expect(inOrder(money, ["Finance checks", "Payment", "Papers", "Owed before", "Credit limit", "Paid", "After delivery"])).toBe("in order");
+    for (const stop of [/\| Finance check \|/, /Pack & ship/, /Delivered/, /After Finance/]) expect(money).not.toMatch(stop);
+    // Dispatch: its two steps.
+    const packing = side(draw(dispatch, detail({ order: { status: "ready_for_dispatch", statusLabel: "To pack" }, can: { pack: true } })));
+    expect(inOrder(packing, ["Dispatch steps", "Pack & ship", "Your step", "Delivered"])).toBe("in order");
+    for (const stop of ["Paid", "Finance check", "Placed", "After"]) expect(packing, stop).not.toContain(stop);
+    // Whoever only follows the order: no list at the side at all; the journey is the road.
+    for (const me of [seller, ceo]) expect(side(draw(me, detail())), me.role).toBe("");
+  });
+
+  it("opens the part of the stop where the order stands, for whoever follows it and for a desk with nothing to do", () => {
+    // A seller on an order waiting for Management: Management's check, each check said for him.
+    const waiting = words(draw(seller, detail()));
+    expect(waiting).toContain("2 | Management check | Customer & papers | On file: Management reads them · Not checked yet");
+    expect(waiting).toContain("Management looks at | the papers · not checked yet | , then approves.");
+    // Management on an order Finance holds: Finance's check, where it stands.
+    expect(words(draw(management, heldByFinance()))).toContain("3 | Finance check | Held by Test Finance");
+  });
+
+  it("says the hold's reason once, in the band at the top; Finance's check says who held it and what to do", () => {
+    for (const [me, can] of [[seller, { answer: true }], [management, {}], [ceo, {}]] as const) {
+      const html = draw(me, heldByFinance(can));
+      const page = words(html.slice(0, html.indexOf('aria-label="Timeline"')));
+      expect(times(page, "The licence copy to check (test)"), me.role).toBe(1);
+      expect(page, me.role).toContain("On Hold: | The licence copy to check (test)");
+      expect(page, me.role).toMatch(/Held by Test Finance, Nov 29, 10:03 AM\. (Answer it at the top \(Answer the hold\); it|It) goes on once Finance takes it off hold\./);
+    }
+  });
+
+  it("says the customer's history once: Management in Customer & papers, as their page counts it; everyone else on the bar", () => {
+    const desk = draw(management, detail({ can: { approve: true, send_back: true } }));
+    // No bar for Management; the summary in Customer & papers, the customer's page's own figures:
+    // 5 orders here and 1 in the old system, recent orders a press away.
+    expect(desk).not.toContain("Orders on 0917 000 9001");
+    const summary = section(desk, "The customer");
+    expect(summary).toContain("Orders | 6 | · 1 in the old system");
+    expect(summary).toContain("Bought | ₱12,500");
+    expect(summary).toContain("Buying since | 1 Dec 2025");
+    expect(summary).toContain("Recent orders (2)");
+    expect(summary).toContain("Whole history →");
+    // Everyone else: the bar alone (its count as the customer's page counts: 5 orders, 2 cancelled).
+    for (const me of [finance, dispatch, seller, ceo]) {
+      const html = draw(me, detail());
+      expect(words(html), me.role).toContain("Orders on 0917 000 9001");
+      expect(words(html), me.role).toContain("5 orders · 2 cancelled");
+      expect(section(html, "The customer"), me.role).toBe("");
+    }
+  });
+
+  it("gives Management's Money card the money only: its medicines are on Medicines & price", () => {
+    const desk = section(draw(management, detail({ can: { approve: true } })), "Money");
+    expect(desk).not.toContain("Testmed 1mg");
+    expect(desk).toContain("Order total");
+    for (const me of [finance, dispatch, seller, ceo]) {
+      const money = section(draw(me, detail()), "Money");
+      expect(money, me.role).toContain("Testmed 1mg");
+      expect(money, me.role).toContain("30 × ₱105.63");
+    }
+    // Medicines & price shows them, with the list price beside the price given.
+    expect(words(draw(management, detail({ can: { approve: true } }), "/orders/7001?step=management&check=price"))).toContain("Testmed 1mg");
+  });
+
+  it("says who placed it and when once: on the journey's first stop, not in the top details", () => {
+    const html = draw(seller, detail());
+    const text = words(html);
+    expect(html).not.toMatch(/<dt[^>]*>Placed<\/dt>/);
+    expect(html).not.toMatch(/<dt[^>]*>MedRep<\/dt>/);
+    expect(text).toContain("Placed | Test Seller | Nov 29, 9:18 AM");
+    // A cancelled order draws no stops: its top says them.
+    const cancelled = draw(seller, detail({ order: { status: "cancelled", statusLabel: "Cancelled" } }));
+    expect(cancelled).toMatch(/<dt[^>]*>Placed<\/dt>/);
+    expect(cancelled).toMatch(/<dt[^>]*>MedRep<\/dt>/);
+  });
+
+  it("lists Management's three checks, Customer & papers first, its part the customer then the papers", () => {
     const html = draw(management, detail({ can: { approve: true, send_back: true } }));
     const list = side(html);
-    expect(inOrder(list, ["Management checks", "Customer & papers", "Medicines & price", "Stock & warehouse", "After Management", "Finance check", "Pack & ship", "Delivered", "Paid"])).toBe("in order");
     expect(list).not.toContain("Documents");
     expect(list).not.toContain("Customer & licence");
     // A new patient whose papers are on file, not read yet: both halves to look at, no licence.
@@ -191,36 +349,7 @@ describe("the order page, one place for each thing (29 Nov)", () => {
     expect(list).not.toMatch(/licence/i);
     // Its part (an old link's "customer" opens it): the customer, then the papers.
     const part = words(draw(management, detail({ can: { approve: true, send_back: true } }), "/orders/7001?step=management&check=customer"));
-    expect(inOrder(part, ["Customer & papers", "Open the customer", "Prescription", "Patient's ID", "2 papers on file, not checked yet"])).toBe("in order");
-  });
-
-  it("gives a seller, a lead or the CEO the whole road at the side", () => {
-    const html = draw(person({ role: "medrep" }), detail());
-    const list = side(html);
-    expect(inOrder(list, ["Where the order is", "Placed", "Management check", "Finance check", "Pack & ship", "Delivered", "Paid"])).toBe("in order");
-    expect(list).toContain("Management check | Now · Management · waiting 3h 7m");
-    expect(list).not.toContain("Management checks");
-    // What Management looks at, said as Management's work, each half of Customer & papers.
-    expect(words(html)).toContain("Management looks at | the papers · not checked yet | , then approves.");
-    const check = words(draw(person({ role: "medrep" }), detail(), "/orders/7001?step=management"));
-    expect(check).toContain("Customer & papers | On file: Management reads them · Not checked yet");
-  });
-
-  it("lists Finance's checks, then Pack & ship, Delivered and Paid; Dispatch's two steps, then Paid", () => {
-    const atFinance = detail({
-      order: { status: "finance_check", statusLabel: "With Finance", approvedAt: "2026-11-29T02:00:00Z", approvedBy: "Test Manager", paymentTerms: "advance" },
-      can: { confirm_payment: true, hold: true },
-      findings: [],
-      steps: [
-        { status: "pending_approval", label: "Pending Management Approval", enteredAt: "2026-11-29T01:18:35Z", leftAt: "2026-11-29T02:00:00Z", minutes: 41 },
-        { status: "finance_check", label: "With Finance", enteredAt: "2026-11-29T02:00:00Z", leftAt: null, minutes: 12 },
-      ],
-    });
-    const finance = side(draw(person({ role: "finance" }), atFinance));
-    expect(inOrder(finance, ["Finance checks", "Payment", "Papers", "Owed before", "Credit limit", "After Finance", "Pack & ship", "Delivered", "Paid"])).toBe("in order");
-    expect(finance).toContain("Paid | After delivery");
-    const dispatch = side(draw(person({ role: "dispatch" }), detail({ order: { status: "ready_for_dispatch", statusLabel: "Ready For Dispatch" }, can: { pack: true } })));
-    expect(inOrder(dispatch, ["Dispatch steps", "Pack & ship", "Your step", "Delivered", "After Dispatch", "Paid"])).toBe("in order");
+    expect(inOrder(part, ["Customer & papers", "Open the customer", "Orders", "Prescription", "Patient's ID", "2 papers on file, not checked yet"])).toBe("in order");
   });
 });
 

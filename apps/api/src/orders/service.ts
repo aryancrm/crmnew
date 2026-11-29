@@ -951,6 +951,8 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
   o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.rider,
   coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns},
+  -- The licence "Customer & papers" names, as the order's page does (29 Nov).
+  c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires",
   (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea",
   -- The doctor named on it and where it came from: a referral's card names who sent the patient (29 Nov).
   (select dr.name from customer dr where dr.id = o.doctor_id) as doctor, o.source,
@@ -1108,22 +1110,23 @@ async function toCards(
     // re-check: delivered patients' orders with no ID read "All fine" on All orders while their pages
     // said "No Patient's ID"). The slip and the delivery receipt are the money's and Dispatch's, said
     // on their own steps; a cancelled order has nothing to send.
+    const list = paperList(
+      {
+        kind: row.customerKind,
+        terms: row.paymentTerms,
+        days: row.paymentDays,
+        patient: row.customerKind === "patient" || row.patientOrder,
+        rx,
+        source: row.source ?? null,
+        type: row.orderType,
+        division: row.division,
+        noRxReason,
+      },
+      onFile,
+      lastingPapersOf(row.customerKind, customerPapers ?? []),
+    );
     const missingPapers = row.status !== "cancelled"
-      ? paperList(
-          {
-            kind: row.customerKind,
-            terms: row.paymentTerms,
-            days: row.paymentDays,
-            patient: row.customerKind === "patient" || row.patientOrder,
-            rx,
-            source: row.source ?? null,
-            type: row.orderType,
-            division: row.division,
-            noRxReason,
-          },
-          onFile,
-          lastingPapersOf(row.customerKind, customerPapers ?? []),
-        )
+      ? list
           .filter((paper) => paper.needed && !paper.onFile && paper.kind !== "payment_proof" && paper.kind !== "dr")
           .map((paper) => paper.label)
       : [];
@@ -1193,6 +1196,13 @@ async function toCards(
       findings,
       papers: onFile,
       missingPapers,
+      // What "Customer & papers" names on Management's card, as the order's page names it (29 Nov):
+      // the papers it needs, their BIR 2303 on file, what they owed before this order.
+      neededPapers: list
+        .filter((paper) => paper.needed && paper.kind !== "payment_proof" && paper.kind !== "dr")
+        .map((paper) => ({ kind: paper.kind, label: paper.label })),
+      birOnFile: list.some((paper) => paper.kind === "bir_2303" && paper.onFile),
+      owedBefore: owedBefore(row)?.owed ?? 0,
       step: flagged ? STEP_OF[heldFrom ?? "pending_approval"] : STEP_OF[row.status],
       next: nextLine(viewer, row, findings, me, looks),
     };
@@ -1266,8 +1276,9 @@ export async function orderBoard(
       : sql``;
   // All orders and Open now are every order of theirs, whoever decides it (not narrowed as a desk's
   // own piles are).
+  // Stuck over 2 days too: every order of theirs stuck, as its menu link counts them.
   const inTab = (key: BoardTab): SQL =>
-    key === "all" || key === "open" ? inTabOf(key) : sql`(${inTabOf(key)})${notMine}`;
+    key === "all" || key === "open" || key === "stuck" ? inTabOf(key) : sql`(${inTabOf(key)})${notMine}`;
   const inTabOf = (key: BoardTab): SQL =>
     // Open now: the very rule of My orders' "Open now" (MY_STAGES.open), so the CEO's "Orders right
     // now" opens what it counts, as Javed's does (29 Nov, the re-check).
@@ -1285,7 +1296,13 @@ export async function orderBoard(
                 and (e.at at time zone 'Asia/Manila')::date = ${today})`
             : sql`o.approved_at is not null and (o.approved_at at time zone 'Asia/Manila')::date = ${today}`
           : key === "done"
-          ? sql`o.status = 'completed' and o.delivered_on = ${today}::date`
+          ? // All orders' Delivered is every delivered order; a desk's own Delivered is today's (29 Nov).
+            desk === "management"
+            ? sql`o.status = 'completed'`
+            : sql`o.status = 'completed' and o.delivered_on = ${today}::date`
+          : key === "stuck"
+          ? // The Stuck over 2 days link's rule (the orders list's `stuck`), as a tab of All orders (29 Nov).
+            sql`o.status not in (${list(NEVER_STUCK)}) and ${stuckNow()}`
           : key === "sent"
             ? sql`o.status = 'draft' and o.sent_back_at is not null`
             : key === "to_ship"

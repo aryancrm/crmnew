@@ -964,7 +964,10 @@ export type BoardTab =
   | "road"
   | "came_back"
   /** What the desk passed on today: Management's approvals, Finance's checks (19 Nov). */
-  | "passed";
+  | "passed"
+  /** All orders' "Stuck over 2 days": not moved from their step for 48 office hours, at any desk
+   *  (29 Nov, the review: it was a list of its own in another look). */
+  | "stuck";
 
 /** A medicine on a card: what it lists at for this buyer and what it was offered at. */
 export type CardItem = {
@@ -1051,6 +1054,15 @@ export type OrderCard = OrderRow & {
    *  list the order's page reads, while it waits for Management or Finance (or is stopped before
    *  Dispatch); empty after. The slip and the delivery receipt left out (29 Nov). */
   missingPapers: string[];
+  /** What "Customer & papers" says on Management's card, in the order page's words (29 Nov): the
+   *  customer's licence (a doctor's PRC, a business's licence and its end), their BIR 2303 on file,
+   *  what they owed before this order, and the papers the order needs. Optional: cards made
+   *  elsewhere leave them out. */
+  licenceNo?: string | null;
+  licenceExpires?: string | null;
+  birOnFile?: boolean;
+  owedBefore?: number;
+  neededPapers?: { kind: PaperKind; label: string }[];
   /** Its invoice is paid: delivered and paid is complete, delivered alone isn't (29 Nov). */
   paid: boolean;
   /** Where it stood when it was put on hold, and which desk holds it. */

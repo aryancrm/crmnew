@@ -24,22 +24,26 @@ export const moneyLinesOf = (data: OrderDetail): MoneyLine[] =>
 /** The order's money, plainly (Aryan, 19 Nov: "show the money section properly"): each medicine
  *  whole (its name, pieces × price, free goods marked); then, as the old CRM's card (27 Nov), what
  *  it comes to at the list price, what came off (below the list, senior / PWD, free goods), the
- *  total; then the bill: its number, when it is due, what came in and what is still owed. */
-export function MoneyCard({ data }: { data: OrderDetail }) {
+ *  total; then the bill: its number, when it is due, what came in and what is still owed. Where the
+ *  page shows the medicines already (Management's Medicines & price), only the money (29 Nov). */
+export function MoneyCard({ data, lines = true }: { data: OrderDetail; lines?: boolean }) {
   const { order } = data;
   const invoice = data.money.invoice;
   const goods = data.items.reduce((sum, item) => sum + item.amount, 0);
   const free = data.items.filter((item) => item.free).length;
   const row = "flex items-baseline justify-between gap-3";
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section aria-label="Money" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       <h2 className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5 text-sm font-semibold text-ink">
         Money
-        <span className="text-xs font-normal text-slate-500">
-          {data.items.length} {data.items.length === 1 ? "line" : "lines"}
-          {free ? ` · ${free} free` : ""}
-        </span>
+        {lines && (
+          <span className="text-xs font-normal text-slate-500">
+            {data.items.length} {data.items.length === 1 ? "line" : "lines"}
+            {free ? ` · ${free} free` : ""}
+          </span>
+        )}
       </h2>
+      {lines && (
       <ul className="divide-y divide-slate-100 px-3.5">
         {data.items.map((item) => (
           <li key={item.id} className="py-2">
@@ -58,7 +62,8 @@ export function MoneyCard({ data }: { data: OrderDetail }) {
           </li>
         ))}
       </ul>
-      <dl className="flex flex-col gap-1 border-t border-slate-100 bg-slate-50/60 px-3.5 py-2.5 text-sm">
+      )}
+      <dl className={`flex flex-col gap-1 bg-slate-50/60 px-3.5 py-2.5 text-sm ${lines ? "border-t border-slate-100" : "rounded-b-2xl"}`}>
         <MoneySummary lines={moneyLinesOf(data)} deliveryFee={order.deliveryFee} totalLabel="Order total" />
         {order.glAmount !== null && (
           // What the guarantee letter grants: the agency pays it (often later, often less).
