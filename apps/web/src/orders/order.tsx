@@ -43,11 +43,15 @@ import {
   ManagementStep,
   sendBackFrom,
 } from "./steps/management";
+import { InvoiceInPlace } from "./steps/invoice";
 import { PaidStep } from "./steps/paid";
 import { Documents, Papers } from "./steps/papers";
 import { Activity, MoneyCard } from "./steps/side";
 
 type StepKey = "placed" | "management" | "finance" | "dispatch" | "delivered" | "paid" | "proof";
+/** What the page opens on the right: a step of the road, or "invoice", the Paid part with the order's
+ *  invoice in place, opened from wherever the invoice is named (29 Nov). */
+type PartKey = StepKey | "invoice";
 
 /** Each step of the order: done or not, who did it (or does it), and whether it is this person's. */
 function stepsOf(data: OrderDetail) {
@@ -247,6 +251,17 @@ export function Order() {
   const voided =
     raw.money.invoice?.status === "cancelled" && raw.order.status !== "cancelled" ? raw.money.invoice : null;
   const data: OrderDetail = voided ? { ...raw, money: { ...raw.money, invoice: null } } : raw;
+  // The invoice shown in place: its bill, or the one cancelled while the order goes on.
+  const shownInvoice = raw.money.invoice;
+  // Cancelled when its approval was taken back and made good again: said where the invoice is (29 Nov).
+  const madeAgain = shownInvoice
+    ? raw.events.findLast((event) => event.message.includes(`${shownInvoice.code} made good again`))
+    : undefined;
+  const invoiceNote = voided
+    ? "This invoice was cancelled when the approval was taken back: it is made good again, the same number, when Management approves."
+    : madeAgain
+      ? `This invoice was cancelled when the approval was taken back, and made good again (the same number) ${timeLabel(madeAgain.at)}.`
+      : null;
   const { order, can } = data;
   const { steps, current } = stepsOf(data);
   // Finance's own step: held there (its hold, or an older one stopped at Finance), or where it stands.
@@ -319,8 +334,8 @@ export function Order() {
   async function undoApproval() {
     if (await act.act(order.id, "take_back", { reason: "Undone straight after approving" })) setUndoUntil(0);
   }
-  const picked = params.get("step") as StepKey | null;
-  const open = (key: StepKey) =>
+  const picked = params.get("step") as PartKey | null;
+  const open = (key: PartKey) =>
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
@@ -342,38 +357,41 @@ export function Order() {
           : null;
   // One place for each thing (Aryan, 29 Nov: "Timeline · Items · Payment · Dispatch · Documents
   // repeat what is on the side"; then "this side is the same as the journey, so why repeat?"): the
-  // journey at the top is the order's one road, each stop opening its part; a desk's side keeps only
-  // its own checks (Management's three, Finance's with its Paid, Dispatch's two steps).
+  // journey at the top is the order's one road, each stop opening its part; a side list only for the
+  // checks no stop shows (Management's three, Finance's four). Dispatch's steps and Finance's Paid are
+  // the journey's own stops (29 Nov, round 3).
   // The stops a press opens: a desk's own and the road after it; whoever only follows it, every one.
-  const openable: StepKey[] =
-    desk === "management"
-      ? ["management", "finance", "dispatch", "delivered", "paid"]
+  // The invoice, in place, for everyone (29 Nov: "its invoice right there").
+  const openable: PartKey[] = [
+    ...(desk === "management"
+      ? (["management", "finance", "dispatch", "delivered", "paid"] as const)
       : desk === "finance"
-        ? ["finance", "dispatch", "delivered", "paid"]
+        ? (["finance", "dispatch", "delivered", "paid"] as const)
         : desk === "dispatch"
-          ? ["dispatch", "delivered", "paid"]
-          : ["placed", "management", "finance", "dispatch", "delivered", "paid"];
-  // This desk's own steps (its side's rows), in the order it works them.
+          ? (["dispatch", "delivered", "paid"] as const)
+          : (["placed", "management", "finance", "dispatch", "delivered", "paid"] as const)),
+    "invoice",
+  ];
+  // This desk's own steps, in the order it works them (what it opens on when it has work there).
   const deskOwn: StepKey[] =
     desk === "management" ? ["management"] : desk === "finance" ? ["finance", "paid"] : desk === "dispatch" ? ["dispatch", "delivered"] : [];
-  // A part's number: its row's at the desk's side (Dispatch 1 and 2, Finance's Paid after its four
-  // checks); else its place on the road (Placed 1 … Paid 6).
+  // Whose side has a list: the desks whose checks no stop of the journey shows.
+  const sideList = desk === "management" || desk === "finance";
+  // A part's number: its place on the road (Placed 1 … Paid 6), as the journey draws it.
   const ROAD: StepKey[] = ["placed", "management", "finance", "dispatch", "delivered", "paid"];
-  const numberOf = (key: StepKey) =>
-    desk === "dispatch" && deskOwn.includes(key)
-      ? deskOwn.indexOf(key) + 1
-      : desk === "finance" && key === "paid"
-        ? FINANCE_PARTS.length + 1
-        : ROAD.indexOf(key) + 1;
-  const isMine = (key: StepKey) => Boolean(steps.find((item) => item.key === key)?.mine);
+  const numberOf = (key: StepKey) => ROAD.indexOf(key) + 1;
+  const isMine = (key: PartKey) => Boolean(steps.find((item) => item.key === key)?.mine);
   // What opens first: this person's own step when there is work on it; else the stop where the order
   // stands (the current stop's part, 29 Nov); else the desk's own step, or the order as placed.
-  const opened: StepKey =
+  const opened: PartKey =
     picked && openable.includes(picked)
       ? picked
       : (deskOwn.find(isMine) ??
         (desk ? undefined : openable.find(isMine)) ??
         (current && openable.includes(current) ? current : (deskOwn[0] ?? "placed")));
+  // Printing with the invoice open prints the invoice alone, as its own page does (the rest of the order's
+  // page stays on the screen).
+  const printOff = shownInvoice && (opened === "invoice" || opened === "paid") ? "print:hidden" : "";
   const states = checkStates(data);
   const toLookAt = CHECKS.filter((item) => !states[item.key].ok);
   // Whoever only follows the order reads at the top what it waits for and what was found on it.
@@ -488,52 +506,6 @@ export function Order() {
 
   const rowLook = (on: boolean) =>
     `flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-left text-sm transition-colors ${on ? "border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-950" : "border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"}`;
-  // One of this desk's own steps at its side (Dispatch's two, Finance's Paid): ticked when done,
-  // marked when it is this person's to do. Who did it and when stay on the journey's stop.
-  const stepRow = (key: StepKey) => {
-    const item = steps.find((one) => one.key === key);
-    if (!item) return null;
-    const on = key === opened;
-    const done = item.shape === "done" || item.shape === "skipped";
-    // Finance's Paid is its step once the money is due in, as its list said it (19 Nov).
-    const yours = item.mine && (key !== "paid" || item.shape === "now");
-    const [line, tone] = done
-      ? [item.who, "text-slate-500"]
-      : item.shape === "stopped"
-        ? ["On hold here", "font-semibold text-rose-700"]
-        : yours
-          ? [key === "paid" ? "Your step: the money in" : "Your step", "font-semibold text-amber-700"]
-          : item.shape === "now"
-            ? [`Now · ${item.who}`, "font-semibold text-emerald-700"]
-            : [key === "paid" ? "After delivery" : item.who, "text-slate-500"];
-    return (
-      <button
-        key={key}
-        type="button"
-        aria-current={on ? "step" : undefined}
-        onClick={() => open(key)}
-        className={rowLook(on)}
-      >
-        <span
-          className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-            done
-              ? "bg-emerald-600 text-white"
-              : item.shape === "stopped"
-                ? "bg-rose-100 text-rose-700"
-                : on || item.shape === "now"
-                  ? "bg-white text-emerald-800 ring-2 ring-emerald-500"
-                  : "bg-slate-100 text-slate-500"
-          }`}
-        >
-          {done ? <Check className="size-3.5" /> : item.shape === "stopped" ? "!" : numberOf(key)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{item.label}</span>
-          <span className={`block text-xs leading-4 font-normal wrap-break-word ${tone}`}>{line}</span>
-        </span>
-      </button>
-    );
-  };
   const financeList = desk === "finance" && (
     <>
       {financeRows.map((item, index) => {
@@ -650,8 +622,8 @@ export function Order() {
           row
         );
       })}
-      {/* Finance's work after delivery: the money in (Aryan, 19 Nov: one list, not a second). */}
-      {stepRow("paid")}
+      {/* Finance's work after delivery, the money in, is the journey's Paid stop (29 Nov, round 3: its
+          row here said the stop again). */}
       {financeActs && !paymentChecked && !financeReady && (
         <p className="px-1 pt-1 text-xs text-slate-500">
           Approve or hold what is marked, then {can.confirm_payment ? "Confirm payment" : "Approve"} on Payment.
@@ -719,6 +691,7 @@ export function Order() {
       <FinanceStep
         data={data}
         money={money}
+        onInvoice={() => open("invoice")}
         part={finPart}
         n={FINANCE_PARTS.indexOf(finPart) + 1}
         next={() => {
@@ -735,9 +708,19 @@ export function Order() {
         {/* What came back, or was asked back, under the delivery (it was under Documents). */}
         <OrderReturnsBox orderId={order.id} />
       </>
-    ) : opened === "paid" ? (
-      // The money's own figures are in Money beside it (29 Nov: the money was shown three times).
-      <PaidStep data={data} n={numberOf("paid")} tiles={false} />
+    ) : opened === "paid" || opened === "invoice" ? (
+      // The money's own figures are in Money beside it (29 Nov: the money was shown three times); the
+      // invoice itself under it, in place (29 Nov: "its invoice right there, everything there"), with
+      // its payments received and its Record payment, said once.
+      <>
+        <div className="print:hidden">
+          <PaidStep data={data} n={numberOf("paid")} tiles={false} withInvoice={Boolean(shownInvoice)} />
+        </div>
+        {invoiceNote && (
+          <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950 print:hidden">{invoiceNote}</p>
+        )}
+        {shownInvoice && <InvoiceInPlace invoiceId={shownInvoice.id} />}
+      </>
     ) : opened === "finance" ? (
       <StepPanel number={numberOf("finance")} title="Finance check">
         <div className="flex flex-col gap-3 text-sm">
@@ -823,7 +806,7 @@ export function Order() {
     // The page's type, five sizes with one job each: 24 the order and its total, 18 whom it is for,
     // 16 the open step's title, 14 what is read and pressed, 12 the label or note on it.
     <div className="mx-auto max-w-screen-xl [--button-small:14px] [&_b]:font-semibold">
-      <div className="grid grid-cols-[minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)]">
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)] ${printOff}`}>
         <button
           type="button"
           onClick={() => navigate(-1)}
@@ -1109,14 +1092,15 @@ export function Order() {
                 {fact("Payment terms", pays, "col-span-2")}
                 {fact("Deliver to", order.deliveryAddress ?? "No address", "col-span-2")}
                 {order.warehouse && fact("Ships from", order.warehouse)}
+                {/* The invoice opens in place (29 Nov: "its invoice right there"); its number is said on it. */}
                 {fact(
                   "Invoice",
-                  data.money.invoice ? (
-                    <Link to={`/invoices/${data.money.invoice.id}`} className="text-brand-dark hover:underline">
-                      {data.money.invoice.code}
-                    </Link>
+                  shownInvoice ? (
+                    <button type="button" onClick={() => open("invoice")} className="text-left text-brand-dark hover:underline">
+                      {voided ? "Cancelled till approved again · open it" : "Open the invoice"}
+                    </button>
                   ) : (
-                    voided ? `Made again when approved (${voided.code}, cancelled till then)` : "Made when approved"
+                    "Made when approved"
                   ),
                 )}
                 {/* The order's type, picked first (19 Nov); Senior / PWD shows as its ID above. */}
@@ -1198,12 +1182,12 @@ export function Order() {
             <div className="min-w-0">
               <div className="text-xs text-ink-2">Invoice</div>
               <div className="mt-0.5 text-sm font-medium text-ink">
-                {data.money.invoice ? (
-                  <Link to={`/invoices/${data.money.invoice.id}`} className="font-medium text-brand hover:underline">
-                    {data.money.invoice.code}
-                  </Link>
+                {shownInvoice ? (
+                  <button type="button" onClick={() => open("invoice")} className="text-left font-medium text-brand hover:underline">
+                    {voided ? "Cancelled till Management approves again · open it" : "Open the invoice"}
+                  </button>
                 ) : (
-                  <span className="text-ink-2">{voided ? `Made again when Management approves (${voided.code}, cancelled till then)` : "Made when Management approves"}</span>
+                  <span className="text-ink-2">Made when Management approves</span>
                 )}
               </div>
               {order.warehouse && (
@@ -1265,7 +1249,7 @@ export function Order() {
                   )
                 : open(key)
             }
-            canOpen={(key) => openable.includes(key as StepKey)}
+            canOpen={(key) => openable.includes(key)}
           />
           <OrderVersions versions={data.versions} />
           {changedBy && !data.versions.some((version) => version.kind === "changed") && (
@@ -1303,17 +1287,21 @@ export function Order() {
       {/* The customer's orders, as under the Online case's head (Aryan, 27 Nov). Management reads the
           customer's history once, in Customer & papers (29 Nov: the bar and that part's summary
           counted it twice, and differently). */}
-      {desk !== "management" && <CustomerOrders orderId={order.id} back={backHere} />}
+      {desk !== "management" && (
+        <div className={printOff}>
+          <CustomerOrders orderId={order.id} back={backHere} />
+        </div>
+      )}
 
       {/* One place for each thing (Aryan, 29 Nov): a desk's own checks at the side, the part a stop or
           a check opens beside them, the money under them; whoever only follows the order has no side
           list (the journey is the road), the money beside the part. The timeline closed at the foot
           of the page. On a phone: the checks, the part, the money, the timeline. */}
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
-          {desk && (
-          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1">
+          {sideList && (
+          <nav aria-label="Steps" className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1 ${printOff}`}>
             <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
-              {desk === "management" ? "Management checks" : desk === "finance" ? "Finance checks" : "Dispatch steps"}
+              {desk === "management" ? "Management checks" : "Finance checks"}
             </h2>
             {desk === "management"
               ? [
@@ -1456,8 +1444,6 @@ export function Order() {
                   ),
                 ]
               : financeList}
-            {/* Dispatch's own two steps (its packing and its handover), as before the journey. */}
-            {desk === "dispatch" && deskOwn.map((key) => stepRow(key))}
             {/* The whole order's buttons (hold, cancel, take back…), under the desk's checks. */}
             {otherButtons && (
               <div className="mt-1 flex flex-wrap gap-1.5 border-t border-slate-100 px-1 pt-2">{otherButtons}</div>
@@ -1468,18 +1454,21 @@ export function Order() {
             {/* Asked up the line: the Team Lead or Business Mentor answers here; others read it. */}
             {desk !== "management" && desk !== "finance" && data.asks.length > 0 && <AskUpBox data={data} />}
             {part}
-            {/* Whoever only follows the order: its buttons (a lead's hold or cancel) under the part. */}
-            {!desk && otherButtons && <div className="flex flex-wrap gap-1.5">{otherButtons}</div>}
+            {/* No side list (Dispatch, whoever only follows the order): the order's buttons (Dispatch's
+                hold, a lead's hold or cancel) under the part. */}
+            {!sideList && otherButtons && <div className="flex flex-wrap gap-1.5">{otherButtons}</div>}
             <Problem message={problem?.message} />
           </div>
-          {/* The order's money once, under the desk's checks (beside the part for whoever follows it).
-              Management's has no medicine lines: Medicines & price shows them (29 Nov). */}
-          <div className={`flex min-w-0 flex-col gap-4 lg:col-start-1 ${desk ? "lg:row-start-2" : "lg:row-start-1"}`}>
-            <MoneyCard data={data} lines={desk !== "management"} />
+          {/* The order's money once, under the desk's checks (beside the part with no side list). Its
+              medicine lines only where no part of the viewer's lists them (29 Nov): Management's are on
+              Medicines & price, Dispatch's on Pack & ship, everyone else's on the order as placed; only
+              Finance's money card keeps them. */}
+          <div className={`flex min-w-0 flex-col gap-4 lg:col-start-1 ${sideList ? "lg:row-start-2" : "lg:row-start-1"} ${printOff}`}>
+            <MoneyCard data={data} lines={desk === "finance"} onInvoice={() => open("invoice")} />
           </div>
         </div>
       {/* The timeline at the very bottom, closed to one bar (Aryan, 29 Nov). */}
-      <div className="mt-4">
+      <div className={`mt-4 ${printOff}`}>
         <Activity data={data} />
       </div>
 

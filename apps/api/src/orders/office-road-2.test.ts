@@ -276,5 +276,14 @@ describe("All orders' Delivered and Stuck over 2 days, the cards' Customer & pap
     // To pack: one name for the step everywhere (it was "Ready For Dispatch" on cards and pages).
     await db.execute(sql`update sales_order set status = 'ready_for_dispatch' where id = ${id}`);
     expect((await detail("sarla", id)).order.statusLabel).toBe("To pack");
+    // The sellers to pick from leave the Admin out, on the board and on the orders' list (29 Nov, the review).
+    const [admin] = await rows<{ id: number }>(db, sql`select id::int as id from person where role = 'admin' order by id limit 1`);
+    await db.execute(sql`update sales_order set medrep_id = ${admin?.id} where id = ${forPatient}`);
+    const sellers = await read<OrderBoard>("naresh", "/api/orders/board?desk=management&tab=all");
+    expect(sellers.medreps.some((rep) => rep.id === admin?.id)).toBe(false);
+    expect((await read<OrderList>("naresh", "/api/orders")).medreps.some((rep) => rep.id === admin?.id)).toBe(false);
+    // On the way: the road's step, one name (round 3: it was "In Transit" here, "On the way" on the cards).
+    await db.execute(sql`update sales_order set status = 'shipped' where id = ${id}`);
+    expect((await detail("sarla", id)).order.statusLabel).toBe("On the way");
   });
 });

@@ -400,6 +400,7 @@ export function OrdersToCheck({
   // look as before, only the top changed); their counts are read off Needs you's orders.
   const looks = !all ? LOOKS[base.desk] : undefined;
   const onNeeds = base.tab === "needs" && !base.status;
+  const oneTab = TABS.length === 1 && !looks;
   const warnsOf = base.desk === "finance" ? financeWarns : managementWarns;
   const data =
     looks && look && onNeeds ? { ...base, cards: base.cards.filter((card) => warnsOf(card).includes(look)) } : base;
@@ -586,7 +587,9 @@ export function OrdersToCheck({
       >
         <div className="min-w-0 space-y-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            {/* The work tabs: one row, the count on each. */}
+            {/* The work tabs: one row, the count on each; none on a page of one tab (Dispatch's On hold),
+                whose title says it (29 Nov, the review). */}
+            {!oneTab && (
             <div
               role="tablist"
               aria-label="Orders"
@@ -658,12 +661,13 @@ export function OrdersToCheck({
                 );
               })}
             </div>
+            )}
             {/* What the tab picked means, when its name doesn't say it all (Stuck over 2 days). */}
             {!data.status && TAB_WORDS[data.tab] && (
               <p className="mt-2 px-1 text-xs text-slate-500">{TAB_WORDS[data.tab]}</p>
             )}
 
-            <div className="mt-2.5 flex flex-col gap-2 border-t border-slate-100 pt-2.5 lg:flex-row lg:items-center">
+            <div className={`flex flex-col gap-2 lg:flex-row lg:items-center ${oneTab ? "" : "mt-2.5 border-t border-slate-100 pt-2.5"}`}>
               <div className="relative w-full lg:max-w-sm">
                 <Search className="pointer-events-none absolute top-2 left-3 size-4 text-slate-400" />
                 <input
@@ -674,7 +678,7 @@ export function OrdersToCheck({
                   placeholder={
                     dispatch
                       ? "Search customer, medicine, order or address…"
-                      : "Search customer, medicine, MedRep or order…"
+                      : "Search customer, medicine, seller or order…"
                   }
                   className="h-8 w-full appearance-none rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
                 />
@@ -695,8 +699,9 @@ export function OrdersToCheck({
                   ...data.channels.map((code) => ({ value: code, label: code })),
                 ])}
                 {data.medreps.length > 1 &&
-                  select("MedRep", medrep, (value) => set({ medrep: value, shown: "" }), [
-                    { value: "", label: "Every MedRep" },
+                  // A seller: a MedRep, the Online desk or PAP (29 Nov, the review: "Every MedRep").
+                  select("Seller", medrep, (value) => set({ medrep: value, shown: "" }), [
+                    { value: "", label: "Every seller" },
                     ...data.medreps.map((rep) => ({
                       value: String(rep.id),
                       label: `${rep.name} (${data.byRep.find((one) => one.id === rep.id)?.orders ?? 0})`,
@@ -777,11 +782,18 @@ export function OrdersToCheck({
                   <EmptyState title="No order is waiting for you.">Orders that wait on your desk show here.</EmptyState>
                 )
               ) : data.tab === "sent" ? (
-                <EmptyState title="No order is waiting for a MedRep's fix.">Orders sent back to a MedRep to fix show here.</EmptyState>
+                <EmptyState title="No order is waiting for its seller's fix.">Orders sent back to their seller to fix show here.</EmptyState>
               ) : narrowed ? (
                 <NoResults title="No order here.">Try other filters, or clear the search.</NoResults>
               ) : (
-                <EmptyState title="No order here.">Orders in this tab show here. Try another tab.</EmptyState>
+                <EmptyState title="No order here.">
+                  {/* A page of one tab has no other to try (29 Nov, the review). */}
+                  {oneTab
+                    ? data.desk === "dispatch" && data.tab === "hold"
+                      ? "Orders Dispatch holds show here."
+                      : "Orders on this list show here."
+                    : "Orders in this tab show here. Try another tab."}
+                </EmptyState>
               )}
             </div>
           ) : (
@@ -2279,7 +2291,15 @@ function OrdersCardTable({
               <td className="px-3 py-2 text-slate-600">
                 {card.channel ?? "—"}
                 {card.via && <div className="text-[11px] font-semibold text-violet-700">Online · {card.via.source}</div>}
-                {card.pap && <div className="text-[11px] font-semibold text-fuchsia-700">PAP · GL{card.pap.by ? ` · ${card.pap.by}` : ""}</div>}
+                {/* A letter's order: its way of paying, as its card says it (29 Nov, round 3: "PAP · GL"). */}
+                {isLetter(card) && (
+                  <div
+                    className="text-[11px] font-semibold text-slate-700"
+                    title={card.pap?.by ? `PAP's, worked by ${card.pap.by}${card.pap.code ? ` (case ${card.pap.code})` : ""}` : undefined}
+                  >
+                    {letterOf(card)}
+                  </div>
+                )}
               </td>
               <td className="px-3 py-2 text-right font-semibold text-slate-900 tabular-nums">
                 {peso(card.total)}

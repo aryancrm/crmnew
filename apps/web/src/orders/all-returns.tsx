@@ -3,8 +3,9 @@
 
 import type { ReturnList, ReturnRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMenuLabel } from "../mr/parts";
 import { ReturnCard } from "./returns";
 import { count, PageHead, PageState } from "../ui";
 import { EmptyState } from "../no-results";
@@ -27,10 +28,14 @@ export function Returns() {
     placeholderData: (previous) => previous,
   });
   const data = query.data;
+  // Titled as the menu names the address opened (29 Nov, the review): "Returns to approve" for
+  // Management's, "Returns to check" for Dispatch's; the page's own name otherwise.
+  const location = useLocation();
+  const title = useMenuLabel(`${location.pathname}${location.search}`, "Returns & refunds");
   return (
     <div className="mx-auto max-w-5xl">
       <PageHead
-        title="Returns & refunds"
+        title={title}
         sub="Asked on an order with where the goods are: Management decides, Dispatch checks what comes back"
       />
       {/* Our tabs (Aryan, 26 Nov): a soft grey track, the picked one a raised white chip. */}

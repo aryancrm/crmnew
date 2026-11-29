@@ -134,10 +134,14 @@ const HISTORY = {
   code: "CUS-92001",
   orders: [
     { id: 7001, code: "2MG-509001", total: 316890, status: "pending_approval", statusLabel: "Pending Management Approval", at: "2026-11-29T01:18:35Z", leadId: null, medicines: "Testmed 1mg × 30", invoiceBalance: null },
+    { id: 6990, code: "2MG-508990", total: 210000, status: "completed", statusLabel: "Delivered", at: "2026-10-02T01:00:00Z", leadId: null, medicines: "Testmed 1mg × 20", invoiceBalance: 0 },
+    { id: 6980, code: "2MG-508980", total: 105000, status: "cancelled", statusLabel: "Cancelled", at: "2026-09-02T01:00:00Z", leadId: null, medicines: "Testmed 1mg × 10", invoiceBalance: null },
   ],
-  ordersTotal: 7,
-  cancelledTotal: 2,
+  ordersTotal: 3,
+  cancelledTotal: 1,
 };
+/** A first order: the customer's history holds only this one. */
+const ONLY_THIS = { ...HISTORY, orders: HISTORY.orders.slice(0, 1), ordersTotal: 1, cancelledTotal: 0 };
 const CUSTOMER_PAGE = {
   customer: { id: 92001, kind: "patient", name: "Test Patient One" },
   totals: { orders: 5, bought: 1200000, owed: 0, overdue: 0, zohoOwed: 0, zohoOverdue: 0, zohoDays: 0, paid: 1200000, firstOrderAt: "2026-03-02T02:00:00Z", lastOrderAt: "2026-11-29T01:18:35Z" },
@@ -148,12 +152,18 @@ const CUSTOMER_PAGE = {
 };
 const CUSTOMER_PRICES = { past: { orders: 1, bought: 50000, firstOn: "2025-12-01", lastOn: "2025-12-01" } };
 
-const draw = (me: Me, data: OrderDetail, address = `/orders/${data.order.id}`) => {
+const draw = (
+  me: Me,
+  data: OrderDetail,
+  address = `/orders/${data.order.id}`,
+  more: [readonly unknown[], unknown][] = [],
+) => {
   const queries = new QueryClient();
   queries.setQueryData(ME, me);
   queries.setQueryData(["orders", "one", data.order.id], data);
   // The customer's history, for the bar and for Management's Customer & papers.
   queries.setQueryData(["orders", "history", data.order.id], HISTORY);
+  for (const [key, value] of more) queries.setQueryData(key, value);
   queries.setQueryData(["customers", "one", data.order.customerId, "page"], CUSTOMER_PAGE);
   queries.setQueryData(["customers", "prices", data.order.customerId], CUSTOMER_PRICES);
   return renderToString(
@@ -258,19 +268,19 @@ describe("the order page, one place for each thing (29 Nov)", () => {
     const mine = side(draw(management, detail({ can: { approve: true, send_back: true } })));
     expect(inOrder(mine, ["Management checks", "Customer & papers", "Medicines & price", "Stock & warehouse"])).toBe("in order");
     for (const stop of ["Placed", "Finance check", "Pack & ship", "Delivered", "Paid", "After", "Where the order is"]) expect(mine, stop).not.toContain(stop);
-    // Finance: its four checks and its Paid (the money in, its own work).
+    // Finance: its four checks; Paid is the journey's stop (round 3: its row said the stop again).
     const atFinance = detail({
       order: { status: "finance_check", statusLabel: "With Finance", approvedAt: "2026-11-29T02:00:00Z", approvedBy: "Test Manager", paymentTerms: "advance" },
       can: { confirm_payment: true, hold: true },
       findings: [],
     });
     const money = side(draw(finance, atFinance));
-    expect(inOrder(money, ["Finance checks", "Payment", "Papers", "Owed before", "Credit limit", "Paid", "After delivery"])).toBe("in order");
-    for (const stop of [/\| Finance check \|/, /Pack & ship/, /Delivered/, /After Finance/]) expect(money).not.toMatch(stop);
-    // Dispatch: its two steps.
-    const packing = side(draw(dispatch, detail({ order: { status: "ready_for_dispatch", statusLabel: "To pack" }, can: { pack: true } })));
-    expect(inOrder(packing, ["Dispatch steps", "Pack & ship", "Your step", "Delivered"])).toBe("in order");
-    for (const stop of ["Paid", "Finance check", "Placed", "After"]) expect(packing, stop).not.toContain(stop);
+    expect(inOrder(money, ["Finance checks", "Payment", "Papers", "Owed before", "Credit limit"])).toBe("in order");
+    for (const stop of [/\| Finance check \|/, /Pack & ship/, /Delivered/, /After/, /\| Paid \|/]) expect(money).not.toMatch(stop);
+    // Dispatch: no side list; its steps are the journey's stops, its hold under the open part.
+    const packingHtml = draw(dispatch, detail({ order: { status: "ready_for_dispatch", statusLabel: "To pack" }, can: { pack: true, hold: true } }));
+    expect(side(packingHtml)).toBe("");
+    expect(inOrder(words(packingHtml), ["Order journey", "4 | Pack & ship", "Pack", "Put on hold", "Money"])).toBe("in order");
     // Whoever only follows the order: no list at the side at all; the journey is the road.
     for (const me of [seller, ceo]) expect(side(draw(me, detail())), me.role).toBe("");
   });
@@ -303,26 +313,35 @@ describe("the order page, one place for each thing (29 Nov)", () => {
     expect(summary).toContain("Orders | 6 | · 1 in the old system");
     expect(summary).toContain("Bought | ₱12,500");
     expect(summary).toContain("Buying since | 1 Dec 2025");
-    expect(summary).toContain("Recent orders (2)");
+    expect(summary).toContain("Their other orders (1)");
     expect(summary).toContain("Whole history →");
-    // Everyone else: the bar alone (its count as the customer's page counts: 5 orders, 2 cancelled).
+    // Everyone else: the bar alone, with the customer's other orders (this one is not one of them).
     for (const me of [finance, dispatch, seller, ceo]) {
       const html = draw(me, detail());
-      expect(words(html), me.role).toContain("Orders on 0917 000 9001");
-      expect(words(html), me.role).toContain("5 orders · 2 cancelled");
+      const text = words(html);
+      expect(text, me.role).toContain("Orders on 0917 000 9001");
+      expect(text, me.role).toContain("1 other order · 1 cancelled");
+      // Its other orders numbered as the customer's, this one not among them.
+      expect(text, me.role).toContain("Order 1 | 2 Oct 2026 | Testmed 1mg × 20");
+      expect(text, me.role).not.toContain("Order 2 | 29 Nov 2026");
       expect(section(html, "The customer"), me.role).toBe("");
     }
+    // A first order: no bar at all (round 3: "1 order" listed only the order being read).
+    const first = draw(seller, detail(), "/orders/7001", [[["orders", "history", 7001], ONLY_THIS]]);
+    expect(words(first)).not.toContain("Orders on 0917 000 9001");
   });
 
-  it("gives Management's Money card the money only: its medicines are on Medicines & price", () => {
-    const desk = section(draw(management, detail({ can: { approve: true } })), "Money");
-    expect(desk).not.toContain("Testmed 1mg");
-    expect(desk).toContain("Order total");
-    for (const me of [finance, dispatch, seller, ceo]) {
-      const money = section(draw(me, detail()), "Money");
-      expect(money, me.role).toContain("Testmed 1mg");
-      expect(money, me.role).toContain("30 × ₱105.63");
+  it("lists the medicines once: the Money card is the money only where a part lists them", () => {
+    // Management (Medicines & price), Dispatch (Pack & ship), whoever follows it (the order as placed).
+    for (const me of [management, dispatch, seller, ceo]) {
+      const money = section(draw(me, detail({ can: { approve: me.role === "management" } })), "Money");
+      expect(money, me.role).not.toContain("Testmed 1mg");
+      expect(money, me.role).toContain("Order total");
     }
+    // Finance's parts list none: its Money card keeps them.
+    const money = section(draw(finance, detail()), "Money");
+    expect(money).toContain("Testmed 1mg");
+    expect(money).toContain("30 × ₱105.63");
     // Medicines & price shows them, with the list price beside the price given.
     expect(words(draw(management, detail({ can: { approve: true } }), "/orders/7001?step=management&check=price"))).toContain("Testmed 1mg");
   });
@@ -350,6 +369,75 @@ describe("the order page, one place for each thing (29 Nov)", () => {
     // Its part (an old link's "customer" opens it): the customer, then the papers.
     const part = words(draw(management, detail({ can: { approve: true, send_back: true } }), "/orders/7001?step=management&check=customer"));
     expect(inOrder(part, ["Customer & papers", "Open the customer", "Orders", "Prescription", "Patient's ID", "2 papers on file, not checked yet"])).toBe("in order");
+  });
+});
+
+describe("the order's invoice in place (29 Nov: \"its invoice right there, everything there\")", () => {
+  const invoiced = (over: Partial<OrderDetail["money"]["invoice"] & object> = {}) =>
+    detail({
+      order: { status: "finance_check", statusLabel: "With Finance", approvedAt: "2026-11-29T01:59:00Z", approvedBy: "Test Manager", customerReview: "ok" },
+      findings: [],
+      money: {
+        invoice: {
+          id: 51, code: "2MG-SI-000051", orderId: 7001, orderCode: "2MG-509001", customerId: 92001, customer: "Test Patient One",
+          customerKind: "patient", invoiceFrom: "2mg", invoiceFromLabel: "2MG Inc.", terms: "cod", issuedOn: "2026-11-29",
+          dueOn: "2026-11-29", total: 316890, paid: 0, refunded: 0, balance: 316890, status: "open", state: "due", letter: null, riderCash: 0,
+          ...over,
+        },
+        payments: [],
+        refunds: [],
+      } as OrderDetail["money"],
+    });
+  const INVOICE = {
+    invoice: {
+      id: 51, code: "2MG-SI-000051", orderId: 7001, orderCode: "2MG-509001", customerId: 92001, customer: "Test Patient One",
+      customerKind: "patient", invoiceFrom: "2mg", invoiceFromLabel: "2MG Inc.", terms: "cod", issuedOn: "2026-11-29",
+      dueOn: "2026-11-29", total: 316890, paid: 0, refunded: 0, balance: 316890, status: "open", state: "due", letter: null, riderCash: 0,
+      credited: 0, refundOwed: 0, vatable: 0, vat: 0, exempt: 316890, zeroRated: 0, paymentDays: null, medrep: "Test Seller",
+      customerAddress: "12 Test Street, Taguig", customerTin: null, customerPo: null, deliveryAddress: "12 Test Street, Taguig",
+      by: "Test Manager", at: "2026-11-29T01:59:00Z", cancelledReason: null, deliveryFee: 0, customerPhone: "0917 000 9001",
+      receiver: "Test Patient One", doctor: null, salesperson: "MD Telesales | Test Seller", source: null, paymentTerm: null, relief: null,
+    },
+    company: {
+      name: "2MG Inc.", address: "Manila", phone: "0917 000 0000", email: "billing@example.test", tin: "000-000-000", vat: true,
+      licence: "LTO-0", footer: "Thank you", signatory: "Test Signatory", signatoryTitle: "Finance", invoiceSeries: "2MG-SI-",
+    },
+    items: [{ id: 1, medicine: "Testmed 1mg", qty: 30, unit: "pcs", unitPrice: 10563, amount: 316890, vat: "exempt", free: false }],
+    payments: [],
+    refunds: [],
+    proofs: [],
+    can: { pay: true, removePayment: true, refund: false },
+  };
+  const withInvoice: [readonly unknown[], unknown][] = [[["finance", "invoice", 51], INVOICE]];
+
+  it("opens the invoice as it prints, its number and totals, from the page's facts, without leaving the order", () => {
+    // Closed: the order's page names "the invoice" and never its number (said on the invoice itself).
+    const page = draw(finance, invoiced(), "/orders/7001", withInvoice);
+    expect(page).not.toContain("2MG-SI-000051");
+    expect(words(page)).toContain("Invoice | Open the invoice");
+    expect(section(page, "Money")).toContain("The invoice");
+    // Open: the Paid part with the invoice in place, its number, its lines and its totals, still on
+    // the order's page (its journey and its head above).
+    const open = draw(finance, invoiced(), "/orders/7001?step=invoice", withInvoice);
+    const text = words(open);
+    expect(open).toContain('aria-label="The invoice"');
+    expect(text).toContain("2MG-SI-000051");
+    expect(text).toContain("Testmed 1mg");
+    expect(text).toContain("₱3,168.90");
+    expect(text).toContain("Order journey");
+    // Its payments and Record payment are the invoice's, said once: none in the Paid step above it.
+    expect(times(text, "Record payment")).toBe(1);
+  });
+
+  it("says so when its invoice was cancelled with the approval taken back and made good again", () => {
+    const again = invoiced();
+    again.events = [
+      ...again.events,
+      { id: 9, kind: "status", stage: null, message: "Invoice 2MG-SI-000051 made good again under 2MG Inc.: ₱3,168.90.", by: "Test Manager", byRole: "Management", at: "2026-11-29T03:00:00Z" },
+    ];
+    expect(words(draw(finance, again, "/orders/7001?step=invoice", withInvoice))).toContain(
+      "This invoice was cancelled when the approval was taken back, and made good again (the same number) Nov 29, 11:00 AM.",
+    );
   });
 });
 

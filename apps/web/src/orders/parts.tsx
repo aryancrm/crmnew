@@ -380,7 +380,8 @@ export function ReasonDialog({
 export function OrdersTable({
   title,
   keep = [],
-  sellerLabel = "MedRep",
+  // A seller: a MedRep, the Online desk or PAP (29 Nov, the review).
+  sellerLabel = "Seller",
 }: {
   title: string;
   /** Parts of the address Clear filters keeps (the Online desk's tab, ?desk=1). */
@@ -451,7 +452,7 @@ export function OrdersTable({
           />
           <input
             aria-label="Search orders"
-            placeholder={`Search order, customer or ${sellerLabel === "MedRep" ? "MedRep" : "seller"}`}
+            placeholder="Search order, customer or seller"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             className="field pl-9"
@@ -477,7 +478,7 @@ export function OrdersTable({
             value={params.get("medrep") ?? ""}
             onChange={(event) => set({ medrep: event.target.value })}
           >
-            <option value="">{sellerLabel === "MedRep" ? "All MedReps" : "Everyone"}</option>
+            <option value="">Every seller</option>
             {data.medreps.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}

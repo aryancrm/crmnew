@@ -12,6 +12,7 @@ export function PaidStep({
   data,
   n,
   tiles = true,
+  withInvoice = false,
 }: {
   /** Its number at the side, for a desk that sees only its own steps. */
   n?: number;
@@ -19,6 +20,9 @@ export function PaidStep({
   /** The Total, Received and Still owed boxes: left out where the order's Money card beside the
    *  step says them already (29 Nov, the walk: the money showed three times on one page). */
   tiles?: boolean;
+  /** The invoice is drawn under the step, in place (29 Nov): its payments received, what was given
+   *  back and its Record payment are said there, once, not here. */
+  withInvoice?: boolean;
 }) {
   const { order, can } = data;
   const [paying, setPaying] = useState(false);
@@ -57,14 +61,14 @@ export function PaidStep({
         <>
           {invoice.status === "paid" ? (
             <Fact shape="done">
-              <b>Paid in full</b> · {invoice.code}
+              <b>Paid in full</b>
             </Fact>
           ) : (
             <Fact
               shape={can.recordPayment ? "now" : "later"}
               note={<InvoiceStatus state={invoice.state} />}
             >
-              <b>{peso(invoice.balance)} still owed</b> on {invoice.code}
+              <b>{peso(invoice.balance)} still owed</b> on the invoice
             </Fact>
           )}
           {gl && (
@@ -97,7 +101,7 @@ export function PaidStep({
               (let go, tax withheld, deducted, or paid from credit or points).
             </p>
           )}
-          {data.money.payments.length > 0 && (
+          {!withInvoice && data.money.payments.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
               {data.money.payments.map((payment) => (
                 <li
@@ -120,7 +124,7 @@ export function PaidStep({
               ))}
             </ul>
           )}
-          {data.money.refunds.length > 0 && (
+          {!withInvoice && data.money.refunds.length > 0 && (
             <div className="text-sm text-ink-2">
               Given back:{" "}
               {data.money.refunds
@@ -128,9 +132,9 @@ export function PaidStep({
                 .join(", ")}
             </div>
           )}
-          {(can.recordPayment || (finance && invoice.balance > 0 && data.dues.credit > 0)) && (
+          {((can.recordPayment && !withInvoice) || (finance && invoice.balance > 0 && data.dues.credit > 0)) && (
             <div className="flex flex-wrap gap-2">
-              {can.recordPayment && (
+              {can.recordPayment && !withInvoice && (
                 <Button variant="primary" onClick={() => setPaying(true)}>
                   Record payment received
                 </Button>

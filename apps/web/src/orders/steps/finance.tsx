@@ -136,8 +136,11 @@ export function FinanceStep({
   n,
   money,
   next,
+  onInvoice,
 }: {
   data: OrderDetail;
+  /** Opens the invoice in place on the order's page (29 Nov): its number is said on the invoice. */
+  onInvoice?: () => void;
   /** The check picked in the column. */
   part: FinancePart;
   /** Its number in the column. */
@@ -270,13 +273,15 @@ export function FinanceStep({
               rows={[
                 [
                   "Invoice",
-                  <Link
-                    key="i"
-                    to={`/invoices/${invoice.id}`}
-                    className="font-semibold text-emerald-700 hover:underline"
-                  >
-                    {invoice.code}
-                  </Link>,
+                  onInvoice ? (
+                    <button key="i" type="button" onClick={onInvoice} className="font-semibold text-emerald-700 hover:underline">
+                      Open the invoice
+                    </button>
+                  ) : (
+                    <Link key="i" to={`/invoices/${invoice.id}`} className="font-semibold text-emerald-700 hover:underline">
+                      Open the invoice
+                    </Link>
+                  ),
                 ],
                 ["Made", `${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
                 ["Due", invoice.terms === "cod" ? "Collected on delivery" : dayLabel(invoice.dueOn)],
