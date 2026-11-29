@@ -1,4 +1,4 @@
-// A team's month, in the CEO Home's look: what the team sold (Finance invoiced) against its
+// A team's month, in the CEO Home's look: what the team sold (invoiced, at Management's approval) against its
 // target with the pace marked, today's, what was placed, then each person under the team lead
 // or manager by who reports to whom, each against their own target, and the team's orders that
 // are stopped now. The team lead's and manager's Home; for the CEO and the Admin, every seller
@@ -274,7 +274,7 @@ export function TeamSalesPage() {
           </Figure>
           <Figure label="Orders placed" value={total.placed.toLocaleString("en-PH")}>
             <span className="text-slate-500">
-              {shortPeso(total.placedValue)} · sold when Finance invoices
+              {shortPeso(total.placedValue)} · sold once invoiced, when Management approves
             </span>
           </Figure>
           <Figure label="Stopped now" value={stoppedNow.toLocaleString("en-PH")}>

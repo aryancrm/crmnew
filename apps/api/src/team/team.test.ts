@@ -187,6 +187,36 @@ describe("a team lead's team", () => {
     expect((await get("vanessa", `/api/team/board?unit=${rx?.id}`)).status).toBe(403);
   });
 
+  it("counts each person once on the team switch, as the board counts them (29 Nov)", async () => {
+    // The check: Honey's two seats made "All · my 2 teams (15)" beside Whole business's "14 people";
+    // the company's All said 112 beside its 110. Daniel takes Mindanao's empty lead seat too.
+    const units = (await tree()).units;
+    const mindanao = units.find((unit) => unit.name === "Mindanao");
+    const [daniel] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'daniel@2mg.test'`);
+    const [seat] = await rows<{ id: number }>(
+      db,
+      sql`select s.id::int as id from seat s where s.unit_id = ${mindanao?.id} and s.lead and s.active
+        and not exists (select 1 from seat_holder h where h.seat_id = s.id and h.ends_on is null) limit 1`,
+    );
+    await db.execute(
+      sql`insert into seat_holder (seat_id, person_id, kind, starts_on) values (${seat?.id}, ${daniel?.id}, 'holder', current_date)`,
+    );
+    for (const who of ["vanessa", "naresh"]) {
+      const counts = await read<{ whole: number; units: { id: number; people: number }[] }>(who, "/api/team/switch-people");
+      const whole = await board(who);
+      expect(counts.whole).toBe(whole.totals.people);
+      // Daniel once in the whole, though two of its seats are his.
+      expect(whole.seats.filter((one) => one.person?.id === daniel?.id).length).toBe(2);
+      for (const unit of counts.units.slice(0, 6)) {
+        const one = await board(who, `?unit=${unit.id}`);
+        expect(unit.people, `${who} unit ${unit.id}`).toBe(one.totals.people);
+      }
+    }
+    // A MedRep has no switch.
+    expect(await read<{ whole: number; units: unknown[] }>("ryan", "/api/team/switch-people")).toEqual({ whole: 0, units: [] });
+    await db.execute(sql`update seat_holder set ends_on = current_date - 1 where seat_id = ${seat?.id} and person_id = ${daniel?.id}`);
+  });
+
   it("keeps a seat's orders with the team when its MedRep moves to another team", async () => {
     const pasay = await customer("Pasay Moved Hospital", "Pasay");
     const sold = await order("ryan", pasay);
@@ -333,6 +363,38 @@ describe("Whole business's medicines sold", () => {
     // Only the days picked.
     const past = await board("daniel", "?from=2020-01-01&to=2020-01-31");
     expect(past.topMedicines).toEqual([]);
+  });
+
+  it("leaves advance pay Finance hasn't checked out of a seat's \"They owe\" and the board, as dues.ts says (29 Nov)", async () => {
+    const seen = await board("daniel");
+    const pasay = seen.seats.find((seat) => seat.area?.name === "HOS | Pasay");
+    const [ryan] = await rows<{ id: number; customer: number }>(
+      db,
+      sql`with p as (select id from person where email = 'ryan@2mg.test'),
+        c as (insert into customer (name, kind, added_by) select 'Advance Seat Patient', 'patient', p.id from p returning id)
+        select p.id::int as id, c.id::int as customer from p, c`,
+    );
+    const [made] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, submitted_at)
+        values (${ryan?.customer}, ${ryan?.id}, ${ryan?.id}, ${pasay?.seatId}, 'finance_check', 'advance', 123400, now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('INV-SEAT-ADV', ${made?.id}, ${ryan?.customer}, '2mg', 'advance', current_date - 3, current_date - 3, 123400, 'open', ${ryan?.id})`,
+    );
+    const after = await board("daniel");
+    const pasayAfter = after.seats.find((seat) => seat.seatId === pasay?.seatId);
+    expect(pasayAfter?.owed).toBe(pasay?.owed);
+    expect(pasayAfter?.overdue).toBe(pasay?.overdue);
+    expect(after.totals.owed).toBe(seen.totals.owed);
+    expect((await read<SeatOwed>("daniel", `/api/team/seat/${pasay?.seatId}/owed`)).owed).toBe(pasay?.owed);
+    // Once Finance has checked the money it is owed (and late, its due day gone).
+    await db.execute(sql`update sales_order set finance_checked_at = now(), status = 'ready_for_dispatch' where id = ${made?.id}`);
+    const checked = await board("daniel");
+    expect(checked.seats.find((seat) => seat.seatId === pasay?.seatId)?.owed).toBe((pasay?.owed ?? 0) + 123400);
+    expect(checked.totals.overdue).toBe(seen.totals.overdue + 123400);
+    expect((await read<SeatOwed>("daniel", `/api/team/seat/${pasay?.seatId}/owed`)).owed).toBe((pasay?.owed ?? 0) + 123400);
   });
 
   it("opens a person's \"They owe\" customer by customer, adding up to the board's figure (28 Nov)", async () => {

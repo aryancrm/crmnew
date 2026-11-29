@@ -138,10 +138,12 @@ async function figures(db: Database, scope: Scope, month: string, upTo: string, 
     peopleWithTarget = own?.amount ? 1 : 0;
   } else {
     people = scope.people.length;
-    // The company's: every target set and every empty seat's, as the CEO's Home counts it.
-    const personTest = scope.kind === "all" ? sql`true` : scope.people.length ? sql`t.person_id in (${ids(scope.people)})` : sql`false`;
+    // The people's targets are those of the people in the seats (the company's too, 29 Nov: it
+    // counted every target ever set, two people gone since 16 Nov among them, ₱450,000 the target
+    // sheet doesn't have), and every empty seat's.
+    const personTest = scope.people.length ? sql`t.person_id in (${ids(scope.people)})` : sql`false`;
     const seatTest = scope.kind === "all" ? sql`true` : scope.seats.length ? sql`s.id in (${ids(scope.seats)})` : sql`false`;
-    const [team] = await rows<{ target: number; withTarget: number; vacant: number }>(
+    const [team] = await rows<{ target: number; withTarget: number; vacant: number; sheet: number | null }>(
       db,
       sql`select
           coalesce((select sum(t.amount) from sales_target t where t.month = ${first}::date
@@ -151,10 +153,13 @@ async function figures(db: Database, scope: Scope, month: string, upTo: string, 
           coalesce((select sum(t.amount) from seat_target t join seat s on s.id = t.seat_id and s.active
             where t.month = ${first}::date and ${seatTest}
               and not exists (select 1 from seat_holder h where h.seat_id = s.id and h.kind = 'holder'
-                and h.starts_on <= ${lastOf(month)}::date and (h.ends_on is null or h.ends_on >= ${first}::date))), 0)::float8 as vacant`,
+                and h.starts_on <= ${lastOf(month)}::date and (h.ends_on is null or h.ends_on >= ${first}::date))), 0)::float8 as vacant,
+          -- The company's target is the target sheet's (the master, 29 Nov): the targets set on the
+          -- seats, as the CEO's Home, Targets and the sheet add them up.
+          (select nullif(sum(t.amount), 0) from seat_target t where t.month = ${first}::date)::float8 as sheet`,
     );
     vacantTarget = team?.vacant ?? 0;
-    target = (team?.target ?? 0) + vacantTarget;
+    target = scope.kind === "all" && team?.sheet ? team.sheet : (team?.target ?? 0) + vacantTarget;
     peopleWithTarget = team?.withTarget ?? 0;
   }
   const s = sold[0] as NonNullable<(typeof sold)[number]>;

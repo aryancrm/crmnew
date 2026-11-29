@@ -463,7 +463,9 @@ export function OnlineEnquiries({
       ) : (
         <ul className={`${box} mt-3 divide-y divide-slate-100`}>
           {rows.map((one) => {
-            const to = one.orderId ? `/orders/${one.orderId}` : null;
+            // An ordered one opens its order; a lost or open one its case, when the one looking may
+            // read it (29 Nov: they opened nothing).
+            const to = one.orderId ? `/orders/${one.orderId}` : one.canOpen ? `/leads/${one.id}` : null;
             return (
               <li
                 key={one.id}
@@ -498,10 +500,11 @@ export function OnlineEnquiries({
                   )}
                 </span>
                 <span className="shrink-0 text-right text-[12px]">
+                  {/* The desk's own word (29 Nov: "Ordered" here where the desk said "Done"). */}
                   <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STANDS[one.stands].tone}`}>
-                    {STANDS[one.stands].word}
+                    {one.step ?? STANDS[one.stands].word}
                   </span>
-                  {to && (
+                  {one.orderId && (
                     <span className="mt-0.5 block text-slate-500 tabular-nums" title={one.value !== null ? exactPeso(one.value) : undefined}>
                       {one.orderCode ?? "Order"}
                       {one.value !== null ? ` · ${shortPeso(one.value)}` : ""}
@@ -543,8 +546,9 @@ export function LettersCard() {
       </div>
       <p className="mt-2 text-[12px] text-slate-600">
         {counted(data.orders, "letter order")} billed {shortPeso(data.billed)} ·{" "}
-        {/* What the agencies still owe is on Collections, under the patient's name (28 Nov). */}
-        <Link to="/collections" className={`hover:underline ${data.due ? "font-semibold text-amber-800" : ""}`}>
+        {/* What the agencies still owe, alone on Collections (29 Nov: it opened every customer, a
+            patient's own money among them): the same figure, patient by patient. */}
+        <Link to="/collections?gl=1" state={from} className={`hover:underline ${data.due ? "font-semibold text-amber-800" : ""}`}>
           {shortPeso(data.due)} still due from the agencies
         </Link>
         {data.claimed ? ` · ${counted(data.claimed, "claim")} sent` : ""}
@@ -569,7 +573,8 @@ export function RefillsCard() {
   const areas = data.areas.filter((one) => one.late + one.atRisk + one.lost > 0).sort((a, b) => b.late + b.atRisk + b.lost - (a.late + a.atRisk + a.lost));
   return (
     // The card is the late ones by HQ: it opens on the Late tab, not on "Due now", a count it doesn't show.
-    <Card id="refills" title="Patients' refills" link={{ to: `${REFILLS}&state=late`, label: "Refills due" }} to={`${REFILLS}&state=late`}>
+    // The link says the page's and the menu's name (29 Nov, F1: "Patients' refills").
+    <Card id="refills" title="Patients' refills" link={{ to: `${REFILLS}&state=late`, label: "Patients' refills" }} to={`${REFILLS}&state=late`}>
       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {/* On time is the page's own count ("ordering on time"), above its tabs. */}
         <Small label="on time" value={count(of("ok"))} to={REFILLS} />
@@ -582,9 +587,12 @@ export function RefillsCard() {
           {areas.slice(0, 6).map((one) => {
             // An HQ's late patients on the refills page; patients in no HQ have no page of their own.
             const to = one.areaId ? `${REFILLS}&state=late&area=${one.areaId}` : null;
+            // A lead's own line comes with no HQ, its seller's id and "Own line" (29 Nov, F1's refills):
+            // one row each, named as the list names it.
+            const sellerId = (one as typeof one & { sellerId?: number | null }).sellerId ?? null;
             return (
               <li
-                key={one.areaId ?? one.area}
+                key={one.areaId ?? (sellerId !== null ? `seller-${sellerId}` : one.area)}
                 onClick={to ? alone(open(to)) : undefined}
                 className={`flex items-center justify-between gap-2 py-1.5 text-[13px] ${to ? "cursor-pointer hover:bg-slate-50" : ""}`}
               >
@@ -594,7 +602,7 @@ export function RefillsCard() {
                       {one.area.includes("|") ? hqName(one.area, one.seller) : one.area}
                     </Link>
                   ) : (
-                    <span className="font-semibold text-slate-900">No HQ</span>
+                    <span className="font-semibold text-slate-900">{one.area === "Own line" ? "Own line" : "No HQ"}</span>
                   )}
                   {one.seller && <span className="text-[11.5px] text-slate-500"> · {one.seller}</span>}
                 </span>

@@ -1,5 +1,5 @@
-// Monthly sales targets, as cards: the whole team's target against what it sold (Finance
-// invoiced) with the month's pace; then each team of the tree with one card per person: a ring of
+// Monthly sales targets, as cards: the whole team's target against what it sold (invoiced, at
+// Management's approval) with the month's pace; then each team of the tree with one card per person: a ring of
 // sold against target, the target typed in place (or last month's in one click), what is left
 // and what that comes to each day still to go. The Admin and the CEO set anyone's; a team lead
 // (a head too) the people under them.
@@ -12,7 +12,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { api } from "../api";
 import { TeamSwitch, useTeamUnit, withUnit } from "./switch";
 import { hqName } from "./hq-name";
-import { exactPeso, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { Bars, Ring } from "./charts";
 import { PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
@@ -121,7 +121,10 @@ export function Targets() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Targets</h1>
           <p className="mt-1 text-[13px] text-slate-500">
-            A target counts what was sold: the person's orders Finance invoiced in the month.
+            {/* Said truly (29 Nov, the full check): the invoice is made when Management approves, so
+                "sold" holds orders still with Finance or Dispatch too. */}
+            A target counts what was sold: the person's orders invoiced in the month, without VAT (the invoice is made when
+            Management approves).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -229,7 +232,7 @@ export function Targets() {
             {total > sold && daysLeft > 0 && (
               <span>
                 <b className="text-slate-800">{shortPeso(total - sold)}</b> to go ·{" "}
-                {shortPeso((total - sold) / daysLeft)} a day for {daysLeft} days
+                {shortPeso((total - sold) / daysLeft)} a day for {counted(daysLeft, "day")}
               </span>
             )}
           </div>
@@ -601,7 +604,7 @@ function TargetCard({
         </span>
         {row.target && left > 0 && daysLeft > 0 ? (
           <span>
-            {shortPeso(left / daysLeft)} a day for {daysLeft} days
+            {shortPeso(left / daysLeft)} a day for {counted(daysLeft, "day")}
           </span>
         ) : row.setBy ? (
           <span>Set by {row.setBy}</span>

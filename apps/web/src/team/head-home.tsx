@@ -212,6 +212,14 @@ export function dailyNeed(target: Pick<SalesVsTarget, "daysInMonth" | "daysGone"
   };
 }
 
+/** All the day's visits in the field today (the tour plan's and those added on the day), as Team
+ *  today says "5 of 6": its own total when it gives one (`totals.visits`), else its people's visits
+ *  added up, the same count. */
+export function fieldVisits(field: Pick<TeamToday, "people" | "totals">): number {
+  const totals = field.totals as TeamToday["totals"] & { visits?: number };
+  return totals.visits ?? field.people.reduce((sum, one) => sum + one.visits, 0);
+}
+
 /** "15 people in 2 teams": the people in his boxes and the teams right under him, as Whole business
  *  counts them. */
 export function teamWords(board: Pick<TeamBoard, "units" | "seats" | "rootIds" | "totals">): string {
@@ -684,6 +692,10 @@ function FieldBox({ field }: { field: TeamToday | undefined }) {
   const tone: BoxTone = waits.length || idle.length ? "warn" : "info";
   // The day's visits of everyone in the team (his own among them), as Team today counts them.
   const dayVisits = `/visits?person=all&day=${field.day}`;
+  // Closed of ALL the day's visits, the tour plan's and those added on the day ("5 of 6"; it said "5
+  // of 5", counting only the plan's): Team today's own count of them (F4's totals.visits), else the
+  // people's visits added up, the same number.
+  const all = fieldVisits(field);
   return (
     <Box title="The field today" icon={MapPin} tone={tone} to="/field/team">
       <Big value={count(t.started)} unit={`of ${count(t.people)} started the field day`} />
@@ -700,7 +712,7 @@ function FieldBox({ field }: { field: TeamToday | undefined }) {
       )}
       <p className={PLAIN}>
         <Link to={dayVisits} className={IN_LINK}>
-          {t.planned > 0 ? `${count(t.done)} of ${count(Math.max(t.planned, t.done))}` : count(t.done)} {t.done === 1 && t.planned <= 1 ? "visit" : "visits"} closed
+          {all > 0 ? `${count(t.done)} of ${count(all)}` : count(t.done)} {all <= 1 && t.done <= 1 ? "visit" : "visits"} closed
         </Link>{" "}
         ·{" "}
         <Link to={dayVisits} className={IN_LINK}>

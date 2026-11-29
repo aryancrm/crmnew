@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
 import { teamAccounts } from "./accounts";
-import { seatOwed, seatOwnCustomers, teamBoard, territories } from "./service";
+import { seatOwed, seatOwnCustomers, switchPeople, teamBoard, territories } from "./service";
 import { orderWays } from "./ways";
 import { doctorHistory, headquarters, hqDoctors, myHqDoctors, teamHqs } from "./headquarters";
 import { addHq, closeHq, hqPeople, renameHq, setHqPerson, setHqTowns } from "./hq-change";
@@ -18,6 +18,9 @@ const personId = z.number({ error: "Pick the person." }).int("Pick the person.")
 
 export function teamRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/team/board", signedIn);
+  app.use("/api/team/switch-people", signedIn);
+  // The team switch's counts, as the board counts each box's people (a person once; 29 Nov).
+  app.get("/api/team/switch-people", async (c) => c.json(await switchPeople(db, c.get("me"))));
   app.use("/api/team/accounts", signedIn);
   // The team's customers (a box picked: its own), with their buying, gaps, money owed and calls.
   app.get("/api/team/accounts", async (c) => c.json(await teamAccounts(db, c.get("me"))));

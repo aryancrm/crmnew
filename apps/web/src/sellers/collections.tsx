@@ -37,6 +37,9 @@ export function CollectionsPage() {
   // One age box picked (29 Nov: each box opens the customers it counts; the Home's "To collect"
   // opens /collections?age=… too). The total and the boxes still count everyone.
   const age = ["ok", "d60", "d75", "d90"].includes(params.get("age") ?? "") ? (params.get("age") as string) : "";
+  // The guarantee letters' money alone (?gl=1, 29 Nov: Javed's "still due from the agencies" opened
+  // every customer): the patients whose letters' money the agencies still owe, each with that part.
+  const gl = params.get("gl") === "1";
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -47,9 +50,11 @@ export function CollectionsPage() {
   // A press anywhere on a customer's row opens the customer, not only the name (28 Nov, PLAN 271).
   const open = useOpenOnPress();
   const query = useQuery({
-    queryKey: ["my", "collections", unit, all, age],
+    queryKey: ["my", "collections", unit, all, age, gl],
     queryFn: () =>
-      api<Collections>(withUnit(`/api/my/collections?${new URLSearchParams({ ...(all ? { all: "1" } : {}), ...(age ? { age } : {}) })}`, unit)),
+      api<Collections>(
+        withUnit(`/api/my/collections?${new URLSearchParams({ ...(all ? { all: "1" } : {}), ...(age ? { age } : {}), ...(gl ? { gl: "1" } : {}) })}`, unit),
+      ),
     placeholderData: (previous) => previous,
   });
   const data = query.data;
@@ -67,6 +72,17 @@ export function CollectionsPage() {
       : "/owed"
     : withUnit(`/orders?${new URLSearchParams({ cod: "1", ...(seller ? { own: "1" } : {}), show: "Cash on delivery on its way" })}`, unit);
   const onDeliveryWords = `On delivery: ${shortPeso(data.onDelivery.amount)} · ${count(data.onDelivery.orders)} ${data.onDelivery.orders === 1 ? "order" : "orders"}`;
+  const ordersWord = (n: number) => `${count(n)} ${n === 1 ? "order" : "orders"}`;
+  const awaiting = data.awaitingCheck ?? { amount: 0, orders: 0 };
+  const agency = data.agency ?? { amount: 0, customers: 0 };
+  // With the letters' money alone, each row says the agency's part (the list's total is the card's).
+  const owedOf = (row: Collections["rows"][number]) => (gl ? (row.glOwed ?? 0) : row.owed);
+  const emptyTitle = gl ? "No guarantee letter's money owed now." : age ? "Nobody in this box." : "Nothing owed now.";
+  const emptyWords = gl
+    ? "What the agencies owe on the letters' orders shows here once billed."
+    : age
+      ? "Pick another box, or show every customer."
+      : "Cash on delivery counts here once the goods are delivered.";
   return (
     <div className="mx-auto max-w-5xl">
       <PageHead
@@ -95,6 +111,25 @@ export function CollectionsPage() {
                   <span className="font-semibold text-sky-700">{onDeliveryWords}</span>
                 )}
                 {" · cash on delivery on its way, owed once delivered"}
+              </div>
+            )}
+            {/* Paid in advance, the money not checked yet: not owed (29 Nov, one rule with the CEO's
+                card); Finance confirms the slip, nobody collects it. */}
+            {awaiting.orders > 0 && (
+              <div className="mt-0.5" title={exactPeso(awaiting.amount)}>
+                <span className="font-semibold text-sky-700">
+                  Paid in advance: {shortPeso(awaiting.amount)} · {ordersWord(awaiting.orders)}
+                </span>
+                {" · Finance checks the money, not owed till then"}
+              </div>
+            )}
+            {/* Of the total, the guarantee letters' money: the agencies', not the patients' own. */}
+            {agency.amount > 0 && !gl && (
+              <div className="mt-0.5" title={exactPeso(agency.amount)}>
+                <button type="button" onClick={() => setParam("gl", "1")} className="font-semibold text-violet-800 hover:underline">
+                  Of it {shortPeso(agency.amount)} the agencies pay
+                </button>
+                {` · guarantee letters of ${count(agency.customers)} ${agency.customers === 1 ? "patient" : "patients"}`}
               </div>
             )}
           </>
@@ -132,6 +167,17 @@ export function CollectionsPage() {
           ))}
         </div>
       </section>
+      {gl && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-[13px] text-violet-900">
+          <span title={exactPeso(agency.amount)}>
+            Guarantee letters: {shortPeso(agency.amount)} the agencies still owe · {count(agency.customers)}{" "}
+            {agency.customers === 1 ? "patient" : "patients"}
+          </span>
+          <button type="button" onClick={() => setParam("gl", "")} className="font-semibold underline underline-offset-2">
+            Show every customer
+          </button>
+        </div>
+      )}
       {age && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
           <span>
@@ -148,9 +194,7 @@ export function CollectionsPage() {
       <ul className={`${CARD} mb-4 divide-y divide-slate-100 sm:hidden`}>
         {data.rows.length === 0 && (
           <li>
-            <EmptyState title={age ? "Nobody in this box." : "Nothing owed now."}>
-              {age ? "Pick another box, or show every customer." : "Cash on delivery counts here once the goods are delivered."}
-            </EmptyState>
+            <EmptyState title={emptyTitle}>{emptyWords}</EmptyState>
           </li>
         )}
         {data.rows.map((row) => (
@@ -165,8 +209,8 @@ export function CollectionsPage() {
                 )}
               </span>
               <span className="shrink-0 text-right">
-                <b className="block text-slate-900 tabular-nums" title={exactPeso(row.owed)}>
-                  {shortPeso(row.owed)}
+                <b className="block text-slate-900 tabular-nums" title={exactPeso(owedOf(row))}>
+                  {shortPeso(owedOf(row))}
                 </b>
                 <span className="text-[11.5px] text-slate-400">
                   {count(row.invoices)} invoice{row.invoices === 1 ? "" : "s"}
@@ -209,11 +253,7 @@ export function CollectionsPage() {
                 <td colSpan={4}>
                   {/* Not "every invoice is paid" (28 Nov, the walk: an Online desk order's cash on
                       delivery was not paid yet): cash on delivery is owed once delivered (15 Nov). */}
-                  {age ? (
-                    <EmptyState title="Nobody in this box.">Pick another box, or show every customer.</EmptyState>
-                  ) : (
-                    <EmptyState title="Nothing owed now.">Cash on delivery counts here once the goods are delivered.</EmptyState>
-                  )}
+                  <EmptyState title={emptyTitle}>{emptyWords}</EmptyState>
                 </td>
               </tr>
             )}
@@ -242,7 +282,7 @@ export function CollectionsPage() {
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
-                  <span title={exactPeso(row.owed)}>{shortPeso(row.owed)}</span>
+                  <span title={exactPeso(owedOf(row))}>{shortPeso(owedOf(row))}</span>
                   <div className="text-[11.5px] font-normal text-slate-400">
                     {row.invoices} invoice{row.invoices === 1 ? "" : "s"}
                   </div>

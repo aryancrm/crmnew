@@ -2213,12 +2213,18 @@ export type CompanyGlance = {
   today: string;
   departments: { name: string; people: number }[];
   working: { in: number; all: number };
+  /** Everyone in the departments, each person once (someone in two departments counts in each
+   *  department's bar, once here; 29 Nov). */
+  people?: number;
   channels: { code: string; name: string; target: number; sold: number }[];
   days: { day: string; amount: number }[];
   sellers: { name: string; amount: number }[];
   customers: { name: string; amount: number }[];
   medicines: { name: string; amount: number }[];
-  enquiries: { bySource: { source: string; count: number }[]; all: number; waiting: number; ordered: number; month: number };
+  /** The Online desk's enquiries (its list's): this month's by source, all of them, waiting for a
+   *  reply now, this month's that became orders, this month's; and PAP's cases this month, apart
+   *  (29 Nov: they were counted in without being on the list). */
+  enquiries: { bySource: { source: string; count: number }[]; all: number; waiting: number; ordered: number; month: number; pap?: number };
   orders: { status: string; count: number }[];
   stock: { name: string; value: number; pieces: number }[];
   kinds: { kind: string; count: number }[];
@@ -2263,12 +2269,22 @@ export type CeoHome = MonthFacts & {
     codOnTheRoad: number;
     /** Cash on delivery whose goods aren't delivered yet (owed once delivered; not in `owed`). */
     onDelivery: number;
+    /** Paid in advance, the money Finance hasn't checked yet (not owed till then, 29 Nov), and on how
+     *  many orders: said apart on the "Customers owe us" card. */
+    awaitingCheck?: { amount: number; orders: number };
+    /** Of what is owed, the guarantee letters' money the agencies haven't paid yet (dues.ts's
+     *  gl_waiting), in all and patient by patient: the agency's, not the patient's debt (29 Nov). */
+    agency?: { amount: number; customers: { customerId: number; amount: number; agency: string | null }[] };
     /** Ordered from suppliers, not received yet (landed, in pesos). */
     purchasesOpen: number;
     purchasesValue: number;
-    /** Suppliers' unpaid bills and what is left on them (with their openings), in centavos. */
+    /** Suppliers' unpaid bills and what is left on them, in centavos (29 Nov: without the openings,
+     *  so the figure is what the bills list holds). */
     billsOpen: number;
     billsValue: number;
+    /** What Zoho Books had us owing suppliers before its bills (their opening balances), and how
+     *  many suppliers: said apart from the bills (29 Nov). */
+    openingPayables?: { amount: number; suppliers: number };
   };
   orders: {
     awaiting: number;
@@ -6163,6 +6179,14 @@ export type Collections = {
   /** Cash on delivery on its way (invoiced, not delivered yet): not owed until delivered (15 Nov),
    *  so kept apart from the total, as the CEO's Home keeps it; and on how many orders (28 Nov). */
   onDelivery: { amount: number; orders: number };
+  /** Paid in advance, the money Finance hasn't checked yet (29 Nov): not owed till then (dues.ts),
+   *  kept out of the total and said apart, with how many orders. */
+  awaitingCheck?: { amount: number; orders: number };
+  /** Of the total, the guarantee letters' money the agencies haven't paid yet (dues.ts's gl_waiting),
+   *  on how many patients: the agency's, not the patient's own debt (29 Nov). */
+  agency?: { amount: number; customers: number };
+  /** ?gl=1: the list holds only the patients with that money (Javed's Guarantee letters card). */
+  gl?: boolean;
   buckets: { key: "ok" | "d60" | "d75" | "d90"; label: string; amount: number }[];
   rows: {
     customerId: number;
@@ -6651,6 +6675,11 @@ export type TeamOnlineCase = {
   websiteOrder: boolean;
   on: string;
   stands: "open" | "ordered" | "lost";
+  /** Where it stands in the Online desk's own words (29 Nov): an ordered one by its order ("Ordered",
+   *  "Awaiting payment", "Done"; a letter's "Claimed", "Paid"), "Lost", or "Open". */
+  step?: string;
+  /** Whether the one looking may open the case page (its own read rule): the row opens it then. */
+  canOpen?: boolean;
   /** Why it was lost (a lost one only). */
   why: string | null;
   orderId: number | null;
@@ -8254,6 +8283,9 @@ export type TargetSheet = {
     target: number;
     ach: number;
     today: number;
+    /** A head's or lead's own work (PLAN 295): what they sold from their own seat, a row under their
+     *  head with no target of its own, in the head's and the grand totals (29 Nov). */
+    own?: boolean;
   }[];
   /** Sales this month under names on no row of the sheet. */
   apart: { name: string; ach: number; today: number }[];

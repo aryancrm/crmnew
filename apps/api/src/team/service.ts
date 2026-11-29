@@ -7,12 +7,13 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
+import { notDueSql } from "../finance/dues";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
 import { lateNow, passMinutes, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
-import { inForce, ledUnits } from "../org/service";
+import { inForce, ledUnits, menuUnits } from "../org/service";
 import { VACANT_LEAD_DAYS, vacantSince } from "../org/vacancies";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { mapAreasOf, readPlaces } from "../places/psgc";
@@ -28,6 +29,7 @@ import type {
   TeamTerritories,
 } from "../types";
 import { hqOf } from "./hq-name";
+import { notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
 const WHOLE: Role[] = ["ceo", "admin"];
@@ -225,11 +227,11 @@ export async function seatOwed(db: Database, me: Me, seatId: number): Promise<Se
         count(*)::int as invoices, to_char(min(x.issued_on), 'YYYY-MM-DD') as "oldestOn"
       from (
         select o.customer_id, (i.total - i.paid)::float8 as owed,
-          (case when not (i.terms in ('cod', 'days') and o.status <> 'completed') and i.due_on < ${today}::date
+          (case when not ${notDueSql} and i.due_on < ${today}::date
             then i.total - i.paid else 0 end)::float8 as overdue,
           i.issued_on
         from invoice i join sales_order o on o.id = i.order_id
-        where o.seat_id = ${seatId} and i.status = 'open' and not (i.terms = 'cod' and o.status <> 'completed')
+        where o.seat_id = ${seatId} and i.status = 'open' and not ${notOwedYetSql}
         union all
         select d.customer_id, ${zohoOwed}::float8, (case when d.due_date < ${today}::date then ${zohoOwed} else 0 end)::float8, d.doc_date
         from book_doc d join customer zc on zc.id = d.customer_id join seat s on s.area_id = zc.area_id and s.active
@@ -270,8 +272,9 @@ export async function teamBoard(
   const list = ids(seatIds);
   const placedDay = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   const inRange = (column: SQL) => sql`${column} between ${from}::date and ${to}::date`;
-  // Cash on delivery isn't owed until the goods arrive.
-  const due = sql`not (i.terms in ('cod', 'days') and o.status <> 'completed')`;
+  // Past due only once due (dues.ts): credit and cash on delivery from delivery, advance pay once
+  // Finance has checked the money.
+  const due = sql`not ${notDueSql}`;
 
   const [
     seats,
@@ -349,7 +352,9 @@ export async function teamBoard(
     rows<{ seatId: number; owed: number; overdue: number }>(
       db,
       sql`select o.seat_id::int as "seatId",
-            coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not (i.terms = 'cod' and o.status <> 'completed')), 0)::float8 as owed,
+            -- Owed by dues.ts's rule, as Collections and the CEO's card (29 Nov: not cash on delivery
+            -- before delivery, not advance pay before Finance has checked the money).
+            coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not ${notOwedYetSql}), 0)::float8 as owed,
             coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and ${due} and i.due_on < ${today}::date), 0)::float8 as overdue
           from invoice i join sales_order o on o.id = i.order_id where o.seat_id in (${list}) group by o.seat_id
           union all
@@ -771,7 +776,7 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
           left join lateral (select q.name from seat_holder h join person q on q.id = h.person_id and q.active
             where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", today)} order by h.starts_on desc, h.id desc limit 1) rep on true
         where o.seat_id in (${list}) and i.status = 'open' and i.total > i.paid and i.due_on < ${today}::date
-          and not (i.terms in ('cod', 'days') and o.status <> 'completed')
+          and not ${notDueSql}
         order by i.due_on, i.id limit 20`,
     ),
     rows<{
@@ -869,6 +874,37 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
 
 /** The seats a person's team view covers (for the scorecards). */
 export const teamSeats = viewOf;
+
+/** How many people each box on the team switch holds, as the team board counts them when the box is
+ *  picked (each seat's holder today, someone in two seats once), and the whole view's, the board's
+ *  "people" with nothing picked (the CEO's and the Admin's own seats left out of the company's).
+ *  29 Nov, the full check: "All · my 2 teams (15)" added Honey's two teams and counted her twice
+ *  beside Whole business's 14; the company's All said 112 beside its 110. */
+export async function switchPeople(db: Database, me: Me): Promise<{ whole: number; units: { id: number; people: number }[] }> {
+  const today = todayManila();
+  const { units } = await menuUnits(db, me);
+  if (!units.length) return { whole: 0, units: [] };
+  const { seatIds } = await viewOf(db, me, null);
+  // A seat's holder today, the board's own way (the latest in force, someone still working here).
+  const holder = sql`join lateral (select x.person_id from seat_holder x join person q on q.id = x.person_id and q.active
+      where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)} order by x.starts_on desc, x.id desc limit 1) h on true`;
+  const [whole, each] = await Promise.all([
+    seatIds.length
+      ? rows<{ people: number }>(db, sql`select count(distinct h.person_id)::int as people from seat s ${holder} where s.id in (${ids(seatIds)})`)
+      : Promise.resolve([]),
+    rows<{ id: number; people: number }>(
+      db,
+      sql`with recursive down as (
+          select u.id as top, u.id from org_unit u where u.id in (${ids(units.map((one) => one.id))}) and u.active
+          union all select d.top, u.id from org_unit u join down d on u.parent_id = d.id where u.active)
+        select d.top::int as id, count(distinct h.person_id)::int as people
+        from down d join seat s on s.unit_id = d.id and s.active ${holder}
+        group by d.top`,
+    ),
+  ]);
+  const counted = new Map(each.map((one) => [one.id, one.people]));
+  return { whole: whole[0]?.people ?? 0, units: units.map((one) => ({ id: one.id, people: counted.get(one.id) ?? 0 })) };
+}
 
 /**
  * The map's territories (the old CRM's Company → Map, brought back live): each area of the seats

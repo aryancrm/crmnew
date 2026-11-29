@@ -10,7 +10,7 @@ import { allow } from "../http";
 import { attendanceToday } from "../hr/attendance";
 import { addDays, todayManila } from "../inventory/rules";
 import { periodFacts } from "../sales/rules";
-import { sheetChannelSales } from "../sales/service";
+import { NO_HQ_ROW, sheetChannelSales } from "../sales/service";
 import type { CompanyGlance, Me } from "../types";
 
 export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance> {
@@ -42,14 +42,23 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
           join person p on p.id = h.person_id and p.active
         group by top.name order by 2 desc`,
     ),
-    rows<{ in: number; all: number }>(
+    // Who works here, each person once (29 Nov: the departments added up counted someone in two
+    // departments twice, "People 112"), and who signed in today.
+    rows<{ in: number; all: number; people: number }>(
       db,
       sql`select (select count(distinct a.person_id) from attendance a join person p on p.id = a.person_id and p.active where a.day = ${today}::date and a.time_in is not null)::int as in,
-          (select count(*) from person where active and role <> 'admin')::int as all`,
+          (select count(*) from person where active and role <> 'admin')::int as all,
+          (with recursive tree as (
+              select u.id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company' where u.active
+              union all select u.id from org_unit u join tree t on u.parent_id = t.id where u.active)
+            select count(distinct h.person_id) from tree t join seat s on s.unit_id = t.id and s.active
+              join seat_holder h on h.seat_id = s.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
+              join person p on p.id = h.person_id and p.active)::int as people`,
     ),
-    // The target sheet's channels, the same list as "Sales this month" above it (22 Nov).
+    // The target sheet's channels, the same list as "Sales this month" above it (22 Nov); not the
+    // row that only counts the customers in no HQ (it sells nothing).
     sheetChannelSales(db, periodFacts({})).then((found) =>
-      found.map((one) => ({ code: "", name: one.name, target: one.target ?? 0, sold: one.sold })),
+      found.filter((one) => one.id !== NO_HQ_ROW).map((one) => ({ code: "", name: one.name, target: one.target ?? 0, sold: one.sold })),
     ),
     rows<{ day: string; amount: number }>(
       db,
@@ -74,15 +83,23 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
         where o.status not in ('draft', 'cancelled') and (o.created_at at time zone 'Asia/Manila')::date >= ${first}::date and not oi.free
         group by m.name order by 2 desc limit 5`,
     ),
+    // The Online desk's enquiries, the ones its list (/leads) shows, by the day they first came in as
+    // the list's month does (29 Nov, the full check: "Enquiries this month 16" counted 7 PAP referral
+    // cases its list of 9 doesn't have). PAP's cases are counted apart, with their own list.
     rows<{ source: string; count: number }>(
       db,
       sql`select coalesce(nullif(chat_channel, ''), nullif(source, ''), 'Other') as source, count(*)::int as count from lead
-        where (created_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
+        where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
     ),
-    rows<{ all: number; waiting: number; ordered: number; month: number }>(
+    rows<{ all: number; waiting: number; ordered: number; month: number; pap: number }>(
       db,
-      sql`select count(*)::int as all, count(*) filter (where awaiting_reply)::int as waiting, count(*) filter (where order_id is not null)::int as ordered,
-          count(*) filter (where (created_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month from lead`,
+      sql`select count(*) filter (where desk = 'online')::int as all,
+          count(*) filter (where desk = 'online' and state = 'open' and awaiting_reply)::int as waiting,
+          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date
+            and exists (select 1 from sales_order o where o.id = lead.order_id and o.status not in ('draft', 'cancelled')))::int as ordered,
+          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month,
+          count(*) filter (where desk = 'pap' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as pap
+        from lead`,
     ),
     rows<{ status: string; count: number }>(
       db,
@@ -103,13 +120,14 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
     today,
     attendance: await attendanceGlance(db, me, today),
     departments,
-    working: working[0] ?? { in: 0, all: 0 },
+    working: { in: working[0]?.in ?? 0, all: working[0]?.all ?? 0 },
+    people: working[0]?.people ?? 0,
     channels,
     days,
     sellers,
     customers,
     medicines,
-    enquiries: { bySource: enquiries, ...(enquiryStates[0] ?? { all: 0, waiting: 0, ordered: 0, month: 0 }) },
+    enquiries: { bySource: enquiries, ...(enquiryStates[0] ?? { all: 0, waiting: 0, ordered: 0, month: 0, pap: 0 }) },
     orders,
     stock,
     kinds,

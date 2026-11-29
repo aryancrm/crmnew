@@ -4,7 +4,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { Collections, District, Huddle, MyScore, Pulse, TeamHuddle } from "../types";
+import type { Collections, District, Huddle, MyScore, Pulse, TeamBoard, TeamHuddle, TeamLetters } from "../types";
 import { seedHospitalBoxes } from "./seed";
 
 const PASSWORD = "test-password-1";
@@ -142,10 +142,11 @@ describe("a guarantee letter's money and the age boxes on Collections (29 Nov)",
       db,
       sql`insert into customer (name, kind, area_id, added_by) values ('GL Words Patient', 'patient', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
     );
+    // Delivered, so Finance has checked it (29 Nov: advance pay Finance hasn't checked isn't owed yet).
     const [order] = await rows<{ id: number }>(
       db,
-      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, order_type, source, submitted_at)
-        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'advance', 21559, 'gl', 'PCSO', now()) returning id::int as id`,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, order_type, source, submitted_at, finance_checked_at)
+        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'advance', 21559, 'gl', 'PCSO', now(), now()) returning id::int as id`,
     );
     await db.execute(
       sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
@@ -172,6 +173,103 @@ describe("a guarantee letter's money and the age boxes on Collections (29 Nov)",
     }
     // A box that isn't one lists everyone.
     expect(((await (await get("ryan", "/api/my/collections?all=1&age=x")).json()) as Collections).rows.length).toBe(mine.rows.length);
+  });
+});
+
+describe("one owed rule: Collections, the team board, a head's letters card (29 Nov, the full check)", () => {
+  it("keeps advance pay Finance hasn't checked out of what is owed, says it apart, and counts it once checked", async () => {
+    // The check: Collections counted a paid-in-advance order as owed from Management's approval, the
+    // CEO's card only once Finance confirmed the slip (₱3,233 beside ₱276). dues.ts: not owed till then.
+    const [ryan] = await rows<{ id: number; seat: number; area: number }>(
+      db,
+      sql`select p.id::int as id, s.id::int as seat, s.area_id::int as area from person p join seat_holder h on h.person_id = p.id and h.ends_on is null
+        join seat s on s.id = h.seat_id where p.email = 'ryan@2mg.test' limit 1`,
+    );
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, area_id, added_by) values ('Advance Slip Patient', 'patient', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
+    );
+    const mine = async () => (await (await get("ryan", "/api/my/collections?all=1")).json()) as Collections;
+    const board = async () => ((await (await get("daniel", "/api/team/board")).json()) as TeamBoard).totals.owed;
+    const before = await mine();
+    const boardBefore = await board();
+    // Management approved it (its invoice is made then): with Finance for the money check.
+    const [order] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, submitted_at)
+        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, ${ryan?.seat}, 'finance_check', 'advance', 295764, now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('INV-ADV-SLIP', ${order?.id}, ${patient?.id}, '2mg', 'advance', current_date - 2, current_date - 2, 295764, 'open', ${ryan?.id})`,
+    );
+    const waiting = await mine();
+    expect(waiting.total).toBe(before.total);
+    expect(waiting.rows.find((one) => one.customer === "Advance Slip Patient")).toBeUndefined();
+    expect(waiting.awaitingCheck).toEqual({
+      amount: (before.awaitingCheck?.amount ?? 0) + 295764,
+      orders: (before.awaitingCheck?.orders ?? 0) + 1,
+    });
+    // The board (Whole business, a head's Money tab) says the same: not owed, not late.
+    expect(await board()).toBe(boardBefore);
+
+    // Finance checks the money and lets it go: owed now, until it is recorded as paid.
+    await db.execute(sql`update sales_order set finance_checked_at = now(), status = 'ready_for_dispatch' where id = ${order?.id}`);
+    const checked = await mine();
+    expect(checked.total).toBe(before.total + 295764);
+    expect(checked.rows.find((one) => one.customer === "Advance Slip Patient")?.owed).toBe(295764);
+    expect(checked.awaitingCheck?.amount ?? 0).toBe(before.awaitingCheck?.amount ?? 0);
+    expect(await board()).toBe(boardBefore + 295764);
+  });
+
+  it("lists the agencies' money alone (?gl=1), the very figure of the head's Guarantee letters card", async () => {
+    // The check: "₱216 still due from the agencies" opened all of Collections (₱276, a patient's own
+    // ₱60 among them).
+    const [ryan] = await rows<{ id: number; seat: number; area: number }>(
+      db,
+      sql`select p.id::int as id, s.id::int as seat, s.area_id::int as area from person p join seat_holder h on h.person_id = p.id and h.ends_on is null
+        join seat s on s.id = h.seat_id where p.email = 'ryan@2mg.test' limit 1`,
+    );
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, area_id, added_by) values ('Agency Only Patient', 'patient', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
+    );
+    // A delivered letter's order the agency hasn't paid (₱216) and the patient's own order (₱60).
+    for (const [type, total, code] of [
+      ["gl", 21600, "INV-AGENCY-ONLY"],
+      [null, 6000, "INV-OWN-SIXTY"],
+    ] as const) {
+      const [order] = await rows<{ id: number }>(
+        db,
+        sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, order_type, source, submitted_at, finance_checked_at, delivered_on)
+          values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, ${ryan?.seat}, 'completed', 'days', ${total}, ${type}, ${type ? "PCSO" : null}, now(), now(), current_date)
+          returning id::int as id`,
+      );
+      await db.execute(
+        sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+          values (${code}, ${order?.id}, ${patient?.id}, '2mg', 'days', current_date - 1, current_date + 59, ${total}, 'open', ${ryan?.id})`,
+      );
+    }
+    const every = (await (await get("daniel", "/api/my/collections?all=1")).json()) as Collections;
+    const letters = (await (await get("daniel", "/api/my/collections?all=1&gl=1")).json()) as Collections;
+    expect(letters.gl).toBe(true);
+    // Only the patients with a letter's money, each with that part; the total of their parts is the
+    // agencies' figure, which the whole list's header says too.
+    expect(letters.rows.length).toBeGreaterThan(0);
+    expect(letters.rows.every((one) => (one.glOwed ?? 0) > 0)).toBe(true);
+    expect(letters.rows.reduce((sum, one) => sum + (one.glOwed ?? 0), 0)).toBe(letters.agency?.amount);
+    expect(letters.agency).toEqual(every.agency);
+    expect(letters.listed).toBe(letters.rows.length);
+    const ours = letters.rows.find((one) => one.customer === "Agency Only Patient");
+    expect(ours).toMatchObject({ owed: 27600, glOwed: 21600 });
+    expect(ours?.note).toBe("₱216 of it the agency pays: PCSO's guarantee letter");
+    // The head's Guarantee letters card says the same figure (team/health.ts).
+    const card = (await (await get("daniel", "/api/team/letters")).json()) as TeamLetters;
+    expect(card.due).toBe(letters.agency?.amount);
+    // A seller's own list the same way, and the whole list still counts everyone.
+    const ryans = (await (await get("ryan", "/api/my/collections?all=1&gl=1")).json()) as Collections;
+    expect(ryans.rows.map((one) => one.customer)).toContain("Agency Only Patient");
+    expect(every.rows.length).toBeGreaterThan(letters.rows.length);
   });
 });
 

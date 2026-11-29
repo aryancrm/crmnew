@@ -1,7 +1,8 @@
+import { type SQL, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ticked } from "../testing/approve";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/index";
+import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
@@ -17,6 +18,7 @@ import type {
   TeamSales,
 } from "../types";
 import { monthFacts, paceTone, sameDaysBefore } from "./rules";
+import { SHEET_PLACE } from "./service";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -206,6 +208,85 @@ describe("the channels and the CEO", () => {
     expect((await read<CeoHome>("admin", "/api/ceo/home")).sales.achieved).toBe(sold);
     expect((await get("ryan", "/api/ceo/home")).status).toBe(403);
     expect((await get("sarla", "/api/ceo/home")).status).toBe(403);
+  });
+
+  it("says owed money by one rule, what waits apart and named, the suppliers' openings apart from the bills (29 Nov)", async () => {
+    const before = await read<CeoHome>("naresh", "/api/ceo/home");
+    const [ryan] = await rows<{ id: number; seat: number }>(
+      db,
+      sql`select p.id::int as id, h.seat_id::int as seat from person p join seat_holder h on h.person_id = p.id and h.ends_on is null
+        where p.email = 'ryan@2mg.test' limit 1`,
+    );
+    const customer = async (name: string, area: SQL = sql`null`, by: SQL = sql`${ryan?.id}`) =>
+      (await rows<{ id: number }>(db, sql`insert into customer (name, kind, area_id, added_by) values (${name}, 'patient', ${area}, ${by}) returning id::int as id`))[0]
+        ?.id as number;
+    const sale = async (o: { customer: number; terms: string; status: string; checked: boolean; total: number; type?: string; code: string }) => {
+      const [made] = await rows<{ id: number }>(
+        db,
+        sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, order_type, source, submitted_at, finance_checked_at)
+          values (${o.customer}, ${ryan?.id}, ${ryan?.id}, ${ryan?.seat}, ${o.status}, ${o.terms}, ${o.total}, ${o.type ?? null}, ${o.type ? "PCSO" : null}, now(),
+            ${o.checked ? sql`now()` : sql`null`}) returning id::int as id`,
+      );
+      await db.execute(
+        sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+          values (${o.code}, ${made?.id}, ${o.customer}, '2mg', ${o.terms}, current_date, current_date + 30, ${o.total}, 'open', ${ryan?.id})`,
+      );
+    };
+    // Paid in advance, Finance hasn't checked the money: not owed, said apart.
+    await sale({ customer: await customer("CEO Advance Patient"), terms: "advance", status: "finance_check", checked: false, total: 295764, code: "INV-CEO-ADV" });
+    // A letter's order delivered, the agency hasn't paid: owed, the agency's.
+    const letter = await customer("CEO Letter Patient");
+    await sale({ customer: letter, terms: "days", status: "completed", checked: true, total: 21600, type: "gl", code: "INV-CEO-GL" });
+    // A supplier's opening balance from Zoho Books and one unpaid bill of ₱500.
+    const [supplier] = await rows<{ id: number }>(
+      db,
+      sql`insert into supplier (name, opening_payables) values ('Opening Balance Pharma', 160000000) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into book_doc (kind, number, doc_date, status, supplier_id, total, balance)
+        values ('bill', 'BILL-CEO-1', current_date, 'open', ${supplier?.id}, 50000, 50000)`,
+    );
+    const home = await read<CeoHome>("naresh", "/api/ceo/home");
+    expect(home.money.owed).toBe(before.money.owed + 21600);
+    expect(home.money.awaitingCheck).toEqual({
+      amount: (before.money.awaitingCheck?.amount ?? 0) + 295764,
+      orders: (before.money.awaitingCheck?.orders ?? 0) + 1,
+    });
+    expect(home.money.agency?.amount).toBe((before.money.agency?.amount ?? 0) + 21600);
+    expect(home.money.agency?.customers.find((one) => one.customerId === letter)).toEqual({ customerId: letter, amount: 21600, agency: "PCSO" });
+    // The bills alone open the bills list; the openings are their own line.
+    expect(home.money.billsOpen).toBe(before.money.billsOpen + 1);
+    expect(home.money.billsValue).toBe(before.money.billsValue + 50000);
+    expect(home.money.openingPayables).toEqual({
+      amount: (before.money.openingPayables?.amount ?? 0) + 160000000,
+      suppliers: (before.money.openingPayables?.suppliers ?? 0) + 1,
+    });
+  });
+
+  it("puts every customer in one channel row, a lead's own in his box, so the rows add up (29 Nov)", async () => {
+    // Daniel (a district coach) adds a customer of his own (no HQ: his own line, PLAN 295); the
+    // office adds one in no HQ.
+    await db.execute(
+      sql`insert into customer (name, kind, added_by) select 'Daniel Own Clinic', 'hospital', p.id from person p where p.email = 'daniel@2mg.test'`,
+    );
+    await db.execute(
+      sql`insert into customer (name, kind, added_by) select 'Office Walk In', 'patient', p.id from person p where p.email = 'sarla@2mg.test'`,
+    );
+    const home = await read<CeoHome>("naresh", "/api/ceo/home");
+    expect(home.sales.channels.reduce((sum, row) => sum + (row.customers ?? 0), 0)).toBe(home.customers.total);
+    // Daniel's own customer counts in the box his own seat leads.
+    const [box] = await rows<{ id: number }>(
+      db,
+      sql`with recursive ${SHEET_PLACE} select pl.box::int as id from seat s join seat_holder h on h.seat_id = s.id and h.ends_on is null
+        join person p on p.id = h.person_id join place pl on pl.id = s.unit_id where p.email = 'daniel@2mg.test' and s.lead limit 1`,
+    );
+    const row = home.sales.channels.find((one) => one.id === box?.id);
+    const [inHqs] = await rows<{ n: number }>(
+      db,
+      sql`with recursive ${SHEET_PLACE} select count(*)::int as n from customer c where c.active and c.area_id in
+        (select s.area_id from seat s join place pl on pl.id = s.unit_id where pl.box = ${box?.id} and s.area_id is not null)`,
+    );
+    expect(row?.customers).toBeGreaterThanOrEqual((inHqs?.n ?? 0) + 1);
   });
 
   it("gives the company tree its areas, holders, managers and figures", async () => {

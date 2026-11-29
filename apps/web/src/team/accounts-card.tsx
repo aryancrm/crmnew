@@ -140,7 +140,7 @@ export function TeamAccountsCard({ unit = null, division }: { unit?: number | nu
                 <td className="px-3 py-2 whitespace-nowrap text-slate-600">{row.seller ? withHq(row.hq, row.seller) : (row.hq ?? "—")}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-slate-600">
                   {ago(row.since)}
-                  {row.usual && row.state !== "never" && <span className="block text-[11px] text-slate-400">every ~{row.usual} days</span>}
+                  {row.usual && row.state !== "never" && <span className="block text-[11px] text-slate-400">every ~{row.usual} {row.usual === 1 ? "day" : "days"}</span>}
                 </td>
                 <td className="px-3 py-2 text-right text-slate-800 tabular-nums" title={exactPeso(row.soldMonth)}>
                   {row.soldMonth ? shortPeso(row.soldMonth) : "—"}

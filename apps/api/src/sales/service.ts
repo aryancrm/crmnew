@@ -11,6 +11,9 @@ import { stuckNow, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
 import { creditedTo, inForce } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
+import { notDueSql } from "../finance/dues";
+import { AGENCY_SHORT } from "../online/journey";
+import { agencyMoney, awaitingCheckSql, notOwedYetSql } from "../team/owed";
 import type {
   CeoAlert,
   CeoHome,
@@ -320,6 +323,10 @@ export const leadOfBox = (box: SQL, today: string): SQL =>
   sql`(select p.name from seat ls join seat_holder lh on lh.seat_id = ls.id and lh.kind = 'holder' and ${inForce("lh", today)} join person p on p.id = lh.person_id
     where ls.unit_id = ${box} and ls.lead and ls.active order by ls.sort, ls.id limit 1)`;
 
+/** The row of the channels' list that only counts the customers in no HQ and in no one's own line
+ *  (it sells nothing), so the rows' customers add up to every customer (29 Nov). */
+export const NO_HQ_ROW = -1;
+
 /** Each channel's month as the target sheet has the channels (Aryan, 22 Nov: "one list of channels,
  *  the sheet's"): what its seats sold (their invoices, Zoho's and ours) against the targets set on
  *  those seats, with who manages it and the business it is under. Sales by a seller tied to no seat
@@ -340,21 +347,36 @@ export async function sheetChannelSales(db: Database, facts: MonthFacts): Promis
             -- PAP is a process, not a channel (22 Nov): its box is listed only while old sales sit on it.
             and box.channel_id is distinct from (select pc.id from channel pc where pc.code = 'PAP')) as selling
         from seat st join place pl on pl.id = st.unit_id join org_unit box on box.id = pl.box left join sold so on so.seat_id = st.id
-        group by 1, 2)
+        group by 1, 2),
+      -- Each customer in one box (29 Nov, the full check: the rows' customers added up to 32 beside the
+      -- Customers tile's 34): an HQ's customers in the box of the seat holding its area; one in no HQ
+      -- in its lead's or head's own line (PLAN 295: one they added, else one ordered for from their
+      -- seat), the box of that lead seat. The rest are said apart under the rows.
+      customer_box as (
+        select c.id, coalesce(
+            (select pl.box from seat st join place pl on pl.id = st.unit_id where st.area_id = c.area_id
+              order by st.active desc, st.lead, st.id limit 1),
+            (select pl.box from seat st join place pl on pl.id = st.unit_id
+                join seat_holder h on h.seat_id = st.id and h.kind = 'holder' and ${inForce("h", today)}
+              where c.area_id is null and st.lead and h.person_id = c.added_by order by st.active desc, st.sort, st.id limit 1),
+            (select pl.box from sales_order o join seat st on st.id = o.seat_id join place pl on pl.id = st.unit_id
+              where c.area_id is null and st.lead and o.customer_id = c.id and o.status not in ('draft', 'cancelled')
+              order by o.id desc limit 1)) as box
+        from customer c where c.active)
       select box.id::int as id, ${sheetNameOfBox(sql`box.id`)} as name, biz.name as business, box.id = biz.id as own,
         ${leadOfBox(sql`box.id`, today)} as manager, ${leadOfBox(sql`biz.id`, today)} as head, f.target, f.sold, f.today,
         (select count(distinct lh.person_id) from seat st join place pl on pl.id = st.unit_id
             join seat_holder lh on lh.seat_id = st.id and lh.kind = 'holder' and ${inForce("lh", today)}
           where st.active and pl.box = box.id)::int as people,
-        (select count(*) from customer c where c.active and c.area_id in
-          (select st.area_id from seat st join place pl on pl.id = st.unit_id where pl.box = box.id and st.area_id is not null))::int as customers
+        (select count(*) from customer_box cb where cb.box = box.id)::int as customers
       from figures f join org_unit box on box.id = f.box join org_unit biz on biz.id = f.business
       where biz.kind = 'business' and (f.sold > 0 or f.target is not null or f.selling)
       order by biz.sort, biz.id, box.id = biz.id, box.sort, box.id`,
   );
-  const [all] = await rows<{ sold: number; today: number }>(
+  const [all] = await rows<{ sold: number; today: number; customers: number }>(
     db,
-    sql`select coalesce(sum(i.net), 0)::float8 as sold, coalesce(sum(i.net) filter (where i.issued_on = ${today}::date), 0)::float8 as today
+    sql`select coalesce(sum(i.net), 0)::float8 as sold, coalesce(sum(i.net) filter (where i.issued_on = ${today}::date), 0)::float8 as today,
+        (select count(*) from customer where active)::int as customers
       from sale_invoice i where ${soldIn(facts)}`,
   );
   const listed: ChannelFigures[] = found.map((row) => ({
@@ -373,6 +395,9 @@ export async function sheetChannelSales(db: Database, facts: MonthFacts): Promis
     tone: paceTone(row.sold, row.target, facts.pace),
   }));
   const rest = (all?.sold ?? 0) - listed.reduce((sum, row) => sum + row.sold, 0);
+  // The customers in no listed box (no HQ and no one's own line, or a box closed with no sales),
+  // so the rows add up to every customer, the Customers tile's count.
+  const restCustomers = Math.max(0, (all?.customers ?? 0) - listed.reduce((sum, row) => sum + (row.customers ?? 0), 0));
   if (Math.abs(rest) >= 1)
     listed.push({
       id: 0,
@@ -380,11 +405,27 @@ export async function sheetChannelSales(db: Database, facts: MonthFacts): Promis
       name: "Not tied to a seat yet",
       head: "Old-system sales by a seller with no seat on the tree",
       business: null,
+      ...(restCustomers ? { people: 0, customers: restCustomers } : {}),
       target: null,
       sold: rest,
       today: (all?.today ?? 0) - listed.reduce((sum, row) => sum + row.today, 0),
       pct: null,
       tone: paceTone(rest, null, facts.pace),
+    });
+  else if (restCustomers)
+    listed.push({
+      id: NO_HQ_ROW,
+      code: "",
+      name: "No HQ",
+      head: "Customers in no HQ and in no one's own line",
+      business: null,
+      people: 0,
+      customers: restCustomers,
+      target: null,
+      sold: 0,
+      today: 0,
+      pct: null,
+      tone: "none",
     });
   return listed;
 }
@@ -413,10 +454,14 @@ export async function ceoHome(
       from purchase where state = 'ordered'`,
   );
   // Suppliers' unpaid bills (the books: Zoho's and the ones made here) with their openings.
-  const [bills] = await rows<{ count: number; value: number }>(
+  // The suppliers' openings (what Zoho Books had us owing them before its bills) apart from the
+  // bills, so each figure is what its list holds (29 Nov, the full check: "Supplier bills unpaid (0)
+  // ₱1.6M" opened an empty list of bills: the ₱1.6M was the openings).
+  const [bills] = await rows<{ count: number; value: number; openings: number; suppliers: number }>(
     db,
-    sql`select count(*)::int as count,
-        ((select coalesce(sum(opening_payables), 0) from supplier) + coalesce(sum(round(balance * fx_rate)), 0))::float8 as value
+    sql`select count(*)::int as count, coalesce(sum(round(balance * fx_rate)), 0)::float8 as value,
+        (select coalesce(sum(opening_payables), 0) from supplier)::float8 as openings,
+        (select count(*) from supplier where opening_payables > 0)::int as suppliers
       from book_doc where kind = 'bill' and balance > 0 and status not in ('void', 'draft', 'pending_approval')`,
   );
   const [channels, totals, money, orders, dispatch, stock, counts] = await Promise.all([
@@ -448,13 +493,19 @@ export async function ceoHome(
       late: number;
       refunds: number;
       cod: number;
+      awaitingCheck: number;
+      awaitingOrders: number;
     }>(
       db,
-      sql`select coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not (i.terms = 'cod' and o.status <> 'completed')), 0)::float8 as owed,
+      // Owed by dues.ts's rule, as the "Customers owe us" card and Collections (29 Nov): not cash on
+      // delivery before delivery, not advance pay before Finance has checked the money; late once due.
+      sql`select coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not ${notOwedYetSql}), 0)::float8 as owed,
           coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and i.terms = 'cod' and o.status <> 'completed'), 0)::float8 as "onDelivery",
           coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and i.terms = 'cod' and o.status = 'shipped'), 0)::float8 as cod,
-          coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and i.due_on < ${today}::date and not (i.terms in ('cod', 'days') and o.status <> 'completed')), 0)::float8 as overdue,
-          count(distinct i.customer_id) filter (where i.status = 'open' and i.due_on < (${today}::date - 60) and not (i.terms in ('cod', 'days') and o.status <> 'completed'))::int as late,
+          coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and i.due_on < ${today}::date and not ${notDueSql}), 0)::float8 as overdue,
+          count(distinct i.customer_id) filter (where i.status = 'open' and i.due_on < (${today}::date - 60) and not ${notDueSql})::int as late,
+          coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and i.total > i.paid and ${awaitingCheckSql}), 0)::float8 as "awaitingCheck",
+          count(distinct o.id) filter (where i.status = 'open' and i.total > i.paid and ${awaitingCheckSql})::int as "awaitingOrders",
           coalesce(sum(i.paid - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')) - i.refunded) filter (where i.status = 'cancelled' and i.paid - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')) > i.refunded), 0)::float8 as refunds
         from invoice i join sales_order o on o.id = i.order_id`,
     ),
@@ -509,7 +560,10 @@ export async function ceoHome(
     ),
   ]);
   const total = totals[0] ?? { achieved: 0, today: 0, collected: 0, before: 0, target: null };
-  const crmOwed = money[0] ?? { owed: 0, onDelivery: 0, overdue: 0, late: 0, refunds: 0, cod: 0 };
+  const crmOwed = money[0] ?? { owed: 0, onDelivery: 0, overdue: 0, late: 0, refunds: 0, cod: 0, awaitingCheck: 0, awaitingOrders: 0 };
+  // Of what customers owe, the guarantee letters' money the agencies haven't paid yet: said apart on
+  // the CEO's card, as Collections says it (29 Nov: "3 customers ₱52K" were three letters' patients).
+  const agency = await agencyMoney(db, sql`true`);
   // What customers still owe on Zoho's invoices (the books), and what Zoho Books kept as opening balances.
   const [zohoOwed] = await rows<{ owed: number; overdue: number; late: number }>(
     db,
@@ -621,10 +675,17 @@ export async function ceoHome(
       refundsOwed: owed.refunds,
       codOnTheRoad: owed.cod,
       onDelivery: owed.onDelivery,
+      awaitingCheck: { amount: crmOwed.awaitingCheck, orders: crmOwed.awaitingOrders },
+      // The agency in a word, as Collections names it (PCSO, DSWD).
+      agency: {
+        amount: agency.amount,
+        customers: agency.customers.map((one) => ({ ...one, agency: one.agency ? (AGENCY_SHORT[one.agency.toLowerCase()] ?? one.agency) : null })),
+      },
       purchasesOpen: buying?.count ?? 0,
       purchasesValue: buying?.value ?? 0,
       billsOpen: bills?.count ?? 0,
       billsValue: bills?.value ?? 0,
+      openingPayables: { amount: bills?.openings ?? 0, suppliers: bills?.suppliers ?? 0 },
     },
     orders: waiting,
     dispatch: dispatch[0] ?? { toPack: 0, toShip: 0, onTheWay: 0, deliveredToday: 0 },
