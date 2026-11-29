@@ -14,47 +14,36 @@
 // Rx CHC switches between Doctors (all of the above) and Prescriptions (what My prescriptions
 // showed, the same figures); on each doctor's row his month by way says what is not paid yet, and a
 // way pressed opens his orders on it (the patients he sent among them).
+//
+// 29 Nov, night (the doctor master Aryan saw, built): the Doctors part is one list, a bar a doctor
+// (/api/rx/doctors/list): on his list or bought through his HQ in 12 months. Each bar: name, PRC,
+// hospital (or "add hospital"), town; visits x of his visits a month, last and next; this month's
+// dispense (his clinic) and referral (the patients he sent); the 12 months; how he buys now; the
+// flags only when true (refill due, buying dropped, not paid yet, with Finance, PAP patients, New);
+// on a computer his last six months in small bars. The whole bar opens the doctor's page; a long
+// press on a phone gives Visit, Call and his visits a month. The tier tiles, the two lists, To chase
+// and the ways' windows fold into it: the summary on top and the parts (To see, Refill due, Buying
+// dropped, Not paid yet, New, Not on my list) each with its count, which is always its list. "Tier"
+// is never said: his visits a month (4, 2 or once), kept on the seat's list as before.
 
-import type { HqDoctor, MyHqDoctors, RxChase, RxDay, RxField } from "@2mg/api/types";
+import type { CustomerDetail, CustomerList, RxBuyWay, RxDay, RxDoctorBar, RxDoctorChip, RxDoctorList, RxField } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, HeartHandshake, Phone } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { ChevronRight, HeartHandshake, Phone, Search, UserPlus } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
+import { CustomerDialog } from "../customers/dialog";
 import { EmptyState } from "../no-results";
-import { type DoctorWay, History } from "../team/headquarters";
-import { CARD, count, Dialog, dayLabel, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
+import { History } from "../team/headquarters";
+import { CARD, Dialog, dayLabel, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
 import { MyPrescriptions } from "./rx-business";
-// Today's route and /api/rx/day's one cache are My day's shared file (one route for My day and the
-// Home, 29 Nov).
-import { useRxDay } from "./rx-route";
-
-type Doctor = RxDay["doctors"][number];
+// /api/rx/day's one cache (the Home's PAP line) and the visits a month's words are My day's shared
+// file's (one route for My day and the Home, 29 Nov).
+import { perMonthWords, useRxDay } from "./rx-route";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-PH")} ${n === 1 ? one : many}`;
-const monthWord = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
-const lastMonthOf = (today: string) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
-
-/** The light's words: it is about orders, never visits (29 Nov, walk-mr2 #16: "On track" beside
- *  "never visited" read like visits). Red: a refill due within two days or late; yellow: ordered
- *  last month, not yet this month; green: ordering on time, or no order yet. Today's route and My
- *  day's picker read the same words (export). */
-export function orderLight(doctor: Pick<Doctor, "light" | "lastOrder">): { dot: string; word: string } {
-  if (doctor.light === "red") return { dot: "bg-rose-500", word: "Refill due" };
-  if (doctor.light === "yellow") return { dot: "bg-amber-400", word: "No order this month" };
-  return doctor.lastOrder ? { dot: "bg-emerald-500", word: "Orders on time" } : { dot: "bg-slate-300", word: "No order yet" };
-}
-
-function Light({ doctor }: { doctor: Pick<Doctor, "light" | "lastOrder"> }) {
-  const light = orderLight(doctor);
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-500">
-      <span className={`size-2 rounded-full ${light.dot}`} aria-hidden="true" /> {light.word}
-    </span>
-  );
-}
 
 /** The guarantee-letter patients in one line on the Home (29 Nov, the designer's Home; walk-mr2 #13:
  *  "PAP applications · 3 approved" opened nothing): pressed anywhere, the sheet of each case. */
@@ -190,125 +179,6 @@ function Fact({ label, value, warn }: { label: string; value: string; warn?: boo
   );
 }
 
-/** The doctors to chase, at the top of My doctors (29 Nov): ordered last month, not yet this month,
- *  through his HQ, the most first. A row opens the doctor's orders (the Prescriptions part's
- *  window); Visit opens today's visit to them on My day. */
-function ToChase({ chase, today, onDoctor }: { chase: RxChase[]; today: string; onDoctor: (one: RxChase) => void }) {
-  const last = monthWord(lastMonthOf(today));
-  const now = monthWord(today.slice(0, 7));
-  return (
-    <section aria-label="To chase" className={`${CARD} mb-3 min-w-0`}>
-      <header className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-3">
-        <span className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-slate-900">To chase</h2>
-          <p className="text-[12px] text-slate-500">
-            Ordered in {last}, not yet in {now}, the most last month first
-          </p>
-        </span>
-        <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800 tabular-nums">{chase.length}</span>
-      </header>
-      {chase.length === 0 ? (
-        <p className="px-4 py-3 text-[13px] text-slate-500">
-          No one to chase: no doctor who ordered in {last} is still without a {now} order.
-        </p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {chase.map((one) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the name inside is a button for the keyboard.
-            <li key={one.key} onClick={() => onDoctor(one)} className="flex cursor-pointer items-center gap-3 bg-amber-50/40 px-4 py-2.5 hover:bg-amber-50">
-              <span className="min-w-0 flex-1">
-                <button type="button" onClick={() => onDoctor(one)} className="block text-left text-[14px] font-semibold break-words text-slate-900 hover:underline">
-                  {one.name}
-                </button>
-                <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, one.city].filter(Boolean).join(" · ")}</span>
-                <span className="block text-[12px] text-slate-600">
-                  Ordered <b className="text-slate-900" title={exactPeso(one.value)}>{shortPeso(one.value)}</b> in {last} · {plural(one.orders, "order")} · last order{" "}
-                  {dayLabel(one.lastOn, today)}
-                </span>
-              </span>
-              {one.phone && one.phone.replace(/\D/g, "").length >= 7 && (
-                <a
-                  href={`tel:${one.phone.replace(/\s/g, "")}`}
-                  aria-label={`Call ${one.name}`}
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-slate-700 ring-1 ring-slate-200 hover:bg-white"
-                >
-                  <Phone className="size-3.5" />
-                </a>
-              )}
-              {/* Today's visit to them on My day, as the route's Visit (a phone call is logged on the
-                  doctor's own page). */}
-              {one.customerId !== null && (
-                <Link to={`/field?call=${one.customerId}`} className="shrink-0 rounded-lg bg-brand px-2 py-1 text-[12px] font-semibold text-white">
-                  Visit
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** A doctor on each of the HQ's two lists (the Prescriptions part's, the same figures): the patients
- *  he sent (referral) and what he bought (dispense), the month's, and what is not paid yet. */
-type Ways = { referral: HqDoctor | null; dispense: HqDoctor | null };
-
-/** A doctor's month by way on his row, and what is still not paid on that way's orders (as the
- *  Prescriptions part says it); a way pressed opens his orders on it, the patients he sent among
- *  them (29 Nov: My prescriptions and My doctors one page). */
-function WaysBox({ ways, month, onWay }: { ways: Ways; month: string; onWay: (doctor: HqDoctor, way: DoctorWay) => void }) {
-  const part = (way: DoctorWay, label: string, colour: string, doctor: HqDoctor | null) => {
-    const value = doctor?.month;
-    const inner = (
-      <>
-        <span className="flex items-center gap-1 text-[11px] text-slate-500">
-          <span className={`size-2 rounded-full ${colour}`} aria-hidden="true" />
-          {label} · {month}
-          {/* It opens his orders on this way: said by the arrow. */}
-          {doctor && <ChevronRight className="ml-auto size-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
-        </span>
-        <span className="block text-[12.5px] text-slate-700 tabular-nums">
-          {value && value.orders > 0 ? (
-            <>
-              <b className="text-slate-900" title={exactPeso(value.value)}>
-                {shortPeso(value.value)}
-              </b>{" "}
-              · {plural(value.orders, "order")}
-            </>
-          ) : (
-            "—"
-          )}
-        </span>
-        {doctor && doctor.pending >= 100 && (
-          <span className="block text-[11.5px] font-semibold text-amber-700 tabular-nums" title={exactPeso(doctor.pending)}>
-            {shortPeso(doctor.pending)} not paid yet
-          </span>
-        )}
-      </>
-    );
-    // A way with orders opens them (the 12 months' too); one with none has nothing to open.
-    return doctor ? (
-      <button
-        type="button"
-        onClick={() => onWay(doctor, way)}
-        className="flex min-w-0 flex-col justify-start px-2.5 py-1.5 text-left hover:bg-slate-50"
-        title={`${label}: all the orders`}
-      >
-        {inner}
-      </button>
-    ) : (
-      <span className="min-w-0 px-2.5 py-1.5">{inner}</span>
-    );
-  };
-  return (
-    <span className="mt-1.5 grid grid-cols-2 divide-x divide-slate-200 rounded-lg border border-slate-200">
-      {part("referral", "Referral", "bg-emerald-600", ways.referral)}
-      {part("dispense", "Dispense", "bg-teal-600", ways.dispense)}
-    </span>
-  );
-}
-
 type Part = "doctors" | "prescriptions";
 
 /** My doctors, one page (Aryan, 29 Nov: "My doctors and My prescriptions: why two separate
@@ -358,280 +228,737 @@ function PrescriptionsPart({ switcher }: { switcher: ReactNode }) {
   );
 }
 
+// ---- My doctors, the list (the doctor master, 29 Nov) ----
+
+type Chip = RxDoctorChip;
+type Sort = "needs" | "name" | "year" | "visit";
+type WayPick = RxBuyWay | "any";
+
+const CHIPS: Chip[] = ["all", "toSee", "refillDue", "dropped", "notPaid", "new", "notListed"];
+const CHIP_WORDS: Record<Chip, string> = {
+  all: "All",
+  toSee: "To see",
+  refillDue: "Refill due",
+  dropped: "Buying dropped",
+  notPaid: "Not paid yet",
+  new: "New",
+  notListed: "Not on my list",
+};
+/** A part's own address (?show=to-see): the route's "visits this month" opens To see. */
+export const CHIP_ADDRESS: Record<Chip, string> = {
+  all: "all",
+  toSee: "to-see",
+  refillDue: "refill-due",
+  dropped: "dropped",
+  notPaid: "not-paid",
+  new: "new",
+  notListed: "not-listed",
+};
+const CHIP_TONE: Partial<Record<Chip, string>> = { refillDue: "text-rose-700", dropped: "text-amber-700" };
+const SORTS: Sort[] = ["needs", "name", "year", "visit"];
+const SORT_WORDS: Record<Sort, string> = { needs: "Needs me first", name: "By name", year: "By 12 months", visit: "By last visit" };
+const WAYS: RxBuyWay[] = ["dispense", "referral", "both"];
+const WAY_WORDS: Record<RxBuyWay, string> = { dispense: "Dispense", referral: "Referral", both: "Both ways" };
+const WAY_TONE: Record<RxBuyWay | "shift", string> = {
+  dispense: "bg-teal-50 text-teal-800 ring-teal-200",
+  referral: "bg-sky-50 text-sky-800 ring-sky-200",
+  both: "bg-slate-50 text-slate-700 ring-slate-300",
+  shift: "bg-orange-50 text-orange-800 ring-orange-200",
+};
+/** His clinic's buying (dispense) and his patients' (referral), as the design draws them. */
+const DISPENSE_DOT = "bg-teal-600";
+const REFERRAL_DOT = "bg-sky-500";
+/** Under a peso owed is no debt to show (as the API's part "Not paid yet" counts it). */
+const OWED_FROM = 100;
+
+const shortMonth = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
+const longMonth = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
+const weekday = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+const monthBefore = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+
+/** His visits, last and next ("last 29 Nov · next Tue 1 Dec", "never visited · none planned",
+ *  "visit planned today"). */
+function visitWords(doctor: RxDoctorBar, today: string): string {
+  const last = doctor.lastVisit ? `last ${dayLabel(doctor.lastVisit, today)}` : doctor.nextVisit ? null : "never visited";
+  const next = doctor.nextVisit
+    ? doctor.nextVisit === today
+      ? "visit planned today"
+      : `next ${weekday(doctor.nextVisit)} ${dayLabel(doctor.nextVisit, today)}`
+    : doctor.perMonth !== null
+      ? "none planned"
+      : null;
+  return [last, next].filter(Boolean).join(" · ");
+}
+
+/** How he buys now, in a word: his way this month; "Dispense → Referral" when it changed from last
+ *  month; "Dispense · none in Nov" when he stopped. */
+function buyWords(doctor: RxDoctorBar, month: string): { word: string; tone: string; since: string | null } | null {
+  const { now, before, last } = doctor.buys;
+  if (now === "none") return last ? { word: `${WAY_WORDS[last]} · none in ${shortMonth(month)}`, tone: WAY_TONE[last], since: null } : null;
+  if (before !== "none" && before !== now) return { word: `${WAY_WORDS[before]} → ${WAY_WORDS[now]}`, tone: WAY_TONE.shift, since: `since ${shortMonth(month)}` };
+  return { word: WAY_WORDS[now], tone: WAY_TONE[now], since: null };
+}
+
+/** His refill: due (red, the route's rule: within two days, or late) or the day, and why that day. */
+function refillWords(doctor: RxDoctorBar, today: string): { word: string; red: boolean; note: string | null } | null {
+  if (!doctor.refillOn) return null;
+  const on = doctor.refillOn;
+  const red = doctor.light === "red";
+  const word = red ? (on < today ? `late since ${dayLabel(on, today)}` : on === today ? "due today" : `due ${dayLabel(on, today)}`) : dayLabel(on, today);
+  return { word, red, note: doctor.refillSet ? "set by hand" : doctor.usualGap ? `every ${doctor.usualGap} days` : null };
+}
+
+const PILL = "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold whitespace-nowrap";
+
+/** The flags on a bar, only those that are true, in the design's order. `short`: the computer's
+ *  columns say the refill and the way apart. */
+function Flags({ doctor, today, month, short = false }: { doctor: RxDoctorBar; today: string; month: string; short?: boolean }) {
+  const refill = refillWords(doctor, today);
+  const flags: ReactNode[] = [];
+  if (!short && refill?.red)
+    flags.push(
+      <span key="refill" className={`${PILL} bg-rose-50 text-rose-700`}>
+        Refill {refill.word}
+        {doctor.refillSet ? " (set by hand)" : ""}
+      </span>,
+    );
+  if (!short && doctor.dropped)
+    flags.push(
+      <span key="dropped" className={`${PILL} bg-amber-50 text-amber-800`} title={exactPeso(doctor.dropped.value)}>
+        No order in {shortMonth(month)} · {shortPeso(doctor.dropped.value)} in {shortMonth(monthBefore(month))}
+      </span>,
+    );
+  if (doctor.notPaid >= OWED_FROM)
+    flags.push(
+      <span key="owed" className={`${PILL} bg-amber-50 text-amber-800`} title={exactPeso(doctor.notPaid)}>
+        {shortPeso(doctor.notPaid)} not paid{short ? "" : " yet"}
+      </span>,
+    );
+  if (doctor.pap > 0)
+    flags.push(
+      <span key="pap" className={`${PILL} bg-rose-50 text-rose-700`} title="His guarantee-letter patients, with PAP">
+        {!short && <HeartHandshake className="size-3" aria-hidden="true" />}
+        {short ? `${doctor.pap} PAP` : plural(doctor.pap, "PAP patient")}
+      </span>,
+    );
+  if (doctor.withFinance >= OWED_FROM)
+    flags.push(
+      <span key="finance" className={`${PILL} bg-violet-50 text-violet-700`} title={`${exactPeso(doctor.withFinance)} paid in advance: Finance is checking it`}>
+        {shortPeso(doctor.withFinance)} with Finance
+      </span>,
+    );
+  if (!short && refill && !refill.red)
+    flags.push(
+      <span key="next" className={`${PILL} bg-slate-100 text-slate-600`}>
+        Refill {refill.word}
+        {doctor.refillSet ? " (by hand)" : ""}
+      </span>,
+    );
+  if (!short && doctor.isNew)
+    flags.push(
+      <span key="new" className={`${PILL} bg-sky-50 text-sky-700`}>
+        New
+      </span>,
+    );
+  if (!flags.length) return short ? <span className="text-slate-300">—</span> : null;
+  return <span className={`flex flex-wrap gap-1 ${short ? "" : "mt-1.5"}`}>{flags}</span>;
+}
+
+/** His visits this month against his visits a month, as dots (●●○○). */
+function VisitDots({ done, of }: { done: number; of: number }) {
+  return (
+    <span className="inline-flex shrink-0 gap-0.5" aria-hidden="true">
+      {Array.from({ length: of }, (_, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a dot is its place.
+        <span key={at} className={`size-2 rounded-full ${at < done ? "bg-sky-500" : "ring-1 ring-sky-500 ring-inset"}`} />
+      ))}
+    </span>
+  );
+}
+
+/** His last six months, small: teal his clinic's buying, blue his patients'. */
+function SixMonths({ months }: { months: RxDoctorBar["months"] }) {
+  const top = Math.max(0, ...months.map((one) => one.dispense + one.referral));
+  return (
+    <span className="mt-1 flex h-4 items-end gap-0.5">
+      {months.map((one) => {
+        const whole = one.dispense + one.referral;
+        const title = `${shortMonth(one.month)}: his clinic ${exactPeso(one.dispense)}, his patients ${exactPeso(one.referral)}`;
+        if (!whole || !top) return <span key={one.month} title={title} className="h-0.5 w-1.5 rounded-sm bg-slate-200" />;
+        return (
+          <span key={one.month} title={title} className="flex w-1.5 flex-col overflow-hidden rounded-sm" style={{ height: Math.max(3, Math.round((whole / top) * 16)) }}>
+            <span className={REFERRAL_DOT} style={{ flex: one.referral }} />
+            <span className={DISPENSE_DOT} style={{ flex: one.dispense }} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function Dot({ tone }: { tone: string }) {
+  return <span className={`size-2 shrink-0 rounded-full ${tone}`} aria-hidden="true" />;
+}
+
+/** A long press on a phone (or its own context press): the doctor's quick actions. The press that
+ *  ends a long press opens nothing more. */
+function useLongPress(onLong: (doctor: RxDoctorBar) => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fired = useRef(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const bind = (doctor: RxDoctorBar) => ({
+    onTouchStart: (event: React.TouchEvent) => {
+      fired.current = false;
+      const touch = event.touches[0];
+      start.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+      stop();
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        onLong(doctor);
+      }, 550);
+    },
+    onTouchMove: (event: React.TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch || !start.current || Math.abs(touch.clientX - start.current.x) + Math.abs(touch.clientY - start.current.y) > 10) stop();
+    },
+    // The finger lifted after a long press makes no click: it would press what the menu put under it.
+    onTouchEnd: (event: React.TouchEvent) => {
+      if (fired.current) event.preventDefault();
+      stop();
+    },
+    onTouchCancel: stop,
+    onContextMenu: (event: React.MouseEvent) => {
+      event.preventDefault();
+      stop();
+      fired.current = true;
+      onLong(doctor);
+    },
+  });
+  return { fired, bind };
+}
+
+/** The bars shown for a part of the list, a way, an order and what is typed (his name or his PRC
+ *  number: two doctors of one name are told apart by it), and each part's and way's count with the
+ *  rest as they stand, so a count is always the list it opens. */
+export function listDoctors(
+  doctors: RxDoctorBar[],
+  asked: { chip: Chip; way: WayPick; sort: Sort; typed: string },
+): { shown: RxDoctorBar[]; chipCount: (chip: Chip) => number; wayCount: (way: RxBuyWay) => number } {
+  const needle = asked.typed.trim().toLowerCase();
+  const prcTyped = /^\d[\d\s-]*$/.test(needle) ? needle.replace(/\D/g, "") : "";
+  const found = doctors.filter((one) => !needle || one.name.toLowerCase().includes(needle) || (prcTyped !== "" && (one.prc ?? "").includes(prcTyped)));
+  const inWay = (one: RxDoctorBar) => asked.way === "any" || one.ways === asked.way;
+  const order = new Map(doctors.map((one, at) => [one.key, at]));
+  const shown = found
+    .filter((one) => inWay(one) && one.in.includes(asked.chip))
+    .sort((a, b) =>
+      asked.sort === "name"
+        ? a.name.localeCompare(b.name) || (a.prc ?? "").localeCompare(b.prc ?? "")
+        : asked.sort === "year"
+          ? b.year - a.year
+          : asked.sort === "visit"
+            ? (b.lastVisit ?? "").localeCompare(a.lastVisit ?? "")
+            : (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0),
+    );
+  return {
+    shown,
+    chipCount: (chip) => found.filter((doctor) => inWay(doctor) && doctor.in.includes(chip)).length,
+    wayCount: (way) => found.filter((doctor) => doctor.in.includes(asked.chip) && doctor.ways === way).length,
+  };
+}
+
 function DoctorsPart({ switcher }: { switcher: ReactNode }) {
-  const queries = useQueryClient();
-  const query = useRxDay();
-  // My prescriptions' two lists, for each doctor's month by way (one figure on both pages).
-  const hq = useQuery({ queryKey: ["headquarters", "mine", "doctors"], queryFn: () => api<MyHqDoctors>("/api/headquarters/mine/doctors") });
-  const action = useAction();
+  const query = useQuery({ queryKey: ["rx", "doctors", "list"], queryFn: () => api<RxDoctorList>("/api/rx/doctors/list") });
   const openRow = useOpenOnPress();
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
-  const [picked, setShow] = useState<"listed" | "others" | null>(null);
-  // A doctor's orders window: from To chase (all of them), or a way pressed on his row (that way's).
-  const [window, setWindow] = useState<{ key: string; name: string; hospital: string | null; way: DoctorWay | null } | null>(null);
+  const [typed, setTyped] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [menu, setMenu] = useState<RxDoctorBar | null>(null);
+  // A doctor known only by a name typed on an older order has no page: his orders open instead.
+  const [orders, setOrders] = useState<RxDoctorBar | null>(null);
+  const longPress = useLongPress((doctor) => doctor.customerId !== null && setMenu(doctor));
   const data = query.data;
   if (!data) return <PageState query={query} what="your doctors" />;
-  const asked = Number(params.get("tier"));
-  const tier = asked === 1 || asked === 2 || asked === 3 ? asked : null;
-  const pickTier = (next: 1 | 2 | 3 | null) =>
+  const chip = CHIPS.find((one) => CHIP_ADDRESS[one] === params.get("show")) ?? "all";
+  const way: WayPick = WAYS.find((one) => one === params.get("way")) ?? "any";
+  const sort: Sort = SORTS.find((one) => one === params.get("sort")) ?? "needs";
+  const pick = (key: string, value: string | null) =>
     setParams(
       (now) => {
         const out = new URLSearchParams(now);
-        if (next === null) out.delete("tier");
-        else out.set("tier", String(next));
+        if (value === null) out.delete(key);
+        else out.set(key, value);
         return out;
       },
       { replace: true },
     );
-  const listed = data.doctors.filter((doctor) => doctor.tier);
-  const others = data.doctors.filter((doctor) => !doctor.tier);
-  // An empty list opens on the doctors of the area, to pick from; a tier picked, on the list.
-  const show = tier ? "listed" : (picked ?? (listed.length ? "listed" : "others"));
-  const shown = show === "listed" ? listed.filter((doctor) => !tier || doctor.tier === tier) : others;
-  const money = new Map<number, Ways>();
-  for (const [way, list] of [
-    ["referral", hq.data?.referral ?? []],
-    ["dispense", hq.data?.dispense ?? []],
-  ] as const)
-    for (const one of list)
-      if (one.customerId) money.set(one.customerId, { ...(money.get(one.customerId) ?? { referral: null, dispense: null }), [way]: one });
-  const openWay = (doctor: HqDoctor, way: DoctorWay) => setWindow({ key: doctor.key, name: doctor.name, hospital: doctor.hospital, way });
-  const month = new Date(`${(hq.data?.month ?? data.today.slice(0, 7))}-01T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
-  const waysOf = (doctor: Doctor): Ways => money.get(doctor.customerId) ?? { referral: null, dispense: null };
-  // A doctor's tier: 1, 2 or 3, or off the list (the table's and the phone's). Only an Rx CHC keeps
-  // the list: a lead or head reading his own day sees the tier, no buttons that would be refused.
-  const tierButtons = (doctor: Doctor) =>
-    !data.keepsList ? (
-      <span className="text-[12px] font-semibold text-slate-600 tabular-nums">{doctor.tier ?? "—"}</span>
-    ) : (
-      <div className="inline-flex gap-1">
-        {([1, 2, 3] as const).map((one) => (
-          <button
-            key={one}
-            type="button"
-            disabled={action.busy}
-            onClick={() => doctor.tier !== one && setTier(doctor.customerId, one)}
-            title={doctor.tier === one ? `In Tier ${one}` : `Put in Tier ${one}`}
-            className={`size-7 rounded-md text-[12px] font-bold ring-1 ${doctor.tier === one ? "bg-brand text-white ring-brand" : "text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-          >
-            {one}
-          </button>
-        ))}
-        {doctor.tier && (
-          <button
-            type="button"
-            disabled={action.busy}
-            onClick={() => setTier(doctor.customerId, null)}
-            title="Take off my list"
-            className="ml-1 rounded-md px-2 text-[11.5px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-          >
-            Remove
-          </button>
-        )}
-      </div>
-    );
-  const visitsWord = (doctor: Doctor) =>
-    doctor.nextVisit ? `next ${dayLabel(doctor.nextVisit, data.today)}` : doctor.lastVisit ? `last ${dayLabel(doctor.lastVisit, data.today)}` : "never visited";
-  const orderWords = (doctor: Doctor) =>
-    doctor.lastOrder
-      ? `Last order ${dayLabel(doctor.lastOrder, data.today)}${doctor.lastSent ? " (a patient sent)" : ""}${
-          doctor.refillOn ? ` · refill ${dayLabel(doctor.refillOn, data.today)}${doctor.refillSet ? " (set by hand)" : ""}` : ""
-        }`
-      : "No order yet";
-  const sub = (doctor: Doctor) => [doctor.prc ? `PRC ${doctor.prc}` : null, doctor.specialty, doctor.city].filter(Boolean).join(" · ");
-  const setTier = (customerId: number, next: 1 | 2 | 3 | null) =>
-    void action.run(async () => {
-      await api("/api/rx/doctors", { method: "POST", body: { customerId, tier: next } });
-      await queries.invalidateQueries({ queryKey: ["rx"] });
-    });
   const from = `${pathname}${search}`;
-  const empty =
-    show === "listed" ? (
-      tier ? (
-        <EmptyState title={`No doctor in Tier ${tier} yet.`}>Put a doctor in Tier {tier} from your list or the doctors of your area.</EmptyState>
-      ) : (
-        <EmptyState title="No doctor on the list yet">Pick them from the doctors of your area.</EmptyState>
-      )
+  const today = data.today;
+  const month = data.month;
+  const s = data.summary;
+  const needle = typed.trim();
+  const { shown, chipCount, wayCount } = listDoctors(data.doctors, { chip, way, sort, typed });
+  // The whole bar opens his page (a typed name, his orders); a long press doesn't open it too.
+  const press = (doctor: RxDoctorBar) => (event: React.MouseEvent) => {
+    if (longPress.fired.current) {
+      longPress.fired.current = false;
+      return;
+    }
+    if (doctor.customerId !== null) openRow(`/customers/${doctor.customerId}`)(event);
+    else if (!(event.target as HTMLElement).closest("a, button")) setOrders(doctor);
+  };
+  const name = (doctor: RxDoctorBar, className: string) =>
+    doctor.customerId !== null ? (
+      <Link to={`/customers/${doctor.customerId}`} state={{ from }} className={`${className} hover:underline`}>
+        {doctor.name}
+      </Link>
     ) : (
-      <EmptyState title="Every doctor of your area is on the list.">Doctors of your area not on the list yet show here.</EmptyState>
+      <button type="button" onClick={() => setOrders(doctor)} className={`${className} text-left hover:underline`}>
+        {doctor.name}
+      </button>
     );
+  // PRC, hospital, town; "add hospital" where it is missing, a press away.
+  const place = (doctor: RxDoctorBar) => (
+    <>
+      {[doctor.prc ? `PRC ${doctor.prc}` : null, doctor.hospital, doctor.city].filter(Boolean).join(" · ")}
+      {doctor.customerId !== null && !doctor.hospital && (
+        <>
+          {doctor.prc || doctor.city ? " · " : ""}
+          <button type="button" onClick={() => setEditing(doctor.customerId)} className="font-medium text-sky-700 hover:underline">
+            add hospital
+          </button>
+        </>
+      )}
+    </>
+  );
+  const visits = (doctor: RxDoctorBar) =>
+    doctor.perMonth !== null ? (
+      <>
+        <VisitDots done={Math.min(doctor.visits, doctor.perMonth)} of={doctor.perMonth} />
+        <b className="font-semibold text-slate-900 tabular-nums">
+          {doctor.visits} of {doctor.perMonth}
+        </b>
+      </>
+    ) : (
+      <span>Not on my list</span>
+    );
+  const monthShort = shortMonth(month);
+  const money = (part: { value: number }, words: string) => (
+    <span title={exactPeso(part.value)}>
+      <b className="font-semibold text-slate-900 tabular-nums">{shortPeso(part.value)}</b>
+      {words && <span className="text-slate-500"> · {words}</span>}
+    </span>
+  );
+  const dispenseWords = (doctor: RxDoctorBar, always: boolean) =>
+    always || doctor.month.referral.orders === 0 ? plural(doctor.month.dispense.orders, "order") : "";
+  const empty = (
+    <EmptyState title={needle ? `No doctor named or numbered "${typed.trim()}" here.` : "No doctor in this part of the list."}>
+      {needle ? "Search by his name or his PRC number; a new doctor is added with Add new doctor." : "Pick All to see every doctor."}
+    </EmptyState>
+  );
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <PageHead
         title="My doctors"
-        sub={`${plural(listed.length, "doctor")} on my list · Tier 1 seen four times a month, Tier 2 twice, Tier 3 once · the list stays with the seat`}
+        sub={
+          <>
+            {plural(s.doctors, "doctor")} · {s.listed} on my list · {longMonth(month)} so far
+            {data.keepsList && <span className="hidden sm:inline"> · the list stays with the seat</span>}
+          </>
+        }
+        actions={
+          data.keepsList ? (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-[13px] font-semibold text-white hover:bg-brand-dark"
+            >
+              <UserPlus className="size-4" aria-hidden="true" />
+              <span>
+                Add <span className="hidden sm:inline">new </span>doctor
+              </span>
+            </button>
+          ) : undefined
+        }
       >
         {switcher}
       </PageHead>
-      <ToChase chase={data.chase ?? []} today={data.today} onDoctor={(one) => setWindow({ key: one.key, name: one.name, hospital: null, way: null })} />
-      {/* A tier tile shows that tier's doctors; pressed again, every tier (29 Nov, ?tier=). */}
-      <div className="mb-3 grid grid-cols-3 gap-2 sm:gap-3">
-        {data.tiers.map((one) => {
-          const on = tier === one.tier;
-          return (
-            <button
-              key={one.tier}
-              type="button"
-              aria-pressed={on}
-              onClick={() => pickTier(on ? null : one.tier)}
-              className={`${CARD} px-3 py-2.5 text-left sm:px-4 sm:py-3 ${on ? "ring-2 ring-brand" : "hover:bg-slate-50"}`}
-            >
-              <div className="text-[11px] font-semibold text-slate-500">Tier {one.tier}</div>
-              <div className="text-lg font-bold text-slate-900 tabular-nums">{one.doctors}</div>
-              <div className="text-[11px] text-slate-500">
-                {one.visitsDone} of {plural(one.visitsDue, "visit")} done
-              </div>
-            </button>
-          );
-        })}
+
+      {/* The month at a glance (the tier tiles' place): visits of his visits a month, the two ways,
+          and on a computer what is not paid yet. */}
+      <section aria-label={`${longMonth(month)} so far`} className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
+        <div className={`${CARD} min-w-0 px-3 py-2.5 sm:px-4 sm:py-3`}>
+          <p className="text-[11.5px] text-slate-500">
+            Visits <span className="hidden sm:inline">this month</span>
+          </p>
+          <p className="text-lg font-bold text-slate-900 tabular-nums sm:text-xl">
+            {s.visits.done} <span className="text-[13px] font-medium text-slate-500">of {s.visits.due}</span>
+          </p>
+          <p className="hidden text-[11.5px] text-slate-500 sm:block">
+            4 a month {s.visits.four} · 2 a month {s.visits.two} · once {s.visits.one}
+          </p>
+        </div>
+        <div className={`${CARD} min-w-0 px-3 py-2.5 sm:px-4 sm:py-3`}>
+          <p className="flex items-center gap-1 text-[11.5px] text-slate-500">
+            <Dot tone={DISPENSE_DOT} /> Dispense <span className="hidden sm:inline">· {monthShort}</span>
+          </p>
+          <p className="text-lg font-bold text-slate-900 tabular-nums sm:text-xl" title={exactPeso(s.dispense.value)}>
+            {shortPeso(s.dispense.value)}
+          </p>
+          <p className="text-[11.5px] leading-snug text-slate-500">
+            <span className="hidden sm:inline">{plural(s.dispense.orders, "order")} · </span>
+            {plural(s.dispense.doctors, "doctor")} bought
+          </p>
+        </div>
+        <div className={`${CARD} min-w-0 px-3 py-2.5 sm:px-4 sm:py-3`}>
+          <p className="flex items-center gap-1 text-[11.5px] text-slate-500">
+            <Dot tone={REFERRAL_DOT} /> Referral <span className="hidden sm:inline">· {monthShort}</span>
+          </p>
+          <p className="text-lg font-bold text-slate-900 tabular-nums sm:text-xl" title={exactPeso(s.referral.value)}>
+            {shortPeso(s.referral.value)}
+          </p>
+          <p className="text-[11.5px] leading-snug text-slate-500">
+            <span className="hidden sm:inline">{plural(s.referral.orders, "order")} · </span>
+            {plural(s.referral.patients, "patient")}
+            <span className="sm:hidden"> sent</span>
+            {s.referral.byLetter > 0 && <span className="hidden sm:inline"> · {shortPeso(s.referral.byLetter)} by letter</span>}
+          </p>
+        </div>
+        <div className={`${CARD} hidden min-w-0 px-4 py-3 sm:block`}>
+          <p className="text-[11.5px] text-slate-500">Not paid yet</p>
+          <p className={`text-xl font-bold tabular-nums ${s.notPaid.value >= OWED_FROM ? "text-amber-700" : "text-slate-900"}`} title={exactPeso(s.notPaid.value)}>
+            {shortPeso(s.notPaid.value)}
+          </p>
+          <p className="text-[11.5px] text-slate-500">
+            {plural(s.notPaid.doctors, "doctor")}
+            {s.notPaid.agencies > 0 ? ` · agencies owe ${shortPeso(s.notPaid.agencies)}` : ""}
+          </p>
+        </div>
+      </section>
+
+      {/* Find a doctor, the parts of the list, the way, the order. */}
+      <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <label className="relative block sm:w-72 sm:shrink-0">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            placeholder="Name or PRC number"
+            aria-label="Find a doctor by his name or PRC number"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-[14px] outline-none focus:border-sky-400"
+          />
+        </label>
+        <div role="tablist" aria-label="Parts of the list" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+          {CHIPS.map((one) => {
+            const on = chip === one;
+            return (
+              <button
+                key={one}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => pick("show", one === "all" ? null : CHIP_ADDRESS[one])}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap ring-1 ${on ? "bg-brand text-white ring-brand" : `bg-white ring-slate-200 hover:bg-slate-50 ${CHIP_TONE[one] ?? "text-slate-700"}`}`}
+              >
+                {CHIP_WORDS[one]} {chipCount(one)}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <div className="mb-3 flex flex-wrap items-center gap-1">
-        {(
-          [
-            ["listed", `On my list (${count(listed.length)})`],
-            ["others", `Doctors of my area not listed (${count(others.length)})`],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => {
-              setShow(key);
-              if (key === "others") pickTier(null);
-            }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${show === key ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12.5px] text-slate-500 sm:justify-end">
+        <span className="flex flex-wrap items-center gap-x-1">
+          Way:
+          {(["any", ...WAYS] as WayPick[]).map((one, at) => (
+            <span key={one}>
+              {at > 0 && <span aria-hidden="true">· </span>}
+              <button
+                type="button"
+                aria-pressed={way === one}
+                onClick={() => pick("way", one === "any" ? null : one)}
+                className={way === one ? "font-bold text-slate-900" : "hover:text-slate-800 hover:underline"}
+              >
+                {one === "any" ? "Any" : `${one === "both" ? "Both" : WAY_WORDS[one]} ${wayCount(one)}`}
+              </button>
+            </span>
+          ))}
+        </span>
+        <label className="flex items-center gap-1">
+          <span className="sr-only">Order</span>
+          <select
+            value={sort}
+            onChange={(event) => pick("sort", event.target.value === "needs" ? null : event.target.value)}
+            className="cursor-pointer bg-transparent pr-1 text-[12.5px] font-bold text-slate-900 outline-none"
           >
-            {label}
-          </button>
-        ))}
-        {tier && (
-          <span className="ml-1 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs text-emerald-900">
-            Tier {tier} · {plural(shown.length, "doctor")}
-            <button type="button" onClick={() => pickTier(null)} className="font-semibold underline underline-offset-2">
-              Show every tier
-            </button>
-          </span>
-        )}
+            {SORTS.map((one) => (
+              <option key={one} value={one}>
+                {SORT_WORDS[one]}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      <Problem message={action.problem?.message} />
-      {/* On a phone, one card a doctor with its tier buttons in reach; the table pushed them off
-          the screen and broke the names over three lines (28 Nov, phone check). */}
+
+      {/* On a phone, a bar a doctor; the whole bar opens him, a long press gives Visit, Call and his
+          visits a month. */}
       <ul className={`${CARD} divide-y divide-slate-100 sm:hidden`}>
         {shown.length === 0 && <li>{empty}</li>}
-        {shown.map((doctor) => (
-          <li key={doctor.customerId} onClick={openRow(`/customers/${doctor.customerId}`)} className="cursor-pointer px-4 py-3 hover:bg-slate-50/60">
-            <div className="flex items-start justify-between gap-2">
-              <span className="min-w-0">
-                <Link to={`/customers/${doctor.customerId}`} state={{ from }} className="block text-[14px] font-semibold break-words text-slate-900 hover:underline">
-                  {doctor.name}
-                </Link>
-                <span className="block text-[11.5px] text-slate-500">{sub(doctor)}</span>
-              </span>
-              <Light doctor={doctor} />
-            </div>
-            <div className="mt-1 text-[12px] text-slate-600">
-              Visits {doctor.tier ? `${doctor.visits}/${doctor.due}` : doctor.visits} · {visitsWord(doctor)}
-            </div>
-            <WaysBox ways={waysOf(doctor)} month={month} onWay={openWay} />
-            <div className="mt-1.5 text-[12px] text-slate-600">{orderWords(doctor)}</div>
-            <div className="mt-2 flex items-center gap-2">
-              <span className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Tier</span>
-              {tierButtons(doctor)}
-            </div>
-          </li>
-        ))}
+        {shown.map((doctor) => {
+          const buy = buyWords(doctor, month);
+          const d = doctor.month.dispense;
+          const r = doctor.month.referral;
+          return (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the name inside is the keyboard's way.
+            <li
+              key={doctor.key}
+              data-doctor={doctor.key}
+              onClick={press(doctor)}
+              {...longPress.bind(doctor)}
+              className="cursor-pointer px-4 py-3 select-none [-webkit-touch-callout:none] hover:bg-slate-50/60"
+            >
+              <div className="flex items-start justify-between gap-2">
+                {name(doctor, "min-w-0 text-[15px] leading-snug font-bold break-words text-slate-900")}
+                {buy && <span className={`${PILL} shrink-0 ring-1 ${buy.tone}`}>{buy.word}</span>}
+              </div>
+              <p className="text-[12.5px] text-slate-500">{place(doctor)}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-slate-600">
+                {visits(doctor)}
+                {visitWords(doctor, today) && <span>· {visitWords(doctor, today)}</span>}
+              </p>
+              <p className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-slate-600">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Dot tone={DISPENSE_DOT} />
+                    <span className={d.orders ? "" : "text-slate-400"}>{monthShort}</span>
+                    {d.orders ? money(d, dispenseWords(doctor, false)) : <span className="text-slate-400">—</span>}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Dot tone={REFERRAL_DOT} />
+                    {r.orders ? money(r, plural(r.patients, "patient")) : <span className="text-slate-400">—</span>}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[12px] text-slate-500" title={exactPeso(doctor.year)}>
+                  12 mo {doctor.year ? shortPeso(doctor.year) : "—"}
+                </span>
+              </p>
+              <Flags doctor={doctor} today={today} month={month} />
+            </li>
+          );
+        })}
       </ul>
+      <p className="mt-2 text-center text-[11.5px] text-slate-400 sm:hidden">The whole bar opens the doctor · hold it for Visit, Call, Visits a month</p>
+
+      {/* On a computer the same bars as rows, with his last six months in small bars. */}
       <div className={`${CARD} hidden overflow-x-auto sm:block`}>
-        <table className="w-full text-[13px]">
+        <table className="w-full min-w-[60rem] text-[13px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-              <th className="px-4 py-2.5">Doctor</th>
-              <th className="px-3 py-2.5">Orders</th>
-              <th className="px-3 py-2.5 text-right">Visits</th>
-              <th className="px-3 py-2.5">{month}: referral · dispense</th>
-              <th className="px-3 py-2.5">Last order · refill</th>
-              <th className="px-4 py-2.5">Tier</th>
+              <th className="min-w-[14rem] px-4 py-2.5">Doctor</th>
+              <th className="min-w-[10rem] px-3 py-2.5">Visits a month</th>
+              <th className="min-w-[10rem] px-3 py-2.5">{longMonth(month)}</th>
+              <th className="px-3 py-2.5">12 months</th>
+              <th className="px-3 py-2.5">How he buys</th>
+              <th className="px-3 py-2.5">Refill</th>
+              <th className="px-3 py-2.5">Money · PAP</th>
+              <th className="w-8 px-2 py-2.5" aria-label="Open" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shown.length === 0 && (
               <tr>
-                <td colSpan={6}>{empty}</td>
+                <td colSpan={8}>{empty}</td>
               </tr>
             )}
             {shown.map((doctor) => {
-              const ways = waysOf(doctor);
-              // A way's month, and what is not paid yet on it; pressed, his orders on that way.
-              const cell = (one: HqDoctor | null, way: DoctorWay) => {
-                const value = one?.month;
-                const words =
-                  value && value.orders > 0 ? (
-                    <span title={exactPeso(value.value)}>
-                      <b className="text-slate-900">{shortPeso(value.value)}</b> · {plural(value.orders, "order")}
-                    </span>
-                  ) : (
-                    <span className="text-slate-300">—</span>
-                  );
-                return one ? (
-                  <button type="button" onClick={() => openWay(one, way)} className="text-left hover:underline">
-                    {words}
-                    {one.pending >= 100 && (
-                      <span className="font-semibold text-amber-700" title={exactPeso(one.pending)}>
-                        {" "}
-                        · {shortPeso(one.pending)} not paid yet
-                      </span>
-                    )}
-                  </button>
-                ) : (
-                  words
-                );
-              };
+              const buy = buyWords(doctor, month);
+              const refill = refillWords(doctor, today);
+              const d = doctor.month.dispense;
+              const r = doctor.month.referral;
               return (
-                // The whole row opens the doctor (28 Nov, review); the tier buttons keep their own job.
-                <tr key={doctor.customerId} onClick={openRow(`/customers/${doctor.customerId}`)} className="cursor-pointer hover:bg-slate-50/60">
+                <tr key={doctor.key} data-doctor={doctor.key} onClick={press(doctor)} className="cursor-pointer align-top hover:bg-slate-50/60">
                   <td className="px-4 py-2.5">
-                    <Link to={`/customers/${doctor.customerId}`} state={{ from }} className="font-semibold text-slate-900 hover:underline">
-                      {doctor.name}
-                    </Link>
-                    <div className="text-[11.5px] text-slate-500">{sub(doctor)}</div>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {name(doctor, "font-bold text-slate-900")}
+                      {doctor.isNew && <span className={`${PILL} bg-sky-50 text-sky-700`}>New</span>}
+                    </span>
+                    <span className="block text-[12px] text-slate-500">{place(doctor)}</span>
                   </td>
                   <td className="px-3 py-2.5">
-                    <Light doctor={doctor} />
+                    <span className="flex items-center gap-1.5">{visits(doctor)}</span>
+                    {visitWords(doctor, today) && <span className="block text-[12px] text-slate-400">{visitWords(doctor, today)}</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">
-                    {doctor.tier ? `${doctor.visits}/${doctor.due}` : doctor.visits}
-                    <div className="text-[11px] text-slate-400">{visitsWord(doctor)}</div>
+                  <td className="px-3 py-2.5 text-[12.5px] whitespace-nowrap text-slate-600">
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={DISPENSE_DOT} />
+                      {d.orders ? money(d, dispenseWords(doctor, true)) : <span className="text-slate-300">—</span>}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={REFERRAL_DOT} />
+                      {r.orders ? money(r, plural(r.patients, "patient")) : <span className="text-slate-300">—</span>}
+                    </span>
                   </td>
-                  <td className="px-3 py-2.5 text-[12px] text-slate-600">
-                    <div className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-emerald-600" aria-hidden="true" />
-                      {cell(ways.referral, "referral")}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-teal-600" aria-hidden="true" />
-                      {cell(ways.dispense, "dispense")}
-                    </div>
+                  <td className="px-3 py-2.5">
+                    <b className="font-semibold text-slate-900 tabular-nums" title={exactPeso(doctor.year)}>
+                      {doctor.year ? shortPeso(doctor.year) : "—"}
+                    </b>
+                    <SixMonths months={doctor.months} />
                   </td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {doctor.lastOrder ? dayLabel(doctor.lastOrder, data.today) : "No order yet"}
-                    {doctor.lastOrder && doctor.lastSent && <div className="text-[11px] text-slate-400">a patient sent</div>}
-                    {doctor.refillOn && (
-                      <div className="text-[11px] text-slate-400">
-                        refill {dayLabel(doctor.refillOn, data.today)}
-                        {doctor.refillSet ? " (set by hand)" : ""}
-                      </div>
+                  <td className="px-3 py-2.5">
+                    {buy ? <span className={`${PILL} ring-1 ${buy.tone}`}>{buy.word}</span> : <span className="text-slate-300">—</span>}
+                    {buy?.since && <span className="block text-[11.5px] text-slate-400">{buy.since}</span>}
+                    {doctor.dropped && (
+                      <span className={`${PILL} mt-1 bg-amber-50 text-amber-800`} title={`${exactPeso(doctor.dropped.value)} in ${shortMonth(monthBefore(month))}, no order yet in ${monthShort}`}>
+                        Buying dropped
+                      </span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5">{tierButtons(doctor)}</td>
+                  <td className="px-3 py-2.5">
+                    {refill ? (
+                      <>
+                        {refill.red ? (
+                          <span className={`${PILL} bg-rose-50 text-rose-700`}>{refill.word.charAt(0).toUpperCase() + refill.word.slice(1)}</span>
+                        ) : (
+                          <span className="text-slate-700">{refill.word}</span>
+                        )}
+                        {refill.note && <span className="block text-[11.5px] text-slate-400">{refill.note}</span>}
+                      </>
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <Flags doctor={doctor} today={today} month={month} short />
+                  </td>
+                  <td className="px-2 py-2.5 text-slate-300">
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {window && <History doctor={{ key: window.key, name: window.name, hospital: window.hospital }} way={window.way} onClose={() => setWindow(null)} mine />}
+      <p className="mt-2 hidden text-[11.5px] text-slate-400 sm:block">
+        The whole row opens the doctor. The small bars are his last six months ({shortMonth(data.doctors[0]?.months[0]?.month ?? month)}–{monthShort}), teal his clinic's
+        buying, blue his patients'.
+      </p>
+
+      {adding && <AddDoctor onClose={() => setAdding(false)} />}
+      {editing !== null && <EditDoctor id={editing} onClose={() => setEditing(null)} />}
+      {menu && <QuickActions doctor={menu} keepsList={data.keepsList} onClose={() => setMenu(null)} />}
+      {orders && <History doctor={{ key: orders.key, name: orders.name, hospital: null }} onClose={() => setOrders(null)} mine={data.keepsList} />}
     </div>
+  );
+}
+
+/** Add new doctor: the CRM's own Add customer as All my customers has it (its checks: one doctor one
+ *  entry by his PRC); saved, his page opens, where his visits a month are set. */
+function AddDoctor({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const crm = useQuery({ queryKey: ["customers", "field-add", "doctor"], queryFn: () => api<CustomerList>("/api/customers?kind=doctor") });
+  if (!crm.data)
+    return (
+      <Dialog title="Add doctor" onClose={onClose}>
+        <PageState query={crm} what="the form" />
+      </Dialog>
+    );
+  const open = (id: number) => {
+    void queries.invalidateQueries({ queryKey: ["rx"] });
+    navigate(`/customers/${id}`);
+  };
+  return <CustomerDialog can={crm.data.can} kinds={crm.data.kinds} kind="doctor" onClose={onClose} onSaved={open} onPick={open} />;
+}
+
+/** "add hospital": the doctor's own details, the CRM's edit window (where he works, picked from the
+ *  hospitals on file). */
+function EditDoctor({ id, onClose }: { id: number; onClose: () => void }) {
+  const queries = useQueryClient();
+  const query = useQuery({ queryKey: ["customers", "detail", id], queryFn: () => api<CustomerDetail>(`/api/customers/${id}`) });
+  const close = () => {
+    void queries.invalidateQueries({ queryKey: ["rx"] });
+    onClose();
+  };
+  if (!query.data)
+    return (
+      <Dialog title="The doctor's details" onClose={onClose}>
+        <PageState query={query} what="the doctor's details" />
+      </Dialog>
+    );
+  return <CustomerDialog can={query.data.can} kinds={query.data.kinds} detail={query.data} onClose={close} />;
+}
+
+/** A long press on a doctor's bar: Visit (today's visit to him on My day, as the route's), Call,
+ *  and his visits a month on the seat's list (4, 2, once, or off it; only who keeps the list). */
+function QuickActions({ doctor, keepsList, onClose }: { doctor: RxDoctorBar; keepsList: boolean; onClose: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const phone = doctor.phone && doctor.phone.replace(/\D/g, "").length >= 7 ? doctor.phone.replace(/\s/g, "") : null;
+  const set = (tier: 1 | 2 | 3 | null) =>
+    void action.run(async () => {
+      await api("/api/rx/doctors", { method: "POST", body: { customerId: doctor.customerId, tier } });
+      await queries.invalidateQueries({ queryKey: ["rx"] });
+      onClose();
+    });
+  const BUTTON = "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold";
+  return (
+    <Dialog title={doctor.name} sub={[doctor.prc ? `PRC ${doctor.prc}` : null, doctor.city].filter(Boolean).join(" · ")} onClose={onClose} busy={action.busy}>
+      <div className="grid grid-cols-2 gap-2">
+        <Link to={`/field?call=${doctor.customerId}`} className={`${BUTTON} bg-brand text-white hover:bg-brand-dark`}>
+          Visit
+        </Link>
+        {phone ? (
+          <a href={`tel:${phone}`} className={`${BUTTON} text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50`}>
+            <Phone className="size-4" aria-hidden="true" /> Call
+          </a>
+        ) : (
+          <span className={`${BUTTON} text-slate-400 ring-1 ring-slate-100`}>No phone on file</span>
+        )}
+      </div>
+      {keepsList && (
+        <div className="mt-4">
+          <p className="text-[12.5px] font-semibold text-slate-600">Visits a month</p>
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            {(
+              [
+                [1, "4"],
+                [2, "2"],
+                [3, "1"],
+                [null, "Off"],
+              ] as const
+            ).map(([tier, label]) => {
+              const on = doctor.tier === tier;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={action.busy || on}
+                  aria-pressed={on}
+                  onClick={() => set(tier)}
+                  title={tier ? `${perMonthWords(tier === 1 ? 4 : tier === 2 ? 2 : 1)} on my list` : "Take him off my list"}
+                  className={`rounded-lg py-2 text-[14px] font-bold ring-1 ${on ? "bg-brand text-white ring-brand" : "text-slate-700 ring-slate-200 hover:bg-slate-50"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1.5 text-[11.5px] text-slate-500">Kept on your seat's list: Today's route and My score read it.</p>
+        </div>
+      )}
+      <div className="mt-3">
+        <Problem message={action.problem?.message} />
+      </div>
+      <Link to={`/customers/${doctor.customerId}`} className="mt-2 block text-center text-[13px] font-semibold text-sky-700 hover:underline">
+        Open his page
+      </Link>
+    </Dialog>
   );
 }
 

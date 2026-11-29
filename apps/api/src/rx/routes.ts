@@ -6,6 +6,7 @@ import { myKpiLists } from "../orders/my-kpis";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
+import { rxDoctorList } from "./doctor-list";
 import { careGroups, closeGroup, contactGroup, enrolGroup, groupActivity } from "./groups";
 import { rxDay, rxField, setTier } from "./service";
 
@@ -49,6 +50,8 @@ export function rxRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     return c.json({ ok: true });
   });
   app.get("/api/rx/day", async (c) => c.json(await rxDay(db, c.get("me"))));
+  // My doctors, the list (the doctor master, 29 Nov): one bar a doctor, each with Headquarters' figures.
+  app.get("/api/rx/doctors/list", async (c) => c.json(await rxDoctorList(db, c.get("me"))));
   app.get("/api/rx/field", async (c) => c.json(await rxField(db, c.get("me"))));
   app.post("/api/rx/doctors", async (c) => {
     const input = await readBody(

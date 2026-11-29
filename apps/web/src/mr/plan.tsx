@@ -18,7 +18,7 @@ import { useMe } from "../auth";
 import { manilaToday } from "../team/range";
 import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
-import { routeOf } from "../sellers/rx-route";
+import { perMonthWords, routeOf } from "../sellers/rx-route";
 import { Button, CARD, Dialog, dayLabel, manilaDay, PageState, Problem, useAction } from "../ui";
 import { NewDoctorForm } from "./new-doctor";
 import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
@@ -82,7 +82,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         sub={`${mine ? "" : `${named(data.person.id, data.person.name)} · `}${status ? `${PLAN_WORDS[status]}${data.plan.revision ? ` · revision ${data.plan.revision}` : ""}` : "Not made yet"}`}
         actions={
           <span className="flex items-center gap-1">
-            {/* The same plan seen by customer: how many visits each one's tier or class asks for, and "Make my plan". */}
+            {/* The same plan seen by customer: how many visits each one's visits a month (on My doctors' list) or class asks for, and "Make my plan". */}
             <Link
               to={`/field/plan?${new URLSearchParams({ view: "customers", ...(person ? { person } : {}), month: data.month.slice(0, 7) })}`}
               className="rounded-lg px-2 py-1 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50"
@@ -370,11 +370,12 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
 
 const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospital: "Hospitals", firm: "Drugstores, distributors (KBLs)" };
 
-/** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says the month's
- *  visits against due and his refill (or that he hasn't bought yet), and the town; one not on the
- *  list says so. Anyone else: what they are, the town, the month's visits, and whose they are when
- *  not one's own. The code is no longer shown; the search still finds it. */
-function pickLine(one: ClientList["rows"][number], doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
+/** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says his visits a
+ *  month and this month's done ("2 a month · 0 done", the doctor master: never "Tier") and his
+ *  refill (or that he hasn't bought yet), and the town; one not on the list says so. Anyone else:
+ *  what they are, the town, the month's visits, and whose they are when not one's own. The code is
+ *  no longer shown; the search still finds it. */
+export function pickLine(one: Pick<ClientList["rows"][number], "city" | "specialty" | "detail" | "visitsThisMonth" | "assignedTo">, doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
   if (doctor !== undefined) {
     if (!doctor?.tier) return ["Not on my list", one.city].filter(Boolean).join(" · ");
     const bought = doctor.refillOn
@@ -382,7 +383,7 @@ function pickLine(one: ClientList["rows"][number], doctor: RxDay["doctors"][numb
       : doctor.lastOrder
         ? `last order ${dayLabel(doctor.lastOrder, today)}`
         : "hasn't bought yet";
-    return [`${doctor.visits}/${doctor.due} visits`, bought, one.city].filter(Boolean).join(" · ");
+    return [`${perMonthWords(doctor.due)} · ${doctor.visits} done`, bought, one.city].filter(Boolean).join(" · ");
   }
   return [
     one.specialty ?? one.detail,
@@ -490,7 +491,7 @@ export function AddVisitsDialog({
   // which could not be started).
   const closedToday = Boolean(home.data?.day?.endedAt);
   const day = closedToday && pickedDay === today ? tomorrow : pickedDay;
-  // An Rx CHC's doctors: each line says his tier, the month's visits against due and his refill,
+  // An Rx CHC's doctors: each line says his visits a month, the month's visits done and his refill,
   // the route's doctors first (29 Nov, the design; the line said "CUS-92105 · Manila · Marwin Dy").
   const me = useMe().data;
   const rxRep = me?.role === "medrep" && me.channel?.code === "RX";
@@ -505,7 +506,7 @@ export function AddVisitsDialog({
     placeholderData: (previous) => previous,
   });
   const allCities = useQuery({ queryKey: ["mr", "cities"], queryFn: () => api<{ cities: string[] }>("/api/mr/cities"), staleTime: 5 * 60_000 });
-  // The route's doctors first (in the route's order), then the rest of his list by tier, then the
+  // The route's doctors first (in the route's order), then the rest of his list (4 a month first), then the
   // others, as the server sent them.
   const rank = (id: number) => routeAt.get(id) ?? (doctorOf.get(id)?.tier ? 100 + (doctorOf.get(id)?.tier ?? 0) : 1000);
   const pickRows = rxRep ? [...(list.data ?? [])].sort((a, b) => rank(a.id) - rank(b.id)) : (list.data ?? []);
@@ -599,12 +600,7 @@ export function AddVisitsDialog({
                       <input type="checkbox" className="size-4 shrink-0" checked={picked.includes(one.id)} onChange={(event) => setPicked((all) => (event.target.checked ? [...all, one.id] : all.filter((id) => id !== one.id)))} />
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{one.name}</span>
-                        <span className="block text-xs leading-snug text-slate-500">
-                          {doctor?.tier ? (
-                            <span className="mr-1.5 inline-block rounded bg-sky-100 px-1.5 text-[10.5px] font-bold text-sky-800">Tier {doctor.tier}</span>
-                          ) : null}
-                          {pickLine(one, doctor, me?.id ?? 0, today)}
-                        </span>
+                        <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
                       </span>
                     </label>
                   </li>
