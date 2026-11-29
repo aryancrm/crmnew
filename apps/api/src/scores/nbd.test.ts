@@ -141,4 +141,61 @@ describe("My score's NBD", () => {
     expect(invoiced.customers - before.customers).toBe(2);
     expect(invoiced.enquiries).toBe(after.enquiries);
   });
+
+  it("knows a case by its number before any order links it: a returning number's case is not new, ordered or not (29 Nov, the re-check)", async () => {
+    // The re-check: the lost case ENQ-00030 on 0917 333 2211, a number with 3 earlier orders (its
+    // case page lists them), made Mary Jane's "5 new customers from 8 new enquiries" (5 from 7): a
+    // case is linked to its customer only when its order is placed. It is the patient its number
+    // finds, the one its order would land on (patientOf), as its case page shows.
+    const today = todayManila();
+    const at = (clock: string) => sql`((${today}::date + ${clock}::time) at time zone 'Asia/Manila')`;
+    const daysAgo = (days: number) => sql`((${addDays(today, -days)}::date + time '12:00') at time zone 'Asia/Manila')`;
+    const before = await nbdOf();
+    const onFile = async (name: string, phone: string) =>
+      (
+        await rows<{ id: number }>(
+          db,
+          sql`insert into customer (name, kind, city, phone, phone_key, added_by)
+            values (${name}, 'patient', 'Pasay', ${phone}, ${phone.replace(/\D/g, "").slice(-10)}, ${ids.ryan}) returning id::int as id`,
+        )
+      )[0]?.id as number;
+    // A case not linked to anyone, found (or not) by its number alone.
+    const unlinked = (o: { name: string; phone: string; clock: string; state?: string; patient?: string; buyer?: string }) =>
+      db.execute(
+        sql`insert into lead (source, name, patient_name, phone, phone_key, buyer_kind, created_by, assigned_to, desk, state, lost_reason, first_contact_at)
+          values ('messenger', ${o.name}, ${o.patient ?? null}, ${o.phone}, ${o.phone.replace(/\D/g, "").slice(-10)}, ${o.buyer ?? null},
+            ${ids.kim}, ${ids.kim}, 'online', ${o.state ?? "open"}, ${o.state === "lost" ? "Test" : null}, ${at(o.clock)})`,
+      );
+    const placed = (customer: number, when: ReturnType<typeof sql>, status: string) =>
+      db.execute(
+        sql`insert into sales_order (customer_id, medrep_id, raised_by, seat_id, status, payment_terms, payment_days, total, created_at, submitted_at)
+          values (${customer}, ${ids.ryan}, ${ids.ryan}, ${seats.ryan}, ${status}, 'days', 30, 50000, ${when}, ${when})`,
+      );
+
+    // A returning number: 3 earlier orders through a MedRep; the case on it is lost before any order.
+    const known = await onFile("NBD Known Number Patient", "0917 333 2299");
+    for (const days of [40, 25, 12]) await placed(known, daysAgo(days), "completed");
+    await unlinked({ name: "Someone on a known number", phone: "0917 333 2299", clock: "02:00", state: "lost" });
+    // A number whose history is Zoho's only: not new either.
+    const zoho = await onFile("NBD Zoho Number Patient", "0917 000 3377");
+    await db.execute(
+      sql`insert into past_order (zoho_id, code, customer_id, ordered_on, status, total)
+        values ('nbd-zoho-1', 'SO-NBD-ZOHO-1', ${zoho}, ${addDays(today, -60)}::date, 'closed', 1850000)`,
+    );
+    await unlinked({ name: "NBD Zoho Number Patient", phone: "+63 917 000 3377", clock: "02:10" });
+    // A patient on file who never ordered (one order, cancelled): her case is new, once however
+    // often she writes (her daughter wrote too).
+    const cancelledOnly = await onFile("NBD Cancelled Only", "0917 000 4466");
+    await placed(cancelledOnly, daysAgo(20), "cancelled");
+    await unlinked({ name: "NBD Cancelled Only", phone: "0917-000-4466", clock: "02:20" });
+    await unlinked({ name: "Her daughter", patient: "NBD Cancelled Only", phone: "09170004466", clock: "02:30" });
+    // A business buying on the returning number: picked from the list, never found by number (its
+    // order is a new customer's): an enquiry of its own.
+    await unlinked({ name: "NBD Drugstore", phone: "0917 333 2299", clock: "02:40", buyer: "drugstore" });
+
+    const after = await nbdOf();
+    // New: the never-ordered patient's case (once) and the business; not the two returning numbers.
+    expect(after.enquiries - before.enquiries).toBe(2);
+    expect(after.customers).toBe(before.customers);
+  });
 });
