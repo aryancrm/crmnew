@@ -950,6 +950,8 @@ export type BoardTab =
   | "cancelled"
   | "done"
   | "all"
+  /** Every order still open: at a desk, on hold, or sent back (All orders' "Open now", 29 Nov). */
+  | "open"
   /** Sent back to the MedRep and not placed again yet. */
   | "sent"
   /** Dispatch's own piles. */
@@ -1441,6 +1443,9 @@ export type OrderDetail = {
     /** The HQ it was placed from (TAFT, ON SITE), shown before the MedRep's name: the order's
      *  seat's territory; none for a lead's own seat (PLAN 268). */
     hq: string | null;
+    /** Whose sale it is, by their work (a MedRep, the Online desk, a lead): how the page names the
+     *  seller (29 Nov, the re-check: an Online desk agent read "MedRep"). */
+    sellerRole?: Role | null;
     raisedBy: string;
     channel: string | null;
     area: string | null;

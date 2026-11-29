@@ -11,6 +11,7 @@ import { todayManila } from "../inventory/rules";
 import { day } from "../inventory/service";
 import { limitAt, passMinutes, waitedAt } from "../orders/clock";
 import { LATE_AFTER as LIMITS } from "../orders/late";
+import { WITHDRAWN_BY } from "../orders/rules";
 import { ledUnits } from "../org/service";
 import type { Role } from "../people/roles";
 import type { Me, SpeedReport, SpeedStep } from "../types";
@@ -114,7 +115,13 @@ export async function speedReport(
               and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
               order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person
           from order_step st join sales_order o on o.id = st.order_id
-          where st.left_at is not null and ${leftDay} between ${from}::date and ${to}::date and ${scope.where})
+          where st.left_at is not null and ${leftDay} between ${from}::date and ${to}::date and ${scope.where}
+            -- A seller withdrawing his own order (decision 13) ends its wait for Management, but it
+            -- is the seller's doing, not Management's approval time (29 Nov, the re-check: MedReps
+            -- stood under "Management approval", counted in its orders).
+            and not (st.status = 'pending_approval' and exists (select 1 from order_event w where w.order_id = st.order_id
+              and w.message like ${`${WITHDRAWN_BY}%`}
+              and w.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds')))
         select p.order_id::int as "orderId", o.code, c.name as customer, p.step,
           sum(p.minutes)::float8 as minutes, ${day("max(p.left_at at time zone 'Asia/Manila')")} as "leftDay",
           max(p.how) as how,

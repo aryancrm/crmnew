@@ -221,19 +221,25 @@ export function OrderJourney({
       });
     }
   for (const key of ["management", "finance", "dispatch", "delivered"] as const) {
-    // Paid in advance with no proof yet: Finance's stop says so and opens its Payment, where the
+    // Paid in advance with no proof yet: Finance's stop says so and opens Finance's check, where the
     // proof is added (it was marked on the Rx papers' stop, which opened Management's step).
     const proof = key === "finance" && proofMissing;
+    const now: State = proof && state[key] === "todo" ? "missing" : state[key];
     stops.push({
       key,
       step: key,
       x: X[key],
       y: main,
       label: step(key).label,
-      hint: proof ? "Proof of payment missing" : hintOf(step(key)),
-      more: proof ? "Missing: Proof of payment (added under Finance check → Payment)" : undefined,
-      took: step(key).took,
-      state: proof && state[key] === "todo" ? "missing" : state[key],
+      // Held at this stop: said so (29 Nov, the re-check: Management's hold at Finance's step read
+      // "Finance check · took <1m", as if done).
+      hint: now === "held" ? "On hold here" : proof ? "Proof of payment missing" : hintOf(step(key)),
+      // The same words as the step it opens (Finance check), where the proof's box is.
+      more: proof ? "Missing: Proof of payment, added on Finance check" : undefined,
+      // Only a stop it stands at or has passed says how long: one not reached yet (or not again, after
+      // an approval taken back), or held, says nothing of a stay that didn't count (29 Nov).
+      took: now === "todo" || now === "missing" || now === "held" ? undefined : step(key).took,
+      state: now,
       faint: false,
       check: proof ? "payment" : undefined,
     });

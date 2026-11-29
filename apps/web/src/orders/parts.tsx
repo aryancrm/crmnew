@@ -79,6 +79,11 @@ export const span = (minutes: number) =>
       ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
       : `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 
+/** Finance's one-press reasons for a hold (29 Nov, the re-check): the first is the hold for the
+ *  missing proof, which the proof ends by itself (the API's proofHold: no proof on the order when
+ *  held, and the reason speaks of the proof); any other stays until Finance lifts it. */
+export const FINANCE_HOLDS = ["No proof of payment yet", "Not in the bank yet", "The amount doesn't match"];
+
 /** Runs one of an order's buttons and re-reads every order screen. */
 export function useOrderAction() {
   const queries = useQueryClient();
@@ -93,6 +98,8 @@ export function useOrderAction() {
       stock?: boolean;
       /** Taking it off hold: the step it goes on from. */
       to?: OrderStatus;
+      /** Where this page showed the order: the server refuses if it has moved on since (29 Nov). */
+      seen?: OrderStatus;
     } = {},
   ) {
     const done = await action.run(async () => {
@@ -172,6 +179,7 @@ export function ReasonDialog({
   initial = "",
   financeHold = false,
   seller = null,
+  seen,
   choices = [],
   presets = [],
   onClose,
@@ -185,8 +193,11 @@ export function ReasonDialog({
   initial?: string;
   /** Finance holds it: screenshots (the bank, the slip) go with the reason, for the seller. */
   financeHold?: boolean;
-  /** Who sold it (a MedRep, or the Online desk's agent): whom Finance's screenshots go to. */
+  /** Who sold it (a MedRep, or the Online desk's agent): whom Finance's screenshots go to, and to
+   *  whom a send-back goes. */
   seller?: string | null;
+  /** Where the page showed the order: the server refuses if it has moved on since (29 Nov). */
+  seen?: OrderStatus;
   /** Reasons to pick with one press (Dispatch's hold, the hub's list); anything else is typed. */
   presets?: string[];
   onClose: () => void;
@@ -197,12 +208,22 @@ export function ReasonDialog({
   const [shotProblem, setShotProblem] = useState<string | null>(null);
   const order = useOrderAction();
   const queries = useQueryClient();
-  const words = WHY[what];
-  if (!words) return null;
+  const known = WHY[what];
+  if (!known) return null;
+  // A send-back goes to whoever sold it, named (29 Nov, the re-check: "Send back to the MedRep" on an
+  // Online desk agent's order).
+  const words =
+    what === "send_back" && seller
+      ? {
+          ...known,
+          title: `Send back to ${seller}`,
+          hint: `The order returns to ${seller} as a draft with your reason, to fix and place again.`,
+        }
+      : known;
   const withShots = financeHold && what === "hold";
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!(await order.act(orderId, what, { reason, ...(to ? { to } : {}) }))) return;
+    if (!(await order.act(orderId, what, { reason, ...(to ? { to } : {}), ...(seen ? { seen } : {}) }))) return;
     if (withShots && shots.length) {
       const failed: string[] = [];
       for (const shot of shots) {

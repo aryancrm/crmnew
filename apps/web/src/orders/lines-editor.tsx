@@ -15,6 +15,7 @@ import { Gift, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { Button, count, Problem, peso, useAction } from "../ui";
+import { medicineLabel } from "../inventory/names";
 import { changesBetween } from "./versions";
 
 type Line = {
@@ -115,7 +116,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
       {
         key: keyOf(),
         medicineId: row.id,
-        medicine: [row.name, row.strength].filter(Boolean).join(" "),
+        medicine: medicineLabel(row.name, row.strength),
         sku: row.code,
         priceKind: row.prices[at] !== undefined ? at : "hospital",
         qty: "1",
@@ -249,7 +250,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-semibold text-slate-900">
-                      {[row.name, row.strength].filter(Boolean).join(" ")}
+                      {medicineLabel(row.name, row.strength)}
                     </span>
                     <span className="block text-[11px] text-slate-500">
                       {row.code}
