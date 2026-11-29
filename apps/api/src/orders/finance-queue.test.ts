@@ -124,3 +124,69 @@ describe("Finance's Paid in advance chip (once Prepaid orders)", () => {
     expect((await board()).prepaid).toBe((all.prepaid as number) - 1);
   });
 });
+
+// R5's check (29 Nov): Finance's "Send on the 2 with nothing found" took 2MG-500081, whose card said
+// "3 of 4 fine · Papers: No Prescription": the screen read only the order's own findings. The batch
+// goes through its own address, which sends on an order only when nothing is found on any of
+// Finance's checks (the papers its page says are missing too) and refuses one with something found.
+describe("Finance's Send on the N with nothing found (R5)", () => {
+  it("sends on an order with nothing found, refuses one missing a paper, and leaves that one to Finance's own look", async () => {
+    const whole = await customer({ kind: "patient", name: "FQ Papers Whole", phone: "0917 555 8102", city: "Pasay", paymentTerms: "cod" });
+    const short = await customer({ kind: "patient", name: "FQ Papers Short", phone: "0917 555 8103", city: "Pasay", paymentTerms: "cod" });
+    const fine = await placed(whole, "patient");
+    // The prescription only: the patient's ID is missing.
+    const missing = (await ok("ryan", "/api/orders", { customerId: short, items: [{ medicineId, qty: 1, priceKind: "patient" }] })).id as number;
+    await paper(missing, "prescription");
+    await approve(fine);
+    await approve(missing);
+
+    // Both wait for Finance's credit check; the money finds nothing on either, the papers on one.
+    const cards = (await board()).cards;
+    const fineCard = cards.find((card) => card.id === fine);
+    const missingCard = cards.find((card) => card.id === missing);
+    expect(fineCard).toMatchObject({ status: "ready_for_invoice", findings: [], missingPapers: [] });
+    expect(missingCard).toMatchObject({ status: "ready_for_invoice", findings: [], missingPapers: ["Patient's ID"] });
+
+    const send = (who: string, id: number) =>
+      app.request(`/api/orders/${id}/send-on`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: cookies[who] as string },
+        body: "{}",
+      });
+    const statusOf = async (id: number) =>
+      (await rows<{ status: string }>(db, sql`select status from sales_order where id = ${id}`))[0]?.status;
+    // Refused, saying what was found; it stays with Finance.
+    const refused = await send("fiona", missing);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("No Patient's ID");
+    expect(await statusOf(missing)).toBe("ready_for_invoice");
+    // Only Finance sends orders on.
+    expect((await send("sarla", fine)).status).toBe(403);
+    // The one with nothing found goes on to Dispatch.
+    expect((await send("fiona", fine)).status).toBe(200);
+    expect(await statusOf(fine)).toBe("ready_for_dispatch");
+    // Sent on already: the invoice's own refusal.
+    expect((await send("fiona", fine)).status).toBe(409);
+    // Finance, having opened it and looked, still sends the other on by itself.
+    await ok("fiona", `/api/finance/orders/${missing}/invoice`);
+    expect(await statusOf(missing)).toBe("ready_for_dispatch");
+  });
+});
+
+// R5's check (29 Nov): Management's "Medicines & price" chip read "4 of 5" with a "Load more · 1
+// more" that loaded nothing; the screen counts each check's filter from Needs you's cards, so Needs
+// you comes whole at Management and Finance (up to 600), every other list 60 at a time.
+describe("Needs you comes whole at Management and Finance (R5)", () => {
+  it("gives every order waiting, beyond the 60 of a load, and still loads other lists 60 at a time", async () => {
+    const hospital = await customer({ kind: "hospital", name: "FQ Many Orders Hospital", city: "Pasay", paymentTerms: "cod" });
+    for (let made = 0; made < 61; made++)
+      await ok("ryan", "/api/orders", { customerId: hospital, items: [{ medicineId, qty: 1, priceKind: "hospital" }] });
+    const needs = await read<OrderBoard>("sarla", "/api/orders/board?desk=management");
+    expect(needs.counts.needs).toBeGreaterThan(60);
+    expect(needs.cards.length).toBe(needs.counts.needs);
+    // All orders still comes 60 at a time, Load more asking for the next ones.
+    const all = await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=all");
+    expect(all.cards.length).toBe(60);
+    expect((await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=all&shown=60")).cards.length).toBeGreaterThan(60);
+  });
+});

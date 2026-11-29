@@ -272,7 +272,11 @@ export function PackDialog({
             return (
               <div key={line.itemId} className="rounded-xl border border-line-soft p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-semibold">{line.medicine}</div>
+                  {/* A free line is named so, beside its paid line of the same medicine (29 Nov, R5). */}
+                  <div className="font-semibold">
+                    {line.medicine}
+                    {line.free && <span className="ml-1.5 text-[12px] font-semibold text-emerald-700">free</span>}
+                  </div>
                   <div
                     className={`text-[13px] tabular-nums ${picked === line.qty ? "text-good" : "text-amber-800"}`}
                   >

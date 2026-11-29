@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { DispatchHome, wayOf } from "./home";
+import { DispatchHome, wayOf, whatGoes } from "./home";
 
 const pay = (over: Partial<NonNullable<DispatchCard["pay"]>>): DispatchCard["pay"] => ({
   terms: "days",
@@ -116,6 +116,47 @@ describe("Dispatch's Home", () => {
     // No boxes over the stages saying them again (On hold has its own menu link).
     for (const gone of ["approved and invoiced", "packed, waiting for the courier", "held with a reason", "delivered today"])
       expect(text).not.toContain(gone);
+  });
+
+  it("names the free pieces beside the paid ones, so the line adds up to the pieces (29 Nov, R5)", () => {
+    // 2MG-500081 on the copy read "AnnaGet 1mg × 130 · 260 pieces".
+    expect(
+      whatGoes([
+        { name: "AnnaGet 1mg", qty: 130, packSize: 1, unit: null, free: false, cold: false },
+        { name: "AnnaGet 1mg", qty: 130, packSize: 1, unit: null, free: true, cold: false },
+      ]),
+    ).toEqual(["AnnaGet 1mg × 130 + 130 free"]);
+    expect(
+      whatGoes([
+        { name: "AnnaGet 1mg", qty: 20, packSize: 1, unit: null, free: false, cold: false },
+        { name: "Testmed 5mg", qty: 10, packSize: 1, unit: null, free: true, cold: false },
+      ]),
+    ).toEqual(["AnnaGet 1mg × 20", "Testmed 5mg × 10 free"]);
+    const queries = new QueryClient();
+    queries.setQueryData(ME, { id: 656, name: "Test Dispatch", role: "dispatch", roleLabel: "Dispatch" } as unknown as Me);
+    queries.setQueryData(["dispatch", "board"], {
+      ...board,
+      counts: { ...board.counts, toPack: 1 },
+      toPack: [
+        card(81, {
+          pieces: 260,
+          items: [
+            { name: "AnnaGet 1mg", qty: 130, packSize: 1, unit: null, free: false, cold: false },
+            { name: "AnnaGet 1mg", qty: 130, packSize: 1, unit: null, free: true, cold: false },
+          ],
+        }),
+      ],
+    });
+    const text = words(
+      renderToString(
+        <QueryClientProvider client={queries}>
+          <MemoryRouter initialEntries={["/"]}>
+            <DispatchHome />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(text).toContain("AnnaGet 1mg × 130 + 130 free | 260 pieces · from Main");
   });
 
   it("puts a guarantee letter on its own chip, out of On terms, and says it on its row", () => {

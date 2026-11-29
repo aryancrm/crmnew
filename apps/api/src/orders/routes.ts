@@ -39,11 +39,13 @@ import {
   PAPER_MAX_BYTES,
   placeOrder,
   readPaper,
+  refuseIfFoundAtFinance,
   removePaper,
   reviseOrder,
   saveOrderDetails,
   setOrderGl,
 } from "./service";
+import { makeInvoice } from "../finance/service";
 import { tellStockBack } from "./stock-wait";
 
 /** The bell is told after the work is saved; a failure there never undoes the work. */
@@ -431,6 +433,15 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     const input = await readBody(c, z.object({ ok: z.boolean() }));
     await checkPapers(db, c.get("me"), idParam(c), input.ok);
     return c.json({ ok: true });
+  });
+  // Finance's "Send on the N with nothing found", one order of them at a time (29 Nov, R5): sent on
+  // to Dispatch as Finance's own "Check & send to Dispatch" sends it, only when nothing is found on
+  // any of Finance's checks, its papers too; one with something found is refused, to be opened.
+  app.post("/api/orders/:id/send-on", async (c) => {
+    await refuseIfFoundAtFinance(db, c.get("me"), idParam(c));
+    const done = await makeInvoice(db, c.get("me"), idParam(c), {});
+    void tellCustomer(db, c.get("me"), idParam(c), "confirmed");
+    return c.json(done);
   });
   app.post("/api/orders/:id/:action", async (c) => {
     const action = c.req.param("action") as OrderAction;

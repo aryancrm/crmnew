@@ -20,7 +20,7 @@ import {
   ownDues,
   orderMoney,
 } from "../finance/service";
-import { Refusal } from "../http";
+import { allow, Refusal } from "../http";
 import { buyerLabel, todayManila } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -410,7 +410,7 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
 }
 
 export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboard> {
-  const [counts, figures, unchecked, money, dispatch, requests] = await Promise.all([
+  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked] = await Promise.all([
     rows<{ status: OrderStatus; n: number }>(
       db,
       sql`${team(me)} select o.status, count(*)::int as n from sales_order o where ${seen(me)} group by o.status`,
@@ -439,6 +439,12 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
           sql`select count(*)::int as n from medicine_request where status = 'open'`,
         )
       : Promise.resolve([]),
+    // Returns waiting for Management's word: the menu's "Returns to approve", as its page's "Waiting
+    // for Management" counts them (29 Nov, R5: Dispatch's "Returns to check" had no count while one
+    // waited; Management's link was the same). Read by those who read every return.
+    ORDER_MANAGE_ROLES.includes(me.role) || me.role === "ceo"
+      ? rows<{ n: number }>(db, sql`select count(*)::int as n from sales_return where status = 'requested'`)
+      : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
     counts.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.n, 0);
@@ -452,6 +458,7 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       customers: unchecked[0]?.n ?? 0,
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
+      returnsToApprove: returnsAsked[0]?.n ?? 0,
       ...money,
       ...dispatch,
     },
@@ -563,22 +570,17 @@ function findingsOf(
     papers: PaperKind[];
     /** An order for one patient through a hospital or a doctor. */
     patientOrder?: boolean;
-    /** What the MedRep wrote on the order: Management reads it before approving. */
-    note?: string | null;
     /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
     returning?: boolean;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
 ): OrderFinding[] {
   const found: OrderFinding[] = [];
-  const note = customer.note?.trim();
-  if (note)
-    found.push({
-      kind: "note",
-      short: "MedRep's note",
-      decide: `read the MedRep's note: "${note.length > 80 ? `${note.slice(0, 80)}…` : note}"`,
-      text: `The MedRep wrote: ${note}`,
-    });
+  // The order form's "Customer remarks" (needed on every order: what the customer asked, anything
+  // Management should know) is no finding (29 Nov, R5: every MedRep order read "MedRep's note" on
+  // Medicines & price, so none was ever "nothing found"): the cards and the order's page show the
+  // remarks as they are. The form has no other note to Management; its answer to a send-back is the
+  // order's reply, said on the card ("Sent again: …").
   // Stock is counted per medicine: a paid line and its free line come off the same shelf.
   const wanted = new Map<number, number>();
   for (const item of items) wanted.set(item.medicineId, (wanted.get(item.medicineId) ?? 0) + item.qty);
@@ -776,10 +778,9 @@ async function findingsOfOrder(db: Runner, orderId: number) {
     gl: boolean;
     leadId: number | null;
     patientOrder: boolean;
-    note: string | null;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", o.note,
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder",
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
@@ -799,8 +800,6 @@ async function findingsOfOrder(db: Runner, orderId: number) {
       terms: order.terms,
       papers: papers.get(orderId) ?? [],
       patientOrder: order.patientOrder,
-      // An Online case's order carries the case's label as its note, not anyone's words.
-      note: order.leadId ? null : order.note,
     },
     { owes: money.get(order.customerId), creditLimit: order.creditLimit, total: order.total },
   );
@@ -890,8 +889,6 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         terms,
         papers: papers.get(row.id) ?? [],
         patientOrder: row.patientOrder,
-        // An Online case's order carries the case's label as its note, not anyone's words.
-        note: leadId ? null : row.note,
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
     );
@@ -1142,8 +1139,6 @@ async function toCards(
             terms: row.paymentTerms,
             papers: onFile,
             patientOrder: row.patientOrder,
-            // An Online case's order carries the case's label as its note, not anyone's words.
-            note: row.leadId ? null : row.note,
             returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
@@ -1157,7 +1152,7 @@ async function toCards(
       : all;
     const flagged = row.status === "on_hold" || row.status === "exception";
     // What Management looks at on an order waiting for it, check by check as the order's page says
-    // it ("Management looks at no Prescription · the MedRep's note, then approves"): what the papers
+    // it ("Management looks at no Prescription · below hospital price, then approves"): what the papers
     // lack (or the papers to read), the price, the stock, the customer. The payment proof is Finance's.
     const first = (kinds: OrderFinding["kind"][]) => found.find((finding) => kinds.includes(finding.kind))?.short ?? null;
     const unread = onFile.some((kind) => kind !== "payment_proof" && kind !== "dr") && !row.papersCheckedAt;
@@ -1165,13 +1160,13 @@ async function toCards(
       row.status === "pending_approval"
         ? [
             missingPapers.length ? `No ${missingPapers.join(", ")}` : (first(["rx"]) ?? (unread ? "the papers" : null)),
-            first(["price", "note"]),
+            first(["price"]),
             first(["stock"]),
             first(["customer", "licence", "owes", "credit"]),
           ]
             .filter((note): note is string => Boolean(note))
             .map((note) =>
-              note === "MedRep's note" ? "the MedRep's note" : /^[A-Z][a-z]+[A-Z]|^[A-Z]{2}/.test(note) ? note : note.charAt(0).toLowerCase() + note.slice(1),
+              /^[A-Z][a-z]+[A-Z]|^[A-Z]{2}/.test(note) ? note : note.charAt(0).toLowerCase() + note.slice(1),
             )
         : [];
     return {
@@ -1211,6 +1206,35 @@ async function toCards(
   });
 }
 
+/** Finance's "Send on the N with nothing found" (29 Nov, R5: it took 2MG-500081, whose card said
+ *  "3 of 4 fine · Papers: No Prescription", the screen reading only the order's own findings): an
+ *  order goes on with the others only when its card has nothing on any of Finance's four checks,
+ *  read as the card reads them (the money's findings, and the papers its page says are missing).
+ *  One with something found is refused: Finance opens it and sends it on by itself (its card's or
+ *  page's "Check & send to Dispatch"). An order no longer at Finance's credit check is left to the
+ *  invoice's own refusal. */
+export async function refuseIfFoundAtFinance(db: Database, me: Me, orderId: number): Promise<void> {
+  allow(me, FINANCE_ROLES, "send orders on together");
+  const found = await rows<CardRow>(
+    db,
+    sql`${team(me)} select ${cardColumns} ${cardFrom} where o.id = ${orderId} and ${seen(me)}`,
+  );
+  if (!found[0]) throw new Refusal(404, "not_found", "That order doesn't exist.");
+  if (found[0].status !== "ready_for_invoice") return;
+  const [card] = await toCards(db, me, found, "finance");
+  if (!card) return;
+  const marks = [
+    ...card.findings.map((finding) => finding.short),
+    ...(card.missingPapers.length ? [`No ${card.missingPapers.join(", ")}`] : []),
+  ];
+  if (marks.length)
+    throw new Refusal(
+      409,
+      "not_now",
+      `${card.code} has something found (${marks.join(" · ")}): it doesn't go on with the others. Open it, look, and send it on by itself.`,
+    );
+}
+
 /** Management's board: the orders of one tab as cards, and how many each tab holds. */
 export async function orderBoard(
   db: Database,
@@ -1228,7 +1252,6 @@ export async function orderBoard(
     shown?: number;
   },
 ): Promise<OrderBoard> {
-  const limit = Math.min(600, 60 + Math.max(0, Math.floor(filter.shown ?? 0)));
   const asked: Desk | undefined =
     filter.desk === "finance" || filter.desk === "dispatch" || filter.desk === "management"
       ? filter.desk
@@ -1252,6 +1275,13 @@ export async function orderBoard(
   const status = STATUSES.includes(filter.status as OrderStatus)
     ? (filter.status as OrderStatus)
     : null;
+  // Management's and Finance's Needs you comes whole (up to 600 at once): the screen counts each of
+  // its check filters ("Medicines & price", "Papers"…) from these cards, so a filter's figure is
+  // every order's and its list is all of them (29 Nov, R5: "Medicines & price 4" read "4 of 5" with
+  // a "Load more · 1 more" that loaded nothing). Every other list comes 60 at a time, Load more
+  // asking for the next ones.
+  const whole = (desk === "management" || desk === "finance") && tab === "needs" && !status;
+  const limit = whole ? 600 : Math.min(600, 60 + Math.max(0, Math.floor(filter.shown ?? 0)));
   const today = sql`(now() at time zone 'Asia/Manila')::date`;
   const narrowed: SQL[] = [seen(me)];
   // The sheet's channel as the board shows it; an old link's first-channel code still works.
@@ -1815,8 +1845,6 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       terms: order.paymentTerms,
       papers: onFile,
       patientOrder: order.patientOrder,
-      // An Online case's order carries the case's label as its note, not anyone's words.
-      note: order.leadId ? null : order.note,
       returning,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
@@ -3597,7 +3625,7 @@ export async function openChecks(tx: Runner, orderId: number): Promise<OrderChec
   const approved = new Set(done?.keys ?? []);
   const open: OrderCheckKey[] = [];
   if (!approved.has("papers") && !done?.papers) open.push("papers");
-  if ((kinds.has("price") || kinds.has("note")) && !approved.has("price")) open.push("price");
+  if (kinds.has("price") && !approved.has("price")) open.push("price");
   if (kinds.has("stock") && !approved.has("stock")) open.push("stock");
   if ((["customer", "licence", "owes", "credit"] as const).some((kind) => kinds.has(kind)) && !approved.has("customer"))
     open.push("customer");

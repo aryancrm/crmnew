@@ -18,8 +18,10 @@ import type {
   FinanceBoard,
   InvoiceDetail,
   MyOrders,
+  OrderBoard,
   OrderDetail,
 } from "../types";
+import { openChecks } from "./service";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -84,14 +86,27 @@ beforeAll(async () => {
 });
 
 describe("what Management sees on a MedRep's order", () => {
-  it("the MedRep's note, as a check to read", async () => {
+  // The form's "Customer remarks" is needed on every order (what the customer asked, anything
+  // Management should know): read as a "MedRep's note" finding, it marked every MedRep order on
+  // Medicines & price, so none was ever "nothing found" (29 Nov, R5). The remarks are on the card and
+  // the order's page as written; they are no finding and open no check.
+  it("the customer remarks, as written on the card and the order, never a finding", async () => {
     const id = await placed("ryan", {
       customerId: hospital,
       items: [{ medicineId: medicine.id, qty: 5, priceKind: "hospital" }],
       note: "Their pharmacist asked for delivery before Friday",
     });
-    const found = (await detail(id)).findings;
-    expect(found.find((one) => one.kind === "note")?.text).toContain("before Friday");
+    const order = await detail(id);
+    expect(order.order.note).toBe("Their pharmacist asked for delivery before Friday");
+    expect(order.findings.map((one) => one.kind)).not.toContain("note");
+    expect(order.findings.map((one) => one.short)).not.toContain("MedRep's note");
+    // Management's card carries the remarks, and nothing is marked on Medicines & price for them.
+    const board = await read<OrderBoard>("sarla", "/api/orders/board?desk=management");
+    const card = board.cards.find((one) => one.id === id);
+    expect(card?.note).toBe("Their pharmacist asked for delivery before Friday");
+    expect(card?.findings.filter((one) => one.kind === "price" || one.kind === "note")).toEqual([]);
+    // Nothing for Management to approve on its price check either.
+    expect(await openChecks(db, id)).not.toContain("price");
   });
 
   it("a price above the list, with its reason; none without one", async () => {

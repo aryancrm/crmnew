@@ -265,6 +265,8 @@ describe("packing", () => {
     // The plan Dispatch is shown never asks a batch for more than it holds, over all the lines.
     const first = await ready();
     const plan = await read<PackPlan>("marco", `/api/dispatch/orders/${first}/pack`);
+    // The free line is said to be free, beside its paid line of the same medicine (29 Nov, R5).
+    expect(plan.lines.map((line) => line.free)).toEqual([false, true]);
     const asked = new Map<number, number>();
     for (const line of plan.lines) for (const pick of line.suggested) asked.set(pick.batchId, (asked.get(pick.batchId) ?? 0) + pick.qty);
     for (const line of plan.lines)

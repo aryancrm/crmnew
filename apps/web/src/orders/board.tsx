@@ -413,22 +413,33 @@ export function OrdersToCheck({
   const dispatch = data.desk === "dispatch";
   // Whether the one looking works this desk (approves, checks the money, packs).
   const actsHere = finance ? data.can.finance : dispatch ? data.can.dispatch : data.can.manage;
-  // The orders nothing was found on: Management approves them, Finance invoices them, together.
+  // The orders nothing was found on: Finance sends them on to Dispatch together. Nothing on any of
+  // its checks, as each card's bar reads them, the papers too (29 Nov, R5: "Send on the 2" took
+  // 2MG-500081, whose card said "3 of 4 fine · Papers: No Prescription"); the API refuses one with
+  // something found all the same.
   const clean =
     data.tab === "needs" && (!data.status || (finance && data.status === "ready_for_invoice"))
       ? data.cards.filter(
           (card) =>
             card.findings.length === 0 &&
+            warnsOf(card).length === 0 &&
             card.status === (finance ? "ready_for_invoice" : "pending_approval"),
         )
       : [];
   const narrowed = Boolean(q || channel || medrep || status || terms);
-  const shownTotal = data.status ? (data.byStatus[data.status] ?? 0) : (data.counts[data.tab] ?? 0);
+  // The whole list on the server (the tab, or the step picked), and whether every card of it is here:
+  // Needs you comes whole at Management and Finance (up to 600), other lists 60 at a time.
+  const listTotal = data.status ? (data.byStatus[data.status] ?? 0) : (data.counts[data.tab] ?? 0);
+  const complete = base.cards.length >= listTotal;
   // Finance's one summary line: the orders shown, their money, and on Needs you how long the oldest
   // has waited at Finance in office hours (the advance payments' reminder said it, 29 Nov). A check's
   // filter or one person's orders narrow the cards here, so the line adds those up; otherwise it is
   // the whole list's, as the API counts it (more than one load of cards too).
   const cardsOnly = Boolean((looks && look && onNeeds) || whoId);
+  // What the list holds: a check's filter or one person's orders, the cards they keep once the whole
+  // list is here (29 Nov, R5: "Medicines & price 4" read "4 of 5" with a Load more that loaded
+  // nothing); otherwise the whole list's count.
+  const shownTotal = cardsOnly && complete ? data.cards.length : listTotal;
   const summary = finance
     ? {
         orders: cardsOnly ? data.cards.length : shownTotal,
@@ -453,13 +464,16 @@ export function OrdersToCheck({
     // Several orders at one press: asked once, so a stray click sends nothing.
     if (
       finance &&
-      !window.confirm(`Send these ${clean.length} orders to Dispatch? Nothing was found on them: on credit or cash on delivery, the customer owes nothing late.`)
+      !window.confirm(
+        `Send these ${clean.length} orders to Dispatch? Nothing was found on them: their papers on file, on credit or cash on delivery, the customer owes nothing late.`,
+      )
     )
       return;
     setApprovingAll(true);
     for (const card of clean) {
+      // Finance's: the batch's own address, which refuses an order with something found (29 Nov, R5).
       const done = finance
-        ? await money.send(`/api/finance/orders/${card.id}/invoice`, {})
+        ? await money.send(`/api/orders/${card.id}/send-on`, {})
         : await order.act(card.id, "approve", { seen: card.status });
       if (!done) break;
     }
@@ -865,16 +879,18 @@ export function OrdersToCheck({
               })}
             </div>
           )}
-          {data.cards.length > 0 && data.cards.length < shownTotal && (
+          {/* The next cards of the list from the server (it gives up to 600 at once): asked from how
+              many came, whatever a filter here keeps of them, so a press always brings more. */}
+          {!complete && base.cards.length > 0 && base.cards.length < 600 && (
             <button
               type="button"
-              onClick={() => set({ shown: String(data.cards.length) })}
+              onClick={() => set({ shown: String(base.cards.length) })}
               disabled={query.isFetching}
               className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 shadow-2xs hover:bg-slate-50 disabled:opacity-60"
             >
               {query.isFetching
                 ? "Loading…"
-                : `Load more · ${count(shownTotal - data.cards.length)} more`}
+                : `Load more · ${count(listTotal - base.cards.length)} more`}
             </button>
           )}
         </div>
@@ -1522,6 +1538,14 @@ export function OrderCardItem({
                 {card.customerKind === "patient" || card.patientOrder ? "Sent by" : "Doctor"}:
               </span>{" "}
               {/^dr\.?\s/i.test(card.doctor) ? card.doctor : `Dr. ${card.doctor}`}
+            </p>
+          )}
+          {/* The order form's "Customer remarks" as they were written, for the desk deciding it (29 Nov,
+              R5: they were read as a "MedRep's note" finding, so every MedRep order was marked on
+              Medicines & price). An Online case's order carries its case's label there, not words. */}
+          {(checking || financeChecking) && card.note?.trim() && !card.via && (
+            <p className="mt-1 line-clamp-2 text-[11px] text-slate-600" title={card.note}>
+              <span className="font-semibold text-slate-700">Customer remarks:</span> {card.note.trim()}
             </p>
           )}
           {warehouse && atDispatch && card.items.some((item) => item.cold) && (

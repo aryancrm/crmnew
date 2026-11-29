@@ -1201,6 +1201,10 @@ export type OrderDashboard = {
     onTheWay: number;
     /** On hold by Dispatch itself. */
     heldByDispatch: number;
+    /** Returns whose goods come back, waiting for Dispatch's check (its menu's "Returns to check"). */
+    returnsToCheck: number;
+    /** Returns waiting for Management's word (its menu's "Returns to approve"). */
+    returnsToApprove: number;
   };
   tiles: {
     today: number;
@@ -2104,6 +2108,8 @@ export type PackPlan = {
     medicine: string;
     qty: number;
     packSize: number;
+    /** The free pieces' line (its paid line is the same medicine): named "free" in the Pack window. */
+    free: boolean;
     batches: { batchId: number; batchNo: string; expiresOn: string; onShelf: number }[];
     suggested: { batchId: number; qty: number }[];
     /** Pieces the warehouse can't give, even taking every batch. */
