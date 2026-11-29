@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
+import { counted, exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { withUnit, useTeamUnit, TeamSwitch } from "./switch";
 import { CARD, PageHead, PageState } from "../ui";
 
@@ -89,7 +89,7 @@ export function SalesVsTargetPage() {
         <Figure
           label="Balance to do"
           value={t.target === null ? "—" : shortPeso(Math.max(0, t.target - t.sold))}
-          hint={t.target !== null && data.daysGone < data.daysInMonth ? `${shortPeso(Math.max(0, t.target - t.sold) / Math.max(1, data.daysInMonth - data.daysGone))} a day for ${data.daysInMonth - data.daysGone} days` : undefined}
+          hint={t.target !== null && data.daysGone < data.daysInMonth ? `${shortPeso(Math.max(0, t.target - t.sold) / Math.max(1, data.daysInMonth - data.daysGone))} a day for ${counted(data.daysInMonth - data.daysGone, "day")}` : undefined}
         />
         <Figure label={todayWord} value={shortPeso(t.today)} title={exactPeso(t.today)} />
         <Figure label="Days gone" value={`${data.daysGone} of ${data.daysInMonth}`} hint={`${pace}% of the month`} />

@@ -34,13 +34,14 @@ const TH = "border border-slate-300 bg-slate-800 px-2 py-1.5 text-[11px] font-bo
 const TD = "border border-slate-200 px-2 py-1 whitespace-nowrap";
 const NUM = `${TD} text-right tabular-nums`;
 
-function Figures({ target, ach, today, strong }: { target: number; ach: number; today: number; strong?: boolean }) {
+/** `own`: a head's or lead's own line (PLAN 295): no target of its own, so no balance to do. */
+function Figures({ target, ach, today, strong, own }: { target: number; ach: number; today: number; strong?: boolean; own?: boolean }) {
   const pct = pctOf(ach, target);
   return (
     <>
-      <td className={`${NUM} ${strong ? "font-bold" : ""}`}>{whole(target)}</td>
+      <td className={`${NUM} ${strong ? "font-bold" : ""}`}>{own ? "—" : whole(target)}</td>
       <td className={`${NUM} ${strong ? "font-bold" : ""}`}>{whole(ach)}</td>
-      <td className={`${NUM} ${strong ? "font-bold" : ""} ${target - ach < 0 ? "text-emerald-700" : ""}`}>{whole(target - ach)}</td>
+      <td className={`${NUM} ${strong ? "font-bold" : ""} ${!own && target - ach < 0 ? "text-emerald-700" : ""}`}>{own ? "—" : whole(target - ach)}</td>
       <td className={`${NUM} ${strong ? "font-bold" : ""}`}>{whole(today)}</td>
       <td className={`${NUM} font-semibold ${tone(pct)}`}>{pct === null ? "—" : `${pct.toFixed(2)}%`}</td>
     </>
@@ -64,7 +65,7 @@ export function TargetSheetPage() {
     const lines = [
       ["Head", "Channel", "Manager", "Sales Person", "Sales code", "HQ", `${monthName} Target`, `${monthName} Ach`, `BTD ${monthName}`, "Today's invoicing", "%"].map(quote).join(","),
       ...data.rows.map((row) =>
-        [row.head, row.channel, row.manager, row.salesperson, row.zoho, row.hq ?? "", whole(row.target), whole(row.ach), whole(row.target - row.ach), whole(row.today), pctOf(row.ach, row.target)?.toFixed(2) ?? ""]
+        [row.head, row.channel, row.manager, row.salesperson, row.zoho, row.hq ?? "", row.own ? "" : whole(row.target), whole(row.ach), row.own ? "" : whole(row.target - row.ach), whole(row.today), pctOf(row.ach, row.target)?.toFixed(2) ?? ""]
           .map(quote)
           .join(","),
       ),
@@ -180,12 +181,15 @@ export function TargetSheetPage() {
                                         {manager}
                                       </td>
                                     )}
-                                    <td className={`${TD} text-center ${/vacant/i.test(row.salesperson) ? "font-semibold text-rose-700" : ""}`} title={row.holder ? `In the ERP: ${row.holder}` : "Not tied to a seat in the ERP"}>
+                                    <td
+                                      className={`${TD} text-center ${/vacant/i.test(row.salesperson) ? "font-semibold text-rose-700" : ""}`}
+                                      title={row.own ? "What they sold themselves, from their own seat: in the totals, no target of its own" : row.holder ? `In the ERP: ${row.holder}` : "Not tied to a seat in the ERP"}
+                                    >
                                       {row.salesperson}
                                     </td>
                                     <td className={`${TD} text-center`}>{row.zoho}</td>
-                                    <td className={`${TD} text-center`}>{row.hq}</td>
-                                    <Figures target={row.target} ach={row.ach} today={row.today} />
+                                    <td className={`${TD} text-center ${row.own ? "italic text-slate-500" : ""}`}>{row.hq}</td>
+                                    <Figures target={row.target} ach={row.ach} today={row.today} own={row.own} />
                                   </tr>
                                 );
                               })}
@@ -194,7 +198,7 @@ export function TargetSheetPage() {
                                   <td colSpan={4} className={`${TD} text-right text-[11.5px] font-bold uppercase`}>
                                     Total
                                   </td>
-                                  <Figures {...sum(rows)} strong />
+                                  <Figures {...sum(rows)} strong own={rows.every((one) => one.own)} />
                                 </tr>
                               )}
                             </Fragment>
@@ -203,7 +207,7 @@ export function TargetSheetPage() {
                             <td colSpan={5} className={`${TD} font-bold uppercase`}>
                               {channel} Total
                             </td>
-                            <Figures {...sum(channelRows)} strong />
+                            <Figures {...sum(channelRows)} strong own={channelRows.every((one) => one.own)} />
                           </tr>
                         </Fragment>
                       );

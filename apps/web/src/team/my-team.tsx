@@ -9,6 +9,7 @@
 
 import type {
   CustomerList,
+  Me,
   MyOrderStage,
   MyOrders,
   SeatCustomers,
@@ -45,7 +46,7 @@ import { api } from "../api";
 import { hqOfSeat } from "./hq-name";
 import { TeamSwitch } from "./switch";
 import { placesOrders, useMe } from "../auth";
-import { headsMenuName } from "../menus";
+import { allItems, spaceFor } from "../menus";
 
 import { counted, exactPeso, shortPeso } from "../ceo";
 import { took } from "../desk/speed";
@@ -195,6 +196,21 @@ const CHIPS: [keyof TeamSeatCard["stages"], string, string][] = [
 ];
 
 /** One person (or empty seat), as the customer cards look: who, how they are doing, where things stand. */
+/** What a lead's or head's own menu calls this page ("Whole business", "Whole team"), so its title
+ *  says the same: the heads' since 28 Nov, the leads' too since 29 Nov (Honey's "Whole team" opened a
+ *  page titled "My team"). Anyone else keeps the page's own title. */
+export function menuNameOf(me: Me | null | undefined, path: string): string | undefined {
+  if (!me || (me.role !== "manager" && me.role !== "team_lead")) return undefined;
+  return allItems(spaceFor(me, path).groups.flatMap((group) => group.items)).find((item) => item.to === path && !item.children)?.label;
+}
+
+/** How long ago, in words: "just now", "40m ago", "3d ago" (29 Nov, the full check: "last order now
+ *  ago"). */
+export const agoWords = (iso: string) => {
+  const short = waited(iso);
+  return short === "now" ? "just now" : `${short} ago`;
+};
+
 function PersonCard({ seat, pace, to, walk }: { seat: TeamSeatCard; pace: number; to: string; walk?: number[] }) {
   const tone: Tone = seat.person ? toneOf(seat.sold, seat.target, pace) : "vacant";
   // A seller's card is their HQ, the person under it (PLAN 265); a lead's is the person.
@@ -281,7 +297,7 @@ function PersonCard({ seat, pace, to, walk }: { seat: TeamSeatCard; pace: number
         {seat.newCustomers > 0 && (
           <span className="text-emerald-700">+{seat.newCustomers} added</span>
         )}
-        {seat.lastOrderAt && <span>last order {waited(seat.lastOrderAt)} ago</span>}
+        {seat.lastOrderAt && <span>last order {agoWords(seat.lastOrderAt)}</span>}
         {seat.owed > 0 && (
           <span className={seat.overdue ? "font-semibold text-rose-600" : ""}>
             {shortPeso(seat.owed)} owed{seat.overdue ? ` · ${shortPeso(seat.overdue)} late` : ""}
@@ -446,6 +462,60 @@ const KIND_WORD: Record<string, string> = {
  *  scores are in it (Aryan, 29 Nov: "fold the plain lists into one table"; they were a list of
  *  their own beside Who sold most): a person with one is marked, "Low scores" shows only them with
  *  what is low, each opening their scorecard. */
+/** A person once, however many seats they hold (29 Nov, the full check: Honey's two seats made
+ *  "Everyone (16)" beside "15 people"; the company's 115 rows beside its 110 people): their seats'
+ *  figures added up on one row and one card, the first seat's page opened, every team they are in
+ *  named. An empty seat stays a card of its own. */
+export type PersonSeat = TeamSeatCard & { seatIds: number[]; unitIds: number[] };
+export function oncePerPerson(seats: TeamSeatCard[]): PersonSeat[] {
+  const out: PersonSeat[] = [];
+  const at = new Map<number, number>();
+  for (const seat of seats) {
+    const id = seat.person?.id;
+    const found = id === undefined ? undefined : at.get(id);
+    if (found === undefined) {
+      if (id !== undefined) at.set(id, out.length);
+      out.push({ ...seat, stages: { ...seat.stages }, spark: [...seat.spark], seatIds: [seat.seatId], unitIds: [seat.unitId] });
+      continue;
+    }
+    const one = out[found] as PersonSeat;
+    const add = (a: number, b: number) => a + b;
+    out[found] = {
+      ...one,
+      // A seller's HQ shows when one of their seats has it (a lead's own seat has none).
+      ...(!hqOfSeat(one) && hqOfSeat(seat) ? { area: seat.area, lead: seat.lead, title: seat.title, login: seat.login } : {}),
+      target: one.target === null && seat.target === null ? null : (one.target ?? 0) + (seat.target ?? 0),
+      sold: add(one.sold, seat.sold),
+      today: add(one.today, seat.today),
+      collected: add(one.collected, seat.collected),
+      placed: add(one.placed, seat.placed),
+      placedValue: add(one.placedValue, seat.placedValue),
+      delivered: add(one.delivered, seat.delivered),
+      newCustomers: add(one.newCustomers, seat.newCustomers),
+      spark: one.spark.map((value, n) => value + (seat.spark[n] ?? 0)),
+      stages: {
+        management: one.stages.management + seat.stages.management,
+        finance: one.stages.finance + seat.stages.finance,
+        dispatch: one.stages.dispatch + seat.stages.dispatch,
+        road: one.stages.road + seat.stages.road,
+        held: one.stages.held + seat.stages.held,
+        sentBack: one.stages.sentBack + seat.stages.sentBack,
+      },
+      oldest: !one.oldest ? seat.oldest : !seat.oldest ? one.oldest : (seat.oldest.minutes ?? 0) > (one.oldest.minutes ?? 0) ? seat.oldest : one.oldest,
+      owed: add(one.owed, seat.owed),
+      overdue: add(one.overdue, seat.overdue),
+      customers: add(one.customers, seat.customers),
+      lastOrderAt: !one.lastOrderAt ? seat.lastOrderAt : !seat.lastOrderAt ? one.lastOrderAt : seat.lastOrderAt > one.lastOrderAt ? seat.lastOrderAt : one.lastOrderAt,
+      seatIds: [...one.seatIds, seat.seatId],
+      unitIds: one.unitIds.includes(seat.unitId) ? one.unitIds : [...one.unitIds, seat.unitId],
+    };
+  }
+  return out;
+}
+
+/** A person's score needs from all their seats. */
+const lowOf = (seat: PersonSeat, low: Map<number, TeamNeed[]>) => seat.seatIds.flatMap((id) => low.get(id) ?? []);
+
 function PerformanceTable({
   seats,
   units,
@@ -454,7 +524,7 @@ function PerformanceTable({
   low,
   onlyLow,
 }: {
-  seats: TeamSeatCard[];
+  seats: PersonSeat[];
   units: { id: number; name: string }[];
   pace: number;
   seatHref: (seatId: number) => string;
@@ -466,7 +536,7 @@ function PerformanceTable({
   // A press anywhere on a row opens the person's page, not only their name (28 Nov, PLAN 271).
   const open = useOpenOnPress();
   const rows = seats
-    .filter((seat) => seat.person && (!onlyLow || low.has(seat.seatId)))
+    .filter((seat) => seat.person && (!onlyLow || lowOf(seat, low).length > 0))
     .sort((a, b) => b.sold - a.sold || b.today - a.today);
   if (!rows.length)
     return onlyLow ? (
@@ -499,7 +569,7 @@ function PerformanceTable({
             const tone = TONE[toneOf(seat.sold, seat.target, pace)];
             const stopped = seat.stages.held + seat.stages.sentBack;
             const hq = hqOfSeat(seat);
-            const scores = low.get(seat.seatId) ?? [];
+            const scores = lowOf(seat, low);
             // Their own scorecard, as the low scores' list opened it.
             const scorecard = seat.person ? `/my/score?person=${seat.person.id}` : "/team-scores";
             return (
@@ -532,7 +602,9 @@ function PerformanceTable({
                       </Link>
                     ))}
                 </td>
-                <td className="whitespace-nowrap text-slate-600">{unitName.get(seat.unitId) ?? "—"}</td>
+                <td className="whitespace-nowrap text-slate-600">
+                  {seat.unitIds.map((id) => unitName.get(id)).filter(Boolean).join(", ") || "—"}
+                </td>
                 <td className="num" title={exactPeso(seat.today)}>
                   {seat.today ? shortPeso(seat.today) : "—"}
                 </td>
@@ -608,7 +680,7 @@ export function MyTeamPage() {
   if (!data) return <PageState query={query} what="your team" />;
   const { totals, pace } = data;
   // A head's own view is named as his menu names it (Javed's "Whole business").
-  const ownName = headsMenuName(me, "/my-team") ?? "My team";
+  const ownName = menuNameOf(me, "/my-team") ?? "My team";
   const keep = new URLSearchParams();
   if (unit) keep.set("unit", unit);
   if (params.get("from")) keep.set("from", params.get("from") as string);
@@ -630,7 +702,9 @@ export function MyTeamPage() {
   const lowBySeat = new Map<number, TeamNeed[]>();
   for (const need of data.needs)
     if (need.kind === "score" && need.seatId !== null) lowBySeat.set(need.seatId, [...(lowBySeat.get(need.seatId) ?? []), need]);
-  const lowPeople = data.seats.filter((seat) => seat.person && lowBySeat.has(seat.seatId)).length;
+  // Everyone once (29 Nov): the header's "15 people", Team performance's Everyone and the cards.
+  const everyoneOnce = oncePerPerson(data.seats).filter((seat) => seat.person);
+  const lowPeople = everyoneOnce.filter((seat) => lowOf(seat, lowBySeat).length > 0).length;
   const otherNeeds = data.needs.filter((need) => need.kind !== "score");
   // The list's title says what it holds (28 Nov: "Stuck in your team" stood over low scores only).
   const needWords = [
@@ -668,7 +742,12 @@ export function MyTeamPage() {
   // A box that holds only its lead (Javed's own people were himself alone, "Its own people (1)")
   // shows everyone under it from the start.
   const showEveryone = everyone ?? own.every((seat) => seat.lead);
-  const people = showEveryone || !deep ? data.seats : own;
+  // The cards: each person once, then the empty seats, said apart (29 Nov).
+  const cards = oncePerPerson(showEveryone || !deep ? data.seats : own);
+  const people = cards.filter((seat) => seat.person);
+  // As the header's "8 empty seats" (the board's vacant): no holder, someone covering or not.
+  const emptySeats = cards.filter((seat) => !seat.person);
+  const allOnce = oncePerPerson(data.seats);
   const showAll = chartAll ?? !(deep || data.seats.length > 24);
   // Every seat on the chart while "See all" is on: the HQs are the seats with one, never a lead's
   // (the company tree's count, so the button says the same number as the tree's).
@@ -689,7 +768,7 @@ export function MyTeamPage() {
       : "Back to my team";
   // Everyone who sold or placed something (a lead who sells counts too), most sold first; placed
   // orders say what is still on its way to being sold.
-  const leaders = data.seats
+  const leaders = allOnce
     .filter((seat) => seat.person && (!seat.lead || seat.sold > 0 || seat.placedValue > 0))
     .sort((a, b) => b.sold - a.sold || b.placedValue - a.placedValue)
     .map((seat) => {
@@ -944,7 +1023,7 @@ export function MyTeamPage() {
         <section ref={tableAt} className="scroll-mt-4">
           <Panel
             title="Team performance"
-            note={`${data.seats.filter((seat) => seat.person && seat.today > 0).length} of ${data.seats.filter((seat) => seat.person).length} sold today · ${rangeWords}`}
+            note={`${everyoneOnce.filter((seat) => seat.today > 0).length} of ${everyoneOnce.length} sold today · ${rangeWords}`}
           >
             {/* Everyone, or only the low scores, with what is low (29 Nov: their own list folded in). */}
             {lowPeople > 0 && (
@@ -952,7 +1031,7 @@ export function MyTeamPage() {
                 <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold" role="tablist" aria-label="Who">
                   {(
                     [
-                      [false, `Everyone (${data.seats.filter((seat) => seat.person).length})`],
+                      [false, `Everyone (${everyoneOnce.length})`],
                       [true, `Low scores (${lowPeople})`],
                     ] as const
                   ).map(([value, label]) => (
@@ -974,7 +1053,7 @@ export function MyTeamPage() {
               </div>
             )}
             <PerformanceTable
-              seats={data.seats}
+              seats={everyoneOnce}
               units={data.units}
               pace={pace}
               seatHref={seatHref}
@@ -1152,6 +1231,13 @@ export function MyTeamPage() {
             <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
               {people.length}
             </span>
+            {/* Each person once, the empty seats said apart (29 Nov: "Everyone 123" beside 110 people
+                and 8 empty seats, someone in two seats counted twice). */}
+            {emptySeats.length > 0 && (
+              <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                · {counted(emptySeats.length, "empty seat")}
+              </span>
+            )}
           </h2>
           {deep && (
             <button
@@ -1159,13 +1245,13 @@ export function MyTeamPage() {
               onClick={() => setEveryone(!showEveryone)}
               className="text-xs font-semibold text-emerald-700 hover:underline"
             >
-              {showEveryone ? "Only its own people" : `Show everyone under it (${data.seats.length})`}
+              {showEveryone ? "Only its own people" : `Show everyone under it (${allOnce.filter((seat) => seat.person).length})`}
             </button>
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {people.map((seat) => (
-            <PersonCard key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} walk={people.map((one) => one.seatId)} />
+          {cards.map((seat) => (
+            <PersonCard key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} walk={cards.map((one) => one.seatId)} />
           ))}
         </div>
       </section>
@@ -1404,7 +1490,7 @@ export function TeamSeatPage() {
           to={back}
           className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"
         >
-          <ChevronLeft className="size-4" /> {backWord ?? board.data.viewing ?? headsMenuName(me, "/my-team") ?? "My team"}
+          <ChevronLeft className="size-4" /> {backWord ?? board.data.viewing ?? menuNameOf(me, "/my-team") ?? "My team"}
         </Link>
         {order.length > 1 && at >= 0 && (
           <div className="flex items-center gap-1 text-sm">
@@ -1761,7 +1847,7 @@ export function TeamSeatPage() {
                       </span>
                       <span className="text-xs text-slate-500 tabular-nums">
                         {counted(row.orders, "order")}
-                        {row.lastOrderAt ? ` · last ${waited(row.lastOrderAt)} ago` : ""}
+                        {row.lastOrderAt ? ` · last ${agoWords(row.lastOrderAt)}` : ""}
                       </span>
                     </Link>
                   </li>

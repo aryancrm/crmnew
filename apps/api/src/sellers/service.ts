@@ -7,7 +7,7 @@ import { areasUnder, peopleUnder, seatsUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
 import { reorders } from "../customers/reorders";
 import { type Database, rows } from "../db/index";
-import { glWaitingSql } from "../finance/dues";
+import { glWaitingSql, notDueSql } from "../finance/dues";
 import { AGENCY_SHORT } from "../online/journey";
 import { DEFAULT_SCHEDULE, isWorkDay } from "../hr/work-time";
 import { Refusal } from "../http";
@@ -19,6 +19,7 @@ import { salesByPerson } from "../kpis/invoices";
 import { HOSPITAL } from "../scores/recipes";
 import { measure } from "../scores/service";
 import { hqOf } from "../team/hq-name";
+import { agencyMoney, awaitingCheckSql, notOwedYetSql } from "../team/owed";
 import { teamSeats } from "../team/service";
 import type { Collections, Huddle, HuddleInput, Me, Pulse, TeamHuddle } from "../types";
 
@@ -160,17 +161,32 @@ export async function pulse(db: Database, me: Me): Promise<Pulse> {
  *  list stopped at 300 and the total with it, leaving the newest unpaid invoices out; PLAN 267). */
 const LISTED = 300;
 
-export async function collections(db: Database, me: Me, asked: { all?: boolean; age?: string | null } = {}): Promise<Collections> {
-  if (![...SELLERS, ...LEADS, "ceo", "admin", "finance"].includes(me.role))
-    throw new Refusal(403, "not_allowed", "Collections is the sellers' and their heads' list.");
-  const today = todayManila();
-  // A box picked on the team switch: the orders sold from its seats, the customers of its areas.
+/** Who may read Collections: the sellers, their leads and heads, the CEO, the Admin, Finance. */
+const COLLECTIONS_ROLES = [...SELLERS, ...LEADS, "ceo", "admin", "finance"];
+
+/** Whose orders (alias `o`) a person's Collections counts: a box picked on the team switch, the
+ *  orders sold from its seats; the office (CEO, Admin, Finance), every order; a lead, the team's;
+ *  a seller, their own. Javed's Guarantee letters card counts by the same (team/health.ts). */
+export function collectionsWhose(me: Me): SQL {
   const everyone = !me.unit && ["ceo", "admin", "finance"].includes(me.role);
-  const whose = me.unit
+  return me.unit
     ? sql`(o.seat_id in ${seatsUnder(me.unit)} or (o.seat_id is null and o.medrep_id in ${peopleUnder(me.unit)}))`
     : everyone
       ? sql`true`
       : whoseOrders(me);
+}
+
+export async function collections(
+  db: Database,
+  me: Me,
+  asked: { all?: boolean; age?: string | null; gl?: boolean } = {},
+): Promise<Collections> {
+  if (!COLLECTIONS_ROLES.includes(me.role))
+    throw new Refusal(403, "not_allowed", "Collections is the sellers' and their heads' list.");
+  const today = todayManila();
+  // A box picked on the team switch: the orders sold from its seats, the customers of its areas.
+  const everyone = !me.unit && ["ceo", "admin", "finance"].includes(me.role);
+  const whose = collectionsWhose(me);
   // The people whose customers these are: me, or my whole team for a head.
   const team = LEADS.includes(me.role)
     ? sql`(with recursive t as (select id from person where id = ${me.id} union all select p.id from person p join t on p.reports_to = t.id) select id from t)`
@@ -184,7 +200,9 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean; 
   >(
     db,
     sql`with inv as (
-        select i.customer_id, i.code, '/orders/' || o.id as href, o.id::int as order_id, i.issued_on, i.due_on, (i.total - i.paid)::bigint as owed,
+        -- Past due only once due (dues.ts, as the board and the CEO's card): credit from delivery.
+        select i.customer_id, i.code, '/orders/' || o.id as href, o.id::int as order_id, i.issued_on,
+          case when ${notDueSql} then null else i.due_on end as due_on, (i.total - i.paid)::bigint as owed,
           (select p.name from person p where p.id = o.medrep_id) as seller,
           (select a.name from seat s join area a on a.id = s.area_id where s.id = o.seat_id and not s.lead) as area,
           -- A guarantee letter's money the agency hasn't paid yet (the dues' own rule): still the
@@ -192,7 +210,7 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean; 
           ${glWaitingSql} as gl,
           coalesce((select g.agency from lead g where g.order_id = o.id and g.road = 'gl' order by g.id desc limit 1), o.source) as agency
         from invoice i join sales_order o on o.id = i.order_id
-        where i.status = 'open' and i.total > i.paid and not (i.terms = 'cod' and o.status <> 'completed') and ${whose}
+        where i.status = 'open' and i.total > i.paid and not ${notOwedYetSql} and ${whose}
         union all
         select d.customer_id, d.number, '/books/invoices/' || d.id, null::int, d.doc_date, d.due_date, round(d.balance * d.fx_rate)::bigint,
           coalesce((select p.name from seat s join seat_holder h on h.seat_id = s.id and h.ends_on is null and h.kind = 'holder' join person p on p.id = h.person_id
@@ -239,6 +257,16 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean; 
       from invoice i join sales_order o on o.id = i.order_id
       where i.status = 'open' and i.total > i.paid and i.terms = 'cod' and o.status <> 'completed' and ${whose}`,
   );
+  // Paid in advance, the money not checked by Finance yet (29 Nov, the full check): not owed (dues.ts)
+  // and not the seller's to collect: Finance confirms the slip. Said apart, as cash on delivery is.
+  const [awaitingCheck] = await rows<NonNullable<Collections["awaitingCheck"]>>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where i.status = 'open' and i.total > i.paid and ${awaitingCheckSql} and ${whose}`,
+  );
+  // The agencies' money in the total, the same figure as Javed's Guarantee letters card.
+  const agency = await agencyMoney(db, whose);
   const flag = (age: number): Collections["rows"][number]["flag"] => (age >= 90 ? "d90" : age >= 75 ? "d75" : age >= 60 ? "d60" : "ok");
   // A guarantee letter's money in words (29 Nov, the walk: Javed's "Biggest owers" listed a GL
   // patient's ₱216 as his debt, while the patient's own page says he owes nothing): whose money it is.
@@ -260,7 +288,10 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean; 
   // One age box picked (29 Nov: each box opens the customers it counts; the Home's "To collect" opens
   // them too): the list shows those, the total and the boxes still count every one.
   const age = asked.age && ["ok", "d60", "d75", "d90"].includes(asked.age) ? (asked.age as Collections["rows"][number]["flag"]) : null;
-  const listed = age ? withFlags.filter((row) => row.flag === age) : withFlags;
+  // The guarantee letters' money alone (?gl=1, 29 Nov: Javed's "still due from the agencies" opened
+  // every customer): the patients whose letters' money the agencies still owe, each with that part.
+  const gl = Boolean(asked.gl);
+  const listed = withFlags.filter((row) => (!age || row.flag === age) && (!gl || (row.glOwed ?? 0) > 0));
   return {
     today,
     total: withFlags.reduce((total, row) => total + row.owed, 0),
@@ -268,6 +299,9 @@ export async function collections(db: Database, me: Me, asked: { all?: boolean; 
     pastDue: found.reduce((total, row) => total + row.pastDue, 0),
     customers: withFlags.length,
     onDelivery: onDelivery ?? { amount: 0, orders: 0 },
+    awaitingCheck: awaitingCheck ?? { amount: 0, orders: 0 },
+    agency: { amount: agency.amount, customers: agency.customers.length },
+    gl,
     buckets: [
       { key: "ok", label: "Under 60 days", amount: sum("ok") },
       { key: "d60", label: "60–74 days", amount: sum("d60") },

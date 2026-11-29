@@ -1,10 +1,11 @@
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
-import { countQueries, type Database, openDatabase } from "../db/index";
+import { countQueries, type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
-import type { ChannelReport, InventoryList, MoveList, Overview, SearchResult } from "../types";
+import type { ChannelReport, CompanyGlance, InventoryList, MoveList, Overview, SearchResult } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -182,5 +183,57 @@ describe("the channels report", () => {
     expect((await get("sarla", "/api/reports/channels")).status).toBe(403);
     expect((await read<Overview>("naresh", "/api/overview")).apps?.channels).toBe(8);
     expect((await read<Overview>("sarla", "/api/overview")).apps).toBeNull();
+  });
+});
+
+describe("the company at a glance on the CEO's Home (29 Nov, the full check)", () => {
+  it("counts the Online desk's enquiries its list shows, PAP's cases apart, and each person once", async () => {
+    // "Enquiries this month 16" opened a list of 9: it counted 7 PAP referral cases too.
+    const [jane] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'jane@2mg.test'`);
+    const lead = (name: string, desk: string, daysAgo = 0) =>
+      db.execute(
+        sql`insert into lead (source, name, created_by, assigned_to, desk, state, first_contact_at)
+          values ('messenger', ${name}, ${jane?.id}, ${jane?.id}, ${desk}, 'open', now() - make_interval(days => ${daysAgo}))`,
+      );
+    const before = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    await lead("Glance desk enquiry", "online");
+    await lead("Glance referral case", "pap");
+    await lead("Glance old enquiry", "online", 70);
+    const after = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(after.enquiries.month).toBe(before.enquiries.month + 1);
+    expect(after.enquiries.pap).toBe((before.enquiries.pap ?? 0) + 1);
+    // "In all" is the desk's list's All: every Online desk case, never PAP's.
+    expect(after.enquiries.all).toBe(before.enquiries.all + 2);
+    const [desk] = await rows<{ month: number; all: number }>(
+      db,
+      sql`select count(*) filter (where (first_contact_at at time zone 'Asia/Manila')::date >= date_trunc('month', (now() at time zone 'Asia/Manila'))::date)::int as month,
+          count(*)::int as all from lead where desk = 'online'`,
+    );
+    expect(after.enquiries).toMatchObject({ month: desk?.month, all: desk?.all });
+    expect(after.enquiries.bySource.reduce((sum, one) => sum + one.count, 0)).toBe(after.enquiries.month);
+    // People: someone in two departments is one person (the departments' bars count them in each;
+    // "People 112" added them up). Ryan takes a second seat in another department.
+    const sum = (glance: CompanyGlance) => glance.departments.reduce((total, one) => total + one.people, 0);
+    expect(after.people).toBe(sum(after));
+    const [other] = await rows<{ id: number }>(
+      db,
+      sql`select u.id::int as id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company'
+        where u.active and u.id not in (
+          with recursive up as (select s.unit_id as id from seat s join seat_holder h on h.seat_id = s.id and h.ends_on is null
+              join person p on p.id = h.person_id where p.email = 'ryan@2mg.test'
+            union all select o.parent_id from org_unit o join up on o.id = up.id where o.parent_id is not null)
+          select id from up)
+        order by u.id limit 1`,
+    );
+    const [seat] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat (unit_id, title, module) values (${other?.id}, 'Second seat (test)', 'medrep') returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into seat_holder (seat_id, person_id, kind, starts_on) select ${seat?.id}, id, 'holder', current_date - 1 from person where email = 'ryan@2mg.test'`,
+    );
+    const twice = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(sum(twice)).toBe(sum(after) + 1);
+    expect(twice.people).toBe(after.people);
   });
 });

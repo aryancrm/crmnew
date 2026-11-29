@@ -2,6 +2,7 @@ import type { OrderWays, TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
 import {
   dailyNeed,
+  fieldVisits,
   dayOfMonth,
   fieldWaits,
   homeAddress,
@@ -238,5 +239,21 @@ describe("the Team tab's heading", () => {
       totals: { people: 15 } as TeamBoard["totals"],
     };
     expect(teamWords(board)).toBe("15 people in 2 teams");
+  });
+});
+
+describe("the field today's box", () => {
+  // 29 Nov, the full check: "5 of 5 visits closed" while the day had 6 (one added on the day).
+  const field = (visits: number[], totals: Record<string, number> = {}) =>
+    ({
+      people: visits.map((count, at) => ({ id: at + 1, visits: count })),
+      totals: { people: visits.length, started: 0, planned: 5, done: 5, missed: 0, bookedAmount: 0, reportsToSee: 0, ...totals },
+    }) as unknown as Parameters<typeof fieldVisits>[0];
+  it("counts all the day's visits, the tour plan's and those added on the day, as Team today does", () => {
+    expect(fieldVisits(field([3, 2, 1]))).toBe(6);
+    expect(fieldVisits(field([]))).toBe(0);
+  });
+  it("takes Team today's own total of them when it gives one", () => {
+    expect(fieldVisits(field([3, 2], { visits: 6 }))).toBe(6);
   });
 });

@@ -15,7 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { counted, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { StepCard, took } from "../desk/speed";
 import { span } from "../orders/parts";
 import { count, dayLabel } from "../ui";
@@ -526,7 +526,8 @@ export function ChannelSalesCard({
             label: row.code ? `${row.code} · ${row.name}` : row.name,
             sub: [
               row.head ?? "No head named",
-              more ? `${more.people} people · ${count(more.customers)} customers` : null,
+              // "1 person" (29 Nov: Javed's own line said "1 people").
+              more ? `${counted(more.people, "person", "people")} · ${counted(more.customers, "customer")}` : null,
               row.today ? `today ${shortPeso(row.today)}` : null,
               row.pct != null ? `${row.pct}% of ${shortPeso(row.target ?? 0)}` : "No target",
             ]
@@ -555,9 +556,26 @@ const _AGE: {
   { key: "onDelivery", label: "Due on delivery", color: "bg-sky-400" },
 ];
 
+/** Whose a guarantee letter's money is, in Collections' words ("The agency pays: PCSO's guarantee
+ *  letter"; part of it: "₱216 of it the agency pays: …"). */
+export function agencyWords(part: { amount: number; agency: string | null }, owed: number): string {
+  const whose = part.agency ? `${part.agency}'s guarantee letter` : "a guarantee letter";
+  return part.amount >= owed ? `The agency pays: ${whose}` : `${shortPeso(part.amount)} of it the agency pays: ${whose}`;
+}
+
 /** What customers owe, big: how late it is and who owes most, from the same report as its page;
- *  cash on delivery not delivered yet is said apart, not in the total. */
-export function OwedCard() {
+ *  cash on delivery not delivered yet is said apart, not in the total. `apart` (the CEO's Home, 29
+ *  Nov): what else waits, named, by the one rule (finance/dues.ts): paid in advance and not checked
+ *  by Finance yet (not owed till then), and of the total the guarantee letters' money the agencies
+ *  pay, patient by patient (not the patients' own debt). */
+export function OwedCard({
+  apart,
+}: {
+  apart?: {
+    awaitingCheck?: { amount: number; orders: number };
+    agency?: { amount: number; customers: { customerId: number; amount: number; agency: string | null }[] };
+  };
+} = {}) {
   // Added up on the server from the same invoices as the page (22 Nov: the card downloaded every
   // invoice, 800 KB, to show five names).
   const query = useQuery({
@@ -569,6 +587,9 @@ export function OwedCard() {
   const { shown, seeAll } = useSeeAll(customers, 5);
   if (!data) return null;
   const total = data.totals.owed;
+  const agency = apart?.agency;
+  const agencyOf = new Map((agency?.customers ?? []).map((one) => [one.customerId, one]));
+  const awaiting = apart?.awaitingCheck;
   const ages = [
     { label: "Not due yet", color: "bg-emerald-500", amount: data.ages.notDue },
     { label: "1–30 days late", color: "bg-amber-400", amount: data.ages.d30 },
@@ -598,7 +619,18 @@ export function OwedCard() {
                 · cash on delivery to come {shortPeso(data.totals.onDelivery)}, apart
               </span>
             )}
+            {awaiting && awaiting.orders > 0 && (
+              <span className="font-normal text-sky-700" title={exactPeso(awaiting.amount)}>
+                {" "}
+                · paid in advance {shortPeso(awaiting.amount)}, Finance checking it, apart
+              </span>
+            )}
           </div>
+          {agency && agency.amount > 0 && (
+            <div className="mt-0.5 text-xs text-violet-800" title={exactPeso(agency.amount)}>
+              Of it {shortPeso(agency.amount)} the agencies pay: guarantee letters of {counted(agency.customers.length, "patient")}
+            </div>
+          )}
         </>
       }
     >
@@ -644,6 +676,12 @@ export function OwedCard() {
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
+                {/* A guarantee letter's money is the agency's to pay, as Collections says it. */}
+                {agencyOf.has(row.id) && (
+                  <span className="block truncate text-[11px] font-medium text-violet-800">
+                    {agencyWords(agencyOf.get(row.id) as { amount: number; agency: string | null }, row.total)}
+                  </span>
+                )}
               </span>
               <span className="shrink-0 text-right">
                 <span className="block text-[13px] font-semibold tabular-nums text-slate-900">

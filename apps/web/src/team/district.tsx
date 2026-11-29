@@ -107,7 +107,7 @@ export function DistrictNow({ unit = null }: { unit?: number | null } = {}) {
                 </td>
                 <td className={`px-3 py-2.5 text-right tabular-nums ${tone(row.zeroDays === 0, row.zeroDays <= 2)}`}>
                   {row.zeroDays}
-                  <div className="text-[11px] text-slate-400">of {row.workedSoFar} days</div>
+                  <div className="text-[11px] text-slate-400">of {row.workedSoFar} {row.workedSoFar === 1 ? "day" : "days"}</div>
                 </td>
                 <td className="px-4 py-2.5 text-[12px] whitespace-nowrap">
                   {row.huddle?.declared ? (

@@ -12,14 +12,17 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { may, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamIds } from "../org/scope";
-import { SOURCE_LABEL } from "../online/rules";
+import { isPapRep, LEAD_READ_ROLES, roadStepOf, SOURCE_LABEL, stepsOf } from "../online/rules";
+import { headsTeamCase, mayOnCase } from "../online/service";
 import { doctorOrders } from "../rx/doctors";
-import type { LeadSource, Me, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
+import type { LeadRoad, LeadSource, Me, OrderStatus, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
+import { collectionsWhose } from "../sellers/service";
 import { hqOf } from "./hq-name";
+import { agencyMoney } from "./owed";
 import { teamSeats } from "./service";
 import { ONLINE_DESK, waysOf } from "./ways";
 
@@ -200,7 +203,13 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
         (select min(r.at) from lead_message r where r.lead_id = l.id and r.direction = 'out'
           and r.at >= (select min(i.at) from lead_message i where i.lead_id = l.id and i.direction = 'in'))
         - (select min(i.at) from lead_message i where i.lead_id = l.id and i.direction = 'in'))) / 60)::float8 as minutes,
-      a.name as area, p.name as person`;
+      a.name as area, p.name as person,
+      -- Where an ordered case stands in the desk's own words (29 Nov: "Ordered" here where the desk
+      -- said "Done"): its order's step and whether its invoice is paid, the road and the claim.
+      l.road, o.status as "orderStatus", (l.claim_sent_on is not null) as "claimSent",
+      (select v.status from invoice v where v.order_id = o.id and v.status <> 'cancelled' order by v.id desc limit 1) as "invoiceStatus",
+      -- Who may open the case page (the case's own read rule, online/service.ts leadGate).
+      l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId", ${headsTeamCase(me)} as team`;
   type CaseRow = {
     id: number;
     name: string;
@@ -218,6 +227,53 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
     minutes: number | null;
     area: string | null;
     person: string | null;
+    road: LeadRoad;
+    orderStatus: OrderStatus | null;
+    claimSent: boolean;
+    invoiceStatus: string | null;
+    desk: "online" | "pap";
+    assignedTo: number | null;
+    originPersonId: number | null;
+    team: boolean;
+  };
+  // The desk's word for where a case stands (online/rules.ts roadStepOf and stepsOf, the desk card's
+  // own): an ordered one by its order (Ordered, Awaiting payment, Done; a letter's Photo to agency,
+  // Claimed, Paid), a lost one "Lost"; one still open is "Open" here, its tab's word.
+  const deskWord = (one: CaseRow): string => {
+    if (one.lost) return "Lost";
+    if (!one.ordered || !one.orderStatus) return "Open";
+    const step = roadStepOf({
+      road: one.road,
+      agency: null,
+      lost: false,
+      quoted: true,
+      rxNeeded: false,
+      files: new Set(),
+      glApplied: true,
+      glLetter: true,
+      glVerified: true,
+      glProblem: null,
+      claimSent: one.claimSent,
+      order: {
+        status: one.orderStatus,
+        flagReason: null,
+        courier: null,
+        tracking: null,
+        rider: null,
+        method: null,
+        paid: one.invoiceStatus === "paid",
+        advance: false,
+        proof: false,
+      },
+    });
+    return stepsOf(one.road, step).words.label;
+  };
+  // Whether the one looking may open the case page: the same two checks the case page makes
+  // (online/service.ts leadGate), so a row opens only what will open.
+  const mayOpen = (one: CaseRow): boolean => {
+    const handed = one.originPersonId !== null && one.originPersonId === me.id;
+    const allowed = me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed || one.team;
+    return allowed && (one.team || mayOnCase(me, { desk: one.desk, assignedTo: one.assignedTo, originPersonId: one.originPersonId }, "read"));
   };
   const [cases, waiting] = await Promise.all([
     rows<CaseRow>(
@@ -257,6 +313,8 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
     websiteOrder: one.websiteOrder,
     on: one.on,
     stands: one.lost ? "lost" : one.ordered ? "ordered" : "open",
+    step: deskWord(one),
+    canOpen: mayOpen(one),
     why: one.lost ? (one.why ?? "No reason given") : null,
     orderId: one.ordered ? one.orderId : null,
     orderCode: one.ordered ? one.orderCode : null,
@@ -301,14 +359,17 @@ export async function teamLetters(db: Database, me: Me): Promise<TeamLetters> {
         and (l.state = 'open' or l.first_contact_at >= ${addDays(today, -365)}::date)`,
   );
   const [money] = seatIds.length
-    ? await rows<{ orders: number; billed: number; due: number }>(
+    ? await rows<{ orders: number; billed: number }>(
         db,
-        sql`select count(distinct o.id)::int as orders, coalesce(sum(i.total), 0)::float8 as billed,
-            coalesce(sum(greatest(i.total - i.paid, 0)) filter (where i.status = 'open'), 0)::float8 as due
+        sql`select count(distinct o.id)::int as orders, coalesce(sum(i.total), 0)::float8 as billed
           from sales_order o join invoice i on i.order_id = o.id and i.status <> 'cancelled'
           where o.order_type = 'gl' and o.seat_id in (${list(seatIds)}) and o.status <> 'cancelled'`,
       )
     : [];
+  // What the agencies still owe: the very figure Collections' "Guarantee letters' money" lists
+  // (?gl=1), the one rule of dues.ts (29 Nov: "₱216 still due from the agencies" opened all of
+  // Collections, ₱276 with a patient's own ₱60).
+  const agencies = await agencyMoney(db, collectionsWhose(me));
   return {
     preparing: cases?.preparing ?? 0,
     applied: cases?.applied ?? 0,
@@ -317,6 +378,6 @@ export async function teamLetters(db: Database, me: Me): Promise<TeamLetters> {
     claimed: cases?.claimed ?? 0,
     orders: money?.orders ?? 0,
     billed: money?.billed ?? 0,
-    due: money?.due ?? 0,
+    due: agencies.amount,
   };
 }

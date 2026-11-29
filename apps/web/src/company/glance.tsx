@@ -97,7 +97,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
   if (!data) return null;
-  const people = data.departments.reduce((sum, one) => sum + one.people, 0);
+  // Each person once (29 Nov: the departments added up counted someone in two of them twice).
+  const people = data.people ?? data.departments.reduce((sum, one) => sum + one.people, 0);
   const daysInMonth = new Date(Number(data.today.slice(0, 4)), Number(data.today.slice(5, 7)), 0).getDate();
   const byDay = new Map(data.days.map((one) => [one.day, one.amount]));
   const dayTop = Math.max(1, ...data.days.map((one) => one.amount));
@@ -140,7 +141,15 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           ["Sold this month", shortPeso(monthSold), `${counted(data.days.length, "day")} with sales`, "#f59e0b", "/sales-performance"],
-          ["Enquiries this month", data.enquiries.month.toLocaleString("en-PH"), `${data.enquiries.waiting} waiting for a reply`, "#e11d48", "/leads"],
+          // The Online desk's enquiries, the ones its list shows (all of them, this month's); PAP's
+          // cases apart, with their own list below (29 Nov: "16" opened a list of 9).
+          [
+            "Enquiries this month",
+            data.enquiries.month.toLocaleString("en-PH"),
+            `${data.enquiries.waiting} waiting for a reply${data.enquiries.pap ? ` · ${counted(data.enquiries.pap, "PAP case")} apart` : ""}`,
+            "#e11d48",
+            `/leads?queue=all&month=${data.today.slice(0, 7)}`,
+          ],
           ["Stock value", shortPeso(stockValue), counted(data.stock.length, "warehouse"), "#7c3aed", "/inventory/overview"],
           ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), counted(data.kinds.length, "kind"), "#0d9488", "/customers"],
         ].map(([label, value, sub, colour, to]) => (
@@ -183,6 +192,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
         </div>
         <div className={CARD}>
           <Head title="Top medicines this month" to="/medicines" />
+          {/* Not the heads' "Medicines sold" (what was invoiced, without VAT): said so (29 Nov). */}
+          <p className="-mt-2 mb-3 text-[11px] text-slate-400">What was ordered this month, with VAT</p>
           <Bars rows={data.medicines.map((one) => ({ label: one.name, value: one.amount }))} money />
         </div>
       </div>
@@ -230,11 +241,17 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           <Bars rows={data.customers.map((one) => ({ label: one.name, value: one.amount }))} money />
         </div>
         <div className={CARD}>
-          <Head title="Online enquiries this month" to="/leads" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
+          <Head title="Online enquiries this month" to="/leads?queue=all" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
           <Stack rows={data.enquiries.bySource.map((one) => ({ label: SOURCE[one.source] ?? one.source, value: one.count }))} />
           <p className="mt-3 text-[12px] text-slate-500">
-            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} became orders
+            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} of this month's became orders
           </p>
+          {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
+          {data.enquiries.pap ? (
+            <Link to="/pap?queue=all" className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
+              + {counted(data.enquiries.pap, "PAP case")} this month →
+            </Link>
+          ) : null}
         </div>
         <div className={CARD}>
           <Head title="Stock by warehouse" to="/inventory" sub="Stock" />

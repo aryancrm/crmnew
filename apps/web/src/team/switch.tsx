@@ -32,11 +32,21 @@ export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { w
     queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number; whole?: boolean }>("/api/org/menu"),
     staleTime: 5 * 60_000,
   });
+  // Each box's people as the team board counts them when it is picked, someone in two seats once,
+  // and All's the board's own (29 Nov: "All · my 2 teams (15)" beside Whole business's "14 people").
+  const counts = useQuery({
+    queryKey: ["team", "switch-people"],
+    queryFn: () => api<{ whole: number; units: { id: number; people: number }[] }>("/api/team/switch-people"),
+    staleTime: 5 * 60_000,
+  }).data;
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   // On the field pages an office team (MD Telesales' Online desk) is no choice: it has no field (PLAN 32).
-  const units = (query.data?.units ?? []).filter((one) => !(field && one.office));
+  const counted = new Map((counts?.units ?? []).map((one) => [one.id, one.people]));
+  const units = (query.data?.units ?? [])
+    .filter((one) => !(field && one.office))
+    .map((one) => ({ ...one, people: counted.get(one.id) ?? one.people }));
   if (units.length < 2) return null;
   const picked = Number(params.get("unit")) || null;
   const byId = new Map(units.map((one) => [one.id, one]));
@@ -92,7 +102,9 @@ export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { w
                 "all",
                 // A lead of two teams (Honey: RX Business, MD Telesales): All is both.
                 root ? `${wholeLabel} · ${root.name}` : query.data?.whole ? `${wholeLabel} · the company` : `${wholeLabel} · my ${tops.length} teams`,
-                root?.people ?? tops.reduce((sum, one) => sum + one.people, 0),
+                // Everyone once: the board's count with no box picked (on the field pages, where an
+                // office team is no choice, the teams shown added up as before).
+                root?.people ?? (counts && !field ? counts.whole : tops.reduce((sum, one) => sum + one.people, 0)),
                 active(null),
                 () => go(null),
               )

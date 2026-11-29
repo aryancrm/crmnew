@@ -11,7 +11,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoTeam, seedPapRep } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { Me, OrderWays, RxDay, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
+import type { Collections, Me, OrderWays, RxDay, TeamDoctorsMonth, TeamLetters, TeamMonths, TeamOnlineMonth } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -365,6 +365,25 @@ describe("a head's business at a glance", () => {
       const same = await read<TeamOnlineMonth>(who, path);
       expect({ ...same, lostWhy: byReason(same.lostWhy) }).toEqual({ ...data, lostWhy: byReason(data.lostWhy) });
     }
+
+    // Each case in the desk's own words (29 Nov, the full check: "Ordered" here where the desk said
+    // "Done"): an order placed is "Ordered"; delivered and not paid, "Awaiting payment"; paid, "Done".
+    expect([byName.get("Health slow")?.step, byName.get("Health priced")?.step, byName.get("Health quick")?.step]).toEqual(["Ordered", "Lost", "Open"]);
+    await db.execute(sql`update sales_order set status = 'completed' where id = ${placed}`);
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, paid, status, by_person)
+        values ('INV-HEALTH-DESK', ${placed}, ${patient}, '2mg', 'cod', ${today}::date, ${today}::date, 50000, 0, 'open', ${ids.kim})`,
+    );
+    const stepOf = async () => (await read<TeamOnlineMonth>("rosa", "/api/team/online-month")).cases.find((one) => one.name === "Health slow")?.step;
+    expect(await stepOf()).toBe("Awaiting payment");
+    await db.execute(sql`update invoice set paid = 50000, status = 'paid' where code = 'INV-HEALTH-DESK'`);
+    expect(await stepOf()).toBe("Done");
+    // A row opens the case only for one who may read it (the case page's own rule): the Online
+    // desk's cases are the desk's, Management's, the CEO's and the Admin's to read, so a head's rows
+    // of open or lost cases open nothing yet; an ordered one opens its order.
+    const after = await read<TeamOnlineMonth>("rosa", "/api/team/online-month");
+    expect(after.cases.every((one) => one.canOpen === false)).toBe(true);
+    expect(after.cases.find((one) => one.name === "Health slow")?.orderId).toBe(placed);
   });
 
   it("gives the guarantee letters of the team's patients: where each case stands, the letters' orders, billed and still owed", async () => {
@@ -374,11 +393,13 @@ describe("a head's business at a glance", () => {
     const patient = await customer("Letters Patient", "patient", ids.joy as number);
     const hospitalPatient = await customer("Letters Hospital Patient", "patient", ids.ryan as number);
     let invoices = 0;
+    // A letter's order is billed to the agency on credit (online/service.ts placeOrder); what is
+    // owed on it is dues.ts's rule, as Collections lists it (29 Nov).
     const invoice = async (orderId: number, customerId: number, total: number, paid: number, status: string) => {
       invoices += 1;
       await db.execute(
         sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, paid, status, by_person)
-          values (${`INV-HEALTH-${invoices}`}, ${orderId}, ${customerId}, '2mg', 'cod', ${today}::date, ${today}::date, ${total}, ${paid}, ${status}, ${ids.rosa})`,
+          values (${`INV-HEALTH-${invoices}`}, ${orderId}, ${customerId}, '2mg', 'days', ${today}::date, ${today}::date, ${total}, ${paid}, ${status}, ${ids.rosa})`,
       );
     };
     const gl = (seat: number, by: number, buyer: number, total: number, status = "ready_for_dispatch", type = "gl") =>
@@ -392,8 +413,9 @@ describe("a head's business at a glance", () => {
     await invoice(paid, patient, 100000, 100000, "paid");
     const voided = await gl(seats.joy as number, ids.joy as number, patient, 300000);
     await invoice(voided, patient, 300000, 0, "cancelled");
+    // A cancelled order's invoice is cancelled with it.
     const dropped = await gl(seats.joy as number, ids.joy as number, patient, 250000, "cancelled");
-    await invoice(dropped, patient, 250000, 0, "open");
+    await invoice(dropped, patient, 250000, 0, "cancelled");
     await gl(seats.joy as number, ids.joy as number, patient, 150000, "ready_for_invoice");
     const regular = await gl(seats.joy as number, ids.joy as number, patient, 70000, "ready_for_dispatch", "patient");
     await invoice(regular, patient, 70000, 0, "open");
@@ -440,6 +462,14 @@ describe("a head's business at a glance", () => {
     const kimOnly = { ...none, preparing: 1 };
     expect(await read<TeamLetters>("lara", "/api/team/letters")).toEqual(kimOnly);
     expect(await read<TeamLetters>("rosa", `/api/team/letters?unit=${telesales}`)).toEqual(kimOnly);
+    // "Still due from the agencies" opens the agencies' money alone on Collections (29 Nov: it opened
+    // every customer): the very same figure, the list's parts adding up to it.
+    for (const who of ["rosa", "daniel"]) {
+      const card = await read<TeamLetters>(who, "/api/team/letters");
+      const list = await read<Collections>(who, "/api/my/collections?all=1&gl=1");
+      expect(list.agency?.amount, who).toBe(card.due);
+      expect(list.rows.reduce((sum, one) => sum + (one.glOwed ?? 0), 0), who).toBe(card.due);
+    }
     // The Hospital team's lead: his MedRep's case and letter's order, unpaid.
     expect(await read<TeamLetters>("daniel", "/api/team/letters")).toEqual({ ...none, preparing: 1, orders: 1, billed: 400000, due: 400000 });
   });
