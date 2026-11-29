@@ -5,7 +5,7 @@ import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail } from "@2mg/api/types";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { count, peso, timeLabel } from "../../ui";
+import { count, dayLabel, peso, timeLabel } from "../../ui";
 import { type MoneyLine, MoneySummary } from "../money";
 
 /** An order's lines as the Money card adds them up: a line with no list price (a cold box,
@@ -108,7 +108,7 @@ export function MoneyCard({
                 )}
               </dt>
               {/* A guarantee letter's has no day to pay by: its way, as the others name theirs (29 Nov). */}
-              <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${invoice.dueOn}`}</dd>
+              <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${dayLabel(invoice.dueOn)}`}</dd>
             </div>
             <div className={row}>
               <dt className="text-slate-600">Received</dt>

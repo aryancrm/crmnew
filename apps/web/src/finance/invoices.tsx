@@ -8,7 +8,7 @@ import { letterWay } from "@2mg/api/divisions";
 import type { DocLine, InvoiceDetail, InvoiceList, InvoiceTab } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useOwnCompanyName } from "../companies";
@@ -19,6 +19,7 @@ import {
   RemovePaymentDialog,
 } from "./parts";
 import { recordedAt } from "./money";
+import { RecordInPlace } from "../orders/sales-order";
 import { SendToCustomer } from "../orders/send-update";
 import {
   Button,
@@ -255,6 +256,9 @@ export function Invoice() {
   const [paying, setPaying] = useState(false);
   const [refunding, setRefunding] = useState(false);
   const [removing, setRemoving] = useState<{ id: number; what: string } | null>(null);
+  // Drawn inside its order's page (29 Nov): the order's own "Send to customer", its number and its
+  // state are already on that page, so the invoice doesn't say them a second time.
+  const inPlace = useContext(RecordInPlace);
   const data = query.data;
   if (!data) return <PageState query={query} what="this invoice" />;
   const { invoice, can } = data;
@@ -289,9 +293,10 @@ export function Invoice() {
             Give money back
           </Button>
         )}
-        <SendToCustomer orderId={invoice.orderId} small />
+        {!inPlace && <SendToCustomer orderId={invoice.orderId} small />}
       </RecordBar>
 
+      {!inPlace && (
       <div className="mx-auto flex w-full max-w-[800px] flex-wrap items-center justify-between gap-2 rounded border border-[#e6e6e6] bg-white px-4 py-2.5 text-[13px] print:hidden">
         <span className="text-[#21263c]">
           Associated sales orders{" "}
@@ -304,6 +309,7 @@ export function Invoice() {
         </span>
         <InvoiceStatus state={invoice.state} />
       </div>
+      )}
       {invoice.status === "cancelled" && (
         <div className="mx-auto w-full max-w-[800px] text-[13px] text-ink-2 print:hidden">
           Cancelled with its order{invoice.cancelledReason ? `: ${invoice.cancelledReason}` : ""}.
@@ -477,7 +483,8 @@ function InvoicePaper({ data }: { data: InvoiceDetail }) {
             : "Due";
   const lines: DocLine[] = data.items.map((item) => ({
     id: item.id,
-    item: item.medicine,
+    // The strength has its own column: the description doesn't say it again ("AnnaGet 1mg 1mg").
+    item: item.strength && item.medicine.endsWith(` ${item.strength}`) ? item.medicine.slice(0, -(item.strength.length + 1)) : item.medicine,
     strength: item.strength ?? null,
     form: item.form ?? null,
     discount: item.relief ? "20%" : null,
