@@ -10,6 +10,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
+import { Returns } from "./all-returns";
 import { OrderCardItem, OrdersToCheck } from "./board";
 
 const person = (over: Partial<Me>): Me =>
@@ -296,6 +297,57 @@ describe("Finance's Customers owe box (29 Nov)", () => {
     expect(text).toContain("₱77,827.99 | Owed in all");
     expect(text).not.toContain("₱78,039.25");
     expect(text).toContain("Test Late Hospital | ₱120 | 12d");
+  });
+});
+
+describe("the queues' words (29 Nov, the review)", () => {
+  it("names sellers, not MedReps (the Online desk and PAP sell too)", () => {
+    const html = drawBoard(
+      management,
+      board([card(), hospital], {
+        medreps: [
+          { id: 603, name: "Test Seller" },
+          { id: 611, name: "Test Desk Agent" },
+        ],
+      }),
+    );
+    const text = words(html);
+    expect(text).toContain("Every seller");
+    expect(text).not.toContain("Every MedRep");
+    expect(html).toContain('placeholder="Search customer, medicine, seller or order…"');
+  });
+
+  it("draws a page of one tab without the tab or another to try (Dispatch's On hold)", () => {
+    const dispatchMe = person({ id: 656, role: "dispatch", roleLabel: "Dispatch" });
+    const html = drawBoard(
+      dispatchMe,
+      board([], { desk: "dispatch", tab: "hold", counts: { hold: 0 }, can: { place: false, manage: false, finance: false, dispatch: true } }),
+      "/",
+      { defaultTab: "hold" },
+    );
+    const text = words(html);
+    expect(html).not.toContain('aria-label="Orders"');
+    expect(text).toContain("Orders Dispatch holds show here.");
+    expect(text).not.toContain("Try another tab");
+  });
+
+  it("titles the returns page as the menu names the address opened", () => {
+    const draw = (address: string) => {
+      const queries = new QueryClient();
+      queries.setQueryData(ME, management);
+      const status = new URLSearchParams(address.split("?")[1] ?? "").get("status") ?? "";
+      queries.setQueryData(["returns", status], { rows: [], counts: {} });
+      return words(
+        renderToString(
+          <QueryClientProvider client={queries}>
+            <MemoryRouter initialEntries={[address]}>
+              <Returns />
+            </MemoryRouter>
+          </QueryClientProvider>,
+        ),
+      );
+    };
+    expect(draw("/returns?status=requested")).toContain("Returns to approve");
   });
 });
 

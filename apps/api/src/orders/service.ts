@@ -389,10 +389,12 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
       sql`${team(me)} select count(*)::int as total, coalesce(sum(o.total), 0)::float8 as value
         from sales_order o ${rowJoins} where ${where}`,
     ),
+    // The sellers to pick from: whoever sold the orders, the Admin left out (an order he placed while
+    // setting things up is no one's sale to filter by; 29 Nov, the review).
     rows<{ id: number; name: string }>(
       db,
       sql`${team(me)} select distinct rep.id::int as id, rep.name from sales_order o ${rowJoins}
-        where ${seen(me)} order by rep.name`,
+        where ${seen(me)} and rep.role <> 'admin' order by rep.name`,
     ),
   ]);
   return {
@@ -1340,8 +1342,9 @@ export async function orderBoard(
     ),
     rows<{ channel: string | null; id: number; name: string }>(
       db,
+      // The sellers to pick from, the Admin left out (29 Nov, the review), as the orders' list does.
       sql`${team(me)} select distinct ch.code as channel, rep.id::int as id, rep.name
-        from sales_order o ${rowJoins} left join channel ch on ch.id = o.channel_id where ${seen(me)}`,
+        from sales_order o ${rowJoins} left join channel ch on ch.id = o.channel_id where ${seen(me)} and rep.role <> 'admin'`,
     ),
     rows<BoardRep>(
       db,
