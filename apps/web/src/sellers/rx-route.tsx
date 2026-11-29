@@ -22,6 +22,10 @@ type Doctor = RxDay["doctors"][number];
 /** The most the route holds in a day (the playbook's eight calls). */
 export const ROUTE_MOST = 8;
 
+/** A doctor's visits a month in words (the doctor master, 29 Nov: one setting, "Visits a month: 4 ·
+ *  2 · 1", kept on the seat's list as the tier was; "Tier" is never said): "4 a month", "once a month". */
+export const perMonthWords = (visits: number) => (visits === 1 ? "once a month" : `${visits} a month`);
+
 /** /api/rx/day, one cache for the route, My doctors, the Home and My day's tiles and picker; an Rx
  *  CHC's only (`enabled` false elsewhere: another seller would be refused). */
 export const useRxDay = (enabled = true) => useQuery({ queryKey: ["rx", "day"], queryFn: () => api<RxDay>("/api/rx/day"), enabled });
@@ -42,18 +46,18 @@ export function routeOf(doctors: Doctor[]): Doctor[] {
 export function whyOnRoute(doctor: Doctor, today?: string): { word: string; dot: string } {
   if (doctor.light === "red")
     return { word: doctor.refillOn ? `Refill due ${dayLabel(doctor.refillOn, today)}` : "Refill due", dot: "bg-rose-500" };
-  // The yellow light's words as My doctors says them (sellers/rx.tsx orderLight): ordered last
-  // month, not yet this month (Aryan's "missing this month").
+  // The yellow light's words: ordered last month, not yet this month (Aryan's "missing this month").
   if (doctor.light === "yellow") return { word: "No order this month", dot: "bg-amber-400" };
-  return { word: `Behind on visits ${doctor.visits}/${doctor.due}`, dot: "bg-sky-500" };
+  // His visits this month of his visits a month (the doctor master, 29 Nov: "Behind on visits: 0 of 2").
+  return { word: `Behind on visits: ${doctor.visits} of ${doctor.due}`, dot: "bg-sky-500" };
 }
 
-/** The rest of a route row's line: the tier and the month's visits (unless the reason says them
- *  already), or that he isn't on the list. */
-export function routeDetail(doctor: Doctor): string {
+/** The rest of a route row's line: his visits a month and this month's visits (unless the reason
+ *  says them already), or that he isn't on the list. Never "Tier" (29 Nov). */
+export function routeDetail(doctor: Doctor): string | null {
   if (!doctor.tier) return "not on my list";
-  if (doctor.light === "green") return `Tier ${doctor.tier}`;
-  return `Tier ${doctor.tier} · ${doctor.visits}/${doctor.due} visits`;
+  if (doctor.light === "green") return null;
+  return `${perMonthWords(doctor.due)} · ${doctor.visits} done`;
 }
 
 /** Today's route as a card. `limit` cuts it (the Home shows the first three; My day all of it). */
@@ -88,8 +92,8 @@ export function RxRoute({ limit = ROUTE_MOST }: { limit?: number }) {
         listed ? (
           <EmptyState title="No doctor to chase today.">Doctors whose refill is due, with no order this month or behind on visits show here.</EmptyState>
         ) : (
-          <EmptyState title="Put your doctors in tiers first">
-            Today's route is made from your doctors' tiers.{" "}
+          <EmptyState title="Set your doctors' visits a month first">
+            Today's route is made from the doctors on your list and their visits a month.{" "}
             <Link to="/rx/doctors" className="font-semibold text-sky-700 hover:underline">
               My doctors
             </Link>
@@ -114,7 +118,8 @@ export function RxRoute({ limit = ROUTE_MOST }: { limit?: number }) {
                   <span className="flex min-w-0 items-start gap-1.5 text-[12px] leading-snug text-slate-500">
                     <span className={`mt-[5px] size-2 shrink-0 rounded-full ${why.dot}`} aria-hidden="true" />
                     <span className="min-w-0">
-                      <b className="font-semibold text-slate-700">{why.word}</b> · {routeDetail(doctor)}
+                      <b className="font-semibold text-slate-700">{why.word}</b>
+                      {routeDetail(doctor) ? ` · ${routeDetail(doctor)}` : ""}
                     </span>
                   </span>
                 </span>
@@ -150,22 +155,20 @@ export function RxRoute({ limit = ROUTE_MOST }: { limit?: number }) {
         </ol>
       )}
       <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-100 px-4 py-2.5 text-[12px] text-slate-500">
-        {/* Each tier opens My doctors on that tier (29 Nov, walk-mr1 #11: Tier 2 and 3 opened every tier). */}
+        {/* The month's visits of the list's visits a month (the doctor master, 29 Nov: the tiers'
+            "T1 2/4" folded): pressed, My doctors' To see, the doctors behind. */}
         <span>
           This month{" "}
-          {data.tiers.map((tier, at) => (
-            <span key={tier.tier}>
-              {at > 0 && " · "}
-              <Link
-                to={`/rx/doctors?tier=${tier.tier}`}
-                title={`Tier ${tier.tier}: ${tier.doctors} doctor${tier.doctors === 1 ? "" : "s"}, ${tier.visitsDone} of ${tier.visitsDue} visits done`}
-                className="font-semibold text-slate-700 tabular-nums hover:text-sky-700 hover:underline"
-              >
-                T{tier.tier} {tier.visitsDone}/{tier.visitsDue}
-              </Link>
-            </span>
-          ))}{" "}
-          visits
+          <Link
+            to="/rx/doctors?show=to-see"
+            title={data.tiers
+              .filter((tier) => tier.doctors > 0)
+              .map((tier) => `${perMonthWords(tier.visitsDue / tier.doctors)}: ${tier.doctors} doctor${tier.doctors === 1 ? "" : "s"}, ${tier.visitsDone} of ${tier.visitsDue} visits`)
+              .join(" · ")}
+            className="font-semibold text-slate-700 tabular-nums hover:text-sky-700 hover:underline"
+          >
+            {data.tiers.reduce((sum, tier) => sum + tier.visitsDone, 0)} of {data.tiers.reduce((sum, tier) => sum + tier.visitsDue, 0)} visits
+          </Link>
         </span>
         <span className="flex items-center gap-3">
           {shown.length < route.length && !onMyDay && (

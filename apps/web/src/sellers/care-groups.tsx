@@ -183,7 +183,7 @@ export function EnrolDialog({ onClose, doctorId }: { onClose: () => void; doctor
           {(doctors.data?.doctors ?? []).map((doctor) => (
             <option key={doctor.customerId} value={doctor.customerId}>
               {doctor.name}
-              {doctor.tier ? ` · Tier ${doctor.tier}` : ""}
+              {doctor.tier ? ` · ${doctor.due === 1 ? "once" : doctor.due} a month` : ""}
             </option>
           ))}
         </select>

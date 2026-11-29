@@ -27,7 +27,8 @@ import { countBothOrders } from "./doctors";
 
 export const TIER_VISITS: Record<1 | 2 | 3, number> = { 1: 4, 2: 2, 3: 1 };
 
-async function mySeat(db: Database, me: Me, today: string): Promise<{ id: number; areaId: number | null } | null> {
+/** The seat whose doctor list one keeps (the one held, else covered; never a lead's own). */
+export async function mySeat(db: Database, me: Me, today: string): Promise<{ id: number; areaId: number | null } | null> {
   const [seat] = await rows<{ id: number; areaId: number | null }>(
     db,
     sql`select s.id::int as id, s.area_id::int as "areaId" from seat_holder h join seat s on s.id = h.seat_id
@@ -36,24 +37,29 @@ async function mySeat(db: Database, me: Me, today: string): Promise<{ id: number
   return seat ?? null;
 }
 
-export async function rxDay(db: Database, me: Me): Promise<RxDay> {
-  // Anyone in the prescription business reads his own day: an Rx CHC's, and a lead's or head's own
-  // (29 Nov, the full check: Javed's "My own day" from Team today was refused, its MY DOCTORS tile
-  // had no number). Only his own: every row below is his (his seat's list, his customers, his visits,
-  // his cases); changing a list stays the Rx CHC's (setTier).
-  if (me.channel?.code !== "RX") throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
-  const today = todayManila();
+/** The doctors of one's day: those on the seat's list, those one added and those of one's area,
+ *  and `more` doctors asked for by their record (My doctors' list adds those bought through the
+ *  seats in view, 29 Nov), each with the month's visits against what his tier asks, his last and
+ *  next visit, his last order and refill ("count both") and the light. The order: the list's tiers
+ *  first, then by name. */
+export async function dayDoctors(
+  db: Database,
+  me: Me,
+  seat: { id: number; areaId: number | null } | null,
+  today: string,
+  more: number[] = [],
+): Promise<RxDay["doctors"]> {
   const first = `${today.slice(0, 7)}-01`;
   const prevFirst = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
-  const seat = await mySeat(db, me, today);
   const areaId = seat?.areaId ?? me.area?.id ?? null;
   type DoctorRow = Omit<RxDay["doctors"][number], "due" | "light">;
   const doctors = await rows<DoctorRow>(
     db,
     sql`with pool as (
-        select c.id from customer c where c.active and c.kind = 'doctor'
+        select c.id from customer c where (c.active and c.kind = 'doctor'
           and (c.added_by = ${me.id} ${areaId ? sql`or c.area_id = ${areaId}` : sql``}
-            or c.id in (select customer_id from doctor_list where seat_id = ${seat?.id ?? 0} and ended_at is null))
+            or c.id in (select customer_id from doctor_list where seat_id = ${seat?.id ?? 0} and ended_at is null)))
+          ${more.length ? sql`or c.id in (${sql.join(more.map((id) => sql`${id}`), sql`, `)})` : sql``}
       ),
       -- Each order that counts for the doctor, by its day, from the moment it is placed (28 Nov,
       -- PLAN 31: one waiting at Management said "No order yet"): what he bought and what the
@@ -63,6 +69,7 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
         from (select distinct cid, d from days) x),
       s as (select cid, max(d) as last,
           greatest(7, coalesce(percentile_cont(0.5) within group (order by gap) filter (where gap is not null and rn <= 7), 28))::float8 as usual,
+          count(gap) filter (where rn <= 7)::int as gaps,
           bool_or(d between ${prevFirst}::date and (${first}::date - 1)) as "lastMonth", bool_or(d >= ${first}::date) as "thisMonth"
         from g group by cid),
       -- The refill day set by hand (customers/reorders.ts): it counts until the doctor's next order.
@@ -79,6 +86,8 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
         coalesce((select bool_and(x.sent) from days x where x.cid = c.id and x.d = r.last), false) as "lastSent",
         case when r.last is null then null else to_char(coalesce(r."setOn", r.last + round(r.usual)::int), 'YYYY-MM-DD') end as "refillOn",
         (r."setOn" is not null) as "refillSet",
+        -- His usual gap, when his own orders give one (the doctor master's "every 7 days").
+        case when r.gaps > 0 then round(r.usual)::int end as "usualGap",
         coalesce(r."lastMonth", false) as "lastMonth", coalesce(r."thisMonth", false) as "thisMonth"
       from pool join customer c on c.id = pool.id
         left join doctor_list l on l.customer_id = c.id and l.seat_id = ${seat?.id ?? 0} and l.ended_at is null
@@ -86,11 +95,23 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
       order by l.tier nulls last, lower(c.name), c.id`,
   );
   const soon = addDays(today, 2);
-  const withLight = doctors.map((doctor) => ({
+  return doctors.map((doctor) => ({
     ...doctor,
     due: doctor.tier ? TIER_VISITS[doctor.tier as 1 | 2 | 3] : 0,
     light: (doctor.refillOn && doctor.refillOn <= soon ? "red" : doctor.lastMonth && !doctor.thisMonth ? "yellow" : "green") as "red" | "yellow" | "green",
   }));
+}
+
+export async function rxDay(db: Database, me: Me): Promise<RxDay> {
+  // Anyone in the prescription business reads his own day: an Rx CHC's, and a lead's or head's own
+  // (29 Nov, the full check: Javed's "My own day" from Team today was refused, its MY DOCTORS tile
+  // had no number). Only his own: every row below is his (his seat's list, his customers, his visits,
+  // his cases); changing a list stays the Rx CHC's (setTier).
+  if (me.channel?.code !== "RX") throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
+  const today = todayManila();
+  const first = `${today.slice(0, 7)}-01`;
+  const seat = await mySeat(db, me, today);
+  const withLight = await dayDoctors(db, me, seat, today);
   const [chase, pap] = await Promise.all([
     // To chase (29 Nov, the designer's My doctors): the doctors who ordered last month and not yet
     // this month through his own seat, by both ways, the most first: the very query of Javed's

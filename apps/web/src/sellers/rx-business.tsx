@@ -15,15 +15,19 @@
 // 29 Nov, later (Aryan: "My doctors and My prescriptions: why two separate pages?"): an Rx CHC's own
 // is the Prescriptions part of My doctors (MyPrescriptions, the same figures); /rx/business opens it
 // there. A lead's or head's Prescription sales stays here.
+//
+// 29 Nov, night (the doctor master): the Prescriptions part keeps its month report; its two doctor
+// lists are My doctors' bars now (each doctor's month by way, 12 months and not paid yet on his
+// bar), and a doctor's name opens his page.
 
-import type { HqDoctor, KpiPanel, MyHqDoctors, RxBusiness } from "@2mg/api/types";
+import type { KpiPanel, MyHqDoctors, RxBusiness } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
-import { type DoctorWay, DoctorWays, History, TopDoctors } from "../team/headquarters";
+import { History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 
@@ -153,9 +157,10 @@ function Business({ data, compact, own }: { data: RxBusiness; compact?: boolean;
 
       {w.people.length > 1 && <EachHq data={data} />}
 
-      {/* A MedRep's own page: their HQ's two doctor lists, which hold every doctor the top list
-          named (28 Nov, PLAN 31); a lead's keeps the top doctors of all HQs. */}
-      {own ? <MyHqDoctorsSection /> : <TopDoctors data={data} compact={compact} />}
+      {/* A MedRep's own page: their HQ's two doctor lists are My doctors' bars now (the doctor
+          master, 29 Nov), each doctor's month by way on his bar; what neither list held, the orders
+          of a doctor's way with no doctor named, is said here. A lead's keeps the top doctors of all HQs. */}
+      {own ? <NoDoctorNamed /> : <TopDoctors data={data} compact={compact} />}
     </div>
   );
 }
@@ -203,9 +208,11 @@ function PlacedInvoiced({ data, own }: { data: RxBusiness; own?: boolean }) {
 }
 
 /** The doctors "Doctors prescribing" and "New doctors" count, by name (29 Nov: "New doctors 4" named
- *  nobody), the new ones marked; a name pressed opens all their orders. */
+ *  nobody), the new ones marked; a name pressed opens all their orders. On a MedRep's own, a doctor
+ *  on file opens his page, the doctor master (29 Nov); a name typed on an older order, his orders. */
 function DoctorsThisMonth({ data, own }: { data: RxBusiness; own?: boolean }) {
   const [doctor, setDoctor] = useState<{ key: string; name: string } | null>(null);
+  const navigate = useNavigate();
   const list = data.doctorsMonth ?? [];
   const fresh = list.filter((one) => one.isNew).length;
   return (
@@ -218,7 +225,9 @@ function DoctorsThisMonth({ data, own }: { data: RxBusiness; own?: boolean }) {
           <li key={one.key}>
             <button
               type="button"
-              onClick={() => setDoctor({ key: one.key, name: one.name })}
+              onClick={() =>
+                own && one.customerId ? navigate(`/customers/${one.customerId}`, { state: { from: MY_PRESCRIPTIONS } }) : setDoctor({ key: one.key, name: one.name })
+              }
               title={`${one.prc ? `PRC ${one.prc} · ` : ""}${count(one.orders, "order")} · ${exactPeso(one.value)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-left text-[12.5px] font-medium text-slate-800 hover:bg-slate-50"
             >
@@ -238,27 +247,20 @@ function DoctorsThisMonth({ data, own }: { data: RxBusiness; own?: boolean }) {
   );
 }
 
-/** A MedRep's own HQ's doctors (Aryan, 28 Nov, PLAN 31): the two lists their head sees when he
- *  presses their HQ on Headquarters, the doctors who sent patients and those who bought, each with
- *  the month's and the year's orders and what is still pending; a doctor pressed opens all their
- *  orders through the HQ. */
-function MyHqDoctorsSection() {
+/** A MedRep's HQ's orders of a doctor's way with no doctor named (in no doctor's bar on My doctors,
+ *  yet in the way's figures above), as his head's HQ lists say them at their foot; nothing when
+ *  every such order names its doctor. */
+function NoDoctorNamed() {
   const query = useQuery({ queryKey: ["headquarters", "mine", "doctors"], queryFn: () => api<MyHqDoctors>("/api/headquarters/mine/doctors") });
-  const [doctor, setDoctor] = useState<(HqDoctor & { way: DoctorWay | null }) | null>(null);
-  const data = query.data;
+  const none = query.data?.noDoctor;
+  if (!none || (none.referral.orders === 0 && none.dispense.orders === 0)) return null;
+  const line = (label: string, part: MyHqDoctors["noDoctor"]["referral"]) =>
+    part.orders > 0 ? `${label}: ${count(part.orders, "order")} (${shortPeso(part.value)}) in 12 months, ${part.month.orders ? `${shortPeso(part.month.value)} this month` : "none this month"}` : null;
   return (
-    <section aria-label="My HQ's doctors" className={`${CARD} min-w-0 px-4 py-4 sm:px-5`}>
-      <h2 className="text-[15px] font-semibold text-slate-900">{data?.hq ? `${data.hq} · my doctors` : "My doctors"}</h2>
-      <p className="mt-0.5 text-[12px] text-slate-500">
-        The patients each doctor sent and what each bought, as your head sees your HQ. Press a doctor for all their orders.
-      </p>
-      {data ? (
-        <DoctorWays data={data} monthWord={null} onDoctor={(one, way) => setDoctor({ ...one, way })} />
-      ) : (
-        <p className="mt-3 text-[13px] text-slate-500">{query.isError ? "Your doctors couldn't be read." : "Reading your doctors…"}</p>
-      )}
-      {doctor && <History doctor={doctor} way={doctor.way} onClose={() => setDoctor(null)} mine />}
-    </section>
+    <p className={`${CARD} px-4 py-3 text-[12.5px] text-slate-600`}>
+      With no doctor named, so on no doctor's bar:{" "}
+      {[line("Doctor referral", none.referral), line("Doctor dispense", none.dispense)].filter(Boolean).join(" · ")}.
+    </p>
   );
 }
 

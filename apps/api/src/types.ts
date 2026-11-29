@@ -6631,6 +6631,9 @@ export type RxDay = {
     thisMonth: boolean;
     /** Red: refill within 48 hours or late; yellow: missing from last month; green: the rest. */
     light: "red" | "yellow" | "green";
+    /** His usual days between orders, when his own orders give one (the doctor master, 29 Nov:
+     *  "every 7 days"); null when it is the 28 days taken for a doctor with one order day. */
+    usualGap?: number | null;
   }[];
   /** To chase (29 Nov): the doctors who ordered last month and not yet this month through the seat,
    *  both ways, last month's value the most first: Javed's Doctors card's list for this HQ. */
@@ -6678,6 +6681,98 @@ export type RxChase = {
   lastOn: string;
   value: number;
   orders: number;
+};
+
+/** My doctors' parts of the list (the doctor master, 29 Nov): every doctor, those behind on visits
+ *  (to see), refill due (the route's red), buying dropped (To chase's query), not paid yet, new
+ *  (first order with us this month), not on my list. */
+export type RxDoctorChip = "all" | "toSee" | "refillDue" | "dropped" | "notPaid" | "new" | "notListed";
+/** How a doctor buys: his clinic's own orders (dispense), the patients he sent (referral), both. */
+export type RxBuyWay = "dispense" | "referral" | "both";
+
+/** My doctors, the list (the doctor master, Aryan 29 Nov: "a separate section for doctors, with the
+ *  list of all doctors and the relevant info on each one's bar"): one bar per doctor on the seat's
+ *  list or bought through the seats in view (a MedRep's own HQ; a head's team) in the last 12
+ *  months. Money is whole centavos; each doctor's figures are Headquarters' rows for those seats
+ *  (team/headquarters.ts doctorOrdersWithPending, by the doctor's key). */
+export type RxDoctorList = {
+  today: string;
+  /** This month ("2026-11"). */
+  month: string;
+  /** Whether the one reading keeps the list (sets a doctor's visits a month); a lead or head
+   *  reads his own day only. */
+  keepsList: boolean;
+  summary: {
+    doctors: number;
+    /** On my list (with visits a month). */
+    listed: number;
+    /** The listed doctors' visits this month: done (each at most his visits a month) of due, and
+     *  how many doctors at 4, 2 and 1 a month. */
+    visits: { done: number; due: number; four: number; two: number; one: number };
+    dispense: { value: number; orders: number; doctors: number };
+    /** The patients sent this month (each once), and the part a guarantee letter pays. */
+    referral: { value: number; orders: number; patients: number; byLetter: number };
+    /** Not paid yet over the 12 months (money paid in advance and being checked by Finance apart),
+     *  the doctors it is on, and the agencies' part (guarantee letters). */
+    notPaid: { value: number; doctors: number; agencies: number };
+  };
+  /** Each part's count: the very bars whose `in` names it. */
+  counts: Record<RxDoctorChip, number>;
+  /** The doctors by how they bought in the 12 months. */
+  ways: Record<RxBuyWay, number>;
+  /** The bars, the one needing him most first (the route's order: refill due, buying dropped, behind
+   *  on visits; then the most bought in 12 months). */
+  doctors: RxDoctorBar[];
+};
+
+export type RxDoctorBar = {
+  /** The doctor's key (rx/doctors.ts doctorKey: "cus:<id>"; a name typed on a Zoho order as written). */
+  key: string;
+  /** His record; null for a name typed on a Zoho order (no page: his orders open instead). */
+  customerId: number | null;
+  name: string;
+  prc: string | null;
+  /** The hospital he works at, when on file. */
+  hospital: string | null;
+  city: string | null;
+  phone: string | null;
+  /** On the seat's list: the tier as kept (1, 2, 3) and its visits a month (4, 2, 1); null when not. */
+  tier: 1 | 2 | 3 | null;
+  perMonth: number | null;
+  /** His visits this month by the one reading, the last visit (anyone's) and the next planned. */
+  visits: number;
+  lastVisit: string | null;
+  nextVisit: string | null;
+  /** This month through the seats: his clinic's orders, and the patients he sent (each once). */
+  month: { dispense: { value: number; orders: number }; referral: { value: number; orders: number; patients: number } };
+  /** The 12 months to the day, both ways together (Headquarters' two lists added). */
+  year: number;
+  /** The last six months, his clinic's and his patients', oldest first. */
+  months: { month: string; dispense: number; referral: number }[];
+  /** How he buys now: this month's way against last month's (doctor-months.ts howHeBuys); `last`,
+   *  the way of his latest month with orders when none came this month. */
+  buys: { now: RxBuyWay | "none"; before: RxBuyWay | "none"; last: RxBuyWay | null };
+  /** How he bought in the 12 months (the Way filter); null with no order. */
+  ways: RxBuyWay | null;
+  /** His refill (the route's rule): the day, set by hand or by his usual gap, and its light. */
+  refillOn: string | null;
+  refillSet: boolean;
+  usualGap: number | null;
+  light: "red" | "yellow" | "green";
+  /** Buying dropped: ordered last month, not yet this month through the seats (To chase's query),
+   *  last month's value and orders. */
+  dropped: { value: number; orders: number } | null;
+  /** Still owed on his orders of the 12 months: not paid yet, and money paid in advance that Finance
+   *  is checking (not "not paid"); the agencies' part of the not paid. */
+  notPaid: number;
+  withFinance: number;
+  agencies: number;
+  /** His guarantee-letter patients: the PAP cases naming him in the 12 months, not closed as lost. */
+  pap: number;
+  /** His first order with us (anywhere) came this month, through the seats. */
+  isNew: boolean;
+  /** The parts of the list he is in. */
+  in: RxDoctorChip[];
 };
 
 /** Patient Care Groups: enrolled by the Rx CHC, first contact by MD Telesales within 15 minutes. */
