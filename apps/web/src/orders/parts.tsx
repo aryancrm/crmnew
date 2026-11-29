@@ -171,6 +171,7 @@ export function ReasonDialog({
   what,
   initial = "",
   financeHold = false,
+  seller = null,
   choices = [],
   presets = [],
   onClose,
@@ -182,8 +183,10 @@ export function ReasonDialog({
   choices?: { status: OrderStatus; label: string }[];
   /** A reason already written (holding for money owed). */
   initial?: string;
-  /** Finance holds it: screenshots (the bank, the slip) go with the reason, for the MedRep. */
+  /** Finance holds it: screenshots (the bank, the slip) go with the reason, for the seller. */
   financeHold?: boolean;
+  /** Who sold it (a MedRep, or the Online desk's agent): whom Finance's screenshots go to. */
+  seller?: string | null;
   /** Reasons to pick with one press (Dispatch's hold, the hub's list); anything else is typed. */
   presets?: string[];
   onClose: () => void;
@@ -282,7 +285,9 @@ export function ReasonDialog({
         {withShots && (
           <div className="flex flex-col gap-1.5">
             <div className="text-xs font-medium text-slate-600">
-              Screenshots for the MedRep (up to 5)
+              {/* Whoever sold it gets them, a MedRep or the Online desk's agent (29 Nov, the full
+                  check: "for the MedRep" on an Online desk order). */}
+              Screenshots for {seller ? `${seller}, who sold it` : "the seller"} (up to 5)
             </div>
             {shots.length > 0 && (
               <ul className="flex flex-col gap-1 text-[13px]">
@@ -345,7 +350,17 @@ export function ReasonDialog({
 }
 
 /** The orders table with its search and filters. The filters live in the address. */
-export function OrdersTable({ title }: { title: string }) {
+export function OrdersTable({
+  title,
+  keep = [],
+  sellerLabel = "MedRep",
+}: {
+  title: string;
+  /** Parts of the address Clear filters keeps (the Online desk's tab, ?desk=1). */
+  keep?: string[];
+  /** What the seller's column is called (the Online desk's "Sold by"). */
+  sellerLabel?: string;
+}) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [typed, setTyped] = useState(params.get("q") ?? "");
@@ -409,7 +424,7 @@ export function OrdersTable({ title }: { title: string }) {
           />
           <input
             aria-label="Search orders"
-            placeholder="Search order, customer or MedRep"
+            placeholder={`Search order, customer or ${sellerLabel === "MedRep" ? "MedRep" : "seller"}`}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             className="field pl-9"
@@ -435,7 +450,7 @@ export function OrdersTable({ title }: { title: string }) {
             value={params.get("medrep") ?? ""}
             onChange={(event) => set({ medrep: event.target.value })}
           >
-            <option value="">All MedReps</option>
+            <option value="">{sellerLabel === "MedRep" ? "All MedReps" : "Everyone"}</option>
             {data.medreps.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}
@@ -466,7 +481,12 @@ export function OrdersTable({ title }: { title: string }) {
             variant="quiet"
             onClick={() => {
               setTyped("");
-              setParams({}, { replace: true });
+              const kept = new URLSearchParams();
+              for (const key of keep) {
+                const value = params.get(key);
+                if (value) kept.set(key, value);
+              }
+              setParams(kept, { replace: true });
             }}
           >
             Clear filters
@@ -488,7 +508,7 @@ export function OrdersTable({ title }: { title: string }) {
               <tr>
                 <th>Order ID</th>
                 <th>Customer</th>
-                <th>MedRep</th>
+                <th>{sellerLabel}</th>
                 <th>Status</th>
                 <th className="num">Total</th>
                 <th>Date</th>

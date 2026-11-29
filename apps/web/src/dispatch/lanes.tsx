@@ -459,7 +459,7 @@ function WorkCard({
             ))}
           </ul>
         ) : (
-          <p className="text-[11px] text-slate-500">{count(card.pieces)} pieces in the box</p>
+          <p className="text-[11px] text-slate-500">{count(card.pieces)} {card.pieces === 1 ? "piece" : "pieces"} in the box</p>
         ))}
 
       {lane === "road" && (

@@ -24,7 +24,7 @@ import { buyerLabel, todayManila } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inventory/service";
 import { notify } from "../notify/service";
 import { PAP_CHANNEL, reliefPrice, SOURCE_LABEL } from "../online/rules";
-import { inForce, loginDomain } from "../org/service";
+import { creditedTo, inForce, loginDomain } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { releaseOrderPoints } from "../points/service";
 import { releaseReservationOf } from "../points/website";
@@ -65,7 +65,7 @@ import type {
   PaymentTerms,
   Vat,
 } from "../types";
-import { stuckNow } from "./clock";
+import { passMinutes, stuckNow } from "./clock";
 import {
   CHANNEL_DIVISION,
   DIVISIONS,
@@ -153,13 +153,24 @@ function seen(me: Me): SQL {
   if (me.role === "team_lead" || me.role === "manager")
     return sql`(o.medrep_id in (select id from team) or o.raised_by in (select id from team)
       or o.seat_id in (select s.id from seat s where s.boss_id in (select id from team)))`;
-  // The Online desk works every case's order, whoever on it placed it.
+  // The Online desk works every case's order, whoever on it placed it; and, as a MedRep, what was
+  // sold from the seat it sits in, before its time too (an order credited to her is one she opens).
   if (me.role === "online")
-    return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.lead_id is not null)`;
+    return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.lead_id is not null
+      or o.seat_id in (select h.seat_id from seat_holder h where h.person_id = ${me.id} and ${inForce("h", todayManila())}))`;
   // A MedRep also sees what was sold from the seat they sit in or cover, before their time too.
   return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.seat_id in (select h.seat_id from seat_holder h
     where h.person_id = ${me.id} and ${inForce("h", todayManila())}))`;
 }
+
+/** An order (alias `o`) that is this person's own: an Online desk agent's are the ones credited to
+ *  her seat (whoever holds it today, creditedTo), as her Home's order boxes count them, never the
+ *  desk's other cases' orders (29 Nov, the full check); anyone else's, the ones they sold or placed
+ *  themselves, as Collections counts a seller's own. */
+export const ownOrderSql = (me: Me): SQL =>
+  me.role === "online"
+    ? sql`(${creditedTo(todayManila())} = ${me.id})`
+    : sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id})`;
 
 /** May this person read this order (their own, their team's, a case's for the Online desk, any for
  *  the desks that see every order)? Used to open an order's invoice from the order. */
@@ -522,6 +533,13 @@ async function papersOf(db: Runner, orderIds: number[]): Promise<Map<number, Pap
 
 type Money = { owed: number; overdue: number; days: number };
 
+/** The customer of an order (alias `o`) bought before it: an earlier order placed here (not
+ *  cancelled), or an invoice in Zoho's history. Such a customer isn't new, whether checked or not. */
+const returningSql = sql`(exists (select 1 from sales_order p where p.customer_id = o.customer_id and p.id <> o.id
+    and p.status not in ('draft', 'cancelled') and coalesce(p.submitted_at, p.created_at) < coalesce(o.submitted_at, o.created_at))
+  or exists (select 1 from book_doc d where d.customer_id = o.customer_id and d.kind = 'invoice' and d.zoho_id is not null
+    and d.status not in ('void', 'draft') and d.voided_at is null))`;
+
 /** What the system found on an order: lower prices, short stock, a customer to look at, money
  *  the customer owes. `money` is left out once the order has its own invoice. */
 function findingsOf(
@@ -536,6 +554,8 @@ function findingsOf(
     patientOrder?: boolean;
     /** What the MedRep wrote on the order: Management reads it before approving. */
     note?: string | null;
+    /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
+    returning?: boolean;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
 ): OrderFinding[] {
@@ -681,12 +701,19 @@ function findingsOf(
       decide: `${cold.join(", ")} kept cold: add the styro box and its price`,
       text: `${cold.join(", ")} must be kept cold: no styro box on the order yet. Add the box and what the cold chain costs.`,
     });
+  // What it means is "not checked yet" (29 Nov, the full check: a returning patient's order read
+  // "New customer", while "New customers" counts a first invoiced order, decision 7): said so;
+  // only a customer who never bought before is also called new.
   if (customer.review === "to_review")
     found.push({
       kind: "customer",
-      short: "New customer",
-      decide: "a new customer, details not checked yet",
-      text: "New customer: Management hasn't checked its details yet",
+      short: "Not checked yet",
+      decide: customer.returning
+        ? "the customer's details, not checked yet"
+        : "a new customer, details not checked yet",
+      text: customer.returning
+        ? "Not checked yet: Management hasn't checked this customer's details"
+        : "New customer: Management hasn't checked its details yet",
     });
   if (customer.licenceExpired)
     found.push({
@@ -870,7 +897,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
   });
 }
 
-type CardRow = Omit<OrderCard, "statusLabel" | "lines" | "items" | "findings" | "step" | "next" | "hq"> & {
+type CardRow = Omit<OrderCard, "statusLabel" | "lines" | "items" | "findings" | "step" | "next" | "hq" | "missingPapers"> & {
   /** The territory of the seat it was placed from (none for a lead's seat), for its HQ. */
   seatArea: string | null;
   review: string;
@@ -878,6 +905,14 @@ type CardRow = Omit<OrderCard, "statusLabel" | "lines" | "items" | "findings" | 
   creditLimit: number | null;
   leadId: number | null;
   gl: boolean;
+  /** Why a prescription Division's order has none (the order form's words). */
+  noRxReason: string | null;
+  /** The customer's own lasting papers (an ID, a business's permits), as the order's page counts them. */
+  customerPapers: CustomerPaperKind[];
+  /** A medicine on it needs a prescription. */
+  rx: boolean;
+  /** The customer bought before: not a new customer. */
+  returning: boolean;
 };
 
 /** An order's Online case (alias `o`), and whether it rides on a guarantee letter. */
@@ -909,7 +944,15 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns},
   (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea",
   -- The doctor named on it and where it came from: a referral's card names who sent the patient (29 Nov).
-  (select dr.name from customer dr where dr.id = o.doctor_id) as doctor, o.source`;
+  (select dr.name from customer dr where dr.id = o.doctor_id) as doctor, o.source,
+  -- What the order's page reads its papers from (29 Nov, the full check: the cards said "4 of 4 fine"
+  -- and "Papers on file" where the page said "No Prescription"): the same paper list, worked out below.
+  o.no_rx_reason as "noRxReason",
+  (select coalesce(array_agg(distinct f.kind), '{}') from customer_file f where f.customer_id = c.id and f.active) as "customerPapers",
+  exists (select 1 from order_item i join medicine m on m.id = i.medicine_id where i.order_id = o.id and m.rx) as rx,
+  -- Delivered and paid is complete (the order's page and its road); delivered alone isn't.
+  exists (select 1 from invoice i where i.order_id = o.id and i.status = 'paid') as paid,
+  ${returningSql} as returning`;
 
 const cardFrom = sql`from sales_order o ${rowJoins}
   left join channel ch on ch.id = o.channel_id
@@ -1026,7 +1069,7 @@ async function toCards(
       : all;
   };
   return found.map((row) => {
-    const { review, licenceExpired, gl, seatArea, ...shown } = row;
+    const { review, licenceExpired, gl, seatArea, noRxReason, customerPapers, rx, returning, ...shown } = row;
     const { heldFrom, creditLimit } = row;
     const own = items.filter((item) => item.orderId === row.id);
     const onFile = papers.get(row.id) ?? [];
@@ -1038,6 +1081,29 @@ async function toCards(
       atFinance ||
       (row.status === "on_hold" &&
         (!heldFrom || heldFrom === "pending_approval" || FINANCE_STATUSES.includes(heldFrom)));
+    // The papers its page says are missing, by the very list the page reads (paperList): the card
+    // says what the page says (29 Nov, the full check), while the papers are Management's and
+    // Finance's question (past Finance the page's road counts them read). The slip and the delivery
+    // receipt are the money's and Dispatch's, said on their own steps.
+    const missingPapers = before
+      ? paperList(
+          {
+            kind: row.customerKind,
+            terms: row.paymentTerms,
+            days: row.paymentDays,
+            patient: row.customerKind === "patient" || row.patientOrder,
+            rx,
+            source: row.source ?? null,
+            type: row.orderType,
+            division: row.division,
+            noRxReason,
+          },
+          onFile,
+          lastingPapersOf(row.customerKind, customerPapers ?? []),
+        )
+          .filter((paper) => paper.needed && !paper.onFile && paper.kind !== "payment_proof" && paper.kind !== "dr")
+          .map((paper) => paper.label)
+      : [];
     const found = before
       ? findingsOf(
           own,
@@ -1050,6 +1116,7 @@ async function toCards(
             patientOrder: row.patientOrder,
             // An Online case's order carries the case's label as its note, not anyone's words.
             note: row.leadId ? null : row.note,
+            returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
         )
@@ -1084,6 +1151,7 @@ async function toCards(
       })),
       findings,
       papers: onFile,
+      missingPapers,
       step: flagged ? STEP_OF[heldFrom ?? "pending_approval"] : STEP_OF[row.status],
       next: nextLine(viewer, row, findings),
     };
@@ -1268,8 +1336,13 @@ export async function myOrders(
     filter.stage && filter.stage in MY_STAGES ? (filter.stage as MyOrderStage) : "all";
   const page = Math.max(1, Math.floor(filter.page ?? 1) || 1);
   const pageSize = 20;
+  // An Online desk agent's own orders are the ones she sold (credited to her seat), as her Home
+  // counts them (29 Nov, the full check: Mary Jane's "All 7" held Rachelle's 500056 and 500070
+  // beside her Home's 5). The desk's other orders, every case's, which she may open, are the desk's
+  // own tab (the order list, /api/orders), never counted as hers.
+  const reader = me.role === "online" && !me.unit ? sql`${seen(me)} and ${ownOrderSql(me)}` : seen(me);
   // One seat of the team (a lead's person page): everything below reads only its orders.
-  const seatScope = filter.seat ? sql`${seen(me)} and o.seat_id = ${filter.seat}` : seen(me);
+  const seatScope = filter.seat ? sql`${reader} and o.seat_id = ${filter.seat}` : reader;
   // One person of the team (28 Nov, the walk: Team today → Marwin → his orders opened all eight of
   // the business): only the orders they sold, the counts and the Divisions too. Still within what
   // the reader may see.
@@ -1292,7 +1365,7 @@ export async function myOrders(
   const narrowed = (base: SQL) => {
     // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
     // Online desk otherwise works every case's order, 28 Nov, Codex's review).
-    const ownScope = filter.own ? sql`${base} and (o.medrep_id = ${me.id} or o.raised_by = ${me.id})` : base;
+    const ownScope = filter.own ? sql`${base} and ${ownOrderSql(me)}` : base;
     const byDivisionScope = division ? sql`${ownScope} and o.division = ${division}` : ownScope;
     // Cash on delivery on its way, as Collections' "On delivery" line counts it (28 Nov): an open
     // cash-on-delivery invoice on an order not delivered yet.
@@ -1504,10 +1577,12 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       ltoType: string | null;
       licenceIssued: string | null;
       customerPapers: CustomerPaperKind[];
+      /** The customer bought before: not a new customer (29 Nov). */
+      returning: boolean;
     }
   >(
     db,
-    sql`${team(me)} select ${rowColumns}, ${caseColumns}, c.kind as "customerKind", c.code as "customerCode", c.city as "customerCity", c.review as "customerReview",
+    sql`${team(me)} select ${rowColumns}, ${caseColumns}, ${returningSql} as returning, c.kind as "customerKind", c.code as "customerCode", c.city as "customerCity", c.review as "customerReview",
         -- Who the customer is, for Management's check of a new one (23 Nov): its phone, who added it and when.
         c.phone as "customerPhone", (select ap.name from person ap where ap.id = c.added_by) as "customerAddedBy",
         to_char(c.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "customerAddedOn",
@@ -1600,8 +1675,10 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     ),
     rows<{ status: OrderStatus; enteredAt: string; leftAt: string | null; minutes: number }>(
       db,
+      // A desk's time in office hours, the road's on the clock: Speed's rule, which the Homes count
+      // with too (29 Nov, the full check: 2MG-500043 read "waiting 5h" on a Sunday).
       sql`select s.status, ${iso("s.entered_at")} as "enteredAt", ${iso("s.left_at")} as "leftAt",
-          round(extract(epoch from (coalesce(s.left_at, now()) - s.entered_at)) / 60)::int as minutes
+          round(${passMinutes(sql`s.status`, sql`s.entered_at`, sql`coalesce(s.left_at, now())`)})::int as minutes
         from order_step s where s.order_id = ${id} order by s.entered_at, s.id`,
     ),
     rows<Omit<OrderVersion, "kindLabel" | "byRole"> & { role: Role | null; channel: string | null }>(
@@ -1631,6 +1708,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     ltoType,
     licenceIssued,
     customerPapers,
+    returning,
     ...shown
   } = order;
   const onFile = [...new Set(papers.map((paper) => paper.kind))];
@@ -1661,6 +1739,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       patientOrder: order.patientOrder,
       // An Online case's order carries the case's label as its note, not anyone's words.
       note: order.leadId ? null : order.note,
+      returning,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
     // Management approved it, left out).

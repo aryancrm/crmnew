@@ -512,7 +512,10 @@ export function RecordPaymentDialog({
   // patient pays the rest, or it is let go. Finance says who paid each part.
   const about = useQuery({
     queryKey: ["orders", "kind", orderId],
-    queryFn: () => api<{ order: { type: string | null; glAmount: number | null; glNumber: string | null } }>(`/api/orders/${orderId}`),
+    queryFn: () =>
+      api<{ order: { type: string | null; glAmount: number | null; glNumber: string | null; customerKind: string } }>(
+        `/api/orders/${orderId}`,
+      ),
   });
   const invDetail = useQuery({
     queryKey: ["finance", "invoice-tax-base", invoiceId],
@@ -525,6 +528,10 @@ export function RecordPaymentDialog({
   const grossInv = inv?.total ?? balance;
 
   const gl = about.data?.order.type === "gl";
+  // A patient pays in money (29 Nov, the full check: a patient's cash offered BIR 2307 codes,
+  // retention and deductions): those are a business's, so not shown; a letter's shortfall may
+  // still be let go. The server refuses them for a patient too.
+  const patient = about.data?.order.customerKind === "patient";
   const letter = about.data?.order.glAmount ?? null;
   const [payer, setPayer] = useState<"agency" | "patient">("agency");
   const typed = amount.trim() ? centavos(amount) : 0;
@@ -609,6 +616,7 @@ export function RecordPaymentDialog({
           onChange={setAmount}
           error={money.at("amount")}
         />
+        {!patient && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
             <span className="font-semibold text-slate-700">Applicable BIR Tax Code (ATC — Form 2307)</span>
@@ -661,6 +669,8 @@ export function RecordPaymentDialog({
             </Field>
           </div>
         </div>
+        )}
+        {!patient && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Contract retention held (optional — Retention Receivable)" error={money.at("retention")}>
             {(field) => (
@@ -699,6 +709,8 @@ export function RecordPaymentDialog({
             )}
           </Field>
         </div>
+        )}
+        {(!patient || gl) && (
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={gl ? "Let go / deducted (optional)" : "Deducted by them (optional)"} error={money.at("deducted")}>
             {(field) => (
@@ -717,11 +729,16 @@ export function RecordPaymentDialog({
               <select {...field} className={INPUT} disabled={!deducted.trim()} value={deductionKind} onChange={(event) => setDeductionKind(event.target.value)}>
                 <option value="">Pick…</option>
                 {gl && <option value="gl_waived">Guarantee letter shortfall let go</option>}
-                <option value="penalty">Penalty (late delivery, etc.)</option>
-                <option value="near_expiry">Near-expiry goods kept</option>
-                <option value="listing_fee">Listing fee</option>
-                <option value="promo">Promo / rebate</option>
-                <option value="other">Other</option>
+                {/* A buyer's deductions are a business's: a patient's letter only lets its shortfall go. */}
+                {!patient && (
+                  <>
+                    <option value="penalty">Penalty (late delivery, etc.)</option>
+                    <option value="near_expiry">Near-expiry goods kept</option>
+                    <option value="listing_fee">Listing fee</option>
+                    <option value="promo">Promo / rebate</option>
+                    <option value="other">Other</option>
+                  </>
+                )}
               </select>
             )}
           </Field>
@@ -731,6 +748,7 @@ export function RecordPaymentDialog({
             )}
           </Field>
         </div>
+        )}
         {(withheldTyped > 0 || retentionTyped > 0 || deductedTyped > 0) &&
           Number.isFinite(withheldTyped) &&
           Number.isFinite(retentionTyped) &&
@@ -769,17 +787,20 @@ export function RecordPaymentDialog({
               )}
             </Field>
           )}
-          <Field label="Shared slip / batch ID (bulk transfer, optional)" error={money.at("paymentGroupId")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                placeholder="e.g. BDO-BATCH-1127"
-                value={paymentGroupId}
-                onChange={(event) => setPaymentGroupId(event.target.value)}
-              />
-            )}
-          </Field>
+          {/* A bulk transfer for many invoices is a business's way of paying, not a patient's. */}
+          {!patient && (
+            <Field label="Shared slip / batch ID (bulk transfer, optional)" error={money.at("paymentGroupId")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  placeholder="e.g. BDO-BATCH-1127"
+                  value={paymentGroupId}
+                  onChange={(event) => setPaymentGroupId(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
         </div>
         <Field label="Slip (optional)" error={money.at("proofId")}>
           {(field) => (

@@ -7,7 +7,7 @@ import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
 import { keepFile } from "../files/store";
 import { releaseCredit } from "./credit";
-import { awaitingPaymentSql, duesSql, notDueSql, refundsOwedCountSql } from "./dues";
+import { awaitingPaymentSql, duesSql, glWaitingSql, notDueSql, refundsOwedCountSql } from "./dues";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
 import { customerDetail } from "../customers/service";
@@ -15,6 +15,7 @@ import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
+import { AGENCY_SHORT } from "../online/journey";
 import { SOURCE_LABEL } from "../online/rules";
 import { logEvent, peso } from "../orders/events";
 import {
@@ -707,14 +708,27 @@ export async function makeInvoice(
       sql`update sales_order set status = 'ready_for_dispatch', finance_checked_at = now(), finance_checked_by = ${me.id},
           held_from = null, held_role = null, flag_reason = null, updated_at = now() where id = ${orderId}`,
     );
-    const pays =
-      order.terms === "days" ? order.payBy ? `pays by ${order.payBy}` : `pays ${order.days} days after delivery` : "pays on delivery";
+    // A guarantee letter's order is paid by the agency on its claim, after the delivery (29 Nov, the
+    // full check: its line said "the customer pays 60 days after delivery").
+    const [letter] = await rows<{ agency: string | null }>(
+      tx,
+      sql`select coalesce((select g.agency from lead g where g.order_id = o.id and g.road = 'gl' order by g.id desc limit 1),
+          nullif(o.source, ''), '') as agency
+        from sales_order o where o.id = ${orderId}
+          and (o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl'))`,
+    );
+    const agency = letter?.agency ? (AGENCY_SHORT[letter.agency.toLowerCase()] ?? letter.agency.toUpperCase()) : null;
+    const pays = letter
+      ? `${agency ?? "the agency"} pays on its guarantee letter, claimed after the delivery`
+      : `the customer ${
+          order.terms === "days" ? order.payBy ? `pays by ${order.payBy}` : `pays ${order.days} days after delivery` : "pays on delivery"
+        }`;
     await logEvent(
       tx,
       orderId,
       me,
       "status",
-      `Checked by Finance: the customer ${pays}. It goes to Dispatch.${clean(input.note) ? ` ${clean(input.note)}` : ""}`,
+      `Checked by Finance: ${pays}. It goes to Dispatch.${clean(input.note) ? ` ${clean(input.note)}` : ""}`,
       "finance_verified",
     );
     // Made when Management approved; an order approved before that rule gets it now.
@@ -836,10 +850,11 @@ export async function recordPayment(
     const owed = invoice.total - invoice.paid;
     if (owed <= 0)
       throw new Refusal(409, "not_now", `Invoice ${invoice.code} is already paid in full.`);
-    const [cod] = await rows<{ waiting: boolean; awaiting: boolean }>(
+    const [cod] = await rows<{ waiting: boolean; awaiting: boolean; patient: boolean }>(
       tx,
-      sql`select (i.terms = 'cod' and o.status <> 'completed') as waiting, ${awaitingPaymentSql} as awaiting
-        from invoice i join sales_order o on o.id = i.order_id where i.id = ${invoice.id}`,
+      sql`select (i.terms = 'cod' and o.status <> 'completed') as waiting, ${awaitingPaymentSql} as awaiting,
+          (c.kind = 'patient') as patient
+        from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id where i.id = ${invoice.id}`,
     );
     if (cod?.waiting)
       throw new Refusal(
@@ -857,6 +872,17 @@ export async function recordPayment(
     const withheld = Math.max(0, Math.round(input.withheld ?? 0));
     const deducted = Math.max(0, Math.round(input.deducted ?? 0));
     const retention = Math.max(0, Math.round(input.retention ?? 0));
+    // A patient pays in money (29 Nov, the full check: Record payment for a patient's cash offered BIR
+    // 2307 codes, retention and deductions): a business's tax withheld, a hospital's retention and
+    // a buyer's deductions aren't a patient's. Only a guarantee letter's shortfall may be let go.
+    if (cod?.patient) {
+      if (withheld || clean(input.taxAtc) || clean(input.form2307))
+        throw new Refusal(400, "invalid", "A patient doesn't withhold tax: record only the money they paid.", "withheld");
+      if (retention)
+        throw new Refusal(400, "invalid", "A patient's payment has no retention: record only the money they paid.", "retention");
+      if (deducted && input.deductionKind !== "gl_waived")
+        throw new Refusal(400, "invalid", "A patient's payment has no deductions: record only the money they paid.", "deducted");
+    }
     const rawAtc = clean(input.taxAtc)?.toUpperCase() ?? null;
     if (rawAtc && !(rawAtc in CWT_STATUTORY_BP)) {
       throw new Refusal(400, "invalid", `Unknown BIR ATC code: ${rawAtc}.`, "taxAtc");
@@ -1590,10 +1616,20 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
   allow(me, FINANCE_READ_ROLES, "see what customers owe");
   const today = todayManila();
   const found = await rows<
-    Omit<OwedInvoices["rows"][number], "terms"> & { termsKey: string; days: number | null }
+    Omit<OwedInvoices["rows"][number], "terms" | "agency"> & {
+      termsKey: string;
+      days: number | null;
+      /** Advance pay waiting for Finance's money check (finance/dues.ts): not owed, said apart. */
+      checking: boolean;
+      /** A guarantee letter's money the agency hasn't paid yet: the agency's code ("" unnamed). */
+      agencyKey: string | null;
+    }
   >(
     db,
     sql`select i.id::int as "invoiceId", i.code as "invoiceCode", o.id::int as "orderId", o.code as "orderCode",
+        ${awaitingPaymentSql} as checking,
+        case when ${glWaitingSql} then coalesce((select g.agency from lead g where g.order_id = o.id and g.road = 'gl'
+          order by g.id desc limit 1), nullif(o.source, ''), '') end as "agencyKey",
         c.id::int as "customerId", c.name as customer, c.kind, c.city, rep.id::int as "medrepId", rep.name as medrep,
         coalesce(u.name, (select u2.name from seat_holder h join seat s2 on s2.id = h.seat_id join org_unit u2 on u2.id = s2.unit_id
           where h.person_id = o.medrep_id and h.kind = 'holder' order by h.starts_on desc limit 1)) as team,
@@ -1611,17 +1647,20 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
       from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id
         join person rep on rep.id = o.medrep_id
         left join seat s on s.id = o.seat_id left join org_unit u on u.id = s.unit_id
-      -- Advance pay waiting for Finance's check isn't collected here: Finance confirms it there.
-      where i.status = 'open' and i.total > i.paid and not ${awaitingPaymentSql}
+      -- Advance pay waiting for Finance's check isn't collected here: Finance confirms it there. It
+      -- comes back apart, named for what it is (29 Nov, the full check: never as cash on delivery).
+      where i.status = 'open' and i.total > i.paid
       order by (case when i.terms = 'cod' and o.status <> 'completed' then 1 else 0 end),
         "daysLate" desc, (i.total - i.paid) desc
       limit 2000`,
   );
   // Zoho's invoices still unpaid when Zoho was closed (the books): their seller is whoever holds
   // the seat of the customer's area now (else Zoho's salesperson).
-  const zoho = await rows<Omit<OwedInvoices["rows"][number], "terms"> & { termsKey: string; days: number | null }>(
+  const zoho = await rows<
+    Omit<OwedInvoices["rows"][number], "terms" | "agency"> & { termsKey: string; days: number | null; checking: boolean; agencyKey: string | null }
+  >(
     db,
-    sql`select -d.id::int as "invoiceId", d.number as "invoiceCode", null::int as "orderId",
+    sql`select -d.id::int as "invoiceId", d.number as "invoiceCode", null::int as "orderId", false as checking, null as "agencyKey",
         (select string_agg(so.number, ', ') from book_link k join book_doc so on so.id = k.to_doc and so.kind = 'sales_order' where k.from_doc = d.id) as "orderCode",
         c.id::int as "customerId", c.name as customer, c.kind, c.city, h.person_id::int as "medrepId",
         coalesce(p.name, d.fields->>'salesperson_name', d.fields->>'Sales Person', 'Zoho') as medrep, u.name as team,
@@ -1639,8 +1678,11 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
   );
   found.push(...zoho);
   found.sort((a, b) => (a.state === "on_delivery" ? 1 : 0) - (b.state === "on_delivery" ? 1 : 0) || b.daysLate - a.daysLate || b.balance - a.balance);
-  const rowsOut = found.map(({ termsKey, days, ...row }) => ({
+  const shaped = found.map(({ termsKey, days, agencyKey, ...row }) => ({
     ...row,
+    // The agency pays a guarantee letter's money (dues.ts `gl_waiting`): its name, as Collections
+    // says it ("The agency pays: PCSO's guarantee letter"); "" when the order doesn't name it.
+    agency: agencyKey === null ? null : agencyKey ? (AGENCY_SHORT[agencyKey.toLowerCase()] ?? agencyKey.toUpperCase()) : "",
     terms:
       termsKey === "zoho"
         ? "From before"
@@ -1652,10 +1694,16 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
               ? "COD"
               : "Advance",
   }));
+  // Paid in advance, the money not checked by Finance yet: not owed (dues.ts), so apart.
+  const checking = shaped
+    .filter((row) => row.checking)
+    .map(({ checking: _checking, ...row }) => ({ ...row, state: "checking" as const, daysLate: 0 }));
+  const rowsOut = shaped.filter((row) => !row.checking).map(({ checking: _checking, ...row }) => row);
   const counted = rowsOut.filter((row) => row.state !== "on_delivery");
   return {
     today,
     rows: rowsOut,
+    checking,
     totals: {
       owed: counted.reduce((sum, row) => sum + row.balance, 0),
       overdue: counted
@@ -1666,6 +1714,9 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
         .reduce((sum, row) => sum + row.balance, 0),
       invoices: counted.length,
       customers: new Set(counted.map((row) => row.customerId)).size,
+      // Of what is owed, what the agencies pay on guarantee letters (still the company's to collect).
+      agency: counted.filter((row) => row.agency !== null).reduce((sum, row) => sum + row.balance, 0),
+      checking: checking.reduce((sum, row) => sum + row.balance, 0),
     },
   };
 }

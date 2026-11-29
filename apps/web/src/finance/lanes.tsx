@@ -39,7 +39,9 @@ const QUIET =
   "h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
 const termsWord = (card: FinanceOrderCard) =>
-  card.terms === "days"
+  card.gl
+    ? "The agency pays (guarantee letter)"
+    : card.terms === "days"
     ? `${card.paymentDays} days after delivery${card.paymentTerm ? ` (${card.paymentTerm})` : ""}`
     : card.terms === "cod"
       ? "Cash on delivery"

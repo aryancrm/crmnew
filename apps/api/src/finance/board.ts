@@ -12,7 +12,7 @@ import { day, iso } from "../inventory/service";
 import { POINT_CENTAVOS } from "../points/service";
 import type { FinanceBoard, FinanceCollect, FinanceOrderCard, Me } from "../types";
 import { FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
-import { duesSql, notDueSql, refundsOwedCountSql } from "./dues";
+import { awaitingPaymentSql, duesSql, notDueSql, refundsOwedCountSql } from "./dues";
 
 const LANE_SIZE = 100;
 
@@ -22,7 +22,12 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
   const balance = sql`(i.total - i.paid)`;
   // Cash on delivery isn't owed until the goods arrive, nor advance pay until Finance checks it.
   const notYetDue = notDueSql;
-  const onDelivery = sql`(i.terms in ('cod', 'days') and o.status <> 'completed')`;
+  // The Customers owe page's invoices (service.ts owedInvoices): every open one but advance pay
+  // Finance hasn't checked; cash on delivery not delivered yet apart; Zoho's unpaid ones with them.
+  const listed = sql`(i.status = 'open' and i.total > i.paid and not ${awaitingPaymentSql})`;
+  const codToCome = sql`(i.terms = 'cod' and o.status <> 'completed')`;
+  const zohoOpen = sql`(d.kind = 'invoice' and d.zoho_id is not null and d.balance > 0 and d.status not in ('void', 'draft')
+    and exists (select 1 from customer zc where zc.id = d.customer_id))`;
   // Owed: every open invoice but cash on delivery not yet delivered; late: only once it is due
   // (credit counts from delivery). Zoho's unpaid invoices and opening balances count too (Aryan,
   // 17 Nov: Finance checks what the customer already owes, wherever it was billed). The order's
@@ -39,7 +44,9 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
     (select f.id::int from order_file f where f.order_id = o.id and f.active and f.kind = 'payment_proof'
       order by f.at desc, f.id desc limit 1) as "proofId",
     (select f.mime from order_file f where f.order_id = o.id and f.active and f.kind = 'payment_proof'
-      order by f.at desc, f.id desc limit 1) as "proofMime"`;
+      order by f.at desc, f.id desc limit 1) as "proofMime",
+    -- A guarantee letter's order: the agency pays (29 Nov, the full check: "60 days after delivery").
+    (o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl')) as gl`;
   const orderFrom = sql`from sales_order o join customer c on c.id = o.customer_id join person rep on rep.id = o.medrep_id`;
 
   const [check, invoice, collect, money] = await Promise.all([
@@ -70,10 +77,18 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
             and date_trunc('month', p.paid_on) = date_trunc('month', ${today}::date))::float8 as "inMonth",
           (select coalesce(sum(i.total), 0) from invoice i where i.status <> 'cancelled'
             and date_trunc('month', i.issued_on) = date_trunc('month', ${today}::date))::float8 as "invoicedMonth",
-          (select coalesce(sum(dd.balance), 0) from ${duesSql(today)} dd where not dd.on_delivery)::float8 as owed,
-          (select coalesce(sum(dd.balance), 0) from ${duesSql(today)} dd where not dd.on_delivery and dd.late > 0)::float8 as overdue,
+          -- Owed, overdue and on delivery: the very invoices Finance's Customers owe page lists and
+          -- adds up (service.ts owedInvoices), so each figure equals the page it opens (29 Nov, the
+          -- full check: here credit not delivered yet was left out and Zoho's opening balances in).
+          ((select coalesce(sum(i.total - i.paid), 0) from invoice i join sales_order o on o.id = i.order_id
+              where ${listed} and not ${codToCome})
+            + (select coalesce(sum(round(d.balance * d.fx_rate)), 0) from book_doc d where ${zohoOpen}))::float8 as owed,
+          ((select coalesce(sum(i.total - i.paid), 0) from invoice i join sales_order o on o.id = i.order_id
+              where ${listed} and not (i.terms in ('cod', 'days') and o.status <> 'completed') and i.due_on < ${today}::date)
+            + (select coalesce(sum(round(d.balance * d.fx_rate)), 0) from book_doc d
+              where ${zohoOpen} and d.due_date < ${today}::date))::float8 as overdue,
           (select coalesce(sum(i.total - i.paid), 0) from invoice i join sales_order o on o.id = i.order_id
-            where i.status = 'open' and ${onDelivery})::float8 as "onDelivery",
+            where ${listed} and ${codToCome})::float8 as "onDelivery",
           -- Refunds owed, as Finance's Refunds list counts them: a cancelled order's money, and
           -- money paid beyond a bill a return lowered.
           ${refundsOwedCountSql}::int as refunds,

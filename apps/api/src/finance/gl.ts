@@ -29,8 +29,11 @@ const GL_READ_ROLES = ["finance", "admin", "ceo"] as const;
 
 const mayReadAll = (me: Me) => may(me, GL_READ_ROLES);
 
-/** Where its money stands. */
-export function glStage(row: { status: string; owed: number; claimSentOn: string | null; agencyPaid: number }): GlStage {
+/** Where its money stands. Not billed yet (no invoice: Management hasn't approved it, or took its
+ *  approval back) is nobody's debt yet, apart from the billed ones (29 Nov, the full check: an order
+ *  waiting for Management was "Still owed" and "on its way"). */
+export function glStage(row: { status: string; owed: number; claimSentOn: string | null; agencyPaid: number; invoiceId: number | null }): GlStage {
+  if (row.invoiceId === null) return "approve";
   if (row.status !== "completed") return "deliver";
   if (row.owed <= 0) return "done";
   if (row.agencyPaid > 0) return "short";
@@ -52,7 +55,9 @@ async function glRows(db: Database, me: Me, orderId?: number): Promise<GlMoneyRo
         l.id::int as "leadId", l.code as "caseCode", l.agency, coalesce(l.gl_letter_no, o.gl_number) as "letterNo",
         coalesce(l.gl_amount, o.gl_amount)::int as "letterAmount", pap.name as "papBy",
         i.id::int as "invoiceId", i.code as "invoiceCode", coalesce(i.total, o.total)::int as total,
-        coalesce(i.total - i.paid, o.total)::int as owed,
+        -- Owed only once billed: an order with no invoice yet owes nothing (it falls back to nothing,
+        -- not to the order's total).
+        coalesce(i.total - i.paid, 0)::int as owed,
         to_char(o.delivered_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "deliveredOn",
         to_char(l.claim_sent_on, 'YYYY-MM-DD') as "claimSentOn", l.claim_ref as "claimRef",
         (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.payer = 'agency' and p.method <> 'deduction')::int as "agencyPaid",
@@ -89,7 +94,7 @@ async function glRows(db: Database, me: Me, orderId?: number): Promise<GlMoneyRo
 export async function glMoneyList(db: Database, me: Me): Promise<GlMoneyList> {
   if (!mayReadAll(me) && !isPapRep(me)) allow(me, GL_READ_ROLES, "see the guarantee letters' money");
   const all = await glRows(db, me);
-  const counts: GlMoneyList["counts"] = { confirm: 0, deliver: 0, claim: 0, agency: 0, short: 0, done: 0 };
+  const counts: GlMoneyList["counts"] = { confirm: 0, approve: 0, deliver: 0, claim: 0, agency: 0, short: 0, done: 0 };
   for (const row of all) {
     counts[row.stage] += 1;
     if (row.marks.some((mark) => mark.state === "waiting")) counts.confirm += 1;

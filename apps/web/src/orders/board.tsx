@@ -98,6 +98,8 @@ const LOOKS: Partial<Record<Desk, { key: string; label: string }[]>> = {
     { key: "credit", label: "Credit limit" },
   ],
 };
+/** Each desk by name, for whoever reads its queue without working it. */
+const DESK_NAME: Record<Desk, string> = { management: "Management", finance: "Finance", dispatch: "Dispatch" };
 const DESK_HOME: Record<Desk, BoardTab> = {
   management: "needs",
   finance: "needs",
@@ -387,6 +389,8 @@ export function OrdersToCheck({
 
   const finance = data.desk === "finance";
   const dispatch = data.desk === "dispatch";
+  // Whether the one looking works this desk (approves, checks the money, packs).
+  const actsHere = finance ? data.can.finance : dispatch ? data.can.dispatch : data.can.manage;
   // The orders nothing was found on: Management approves them, Finance invoices them, together.
   const clean =
     data.tab === "needs" && (!data.status || (finance && data.status === "ready_for_invoice"))
@@ -625,7 +629,9 @@ export function OrdersToCheck({
                         className="size-3.5 text-emerald-600"
                       />
                     )}
-                    <span>{item.label}</span>
+                    {/* "Needs you" only for whoever works this desk; anyone else (the CEO) reads whom
+                        the orders wait for (29 Nov, the full check). */}
+                    <span>{item.key === "needs" && !actsHere ? `Waiting for ${DESK_NAME[data.desk]}` : item.label}</span>
                     <span
                       className={`inline-grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold text-slate-900 tabular-nums ${selected ? "bg-slate-100" : "bg-white"}`}
                     >
@@ -807,6 +813,7 @@ export function OrdersToCheck({
           financeHold={
             data.desk === "finance" && ["finance_check", "ready_for_invoice"].includes(asking.card.status)
           }
+          seller={asking.card.medrep}
           presets={asking.what === "hold" && data.desk === "dispatch" ? DISPATCH_HOLDS : []}
           onClose={() => setAsking(null)}
         />
@@ -911,12 +918,23 @@ function managementWarns(card: OrderCard): string[] {
   );
 }
 
+/** Finance's Papers check on a card, as the order's page reads it (steps/finance.tsx financeChecks):
+ *  what the paper list says is missing, else on file or none needed (29 Nov, the full check: the
+ *  card said "Papers on file" with no paper, "Rx & ID attached" with no patient ID). */
+function financePaper(card: OrderCard): { warn: boolean; note: string } {
+  const missing = card.missingPapers ?? [];
+  if (missing.length) return { warn: true, note: `No ${missing.join(", ")}` };
+  return { warn: false, note: card.papers.some((kind) => kind !== "payment_proof") ? "On file" : "None needed" };
+}
+
+/** A guarantee letter's order: the agency pays it on its claim, after the delivery. */
+const isLetter = (card: OrderCard) => card.orderType === "gl" || Boolean(card.pap);
+
 /** Which of Finance's checks have something on a card, read as its strip reads them (19 Nov). */
 function financeWarns(card: OrderCard): string[] {
-  const paper = checksOf(card).find((one) => one.key === "paper");
   return FINANCE_CHECKS.filter((step) =>
     step.key === "paper"
-      ? paper?.tone === "warn"
+      ? financePaper(card).warn
       : card.findings.some((finding) => (step.warnKinds as readonly string[]).includes(finding.kind)),
   ).map((step) => step.key);
 }
@@ -933,13 +951,15 @@ const FINANCE_CHECKS = [
 
 function FinanceSteps({ card }: { card: OrderCard }) {
   const navigate = useNavigate();
-  const all = checksOf(card);
-  const paper = all.find((one) => one.key === "paper");
+  const paper = financePaper(card);
   // What each one means for Finance's money, in its own words (Aryan, 19 Nov: the strip's data
   // relevant): how this order pays, what is overdue, and its credit against the limit.
   const fineNote = (key: string) => {
     if (key === "proof")
-      return card.payBy
+      // A letter's order: the agency pays (29 Nov, the full check: "the customer pays 60 days after").
+      return isLetter(card)
+        ? "The agency pays: guarantee letter, after the delivery"
+        : card.payBy
         ? `Pays by ${dayLabel(card.payBy)}`
         : card.paymentTerms === "advance"
           ? card.papers.includes("payment_proof")
@@ -957,8 +977,7 @@ function FinanceSteps({ card }: { card: OrderCard }) {
     return null;
   };
   const steps = FINANCE_CHECKS.map((step) => {
-    if (step.key === "paper")
-      return { ...step, warn: paper?.tone === "warn", info: false, note: paper?.label ?? step.fine };
+    if (step.key === "paper") return { ...step, warn: paper.warn, info: false, note: paper.note };
     const hit = card.findings.find((one) => (step.warnKinds as readonly string[]).includes(one.kind));
     // A sale on credit with no limit set: grey, for Finance to set one (never a stop by itself).
     const info = !hit && step.key === "credit" && (card.paymentTerms === "days" || Boolean(card.payBy)) && card.creditLimit === null;
@@ -1078,7 +1097,10 @@ export function OrderCardItem({
     pending ||
     (desk === "finance" && atFinance) ||
     (warehouse && (card.status === "ready_for_dispatch" || card.status === "packing"));
-  const isNew = waitingHere && minutes < 60;
+  // New: it reached this desk within the hour, on the clock the corner shows (29 Nov, the full
+  // check: Saturday's orders said "New" beside "13h", their office minutes being few). Lateness
+  // still counts office hours, as Speed does.
+  const isNew = waitingHere && Date.now() - Date.parse(card.stepSince) < 60 * 60_000;
   // Each desk's own limit (Management 4h, Finance and Dispatch a day), as Speed counts it.
   const late = waitingHere && minutes >= (lateAfterFor(card.status) ?? Number.POSITIVE_INFINITY);
   const today = manilaToday();
@@ -1400,7 +1422,9 @@ export function OrderCardItem({
           {!checking && !financeChecking && (
             <>
               <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
-                <span>{finished ? "Completed" : card.status === "cancelled" ? "Why" : card.status === "draft" ? "What to fix" : "Next action"}</span>
+                {/* Completed is delivered and paid, as the order's page and its road say (29 Nov, the
+                    full check: a delivered letter's order the agency hasn't paid read "Completed"). */}
+                <span>{finished ? (card.paid ? "Completed" : "Delivered") : card.status === "cancelled" ? "Why" : card.status === "draft" ? "What to fix" : "Next action"}</span>
                 {finished ? (
                   <CheckCheck className="size-3.5 text-emerald-600" />
                 ) : (
@@ -1454,7 +1478,13 @@ export function OrderCardItem({
                       : STRIP[stepIdx]}
                 </span>
                 <span className="shrink-0 text-[10px] text-slate-400">
-                  {finished ? "Complete" : `${stepIdx + 1} of ${STRIP.length}`}
+                  {finished
+                    ? card.paid
+                      ? "Complete"
+                      : isLetter(card)
+                        ? "The agency pays"
+                        : "Not paid yet"
+                    : `${stepIdx + 1} of ${STRIP.length}`}
                 </span>
               </div>
               {/* Sellers see each step named under the strip (their My orders, 18 Nov); the desks

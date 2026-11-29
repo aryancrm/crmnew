@@ -42,6 +42,14 @@ const p90 = (values: number[]) => {
 };
 const avg = (values: number[]) =>
   values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+/** What the slowest tenth of the passes took, on average (at least the one slowest): what "Slowest
+ *  10%" says. Never below the average (29 Nov, the full check: "Average 5m" beside "Slowest 10%
+ *  <1m", the 90th percentile shown under that name, with one slow order among many quick ones). */
+const slowTenth = (values: number[]) => {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => b - a);
+  return avg(sorted.slice(0, Math.max(1, Math.ceil(sorted.length / 10))));
+};
 
 function rangeOf(asked: { from?: string | null; to?: string | null }, today: string) {
   const isDay = (value?: string | null) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
@@ -147,6 +155,7 @@ export async function speedReport(
       avgMinutes: avg(minutes),
       medianMinutes: median(minutes),
       p90Minutes: p90(minutes),
+      slowMinutes: slowTenth(minutes),
       late: minutes.filter((value) => value > LATE_AFTER[step]).length,
       lateAfterMinutes: LATE_AFTER[step],
     };

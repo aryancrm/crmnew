@@ -1,7 +1,10 @@
 // What customers owe us, as a full report: every unpaid invoice with whose it is (the hospital or
 // doctor, the MedRep, the team), the day it was made and the day we gave them to pay by, how late
 // it is and what is left. Grouped by customer, MedRep or team, each group opening its invoices.
-// Cash on delivery whose goods haven't arrived yet is money not owed yet: kept apart, at the end.
+// Cash on delivery whose goods haven't arrived yet is money not owed yet: kept apart, at the end;
+// so is advance pay whose money Finance hasn't checked yet, named for what it is (29 Nov, the full
+// check, finance/dues.ts's rule). A guarantee letter's money is the agency's: said so on its
+// customer and its invoice, never as the patient's own debt.
 
 import type { OwedInvoices } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -50,6 +53,20 @@ const AGES = [
 ] as const;
 
 const sum = (rows: Row[]) => rows.reduce((total, row) => total + row.balance, 0);
+
+/** Whose money a guarantee letter's is, as Collections says it: "The agency pays: PCSO's guarantee
+ *  letter", or the part of it when the customer owes more beside. Null when none is the agency's. */
+function agencyNote(rows: Row[]): string | null {
+  const letters = rows.filter((row) => row.agency !== null);
+  if (!letters.length) return null;
+  const names = [...new Set(letters.map((row) => row.agency).filter(Boolean))];
+  const whose = names.length === 1 ? `${names[0]}'s guarantee letter` : "a guarantee letter";
+  const agency = sum(letters);
+  return agency >= sum(rows) ? `The agency pays: ${whose}` : `${shortPeso(agency)} of it the agency pays: ${whose}`;
+}
+
+/** An invoice's terms, said for what they are: a guarantee letter is paid by the agency. */
+const termsOf = (row: Row) => (row.agency !== null ? `Guarantee letter · ${row.agency || "the agency"} pays` : row.terms);
 
 export function OwedReport() {
   const [params, setParams] = useSearchParams();
@@ -129,6 +146,17 @@ export function OwedReport() {
                 {shortPeso(data.totals.overdue)}
               </div>
             </div>
+            {/* The agencies' part, said apart: a guarantee letter's money is the agency's, never the
+                patient's own debt (29 Nov, the full check). Still ours to collect, so in the total. */}
+            {data.totals.agency > 0 && (
+              <div>
+                <div className="text-xs text-slate-500">Of it, the agencies pay</div>
+                <div className="text-2xl font-semibold text-violet-800 tabular-nums">
+                  {shortPeso(data.totals.agency)}
+                </div>
+                <div className="text-[11px] text-slate-500">on guarantee letters</div>
+              </div>
+            )}
           </div>
           <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-slate-100">
             {AGES.map((age) => {
@@ -161,15 +189,34 @@ export function OwedReport() {
             })}
           </ul>
         </div>
-        <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5 shadow-sm">
-          <div className="text-xs text-sky-800">Cash on delivery, not delivered yet</div>
-          <div className="text-2xl font-semibold text-sky-900 tabular-nums">
-            {shortPeso(data.totals.onDelivery)}
+        <div className="flex flex-col gap-3">
+          <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5 shadow-sm">
+            <div className="text-xs text-sky-800">Cash on delivery, not delivered yet</div>
+            <div className="text-2xl font-semibold text-sky-900 tabular-nums">
+              {shortPeso(data.totals.onDelivery)}
+            </div>
+            <div className="text-xs text-sky-800/80">
+              {onDelivery.length} {onDelivery.length === 1 ? "order" : "orders"}: owed once delivered,
+              not counted above
+            </div>
           </div>
-          <div className="text-xs text-sky-800/80">
-            {onDelivery.length} {onDelivery.length === 1 ? "order" : "orders"}: owed once delivered,
-            not counted above
-          </div>
+          {/* Paid in advance, the money not checked yet: named for what it is, never as cash on
+              delivery (29 Nov, the full check); Finance confirms it on Prepaid orders. */}
+          {data.checking.length > 0 && (
+            <Link
+              to="/finance/prepaid"
+              className="block rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm hover:border-amber-300"
+            >
+              <div className="text-xs text-amber-900">Paid in advance, money not checked yet</div>
+              <div className="text-2xl font-semibold text-amber-950 tabular-nums">
+                {shortPeso(data.totals.checking)}
+              </div>
+              <div className="text-xs text-amber-900/80">
+                {data.checking.length} {data.checking.length === 1 ? "order" : "orders"}: Finance checks
+                the money first (Prepaid orders), not counted above
+              </div>
+            </Link>
+          )}
         </div>
       </section>
 
@@ -245,6 +292,15 @@ export function OwedReport() {
           <Invoices rows={onDelivery} />
         </section>
       )}
+
+      {data.checking.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="pt-2 text-sm font-semibold text-slate-900">
+            Paid in advance, money not checked yet
+          </h2>
+          <Invoices rows={data.checking} />
+        </section>
+      )}
     </div>
   );
 }
@@ -268,7 +324,7 @@ function Group({
     by === "customer" ? first.customer : by === "medrep" ? first.medrep : (first.team ?? "No team");
   const sub =
     by === "customer"
-      ? [first.kind[0]?.toUpperCase() + first.kind.slice(1), first.city, first.medrep, first.team]
+      ? [first.kind[0]?.toUpperCase() + first.kind.slice(1), first.city, first.medrep, first.team, agencyNote(rows)]
           .filter(Boolean)
           .join(" · ")
       : by === "medrep"
@@ -371,11 +427,13 @@ function Invoices({ rows }: { rows: Row[] }) {
               <td className="px-3 py-2 whitespace-nowrap text-slate-600">
                 {row.state === "on_delivery"
                   ? "On delivery"
-                  : row.dueOn
-                    ? dayLabel(row.dueOn)
-                    : "After delivery"}
+                  : row.state === "checking"
+                    ? "Finance checks it"
+                    : row.dueOn
+                      ? dayLabel(row.dueOn)
+                      : "After delivery"}
               </td>
-              <td className="px-3 py-2 text-slate-600">{row.terms}</td>
+              <td className="px-3 py-2 text-slate-600">{termsOf(row)}</td>
               <td className="px-3 py-2 text-right">
                 {row.state === "late" ? (
                   <span

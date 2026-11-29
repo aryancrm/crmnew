@@ -241,7 +241,7 @@ export async function packOrder(
         throw new Refusal(
           400,
           "invalid",
-          `${item.medicine}: pick ${item.qty.toLocaleString("en-PH")} pieces, not ${picked.toLocaleString("en-PH")}.`,
+          `${item.medicine}: pick ${item.qty.toLocaleString("en-PH")} ${item.qty === 1 ? "piece" : "pieces"}, not ${picked.toLocaleString("en-PH")}.`,
           `lines.${index}`,
         );
       for (const pick of chosen) {
@@ -379,7 +379,7 @@ export async function unpackOrder(
       orderId,
       me,
       "status",
-      `Unpacked: ${pieces.toLocaleString("en-PH")} pieces back on the shelf.${why ? ` ${why}` : ""}`,
+      `Unpacked: ${pieces.toLocaleString("en-PH")} ${pieces === 1 ? "piece" : "pieces"} back on the shelf.${why ? ` ${why}` : ""}`,
     );
   });
 }
@@ -439,11 +439,22 @@ export async function shipOrder(
     const order = await lockOrder(tx, orderId);
     if (!orderActions(me, order).ship) throw notNow(order);
     await mustBePicked(tx, orderId);
-    const [to] = await rows<{ address: string | null; receiver: string | null; phone: string | null }>(
+    const [to] = await rows<{ address: string | null; receiver: string | null; phone: string | null; onOrder: string | null }>(
       tx,
-      sql`select coalesce(o.delivery_address, c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone
+      sql`select coalesce(o.delivery_address, c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone,
+          nullif(trim(o.delivery_address), '') as "onOrder"
         from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
     );
+    // A courier needs the address it takes the parcel to: the order's, as the Ship window and the
+    // printed slip show it (29 Nov, the full check: 2MG-500035 went by LBC while its window said "No
+    // delivery address on the order"). Picked up here needs none.
+    if (input.method === "courier" && !to?.onOrder)
+      throw new Refusal(
+        409,
+        "no_address",
+        "No delivery address on the order, so a courier can't take it. Hold it (Address or receiver problem) for the address to be put on, or hand it over here (Picked up here).",
+        "method",
+      );
     await tx.execute(
       sql`update sales_order set status = 'shipped', delivery_method = ${input.method},
           courier = ${input.method === "courier" ? courier : null}, tracking = ${input.method === "courier" ? tracking : null},

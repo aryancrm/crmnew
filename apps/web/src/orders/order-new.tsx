@@ -1831,7 +1831,7 @@ export function OrderNew({
               ) : null}
               {picked.review === "to_review" && (
                 <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                  New customer, not checked yet
+                  Not checked yet
                 </span>
               )}
               {/* What the customer's channel keeps on it (19 Nov: "as the MedRep picks, the relevant
