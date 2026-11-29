@@ -3380,45 +3380,129 @@ export type CustomerPage = CustomerDetail & {
   /** A patient's doctor, the one who sent them: named on their latest order, else their latest
    *  guarantee-letter case (29 Nov). */
   sentBy?: { id: number; name: string } | null;
-  /** A doctor's patients: the referral orders naming him as the doctor who sent the patient (29
-   *  Nov, decision 8), read from rx/doctors.ts doctorOrders by his record, the very orders My
-   *  prescriptions' and Headquarters' "Doctor referral" rows count (a name typed on a Zoho order is
-   *  never matched to him). The figures are those rows' windows: this month, and the last 12
-   *  months to the day; `orders` lists those 12 months, newest first. Null for anyone not a doctor. */
-  sent?: CustomerSent | null;
+  /** A doctor's master (29 Nov, the doctor master Aryan saw): his buying both ways, his orders, the
+   *  patients he sent, his guarantee-letter cases and his visits, read from the very rows
+   *  Headquarters and My prescriptions count, over the HQs the one looking may read. Null for anyone
+   *  not a doctor. */
+  doctor?: CustomerDoctor | null;
 };
 
-/** The patients a doctor sent (CustomerPage["sent"]). Money is whole centavos. */
-export type CustomerSent = {
-  /** The running month ("2026-11") and the day the 12 months start from. */
+/** How a doctor buys in a month: his clinic buys (dispense), patients he sent buy (referral), both,
+ *  or none (29 Nov, the doctor master). */
+export type DoctorBuyWay = "dispense" | "referral" | "both" | "none";
+
+/** A doctor's figures by the two ways (Headquarters' rows), centavos. */
+export type DoctorWays = {
+  dispense: { orders: number; value: number };
+  referral: { orders: number; value: number; patients: number };
+};
+
+/** One order through a doctor on his master: his clinic's (dispense), a patient's he sent
+ *  (referral, a guarantee letter's among them), or another Source's. */
+export type DoctorOrderRow = {
+  /** This CRM's order (null for Zoho's history). */
+  orderId: number | null;
+  code: string;
+  day: string;
+  way: "dispense" | "referral" | "other";
+  /** The order's Source as it says it (for an order of another way). */
+  source: string | null;
+  /** Who bought it when not he: the patient he sent. */
+  patientId: number | null;
+  patient: string | null;
+  /** What was bought, a free line said with it ("AnnaGet 1mg ×1 +1 free"). */
+  medicines: string | null;
+  value: number;
+  /** Where it stands, in words, and this CRM's step ("on_hold"…; null for Zoho's). */
+  step: string;
+  status: OrderStatus | null;
+  /** Not paid yet on it (Headquarters' reading), and whether it is invoiced. */
+  pending: number;
+  invoiced: boolean;
+  /** Paid in advance, the money waiting for Finance's check: not "not paid". */
+  withFinance: boolean;
+  /** A guarantee letter's order, its agency in short ("PCSO"), and its invoice's due day. */
+  letter: boolean;
+  agency: string | null;
+  dueOn: string | null;
+  /** The HQ it came through, and who works it now. */
+  hq: string | null;
+  person: string | null;
+};
+
+/** A doctor's master (CustomerPage["doctor"], 29 Nov). Money is whole centavos; days are Manila's. */
+export type CustomerDoctor = {
+  /** The running month ("2026-11"), and the first day of the 12 months: Headquarters' 12 months to
+   *  the day, as My doctors' list counts them (the chart's bars are its calendar months). */
   month: string;
   since: string;
-  thisMonth: { orders: number; value: number };
-  year: { orders: number; value: number; patients: number };
-  /** Invoiced and not paid yet, of the 12 months' orders (as the rows' "not paid yet"). */
-  pending: number;
-  /** Placed and not invoiced yet (waiting for Management's approval). */
-  waiting: number;
-  /** By the HQ each came through (its seller's seat), most first. */
-  hqs: { seatId: number | null; hq: string | null; person: string | null; orders: number; value: number; thisMonth: number }[];
-  orders: {
-    /** This CRM's order (null for Zoho's history). */
-    orderId: number | null;
-    code: string;
-    day: string;
-    patientId: number | null;
-    patient: string | null;
-    hq: string | null;
-    person: string | null;
-    value: number;
-    status: string;
-    pending: number;
-    invoiced: boolean;
-    /** A guarantee letter's order (DSWD, PCSO…), the agency pays. */
-    letter: boolean;
-  }[];
-  /** Those before the 12 months: in no figure above. */
+  /** His first order with us through any HQ (null: none yet); New when it came this month and he
+   *  ordered through these HQs this month (as My doctors' list says it). */
+  firstOn: string | null;
+  isNew: boolean;
+  /** How he buys: this month's way against last month's (rx/doctor-months.ts howHeBuys). */
+  buys: { now: DoctorBuyWay; before: DoctorBuyWay };
+  /** The 12 months, oldest first, his clinic's and his patients' apart (rx/doctor-months.ts). */
+  months: { month: string; dispense: number; referral: number; dispenseOrders: number; referralOrders: number }[];
+  /** This month (the 1st to today) and the 12 months, by way: Headquarters' figures for these HQs. */
+  thisMonth: DoctorWays;
+  year: DoctorWays;
+  /** What is not paid yet on the 12 months' orders of his two ways (Headquarters' "pending"), what is
+   *  with Finance apart: `notPaid` is the agencies' (guarantee letters), the patients' and his clinic's. */
+  money: { notPaid: number; agencies: number; letters: number; patients: number; clinic: number; withFinance: number };
+  /** The 12 months' orders, newest first, each once. */
+  orders: DoctorOrderRow[];
+  /** This CRM's cancelled orders through him in the 12 months: listed apart, in no figure. */
+  cancelled: { orderId: number; code: string; day: string; value: number; way: DoctorOrderRow["way"]; patient: string | null }[];
+  /** Orders before the 12 months: in no figure above. */
   older: { orders: number; value: number };
+  /** The 12 months by the HQ each order came through, most first. */
+  hqs: { seatId: number | null; hq: string | null; person: string | null; orders: number; value: number }[];
+  /** The guarantee-letter cases naming him as the doctor who sent the patient (lead.doctor_id), as My
+   *  doctors' list counts his PAP patients: in the 12 months, not closed as lost, their order (once
+   *  placed) on the HQs in view; with what the agency still owes on each one's invoice. `opens`: the
+   *  one looking may open the case. */
+  pap: {
+    id: number;
+    code: string | null;
+    patientId: number | null;
+    patient: string;
+    agency: string | null;
+    state: "open" | "lost";
+    appliedOn: string | null;
+    letterOn: string | null;
+    orderId: number | null;
+    orderCode: string | null;
+    owed: number;
+    dueOn: string | null;
+    opens: boolean;
+  }[];
+  /** His visits and the samples given him: for those who work or read the field (null for others). */
+  visits: {
+    /** The one looking keeps a doctor list (an Rx CHC): sets his visits a month on it. */
+    canSet: boolean;
+    /** The lists holding him, the one looking's own first: visits a month (tier 1 = 4, 2 = 2, 3 = 1),
+     *  the HQ and who holds it, and that person's visits closed this month. */
+    lists: { seatId: number; tier: 1 | 2 | 3; visits: number; hq: string | null; personId: number | null; person: string | null; done: number; mine: boolean }[];
+    /** Visits closed this month, by anyone, newest first. */
+    month: { id: number; day: string; personId: number; person: string }[];
+    next: { id: number; day: string; personId: number; person: string } | null;
+    last: string | null;
+    /** The latest visits, planned ones ahead too, newest first. */
+    rows: {
+      id: number;
+      day: string;
+      status: string;
+      personId: number;
+      person: string;
+      objectives: string[];
+      meeting: string | null;
+      outcome: string | null;
+      note: string | null;
+      orders: { id: number; code: string }[];
+    }[];
+    samples: { day: string; kind: "samples" | "gifts"; medicine: string; qty: number; person: string; visitId: number | null }[];
+  } | null;
 };
 
 export type MyKpisPeriod = "today" | "yesterday" | "day" | "month";
