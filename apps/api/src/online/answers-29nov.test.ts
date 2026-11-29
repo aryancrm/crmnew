@@ -7,6 +7,8 @@
 // 3. A case typed by hand and left at New counts on the desk's "waiting" figure and is in the list
 //    it opens (the coach's, the HQ's and the CEO's waiting too).
 // 4. The Admin is not offered as an owner of the desk's enquiries; a case the Admin owns keeps it.
+// And, in the CEO's overview, W4's answers: work from home isn't "not in", a desk's start counts
+// only today's, the week runs Monday to Saturday without the holidays.
 
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -18,7 +20,8 @@ import { todayManila } from "../inventory/rules";
 import { seedDemoTeam, seedPapRep } from "../orders/seed-team";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
-import type { B2cDay, B2cTeam, ChatThread, CompanyGlance, HqOnline, LeadCase, LeadDesk, Me, TeamOnlineMonth } from "../types";
+import { glanceState } from "../overview/company";
+import type { AttendanceDay, B2cDay, B2cTeam, ChatThread, CompanyGlance, HqOnline, LeadCase, LeadDesk, Me, TeamOnlineMonth } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -248,5 +251,67 @@ describe("the owners of the desk's enquiries", () => {
     expect((await post("mae", `/api/leads/${id}`, { ...body, assignedTo: people.mae?.id })).status).toBe(200);
     expect((await read<LeadCase>("mae", `/api/leads/${id}`)).agents.map((one) => one.id)).not.toContain(admin);
     expect((await post("mae", `/api/leads/${id}`, { ...body, assignedTo: admin })).status).toBe(400);
+  });
+});
+
+describe("the CEO's At work today (W4's answers, in the CEO's overview)", () => {
+  const day = (more: Partial<AttendanceDay>): AttendanceDay => ({
+    day: todayManila(),
+    kind: "work",
+    holiday: null,
+    timeIn: null,
+    timeOut: null,
+    outFrom: null,
+    inFrom: null,
+    working: false,
+    workedMinutes: 0,
+    lateMinutes: 0,
+    undertimeMinutes: 0,
+    afterHoursMinutes: 0,
+    absent: false,
+    leave: null,
+    halfDay: false,
+    form: null,
+    overtimeMinutes: 0,
+    note: null,
+    ...more,
+  });
+  it("doesn't count one on approved work from home or official business as not in", () => {
+    expect(glanceState(day({}))).toBe("notIn");
+    expect(glanceState(day({ form: "wfh" }))).toBe("away");
+    expect(glanceState(day({ form: "ob" }))).toBe("away");
+    // In anyway: on time or late as anyone; on leave stays on leave; a rest day is off.
+    expect(glanceState(day({ form: "wfh", timeIn: new Date().toISOString() }))).toBe("onTime");
+    expect(glanceState(day({ leave: "vl" }))).toBe("onLeave");
+    expect(glanceState(day({ kind: "rest" }))).toBe("off");
+  });
+
+  it("lists at a desk only a start of today, and its week runs Monday to Saturday without the holidays", async () => {
+    const [sarla] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where email = 'sarla@2mg.test'`);
+    const atDesk = async () =>
+      (await read<CompanyGlance>("naresh", "/api/ceo/company")).attendance.desks
+        .find((one) => one.desk === "Management")
+        ?.people.map((one) => one.name) ?? [];
+    // A start left open from yesterday: nobody at the desk today.
+    await db.execute(sql`insert into desk_shift (person_id, desk, started_at) values (${sarla?.id as number}, 'management', now() - interval '1 day')`);
+    expect(await atDesk()).not.toContain(sarla?.name);
+    await db.execute(sql`update desk_shift set ended_at = now() where person_id = ${sarla?.id as number} and ended_at is null`);
+    await db.execute(sql`insert into desk_shift (person_id, desk, started_at) values (${sarla?.id as number}, 'management', now())`);
+    expect(await atDesk()).toContain(sarla?.name);
+
+    // The week: Monday to today, Sundays out, a holiday out.
+    const today = todayManila();
+    const monday = new Date(`${today}T00:00:00Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const mondayDay = monday.toISOString().slice(0, 10);
+    await db.execute(sql`insert into holiday (day, name) values (${mondayDay}::date, 'Answers test holiday') on conflict do nothing`);
+    const week = (await read<CompanyGlance>("naresh", "/api/ceo/company")).attendance.week.map((one) => one.day);
+    expect(week).not.toContain(mondayDay);
+    expect(week.every((one) => new Date(`${one}T00:00:00Z`).getUTCDay() !== 0)).toBe(true);
+    const saturday = new Date(monday);
+    saturday.setUTCDate(saturday.getUTCDate() + 5);
+    const saturdayDay = saturday.toISOString().slice(0, 10);
+    if (saturdayDay <= today) expect(week).toContain(saturdayDay);
+    await db.execute(sql`update holiday set active = false where name = 'Answers test holiday'`);
   });
 });
