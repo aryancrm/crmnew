@@ -38,7 +38,7 @@ export const SOURCES: { key: LeadSource; label: string }[] = [
 export const ROADS: { key: LeadRoad; label: string; line: string }[] = [
   { key: "regular", label: "Regular", line: "Regular — no discount" },
   { key: "senior", label: "Senior / PWD", line: "Senior citizen or PWD — 20% off, no VAT" },
-  { key: "gl", label: "GL", line: "Guarantee letter — the agency pays" },
+  { key: "gl", label: "Guarantee letter", line: "Guarantee letter" },
 ];
 /** The road's entry, a PWD case's as the Senior / PWD road. */
 export const roadOf = (road: LeadRoad) => ROADS.find((item) => item.key === (road === "pwd" ? "senior" : road));
@@ -73,7 +73,7 @@ export const ROAD_BADGE: Record<
     border: "border-amber-200",
     label: "Senior / PWD",
   },
-  gl: { bg: "bg-purple-50", text: "text-purple-800", border: "border-purple-200", label: "GL" },
+  gl: { bg: "bg-purple-50", text: "text-purple-800", border: "border-purple-200", label: "Guarantee letter" },
 };
 /** The current step's colour on the card's strip, by road. */
 export const ROAD_TRACK: Record<LeadRoad, { active: string; ring: string }> = {
@@ -106,7 +106,7 @@ export const RELATIONS: { key: string; label: string }[] = [
 const ROAD_CHOICES: { key: LeadRoad; title: string; note: string }[] = [
   { key: "regular", title: "Regular", note: "full price" },
   { key: "senior", title: "Senior citizen / PWD", note: "20% off, no VAT" },
-  { key: "gl", title: "Guarantee letter", note: "agency pays" },
+  { key: "gl", title: "Guarantee letter", note: "" },
 ];
 
 /** A text box as the old Case details draws it. */
@@ -433,7 +433,13 @@ export function LeadForm({
         {lockRoad ? (
           <p className="flex items-center gap-2 text-xs text-slate-600">
             <Lock aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" />
-            {value.road ? roadOf(value.road)?.line : ""}. {lockRoad}
+            {/* A guarantee letter is one way to pay, named as the others: "Guarantee letter · PCSO" (29 Nov). */}
+            {value.road === "gl" && value.agency
+              ? `Guarantee letter · ${AGENCIES.find((one) => one.key === value.agency)?.short ?? value.agency.toUpperCase()}`
+              : value.road
+                ? roadOf(value.road)?.line
+                : ""}
+            . {lockRoad}
           </p>
         ) : (
           value.road === "regular" && (

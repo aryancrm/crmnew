@@ -50,11 +50,12 @@ export function useCaseDetails(data: LeadCase | undefined) {
   return { busy, error, save };
 }
 
-/** The road in words, so it can't be misread. */
+/** The road in words, so it can't be misread: a guarantee letter is one way to pay, named as the
+ *  others ("Guarantee letter · PCSO", Aryan, 29 Nov). */
 export function roadWords(road: LeadRoad, agency: string | null): string {
   if (road === "gl") {
     const named = AGENCIES.find((item) => item.key === agency);
-    return named ? `GL — ${named.short}` : "GL — choose the agency";
+    return named ? `Guarantee letter · ${named.short}` : "Guarantee letter · choose the agency";
   }
   return roadOf(road)?.line ?? "";
 }

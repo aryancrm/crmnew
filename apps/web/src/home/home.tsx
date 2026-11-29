@@ -140,7 +140,7 @@ function Desk() {
           tone="warn"
           icon={UserPlus}
           value={overview.data?.toReview as number}
-          label="New customers to check"
+          label="Customers to check"
         />
       )}
 

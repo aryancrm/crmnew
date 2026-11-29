@@ -45,6 +45,7 @@ import type {
   Vat,
 } from "../types";
 import { caseHistory } from "./case-history";
+import { deskAgentSql, deskEnquirySql, waitsForAnswerSql } from "./desk";
 import {
   type CaseFacts,
   deskStepOf,
@@ -287,6 +288,7 @@ function cardOf(row: LeadRow): LeadCard {
     city: row.city,
     interest: interestOf(row),
     owner: row.assignedName,
+    desk: row.desk,
     cameFrom: row.originName ? [row.originName, row.originChannel].filter(Boolean).join(" · ") : null,
     doctor: row.doctorName,
     step: words,
@@ -317,10 +319,13 @@ function cardOf(row: LeadRow): LeadCard {
   };
 }
 
-const agentsOf = (db: Runner) =>
+/** Who may own an Online desk enquiry: the desk's people (Aryan, 29 Nov: the Admin is not offered
+ *  as an owner). A case the Admin already owns keeps it (`keep`: its owner, listed too). */
+const agentsOf = (db: Runner, keep: number | null = null) =>
   rows<{ id: number; name: string }>(
     db,
-    sql`select id::int as id, name from person where active and (role in ('online', 'admin') or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE'))) order by role = 'admin', name`,
+    sql`select id::int as id, name from person where active and (role = 'online' or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE'))
+        ${keep ? sql`or id = ${keep}` : sql``}) order by role = 'admin', name`,
   );
 
 // ---------------------------------------------------------------- the desk
@@ -339,11 +344,13 @@ const DESK_STEPS: DeskStep[] = [
 ];
 
 /** The queues a card is in: by its step, and Attention when it waits on the agent's word (an
- *  unanswered message, an order held or sent back). */
-function queuesOfCard(card: LeadCard): LeadQueue[] {
+ *  unanswered message, an order held or sent back). On the Online desk's list an enquiry it handed
+ *  to PAP waits on PAP's word, not the desk's. */
+function queuesOfCard(card: LeadCard, view: "online" | "pap"): LeadQueue[] {
   const by = queuesOf(stepValue(card));
   const attention =
     by.includes("active") &&
+    !(view === "online" && card.desk === "pap") &&
     (card.awaitingReply ||
       card.next.startsWith("Order on hold") ||
       card.next.startsWith("Order sent back"));
@@ -400,10 +407,18 @@ export async function leadDesk(
     : null;
   const type = filter.type === "enquiry" || filter.type === "website_order" ? filter.type : null;
   const month = /^\d{4}-\d{2}$/.test(filter.month ?? "") ? (filter.month as string) : null;
-  const where: SQL[] = [sql`l.desk = ${desk}`];
+  // The Online desk's list holds its enquiries handed to PAP too (Aryan, 29 Nov: "PAP is only a way
+  // orders come: those enquiries and orders count"), so its counts, and the CEO's "Enquiries this
+  // month" that opens it, count them; PAP works them (desk.ts).
+  const where: SQL[] = [desk === "online" ? deskEnquirySql("l") : sql`l.desk = 'pap'`];
   if (desk === "pap" && isPapRep(me)) where.push(sql`l.assigned_to = ${me.id}`);
-  // A head reads his people's guarantee-letter cases too (Aryan, 29 Nov), his own among them.
-  if (handedOnly) where.push(me.role === "manager" ? headsTeamCase(me) : sql`l.origin_person_id = ${me.id}`);
+  // A head or a team lead reads their people's guarantee-letter cases too (Aryan, 29 Nov), their
+  // own among them; anyone else who sells, the ones they handed.
+  if (handedOnly)
+    where.push(me.role === "manager" || me.role === "team_lead" ? headsTeamCase(me) : sql`l.origin_person_id = ${me.id}`);
+  // PAP's own cases, apart from the enquiries the Online desk handed over (the CEO's "PAP cases
+  // apart" beside the desk's enquiries opens these).
+  if (desk === "pap" && filter.only === "apart") where.push(sql`not ${deskEnquirySql("l")}`);
   // What a head's Home's "Guarantee letters" card counted (team/health.ts teamLetters), so each of
   // its figures opens the very cases (29 Nov): the letters of the last year and the open ones.
   const letters = sql`l.road = 'gl' and (l.state = 'open' or l.first_contact_at >= ${addDays(todayManila(), -365)}::date)`;
@@ -416,9 +431,11 @@ export async function leadDesk(
     where.push(sql`${letters} and l.state = 'open' and l.gl_letter_on is not null and l.order_id is null`);
   if (desk === "pap" && filter.only === "gl_ordered") where.push(sql`${letters} and l.order_id is not null`);
   if (filter.source && filter.source in SOURCE_LABEL) where.push(sql`l.source = ${filter.source}`);
-  if (filter.who === "mine") where.push(sql`l.assigned_to = ${me.id}`);
-  // The same words as the Home's figures (b2c/service), so the list is what the figure said.
-  const waiting = sql`l.state = 'open' and l.awaiting_reply and l.last_inbound_at is not null and (l.assigned_to = ${me.id} or l.assigned_to is null)`;
+  // Mine: the cases that count for me (an enquiry I handed to PAP among them).
+  if (filter.who === "mine") where.push(desk === "online" ? sql`${deskAgentSql("l")} = ${me.id}` : sql`l.assigned_to = ${me.id}`);
+  // The same words as the Home's figures (b2c/service), so the list is what the figure said: on
+  // the desk now and waiting for its answer (a case typed by hand and left at New too, 29 Nov).
+  const waiting = sql`l.desk = 'online' and ${waitsForAnswerSql("l")} and (l.assigned_to = ${me.id} or l.assigned_to is null)`;
   if (filter.only === "waiting") where.push(waiting);
   if (filter.only === "prospects") where.push(sql`${waiting} and l.customer_id is null`);
   if (filter.only === "quoted")
@@ -448,10 +465,10 @@ export async function leadDesk(
   const ofType = (card: LeadCard) => !type || card.caseType === type;
   const ofRoad = (card: LeadCard) =>
     !road || (road === "senior_pwd" ? roadOf(card) === road : card.road === road);
-  const inQueueOf = (card: LeadCard) => queuesOfCard(card).includes(queue);
+  const inQueueOf = (card: LeadCard) => queuesOfCard(card, desk).includes(queue);
   const all = every.filter((card) => ofType(card) && ofRoad(card));
   const counts = Object.fromEntries(QUEUES.map((key) => [key, 0])) as Record<LeadQueue, number>;
-  for (const card of all) for (const key of queuesOfCard(card)) counts[key] += 1;
+  for (const card of all) for (const key of queuesOfCard(card, desk)) counts[key] += 1;
   const types = { all: 0, enquiry: 0, website_order: 0 };
   for (const card of every.filter((one) => ofRoad(one) && inQueueOf(one))) {
     types.all += 1;
@@ -852,7 +869,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       sql`select e.id::int as id, e.kind, e.message, coalesce(p.name, 'System') as by, ${iso("e.at")} as at
         from lead_event e left join person p on p.id = e.by_person where e.lead_id = ${id} order by e.at desc, e.id desc`,
     ),
-    agentsOf(db),
+    agentsOf(db, row.assignedTo),
     row.caseType === "website_order" || row.siteName
       ? webOrderOfCase(db, id)
       : Promise.resolve(null),
@@ -1030,12 +1047,13 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
 
 // ---------------------------------------------------------------- who
 
-/** Who may read or work one case. The Online desk its own desk's cases; a PAP MedRep only the
- *  patient-assistance cases they opened; Management and the CEO read every case; the admin
- *  works any. */
+/** Who may read or work one case. The Online desk its own desk's cases, and reads the ones it
+ *  handed to PAP (`fromDesk`: still the desk's enquiries, 29 Nov); a PAP MedRep only the
+ *  patient-assistance cases they opened; Management and the CEO read every case; the admin works
+ *  any. A head's or a team lead's read of their people's cases is `headsTeamCase`. */
 export function mayOnCase(
   me: Me,
-  lead: { desk: "online" | "pap"; assignedTo: number | null; originPersonId?: number | null },
+  lead: { desk: "online" | "pap"; assignedTo: number | null; originPersonId?: number | null; fromDesk?: boolean },
   need: "read" | "work",
 ): boolean {
   if (me.role === "admin") return true;
@@ -1043,21 +1061,27 @@ export function mayOnCase(
   if (need === "read" && lead.originPersonId && lead.originPersonId === me.id) return true;
   if (lead.desk === "pap") {
     if (isPapRep(me)) return lead.assignedTo === me.id;
+    // An enquiry the desk handed to PAP is still the desk's (Aryan, 29 Nov: "PAP is only a way
+    // orders come"): the desk reads it, PAP works it.
+    if (need === "read" && lead.fromDesk && onlineDesk(me)) return true;
     return need === "read" && (me.role === "ceo" || me.role === "management");
   }
   return may(me, need === "read" ? LEAD_READ_ROLES : LEAD_WORK_ROLES);
 }
 
-/** A head (Javed, the Country Mentor) reads his people's guarantee-letter cases (Aryan, 29 Nov:
- *  "Yes"): the PAP cases one of his people (or he) handed to PAP, their patients. Read only: PAP
- *  still works them. His people are everyone who reports up to him, whatever box his page shows.
- *  The cases PAP works for other teams stay PAP's (a head over the PAP person reads no more). */
+/** A head or a team lead reads every case of the people under them (Aryan, 29 Nov: "Javed reads
+ *  his team's Online desk cases, obviously; Honey reads her team's guarantee-letter cases, she is
+ *  their head"; a team lead reads cases too): the Online desk's cases one of their people works,
+ *  and the PAP cases one of their people (or they) handed to PAP, an enquiry the desk handed over
+ *  among them. Read only: the desk and PAP still work them. Their people are everyone who reports
+ *  up to them, whatever box their page shows. The cases PAP works for other teams stay PAP's (a
+ *  head over the PAP person reads no more). */
 export const headsTeamCase = (me: Me, alias = "l"): SQL => {
-  if (me.role !== "manager") return sql`false`;
+  if (me.role !== "manager" && me.role !== "team_lead") return sql`false`;
   const people = sql`(with recursive team as (select id from person where id = ${me.id}
       union all select p.id from person p join team t on p.reports_to = t.id) select id from team)`;
   const l = sql.raw(alias);
-  return sql`(${l}.desk = 'pap' and ${l}.origin_person_id in ${people})`;
+  return sql`((${l}.desk = 'pap' and ${l}.origin_person_id in ${people}) or (${l}.desk = 'online' and ${l}.assigned_to in ${people}))`;
 };
 
 /** Refuses a case the person may not read or work (as "not one of yours"). */
@@ -1068,13 +1092,14 @@ export async function leadGate(
   need: "read" | "work",
   what: string,
 ): Promise<void> {
-  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null; team: boolean }>(
+  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null; fromDesk: boolean; team: boolean }>(
     db,
-    sql`select l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId", ${headsTeamCase(me)} as team
+    sql`select l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId",
+        ${deskEnquirySql("l")} as "fromDesk", ${headsTeamCase(me)} as team
       from lead l where l.id = ${id}`,
   );
   const handed = Boolean(lead?.originPersonId && lead.originPersonId === me.id);
-  // A head reads his people's guarantee-letter cases, never works them (29 Nov).
+  // A head or a team lead reads their people's cases, never works them (29 Nov).
   const team = Boolean(lead?.team) && need === "read";
   if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed || team))
     // Whoever hands patients over reads the cases they handed: another's case isn't theirs, as
@@ -1241,11 +1266,14 @@ async function note(tx: Runner, leadId: number, me: Me, kind: string, message: s
   await tx.execute(sql`update lead set last_activity_at = now() where id = ${leadId}`);
 }
 
-async function agentOrNull(tx: Runner, id: number | null | undefined): Promise<number | null> {
+/** The owner asked for: one of the desk's people (agentsOf), or the owner the case already has
+ *  (`kept`: the Admin keeps a case it owned, 29 Nov). */
+async function agentOrNull(tx: Runner, id: number | null | undefined, kept: number | null = null): Promise<number | null> {
   if (!id) return null;
+  if (kept && id === kept) return id;
   const [agent] = await rows<{ id: number }>(
     tx,
-    sql`select id::int as id from person where id = ${id} and active and (role in ('online', 'admin') or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE')))`,
+    sql`select id::int as id from person where id = ${id} and active and (role = 'online' or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE')))`,
   );
   if (!agent) throw new Refusal(400, "invalid", "Pick someone on the Online desk.", "assignedTo");
   return agent.id;
@@ -1440,7 +1468,7 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
         "A business buys at its own price: senior / PWD and guarantee letters are a patient's.",
         "road",
       );
-    const assigned = pap ? (kept?.assignedTo ?? null) : await agentOrNull(tx, input.assignedTo);
+    const assigned = pap ? (kept?.assignedTo ?? null) : await agentOrNull(tx, input.assignedTo, kept?.assignedTo ?? null);
     const self = !clean(input.relation) || clean(input.relation)?.toLowerCase() === "self";
     await tx.execute(
       sql`update lead set source = ${input.source}, name = ${name}, relation = ${clean(input.relation)},

@@ -4,12 +4,15 @@
 // doctor referral"). Pressing such an HQ shows the month's cases its person took (enquiries and
 // website orders), each counted for whoever worked the HQ on the day it came in, as an HQ's sales
 // are; where they came from; how many became orders, are still open or were lost; what waits for a
-// reply now; and the latest cases, an ordered one opening its order.
+// reply now; and the latest cases, an ordered one opening its order. An enquiry its person handed to
+// PAP is still its case, and a case typed by hand left at New waits for a reply too (Aryan, 29 Nov:
+// one rule for the desk, online/desk.ts).
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
+import { deskAgentSql, deskEnquirySql, waitsForAnswerSql } from "../online/desk";
 import { SOURCE_LABEL } from "../online/rules";
 import { inForce } from "../org/service";
 import type { HqOnline, LeadSource, Me, OrderStatus } from "../types";
@@ -44,17 +47,17 @@ export async function hqOnline(db: Database, me: Me, seatId: number, asked: { mo
       sql`select l.id::int as id, l.name, l.source, l.case_type = 'website_order' as "websiteOrder", to_char(${came}, 'YYYY-MM-DD') as on,
           l.state = 'lost' as lost, o.id::int as "orderId", o.code as "orderCode", o.status as "orderStatus", o.total::float8 as value
         from lead l
-          join seat_holder h on h.person_id = l.assigned_to and h.seat_id = ${seatId} and h.kind = 'holder'
+          join seat_holder h on h.person_id = ${deskAgentSql("l")} and h.seat_id = ${seatId} and h.kind = 'holder'
             and h.starts_on <= ${came} and (h.ends_on is null or h.ends_on >= ${came})
           left join sales_order o on o.id = l.order_id
-        where l.desk = 'online' and ${came} between ${first}::date and ${day}::date
+        where ${deskEnquirySql("l")} and ${came} between ${first}::date and ${day}::date
         order by l.first_contact_at desc, l.id desc`,
     ),
     rows<{ n: number }>(
       db,
       sql`select count(*)::int as n from lead l
         join seat_holder h on h.person_id = l.assigned_to and h.seat_id = ${seatId} and h.kind = 'holder' and ${inForce("h", today)}
-        where l.desk = 'online' and l.state = 'open' and l.awaiting_reply`,
+        where l.desk = 'online' and ${waitsForAnswerSql("l")}`,
     ),
   ]);
   // Where a case stands: lost; an order (not cancelled) made from it; else still open.
