@@ -444,9 +444,14 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       : Promise.resolve([]),
     // Returns waiting for Management's word: the menu's "Returns to approve", as its page's "Waiting
     // for Management" counts them (29 Nov, R5: Dispatch's "Returns to check" had no count while one
-    // waited; Management's link was the same). Read by those who read every return.
+    // waited; Management's link was the same). Read by those who read every return. And the ones
+    // whose goods Dispatch has checked, for Management to credit: the menu's "Returns to credit", as
+    // the page's "Checked: to credit" (29 Nov, R6: only To decide counted them).
     ORDER_MANAGE_ROLES.includes(me.role) || me.role === "ceo"
-      ? rows<{ n: number }>(db, sql`select count(*)::int as n from sales_return where status = 'requested'`)
+      ? rows<{ n: number; checked: number }>(
+          db,
+          sql`select count(*) filter (where status = 'requested')::int as n, count(*) filter (where status = 'checked')::int as checked from sales_return`,
+        )
       : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
@@ -462,6 +467,7 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
       returnsToApprove: returnsAsked[0]?.n ?? 0,
+      returnsToCredit: returnsAsked[0]?.checked ?? 0,
       ...money,
       ...dispatch,
     },

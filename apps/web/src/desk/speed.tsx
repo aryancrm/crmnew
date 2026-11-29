@@ -231,9 +231,13 @@ export function SpeedPage() {
                 ? `${STEP[picked as keyof typeof STEP].label}: who takes how long`
                 : "Who takes how long, at each step"}
             </h2>
+            {/* What a person's figure counts (29 Nov, R6: "Sarla 44 orders" here read as Team figures'
+                "43 let go to Dispatch, 7 held"): their orders, each once, however many times they
+                moved it on; Team figures counts each time. */}
             <p className="text-xs text-slate-500">
-              Each person's average time, slowest first; the red line is the step's limit. Click a
-              step above to see only its people.
+              Each person: the orders they moved on at the step, each once however many times, and how
+              long those waited there before they did; slowest first, the red line is the step's limit.
+              Click a step above to see only its people.
             </p>
           </div>
           {picked && (

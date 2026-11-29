@@ -96,6 +96,37 @@ describe("speed", () => {
     expect((await get("ryan", "/api/speed")).status).toBe(403);
   });
 
+  it("counts each person's own moves at a step, not the order's whole time for whoever moved it last (29 Nov, R6: 2MG-500076)", async () => {
+    // Fiona (Finance) holds an order for its proof; back with Finance, Sarla (Management) holds it at
+    // Finance's step. Fiona moved it on from Finance as much as Sarla did.
+    const [order] = await rows<{ id: number }>(db, sql`select id::int as id from sales_order order by id limit 1`);
+    const [fiona] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'fiona@2mg.test'`);
+    const [sarla] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'sarla@2mg.test'`);
+    const before = (await (await get("naresh", "/api/speed")).json()) as SpeedReport;
+    const of = (report: SpeedReport, name: string) =>
+      report.people.find((person) => person.name === name && person.step === "finance")?.orders ?? 0;
+    const id = order?.id as number;
+    await db.execute(sql`update order_step set left_at = coalesce(left_at, now() - interval '4 minutes') where order_id = ${id}`);
+    await db.execute(
+      sql`insert into order_step (order_id, status, entered_at, left_at) values
+        (${id}, 'finance_check', now() - interval '4 minutes', now() - interval '3 minutes'),
+        (${id}, 'on_hold', now() - interval '3 minutes', now() - interval '2 minutes'),
+        (${id}, 'finance_check', now() - interval '2 minutes', now() - interval '1 minute'),
+        (${id}, 'on_hold', now() - interval '1 minute', null)`,
+    );
+    await db.execute(
+      sql`insert into order_event (order_id, kind, message, by_person, at) values
+        (${id}, 'status', 'Put on hold by Finance. Reason: No proof of payment yet', ${fiona?.id}, now() - interval '3 minutes'),
+        (${id}, 'status', 'Proof of payment added: back with Finance to check.', ${sarla?.id}, now() - interval '2 minutes' + interval '40 seconds'),
+        (${id}, 'status', 'Put on hold. Reason: Management''s hold at Finance''s step', ${sarla?.id}, now() - interval '1 minute')`,
+    );
+    const after = (await (await get("naresh", "/api/speed")).json()) as SpeedReport;
+    // The step counts the order once; each of the two who moved it on counts it once.
+    expect((after.steps.find((step) => step.step === "finance")?.orders ?? 0) - (before.steps.find((step) => step.step === "finance")?.orders ?? 0)).toBe(1);
+    expect(of(after, "Fiona") - of(before, "Fiona")).toBe(1);
+    expect(of(after, "Sarla") - of(before, "Sarla")).toBe(1);
+  });
+
   it("says how long placed to delivered took, as a number (29 Nov: \"<1m\" beside Management's 9m and the road's 4m)", async () => {
     // Two orders delivered today, three and five hours after they were placed.
     const two = await rows<{ id: number }>(db, sql`select id::int as id from sales_order order by id desc limit 2`);

@@ -120,4 +120,51 @@ describe("a head reads his people's guarantee-letter cases", () => {
     expect(await listed("rosa", "gl_applied")).toContain(joys);
     expect(await listed("rosa", "gl_preparing")).not.toContain(joys);
   });
+
+  it("offers the next refill's day only to whoever can set it, names each person by what they are, and writes plain days (29 Nov, R6)", async () => {
+    const [doctor] = await rows<{ id: number }>(
+      db,
+      sql`select id::int as id from customer where kind = 'doctor' and area_id = (select area_id from person where id = ${people.joy}) order by id limit 1`,
+    );
+    const handed = await post("joy", "/api/leads/hand-to-pap", { name: "Refill Day Patient", agency: "pcso", doctorId: doctor?.id });
+    expect(handed.status, await handed.clone().text()).toBe(200);
+    const id = ((await handed.json()) as { id: number }).id;
+    // The case's patient on file (as once its order is placed): the refill is kept on him.
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (kind, name, added_by) values ('patient', 'Refill Day Patient', ${people.paula}) returning id::int as id`,
+    );
+    await db.execute(sql`update lead set customer_id = ${patient?.id} where id = ${id}`);
+    const soon = new Date(Date.parse(`${todayManila()}T00:00:00Z`) + 10 * 86_400_000).toISOString().slice(0, 10);
+
+    // Rosa, his head, and Joy, who sent the patient, read it: no "Set the day", and the server says no.
+    for (const who of ["rosa", "joy"]) {
+      const seen = await read<LeadCase>(who, `/api/leads/${id}`);
+      expect(seen.refill?.canSet, who).toBe(false);
+      expect((await post(who, `/api/leads/${id}/refill`, { on: soon })).status, who).toBeGreaterThanOrEqual(400);
+    }
+    // Paula, who works it at PAP, sets it.
+    const pap = await read<LeadCase>("paula", `/api/leads/${id}`);
+    expect(pap.refill?.canSet).toBe(true);
+    expect((await post("paula", `/api/leads/${id}/refill`, { on: soon })).status).toBe(200);
+
+    // Joy is the MedRep who sent the patient, on the case and on its card (not "From Joy").
+    expect(pap.lead.cameFrom).toMatchObject({ id: people.joy, desk: false });
+    const cards = (await read<LeadDesk>("rosa", "/api/leads?desk=pap&queue=all")).cards;
+    expect(cards.find((card) => card.id === id)?.cameFrom).toMatch(/^MedRep Joy\b/);
+
+    // The activity's days in plain words: the letter, the claim's and the refill's lines, and a line
+    // written before (with 2026-11-29 in it) read today.
+    expect((await post("paula", `/api/leads/${id}/gl`, { appliedOn: todayManila(), letterOn: null })).status).toBeLessThan(300);
+    await db.execute(
+      sql`insert into lead_event (lead_id, kind, message, by_person) values (${id}, 'gl', 'Guarantee letter: applied on 2026-11-29, letter GL-1, valid until 2026-12-29.', ${people.paula})`,
+    );
+    const lines = (await read<LeadCase>("paula", `/api/leads/${id}`)).events.map((one) => one.message);
+    const [year, month, date] = todayManila().split("-");
+    const words = `${Number(date)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(month) - 1]} ${year}`;
+    expect(lines).toContain(`Guarantee letter: applied on ${words}.`);
+    expect(lines).toContain("Guarantee letter: applied on 29 Nov 2026, letter GL-1, valid until 29 Dec 2026.");
+    expect(lines.some((line) => line.startsWith("Next refill set for ") && !/\d{4}-\d{2}-\d{2}/.test(line))).toBe(true);
+    for (const line of lines.filter((one) => /applied on|valid until|sent to the agency on/.test(one))) expect(line).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
 });

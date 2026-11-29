@@ -91,4 +91,40 @@ describe("Zoho's documents into the books", () => {
     expect(vendors.rows[0]?.name).toBe("Venus Remedies");
     expect((await get("ryan", "/api/books/bill")).status).toBe(403);
   });
+
+  it("Bills to pay lists only the bills still to pay, empty when every bill is paid, the CEO's Supplier bills unpaid (29 Nov, R6)", async () => {
+    const list = async (view: string) => (await (await get("naresh", `/api/books/bill?view=${view}`)).json()) as BookList;
+    const unpaid = async () =>
+      ((await (await get("naresh", "/api/ceo/home")).json()) as { money: { billsOpen: number; billsValue: number } }).money;
+    // The one bill is paid: each view lists only its own bills, none (R6: they listed the paid one).
+    for (const view of ["unpaid", "open", "overdue", "partially_paid"]) {
+      const empty = await list(view);
+      expect(empty, view).toMatchObject({ view, total: 0, rows: [] });
+    }
+    const none = await list("unpaid");
+    expect(none.views.find((one) => one.key === "unpaid")?.count).toBe(0);
+    expect(none.owed).toBe(0);
+    expect(await unpaid()).toMatchObject({ billsOpen: 0, billsValue: 0 });
+    // A bill not due yet, one part paid and overdue, one in dollars: all three are to pay.
+    await saveDocs(
+      db,
+      docsFromCsv(CSV_SPECS["Bill.csv"]!, [
+        bill({ "PayInvoice ID": "b2", "Bill Number": "INV-801", "Bill Status": "Open", "Due Date": "2099-12-31", Total: "250.00", SubTotal: "250.00", Balance: "250.00" }),
+        bill({ "PayInvoice ID": "b3", "Bill Number": "INV-802", "Bill Status": "Partially Paid", "Due Date": "2026-01-31", Total: "900.00", SubTotal: "900.00", Balance: "300.00" }),
+        bill({ "PayInvoice ID": "b4", "Bill Number": "INV-803", "Bill Status": "Open", "Due Date": "2099-12-31", "Currency Code": "USD", "Exchange Rate": "58.5", Total: "10.00", SubTotal: "10.00", Balance: "10.00" }),
+      ]),
+      true,
+    );
+    const toPay = await list("unpaid");
+    expect(toPay.rows.map((row) => row.number).sort()).toEqual(["INV-801", "INV-802", "INV-803"]);
+    expect(toPay.views.find((one) => one.key === "unpaid")?.count).toBe(3);
+    // "All" is every bill once, the To pay view not added to it again.
+    expect(toPay.views.find((one) => one.key === "all")?.count).toBe(4);
+    // ₱250 + ₱300 + $10 at ₱58.50: what the CEO's card adds up, bill for bill.
+    expect(toPay.owed).toBe(25000 + 30000 + 58500);
+    expect(await unpaid()).toMatchObject({ billsOpen: toPay.total, billsValue: toPay.owed });
+    // Each state its own: the overdue one alone, the paid one alone.
+    expect((await list("overdue")).rows.map((row) => row.number)).toEqual(["INV-802"]);
+    expect((await list("paid")).rows.map((row) => row.number)).toEqual(["INV-778"]);
+  });
 });
