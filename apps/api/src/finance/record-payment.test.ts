@@ -230,6 +230,8 @@ describe("a guarantee letter paid short", () => {
     });
     const closed = await invoiceOf(id);
     expect(closed).toMatchObject({ status: "paid", balance: 0 });
+    // Settled, not "Paid": the rest was let go (29 Nov: "Paid" only when paid in full).
+    expect(closed?.state.word).toMatch(/^Settled · ₱[\d,.]+ let go$/);
     letters = await read<GlMoneyList>("fiona", "/api/finance/gl");
     expect(letters.rows.find((row) => row.orderId === id)).toMatchObject({ agencyPaid: 60000, patientPaid: 10000, letGo: rest, owed: 0 });
     const event = await lastEvent(id);

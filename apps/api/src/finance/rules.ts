@@ -99,10 +99,16 @@ export function invoiceState(
     byLetter?: string | null;
     /** Cash the rider collected at the door that Finance hasn't recorded yet. */
     riderCash?: number;
+    /** A guarantee letter's shortfall the company let go (centavos): settled, not paid in full. */
+    letGo?: number;
   },
   today: string,
 ): InvoiceState {
   if (invoice.status === "cancelled") return { word: "Cancelled", tone: "plain", overdueDays: 0 };
+  // A letter whose rest was let go is settled, not paid in full (Aryan's rule, 29 Nov: "Paid" only
+  // when paid in full).
+  if (invoice.status === "paid" && (invoice.letGo ?? 0) > 0)
+    return { word: `Settled · ₱${((invoice.letGo ?? 0) / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} let go`, tone: "good", overdueDays: 0 };
   if (invoice.status === "paid") return { word: "Paid", tone: "good", overdueDays: 0 };
   const partly = invoice.paid > 0 ? "Partly paid · " : "";
   // Paid first and waiting for Finance's check: nobody is late, the money is checked there (it

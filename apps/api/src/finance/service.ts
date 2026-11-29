@@ -89,6 +89,8 @@ const ids = (values: number[]) =>
 
 type InvoiceSql = Omit<InvoiceRow, "invoiceFromLabel" | "balance" | "state" | "letter"> & {
   delivered: boolean;
+  /** A guarantee letter's shortfall let go (centavos): the invoice is settled, not paid in full. */
+  letGo?: number;
   /** Paid first, and Finance hasn't checked the money yet. */
   awaiting: boolean;
   /** A guarantee letter's order, and its agency's code. */
@@ -102,7 +104,8 @@ const invoiceColumns = sql`i.id::int as id, i.code, i.order_id::int as "orderId"
   i.terms, ${day("i.issued_on")} as "issuedOn", ${day("i.due_on")} as "dueOn", i.total::int as total,
   i.paid::int as paid, i.refunded::int as refunded, i.status, (o.status = 'completed') as delivered,
   ${awaitingPaymentSql} as awaiting, ${glOrderSql} as gl, case when ${glOrderSql} then ${glAgencySql} end as "agencyKey",
-  ${riderCashSql}::int as "riderCash"`;
+  ${riderCashSql}::int as "riderCash",
+  (select coalesce(sum(lp.amount), 0) from payment lp where lp.invoice_id = i.id and lp.active and lp.method = 'deduction' and lp.deduction_kind = 'gl_waived')::int as "letGo"`;
 const invoiceFrom = sql`from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id`;
 
 /** Unpaid and past its due day; cash on delivery is never late before the goods arrive, nor
