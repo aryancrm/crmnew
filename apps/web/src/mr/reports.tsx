@@ -44,7 +44,7 @@ export function MrReportsPage() {
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <MrHead title="Reports" back="/field" />
+      <MrHead title="Visit reports" back="/field" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Tile to="/field/reports?view=calls" icon={BarChart3} label="Visit reports" tone="bg-sky-50 text-sky-700" />
         <Tile to="/field/reports?view=missed" icon={PhoneOff} label="Missed visit report" tone="bg-rose-50 text-rose-700" />
@@ -52,7 +52,7 @@ export function MrReportsPage() {
         <Tile to="/orders" icon={ShoppingCart} label={lead ? "Team orders" : "My orders"} tone="bg-orange-50 text-orange-700" />
         <Tile to="/field/follow-ups" icon={ListChecks} label="Follow-ups" tone="bg-amber-50 text-amber-700" />
         {lead && <Tile to="/field/reports?view=day-reports" icon={ClipboardList} label="Day reports" tone="bg-indigo-50 text-indigo-700" />}
-        {lead && <Tile to="/field/reports?view=judge" icon={Scale} label="Calls to judge" tone="bg-violet-50 text-violet-700" />}
+        {lead && <Tile to="/field/reports?view=judge" icon={Scale} label="Visits to judge" tone="bg-violet-50 text-violet-700" />}
       </div>
     </div>
   );
@@ -254,7 +254,7 @@ function LeadLists({ judge }: { judge: boolean }) {
   if (!query.data) return <PageState query={query} what="the list" />;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <MrHead title={judge ? "Calls to judge" : "Day reports to see"} />
+      <MrHead title={judge ? "Visits to judge" : "Day reports to see"} />
       <TeamSwitch field />
       <ul className="flex flex-col gap-2">
         {judge

@@ -96,7 +96,7 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
     const queue = await ifAllowed(() => leadQueue(db, me));
     if (queue) {
       add(forMe, { key: "field:reports", label: "Day reports to see", count: queue.reports.length, to: "/field/reports?view=day-reports", kind: "people" });
-      add(forMe, { key: "field:judge", label: "Calls to judge (productive or not)", count: queue.judge.length, to: "/field/reports?view=judge", kind: "people" });
+      add(forMe, { key: "field:judge", label: "Visits to judge (productive or not)", count: queue.judge.length, to: "/field/reports?view=judge", kind: "people" });
     }
     const changes = await ifAllowed(() => deviationList(db, me, {}));
     if (changes) add(forMe, { key: "field:deviations", label: "Tour plan changes to approve", count: changes.length, to: "/field/plan?view=deviations", kind: "people" });

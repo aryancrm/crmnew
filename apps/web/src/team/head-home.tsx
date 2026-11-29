@@ -185,7 +185,7 @@ export const dayOfMonth = (board: Pick<TeamBoard, "today" | "from" | "days">) =>
 export function fieldWaits(waiting: TeamToday["waiting"]): { n: number; label: string; to: string }[] {
   return [
     { n: waiting.reports, label: "Day reports to see", to: "/field/reports?view=day-reports" },
-    { n: waiting.judge, label: "Calls to judge", to: "/field/reports?view=judge" },
+    { n: waiting.judge, label: "Visits to judge", to: "/field/reports?view=judge" },
     { n: waiting.plans, label: "Tour plans to approve", to: `/field/plan?view=team${waiting.plansMonth ? `&month=${waiting.plansMonth}` : ""}` },
     { n: waiting.deviations, label: "Plan changes (deviations)", to: "/field/plan?view=deviations" },
     { n: waiting.expenses, label: "Expenses to approve", to: "/visits/expenses?waiting=1" },

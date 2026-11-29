@@ -84,7 +84,7 @@ export function FieldTodayCard() {
       {w.reports + w.judge + w.plans + w.deviations + w.expenses > 0 && (
         <ul className="grid gap-2 sm:grid-cols-3">
           <Wait n={w.reports} label="Day reports to see" to="/field/reports?view=day-reports" />
-          <Wait n={w.judge} label="Calls to judge" to="/field/reports?view=judge" />
+          <Wait n={w.judge} label="Visits to judge" to="/field/reports?view=judge" />
           <Wait n={w.plans} label="Tour plans to approve" to={`/field/plan?view=team${w.plansMonth ? `&month=${w.plansMonth}` : ""}`} />
           <Wait n={w.deviations} label="Plan changes (deviations)" to="/field/plan?view=deviations" />
           <Wait n={w.expenses} label="Expenses to approve" to="/visits/expenses?waiting=1" />
@@ -170,7 +170,7 @@ export function TeamHome() {
         <Panel title="Waiting for you">
           <ul className="grid gap-2 p-3 sm:grid-cols-3">
             <Wait n={data.waiting.reports} label="Day reports to see" to={withUnit("/field/reports?view=day-reports", unit)} />
-            <Wait n={data.waiting.judge} label="Calls to judge" to={withUnit("/field/reports?view=judge", unit)} />
+            <Wait n={data.waiting.judge} label="Visits to judge" to={withUnit("/field/reports?view=judge", unit)} />
             <Wait
               n={data.waiting.plans}
               label="Tour plans to approve"
