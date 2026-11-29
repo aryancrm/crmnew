@@ -46,6 +46,11 @@ export function DeskPeople({ desk, onPick }: { desk: "management" | "finance" | 
       await queries.invalidateQueries({ queryKey: ["desk", desk] });
       await queries.invalidateQueries({ queryKey: ["orders"] });
     });
+  // Listed at once: those taking orders and oneself (everyone while nobody is); the others behind
+  // the press that counts them (29 Nov: it counted oneself too, listed already).
+  const anyOn = team.people.some((one) => one.startedAt);
+  const listed = (one: DeskDuty["people"][number]) => Boolean(one.startedAt) || one.id === me?.id || !anyOn;
+  const hidden = team.people.filter((one) => !listed(one)).length;
 
   return (
     <section aria-label="On the desk today" className="mx-3 mb-3 rounded-xl border border-slate-200 bg-white/80 p-1.5 shadow-2xs">
@@ -55,7 +60,7 @@ export function DeskPeople({ desk, onPick }: { desk: "management" | "finance" | 
         </span>
       </div>
       <ul className="flex flex-col gap-0.5">
-        {team.people.filter((one) => everyone || one.startedAt || one.id === me?.id || !team.people.some((other) => other.startedAt)).map((one) => {
+        {team.people.filter((one) => everyone || listed(one)).map((one) => {
           const on = Boolean(one.startedAt);
           return (
             <li
@@ -98,13 +103,13 @@ export function DeskPeople({ desk, onPick }: { desk: "management" | "finance" | 
           );
         })}
       </ul>
-      {team.people.some((one) => one.startedAt) && team.people.some((one) => !one.startedAt) && (
+      {hidden > 0 && (
         <button
           type="button"
           onClick={() => setEveryone(!everyone)}
           className="mt-0.5 w-full rounded-lg px-2 py-1 text-left text-[11.5px] font-semibold text-brand hover:bg-slate-50"
         >
-          {everyone ? "Only those taking orders" : `+ ${team.people.filter((one) => !one.startedAt).length} not taking orders`}
+          {everyone ? "Only those taking orders" : `+ ${hidden} not taking orders`}
         </button>
       )}
       {action.problem && <p className="px-2 pt-1 text-[11px] text-rose-700">{action.problem.message}</p>}

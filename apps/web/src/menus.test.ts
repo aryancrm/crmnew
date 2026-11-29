@@ -121,6 +121,20 @@ describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
     // The phone's bottom bar: Home, Orders, Doctors, Visits.
     expect((space.tabs ?? items).slice(0, 4).map((one) => one.short ?? one.label)).toEqual(["Home", "Orders", "Doctors", "Visits"]);
   });
+
+  it("names the field's reports visit reports on the heads' and the CEO's menus too", () => {
+    const as = (role: "team_lead" | "manager" | "ceo") =>
+      spaceFor({ ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me, "/");
+    for (const role of ["team_lead", "manager", "ceo"] as const) {
+      const links = allItems(as(role).groups.flatMap((group) => group.items));
+      // The Country Mentor's field folder is three pages (PLAN 270): his reports open from Team today.
+      if (role !== "manager")
+        expect(links.filter((one) => one.to === "/field/reports").map((one) => one.label), role).toEqual(
+          expect.arrayContaining(["Visit reports"]),
+        );
+      expect(links.some((one) => /call reports/i.test(one.label)), role).toBe(false);
+    }
+  });
 });
 
 describe("the office desks' menus (29 Nov, the office pages' check)", () => {

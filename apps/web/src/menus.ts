@@ -252,7 +252,8 @@ const teamFieldItems = (calendar = false): MenuItem[] => [
   { to: "/field/plan?view=team", label: "Approve tour plans", icon: CalendarRange },
   { to: "/visits/expenses?waiting=1", label: "Expenses to approve", icon: Receipt },
   { to: "/field/clients?scope=team", label: "Team's customers", icon: Stethoscope },
-  { to: "/field/reports", label: "Call reports", icon: BarChart3 },
+  // The field's are visits; a call is a phone call (Aryan, 29 Nov).
+  { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
   { to: "/field/report", label: "Visits report", icon: BarChart3 },
   ...(calendar ? [{ to: "/visits/calendar", label: "Team calendar", icon: CalendarDays }] : []),
   { to: "/field/live", label: "Where the team is", icon: MapPin },
@@ -597,7 +598,8 @@ const fieldApp: Space = {
         { to: "/field/plan?view=team", label: "Tour plans", icon: CalendarRange },
         { to: "/visits/expenses?waiting=1", label: "Expenses waiting", icon: Receipt },
         { to: "/field/clients", label: "KOLs, hospitals, KBLs", icon: Stethoscope },
-        { to: "/field/reports", label: "Call reports", icon: BarChart3 },
+        // The field's are visits; a call is a phone call (Aryan, 29 Nov).
+        { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
         { to: "/field/report", label: "Visits report", icon: CalendarCheck },
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
         { to: "/field/live", label: "Where the team is", icon: MapPin },
@@ -1389,7 +1391,7 @@ function ownDesk(me: Me): Space {
             // Three pages, not eleven (Aryan, 28 Nov: "are this many needed? how many repeat?",
             // PLAN 270; "what is the difference between Team today and Where the team is?", 271):
             // Team today holds what waits for him, where each one is now and their places today,
-            // and links to the visits, tour plans, expenses, follow-ups, call reports and customers;
+            // and links to the visits, tour plans, expenses, follow-ups, visit reports and customers;
             // My own day is its button. The pages stay at their addresses.
             folder(
               "Field visits",
