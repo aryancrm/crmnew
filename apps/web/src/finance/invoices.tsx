@@ -141,6 +141,7 @@ export function Invoices() {
             {count(data.total)} {data.total === 1 ? "invoice" : "invoices"} ·{" "}
             <span className="font-semibold text-ink">{peso(data.sums.total)}</span> billed ·{" "}
             <span className="font-semibold text-ink">{peso(data.sums.balance)}</span> still owed
+            {(data.sums.checking ?? 0) > 0 && <> · {peso(data.sums.checking ?? 0)} paid in advance waits for the check</>}
           </div>
         </div>
         {data.rows.length === 0 ? (

@@ -1838,7 +1838,8 @@ export type InvoiceList = {
   page: number;
   pageSize: number;
   /** The amounts of every invoice in the tab and filters, not only this page. */
-  sums: { total: number; balance: number };
+  /** Billed, still owed (dues.ts's rule), and advance pay waiting for Finance's check (not owed till then). */
+  sums: { total: number; balance: number; checking?: number };
   /** The customer the list is narrowed to, if any. */
   customer: { id: number; name: string } | null;
 };

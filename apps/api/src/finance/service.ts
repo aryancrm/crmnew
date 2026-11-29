@@ -1246,10 +1246,13 @@ export async function listInvoices(
           count(*) filter (where ${TABS.cancelled(today)})::int as cancelled
         ${invoiceFrom} where ${scope}`,
     ),
-    rows<{ total: number; balance: number }>(
+    // Still owed by finance/dues.ts's rule, as Money to collect says it (29 Nov): advance pay that
+    // Finance hasn't checked yet isn't owed till then, said apart.
+    rows<{ total: number; balance: number; checking: number }>(
       db,
       sql`select coalesce(sum(i.total), 0)::float8 as total,
-          coalesce(sum(i.total - i.paid + i.refunded) filter (where i.status <> 'cancelled'), 0)::float8 as balance
+          coalesce(sum(i.total - i.paid + i.refunded) filter (where i.status <> 'cancelled' and not ${awaitingPaymentSql}), 0)::float8 as balance,
+          coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and ${awaitingPaymentSql}), 0)::float8 as checking
         ${invoiceFrom} where ${where}`,
     ),
     filter.customer
@@ -1267,7 +1270,7 @@ export async function listInvoices(
     total: counts[tab],
     page,
     pageSize: PAGE,
-    sums: sums[0] ?? { total: 0, balance: 0 },
+    sums: sums[0] ?? { total: 0, balance: 0, checking: 0 },
     customer: customer[0] ?? null,
   };
 }
