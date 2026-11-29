@@ -472,7 +472,7 @@ export function CeoHomePage() {
             </>
           }
         />
-        <OwedCard apart={{ awaitingCheck: money.awaitingCheck, agency: money.agency }} />
+        <OwedCard apart={{ awaitingCheck: money.awaitingCheck }} />
         <OrdersBox
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",

@@ -35,7 +35,7 @@ async function ifAllowed<T>(work: () => Promise<T>): Promise<T | null> {
 const ORDER_LINES: { key: string; label: string; to: string; roles: Role[] }[] = [
   { key: "awaiting", label: "Orders to approve", to: "/orders/check", roles: ["management", "admin"] },
   { key: "flagged", label: "Orders on hold", to: "/on-hold", roles: ["management", "admin"] },
-  { key: "customers", label: "New customers to check", to: "/customers?review=1", roles: ["management", "admin"] },
+  { key: "customers", label: "Customers to check", to: "/customers?review=1", roles: ["management", "admin"] },
   { key: "toConfirm", label: "Payments to confirm", to: "/finance", roles: ["finance", "admin"] },
   { key: "toInvoice", label: "Orders to invoice", to: "/finance", roles: ["finance", "admin"] },
   { key: "refunds", label: "Money owed back", to: "/refunds", roles: ["finance", "admin"] },

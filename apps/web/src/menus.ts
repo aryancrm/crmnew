@@ -388,7 +388,7 @@ const customersApp = (me: Me): Space => ({
         { to: "/doctors", label: "Doctors", icon: Stethoscope },
         { to: "/patients", label: "Patients", icon: User },
         ...(me.role === "admin"
-          ? [{ to: "/customers?review=1", label: "New customers to check", icon: UserPlus }]
+          ? [{ to: "/customers?review=1", label: "Customers to check", icon: UserPlus }]
           : []),
       ],
     },
