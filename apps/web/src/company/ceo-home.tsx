@@ -455,7 +455,8 @@ export function CeoHomePage() {
           }
         />
         <CollectedCard
-          all
+          // The days picked rule the whole card, its head and its list alike (29 Nov, R6).
+          days={{ month: data.month, range: data.range ?? null }}
           head={
             <>
               <div

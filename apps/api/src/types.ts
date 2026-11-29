@@ -1897,6 +1897,12 @@ export type PaymentList = {
   byDay: { day: string; amount: number }[];
   month: string;
   monthLabel: string;
+  /** Days picked in place of a month, read as the CEO's Home reads them ("Nov 23 – Nov 29"); null for
+   *  a month. */
+  range?: { from: string; to: string; label: string } | null;
+  /** Asked for the money in only (the CEO's Collected card): what settled bills without money in the
+   *  same days (a customer's credit, a letter's rest let go, tax withheld, points), apart. */
+  without?: { n: number; amount: number };
   methods: { key: PaymentMethod; label: string }[];
 };
 
@@ -1911,6 +1917,9 @@ export type RefundRow = {
   note: string | null;
   by: string;
   at: string;
+  /** Kept as the customer's credit (method "credit", no money out): the invoices it was used on
+   *  since, "2MG-SI-000059" (null: not used yet, or money given back). */
+  usedOn?: string | null;
 };
 
 export type InvoiceDetail = {
@@ -2012,6 +2021,9 @@ export type RefundOwed = {
   customer: string;
   received: number;
   refunded: number;
+  /** Of `refunded`, what Finance kept as the customer's credit (no money out), said apart from what
+   *  was given back (29 Nov, R6). */
+  kept?: number;
   owed: number;
   reason: string | null;
   cancelledAt: string | null;
@@ -3302,6 +3314,23 @@ export type CustomerPage = CustomerDetail & {
     invoiceCode: string;
     by: string;
   }[];
+  /** What went back to them, listed with the payments (29 Nov, R6: it was only in Activity): money
+   *  given back (bank, cash…), or kept as their credit (no money out; `usedOn`, the invoices it was
+   *  used on since). The payments less these are the page's "Paid". */
+  refunds?: {
+    id: number;
+    amount: number;
+    method: PaymentMethod;
+    /** Kept as the customer's credit, not given back as money. */
+    kept: boolean;
+    methodLabel: string;
+    reference: string | null;
+    refundedOn: string;
+    invoiceId: number;
+    invoiceCode: string;
+    by: string;
+    usedOn: string | null;
+  }[];
   /** Their enquiries at the Online desk (on their number too); null for those who can't see the desk. */
   cases:
     | {
@@ -4402,6 +4431,9 @@ export type Statement = {
   lines: {
     day: string;
     kind: "invoice" | "payment" | "refund";
+    /** What the line is, said as it is (29 Nov, R6: a credit kept read "Refund · Credit"): Invoice,
+     *  Payment, Credit used, Let go (letter paid short), Given back, Kept as credit… */
+    what?: string;
     ref: string;
     note: string | null;
     /** Billed (raises the balance). */
@@ -4429,6 +4461,10 @@ export type MoneyReceived = {
   month: string;
   /** "November 2026". */
   monthLabel: string;
+  /** Days picked in place of a month (the CEO's Collected card opens its days here, 29 Nov, R6), read
+   *  as the CEO's Home reads them: "Nov 23 – Nov 29"; null for a month. `month` is then the month of
+   *  the last day. */
+  range?: { from: string; to: string; label: string } | null;
   today: string;
   rows: {
     id: number;

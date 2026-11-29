@@ -8,6 +8,7 @@ import { may } from "../http";
 import { sql } from "drizzle-orm";
 import { customerCalls } from "../calls/service";
 import { type Database, rows } from "../db/index";
+import { keptUsedOnSql } from "../finance/credit";
 import { duesSql, glWaitingSql, letGoOf } from "../finance/dues";
 import { completedLineNow, DEDUCTION_LABEL, invoiceState, METHOD_LABEL, partPaidWords } from "../finance/rules";
 import { addDays, medicineLabel, todayManila } from "../inventory/rules";
@@ -57,7 +58,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
   const readsCases = may(me, LEAD_READ_ROLES);
   const sameCases = sql`(l.customer_id = ${id} or ${phone ? sql`l.phone_key = ${phone}` : sql`false`})`;
 
-  const [orders, counted, medicines, invoices, payments, cases, events, starter] =
+  const [orders, counted, medicines, invoices, payments, refunds, cases, events, starter] =
     await Promise.all([
       rows<{
         id: number;
@@ -177,6 +178,26 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         from payment p join invoice v on v.id = p.invoice_id join person b on b.id = p.by_person
         where p.customer_id = ${id} and p.active
         order by p.paid_on desc, p.id desc limit ${LIMIT}`,
+      ),
+      // What went back to them (29 Nov, R6: money given back showed only in Activity): given back as
+      // money, or kept as their credit (no money out) with the invoices it was used on since.
+      rows<{
+        id: number;
+        amount: number;
+        method: PaymentMethod;
+        reference: string | null;
+        refundedOn: string;
+        invoiceId: number;
+        invoiceCode: string;
+        by: string;
+        usedOn: string | null;
+      }>(
+        db,
+        sql`select r.id::int as id, r.amount::int as amount, r.method, r.reference, ${day("r.refunded_on")} as "refundedOn",
+          v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, ${keptUsedOnSql} as "usedOn"
+        from refund r join invoice v on v.id = r.invoice_id join person b on b.id = r.by_person
+        where v.customer_id = ${id}
+        order by r.refunded_on desc, r.id desc limit ${LIMIT}`,
       ),
       readsCases
         ? rows<NonNullable<CustomerPage["cases"]>[number]>(
@@ -390,6 +411,12 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     payments: payments.map(({ deductionKind, ...payment }) => ({
       ...payment,
       methodLabel: payment.method === "deduction" && deductionKind === "gl_waived" ? DEDUCTION_LABEL.gl_waived : METHOD_LABEL[payment.method],
+    })),
+    // Each as it is: given back by bank, cash…, or kept as their credit (never "given back").
+    refunds: refunds.map((refund) => ({
+      ...refund,
+      kept: refund.method === "credit",
+      methodLabel: refund.method === "credit" ? "Kept as their credit" : METHOD_LABEL[refund.method],
     })),
     cases,
     // The completed line in today's words where a letter's rest was let go (29 Nov, R5).

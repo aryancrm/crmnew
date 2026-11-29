@@ -8,6 +8,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { notDueSql } from "../finance/dues";
+import { NOT_CASH } from "../finance/rules";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
@@ -386,9 +387,14 @@ export async function teamBoard(
     ),
     rows<{ seatId: number; day: string; amount: number }>(
       db,
+      // Money collected is money that came in, as Money received's "Money in" and the CEO's Collected
+      // count it (29 Nov, R6: the board counted a letter's ₱15.59 let go as money in): points, tax
+      // withheld, a customer's credit used and deductions settle a bill without money.
       sql`select o.seat_id::int as "seatId", ${day("p.paid_on")} as day, sum(p.amount)::float8 as amount
           from payment p join invoice i on i.id = p.invoice_id join sales_order o on o.id = i.order_id
-          where o.seat_id in (${list}) and p.active and p.method not in ('points', 'credit') and ${inRange(sql`p.paid_on`)} group by 1, 2`,
+          where o.seat_id in (${list}) and p.active
+            and p.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})
+            and ${inRange(sql`p.paid_on`)} group by 1, 2`,
     ),
     rows<{ seatId: number; day: string; count: number; amount: number }>(
       db,

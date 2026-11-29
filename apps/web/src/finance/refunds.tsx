@@ -23,6 +23,7 @@ import { useMenuLabel } from "../mr/parts";
 import { EmptyState, NoResults } from "../no-results";
 import { ReturnCard } from "../orders/returns";
 import { Button, CARD, count, dayLabel, PageHead, PageState, peso, Tabs, timeLabel, useOpenOnPress } from "../ui";
+import { givenAndKept, wentBack } from "./money";
 import { RefundDialog } from "./parts";
 
 type ReturnStatus = ReturnRow["status"];
@@ -39,7 +40,9 @@ const TABS: { key: RefundsTab; label: string; money?: boolean }[] = [
   { key: "checked", label: "Checked: to credit" },
   { key: "received", label: "Credited" },
   { key: "refunds", label: "To give back", money: true },
-  { key: "given", label: "Given back", money: true },
+  // Money given back, and money Finance kept as the customer's credit instead (no money went out):
+  // the tab names both (29 Nov, R6: a credit kept was counted as "given back").
+  { key: "given", label: "Given back or kept as credit", money: true },
   { key: "rejected", label: "Not approved" },
   // Taken back by who asked, before the goods were checked: on a tab of its own, so the tabs add up
   // to All (29 Nov, R5; they were only in All).
@@ -122,21 +125,25 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
     (row) => (tab === "all" || row.status === tab) && hits(row.code, row.orderCode, row.customer, row.medrep, row.reasonLabel, row.note),
   );
   const owedRows = owed.filter((row) => hits(row.orderCode, row.customer, row.reason));
-  const doneRows = done.filter((row) => hits(row.orderCode, row.customer, row.reference, row.by, row.methodLabel));
+  const doneRows = done.filter((row) => hits(row.orderCode, row.customer, row.reference, row.by, wentBack(row)));
 
-  // The one summary line: how many, and the money where the tab is about money.
+  // The one summary line: how many, and the money where the tab is about money. What was given back
+  // and what was kept as credit are said apart (29 Nov, R6: "2 refunds given back · ₱950.67" held
+  // ₱422.52 kept as credit, no money out).
+  const back = givenAndKept(doneRows);
   const summary =
     tab === "refunds"
       ? `${plural(owedRows.length, "refund", "refunds")} · ${peso(owedRows.reduce((sum, row) => sum + row.owed, 0))} to give back${
           owedRows.some((row) => row.days > 0) ? ` · the oldest waiting ${plural(Math.max(...owedRows.map((row) => row.days)), "day", "days")}` : ""
         }`
       : tab === "given"
-        ? `${plural(doneRows.length, "refund", "refunds")} given back · ${peso(doneRows.reduce((sum, row) => sum + row.amount, 0))}${done.length >= 50 ? " · the latest 50" : ""}`
+        ? `${back.words || "Nothing given back or kept"}${done.length >= 50 ? " · the latest 50" : ""}`
         : tab === "all"
           ? [
               plural(returnRows.length, "return", "returns"),
               ...(owedRows.length ? [`${plural(owedRows.length, "refund", "refunds")} to give back`] : []),
-              ...(doneRows.length ? [`${plural(doneRows.length, "refund", "refunds")} given back`] : []),
+              ...(back.given.n ? [`${count(back.given.n)} given back`] : []),
+              ...(back.kept.n ? [`${count(back.kept.n)} kept as credit`] : []),
             ].join(" · ")
           : `${plural(returnRows.length, "return", "returns")}${
               tab === "checked" || tab === "received"
@@ -206,8 +213,8 @@ export function RefundsAndReturns({ start }: { start?: RefundsTab } = {}) {
             </section>
           )}
           {doneRows.length > 0 && (
-            <section aria-label="Given back" className="space-y-2">
-              <h2 className="text-[13px] font-semibold text-slate-700">Given back</h2>
+            <section aria-label="Given back or kept as credit" className="space-y-2">
+              <h2 className="text-[13px] font-semibold text-slate-700">Given back or kept as credit</h2>
               <GivenList rows={doneRows} searching={words.length > 0} />
             </section>
           )}
@@ -263,6 +270,15 @@ function OwedList({
     );
   // Given back in part shows only when some row has a part given back (else it says "—" on every row).
   const part = rows.some((row) => row.refunded > 0);
+  // What already went back, each as it is: given back as money, kept as their credit (29 Nov, R6).
+  const already = (row: RefundOwed) =>
+    [
+      row.refunded - (row.kept ?? 0) > 0 ? `${peso(row.refunded - (row.kept ?? 0))} given back` : null,
+      (row.kept ?? 0) > 0 ? `${peso(row.kept ?? 0)} kept as credit` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const keptAny = rows.some((row) => (row.kept ?? 0) > 0);
   const since = (row: RefundOwed) => (
     <>
       {row.cancelledAt ? timeLabel(row.cancelledAt) : "—"}
@@ -299,7 +315,7 @@ function OwedList({
                 {/* What came in, only where it isn't the very figure above. */}
                 {(row.owed !== row.received || row.refunded > 0) && (
                   <div className="text-[11px] text-slate-500">
-                    of {peso(row.received)} received{row.refunded > 0 ? ` · ${peso(row.refunded)} given back` : ""}
+                    of {peso(row.received)} received{row.refunded > 0 ? ` · ${already(row)}` : ""}
                   </div>
                 )}
               </div>
@@ -320,7 +336,7 @@ function OwedList({
               <th>Why</th>
               <th>Since</th>
               <th className="num">Received</th>
-              {part && <th className="num">Given back</th>}
+              {part && <th className="num">{keptAny ? "Given back or kept" : "Given back"}</th>}
               <th className="num">To give back</th>
               <th />
             </tr>
@@ -333,7 +349,7 @@ function OwedList({
                 <td className="min-w-48 text-ink-2">{row.reason ?? "—"}</td>
                 <td className="whitespace-nowrap">{since(row)}</td>
                 <td className="num whitespace-nowrap">{peso(row.received)}</td>
-                {part && <td className="num whitespace-nowrap">{row.refunded ? peso(row.refunded) : "—"}</td>}
+                {part && <td className="num whitespace-nowrap">{row.refunded ? (keptAny ? already(row) : peso(row.refunded)) : "—"}</td>}
                 <td className="num font-semibold whitespace-nowrap">{peso(row.owed)}</td>
                 <td className="text-right">{give(row)}</td>
               </tr>
@@ -345,7 +361,7 @@ function OwedList({
   );
 }
 
-/** What was given back (or kept as the customer's credit), the latest first. */
+/** What was given back, or kept as the customer's credit, the latest first. */
 function GivenList({ rows, searching }: { rows: RefundList["done"]; searching: boolean }) {
   const open = useOpenOnPress();
   if (rows.length === 0)
@@ -372,7 +388,7 @@ function GivenList({ rows, searching }: { rows: RefundList["done"]; searching: b
                 </Link>
                 <div className="text-[13px] font-medium text-slate-900">{row.customer}</div>
                 <div className="text-[12px] text-slate-500">
-                  {dayLabel(row.refundedOn)} · {row.methodLabel}
+                  {dayLabel(row.refundedOn)} · {wentBack(row)}
                   {row.reference ? ` · ${row.reference}` : ""} · {row.by}
                 </div>
               </div>
@@ -404,7 +420,7 @@ function GivenList({ rows, searching }: { rows: RefundList["done"]; searching: b
                   </Link>
                 </td>
                 <td>{row.customer}</td>
-                <td className="whitespace-nowrap">{row.methodLabel}</td>
+                <td className="whitespace-nowrap">{wentBack(row)}</td>
                 {referenced && <td className="whitespace-nowrap">{row.reference ?? "—"}</td>}
                 <td className="whitespace-nowrap">{row.by}</td>
                 <td className="num font-semibold whitespace-nowrap">{peso(row.amount)}</td>

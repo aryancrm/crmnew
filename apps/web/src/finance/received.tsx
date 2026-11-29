@@ -8,7 +8,7 @@
 
 import type { MoneyReceived, PaymentMethod, PayWay } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -68,6 +68,22 @@ export function receivedFigures(rows: Row[], tab: Tab, way: string | null) {
 const payments = (n: number) => `${count(n)} ${n === 1 ? "payment" : "payments"}`;
 /** This month in Manila, "2026-11". */
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date()).slice(0, 7);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The days Money received is read for: a month, or days picked (the CEO's Collected card opens its
+ *  days here, 29 Nov, R6: with October picked it opened November). */
+export type ReceivedDays = { month: string; range?: { from: string; to: string } | null };
+
+/** Where those days are read (one place, so the CEO's card and this page read the very same list):
+ *  the read's key, its address on the API, and the page's own address. */
+export function receivedRead(days: ReceivedDays) {
+  const query = days.range ? `from=${days.range.from}&to=${days.range.to}` : `month=${days.month}`;
+  return {
+    key: days.range ? ["finance", "received", days.range.from, days.range.to] : ["finance", "received", days.month],
+    api: `/api/finance/received?${query}`,
+    page: `/finance/received?${query}`,
+  };
+}
 const shiftMonth = (month: string, by: number) => {
   const [year, number] = month.split("-").map(Number);
   return new Date(Date.UTC(year ?? 2026, (number ?? 1) - 1 + by, 1)).toISOString().slice(0, 7);
@@ -99,9 +115,13 @@ export function MoneyReceivedPage() {
   const [q, setQ] = useState("");
   const asked = params.get("month") ?? "";
   const month = /^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth();
+  // Days picked (from the CEO's Collected card): read as its Home reads them, a whole month as that month.
+  const first = params.get("from") ?? "";
+  const last = params.get("to") ?? "";
+  const read = receivedRead({ month, range: DAY.test(first) && DAY.test(last) ? { from: first, to: last } : null });
   const query = useQuery({
-    queryKey: ["finance", "received", month],
-    queryFn: () => api<MoneyReceived>(`/api/finance/received?month=${month}`),
+    queryKey: read.key,
+    queryFn: () => api<MoneyReceived>(read.api),
     placeholderData: (previous) => previous,
   });
   // "?method=cash" of Payments received lands on its tab.
@@ -140,26 +160,42 @@ export function MoneyReceivedPage() {
         title="Money received"
         sub="Every payment in, by month: how it came, how the order was due, who recorded it."
         actions={
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
-            <button
-              type="button"
-              aria-label="Month before"
-              className="grid size-8 place-items-center rounded-lg hover:bg-slate-100"
-              onClick={() => change({ month: shiftMonth(data.month, -1) })}
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
-            <span className="min-w-32 text-center text-sm font-semibold">{data.monthLabel}</span>
-            <button
-              type="button"
-              aria-label="Month after"
-              disabled={data.month >= thisMonth()}
-              className="grid size-8 place-items-center rounded-lg hover:bg-slate-100 disabled:opacity-30"
-              onClick={() => change({ month: shiftMonth(data.month, 1) })}
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          </div>
+          data.range ? (
+            // The days picked on the CEO's Home, said as it says them; one press shows their whole month.
+            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+              <span className="min-w-32 px-2 text-center text-sm font-semibold">{data.range.label}</span>
+              <button
+                type="button"
+                aria-label={`The whole of ${data.monthLabel}`}
+                title={`The whole of ${data.monthLabel}`}
+                className="grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+                onClick={() => change({ month: data.month, from: null, to: null })}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+              <button
+                type="button"
+                aria-label="Month before"
+                className="grid size-8 place-items-center rounded-lg hover:bg-slate-100"
+                onClick={() => change({ month: shiftMonth(data.month, -1), from: null, to: null })}
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+              </button>
+              <span className="min-w-32 text-center text-sm font-semibold">{data.monthLabel}</span>
+              <button
+                type="button"
+                aria-label="Month after"
+                disabled={data.month >= thisMonth()}
+                className="grid size-8 place-items-center rounded-lg hover:bg-slate-100 disabled:opacity-30"
+                onClick={() => change({ month: shiftMonth(data.month, 1), from: null, to: null })}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )
         }
       >
         <MoneyTabs
@@ -205,7 +241,9 @@ export function MoneyReceivedPage() {
           q.trim() ? (
             <NoResults title="Nothing matches the search.">Check the spelling, or clear the search.</NoResults>
           ) : (
-            <EmptyState title={`Nothing here in ${data.monthLabel}.`}>Payments recorded this month show here. Try another month, tab or chip.</EmptyState>
+            <EmptyState title={`Nothing here in ${data.range?.label ?? data.monthLabel}.`}>
+              Payments recorded in these days show here. Try another month, tab or chip.
+            </EmptyState>
           )
         ) : (
           <>

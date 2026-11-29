@@ -4,7 +4,7 @@
 // box above the cards), Refunds & returns as one page (the road's tabs, opening on the work), the
 // Guarantee letters' own work (a claim marked sent from its row, a column only where it says
 // something), Bills to pay and Confirmations by this login named as the menu names them.
-import type { FinanceBoard, GlMoneyList, GlMoneyRow, Me, OrderBoard, OrderCard, RefundList, ReturnList, ReturnRow } from "@2mg/api/types";
+import type { FinanceBoard, GlMoneyList, GlMoneyRow, Me, OrderBoard, OrderCard, RefundList, RefundOwed, ReturnList, ReturnRow } from "@2mg/api/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
@@ -417,7 +417,7 @@ describe("Refunds & returns, one page (once Refunds owed and Returns)", () => {
     expect(text).toContain("Refunds & returns");
     // All is every row of the tabs, which add up to it (29 Nov, R5: All said 2 beside 5).
     expect(text).toContain(
-      "Waiting for Management | 1 | Goods to check | 0 | Checked: to credit | 1 | Credited | 0 | To give back | 2 | Given back | 1 | Not approved | 0 | Cancelled | 0 | All | 5",
+      "Waiting for Management | 1 | Goods to check | 0 | Checked: to credit | 1 | Credited | 0 | To give back | 2 | Given back or kept as credit | 1 | Not approved | 0 | Cancelled | 0 | All | 5",
     );
     expect(html).toMatch(/aria-selected="true"[^>]*>To give back/);
     // One line: how many, how much, the oldest wait; the list as many as the tab says.
@@ -445,9 +445,41 @@ describe("Refunds & returns, one page (once Refunds owed and Returns)", () => {
     const given = refundsPage("/returns?status=given", finance);
     expect(given).toMatch(/aria-selected="true"[^>]*>Given back/);
     const text = words(given);
-    expect(text).toContain("1 refund given back · ₱75");
+    // Kept as the customer's credit, never "given back" (29 Nov, R6): no money went out.
+    expect(text).toContain("1 kept as credit · ₱75");
+    expect(text).not.toContain("given back · ₱75");
     expect(text).toContain("Date | Order | Customer | How | By | Amount");
-    expect(text).toContain("2MG-500780 | Test Kept Credit | Customer's credit | Test Finance | ₱75");
+    expect(text).toContain("2MG-500780 | Test Kept Credit | Kept as credit · not used yet | Test Finance | ₱75");
+  });
+
+  it("says money given back and money kept as credit apart, each row as it is (29 Nov, R6)", () => {
+    // The copy's three: ₱528.15 and ₱316.89 given back by bank, ₱422.52 kept and used on the next bill.
+    const both: RefundList = {
+      owed: [],
+      done: [
+        { ...(refunds.done[0] as RefundList["done"][number]), id: 7, amount: 31689, method: "bank", methodLabel: "Bank transfer", reference: "R6 test refund 0001", orderId: 696, orderCode: "2MG-500086", customer: "R6 test Refund patient" },
+        { ...(refunds.done[0] as RefundList["done"][number]), id: 6, amount: 42252, usedOn: "2MG-SI-000059", orderId: 694, orderCode: "2MG-500084", customer: "R6 test Credit patient" },
+        { ...(refunds.done[0] as RefundList["done"][number]), id: 4, amount: 52815, method: "bank", methodLabel: "Bank transfer", reference: "R5 test ref 0003", orderId: 693, orderCode: "2MG-500083", customer: "R5 test Cancel patient" },
+      ],
+      can: { refund: true },
+    };
+    const text = words(refundsPage("/returns?status=given", finance, both));
+    expect(text).toContain("Given back or kept as credit | 3");
+    expect(text).toContain("2 given back · ₱845.04 · 1 kept as credit · ₱422.52");
+    expect(text).not.toContain("₱1,267.56");
+    expect(text).toContain("2MG-500086 | R6 test Refund patient | Given back · Bank transfer | R6 test refund 0001");
+    expect(text).toContain("2MG-500084 | R6 test Credit patient | Kept as credit · used on 2MG-SI-000059 | —");
+    // All: the returns, then each kind counted by its own name.
+    expect(words(refundsPage("/returns?status=all", finance, both))).toContain("2 returns · 2 given back · 1 kept as credit");
+    // To give back: what already went back on a row, each as it is.
+    const partly: RefundList = {
+      ...both,
+      owed: [{ ...(refunds.owed[1] as RefundOwed), received: 100000, refunded: 10000, kept: 10000, owed: 30000 }],
+    };
+    const owedText = words(refundsPage("/returns?status=refunds", finance, partly));
+    expect(owedText).toContain("of ₱1,000 received · ₱100 kept as credit");
+    expect(owedText).toContain("Received | Given back or kept | To give back");
+    expect(owedText).not.toContain("₱100 given back");
   });
 
   it("opens Management on what it decides, Dispatch on the goods to check (Dispatch sees no money)", () => {

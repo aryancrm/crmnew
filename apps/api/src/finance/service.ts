@@ -6,7 +6,7 @@
 import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
 import { keepFile } from "../files/store";
-import { releaseCredit } from "./credit";
+import { keptUsedOnSql, releaseCredit } from "./credit";
 import { advanceAtCheckSql, awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, letGoSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
@@ -27,6 +27,7 @@ import {
 } from "../orders/rules";
 import { mayReadOrder, withCity } from "../orders/service";
 import { POINT_CENTAVOS, settleOrderPoints } from "../points/service";
+import { periodFacts } from "../sales/rules";
 import { companyInfo } from "../settings/service";
 import type {
   AdvanceToCheck,
@@ -51,6 +52,7 @@ import type {
   OwedRow,
   PaymentInput,
   PaymentList,
+  PaymentMethod,
   PaymentRow,
   PaymentTerms,
   RefundInput,
@@ -74,6 +76,7 @@ import {
   METHODS,
   NOT_CASH,
   DEDUCTION_LABEL,
+  statementWords,
   vatSplit,
   wayOfPaying,
 } from "./rules";
@@ -141,7 +144,7 @@ const withMethod = <T extends { method: PaymentRow["method"]; deductionKind?: Pa
 });
 
 const refundColumns = sql`r.id::int as id, r.invoice_id::int as "invoiceId", r.amount::int as amount, r.method, r.reference,
-  ${day("r.refunded_on")} as "refundedOn", r.note, who.name as by, ${iso("r.at")} as at`;
+  ${day("r.refunded_on")} as "refundedOn", r.note, who.name as by, ${iso("r.at")} as at, ${keptUsedOnSql} as "usedOn"`;
 
 /** What some customers owe on open invoices: in all, overdue, and the oldest's days late. */
 export async function moneyOf(
@@ -1362,31 +1365,81 @@ export async function invoiceDetail(db: Database, me: Me, id: number): Promise<I
   };
 }
 
-/** Payments received in a month (Manila), newest first. */
+/** The days a list of money is read for (Money received, Payments received, the CEO's Collected
+ *  card): days picked (from–to) read as the CEO's Home reads them, so a card's head and the list it
+ *  opens are the same days (a whole month, or this month so far, is that month; other days a range,
+ *  a year at most); else the month asked; else this month. `within` narrows a day column to them. */
+function moneyDays(asked: { month?: string | null; from?: string | null; to?: string | null }) {
+  const today = todayManila();
+  const picked = asked.from && asked.to ? periodFacts({ from: asked.from, to: asked.to }) : null;
+  const range = picked?.range ?? null;
+  const month = range
+    ? range.to.slice(0, 7)
+    : picked
+      ? picked.month
+      : /^\d{4}-\d{2}$/.test(asked.month ?? "")
+        ? (asked.month as string)
+        : today.slice(0, 7);
+  const [year, number] = month.split("-").map(Number);
+  return {
+    today,
+    month,
+    monthLabel: new Date(Date.UTC(year ?? 2026, (number ?? 1) - 1, 1)).toLocaleString("en-PH", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+    range: range ? { from: range.from, to: range.to, label: range.label } : null,
+    within: (column: SQL) =>
+      range ? sql`${column} between ${range.from}::date and ${range.to}::date` : sql`to_char(${column}, 'YYYY-MM') = ${month}`,
+  };
+}
+
+/** Settled without money (the NOT_CASH ways), as a list for SQL. */
+const notCashList = sql.join(
+  NOT_CASH.map((one) => sql`${one}`),
+  sql`, `,
+);
+
+/** Payments received in a month (Manila), or in days picked, newest first. `money`: the money that
+ *  came in only, as Money received's "Money in" and the CEO's Collected count it (29 Nov, R6), with
+ *  what settled bills without money in those days said apart (`without`); `all`: every one, not a
+ *  page (the CEO's card's See all). */
 export async function listPayments(
   db: Database,
   me: Me,
-  filter: { month?: string; method?: string; q?: string; page?: number },
+  filter: {
+    month?: string;
+    from?: string;
+    to?: string;
+    method?: string;
+    q?: string;
+    page?: number;
+    money?: boolean;
+    all?: boolean;
+  },
 ): Promise<PaymentList> {
   allow(me, FINANCE_READ_ROLES, "see payments");
-  const month = /^\d{4}-\d{2}$/.test(filter.month ?? "")
-    ? (filter.month as string)
-    : todayManila().slice(0, 7);
+  const days = moneyDays(filter);
+  const month = days.month;
   const page = Math.max(1, Math.floor(filter.page ?? 1) || 1);
-  const where: SQL[] = [sql`p.active`, sql`to_char(p.paid_on, 'YYYY-MM') = ${month}`];
+  const others: SQL[] = [sql`p.active`, days.within(sql`p.paid_on`)];
   if (METHODS.includes(filter.method as PaymentRow["method"]))
-    where.push(sql`p.method = ${filter.method}`);
+    others.push(sql`p.method = ${filter.method}`);
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5)) {
     const like = `%${word.replace(/[%_\\]/g, "\\$&")}%`;
-    where.push(
+    others.push(
       sql`(lower(i.code) like ${like} or lower(o.code) like ${like} or lower(c.name) like ${like} or lower(coalesce(p.reference, '')) like ${like})`,
     );
   }
+  const where = filter.money ? [...others, sql`p.method not in (${notCashList})`] : others;
   const scope = sql.join(where, sql` and `);
-  const [found, counted, byMethod, byDay] = await Promise.all([
+  const [found, counted, byMethod, byDay, without] = await Promise.all([
     rows<Omit<PaymentRow, "methodLabel">>(
       db,
-      sql`select ${paymentColumns} ${paymentFrom} where ${scope} order by p.paid_on desc, p.id desc limit ${PAGE} offset ${(page - 1) * PAGE}`,
+      filter.all
+        ? sql`select ${paymentColumns} ${paymentFrom} where ${scope} order by p.paid_on desc, p.id desc`
+        : sql`select ${paymentColumns} ${paymentFrom} where ${scope} order by p.paid_on desc, p.id desc limit ${PAGE} offset ${(page - 1) * PAGE}`,
     ),
     rows<{ total: number; sum: number }>(
       db,
@@ -1403,8 +1456,15 @@ export async function listPayments(
       sql`select ${day("p.paid_on")} as day, sum(p.amount)::float8 as amount ${paymentFrom} where ${scope}
         group by p.paid_on order by p.paid_on`,
     ),
+    // Money in only: what settled bills without money in the same days, said apart.
+    filter.money
+      ? rows<{ n: number; amount: number }>(
+          db,
+          sql`select count(*)::int as n, coalesce(sum(p.amount), 0)::float8 as amount ${paymentFrom}
+            where ${sql.join(others, sql` and `)} and p.method in (${notCashList})`,
+        )
+      : Promise.resolve(null),
   ]);
-  const [year, monthNumber] = month.split("-").map(Number);
   return {
     rows: found.map(withMethod),
     total: counted[0]?.total ?? 0,
@@ -1412,12 +1472,11 @@ export async function listPayments(
     byMethod: byMethod.map((row) => ({ ...row, label: METHOD_LABEL[row.method] })),
     byDay,
     page,
-    pageSize: PAGE,
+    pageSize: filter.all ? Math.max(PAGE, found.length) : PAGE,
     month,
-    monthLabel: new Date(Date.UTC(year ?? 2026, (monthNumber ?? 1) - 1, 1)).toLocaleString(
-      "en-PH",
-      { month: "long", year: "numeric", timeZone: "UTC" },
-    ),
+    monthLabel: days.monthLabel,
+    range: days.range,
+    ...(without ? { without: without[0] ?? { n: 0, amount: 0 } } : {}),
     methods: METHODS.map((key) => ({ key, label: METHOD_LABEL[key] })),
   };
 }
@@ -1505,12 +1564,15 @@ export async function customersOwe(
 export async function refundsOwed(db: Database, me: Me): Promise<RefundList> {
   allow(me, FINANCE_READ_ROLES, "see refunds");
   const today = todayManila();
+  // Of what went back on an invoice already, what Finance kept as the customer's credit (no money
+  // out), said apart from what was given back (29 Nov, R6).
+  const keptSql = sql`(select coalesce(sum(kr.amount), 0) from refund kr where kr.invoice_id = i.id and kr.method = 'credit')::int`;
   const [owed, overpaid, done] = await Promise.all([
     rows<Omit<RefundOwed, "days" | "owed"> & { cancelledDay: string | null }>(
       db,
       sql`select i.id::int as "invoiceId", i.code as "invoiceCode", i.order_id::int as "orderId", o.code as "orderCode",
           i.customer_id::int as "customerId", c.name as customer, (i.paid - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')))::int as received, i.refunded::int as refunded,
-          i.cancelled_reason as reason, ${iso("i.cancelled_at")} as "cancelledAt",
+          ${keptSql} as kept, i.cancelled_reason as reason, ${iso("i.cancelled_at")} as "cancelledAt",
           to_char(i.cancelled_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "cancelledDay"
         ${invoiceFrom} where i.status = 'cancelled' and o.status = 'cancelled' and i.paid - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')) > i.refunded order by i.cancelled_at, i.id`,
     ),
@@ -1519,7 +1581,7 @@ export async function refundsOwed(db: Database, me: Me): Promise<RefundList> {
     rows<Omit<RefundOwed, "days"> & { cancelledDay: string | null }>(
       db,
       sql`select i.id::int as "invoiceId", i.code as "invoiceCode", i.order_id::int as "orderId", o.code as "orderCode",
-          i.customer_id::int as "customerId", c.name as customer, i.paid::int as received, i.refunded::int as refunded,
+          i.customer_id::int as "customerId", c.name as customer, i.paid::int as received, i.refunded::int as refunded, ${keptSql} as kept,
           least(i.paid - i.refunded - i.total,
             i.paid - i.refunded - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')))::int as owed,
           case when i.credited > 0
@@ -1590,18 +1652,27 @@ export async function customerStatement(
     note: string | null;
     debit: number;
     credit: number;
+    method: PaymentMethod | null;
+    deductionKind: string | null;
+    reference: string | null;
+    /** A credit used: kept from one of our bills ("kept"), or Zoho's credit note or advance ("zoho"). */
+    source: "kept" | "zoho" | null;
+    /** A credit kept: the invoices it was used on since. */
+    usedOn: string | null;
   }>(
     db,
     sql`select * from (
-        select ${day("i.issued_on")} as day, 'invoice' as kind, i.code as ref, o.code as note, i.total::int as debit, 0 as credit, i.id as sort
+        select ${day("i.issued_on")} as day, 'invoice' as kind, i.code as ref, o.code as note, i.total::int as debit, 0 as credit, i.id as sort,
+            null::text as method, null::text as "deductionKind", null::text as reference, null::text as source, null::text as "usedOn"
           from invoice i join sales_order o on o.id = i.order_id
           where i.customer_id = ${customerId} and i.status <> 'cancelled'
         union all
-        select ${day("p.paid_on")}, 'payment', i.code, concat_ws(' · ', initcap(p.method), p.reference), 0, p.amount::int, p.id
+        select ${day("p.paid_on")}, 'payment', i.code, null, 0, p.amount::int, p.id, p.method, p.deduction_kind, p.reference,
+            case when p.credit_refund_id is not null then 'kept' when p.credit_doc_id is not null then 'zoho' end, null
           from payment p join invoice i on i.id = p.invoice_id
           where i.customer_id = ${customerId} and p.active and i.status <> 'cancelled'
         union all
-        select ${day("r.refunded_on")}, 'refund', i.code, concat_ws(' · ', initcap(r.method), r.reference), r.amount::int, 0, r.id
+        select ${day("r.refunded_on")}, 'refund', i.code, null, r.amount::int, 0, r.id, r.method, null, r.reference, null, ${keptUsedOnSql}
           from refund r join invoice i on i.id = r.invoice_id
           where i.customer_id = ${customerId} and i.status <> 'cancelled'
       ) m where m.day <= ${to} order by m.day, case m.kind when 'invoice' then 0 when 'payment' then 1 else 2 end, m.sort`,
@@ -1609,10 +1680,10 @@ export async function customerStatement(
   let balance = 0;
   let opening = 0;
   const lines: Statement["lines"] = [];
-  for (const move of moves) {
+  for (const { method, deductionKind, reference, source, usedOn, ...move } of moves) {
     balance += move.debit - move.credit;
     if (move.day < from) opening = balance;
-    else lines.push({ ...move, balance });
+    else lines.push({ ...move, ...statementWords({ ...move, method, deductionKind, reference, source, usedOn }), balance });
   }
   const [aging] = await rows<Statement["aging"]>(
     db,
@@ -1661,11 +1732,17 @@ export async function customerStatement(
  * without money, so they are counted apart). Money on Zoho's invoices from before is recorded in
  * Books.
  */
-export async function moneyReceived(db: Database, me: Me, asked: { month?: string | null } = {}): Promise<MoneyReceived> {
+export async function moneyReceived(
+  db: Database,
+  me: Me,
+  asked: { month?: string | null; from?: string | null; to?: string | null } = {},
+): Promise<MoneyReceived> {
   allow(me, FINANCE_READ_ROLES, "see the money received");
-  const today = todayManila();
-  const month = /^\d{4}-\d{2}$/.test(asked.month ?? "") ? (asked.month as string) : today.slice(0, 7);
-  const [year, monthNumber] = month.split("-").map(Number);
+  // Days picked in place of a month (the CEO's Collected card opens its days here, 29 Nov, R6), read
+  // as the CEO's Home reads them, so the card's head, its list and this page are the same days.
+  const days = moneyDays(asked);
+  const { today, month } = days;
+  const within = days.within(sql`p.paid_on`);
   const found = await rows<
     Omit<MoneyReceived["rows"][number], "methodLabel" | "money" | "way" | "wayWords" | "part"> & {
       termsKey: string;
@@ -1693,7 +1770,7 @@ export async function moneyReceived(db: Database, me: Me, asked: { month?: strin
           and (q.paid_on < p.paid_on or (q.paid_on = p.paid_on and q.id <= p.id)))::int as "settledThen"
       ${paymentFrom} join person rep on rep.id = o.medrep_id
         left join seat s on s.id = o.seat_id left join org_unit u on u.id = s.unit_id
-      where p.active and to_char(p.paid_on, 'YYYY-MM') = ${month}
+      where p.active and ${within}
       order by p.paid_on desc, p.at desc, p.id desc`,
   );
   const shaped = found.map(({ termsKey, payDays, agencyKey, total, balanceNow, settledThen, letGoNow, ...row }) => {
@@ -1713,11 +1790,8 @@ export async function moneyReceived(db: Database, me: Me, asked: { month?: strin
   const sumOf = (list: typeof shaped) => list.reduce((sum, row) => sum + row.amount, 0);
   return {
     month,
-    monthLabel: new Date(Date.UTC(year ?? 2026, (monthNumber ?? 1) - 1, 1)).toLocaleString("en-PH", {
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    }),
+    monthLabel: days.monthLabel,
+    range: days.range,
     today,
     rows: shaped,
     money: sumOf(shaped.filter((row) => row.money)),

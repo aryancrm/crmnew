@@ -31,6 +31,12 @@ const sourcesSql = (customers: SQL) => sql`
   from refund r join invoice i on i.id = r.invoice_id
   where r.method = 'credit' and i.customer_id in (${customers})`;
 
+/** Money kept as the customer's credit (a refund `r` of method "credit"): the invoices it was used on
+ *  since, "2MG-SI-000059" (null when not used yet, or for money given back). Every screen that names a
+ *  credit kept says where it went (29 Nov, R6: "Kept as credit", and "used on <invoice>"). */
+export const keptUsedOnSql = sql`(select string_agg(distinct ui.code, ', ' order by ui.code) from payment up join invoice ui on ui.id = up.invoice_id
+  where up.active and up.credit_refund_id = r.id)`;
+
 /** What a customer's credit holds now, source by source (oldest first). */
 export async function customerCredit(db: Runner, customerId: number): Promise<CustomerCredit> {
   const sources = (
