@@ -11,7 +11,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { placeOf } from "../company/sales-tree";
-import { shortPeso } from "../ceo";
+import { exactPeso, shortPeso } from "../ceo";
 import { CARD, useOpenOnPress } from "../ui";
 import { B2cDeskCard } from "../online/b2c-home";
 import { RxFieldTable } from "../sellers/rx";
@@ -265,6 +265,18 @@ export function Money({ data, inTab = false }: { data: Collections; inTab?: bool
           </span>
         ))}
       </div>
+      {/* What waits apart from the total, named as Collections names it (29 Nov, the re-check): paid
+          in advance and not checked by Finance yet; cash on delivery on its way. */}
+      {(data.awaitingCheck?.orders ?? 0) > 0 && (
+        <p className="mt-1.5 text-[11.5px] text-sky-700" title={exactPeso(data.awaitingCheck?.amount ?? 0)}>
+          Paid in advance {shortPeso(data.awaitingCheck?.amount ?? 0)} · Finance checks the money, not owed till then
+        </p>
+      )}
+      {data.onDelivery.orders > 0 && (
+        <p className="mt-0.5 text-[11.5px] text-sky-700" title={exactPeso(data.onDelivery.amount)}>
+          On delivery {shortPeso(data.onDelivery.amount)} · cash on delivery on its way, owed once delivered
+        </p>
+      )}
       <h3 className="mt-3 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Biggest owers</h3>
       <ul className="mt-1 divide-y divide-slate-100">
         {biggest.map((row) => (

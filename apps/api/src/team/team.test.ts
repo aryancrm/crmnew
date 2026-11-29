@@ -388,12 +388,15 @@ describe("Whole business's medicines sold", () => {
     expect(pasayAfter?.owed).toBe(pasay?.owed);
     expect(pasayAfter?.overdue).toBe(pasay?.overdue);
     expect(after.totals.owed).toBe(seen.totals.owed);
+    // Said apart and named beside the owed figure (29 Nov, the re-check: Whole business kept quiet).
+    expect(after.totals.awaitingCheck).toEqual({ amount: (seen.totals.awaitingCheck?.amount ?? 0) + 123400, orders: (seen.totals.awaitingCheck?.orders ?? 0) + 1 });
     expect((await read<SeatOwed>("daniel", `/api/team/seat/${pasay?.seatId}/owed`)).owed).toBe(pasay?.owed);
     // Once Finance has checked the money it is owed (and late, its due day gone).
     await db.execute(sql`update sales_order set finance_checked_at = now(), status = 'ready_for_dispatch' where id = ${made?.id}`);
     const checked = await board("daniel");
     expect(checked.seats.find((seat) => seat.seatId === pasay?.seatId)?.owed).toBe((pasay?.owed ?? 0) + 123400);
     expect(checked.totals.overdue).toBe(seen.totals.overdue + 123400);
+    expect(checked.totals.awaitingCheck).toEqual(seen.totals.awaitingCheck);
     expect((await read<SeatOwed>("daniel", `/api/team/seat/${pasay?.seatId}/owed`)).owed).toBe((pasay?.owed ?? 0) + 123400);
   });
 

@@ -4,7 +4,7 @@
 
 import type { TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { Link } from "react-router-dom";
-import { shortPeso } from "../ceo";
+import { counted, shortPeso } from "../ceo";
 import { hqOfSeat } from "./hq-name";
 
 const CSS = `
@@ -125,7 +125,9 @@ function UnitBox({
       </span>
       <span className="flex justify-between text-[10px] text-slate-500 tabular-nums">
         <span>
-          {people} people{vacant ? ` · ${vacant} vacant` : ""}
+          {/* "1 person" (29 Nov, the re-check: "1 people" four times on the Company chart). */}
+          {counted(people, "person", "people")}
+          {vacant ? ` · ${vacant} vacant` : ""}
         </span>
         <span>{shortPeso(sold)}</span>
       </span>

@@ -255,7 +255,9 @@ export function AtWorkCard() {
     >
       <div className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)]">
         <Donut
-          label="Today at work"
+          // The middle is who is working now (beside the head's "came in", working and done): said so
+          // (29 Nov, the re-check: "1 · Today at work" beside "6 came in anyway").
+          label="working now"
           middle={String(data.counts.working)}
           slices={[
             { label: "Working now", value: data.counts.working, color: "#059669" },

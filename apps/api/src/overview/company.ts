@@ -43,17 +43,20 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
         group by top.name order by 2 desc`,
     ),
     // Who works here, each person once (29 Nov: the departments added up counted someone in two
-    // departments twice, "People 112"), and who signed in today.
+    // departments twice, "People 112"), and how many of them signed in today: one count for both
+    // (the re-check: "Working today 6 of 111" beside "People 110", the 111 the CEO too).
     rows<{ in: number; all: number; people: number }>(
       db,
-      sql`select (select count(distinct a.person_id) from attendance a join person p on p.id = a.person_id and p.active where a.day = ${today}::date and a.time_in is not null)::int as in,
-          (select count(*) from person where active and role <> 'admin')::int as all,
-          (with recursive tree as (
-              select u.id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company' where u.active
-              union all select u.id from org_unit u join tree t on u.parent_id = t.id where u.active)
-            select count(distinct h.person_id) from tree t join seat s on s.unit_id = t.id and s.active
-              join seat_holder h on h.seat_id = s.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
-              join person p on p.id = h.person_id and p.active)::int as people`,
+      sql`with recursive tree as (
+            select u.id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company' where u.active
+            union all select u.id from org_unit u join tree t on u.parent_id = t.id where u.active),
+          staff as (select distinct h.person_id from tree t join seat s on s.unit_id = t.id and s.active
+            join seat_holder h on h.seat_id = s.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
+            join person p on p.id = h.person_id and p.active)
+        select (select count(distinct a.person_id) from attendance a where a.day = ${today}::date and a.time_in is not null
+              and a.person_id in (select person_id from staff))::int as in,
+          (select count(*) from staff)::int as all,
+          (select count(*) from staff)::int as people`,
     ),
     // The target sheet's channels, the same list as "Sales this month" above it (22 Nov); not the
     // row that only counts the customers in no HQ (it sells nothing).

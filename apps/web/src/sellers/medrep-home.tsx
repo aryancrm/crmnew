@@ -1262,7 +1262,9 @@ function ToCollectPanel() {
   const open = useOpenOnPress();
   const { pathname, search } = useLocation();
   const data = query.data;
-  if (!data || data.total === 0) return null;
+  // Paid in advance and not checked by Finance yet: not owed, named apart (29 Nov, the re-check).
+  const awaiting = data?.awaitingCheck ?? { amount: 0, orders: 0 };
+  if (!data || (data.total === 0 && awaiting.orders === 0)) return null;
   const late = data.rows.filter((row) => row.daysLate > 0);
   return (
     <section onClick={open("/collections")} className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs hover:border-slate-300">
@@ -1279,6 +1281,11 @@ function ToCollectPanel() {
       <p className="text-[11.5px] text-slate-500">
         {count(data.customers)} customer{data.customers === 1 ? "" : "s"} · <span title={exactPeso(data.pastDue)}>{shortPeso(data.pastDue)}</span> past due
       </p>
+      {awaiting.orders > 0 && (
+        <p className="text-[11.5px] text-sky-700" title={exactPeso(awaiting.amount)}>
+          Paid in advance {shortPeso(awaiting.amount)} · Finance checks the money, not owed till then
+        </p>
+      )}
       <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-slate-100">
         {data.buckets
           .filter((one) => one.amount > 0)

@@ -130,7 +130,9 @@ export function ordersNowLine(board: Pick<TeamBoard, "stagesNow" | "needs" | "ol
     decide,
     line: [
       decide ? `${count(decide)} waiting for a decision` : "Nothing waiting for a decision",
-      oldest && oldest.minutes >= 1 ? `oldest ${took(oldest.minutes)}${oldest.status === "shipped" ? " on the road" : " in office hours"}` : null,
+      // Under a minute of office time says "<1m", as Speed and the CEO's Home do (29 Nov, the
+      // re-check: the oldest wait read three ways at night).
+      oldest ? `oldest ${took(oldest.minutes)}${oldest.status === "shipped" ? " on the road" : " in office hours"}` : null,
       late ? `${count(late)} late` : null,
     ]
       .filter(Boolean)
@@ -218,6 +220,18 @@ export function dailyNeed(target: Pick<SalesVsTarget, "daysInMonth" | "daysGone"
 export function fieldVisits(field: Pick<TeamToday, "people" | "totals">): number {
   const totals = field.totals as TeamToday["totals"] & { visits?: number };
   return totals.visits ?? field.people.reduce((sum, one) => sum + one.visits, 0);
+}
+
+/** Who is due at work in the field today and who is off, in Team today's words: everyone listed but
+ *  those on a rest day, a holiday or leave who didn't start ("8 on a rest day · 1 on leave"). */
+export function fieldDue(field: Pick<TeamToday, "people" | "totals">): { due: number; off: string } {
+  const n = (why: "rest" | "holiday" | "leave") => field.people.filter((one) => !one.started && one.off === why).length;
+  return {
+    due: field.totals.people - field.totals.off,
+    off: [n("rest") ? `${n("rest")} on a rest day` : null, n("holiday") ? `${n("holiday")} on a holiday` : null, n("leave") ? `${n("leave")} on leave` : null]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
 
 /** "15 people in 2 teams": the people in his boxes and the teams right under him, as Whole business
@@ -685,9 +699,13 @@ function FieldBox({ field }: { field: TeamToday | undefined }) {
     );
   const t = field.totals;
   const waits = fieldWaits(field.waiting);
+  // Those due at work today, as Team today counts them: not those on a rest day, a holiday or leave
+  // who didn't start (29 Nov, the re-check: "3 of 11 started" beside Team today's "3 of 3 at work ·
+  // 8 on a rest day").
+  const { due, off } = fieldDue(field);
   // Named only when they have visits today and haven't started (a seat with no field day under the
-  // same head must not read as late), as the field card said it.
-  const idle = field.people.filter((one) => !one.started && one.visits > 0);
+  // same head must not read as late), as the field card said it; never someone off today.
+  const idle = field.people.filter((one) => !one.started && one.visits > 0 && !one.off);
   const at = field.people.filter((one) => one.at && !one.ended);
   const tone: BoxTone = waits.length || idle.length ? "warn" : "info";
   // The day's visits of everyone in the team (his own among them), as Team today counts them.
@@ -698,7 +716,10 @@ function FieldBox({ field }: { field: TeamToday | undefined }) {
   const all = fieldVisits(field);
   return (
     <Box title="The field today" icon={MapPin} tone={tone} to="/field/team">
-      <Big value={count(t.started)} unit={`of ${count(t.people)} started the field day`} />
+      <div>
+        <Big value={count(t.started)} unit={`of ${count(due)} started the field day`} />
+        {off && <p className={`mt-1 ${PLAIN}`}>{off}</p>}
+      </div>
       {field.people.length > 0 && (
         <div aria-hidden="true" className="flex flex-wrap gap-1">
           {field.people.map((one) => (

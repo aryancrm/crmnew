@@ -29,7 +29,7 @@ import type {
   TeamTerritories,
 } from "../types";
 import { hqOf } from "./hq-name";
-import { notOwedYetSql } from "./owed";
+import { awaitingCheckSql, notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
 const WHOLE: Role[] = ["ceo", "admin"];
@@ -543,6 +543,15 @@ export async function teamBoard(
     ),
     teamNeeds(db, seatIds, today),
   ]);
+  // Paid in advance, the money Finance hasn't checked yet, on the seats' orders: not in what is owed
+  // (dues.ts), said apart and named beside it (29 Nov, the re-check: only Collections, Finance and
+  // the CEO's card named it; Whole business and a head's Money tab kept quiet).
+  const [awaitingCheck] = await rows<{ amount: number; orders: number }>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where o.seat_id in (${list}) and i.status = 'open' and i.total > i.paid and ${awaitingCheckSql}`,
+  );
 
   const dayNames = dayList(from, days);
   const sumOf = <T extends { seatId: number }>(
@@ -695,6 +704,7 @@ export async function teamBoard(
       stopped: stage("held") + stage("sentBack"),
       owed: total((card) => card.owed),
       overdue: total((card) => card.overdue),
+      awaitingCheck: awaitingCheck ?? { amount: 0, orders: 0 },
       vacant: cards.filter((card) => !card.person).length,
       people: new Set(cards.flatMap((card) => (card.person ? [card.person.id] : []))).size,
     },

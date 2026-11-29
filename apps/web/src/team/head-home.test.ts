@@ -2,6 +2,7 @@ import type { OrderWays, TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
 import {
   dailyNeed,
+  fieldDue,
   fieldVisits,
   dayOfMonth,
   fieldWaits,
@@ -123,9 +124,10 @@ describe("Orders right now", () => {
   it("says so when nothing waits", () => {
     const board = { stagesNow: { management: 0, finance: 0, dispatch: 2, road: 0, held: 0, sentBack: 0 }, oldestOpen: null, needs: [] };
     expect(ordersNowLine(board).line).toBe("Nothing waiting for a decision");
-    // A wait under a minute of office hours (an order placed at night) says no age.
+    // A wait under a minute of office hours (an order placed at night) says "<1m", as Speed and the
+    // CEO's Home do (29 Nov, the re-check).
     expect(ordersNowLine({ ...board, oldestOpen: { status: "pending_approval", since: "2026-11-28T14:00:00Z", minutes: 0 } }).line).toBe(
-      "Nothing waiting for a decision",
+      "Nothing waiting for a decision · oldest <1m in office hours",
     );
   });
 
@@ -255,5 +257,18 @@ describe("the field today's box", () => {
   });
   it("takes Team today's own total of them when it gives one", () => {
     expect(fieldVisits(field([3, 2], { visits: 6 }))).toBe(6);
+  });
+  // 29 Nov, the re-check: "3 of 11 started the field day" on the rest day beside Team today's "3 of 3
+  // at work · 8 on a rest day".
+  it("counts those due at work, and says who is off in Team today's words", () => {
+    const people = [
+      ...Array.from({ length: 3 }, (_, at) => ({ id: at + 1, started: "2026-11-29T00:00:00Z", off: null })),
+      ...Array.from({ length: 7 }, (_, at) => ({ id: at + 10, started: null, off: "rest" })),
+      { id: 30, started: null, off: "leave" },
+    ];
+    const today = { people, totals: { people: 11, off: 8 } } as unknown as Parameters<typeof fieldDue>[0];
+    expect(fieldDue(today)).toEqual({ due: 3, off: "7 on a rest day · 1 on leave" });
+    const none = { people: people.slice(0, 3), totals: { people: 3, off: 0 } } as unknown as Parameters<typeof fieldDue>[0];
+    expect(fieldDue(none)).toEqual({ due: 3, off: "" });
   });
 });

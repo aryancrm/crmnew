@@ -215,6 +215,17 @@ describe("the company at a glance on the CEO's Home (29 Nov, the full check)", (
     // "People 112" added them up). Ryan takes a second seat in another department.
     const sum = (glance: CompanyGlance) => glance.departments.reduce((total, one) => total + one.people, 0);
     expect(after.people).toBe(sum(after));
+    // "Working today x of N" counts the same people (29 Nov, the re-check: "6 of 111" beside "People
+    // 110", the 111 the CEO too): the CEO signing in today is not one of them.
+    expect(after.working.all).toBe(after.people);
+    await db.execute(
+      sql`insert into attendance (person_id, day, time_in, in_source, last_seen)
+        select id, (now() at time zone 'Asia/Manila')::date, now(), 'button', now() from person where email = 'naresh@2mg.test'
+        on conflict do nothing`,
+    );
+    const ceoIn = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(ceoIn.working.in).toBe(after.working.in);
+    expect(ceoIn.working.in).toBeLessThanOrEqual(ceoIn.working.all);
     const [other] = await rows<{ id: number }>(
       db,
       sql`select u.id::int as id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company'

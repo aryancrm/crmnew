@@ -4004,6 +4004,9 @@ export type TeamBoard = {
     stopped: number;
     owed: number;
     overdue: number;
+    /** Paid in advance on the seats' orders, the money Finance hasn't checked yet: not in `owed`
+     *  (dues.ts), said apart beside it (29 Nov). */
+    awaitingCheck?: { amount: number; orders: number };
     vacant: number;
     people: number;
   };
