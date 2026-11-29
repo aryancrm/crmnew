@@ -32,6 +32,7 @@ import { closeLocalAsks } from "../tenders/fetch-now";
 import { seedBidding, seedFound } from "../tenders/seed";
 import { seedDemoPast } from "../zoho/seed";
 import { seedOfficeStaff } from "../worklog/seed";
+import { runDataSteps } from "../db/data-steps";
 
 export type CompanyStart = {
   /** The first company (the server's own database): the environment's first Admin, the demo, the
@@ -93,6 +94,8 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
     if (stopped) say(`tender finder: ${stopped} Fetch now press(es) closed (their robot ended with the last API)`);
   }
   if (await ensureCompanyTree(db)) say("database: the company's tree made (one box per channel)");
+  // The data's one-time steps: what the local copy got, every server gets (Aryan, 29 Nov).
+  await runDataSteps(db, say);
 
   if (start.home && process.env.SEED_DEMO === "1") {
     const password = process.env.SEED_PASSWORD;
