@@ -73,7 +73,9 @@ export function DocListPage({ kind }: { kind: DocKind }) {
     setParams(out, { replace: true });
   };
   const data = query.data;
-  const word = LIST[kind];
+  // Opened on the bills to pay (Finance's menu, "Bills to pay"), the page says so (29 Nov, Finance
+  // rebuilt: the menu's word is the page's title); its other tabs are the bills by their state.
+  const word = kind === "bill" && view === "open" ? { ...LIST.bill, title: "Bills to pay" } : LIST[kind];
   // Finance, the CEO and the Admin make a bill on Books' own form, the one with the BIR part (the
   // supplier's origin, VAT, tax code and 2307; Aryan, 27 Nov). Inventory keeps this one.
   const role = useMe().data?.role;

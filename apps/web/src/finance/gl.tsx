@@ -6,13 +6,19 @@
 // the tabs in the order a letter goes through, opening on the work waiting (else All) and keeping
 // the tab picked in the address, so coming back from an order shows it again (29 Nov, the
 // structure check: it opened on "Waiting for the agency · 1" beside "Claim to send · 3").
+// Only the letters' own work (29 Nov, Finance rebuilt, Aryan: "Yes, build it"): claims to send
+// (marked sent from the row), sent, paid; no money total of its own (a letter's money is in Money to
+// collect like any other way of paying). The Invoices page's look: the tabs with their counts, one
+// line, the search, the table at once (a card a letter on a phone), a column only where it says
+// something.
 
 import type { GlMark, GlMoneyList, GlMoneyRow, GlStage, PaymentMethod } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Button, Dialog, Field, INPUT, PageHead, PageState, Problem, peso, useAction } from "../ui";
+import { Button, CARD, Dialog, Field, INPUT, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
 import { HowFields, todayManila, useMoneyAccount } from "./parts";
 
 type Tab = GlStage | "confirm" | "all";
@@ -49,178 +55,365 @@ export function GlMoneyPage() {
     next.set("tab", key);
     setParams(next, { replace: true });
   };
+  const [typed, setTyped] = useState("");
   const [marking, setMarking] = useState<GlMoneyRow | null>(null);
+  const [claiming, setClaiming] = useState<GlMoneyRow | null>(null);
   const [confirming, setConfirming] = useState<{ row: GlMoneyRow; mark: GlMark } | null>(null);
   const [refusing, setRefusing] = useState<GlMark | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the guarantee letters" />;
   const tab: Tab = picked ?? WORK.find((key) => data.counts[key] > 0) ?? "all";
-  const shown = data.rows.filter((row) =>
-    tab === "all" ? true : tab === "confirm" ? row.marks.some((mark) => mark.state === "waiting") : row.stage === tab,
+  const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = data.rows.filter(
+    (row) =>
+      (tab === "all" ? true : tab === "confirm" ? row.marks.some((mark) => mark.state === "waiting") : row.stage === tab) &&
+      words.every((word) =>
+        [row.orderCode, row.patient, row.agency ? AGENCY[row.agency] : "", row.letterNo, row.claimRef, row.seller, row.papBy]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(word),
+      ),
   );
-  const owed = shown.reduce((sum, row) => sum + Math.max(0, row.owed), 0);
+  // A column only where some letter has something in it: no column saying "—" (or "Paid", or "Not
+  // billed yet") on every row (29 Nov, the look: each thing once). Its money is Money to collect's,
+  // like any other way of paying: no total of its own here.
+  const owedKinds = new Set(shown.map((row) => (row.stage === "approve" ? "approve" : row.owed > 0 ? "owed" : "paid")));
+  const columns = {
+    delivered: shown.some((row) => row.deliveredOn || row.claimSentOn),
+    letter: shown.some((row) => row.letterAmount != null),
+    agency: shown.some((row) => row.agencyPaid > 0),
+    patient: shown.some((row) => row.patientPaid > 0),
+    letGo: shown.some((row) => row.letGo > 0),
+    owed: owedKinds.has("owed") || owedKinds.size > 1,
+  };
+  const acts = {
+    claim: (row: GlMoneyRow) => (data.can.confirm || data.can.mark) && row.stage === "claim" && row.leadId !== null,
+    mark: (row: GlMoneyRow) => data.can.mark && row.stage !== "deliver" && row.stage !== "approve" && row.owed > 0,
+  };
+  const hint = TABS.find((one) => one.key === tab)?.hint ?? "";
   return (
-    <div className="mx-auto max-w-[80rem]">
+    <div className="mx-auto max-w-[88rem]">
       <PageHead
         title="Guarantee letters"
         sub="The medicine goes first; the agency's money comes later, often months later and often less than its letter. PAP marks what comes in, Finance confirms it against the bank."
-      />
-      <div className="mb-3 flex flex-wrap gap-1.5" role="tablist">
-        {TABS.map((one) => {
-          const count = one.key === "all" ? data.rows.length : data.counts[one.key];
-          return (
-            <Button key={one.key} small role="tab" aria-selected={tab === one.key} variant={tab === one.key ? "primary" : "plain"} onClick={() => setPicked(one.key)}>
-              {one.label}
-              {count > 0 ? ` · ${count}` : ""}
-            </Button>
-          );
-        })}
-      </div>
-      <p className="mb-3 text-[13px] text-slate-600">
-        {TABS.find((one) => one.key === tab)?.hint}
-        {shown.length > 0 && owed > 0 ? ` Still owed here: ${peso(owed)}.` : ""}
-      </p>
-      {shown.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">Nothing here.</div>
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[64rem] text-[13px]">
-            <thead className="bg-slate-50 text-left text-[11px] font-semibold text-slate-600">
-              <tr>
-                <th className="px-3 py-2">Order · patient</th>
-                <th className="px-3 py-2">Agency · letter</th>
-                <th className="px-3 py-2">Delivered · claim</th>
-                <th className="px-3 py-2 text-right">On the letter</th>
-                <th className="px-3 py-2 text-right">Agency paid</th>
-                <th className="px-3 py-2 text-right">Patient paid</th>
-                <th className="px-3 py-2 text-right">Let go</th>
-                <th className="px-3 py-2 text-right">Still owed</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((row) => (
-                <Row
-                  key={row.orderId}
-                  row={row}
-                  can={data.can}
-                  onMark={() => setMarking(row)}
-                  onConfirm={(mark) => setConfirming({ row, mark })}
-                  onRefuse={setRefusing}
-                />
-              ))}
-            </tbody>
-          </table>
+      >
+        {/* The letter's road as the Invoices page's tabs: each step with its count. */}
+        <Tabs wrap value={tab} onChange={setPicked} tabs={TABS.map((one) => ({ key: one.key, label: one.label, count: one.key === "all" ? data.rows.length : data.counts[one.key] }))} />
+      </PageHead>
+      <div className={`${CARD} mb-3 flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-400" />
+          <input
+            type="search"
+            aria-label="Search guarantee letters"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            placeholder="Order, patient, agency or letter"
+            className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pr-3 pl-9 text-sm focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 focus:outline-none"
+          />
         </div>
+        {/* One line: how many, and what the step means. */}
+        <p role="status" className="min-w-0 flex-1 text-[13px] text-slate-600 sm:text-right">
+          <span className="font-semibold text-slate-900">
+            {shown.length} {shown.length === 1 ? "letter" : "letters"}
+          </span>
+          {words.length > 0 ? ` matching “${typed.trim()}”` : ""} · {hint}
+        </p>
+      </div>
+      {shown.length === 0 ? (
+        <div className={`${CARD} px-4 py-6 text-center text-sm text-slate-500`}>{words.length ? "No letter matches." : "Nothing here."}</div>
+      ) : (
+        <>
+          {/* A phone: a card a letter, nothing sideways. */}
+          <ul className={`${CARD} divide-y divide-slate-100 lg:hidden`}>
+            {shown.map((row) => (
+              <LetterCard
+                key={row.orderId}
+                row={row}
+                can={data.can}
+                claim={acts.claim(row)}
+                mark={acts.mark(row)}
+                onClaim={() => setClaiming(row)}
+                onMark={() => setMarking(row)}
+                onConfirm={(mark) => setConfirming({ row, mark })}
+                onRefuse={setRefusing}
+              />
+            ))}
+          </ul>
+          <div className={`${CARD} hidden overflow-x-auto lg:block`}>
+            <table className="w-full text-[13px]">
+              <thead className="bg-slate-50 text-left text-[11px] font-semibold text-slate-600">
+                <tr>
+                  <th className="px-3 py-2">Order · patient</th>
+                  <th className="px-3 py-2">Agency · letter</th>
+                  {columns.delivered && <th className="px-3 py-2">Delivered · claim</th>}
+                  {columns.letter && <th className="px-3 py-2 text-right">On the letter</th>}
+                  {columns.agency && <th className="px-3 py-2 text-right">Agency paid</th>}
+                  {columns.patient && <th className="px-3 py-2 text-right">Patient paid</th>}
+                  {columns.letGo && <th className="px-3 py-2 text-right">Let go</th>}
+                  {columns.owed && <th className="px-3 py-2 text-right">Still owed</th>}
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((row) => (
+                  <Row
+                    key={row.orderId}
+                    row={row}
+                    can={data.can}
+                    columns={columns}
+                    claim={acts.claim(row)}
+                    mark={acts.mark(row)}
+                    onClaim={() => setClaiming(row)}
+                    onMark={() => setMarking(row)}
+                    onConfirm={(mark) => setConfirming({ row, mark })}
+                    onRefuse={setRefusing}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {marking && <MarkDialog row={marking} onClose={() => setMarking(null)} />}
+      {claiming && <ClaimDialog row={claiming} onClose={() => setClaiming(null)} />}
       {confirming && <ConfirmDialog row={confirming.row} mark={confirming.mark} onClose={() => setConfirming(null)} />}
       {refusing && <RefuseDialog mark={refusing} onClose={() => setRefusing(null)} />}
     </div>
   );
 }
 
-function Row({
-  row,
-  can,
-  onMark,
-  onConfirm,
-  onRefuse,
-}: {
+type Columns = { delivered: boolean; letter: boolean; agency: boolean; patient: boolean; letGo: boolean; owed: boolean };
+type RowProps = {
   row: GlMoneyRow;
   can: GlMoneyList["can"];
+  /** Its claim may be marked sent here (Finance, or the PAP person on her own case). */
+  claim: boolean;
+  /** The PAP person may mark money that came in on it. */
+  mark: boolean;
+  onClaim: () => void;
   onMark: () => void;
   onConfirm: (mark: GlMark) => void;
   onRefuse: (mark: GlMark) => void;
-}) {
-  const waiting = row.marks.filter((mark) => mark.state === "waiting");
-  const refused = row.marks.filter((mark) => mark.state === "refused");
+};
+
+/** Where its money stands, in words: still owed, paid, or not billed yet. */
+const owedWords = (row: GlMoneyRow) =>
+  row.stage === "approve" ? <span className="font-normal text-slate-500">Not billed yet</span> : row.owed > 0 ? peso(row.owed) : <span className="text-good">Paid</span>;
+
+/** The day it was delivered, the claim, and how long the agency's money has waited. */
+function DeliveredClaim({ row }: { row: GlMoneyRow }) {
   return (
     <>
-      <tr className="border-t border-slate-100 align-top">
+      <div>{row.deliveredOn ? `Delivered ${dayWords(row.deliveredOn)}` : "Not delivered yet"}</div>
+      <div className="text-[11px] text-slate-500">
+        {row.claimSentOn ? `Claim sent ${dayWords(row.claimSentOn)}${row.claimRef ? ` · ${row.claimRef}` : ""}` : row.deliveredOn ? "Claim not sent" : ""}
+      </div>
+      {row.waitingDays !== null && (
+        <div className={`text-[11px] font-semibold ${row.waitingDays > 60 ? "text-bad" : "text-amber-700"}`}>
+          Waiting {row.waitingDays} {row.waitingDays === 1 ? "day" : "days"}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Its buttons: the claim sent, money received (PAP). */
+function RowActions({ claim, mark, onClaim, onMark }: Pick<RowProps, "claim" | "mark" | "onClaim" | "onMark">) {
+  if (!claim && !mark) return null;
+  return (
+    <span className="inline-flex flex-wrap justify-end gap-1">
+      {claim && (
+        <Button small variant="primary" onClick={onClaim}>
+          Claim sent
+        </Button>
+      )}
+      {mark && (
+        <Button small onClick={onMark}>
+          Money received
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** A mark PAP made (waiting for Finance, or refused with why), with Finance's two buttons. */
+function MarkLine({ mark, can, onConfirm, onRefuse }: { mark: GlMark; can: GlMoneyList["can"]; onConfirm: (mark: GlMark) => void; onRefuse: (mark: GlMark) => void }) {
+  return (
+    <>
+      <span className="font-semibold">
+        {mark.payer === "agency" ? "The agency" : "The patient"} paid {peso(mark.amount)} on {dayWords(mark.paidOn)}
+      </span>
+      {mark.reference ? ` · ${mark.reference}` : ""}
+      {mark.proofId ? (
+        <>
+          {" · "}
+          <a href={`/api/papers/${mark.proofId}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+            proof
+          </a>
+        </>
+      ) : (
+        " · no proof"
+      )}
+      {mark.note ? ` · ${mark.note}` : ""}
+      <span className="text-slate-500"> · marked by {mark.by}</span>
+      {mark.state === "waiting" ? (
+        <span className="ml-2 font-semibold text-amber-800">Waiting for Finance</span>
+      ) : (
+        <span className="ml-2 font-semibold text-bad">
+          Not confirmed by {mark.decidedBy}: {mark.reason}
+        </span>
+      )}
+      {can.confirm && mark.state === "waiting" && (
+        <span className="mt-1.5 flex gap-1 lg:mt-0 lg:ml-2 lg:inline-flex">
+          <Button small variant="primary" onClick={() => onConfirm(mark)}>
+            Confirm
+          </Button>
+          <Button small onClick={() => onRefuse(mark)}>
+            Not in the bank
+          </Button>
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Who works it: the PAP person and whose sale it is. The order and the letter say which it is: no
+ *  case number beside them (29 Nov). */
+const whoWorks = (row: GlMoneyRow) => `${row.papBy ? `PAP: ${row.papBy}` : "PAP"}${row.seller ? ` · sale: ${row.seller}` : ""}`;
+
+function Row({ row, can, columns, claim, mark, onClaim, onMark, onConfirm, onRefuse }: RowProps & { columns: Columns }) {
+  const marks = [...row.marks.filter((one) => one.state === "waiting"), ...row.marks.filter((one) => one.state === "refused")];
+  const span = 3 + Object.values(columns).filter(Boolean).length;
+  // The whole row opens its order (28 Nov: a block opens wherever it is pressed); its buttons do their own.
+  const open = useOpenOnPress();
+  return (
+    <>
+      <tr onClick={open(`/orders/${row.orderId}`)} className="cursor-pointer border-t border-slate-100 align-top hover:bg-slate-50/70">
         <td className="px-3 py-2">
           <Link to={`/orders/${row.orderId}`} className="font-semibold text-brand hover:underline">
             {row.orderCode}
           </Link>
           <div className="font-medium text-slate-900">{row.patient}</div>
-          {/* The order and the letter say which it is: no case number beside them (29 Nov). */}
-          <div className="text-[11px] text-slate-500">
-            {row.papBy ? `PAP: ${row.papBy}` : "PAP"}
-            {row.seller ? ` · sale: ${row.seller}` : ""}
-          </div>
+          <div className="text-[11px] text-slate-500">{whoWorks(row)}</div>
         </td>
         <td className="px-3 py-2">
           <div className="font-medium">{row.agency ? AGENCY[row.agency] : "Agency"}</div>
           <div className="text-[11px] text-slate-500">{row.letterNo ? `Letter ${row.letterNo}` : "No letter number"}</div>
         </td>
-        <td className="px-3 py-2">
-          <div>{row.deliveredOn ? `Delivered ${dayWords(row.deliveredOn)}` : "Not delivered yet"}</div>
-          <div className="text-[11px] text-slate-500">
-            {row.claimSentOn ? `Claim sent ${dayWords(row.claimSentOn)}${row.claimRef ? ` · ${row.claimRef}` : ""}` : row.deliveredOn ? "Claim not sent" : ""}
-          </div>
-          {row.waitingDays !== null && (
-            <div className={`text-[11px] font-semibold ${row.waitingDays > 60 ? "text-bad" : "text-amber-700"}`}>
-              Waiting {row.waitingDays} {row.waitingDays === 1 ? "day" : "days"}
-            </div>
-          )}
-        </td>
-        <td className="px-3 py-2 text-right tabular-nums">{row.letterAmount != null ? peso(row.letterAmount) : "—"}</td>
-        <td className="px-3 py-2 text-right tabular-nums">{row.agencyPaid ? peso(row.agencyPaid) : "—"}</td>
-        <td className="px-3 py-2 text-right tabular-nums">{row.patientPaid ? peso(row.patientPaid) : "—"}</td>
-        <td className="px-3 py-2 text-right tabular-nums">{row.letGo ? peso(row.letGo) : "—"}</td>
-        <td className={`px-3 py-2 text-right font-semibold tabular-nums ${row.owed > 0 ? "text-slate-900" : "text-good"}`}>
-          {row.stage === "approve" ? <span className="font-normal text-slate-500">Not billed yet</span> : row.owed > 0 ? peso(row.owed) : "Paid"}
-        </td>
+        {columns.delivered && (
+          <td className="px-3 py-2">
+            <DeliveredClaim row={row} />
+          </td>
+        )}
+        {columns.letter && <td className="px-3 py-2 text-right tabular-nums">{row.letterAmount != null ? peso(row.letterAmount) : "—"}</td>}
+        {columns.agency && <td className="px-3 py-2 text-right tabular-nums">{row.agencyPaid ? peso(row.agencyPaid) : "—"}</td>}
+        {columns.patient && <td className="px-3 py-2 text-right tabular-nums">{row.patientPaid ? peso(row.patientPaid) : "—"}</td>}
+        {columns.letGo && <td className="px-3 py-2 text-right tabular-nums">{row.letGo ? peso(row.letGo) : "—"}</td>}
+        {columns.owed && <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{owedWords(row)}</td>}
         <td className="px-3 py-2 text-right">
-          {can.mark && row.stage !== "deliver" && row.owed > 0 && (
-            <Button small onClick={onMark}>
-              Money received
-            </Button>
-          )}
+          <RowActions claim={claim} mark={mark} onClaim={onClaim} onMark={onMark} />
         </td>
       </tr>
-      {[...waiting, ...refused].map((mark) => (
-        <tr key={mark.id} className="bg-amber-50/60 text-[12px]">
-          <td className="px-3 py-1.5" colSpan={8}>
-            <span className="font-semibold">
-              {mark.payer === "agency" ? "The agency" : "The patient"} paid {peso(mark.amount)} on {dayWords(mark.paidOn)}
-            </span>
-            {mark.reference ? ` · ${mark.reference}` : ""}
-            {mark.proofId ? (
-              <>
-                {" · "}
-                <a href={`/api/papers/${mark.proofId}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                  proof
-                </a>
-              </>
-            ) : (
-              " · no proof"
-            )}
-            {mark.note ? ` · ${mark.note}` : ""}
-            <span className="text-slate-500"> · marked by {mark.by}</span>
-            {mark.state === "waiting" ? (
-              <span className="ml-2 font-semibold text-amber-800">Waiting for Finance</span>
-            ) : (
-              <span className="ml-2 font-semibold text-bad">
-                Not confirmed by {mark.decidedBy}: {mark.reason}
-              </span>
-            )}
-          </td>
-          <td className="px-3 py-1.5 text-right whitespace-nowrap">
-            {can.confirm && mark.state === "waiting" && (
-              <span className="inline-flex gap-1">
-                <Button small variant="primary" onClick={() => onConfirm(mark)}>
-                  Confirm
-                </Button>
-                <Button small onClick={() => onRefuse(mark)}>
-                  Not in the bank
-                </Button>
-              </span>
-            )}
+      {marks.map((one) => (
+        <tr key={one.id} className="bg-amber-50/60 text-[12px]">
+          <td className="px-3 py-1.5" colSpan={span}>
+            <MarkLine mark={one} can={can} onConfirm={onConfirm} onRefuse={onRefuse} />
           </td>
         </tr>
       ))}
     </>
+  );
+}
+
+/** A letter on a phone: its order, patient and letter, where it stands, its money where there is
+ *  any, its buttons and PAP's marks. */
+function LetterCard({ row, can, claim, mark, onClaim, onMark, onConfirm, onRefuse }: RowProps) {
+  const paid = [
+    row.agencyPaid > 0 ? `Agency paid ${peso(row.agencyPaid)}` : null,
+    row.patientPaid > 0 ? `Patient paid ${peso(row.patientPaid)}` : null,
+    row.letGo > 0 ? `Let go ${peso(row.letGo)}` : null,
+  ].filter(Boolean);
+  const marks = [...row.marks.filter((one) => one.state === "waiting"), ...row.marks.filter((one) => one.state === "refused")];
+  const open = useOpenOnPress();
+  return (
+    <li onClick={open(`/orders/${row.orderId}`)} className="cursor-pointer px-4 py-3 text-[13px] hover:bg-slate-50/60">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Link to={`/orders/${row.orderId}`} className="font-semibold text-brand hover:underline">
+            {row.orderCode}
+          </Link>
+          <div className="font-medium text-slate-900">{row.patient}</div>
+          <div className="text-[11px] text-slate-500">{whoWorks(row)}</div>
+        </div>
+        <div className="shrink-0 text-right font-semibold tabular-nums text-slate-900">{owedWords(row)}</div>
+      </div>
+      <div className="mt-1 text-[12px] text-slate-700">
+        {row.agency ? AGENCY[row.agency] : "Agency"} · {row.letterNo ? `Letter ${row.letterNo}` : "No letter number"}
+        {row.letterAmount != null ? ` · ${peso(row.letterAmount)} on the letter` : ""}
+      </div>
+      <div className="mt-0.5 text-[12px] text-slate-600">
+        <DeliveredClaim row={row} />
+      </div>
+      {paid.length > 0 && <div className="mt-0.5 text-[12px] text-slate-600">{paid.join(" · ")}</div>}
+      {(claim || mark) && (
+        <div className="mt-2 flex justify-end">
+          <RowActions claim={claim} mark={mark} onClaim={onClaim} onMark={onMark} />
+        </div>
+      )}
+      {marks.map((one) => (
+        <div key={one.id} className="mt-2 rounded-lg bg-amber-50/80 px-2.5 py-1.5 text-[12px]">
+          <MarkLine mark={one} can={can} onConfirm={onConfirm} onRefuse={onRefuse} />
+        </div>
+      ))}
+    </li>
+  );
+}
+
+/** The claim went to the agency (after the delivery): the day and its reference, as the order's
+ *  Paid step marks it. Finance, or the PAP person on her own case. */
+function ClaimDialog({ row, onClose }: { row: GlMoneyRow; onClose: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [sentOn, setSentOn] = useState(todayManila());
+  const [ref, setRef] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const ok = await action.run(async () => {
+      await api(`/api/finance/orders/${row.orderId}/gl-claim`, { body: { sentOn, ref: ref.trim() || null } });
+    });
+    if (!ok) return;
+    await Promise.all([queries.invalidateQueries({ queryKey: ["finance"] }), queries.invalidateQueries({ queryKey: ["orders"] })]);
+    onClose();
+  }
+  return (
+    <Dialog
+      title={`Claim sent · ${row.orderCode}`}
+      sub={`${row.patient}: the claim to ${row.agency ? AGENCY[row.agency] : "the agency"}${row.letterNo ? ` on letter ${row.letterNo}` : ""}. It then waits for the agency's money.`}
+      onClose={onClose}
+      busy={action.busy}
+    >
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Field label="Sent to the agency on" error={action.at("sentOn")}>
+            {(field) => <input {...field} type="date" max={todayManila()} className={INPUT} value={sentOn} onChange={(event) => setSentOn(event.target.value)} />}
+          </Field>
+          <Field label="Claim reference (optional)" error={action.at("ref")}>
+            {(field) => <input {...field} className={INPUT} value={ref} onChange={(event) => setRef(event.target.value)} />}
+          </Field>
+        </div>
+        <Problem message={action.general(["sentOn", "ref"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy || !sentOn}>
+            {action.busy ? "Saving…" : "Claim sent"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

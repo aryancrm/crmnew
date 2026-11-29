@@ -54,9 +54,9 @@ describe("the customers page is titled as the menu names it", () => {
 });
 
 describe("the menus say what their pages say", () => {
-  it("Finance's suppliers' bills: Bills, as the page names itself (it opens on the bills to pay)", () => {
+  it("Finance's suppliers' bills: Bills to pay, as the page names itself opened on the bills to pay (29 Nov, Finance rebuilt)", () => {
     const finance = person({ role: "finance", roleLabel: "Finance", title: "Finance officer" });
-    expect(menuLabel(finance, "/purchases/bills?view=open")).toBe("Bills");
+    expect(menuLabel(finance, "/purchases/bills?view=open")).toBe("Bills to pay");
   });
 
   it("the letters' money is Guarantee letters on every menu, as its page; PAP's cases PAP cases", () => {

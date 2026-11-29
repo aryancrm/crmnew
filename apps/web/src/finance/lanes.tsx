@@ -2,8 +2,10 @@
 // is worked, three columns in order. 1 Check payment: an advance order's proof beside the amount it
 // should be. 2 Check dues: a credit or cash-on-delivery order (invoiced on approval), with what the customer already
 // owes, how late, against their credit limit. 3 Collect: open invoices, the latest past due first.
-// Above them the money in today and this month, owed and overdue. Loaded only when someone picks
-// Board (lazy), with its own read. On a phone the three columns are three tabs.
+// Above them the money in today and this month, owed and overdue, in one line (29 Nov, Finance
+// rebuilt: no boxes above the work), each figure opening its list: Money received, Money to collect.
+// Loaded only when someone picks Board (lazy), with its own read. On a phone the three columns are
+// three tabs.
 
 import { rememberConfirm } from "./undo";
 import { letterWay } from "@2mg/api/divisions";
@@ -14,11 +16,11 @@ import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { ConfirmPaymentDialog, RecordPaymentDialog, useMoney } from "./parts";
+import { ConfirmPaymentDialog, RecordPaymentDialog, todayManila, useMoney } from "./parts";
 import { FINANCE_HOLDS, ReasonDialog, waited } from "../orders/parts";
 import { count, dayLabel, PageState, peso } from "../ui";
 import { useWorkClock } from "../work-clock";
-import { Figure } from "../home/figures";
+import { COLLECT, RECEIVED, REFUNDS } from "./old-addresses";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
 type Lane = "check" | "invoice" | "collect";
@@ -184,19 +186,36 @@ export function FinanceLanes() {
         )}
         {key === "collect" && data.money.toCollect > data.collect.length && (
           <Link
-            to="/owed"
+            to={COLLECT}
             className="text-center text-xs font-semibold text-emerald-700 hover:underline"
           >
-            {count(data.money.toCollect - data.collect.length)} more → Customers owe
+            {count(data.money.toCollect - data.collect.length)} more → Money to collect
           </Link>
         )}
       </section>
     );
   };
 
+  const figure = (to: string, value: number, words: string, tone = "text-slate-900") => (
+    <Link to={to} className="whitespace-nowrap hover:underline">
+      <b className={`font-semibold tabular-nums ${tone}`}>{peso(value)}</b> {words}
+    </Link>
+  );
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* The money at a glance, one line: what came in (Money received), what is still to come and
+            what is late (Money to collect). */}
+        <p className="text-[13px] text-slate-600">
+          {figure(RECEIVED, data.money.inToday, "in today")}
+          {" · "}
+          {figure(RECEIVED, data.money.inMonth, "in this month")} ({peso(data.money.invoicedMonth)} invoiced)
+          {" · "}
+          {figure(COLLECT, data.money.owed, "to collect")}
+          {data.money.onDelivery > 0 && ` + ${peso(data.money.onDelivery)} on delivery`}
+          {" · "}
+          {figure(`${COLLECT}?stand=late`, data.money.overdue, "late", data.money.overdue ? "text-rose-700" : "text-slate-900")}
+        </p>
         <div className="flex flex-wrap gap-2 text-xs">
           {data.money.held > 0 && (
             <Link
@@ -209,11 +228,11 @@ export function FinanceLanes() {
           )}
           {data.money.refunds > 0 && (
             <Link
-              to="/refunds"
+              to={`${REFUNDS}?status=refunds`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-900 hover:border-amber-400"
             >
               <span className="size-1.5 rounded-full bg-amber-500" /> {count(data.money.refunds)}{" "}
-              refunds owed
+              {data.money.refunds === 1 ? "refund" : "refunds"} to give back
             </Link>
           )}
           {data.money.coming > 0 && (
@@ -226,39 +245,6 @@ export function FinanceLanes() {
             </Link>
           )}
         </div>
-      </div>
-
-      {/* The money at a glance. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Figure
-          label="Money in today"
-          value={peso(data.money.inToday)}
-          sub="payments recorded"
-          to="/payments"
-        />
-        <Figure
-          label="Money in this month"
-          value={peso(data.money.inMonth)}
-          sub={`invoiced ${peso(data.money.invoicedMonth)}`}
-          to="/payments"
-        />
-        <Figure
-          label="Customers owe"
-          value={peso(data.money.owed)}
-          sub={
-            data.money.onDelivery
-              ? `+ ${peso(data.money.onDelivery)} on delivery`
-              : `${count(data.money.toCollect)} ${data.money.toCollect === 1 ? "invoice" : "invoices"}`
-          }
-          to="/owed"
-        />
-        <Figure
-          label="Overdue"
-          value={peso(data.money.overdue)}
-          sub={data.money.overdue ? "past the due day" : "nothing late"}
-          tone={data.money.overdue ? "bad" : undefined}
-          to="/owed"
-        />
       </div>
 
       {money.problem && (
@@ -509,9 +495,10 @@ function CollectCard({
           >
             {row.customer}
           </h3>
+          {/* Its order's one number (29 Nov, Finance rebuilt: the invoice's number is the invoice's own,
+              a press of its Invoice button away). */}
           <div className="truncate text-[11px] text-slate-500">
-            <span className="font-semibold text-slate-700">{row.code}</span> · {row.orderCode} ·{" "}
-            {row.medrep}
+            <span className="font-semibold text-slate-700">{row.orderCode}</span> · {row.medrep}
           </div>
         </div>
         <span
@@ -557,8 +544,10 @@ function CollectCard({
             : (row.courier ?? "the courier")}
         </p>
       )}
+      {/* Something came in and some is still left: a part payment, said as Money to collect says it
+          (29 Nov, Finance rebuilt: "Last paid 29 Nov" read as paid). */}
       {row.lastPaidOn && (
-        <p className="text-[11px] text-slate-500">Last paid {dayLabel(row.lastPaidOn)}</p>
+        <p className="text-[11px] text-slate-500">Part paid · last payment {dayLabel(row.lastPaidOn, todayManila())}</p>
       )}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: keeps a button's click off the card */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the buttons inside have their own keys */}

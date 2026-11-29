@@ -605,6 +605,3 @@ function OwedByTable({
     </>
   );
 }
-
-/** The address Due payments had (/collect) shows this page until the router sends it here. */
-export const CollectPage = MoneyToCollectPage;

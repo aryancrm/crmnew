@@ -1106,6 +1106,12 @@ export type OrderBoard = {
   can: { place: boolean; manage: boolean; finance: boolean; dispatch: boolean };
   /** Finance's board: the advance payments waiting for its money check (its Home's Needs you). */
   advance?: AdvanceToCheck | null;
+  /** Of the list shown (the tab or step picked, every filter), how many are paid in advance: the
+   *  count on Finance's "Paid in advance" chip, which narrows the list to them (29 Nov: Prepaid
+   *  orders became this filter). */
+  prepaid?: number;
+  /** The money of the list shown, its orders' totals (centavos): the queue's summary line. */
+  sum?: number;
 };
 
 export type BoardRep = {

@@ -4,11 +4,13 @@
 // the day they were placed, each card the Leads card's own layout. On the right, Management
 // gets Medicine check and Stock to watch (as designed on the canvas); Finance gets what
 // customers owe and what came in this month.
+// Finance's queue (29 Nov, Finance rebuilt, Aryan: "Yes, build it"): its prepaid orders are a chip
+// on it ("Paid in advance · N", once a page of its own), with one summary line and no box above
+// the cards (the advance payments' reminder is the chip and the line).
 
 import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { lateAfterFor } from "@2mg/api/late";
 import type {
-  AdvanceToCheck,
   BoardTab,
   Desk,
   MedicineDetail,
@@ -41,6 +43,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
+import { COLLECT, RECEIVED } from "../finance/old-addresses";
 import { ConfirmPaymentDialog, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
 import { avatarTone, dayHeading, initials, PRIMARY_SM, QUIET_SM } from "../look";
@@ -222,12 +225,9 @@ export function OrdersToCheck({
   defaultTab = all ? "all" : DESK_HOME[desk],
   embedded = false,
   aside,
-  terms,
   title,
 }: {
-  /** Only the orders paid this way (Finance's Prepaid orders: "advance"). */
-  terms?: "advance" | "cod" | "days";
-  /** The page's own title in place of the desk's. */
+  /** The page's own title in place of the desk's (Management's Home: "Orders to approve"). */
   title?: string;
   desk?: Desk;
   /** The All orders page: every order, with Cards, Table and Board views. */
@@ -242,6 +242,7 @@ export function OrdersToCheck({
   // Management and Admin say why a held order goes on, on any desk's board (the API asks them).
   const me = useMe().data;
   const manager = ["management", "admin"].includes(me?.role ?? "");
+  const { waitedAt } = useWorkClock();
   // Dispatch's On hold page is only its holds: to pack, to ship, on the road and delivered are its
   // Home's three tabs, so they aren't said a second time here (23 Nov).
   const TABS = all
@@ -277,6 +278,9 @@ export function OrdersToCheck({
   const asked = params.get("look") ?? "";
   // Management's older filters (Documents, Customer & licence) are Customer & papers now (29 Nov).
   const look = desk === "management" && (asked === "paper" || asked === "customer") ? "papers" : asked;
+  // Finance's "Paid in advance" chip: only the orders paid in advance, in whichever tab (29 Nov: the
+  // Prepaid orders page became this filter; its old address opens the queue with it on).
+  const terms = desk === "finance" && !all && params.get("terms") === "advance" ? "advance" : "";
   const q = params.get("q") ?? "";
   const [typed, setTyped] = useState(q);
   const set = (changes: Record<string, string>) => {
@@ -418,8 +422,28 @@ export function OrdersToCheck({
             card.status === (finance ? "ready_for_invoice" : "pending_approval"),
         )
       : [];
-  const narrowed = Boolean(q || channel || medrep || status);
+  const narrowed = Boolean(q || channel || medrep || status || terms);
   const shownTotal = data.status ? (data.byStatus[data.status] ?? 0) : (data.counts[data.tab] ?? 0);
+  // Finance's one summary line: the orders shown, their money, and on Needs you how long the oldest
+  // has waited at Finance in office hours (the advance payments' reminder said it, 29 Nov). A check's
+  // filter or one person's orders narrow the cards here, so the line adds those up; otherwise it is
+  // the whole list's, as the API counts it (more than one load of cards too).
+  const cardsOnly = Boolean((looks && look && onNeeds) || whoId);
+  const summary = finance
+    ? {
+        orders: cardsOnly ? data.cards.length : shownTotal,
+        money: cardsOnly ? data.cards.reduce((sum, card) => sum + card.total, 0) : (data.sum ?? 0),
+        oldest:
+          onNeeds && !data.status
+            ? Math.max(
+                -1,
+                ...data.cards
+                  .filter((card) => card.status === "finance_check" || card.status === "ready_for_invoice")
+                  .map((card) => waitedAt(card.status, card.stepSince)),
+              )
+            : -1,
+      }
+    : null;
   const days = [...new Set(data.cards.map((card) => card.placedOn))];
   const busy = order.busy || money.busy;
   const problem = order.problem ?? money.problem;
@@ -667,7 +691,7 @@ export function OrdersToCheck({
               <p className="mt-2 px-1 text-xs text-slate-500">{TAB_WORDS[data.tab]}</p>
             )}
 
-            <div className={`flex flex-col gap-2 lg:flex-row lg:items-center ${oneTab ? "" : "mt-2.5 border-t border-slate-100 pt-2.5"}`}>
+            <div className={`flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center ${oneTab ? "" : "mt-2.5 border-t border-slate-100 pt-2.5"}`}>
               <div className="relative w-full lg:max-w-sm">
                 <Search className="pointer-events-none absolute top-2 left-3 size-4 text-slate-400" />
                 <input
@@ -693,7 +717,7 @@ export function OrdersToCheck({
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                 {select("Channel", channel, (value) => set({ channel: value }), [
                   { value: "", label: "All channels" },
                   ...data.channels.map((code) => ({ value: code, label: code })),
@@ -707,6 +731,25 @@ export function OrdersToCheck({
                       label: `${rep.name} (${data.byRep.find((one) => one.id === rep.id)?.orders ?? 0})`,
                     })),
                   ])}
+                {/* Finance's prepaid orders, a chip on its queue (29 Nov: once a page of its own): how many
+                    of the tab's orders are paid in advance; pressed, only those, pressed again, all. */}
+                {finance && (
+                  <button
+                    type="button"
+                    aria-pressed={terms === "advance"}
+                    onClick={() => set({ terms: terms === "advance" ? "" : "advance", shown: "" })}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                      terms === "advance"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                    }`}
+                  >
+                    Paid in advance
+                    <span className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-slate-100 px-1 text-[10px] leading-none font-semibold text-slate-900 tabular-nums">
+                      {count(data.prepaid ?? 0)}
+                    </span>
+                  </button>
+                )}
               </div>
               <div
                 className="flex flex-wrap items-center gap-2 text-xs text-slate-500 lg:ml-auto"
@@ -715,6 +758,17 @@ export function OrdersToCheck({
                 {query.isFetching && query.isPlaceholderData ? (
                   <span className="inline-flex items-center gap-1.5 text-slate-600">
                     <LoaderCircle className="size-3.5 animate-spin" /> Updating…
+                  </span>
+                ) : summary ? (
+                  // One line for Finance's list, as the Invoices page says its own (29 Nov).
+                  <span>
+                    <strong className="font-semibold text-slate-800 tabular-nums">{count(summary.orders)}</strong>{" "}
+                    {summary.orders === 1 ? "order" : "orders"}
+                    {terms === "advance" ? " paid in advance" : ""} ·{" "}
+                    <strong className="font-semibold text-slate-800 tabular-nums">{peso(summary.money)}</strong>
+                    {summary.oldest >= 0 && ` · the oldest waiting ${took(summary.oldest)} in office hours`}
+                    {data.cards.length < summary.orders && ` · ${count(data.cards.length)} shown`}
+                    {q && <span className="ml-1">matching “{q}”</span>}
                   </span>
                 ) : (
                   <span>
@@ -730,7 +784,7 @@ export function OrdersToCheck({
                     type="button"
                     onClick={() => {
                       setTyped("");
-                      set({ q: "", channel: "", medrep: "", status: "" });
+                      set({ q: "", channel: "", medrep: "", status: "", terms: "" });
                     }}
                     className="font-medium text-emerald-700 hover:underline"
                   >
@@ -741,12 +795,6 @@ export function OrdersToCheck({
               </div>
             </div>
           </div>
-
-          {/* Finance's Home: the advance payments waiting for its money check, each opening its order
-              (29 Nov, Aryan: "a reminder for advance money waiting for Finance's check: yes"). */}
-          {finance && onNeeds && data.advance && data.advance.count > 0 && (
-            <AdvanceToCheckBox advance={data.advance} mine={actsHere} />
-          )}
 
           {problem && (
             <div
@@ -2092,7 +2140,7 @@ function MoneyGlance() {
       <div className={`${BOX} flex flex-col gap-2.5`}>
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold text-slate-700">Customers owe</h2>
-          <Link to="/owed" className="text-[11px] font-medium text-emerald-700 hover:underline">
+          <Link to={COLLECT} className="text-[11px] font-medium text-emerald-700 hover:underline">
             See all
           </Link>
         </div>
@@ -2153,7 +2201,7 @@ function MoneyGlance() {
       <div className={`${BOX} flex flex-col gap-1.5`}>
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold text-slate-700">Received this month</h2>
-          <Link to="/payments" className="text-[11px] font-medium text-emerald-700 hover:underline">
+          <Link to={RECEIVED} className="text-[11px] font-medium text-emerald-700 hover:underline">
             Payments
           </Link>
         </div>
@@ -2424,40 +2472,5 @@ function OrdersLanes({
         );
       })}
     </div>
-  );
-}
-
-/** The advance payments waiting for Finance's money check, on its Home (29 Nov, Aryan: "a reminder
- *  for advance money waiting for Finance's check: yes"): how many, the money, the oldest's wait in
- *  office hours, and each order, opening it. The same list as its morning reminder. */
-function AdvanceToCheckBox({ advance, mine }: { advance: AdvanceToCheck; mine: boolean }) {
-  return (
-    <section className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 shadow-sm">
-      <p className="text-[13px] text-amber-950">
-        <b>
-          {advance.count} advance {advance.count === 1 ? "payment waits" : "payments wait"} for{" "}
-          {mine ? "your" : "Finance's"} money check
-        </b>{" "}
-        · {peso(advance.amount)} · the oldest {took(advance.oldestMinutes)} in office hours
-      </p>
-      <ul className="mt-2 flex flex-wrap gap-1.5">
-        {advance.orders.map((order) => (
-          <li key={order.id}>
-            <Link
-              to={`/orders/${order.id}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[12px] text-slate-800 hover:border-amber-400"
-            >
-              <span className="font-semibold">{order.code}</span>
-              <span className="max-w-40 truncate text-slate-600">{order.customer}</span>
-              <span className="tabular-nums">{peso(order.amount)}</span>
-              <span className="text-slate-500">{took(order.minutes)}</span>
-            </Link>
-          </li>
-        ))}
-        {advance.count > advance.orders.length && (
-          <li className="self-center text-[12px] text-amber-900">and {advance.count - advance.orders.length} more</li>
-        )}
-      </ul>
-    </section>
   );
 }
