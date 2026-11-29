@@ -100,6 +100,37 @@ describe("decision 1: Customer & licence checks the new customer", () => {
     // Their other waiting order no longer asks for it.
     expect((await order("sarla", second.body.id)).findings.map((one) => one.kind)).not.toContain("customer");
   });
+
+  it("is one check with the papers, Customer & papers: one press approves both, decision 1 included (29 Nov)", async () => {
+    const patient = await addCustomer("ryan", { kind: "patient", name: "Customer Papers Patient", city: "Pasay", phone: "0917 611 0029" });
+    const made = await place("ryan", {
+      customerId: patient,
+      type: "patient",
+      source: "Emergency purchase",
+      items: [{ medicineId: medicine.id, qty: 2, priceKind: "patient" }],
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const id = made.body.id;
+    expect((await order("sarla", id)).findings.map((one) => one.kind)).toContain("customer");
+    // The page's one Approve on "Customer & papers" is the papers' key: both are approved.
+    const approved = await post("sarla", `/api/orders/${id}/checks/papers`);
+    expect(approved.status, await approved.clone().text()).toBe(200);
+    const detail = await order("sarla", id);
+    expect(detail.checksApproved.map((one) => one.key).sort()).toEqual(["customer", "papers"]);
+    expect(detail.order.papersCheckedBy).toBe("Sarla");
+    // The new customer is checked (decision 1), and the order no longer asks for it.
+    const [after] = await rows<{ review: string }>(db, sql`select review from customer where id = ${patient}`);
+    expect(after?.review).toBe("ok");
+    expect(detail.findings.map((one) => one.kind)).not.toContain("customer");
+    // One line on the timeline, in the page's words: never "licence" for a patient.
+    const lines = detail.events.filter((event) => event.kind === "check").map((event) => event.message);
+    expect(lines).toEqual(["Customer & papers: approved by Sarla. The customer is marked checked."]);
+    expect(lines.join(" ")).not.toMatch(/licence/i);
+    // Sent back from it, the check's name goes first, as for the older names.
+    const back = await post("sarla", `/api/orders/${id}/send_back`, { reason: "Attach a clearer ID, please.Customer & papers:" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect((await order("sarla", id)).order.sentBackReason).toBe("Customer & papers: Attach a clearer ID, please.");
+  });
 });
 
 describe("decision 11: a patient's order is the patient's price, or Other price with its reason", () => {

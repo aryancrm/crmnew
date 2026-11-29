@@ -1,7 +1,9 @@
-// What sits beside an order's steps on its page (orders/order.tsx): its money and its timeline.
+// What sits beside an order's steps on its page (orders/order.tsx): its money; and its timeline,
+// closed at the page's foot.
 
 import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail } from "@2mg/api/types";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { count, peso, timeLabel } from "../../ui";
 import { type MoneyLine, MoneySummary } from "../money";
@@ -104,31 +106,55 @@ export function MoneyCard({ data }: { data: OrderDetail }) {
   );
 }
 
+/** The order's timeline at the very bottom of its page, closed to one bar (Aryan, 29 Nov: "the
+ *  timeline takes so much room: put it at the very bottom; open it only on a press"): how many
+ *  entries and the latest one with its time; one press opens every entry, newest first, and it
+ *  stays open while the page is open. */
 export function Activity({ data }: { data: OrderDetail }) {
-  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(false);
   const events = [...data.events].reverse();
-  const shown = all ? events : events.slice(0, 8);
+  const latest = events[0];
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-      <h2 className="mb-2 text-sm font-semibold text-ink">Timeline</h2>
-      <ul className="flex flex-col gap-2.5 text-sm">
-        {shown.map((event) => (
-          <li key={event.id}>
-            <div className="text-slate-800">{event.message}</div>
-            <div className="text-xs text-slate-500">
-              {event.by} ({event.byRole}) · {timeLabel(event.at)}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {events.length > 8 && (
+    <section aria-label="Timeline" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <h2 className="text-sm">
         <button
           type="button"
-          onClick={() => setAll((value) => !value)}
-          className="mt-2 text-xs font-semibold text-emerald-700 hover:underline"
+          aria-expanded={open}
+          aria-controls="order-timeline"
+          onClick={() => setOpen((value) => !value)}
+          className="flex w-full items-center gap-2 rounded-2xl px-3.5 py-3 text-left hover:bg-slate-50 pointer-coarse:min-h-11"
         >
-          {all ? "Show less" : `Show all ${events.length}`}
+          <ChevronDown
+            className={`size-4 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          />
+          {/* One line on a computer; on a phone the latest entry goes under it. */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="font-semibold text-ink">Timeline</span>
+            <span className="text-slate-500">
+              · {count(events.length)} {events.length === 1 ? "entry" : "entries"}
+            </span>
+            {latest && (
+              <span className="flex min-w-0 basis-full items-baseline gap-1.5 text-xs text-slate-500 sm:flex-1 sm:basis-0 sm:text-sm">
+                <span className="hidden sm:inline">·</span>
+                <span className="min-w-0 truncate">last: {latest.message}</span>
+                <span className="shrink-0 whitespace-nowrap">· {timeLabel(latest.at)}</span>
+              </span>
+            )}
+          </span>
         </button>
+      </h2>
+      {open && (
+        <ul id="order-timeline" className="flex flex-col gap-2.5 border-t border-slate-100 px-3.5 py-3 text-sm">
+          {events.map((event) => (
+            <li key={event.id}>
+              <div className="text-slate-800">{event.message}</div>
+              <div className="text-xs text-slate-500">
+                {event.by} ({event.byRole}) · {timeLabel(event.at)}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

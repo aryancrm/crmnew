@@ -364,7 +364,7 @@ describe("what Management does with an order", () => {
     detail = await order("sarla", id);
     expect(detail.order.status).toBe("finance_check");
     expect(detail.order.approvedBy).toBe("Sarla");
-    expect(detail.events.some((event) => event.message === "Customer & licence: approved by Sarla.")).toBe(true);
+    expect(detail.events.some((event) => event.message === "Customer & papers: approved by Sarla.")).toBe(true);
     // Gone on: nothing left to approve here.
     expect((await post("sarla", `/api/orders/${id}/checks/price`, {})).status).toBe(409);
     // Undone: back with Management, its checks looked at afresh.
