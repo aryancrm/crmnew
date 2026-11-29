@@ -18,7 +18,7 @@ import { todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import { ticked } from "../testing/approve";
 import { attachReceipt } from "../testing/receipt";
-import type { CollectedLater, Collections, OrderDashboard, OrderDetail, OwedInvoices, PaymentList } from "../types";
+import type { CollectedLater, Collections, FinanceBoard, MoneyReceived, OrderDashboard, OrderDetail, OwedInvoices, PaymentList } from "../types";
 import { addDays, wayOfPaying } from "./rules";
 
 const PASSWORD = "test-password-1";
@@ -299,5 +299,35 @@ describe("Collected: the money that came in, one row per order", () => {
     expect(recent.rows.find((row) => row.orderId === made.codDue)).toMatchObject({ terms: "COD", delivered: true, by: "Fiona" });
     // A MedRep doesn't read it.
     expect((await app.request("/api/finance/collected", { headers: { cookie: cookies.ryan as string } })).status).toBe(403);
+  });
+});
+
+describe("Money received: every payment of the month, a row each", () => {
+  it("names each payment's order, how it was due and came, a part payment, and adds up to Payments received and the board", async () => {
+    const month = todayManila().slice(0, 7);
+    const got = await read<MoneyReceived>("fiona", `/api/finance/received?month=${month}`);
+    const all = await read<PaymentList>("fiona", `/api/payments?month=${month}`);
+    // The very payments of Payments received: how many and how much, money and not.
+    expect(got.payments).toBe(all.total);
+    expect(got.money + got.notMoney).toBe(all.sum);
+    expect(got.rows.reduce((total, row) => total + row.amount, 0)).toBe(all.sum);
+    // Money in is what the board calls collected this month.
+    const board = await read<FinanceBoard>("fiona", "/api/finance/board");
+    expect(got.money).toBe(board.money.inMonth);
+    // The credit order's two payments: each a part payment, what was left after it and what is left now.
+    const credit = await read<OrderDetail>("fiona", `/api/orders/${made.thirty}`);
+    const total = credit.money.invoice?.total as number;
+    const parts = got.rows.filter((row) => row.orderId === made.thirty);
+    expect(parts.map((row) => [row.methodLabel, row.amount, row.part])).toEqual([
+      ["Cash", 20000, { leftThen: total - 50000, leftNow: total - 50000 }],
+      ["Bank transfer", 30000, { leftThen: total - 30000, leftNow: total - 50000 }],
+    ]);
+    expect(parts[0]).toMatchObject({ way: "credit", wayWords: "Credit · 30 days", orderCode: credit.order.code, money: true, by: "Fiona" });
+    // Paid at once in full: no part. The letter's money is the agency's; the advance confirmed is In advance.
+    expect(got.rows.find((row) => row.orderId === made.codDue)).toMatchObject({ way: "cod", part: null, money: true });
+    expect(got.rows.find((row) => row.orderId === made.pcso)).toMatchObject({ way: "gl", wayWords: "Guarantee letter · PCSO", payer: "agency", part: null });
+    expect(got.rows.find((row) => row.orderId === made.advance)).toMatchObject({ way: "advance", wayWords: "In advance" });
+    // A MedRep doesn't read it.
+    expect((await app.request("/api/finance/received", { headers: { cookie: cookies.ryan as string } })).status).toBe(403);
   });
 });
