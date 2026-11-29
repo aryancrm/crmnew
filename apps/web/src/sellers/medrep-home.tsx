@@ -714,6 +714,17 @@ export function MedrepHome() {
   );
 }
 
+/** "Place one" under an empty list; for PAP, whose orders come by a guarantee letter, its case. */
+function PlaceLink() {
+  const me = useMe().data;
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
+  return (
+    <Link to={pap ? "/pap?new=1" : "/orders/new"} className="font-semibold text-emerald-700 underline-offset-2 hover:underline">
+      {pap ? "Start a PAP case" : "Place one"}
+    </Link>
+  );
+}
+
 /** The period's orders, newest first; none: the receipt and "Place one". */
 function PeriodOrders({
   data,
@@ -738,12 +749,7 @@ function PeriodOrders({
               <EmptyState
                 title={`No order ${period === "month" ? (monthWord ? `in ${monthWord}` : "this month") : period === "today" ? "today" : "that day"}.`}
               >
-                <Link
-                  to="/orders/new"
-                  className="font-semibold text-emerald-700 underline-offset-2 hover:underline"
-                >
-                  Place one
-                </Link>
+                <PlaceLink />
               </EmptyState>
             ) : (
               <ul className="divide-y divide-slate-100">
@@ -878,6 +884,7 @@ function OrderParcel() {
 /** A MedRep's (or a team lead's) orders as cards, by where they stand. */
 export function MyOrdersPage() {
   const me = useMe().data;
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
   const [params, setParams] = useSearchParams();
   const stage = (params.get("stage") ?? "all") as MyOrderStage;
   const page = Number(params.get("page")) || 1;
@@ -1041,11 +1048,12 @@ export function MyOrdersPage() {
               )}
               {/* Every seller's own way in, as the hub's "+ New Order" on My Orders; on one person's
                   orders it starts as theirs, as on their page (28 Nov). */}
+              {/* PAP brings orders by a guarantee letter only: its way in is a PAP case (Aryan, 29 Nov). */}
               <Link
-                to={team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
+                to={pap ? "/pap?new=1" : team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
                 className="ml-auto inline-flex items-center justify-center gap-2 rounded-[10px] bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-black"
               >
-                <Plus className="size-4" /> Create New Order
+                <Plus className="size-4" /> {pap ? "New PAP case" : "Create New Order"}
               </Link>
             </div>
           </div>
