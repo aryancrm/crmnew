@@ -16,7 +16,7 @@ import type {
   OrderCard,
   OrderStatus,
   Overview,
-  OwedList,
+  OwedGlance,
   PaymentList,
   SearchResult,
 } from "@2mg/api/types";
@@ -2061,17 +2061,20 @@ function StockWatch() {
   );
 }
 
-/** Finance's right-hand boxes: what customers owe and who is latest, what came in this month. */
+/** Finance's right-hand boxes: what customers owe and who is latest, what came in this month. What
+ *  is owed is the figure Due payments, Customers owe and Collections show (29 Nov: this box added the
+ *  advance payments Finance hasn't checked yet, owed by nobody until then; those wait in the box
+ *  above the cards). */
 function MoneyGlance() {
   const owed = useQuery({
-    queryKey: ["finance", "owed", ""],
-    queryFn: () => api<OwedList>("/api/finance/owed"),
+    queryKey: ["finance", "owed", "glance"],
+    queryFn: () => api<OwedGlance>("/api/finance/owed/glance"),
   });
   const paid = useQuery({
     queryKey: ["finance", "payments", ""],
     queryFn: () => api<PaymentList>("/api/payments"),
   });
-  const late = (owed.data?.rows ?? []).filter((row) => row.overdue > 0).slice(0, 5);
+  const late = (owed.data?.customers ?? []).filter((row) => row.late > 0).slice(0, 5);
   return (
     <>
       <div className={`${BOX} flex flex-col gap-2.5`}>
@@ -2090,7 +2093,7 @@ function MoneyGlance() {
             <div className="grid grid-cols-2 gap-1.5">
               <div className="rounded-xl bg-slate-50 p-2">
                 <div className="text-base leading-tight font-bold text-slate-900 tabular-nums">
-                  {peso(owed.data.totals.total)}
+                  {peso(owed.data.totals.owed)}
                 </div>
                 <div className="text-[10px] text-slate-500">Owed in all</div>
               </div>
@@ -2113,20 +2116,20 @@ function MoneyGlance() {
               <ul className="flex flex-col">
                 {late.map((row) => (
                   <li
-                    key={row.customerId}
+                    key={row.id}
                     className="flex items-center justify-between gap-3 border-b border-slate-100 py-1.5 text-xs last:border-b-0"
                   >
                     <Link
-                      to={`/invoices?customer=${row.customerId}&tab=unpaid`}
+                      to={`/invoices?customer=${row.id}&tab=unpaid`}
                       className="min-w-0 truncate text-slate-700 hover:text-emerald-800"
                     >
-                      {row.customer}
+                      {row.name}
                     </Link>
                     <span className="shrink-0 text-right">
                       <span className="font-semibold text-rose-700 tabular-nums">
-                        {peso(row.overdue)}
+                        {peso(row.late)}
                       </span>
-                      <span className="ml-1 text-[10px] text-slate-500">{row.oldestDays}d</span>
+                      <span className="ml-1 text-[10px] text-slate-500">{row.oldest}d</span>
                     </span>
                   </li>
                 ))}
@@ -2268,7 +2271,8 @@ function OrdersCardTable({
               </td>
               {checks && (
                 <td className="px-3 py-2">
-                  <Checks card={card} small />
+                  {/* As its card: Management's own checking reads the papers by hand too ("Papers to check"). */}
+                  <Checks card={{ ...card, manual: checkingDeskOf(card, desk, manage, me) === "management" }} small />
                 </td>
               )}
               <td className="px-3 py-2 text-slate-700">{placedBy(card)}</td>

@@ -149,9 +149,16 @@ const board = (cards: OrderCard[], over: Partial<OrderBoard> = {}): OrderBoard =
     ...over,
   }) as OrderBoard;
 
-const drawBoard = (me: Me, data: OrderBoard, address = "/", props: { all?: boolean; defaultTab?: OrderBoard["tab"] } = {}) => {
+const drawBoard = (
+  me: Me,
+  data: OrderBoard,
+  address = "/",
+  props: { all?: boolean; defaultTab?: OrderBoard["tab"] } = {},
+  more: [readonly unknown[], unknown][] = [],
+) => {
   const queries = new QueryClient();
   queries.setQueryData(ME, me);
+  for (const [key, value] of more) queries.setQueryData(key, value);
   const params = new URLSearchParams(address.split("?")[1] ?? "");
   const search = new URLSearchParams({
     desk: data.desk,
@@ -262,6 +269,28 @@ describe("Management's queue: three checks, the customer and their papers one (2
     expect(text).toContain("Look at what is marked, then approve it");
     expect(text).toContain("Everything checks out: approve it");
     expect(text).not.toContain("Decide: a new customer");
+    // Its checks as the card's: the papers to read too.
+    expect(text).toContain("Papers to check");
+    expect(text).toContain("Not checked yet");
+  });
+});
+
+describe("Finance's Customers owe box (29 Nov)", () => {
+  it("says what is owed as Due payments, Customers owe and Collections do: not the advance money Finance hasn't checked", () => {
+    const glance = {
+      today: "2026-11-29",
+      totals: { owed: 7782799, overdue: 12000, onDelivery: 0, invoices: 3, customers: 2, checking: 21126 },
+      ages: { notDue: 7770799, d30: 12000, d60: 0, older: 0 },
+      customers: [{ id: 5, name: "Test Late Hospital", medrep: "Test Seller", team: null, total: 12000, late: 12000, oldest: 12, invoices: 1 }],
+    };
+    const text = words(
+      drawBoard(finance, board([], { desk: "finance", can: { place: false, manage: false, finance: true, dispatch: false } }), "/", {}, [
+        [["finance", "owed", "glance"], glance],
+      ]),
+    );
+    expect(text).toContain("₱77,827.99 | Owed in all");
+    expect(text).not.toContain("₱78,039.25");
+    expect(text).toContain("Test Late Hospital | ₱120 | 12d");
   });
 });
 
