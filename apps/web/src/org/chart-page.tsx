@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { counted } from "../ceo";
 import { TeamChart } from "../team/tree";
 import { ZoomBox } from "../team/zoom";
 import { PageState } from "../ui";
@@ -23,15 +24,19 @@ export function OrgChartPage() {
   if (!data) return <PageState query={query} what="the company chart" />;
   const unitHref = (id: number) => `/my-team?unit=${id}`;
   const seatHref = (id: number) => `/my-team/seat/${id}${unit ? `?unit=${unit}` : ""}`;
-  const people = data.seats.filter((seat) => seat.person).length;
+  // Each person once and the empty seats apart, the board's own counts, as Whole business and the
+  // chart's top box say them (29 Nov, the re-check: "115 people" here, the seats with someone in
+  // them, beside the top box's 110).
+  const people = data.totals.people;
+  const empty = data.totals.vacant;
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Company chart</h1>
           <p className="mt-1 text-[13px] text-slate-500">
-            {data.viewing ?? "Your team"} · {people} people · {data.seats.length - people} empty
-            seats · click a team for its page, a person for theirs
+            {data.viewing ?? "Your team"} · {counted(people, "person", "people")} · {counted(empty, "empty seat")} · click a team for its
+            page, a person for theirs
           </p>
         </div>
         <div className="flex items-center gap-2">

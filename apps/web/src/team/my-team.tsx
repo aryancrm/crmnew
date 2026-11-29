@@ -1012,7 +1012,10 @@ export function MyTeamPage() {
             label="Customers owe"
             value={shortPeso(totals.owed)}
             title={exactPeso(totals.owed)}
-            note={totals.overdue ? `${shortPeso(totals.overdue)} past due` : "Nothing past due"}
+            // Paid in advance and not checked by Finance yet: not owed, named apart (29 Nov).
+            note={`${totals.overdue ? `${shortPeso(totals.overdue)} past due` : "Nothing past due"}${
+              totals.awaitingCheck?.orders ? ` · ${shortPeso(totals.awaitingCheck.amount)} paid in advance, Finance checking it, apart` : ""
+            }`}
           />
         </section>
       )}

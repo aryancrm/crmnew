@@ -477,7 +477,14 @@ export function CeoHomePage() {
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",
             // In office hours, in Speed's and Javed's words ("3h 7m", 29 Nov: it said "3h 07m").
-            orders.oldestMinutes ? `oldest ${took(orders.oldestMinutes)} in office hours` : orders.oldestHours ? `oldest ${orders.oldestHours}h` : null,
+            // Under a minute of office time is "<1m", as Speed and Management's Home say it (29 Nov, the
+            // re-check: it fell back to the plain clock's "20h" every evening, weekend and holiday);
+            // the plain hours only when the office-hours figure is missing.
+            orders.oldestMinutes != null
+              ? `oldest ${took(orders.oldestMinutes)} in office hours`
+              : orders.oldestHours != null
+                ? `oldest ${orders.oldestHours}h`
+                : null,
             orders.stuck ? `${num(orders.stuck)} stuck over 2 days` : null,
           ]
             .filter(Boolean)
