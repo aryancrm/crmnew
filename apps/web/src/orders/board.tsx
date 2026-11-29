@@ -5,8 +5,10 @@
 // gets Medicine check and Stock to watch (as designed on the canvas); Finance gets what
 // customers owe and what came in this month.
 
+import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { lateAfterFor } from "@2mg/api/late";
 import type {
+  AdvanceToCheck,
   BoardTab,
   Desk,
   MedicineDetail,
@@ -46,7 +48,7 @@ import { Checks, checksOf } from "./checks";
 import { FINANCE_HOLDS, PapChip, ReasonDialog, useOrderAction, waited } from "./parts";
 import { count, Dialog, dayLabel, PageState, peso } from "../ui";
 import { medicineLabel } from "../inventory/names";
-import { useWorkClock } from "../work-clock";
+import { took, useWorkClock } from "../work-clock";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 
 /** All orders' tabs: every stage of the line, for whoever looks an order up. */
@@ -158,7 +160,9 @@ export const KIND_BADGE: Record<string, { label: string; style: string }> = {
 };
 
 const termsOf = (card: OrderCard) =>
-  card.payBy
+  isLetter(card)
+    ? letterOf(card)
+    : card.payBy
     ? `by ${new Date(`${card.payBy}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" })}`
     : card.paymentTerms === "days"
     ? `${card.paymentDays} days`
@@ -719,6 +723,12 @@ export function OrdersToCheck({
             </div>
           </div>
 
+          {/* Finance's Home: the advance payments waiting for its money check, each opening its order
+              (29 Nov, Aryan: "a reminder for advance money waiting for Finance's check: yes"). */}
+          {finance && onNeeds && data.advance && data.advance.count > 0 && (
+            <AdvanceToCheckBox advance={data.advance} mine={actsHere} />
+          )}
+
           {problem && (
             <div
               role="alert"
@@ -937,8 +947,10 @@ function financePaper(card: OrderCard): { warn: boolean; note: string } {
   return { warn: false, note: card.papers.some((kind) => kind !== "payment_proof") ? "On file" : "None needed" };
 }
 
-/** A guarantee letter's order: the agency pays it on its claim, after the delivery. */
+/** A guarantee letter's order: one way of paying among the others (29 Nov). */
 const isLetter = (card: OrderCard) => card.orderType === "gl" || Boolean(card.pap);
+/** Its way in the words every screen uses: "Guarantee letter · PCSO". */
+const letterOf = (card: OrderCard) => letterWay(agencyShort(card.pap?.agency));
 
 /** Which of Finance's checks have something on a card, read as its strip reads them (19 Nov). */
 function financeWarns(card: OrderCard): string[] {
@@ -966,9 +978,9 @@ function FinanceSteps({ card }: { card: OrderCard }) {
   // relevant): how this order pays, what is overdue, and its credit against the limit.
   const fineNote = (key: string) => {
     if (key === "proof")
-      // A letter's order: the agency pays (29 Nov, the full check: "the customer pays 60 days after").
+      // A letter's order names its way as the others do (29 Nov, Aryan: "it is just one way").
       return isLetter(card)
-        ? "The agency pays: guarantee letter, after the delivery"
+        ? letterOf(card)
         : card.payBy
         ? `Pays by ${dayLabel(card.payBy)}`
         : card.paymentTerms === "advance"
@@ -1491,9 +1503,7 @@ export function OrderCardItem({
                   {finished
                     ? card.paid
                       ? "Complete"
-                      : isLetter(card)
-                        ? "The agency pays"
-                        : "Not paid yet"
+                      : "Not paid yet"
                     : `${stepIdx + 1} of ${STRIP.length}`}
                 </span>
               </div>
@@ -2289,5 +2299,40 @@ function OrdersLanes({
         );
       })}
     </div>
+  );
+}
+
+/** The advance payments waiting for Finance's money check, on its Home (29 Nov, Aryan: "a reminder
+ *  for advance money waiting for Finance's check: yes"): how many, the money, the oldest's wait in
+ *  office hours, and each order, opening it. The same list as its morning reminder. */
+function AdvanceToCheckBox({ advance, mine }: { advance: AdvanceToCheck; mine: boolean }) {
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 shadow-sm">
+      <p className="text-[13px] text-amber-950">
+        <b>
+          {advance.count} advance {advance.count === 1 ? "payment waits" : "payments wait"} for{" "}
+          {mine ? "your" : "Finance's"} money check
+        </b>{" "}
+        · {peso(advance.amount)} · the oldest {took(advance.oldestMinutes)} in office hours
+      </p>
+      <ul className="mt-2 flex flex-wrap gap-1.5">
+        {advance.orders.map((order) => (
+          <li key={order.id}>
+            <Link
+              to={`/orders/${order.id}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[12px] text-slate-800 hover:border-amber-400"
+            >
+              <span className="font-semibold">{order.code}</span>
+              <span className="max-w-40 truncate text-slate-600">{order.customer}</span>
+              <span className="tabular-nums">{peso(order.amount)}</span>
+              <span className="text-slate-500">{took(order.minutes)}</span>
+            </Link>
+          </li>
+        ))}
+        {advance.count > advance.orders.length && (
+          <li className="self-center text-[12px] text-amber-900">and {advance.count - advance.orders.length} more</li>
+        )}
+      </ul>
+    </section>
   );
 }

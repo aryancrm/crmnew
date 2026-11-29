@@ -6,6 +6,7 @@ import { ownCompanyName } from "../companies/context";
 import { DISPATCH_ROLES } from "../dispatch/rules";
 import { poExpected, RX_DIVISIONS } from "./divisions";
 import { FINANCE_ROLES } from "../finance/rules";
+import { isPapRep } from "../online/rules";
 import type { Role } from "../people/roles";
 import type {
   CustomerPaperKind,
@@ -84,7 +85,8 @@ export const ORDER_ALL_ROLES: readonly Role[] = [
 ];
 
 export const orderCan = (me: Me) => ({
-  place: ORDER_PLACE_ROLES.includes(me.role),
+  // PAP brings orders by a guarantee letter, from its case: never a plain order (29 Nov).
+  place: ORDER_PLACE_ROLES.includes(me.role) && !isPapRep(me),
   manage: ORDER_MANAGE_ROLES.includes(me.role),
   finance: FINANCE_ROLES.includes(me.role),
   dispatch: DISPATCH_ROLES.includes(me.role),
@@ -446,9 +448,11 @@ export function paperList(
     customer.terms === "advance",
     customer.terms === "advance"
       ? "Pays in advance: Finance checks this"
-      : customer.terms === "cod"
-        ? "Not needed · pays on delivery"
-        : `Not needed · pays in ${customer.days} days`,
+      : customer.type === "gl"
+        ? "Not needed · Guarantee letter"
+        : customer.terms === "cod"
+          ? "Not needed · pays on delivery"
+          : `Not needed · pays in ${customer.days} days`,
   );
   const dr = row(
     "dr",
@@ -491,7 +495,7 @@ export function paperList(
         "gl",
         customer.type === "gl",
         customer.type === "gl"
-          ? "The agency's guarantee letter (PCSO, DSWD…): it pays"
+          ? "The agency's guarantee letter (PCSO, DSWD…)"
           : "When a government guarantee letter pays (PCSO, DSWD…)",
       ),
       row("med_cert", false, "When the agency asks for it with the letter"),

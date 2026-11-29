@@ -17,6 +17,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, peso, Status, useAction } from "../ui";
+import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "./no-proof";
 import { rememberConfirm } from "./undo";
 
@@ -513,9 +514,9 @@ export function RecordPaymentDialog({
   const about = useQuery({
     queryKey: ["orders", "kind", orderId],
     queryFn: () =>
-      api<{ order: { type: string | null; glAmount: number | null; glNumber: string | null; customerKind: string } }>(
-        `/api/orders/${orderId}`,
-      ),
+      api<{
+        order: Pick<OrderDetail["order"], "type" | "customerKind" | "paymentTerms" | "paymentDays" | "source" | "glClaim">;
+      }>(`/api/orders/${orderId}`),
   });
   const invDetail = useQuery({
     queryKey: ["finance", "invoice-tax-base", invoiceId],
@@ -532,7 +533,17 @@ export function RecordPaymentDialog({
   // retention and deductions): those are a business's, so not shown; a letter's shortfall may
   // still be let go. The server refuses them for a patient too.
   const patient = about.data?.order.customerKind === "patient";
-  const letter = about.data?.order.glAmount ?? null;
+  // How it pays, in the words every screen uses: a guarantee letter is one way among the others (29 Nov).
+  const theOrder = about.data?.order;
+  const way = !theOrder
+    ? null
+    : gl
+      ? letterWay(agencyShort(theOrder.glClaim?.agency ?? theOrder.source))
+      : theOrder.paymentTerms === "cod"
+        ? "Cash on delivery"
+        : theOrder.paymentTerms === "advance"
+          ? "Paid in advance"
+          : `${theOrder.paymentDays ?? 30} days`;
   const [payer, setPayer] = useState<"agency" | "patient">("agency");
   const typed = amount.trim() ? centavos(amount) : 0;
   const withheldTyped = withheld.trim() ? centavos(withheld) : 0;
@@ -590,17 +601,13 @@ export function RecordPaymentDialog({
     <Dialog title={`Record payment · ${code}`} onClose={onClose} busy={money.busy || uploading}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center justify-between rounded-xl border border-line-soft bg-hover px-4 py-3 text-[13px]">
-          <span>Still owed</span>
+          <span>
+            Still owed{way && <span className="text-ink-2"> · {way}</span>}
+          </span>
           <span className="text-lg font-bold tabular-nums">{peso(balance)}</span>
         </div>
         {gl && (
-          <div className="flex flex-col gap-2 rounded-xl bg-sky-50 px-4 py-3 text-[13px] text-sky-950">
-            <span>
-              <b>Guarantee letter{about.data?.order.glNumber ? ` ${about.data.order.glNumber}` : ""}:</b>{" "}
-              {letter != null ? `${peso(letter)} written on the letter.` : "the letter's amount isn't written on the order yet."} If the
-              agency pays less, record what it paid, then the rest as the patient's payment, or let it go below
-              (type 0 as the amount received).
-            </span>
+          <div className="flex flex-col gap-2 text-[13px]">
             <label className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">Who paid this</span>
               <select className={INPUT} style={{ width: "auto" }} value={payer} onChange={(event) => setPayer(event.target.value as "agency" | "patient")}>

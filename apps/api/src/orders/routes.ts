@@ -12,6 +12,7 @@ import { linkOrderToVisit } from "../mr/visits";
 import { tellAboutOrder } from "../notify/service";
 import { orderPrices } from "../customers/prices";
 import { nextRefills } from "../customers/reorders";
+import { isPapRep } from "../online/rules";
 import { customerUpdate, noteSent, tellCustomer } from "../online/tell";
 import type { OrderAction, OrderDetailsInput, OrderInput, OrderRevision } from "../types";
 import { companyKpis } from "./company-kpis";
@@ -167,6 +168,8 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
       await nextRefills(db, c.get("me"), {
         kind: c.req.query("kind"),
         area: Number(c.req.query("area")) || undefined,
+        // One seller's own list (the head's "Own line" row, 29 Nov).
+        seller: Number(c.req.query("seller")) || undefined,
       }),
     ),
   );
@@ -263,6 +266,11 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
 
   app.post("/api/orders", async (c) => {
     allow(c.get("me"), ORDER_PLACE_ROLES, "place an order");
+    // PAP is a way orders come, by a guarantee letter (Aryan, 29 Nov: "Fhaye can't place orders:
+    // she is only a way to bring letter orders"): her letter order is placed from its PAP case
+    // (online/service.ts), never a plain order here.
+    if (isPapRep(c.get("me")))
+      throw new Refusal(403, "forbidden", "PAP brings orders by a guarantee letter: start a PAP case.");
     const { visitId, ...input } = await readBody(
       c,
       orderInput.extend({ visitId: z.number().int().positive().nullish() }),

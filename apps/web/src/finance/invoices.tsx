@@ -1,6 +1,7 @@
 // Invoices, as Zoho Books lists them: date, number, order, customer, company, status, due
 // date, amount and balance, with tabs; and one invoice as a document with its payments.
 
+import { letterWay } from "@2mg/api/divisions";
 import type { DocLine, InvoiceDetail, InvoiceList, InvoiceTab } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
@@ -192,7 +193,7 @@ export function Invoices() {
                     <InvoiceStatus state={row.state} />
                   </td>
                   <td className="whitespace-nowrap">
-                    {row.terms === "advance" ? "—" : dayLabel(row.dueOn)}
+                    {row.terms === "advance" || row.letter !== null ? "—" : dayLabel(row.dueOn)}
                   </td>
                   <td className="num font-semibold whitespace-nowrap">{peso(row.total)}</td>
                   <td
@@ -317,7 +318,9 @@ export function Invoice() {
         </div>
         {data.payments.length === 0 ? (
           <div className="px-5 py-4 text-[13px] text-ink-2">
-            {invoice.terms === "days" ? (
+            {invoice.letter !== null ? (
+              letterWay(invoice.letter)
+            ) : invoice.terms === "days" ? (
               `The customer pays within ${invoice.paymentDays} days.`
             ) : (
               <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing received yet.">
@@ -476,7 +479,9 @@ function InvoicePaper({ data }: { data: InvoiceDetail }) {
     free: item.free,
   }));
   const subTotal = lines.reduce((sum, line) => sum + line.amount, 0);
+  // A guarantee letter is one way of paying, with no day to pay by (29 Nov).
   const terms =
+    (invoice.letter !== null ? letterWay(invoice.letter) : null) ||
     invoice.paymentTerm?.trim() ||
     (invoice.terms === "advance"
       ? "Advanced Payment"
@@ -488,7 +493,7 @@ function InvoicePaper({ data }: { data: InvoiceDetail }) {
     ["Terms", terms],
     [
       "Due Date",
-      invoice.terms === "advance" ? dayLabel(invoice.issuedOn) : dayLabel(invoice.dueOn),
+      invoice.letter !== null ? "—" : invoice.terms === "advance" ? dayLabel(invoice.issuedOn) : dayLabel(invoice.dueOn),
     ],
     [
       "S.O.#",

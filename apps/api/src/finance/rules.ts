@@ -2,6 +2,7 @@
 // split for VAT, when it falls due, and how an unpaid one reads ("Overdue by 12 days").
 
 import type { Role } from "../people/roles";
+import { letterWay } from "../orders/divisions";
 import type { DeductionKind, InvoiceFrom, InvoiceState, PaymentMethod, PaymentTerms, Vat } from "../types";
 
 /** Who confirms payments, makes invoices and records money. */
@@ -93,6 +94,11 @@ export function invoiceState(
     delivered: boolean;
     /** Paid first, the money not checked by Finance yet. */
     awaiting?: boolean;
+    /** A guarantee letter's: its agency's short name ("PCSO"; "" unnamed). Its money comes when
+     *  the agency pays, never late on a fixed day (Aryan, 29 Nov). */
+    byLetter?: string | null;
+    /** Cash the rider collected at the door that Finance hasn't recorded yet. */
+    riderCash?: number;
   },
   today: string,
 ): InvoiceState {
@@ -104,6 +110,13 @@ export function invoiceState(
   if (invoice.awaiting) return { word: `${partly}Payment to check`, tone: "warn", overdueDays: 0 };
   if (invoice.terms === "cod" && !invoice.delivered)
     return { word: `${partly}Collect on delivery`, tone: "info", overdueDays: 0 };
+  // The customer paid the rider at the door: no one's late debt while Finance records it (29 Nov,
+  // Aryan's answers: it read "Overdue by 1 day" until the cash was in the bank).
+  if ((invoice.riderCash ?? 0) > 0)
+    return { word: `${partly}Cash with the rider: Finance records it`, tone: "info", overdueDays: 0 };
+  // One way of paying among the others, named as they are: never "Overdue" or "Due in 60 days".
+  if (invoice.byLetter !== undefined && invoice.byLetter !== null)
+    return { word: `${partly}${letterWay(invoice.byLetter)}`, tone: "info", overdueDays: 0 };
   const late = daysBetween(invoice.dueOn, today);
   if (late > 0)
     return {

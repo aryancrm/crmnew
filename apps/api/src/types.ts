@@ -1085,6 +1085,8 @@ export type OrderBoard = {
   /** Who the shown orders are from (the tab or step picked, every filter but the MedRep). */
   byRep: BoardRep[];
   can: { place: boolean; manage: boolean; finance: boolean; dispatch: boolean };
+  /** Finance's board: the advance payments waiting for its money check (its Home's Needs you). */
+  advance?: AdvanceToCheck | null;
 };
 
 export type BoardRep = {
@@ -1135,7 +1137,7 @@ export type OrderRow = {
   via?: { code: string; source: string } | null;
   /** A guarantee letter's order: PAP's (Aryan, 26 Nov: "write everywhere that it is PAP's"), with
    *  its case and who works it; null on every other order. */
-  pap?: { code: string | null; leadId: number | null; by: string | null } | null;
+  pap?: { code: string | null; leadId: number | null; by: string | null; agency?: string | null } | null;
 };
 
 export type OrderList = {
@@ -1327,6 +1329,9 @@ export type OrderUsual = {
     doctor: { id: number; name: string } | null;
   } | null;
   myTerms: string[];
+  /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
+   *  PCSO"); his own plain order starts on cash on delivery, not on those terms (29 Nov). null otherwise. */
+  letter: string | null;
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */
@@ -1799,6 +1804,11 @@ export type InvoiceRow = {
   balance: number;
   status: "open" | "paid" | "cancelled";
   state: InvoiceState;
+  /** A guarantee letter's: one way of paying (29 Nov), its agency's short name ("PCSO"; "" when the
+   *  order names none); null on every other invoice. */
+  letter: string | null;
+  /** Cash the rider collected at the door that Finance hasn't recorded yet (0 when none). */
+  riderCash: number;
 };
 
 export type InvoiceList = {
@@ -2084,6 +2094,19 @@ export type ShipInput = {
    *  delivery): nothing goes out unchecked. */
   addressChecked?: boolean;
   note?: string | null;
+  /** Where it goes, as the Ship window has it (filled from the order, else the customer's last
+   *  address on file; Dispatch may change it): saved on the order when changed, with a timeline line. */
+  address?: string | null;
+};
+
+/** The delivery address the Ship window starts from (29 Nov): the order's own, else the customer's
+ *  last address on file (an earlier order's delivery address, else their own address). */
+export type ShipAddress = {
+  /** The order's own delivery address (null when it has none). */
+  onOrder: string | null;
+  /** What the window is filled with. */
+  address: string | null;
+  from: "order" | "last_order" | "customer" | null;
 };
 export type DeliverInput = {
   receivedBy: string;
@@ -3576,6 +3599,8 @@ export type DispatchCard = {
     balance: number;
     paid: boolean;
     dueOn: string | null;
+    /** A guarantee letter's: its agency's code ("pcso"; "" unnamed); null on every other. */
+    letter?: string | null;
   } | null;
   /** The cash on delivery Dispatch noted: how much, who has it, the day noted. */
   cod: { amount: number; by: string; on: string } | null;
@@ -3629,8 +3654,30 @@ export type FinanceOrderCard = {
   /** The newest proof of payment on the order. */
   proofId: number | null;
   proofMime: string | null;
-  /** A guarantee letter's order: the agency pays it on its claim, not the patient (29 Nov). */
+  /** A guarantee letter's order: one way of paying, named as the others are (29 Nov). */
   gl?: boolean;
+  /** Its agency's short name ("PCSO"), when a letter's order names one. */
+  agency?: string | null;
+};
+
+/** The advance payments waiting for Finance's money check (29 Nov, Aryan: "a reminder for advance
+ *  money waiting for Finance's check: yes"): how many, the money, the oldest's wait in office hours
+ *  (minutes), and each order, the oldest first (at most 50). */
+export type AdvanceToCheck = {
+  count: number;
+  amount: number;
+  oldestMinutes: number;
+  orders: {
+    id: number;
+    code: string;
+    customer: string;
+    amount: number;
+    status: OrderStatus;
+    /** When it came to Finance (Management's approval). */
+    since: string;
+    /** Office-hours minutes since then. */
+    minutes: number;
+  }[];
 };
 
 /** An open invoice to collect. */
@@ -3646,13 +3693,17 @@ export type FinanceCollect = {
   total: number;
   balance: number;
   dueOn: string;
-  /** Days past its due day (0 or less: not late). */
+  /** Days past its due day (0 or less: not late; 0 for what is never late on a fixed day). */
   daysLate: number;
   delivered: boolean;
   deliveryMethod: DeliveryMethod | null;
   courier: string | null;
   rider: string | null;
   lastPaidOn: string | null;
+  /** A guarantee letter's: its agency's short name ("PCSO"; "" unnamed); null on every other. */
+  letter?: string | null;
+  /** Cash the rider collected at the door that Finance hasn't recorded yet (0 when none). */
+  riderCash?: number;
 };
 
 export type FinanceBoard = {
@@ -4359,9 +4410,12 @@ export type OwedInvoices = {
     /** Cash on delivery Dispatch noted as collected: how much, who has it, the day noted. Finance
      *  records the payment once it is in the bank. */
     codCash: { amount: number; by: string; on: string } | null;
-    /** A guarantee letter's money the agency hasn't paid yet (finance/dues.ts `gl_waiting`): the
-     *  agency that pays it ("PCSO"; "" when the order doesn't name it), never the patient's own
-     *  debt; null on every other invoice (29 Nov). */
+    /** Of it, the cash the rider collected at the door that Finance hasn't recorded yet: never late,
+     *  "Cash with the rider: Finance records it" (0 when none). */
+    riderCash: number;
+    /** A guarantee letter's order: its agency ("PCSO"; "" when the order doesn't name it), its way
+     *  named in `terms` as any other ("Guarantee letter · PCSO"), never late; null on every other
+     *  invoice (29 Nov). */
     agency: string | null;
   }[];
   /** Paid in advance, the money not checked by Finance yet: not owed till then (finance/dues.ts),
@@ -4373,8 +4427,6 @@ export type OwedInvoices = {
     onDelivery: number;
     invoices: number;
     customers: number;
-    /** Of `owed`, what the agencies pay on guarantee letters (still the company's to collect). */
-    agency: number;
     /** Paid in advance, waiting for Finance's money check (the `checking` rows): not in `owed`. */
     checking: number;
   };

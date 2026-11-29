@@ -12,16 +12,25 @@ import { day, iso } from "../inventory/service";
 import { POINT_CENTAVOS } from "../points/service";
 import type { FinanceBoard, FinanceCollect, FinanceOrderCard, Me } from "../types";
 import { FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
-import { awaitingPaymentSql, duesSql, notDueSql, refundsOwedCountSql } from "./dues";
+import { agencyShort } from "../orders/divisions";
+import { awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, neverLateSql, notDeliveredSql, refundsOwedCountSql, riderCashSql } from "./dues";
 
 const LANE_SIZE = 100;
+
+/** A card with its way named: a guarantee letter's agency in its short name ("PCSO"). */
+const card = ({ agencyKey, ...row }: FinanceOrderCard & { agencyKey: string | null }): FinanceOrderCard => ({
+  ...row,
+  agency: row.gl ? agencyShort(agencyKey) : null,
+});
 
 export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> {
   allow(me, FINANCE_READ_ROLES, "see Finance's work");
   const today = todayManila();
   const balance = sql`(i.total - i.paid)`;
-  // Cash on delivery isn't owed until the goods arrive, nor advance pay until Finance checks it.
-  const notYetDue = notDueSql;
+  // Cash on delivery isn't owed until the goods arrive, nor advance pay until Finance checks it. A
+  // guarantee letter's money and the cash a rider holds are still Finance's to collect, only never
+  // late on a fixed day (dues.ts).
+  const notYetDue = notDeliveredSql;
   // The Customers owe page's invoices (service.ts owedInvoices): every open one but advance pay
   // Finance hasn't checked; cash on delivery not delivered yet apart; Zoho's unpaid ones with them.
   const listed = sql`(i.status = 'open' and i.total > i.paid and not ${awaitingPaymentSql})`;
@@ -45,29 +54,30 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
       order by f.at desc, f.id desc limit 1) as "proofId",
     (select f.mime from order_file f where f.order_id = o.id and f.active and f.kind = 'payment_proof'
       order by f.at desc, f.id desc limit 1) as "proofMime",
-    -- A guarantee letter's order: the agency pays (29 Nov, the full check: "60 days after delivery").
-    (o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl')) as gl`;
+    -- A guarantee letter's order: one way of paying, its agency named (29 Nov: "it is just one way").
+    ${glOrderSql} as gl, case when ${glOrderSql} then ${glAgencySql} end as "agencyKey"`;
   const orderFrom = sql`from sales_order o join customer c on c.id = o.customer_id join person rep on rep.id = o.medrep_id`;
 
   const [check, invoice, collect, money] = await Promise.all([
-    rows<FinanceOrderCard>(
+    rows<FinanceOrderCard & { agencyKey: string | null }>(
       db,
       sql`select ${orderColumns} ${orderFrom} where o.status = 'finance_check' order by o.status_since, o.id limit ${LANE_SIZE}`,
     ),
-    rows<FinanceOrderCard>(
+    rows<FinanceOrderCard & { agencyKey: string | null }>(
       db,
       sql`select ${orderColumns} ${orderFrom} where o.status = 'ready_for_invoice' order by o.status_since, o.id limit ${LANE_SIZE}`,
     ),
-    rows<FinanceCollect>(
+    rows<FinanceCollect & { agencyKey: string | null }>(
       db,
       sql`select i.id::int as "invoiceId", i.code, i.order_id::int as "orderId", o.code as "orderCode",
           c.id::int as "customerId", c.name as customer, rep.name as medrep, i.terms, i.total::int as total, ${balance}::int as balance,
-          ${day("i.due_on")} as "dueOn", (${today}::date - i.due_on)::int as "daysLate",
+          ${day("i.due_on")} as "dueOn", (case when ${neverLateSql} then 0 else ${today}::date - i.due_on end)::int as "daysLate",
+          case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as "agencyKey", ${riderCashSql}::int as "riderCash",
           (o.status = 'completed') as delivered, o.delivery_method as "deliveryMethod", o.courier, o.rider,
           (select max(p.paid_on) from payment p where p.invoice_id = i.id and p.active)::text as "lastPaidOn"
         from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id join person rep on rep.id = o.medrep_id
         where i.status = 'open' and ${balance} > 0 and not ${notYetDue}
-        order by (${today}::date - i.due_on) desc, i.due_on, i.id limit ${LANE_SIZE}`,
+        order by (case when ${neverLateSql} then 0 else ${today}::date - i.due_on end) desc, i.due_on, i.id limit ${LANE_SIZE}`,
     ),
     rows<FinanceBoard["money"]>(
       db,
@@ -84,7 +94,7 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
               where ${listed} and not ${codToCome})
             + (select coalesce(sum(round(d.balance * d.fx_rate)), 0) from book_doc d where ${zohoOpen}))::float8 as owed,
           ((select coalesce(sum(i.total - i.paid), 0) from invoice i join sales_order o on o.id = i.order_id
-              where ${listed} and not (i.terms in ('cod', 'days') and o.status <> 'completed') and i.due_on < ${today}::date)
+              where ${listed} and not (i.terms in ('cod', 'days') and o.status <> 'completed') and not ${neverLateSql} and i.due_on < ${today}::date)
             + (select coalesce(sum(round(d.balance * d.fx_rate)), 0) from book_doc d
               where ${zohoOpen} and d.due_date < ${today}::date))::float8 as overdue,
           (select coalesce(sum(i.total - i.paid), 0) from invoice i join sales_order o on o.id = i.order_id
@@ -101,9 +111,9 @@ export async function financeBoard(db: Database, me: Me): Promise<FinanceBoard> 
   ]);
   return {
     today,
-    check,
-    invoice,
-    collect,
+    check: check.map(card),
+    invoice: invoice.map(card),
+    collect: collect.map(({ agencyKey, ...row }) => ({ ...row, letter: agencyKey === null ? null : (agencyShort(agencyKey) ?? "") })),
     money: money[0] ?? {
       inToday: 0,
       inMonth: 0,

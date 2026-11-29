@@ -27,10 +27,18 @@ const termLabel = (key: Tab) =>
 /** Cash on delivery first, then the credit terms shortest first, then Advance, then Zoho's. */
 const termRank = (key: Tab) =>
   key === "cod" ? 0 : key === "zoho" ? 10_000 : /^\d+/.test(key) ? Number.parseInt(key, 10) : 5_000;
-/** Where a row stands: late, due now (delivered), or not delivered yet (not owed yet). */
-const stateOf = (row: Row): "late" | "due" | "waiting" =>
-  row.state === "late" ? "late" : row.state === "on_delivery" || !row.deliveredOn ? "waiting" : "due";
-const STATE_RANK = { late: 0, due: 1, waiting: 2 } as const;
+/** Where a row stands: late, due now (delivered), the cash with the rider for Finance to record (never
+ *  late, 29 Nov), or not delivered yet (not owed yet). A guarantee letter's tab is its way's, as any
+ *  other's ("Guarantee letter · PCSO"), and never late. */
+const stateOf = (row: Row): "late" | "due" | "rider" | "waiting" =>
+  row.state === "late"
+    ? "late"
+    : row.state === "on_delivery" || !row.deliveredOn
+      ? "waiting"
+      : row.riderCash > 0
+        ? "rider"
+        : "due";
+const STATE_RANK = { late: 0, due: 1, rider: 2, waiting: 3 } as const;
 
 export function CollectPage() {
   const me = useMe();
@@ -166,12 +174,6 @@ export function CollectPage() {
                       {row.customer}
                     </Link>
                     {row.city && <span className="block text-[11px] text-slate-500">{row.city}</span>}
-                    {/* A guarantee letter's money is the agency's, never the patient's own debt (29 Nov). */}
-                    {row.agency !== null && (
-                      <span className="block text-[11px] font-medium text-violet-800">
-                        The agency pays: {row.agency ? `${row.agency}'s guarantee letter` : "a guarantee letter"}
-                      </span>
-                    )}
                   </td>
                   <td className="px-3 py-2.5 text-slate-700">
                     {row.medrep}
@@ -182,6 +184,8 @@ export function CollectPage() {
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">{row.daysLate}d late</span>
                     ) : stateOf(row) === "due" ? (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Due</span>
+                    ) : stateOf(row) === "rider" ? (
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">Cash with the rider: Finance records it</span>
                     ) : (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">Not delivered yet</span>
                     )}
@@ -209,7 +213,7 @@ export function CollectPage() {
                         )}
                       </>
                     ) : (
-                      <span className="text-slate-400">{row.terms === "COD" ? "On delivery" : "After delivery"}</span>
+                      <span className="text-slate-400">{row.terms === "COD" ? "On delivery" : row.agency !== null ? "—" : "After delivery"}</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-right font-semibold whitespace-nowrap tabular-nums">

@@ -173,15 +173,27 @@ describe("decision 12: only PAP writes a guarantee letter's number and amount", 
     const wrote = await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0099", amount: 2_000_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
     expect((await order("ryan", id)).order).toMatchObject({ glNumber: "DSWD-2026-0099", glAmount: 2_000_00, glSetBy: "Admin" });
-    // PAP's own: Paula writes the letter on hers.
+    // PAP's own: Paula writes the letter on hers. She places it from its PAP case, never as a plain
+    // order (29 Nov, Aryan's answers: "PAP brings orders by a guarantee letter"); here it is raised as
+    // her case's order is.
     const patient = await addCustomer("paula", { kind: "patient", name: "Decision Twelve Patient", city: "Manila", phone: "0917 612 0012" });
-    const hers = await place("paula", {
+    const plain = await place("paula", {
       customerId: patient,
       items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
       type: "gl",
       source: "PCSO",
     });
+    expect(plain.status).toBe(403);
+    expect(plain.body.error?.message).toBe("PAP brings orders by a guarantee letter: start a PAP case.");
+    const hers = await place("admin", {
+      customerId: patient,
+      items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
+      type: "gl",
+      source: "PCSO",
+      medrepId: ids.ryan,
+    });
     expect(hers.status, JSON.stringify(hers.body)).toBe(200);
+    await db.execute(sql`update sales_order set raised_by = ${ids.paula} where id = ${hers.body.id}`);
     expect((await order("paula", hers.body.id)).can.glLetter).toBe(true);
     expect((await post("paula", `/api/orders/${hers.body.id}/gl`, { number: "PCSO-2026-7", amount: 500_00 })).status).toBe(200);
   });

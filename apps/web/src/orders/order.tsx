@@ -4,7 +4,7 @@
 // and the step being worked on the right. Management, Finance and Dispatch each open on their
 // own step; the step open is in the address (?step=).
 
-import { NO_SUB_DIVISION, ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
+import { letterWay, NO_SUB_DIVISION, ORDER_TYPE_HINT, ORDER_TYPE_LABEL, tidyReason } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, PencilLine, Phone, Play, RotateCcw, TriangleAlert, Undo2, UserRound } from "lucide-react";
@@ -433,10 +433,10 @@ export function Order() {
         what: changed.message.replace(/^.*changed the order before approving it:\s*/, ""),
       }
     : null;
-  // A guarantee letter's order is paid by the agency on its claim, not by the patient (29 Nov).
+  // A guarantee letter is one way of paying, named as the others are (29 Nov, Aryan: "it is just one way").
   const pays =
     order.type === "gl"
-      ? `${agencyOf(order) ?? "The agency"} pays on its guarantee letter`
+      ? letterWay(agencyOf(order))
       : order.paymentTerms === "days"
       ? order.paymentTerm?.startsWith("Pays by ")
         ? `Pays by ${dayLabel(order.paymentTerm.slice(8))}`
@@ -878,7 +878,7 @@ export function Order() {
             <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <div>
-                  <b>What to fix:</b> {order.sentBackReason ?? order.flagReason}
+                  <b>What to fix:</b> {tidyReason(order.sentBackReason ?? order.flagReason ?? "")}
                 </div>
                 <div className="mt-0.5 text-xs text-amber-900">
                   Sent back{order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
@@ -1224,7 +1224,7 @@ export function Order() {
                 Sent back{order.sentBackCount > 1 ? ` ${order.sentBackCount} times` : ""}
                 {order.sentBackBy ? ` by ${order.sentBackBy}` : ""}:
               </b>{" "}
-              {order.sentBackReason}
+              {tidyReason(order.sentBackReason)}
               {order.reply && (
                 <div className="mt-1">
                   <b>{order.medrep}'s answer:</b> {order.reply}
@@ -1524,7 +1524,7 @@ export function Order() {
                         : order.status === "pending_approval"
                           ? "Waiting for Management to read it and approve."
                           : order.status === "draft"
-                            ? `Sent back: ${order.flagReason ?? "fix it and place it again"}`
+                            ? `Sent back: ${order.flagReason ? tidyReason(order.flagReason) : "fix it and place it again"}`
                             : "Not approved."}
                     </p>
                   )}

@@ -2,7 +2,7 @@
 // documents, medicines and price, stock and warehouse, customer and licence, approve), what each
 // found, and Approve, Send back, Reject; the warehouse it ships from; the order's details.
 
-import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel } from "@2mg/api/divisions";
+import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel, tidyReason } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, CircleX, PencilLine, TriangleAlert, Undo2 } from "lucide-react";
@@ -351,7 +351,7 @@ export function ManagementStep({
         </Fact>
       ) : order.status === "draft" ? (
         <Fact shape="stopped">
-          <b>Sent back</b> · {order.flagReason ?? "fix it and place it again"}
+          <b>Sent back</b> · {order.flagReason ? tidyReason(order.flagReason) : "fix it and place it again"}
         </Fact>
       ) : null}
       {shownFindings.length > 0 && (
