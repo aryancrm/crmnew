@@ -18,7 +18,7 @@ import { rememberConfirm } from "../finance/undo";
 import { ApproveDialog, shipsFromOf } from "./approve-dialog";
 import { PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
 import { AskUpBox } from "./asks";
-import { CustomerOrders, OrderJourney, PayRoadBox, payRoadOf } from "./order-head";
+import { agencyOf, CustomerOrders, OrderJourney, PayRoadBox, payRoadOf } from "./order-head";
 import { OrderReturnsBox, RefundButton } from "./returns";
 import { SendToCustomer } from "./send-update";
 import { OrderVersions } from "./versions";
@@ -50,7 +50,6 @@ function stepsOf(data: OrderDetail) {
   const { order, can, money } = data;
   const stageAt = (key: string) => data.stages.find((stage) => stage.key === key)?.at ?? null;
   const stageBy = (key: string) => data.events.findLast((event) => event.stage === key)?.by ?? null;
-  const fromCase = Boolean(order.leadId);
   const held = order.status === "on_hold" || order.status === "exception";
   const heldAt: StepKey | null = held
     ? order.heldRole === "finance"
@@ -148,7 +147,9 @@ function stepsOf(data: OrderDetail) {
       key: "delivered",
       number: 5,
       label: "Delivered",
-      who: order.deliveredBy ?? (fromCase ? "Online desk or Dispatch" : "Dispatch"),
+      // Dispatch delivers every order, an Online case's too (29 Nov, the full check: it said "Online
+      // desk or Dispatch"; the desk has no such button).
+      who: order.deliveredBy ?? "Dispatch",
       when: delivered && order.deliveredOn ? `${order.deliveredOn}T12:00:00Z` : null,
       shape: shape("delivered"),
       mine: mine.delivered,
@@ -157,7 +158,9 @@ function stepsOf(data: OrderDetail) {
       key: "paid",
       number: 6,
       label: "Paid",
-      who: stageBy("paid") ?? (fromCase ? "Online desk" : "Finance"),
+      // Finance records the money of every order (29 Nov, the full check: an Online order said
+      // "Online desk"; she has no such button).
+      who: stageBy("paid") ?? "Finance records it",
       when: done.paid ? stageAt("paid") : null,
       shape: shape("paid"),
       mine: mine.paid,
@@ -225,6 +228,12 @@ export function Order() {
   if (!data) return <PageState query={query} what="this order" />;
   const { order, can } = data;
   const { steps, current } = stepsOf(data);
+  // Finance's own step: held there (its hold, or an older one stopped at Finance), or where it stands.
+  const heldByFinance =
+    (order.status === "on_hold" || order.status === "exception") &&
+    (order.heldRole === "finance" ||
+      (!order.heldRole && ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "")));
+  const financeShape = steps.find((item) => item.key === "finance")?.shape;
   // A page opened from here (the PAP case, the customer) comes back here (29 Nov, the brief's rule:
   // every opened page has one way back, to where it came from).
   const backHere = { from: `${location.pathname}${location.search}`, label: order.code };
@@ -400,8 +409,11 @@ export function Order() {
         what: changed.message.replace(/^.*changed the order before approving it:\s*/, ""),
       }
     : null;
+  // A guarantee letter's order is paid by the agency on its claim, not by the patient (29 Nov).
   const pays =
-    order.paymentTerms === "days"
+    order.type === "gl"
+      ? `${agencyOf(order) ?? "The agency"} pays on its guarantee letter`
+      : order.paymentTerms === "days"
       ? order.paymentTerm?.startsWith("Pays by ")
         ? `Pays by ${dayLabel(order.paymentTerm.slice(8))}`
         : `Pays ${order.paymentDays} days after delivery`
@@ -818,8 +830,10 @@ export function Order() {
                     {order.relief.idNo ? ` · ${order.relief.idNo}` : ""}
                   </span>
                 )}
+                {/* Not checked by Management yet: said for what it is (29 Nov, the full check: "New
+                    customer" on a returning customer; "New customers" counts a first invoiced order). */}
                 {order.customerReview === "to_review" && order.customerKind !== "patient" && (
-                  <Pill tone="warn">New customer</Pill>
+                  <Pill tone="warn">Not checked yet</Pill>
                 )}
               </div>
             </div>
@@ -916,7 +930,7 @@ export function Order() {
                     onClick={() => setAsking("answer")}
                     className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
                   >
-                    ↩ Re-submit
+                    Answer the hold
                   </button>
                   {can.cancel && (
                     <button
@@ -1039,8 +1053,9 @@ export function Order() {
                 {order.division &&
                   fact(
                     "Division",
-                    [order.division, order.subDivision, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
-                      .filter(Boolean)
+                    // Each word once (29 Nov, the full check: "MD Telesales · MD Telesales · HQ ON SITE").
+                    [...new Set([order.division, order.subDivision, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
+                      .filter(Boolean))]
                       .join(" · "),
                   )}
                 {/* The Division says it already, unless the channel is another. */}
@@ -1137,7 +1152,26 @@ export function Order() {
 
           {/* The order's journey, drawn as the Online case's (Aryan, 27 Nov), for every desk: it was a
               row of dots under Management's and Finance's Timeline tab. */}
-          <OrderJourney data={data} steps={steps} road={payRoad} onOpen={open} canOpen={ownStep} />
+          <OrderJourney
+            data={data}
+            steps={steps}
+            road={payRoad}
+            // A stop may open one part of its step: Finance's Payment, where a missing proof is added.
+            onOpen={(key, check) =>
+              check
+                ? setParams(
+                    (old) => {
+                      const next = new URLSearchParams(old);
+                      next.set("step", key);
+                      next.set("check", check);
+                      return next;
+                    },
+                    { replace: true },
+                  )
+                : open(key)
+            }
+            canOpen={ownStep}
+          />
           <OrderVersions versions={data.versions} />
           {changedBy && !data.versions.some((version) => version.kind === "changed") && (
             // Changed before versions were kept: Management's words from the order's history.
@@ -1430,11 +1464,19 @@ export function Order() {
               <StepPanel number={3} title="Finance check">
                 <div className="flex flex-col gap-3 text-sm">
                   <p className="text-slate-600">
-                    {["finance_check", "ready_for_invoice"].includes(order.status)
-                      ? "With Finance now: they check the payment (or what the customer owes) and send it to Dispatch."
-                      : order.status === "pending_approval" || order.status === "draft"
-                        ? "Comes to Finance once Management approves."
-                        : "Finance checked it."}
+                    {/* Where Finance's check stands, said for what it is (29 Nov, the full check: "Finance
+                        checked it" while Finance held it). */}
+                    {heldByFinance
+                      ? `On hold at Finance: ${order.flagReason ?? "no reason given"}. It goes on once Finance takes it off hold.`
+                      : ["finance_check", "ready_for_invoice"].includes(order.status)
+                        ? "With Finance now: they check the payment (or what the customer owes) and send it to Dispatch."
+                        : financeShape === "done"
+                          ? "Finance checked it."
+                          : financeShape === "skipped"
+                            ? "It went on without Finance's check."
+                            : order.status === "cancelled"
+                              ? "Cancelled before Finance checked it."
+                              : "Comes to Finance once Management approves."}
                   </p>
                   <Papers data={data} kinds={["payment_proof", "po", "other"]} />
                 </div>
@@ -1498,8 +1540,9 @@ export function Order() {
           orderId={order.id}
           code={order.code}
           what={asking}
-          // Finance's hold carries screenshots for the MedRep; Management's is words only.
+          // Finance's hold carries screenshots for the seller; Management's is words only.
           financeHold={desk === "finance" && ["finance_check", "ready_for_invoice"].includes(order.status)}
+          seller={order.medrep}
           choices={asking === "resume" ? data.resumeTo : []}
           initial={askFrom.initial}
           presets={asking === "hold" && desk === "dispatch" ? DISPATCH_HOLDS : (askFrom.presets ?? [])}

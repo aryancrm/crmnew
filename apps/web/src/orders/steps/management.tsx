@@ -132,7 +132,8 @@ function DetailsLine({ data }: { data: OrderDetail }) {
   const { order } = data;
   const [open, setOpen] = useState(false);
   const facts = [
-    order.division ? [order.division, order.subDivision].filter(Boolean).join(" · ") : null,
+    // Each word once (29 Nov, the full check: "MD Telesales · MD Telesales").
+    order.division ? [...new Set([order.division, order.subDivision].filter(Boolean))].join(" · ") : null,
     order.paymentTerm,
     order.deliveryAddress,
     order.expectedOn ? `wanted ${dayLabel(order.expectedOn)}` : null,

@@ -95,7 +95,9 @@ function CreditFacts({ data }: { data: OrderDetail }) {
         rows={[
           [
             "How they pay",
-            order.paymentTerms === "days"
+            order.type === "gl"
+              ? "The agency pays on its guarantee letter, after the delivery"
+              : order.paymentTerms === "days"
               ? `On credit, ${order.paymentDays ?? 30} days after delivery`
               : order.paymentTerms === "cod"
                 ? "Cash on delivery"
@@ -193,7 +195,9 @@ export function FinanceStep({
           ) : order.status === "ready_for_invoice" ? (
             <Fact shape="now">
               <b>
-                {order.paymentTerms === "days"
+                {order.type === "gl"
+                  ? "The agency pays on its guarantee letter, after the delivery"
+                  : order.paymentTerms === "days"
                   ? `On credit: pays ${order.paymentDays ?? 30} days after delivery`
                   : `Cash on delivery: ${peso(order.total)} at the door`}
               </b>{" "}
@@ -323,7 +327,10 @@ export function financeChecks(
         : { key: "payment", label: label.payment, tone: "warn", note: why ? `Paid first, no slip: ${why}` : "Paid first: no slip yet" }
       : order.paymentTerms === "cod"
         ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(order.total)} at the door` }
-        : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
+        : order.type === "gl"
+          ? // The agency pays a letter's order, not the patient (29 Nov, the full check).
+            { key: "payment", label: label.payment, tone: "ok", note: "The agency pays on its guarantee letter, after the delivery" }
+          : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
     missing.length
       ? { key: "papers", label: label.papers, tone: "warn", note: `No ${missing.map((row) => row.label).join(", ")}` }
       : {

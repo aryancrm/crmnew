@@ -8,6 +8,18 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { api } from "./api";
 
+/** Minutes in words, the one way every screen writes a wait (Speed's: "<1m", "45m", "3h 20m",
+ *  "2d 4h"), rounded to the minute (29 Nov, the full check: Management's Home said "3h 08m" while
+ *  Speed and Javed said "3h 7m" for the same order). */
+export function took(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 1) return "<1m";
+  if (whole < 60) return `${whole}m`;
+  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
+  const hours = Math.floor((whole % 1440) / 60);
+  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
+}
+
 export function useWorkClock() {
   const calendar = useQuery({
     queryKey: ["work-calendar"],

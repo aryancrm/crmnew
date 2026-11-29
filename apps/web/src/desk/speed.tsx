@@ -16,18 +16,14 @@ import { Lines, Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { RangePicker, short } from "../team/range";
 import { PageState } from "../ui";
+import { took } from "../work-clock";
 
 const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
 
-/** Minutes in words: "<1m", "45m", "3h 20m", "2d 4h". */
-export function took(minutes: number): string {
-  const whole = Math.round(minutes);
-  if (whole < 1) return "<1m";
-  if (whole < 60) return `${whole}m`;
-  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
-  const hours = Math.floor((whole % 1440) / 60);
-  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
-}
+// Minutes in words ("<1m", "45m", "3h 20m", "2d 4h"): one helper for every screen, kept in
+// work-clock.ts beside the clock it writes (29 Nov); still offered from here for the pages that
+// import it from Speed.
+export { took };
 
 export const STEP: Record<
   SpeedStep,
@@ -123,7 +119,9 @@ export function StepCard({ step }: { step: SpeedReport["steps"][number] }) {
             {[
               ["Orders", String(step.orders)],
               ["Half took", took(step.medianMinutes)],
-              ["Slowest 10%", took(step.p90Minutes)],
+              // What the slowest tenth took (29 Nov: it showed the 90th percentile, "<1m" beside an
+              // average of 5m when one order of many was slow).
+              ["Slowest 10%", took(step.slowMinutes)],
             ].map(([label, value]) => (
               <div key={label} className="rounded-lg bg-slate-50 px-1 py-1.5">
                 <dt className="text-slate-500">{label}</dt>

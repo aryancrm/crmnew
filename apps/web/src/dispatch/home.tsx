@@ -246,7 +246,7 @@ function Row({ card, stage, today, children }: { card: DispatchCard; stage: Stag
           {items.length > 2 && ` +${items.length - 2} more`}
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-          {count(card.pieces)} pieces{card.warehouse ? ` · from ${card.warehouse}` : ""}
+          {count(card.pieces)} {card.pieces === 1 ? "piece" : "pieces"}{card.warehouse ? ` · from ${card.warehouse}` : ""}
           {cold && (
             <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700">
               <Snowflake className="size-3" /> cold

@@ -12,8 +12,7 @@ import { useMe } from "../auth";
 import { count, peso } from "../ui";
 import { Figure, type Period } from "../home/figures";
 import { todayWords } from "../home/home";
-import { minutesWords } from "../mr/parts";
-import { useWorkClock } from "../work-clock";
+import { took, useWorkClock } from "../work-clock";
 import { OrdersToCheck } from "../orders/board";
 
 export function ManagementHome() {
@@ -44,9 +43,10 @@ export function ManagementHome() {
   if (!me) return null;
   const data = kpis.data;
   // The oldest wait in office hours and its lateness by the desk's own limit, as Speed counts
-  // them (29 Nov: one rule; it counted the clock and called 4 clock hours late).
-  const waited = data?.oldestWaiting ? Math.round(clock.waitedAt("pending_approval", data.oldestWaiting)) : null;
-  const oldest = waited === null ? null : waited < 1 ? "under a minute" : `${minutesWords(waited)} in office hours`;
+  // them (29 Nov: one rule; it counted the clock and called 4 clock hours late), written in Speed's
+  // words (29 Nov, the full check: "3h 08m" here, "3h 7m" on Speed and Javed's for the same order).
+  const waited = data?.oldestWaiting ? clock.waitedAt("pending_approval", data.oldestWaiting) : null;
+  const oldest = waited === null ? null : `${took(waited)} in office hours`;
   const late = data?.oldestWaiting ? clock.lateAt("pending_approval", data.oldestWaiting) : false;
 
   // One common screen for the whole of Management (Aryan, 18 Nov): the desk's name, not a person's;

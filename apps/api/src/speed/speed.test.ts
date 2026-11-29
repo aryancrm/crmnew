@@ -75,6 +75,11 @@ describe("speed", () => {
     expect(management?.orders).toBe(2);
     expect(management?.late).toBe(1);
     expect(management?.avgMinutes).toBeGreaterThan(140);
+    // "Slowest 10%" is what the slowest tenth took (here the one slow order): never below the
+    // average (29 Nov, the full check: "Average 5m" beside "Slowest 10% <1m").
+    const slowPass = report.slowest.find((one) => one.orderId === slow && one.step === "management");
+    expect(management?.slowMinutes).toBe(slowPass?.minutes);
+    expect(management?.slowMinutes).toBeGreaterThanOrEqual(management?.avgMinutes as number);
     const sarla = report.people.find(
       (person) => person.name === "Sarla" && person.step === "management",
     );

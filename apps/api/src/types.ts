@@ -345,8 +345,9 @@ export type MedicineDetail = {
 
 /** Where a guarantee letter's money stands (Aryan, 26 Nov): the medicine not delivered yet; the
  *  claim to send; waiting for the agency; the agency paid short (the patient's rest, or let go);
- *  nothing owed. */
-export type GlStage = "deliver" | "claim" | "agency" | "short" | "done";
+ *  nothing owed. "approve": not billed yet, waiting for Management's approval, owing nothing
+ *  till then (29 Nov). */
+export type GlStage = "approve" | "deliver" | "claim" | "agency" | "short" | "done";
 
 /** The PAP person's mark that money came in, for Finance to confirm against the bank. */
 export type GlMark = {
@@ -1040,6 +1041,12 @@ export type OrderCard = OrderRow & {
   creditLimit: number | null;
   /** The kinds of papers on file: "po", "payment_proof", "prescription", "gl", "other". */
   papers: PaperKind[];
+  /** The papers its page says are missing ("Prescription", "Patient's ID"), from the same paper
+   *  list the order's page reads, while it waits for Management or Finance (or is stopped before
+   *  Dispatch); empty after. The slip and the delivery receipt left out (29 Nov). */
+  missingPapers: string[];
+  /** Its invoice is paid: delivered and paid is complete, delivered alone isn't (29 Nov). */
+  paid: boolean;
   /** Where it stood when it was put on hold, and which desk holds it. */
   heldFrom: OrderStatus | null;
   heldRole: HoldRole | null;
@@ -3586,6 +3593,8 @@ export type FinanceOrderCard = {
   /** The newest proof of payment on the order. */
   proofId: number | null;
   proofMime: string | null;
+  /** A guarantee letter's order: the agency pays it on its claim, not the patient (29 Nov). */
+  gl?: boolean;
 };
 
 /** An open invoice to collect. */
@@ -4145,6 +4154,9 @@ export type SpeedReport = {
     avgMinutes: number;
     medianMinutes: number;
     p90Minutes: number;
+    /** What the slowest tenth of them took, on average (at least the one slowest): "Slowest 10%",
+     *  never below the average (29 Nov). */
+    slowMinutes: number;
     /** Passed later than the step's limit. */
     late: number;
     lateAfterMinutes: number;
@@ -4296,19 +4308,31 @@ export type OwedInvoices = {
     total: number;
     paid: number;
     balance: number;
-    /** late: past its day; due: not yet; on_delivery: cash on delivery, goods not delivered yet. */
-    state: "late" | "due" | "on_delivery";
+    /** late: past its day; due: not yet; on_delivery: cash on delivery, goods not delivered yet;
+     *  checking: paid in advance, the money not checked by Finance yet (only in `checking`). */
+    state: "late" | "due" | "on_delivery" | "checking";
     daysLate: number;
     /** Cash on delivery Dispatch noted as collected: how much, who has it, the day noted. Finance
      *  records the payment once it is in the bank. */
     codCash: { amount: number; by: string; on: string } | null;
+    /** A guarantee letter's money the agency hasn't paid yet (finance/dues.ts `gl_waiting`): the
+     *  agency that pays it ("PCSO"; "" when the order doesn't name it), never the patient's own
+     *  debt; null on every other invoice (29 Nov). */
+    agency: string | null;
   }[];
+  /** Paid in advance, the money not checked by Finance yet: not owed till then (finance/dues.ts),
+   *  so not in `rows` or the totals' owed; said apart, named for what it is (29 Nov). */
+  checking: OwedInvoices["rows"];
   totals: {
     owed: number;
     overdue: number;
     onDelivery: number;
     invoices: number;
     customers: number;
+    /** Of `owed`, what the agencies pay on guarantee letters (still the company's to collect). */
+    agency: number;
+    /** Paid in advance, waiting for Finance's money check (the `checking` rows): not in `owed`. */
+    checking: number;
   };
 };
 

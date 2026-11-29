@@ -637,7 +637,14 @@ describe("what Management does with an order", () => {
       label: "Pending Management Approval",
     });
     expect(waiting?.leftAt).not.toBeNull();
-    expect(waiting?.minutes).toBeGreaterThanOrEqual(24);
+    // In office hours, as Speed counts a desk's time (29 Nov): the 25 minutes count as much of them as
+    // fell in office hours, whatever day the test runs.
+    const [office] = await rows<{ minutes: number }>(
+      db,
+      sql`select round(work_minutes(entered_at, left_at))::int as minutes from order_step
+        where order_id = ${made.body.id} and status = 'pending_approval'`,
+    );
+    expect(waiting?.minutes).toBe(office?.minutes);
     expect(next).toMatchObject({ leftAt: null });
     expect(next?.status).toBe(after.order.status);
     // The card's clock starts again at Finance.

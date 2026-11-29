@@ -31,6 +31,10 @@ export function checksOf(card: {
   manual?: boolean;
   papersCheckedAt?: string | null;
   papersCheckedBy?: string | null;
+  /** The papers the order's page says are missing, from the API's paper list (a card's): said the
+   *  same here (29 Nov, the full check: a card read "4 of 4 fine" or "Rx & ID attached" where the
+   *  order's page said "No Prescription", "No patient ID"). */
+  missingPapers?: string[];
 }): Checked[] {
   const found = (kinds: OrderFinding["kind"][]) =>
     card.findings.filter((one) => kinds.includes(one.kind));
@@ -117,6 +121,18 @@ export function checksOf(card: {
               title: "No prescription attached yet",
             },
     );
+  // What the order's page says is missing comes first, in its words ("No Prescription").
+  if (card.missingPapers?.length) {
+    const said: Checked = {
+      key: "paper",
+      tone: "warn",
+      label: `No ${card.missingPapers.join(", ")}`,
+      title: `Not on file yet: ${card.missingPapers.join(", ")}`,
+    };
+    const at = out.findIndex((item) => item.key === "paper");
+    if (at >= 0) out[at] = said;
+    else out.push(said);
+  }
   // Management's reading: a paper on file is never fine by itself; a person reads it and says so.
   const readable = card.papers.filter((kind) => kind !== "payment_proof" && kind !== "dr");
   if (card.manual && readable.length) {

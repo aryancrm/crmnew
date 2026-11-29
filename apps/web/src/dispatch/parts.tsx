@@ -242,7 +242,9 @@ export function PackDialog({
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-4">
           <div className="text-[13px] text-ink-2">
-            From <span className="font-semibold text-ink">{data.warehouse}</span>. The batch that
+            {/* One full stop after a name that ends with its own (29 Nov, the full check:
+                "Getmeds Philippines Inc.."). */}
+            From <span className="font-semibold text-ink">{data.warehouse.replace(/\.+$/, "")}</span>. The batch that
             expires first is filled in; change it if the customer needs a longer expiry.
           </div>
           {cold.length > 0 && (
@@ -404,6 +406,9 @@ export function ShipDialog({
     queryKey: ["orders", "one", orderId],
     queryFn: () => api<OrderDetail>(`/api/orders/${orderId}`),
   });
+  // No address on the order: a courier can't take it (our rider and a pick-up here still can).
+  const courierWithoutAddress =
+    method === "courier" && Boolean(detail.data) && !detail.data?.order.deliveryAddress?.trim();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -538,6 +543,14 @@ export function ShipDialog({
               order={detail.data.order}
               cold={detail.data.items.some((item) => item.cold)}
             />
+            {/* A courier needs the address it takes the parcel to (29 Nov, the full check: 2MG-500035
+                went by LBC with "No delivery address on the order"); the server refuses it too. */}
+            {courierWithoutAddress && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">
+                <b>A courier needs the delivery address</b>, and this order has none. Hold it (Address or
+                receiver problem) for the address to be put on, or hand it over here (Picked up here).
+              </div>
+            )}
             <label className="flex items-start gap-2 text-[13px]">
               <input
                 type="checkbox"
@@ -600,7 +613,7 @@ export function ShipDialog({
           <Button onClick={onClose} disabled={work.busy}>
             Close
           </Button>
-          <Button type="submit" variant="primary" disabled={work.busy || receipt.busy}>
+          <Button type="submit" variant="primary" disabled={work.busy || receipt.busy || courierWithoutAddress}>
             {receipt.busy
               ? "Uploading photo…"
               : work.busy

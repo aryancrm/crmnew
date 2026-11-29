@@ -19,7 +19,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { AGENCIES, ROADS } from "../online/parts";
 import { dayLabel, manilaDay, peso } from "../ui";
-import { shortSpan } from "./parts";
+import { took as spoken } from "../work-clock";
 import { type Shape, short } from "./steps/frame";
 
 type Order = OrderDetail["order"];
@@ -39,8 +39,11 @@ type State = "done" | "current" | "held" | "missing" | "todo";
 
 /** A guarantee letter's agency: its case's (DSWD, PCSO, OVP, OP), else the one picked on the order
  *  (its source, as the letter's band on the order page says it). */
-const agencyOf = (order: Order) =>
-  AGENCIES.find((item) => item.key === order.glClaim?.agency)?.short ?? (order.source || null);
+export const agencyOf = (order: Order) => {
+  // The case's agency, else the one picked on the order (its source, a code such as "pcso").
+  const key = order.glClaim?.agency ?? order.source?.toLowerCase() ?? null;
+  return AGENCIES.find((item) => item.key === key)?.short ?? (order.source || null);
+};
 
 /** How the patient pays, from the order's type; null on a business's order (with or without their PO). */
 export function payRoadOf(order: Order): PayRoad | null {
@@ -105,6 +108,8 @@ type Stop = {
   state: State;
   /** On a road this order isn't on: drawn faint, as the case journey draws the other roads. */
   faint: boolean;
+  /** The part of its step it opens on (Finance's Payment, where a missing proof is added). */
+  check?: string;
 };
 
 const LANE = { top: 58, main: 130, bottom: 202 };
@@ -130,7 +135,8 @@ export function OrderJourney({
   data: OrderDetail;
   steps: JourneyStep[];
   road: PayRoad | null;
-  onOpen: (step: JourneyStep["key"]) => void;
+  /** Opens a stop's step, on one part of it when the stop says which (Finance's Payment). */
+  onOpen: (step: JourneyStep["key"], check?: string) => void;
   canOpen: (step: JourneyStep["key"]) => boolean;
 }) {
   const { order } = data;
@@ -142,8 +148,16 @@ export function OrderJourney({
   >;
   // The road's papers (the prescription, the senior / PWD ID, the letter): fine once every paper
   // the order needs is on it, or Management read them or approved the order; a missing one is
-  // flagged on its stop. The order itself stays where its steps say (Management reads them).
-  const missing = data.paperList.filter((paper) => paper.needed && !paper.onFile);
+  // flagged on its stop. The order itself stays where its steps say (Management reads them). A
+  // payment proof isn't an Rx paper, nor the signed receipt (29 Nov, the full check: "Rx
+  // verification · Missing: Proof of payment" opened Management's step, where nothing is added):
+  // the proof is Finance's, flagged on Finance's stop, which opens where it is added.
+  const missing = data.paperList.filter(
+    (paper) => paper.needed && !paper.onFile && paper.kind !== "payment_proof" && paper.kind !== "dr",
+  );
+  const proofMissing =
+    state.finance !== "done" &&
+    data.paperList.some((paper) => paper.kind === "payment_proof" && paper.needed && !paper.onFile);
   const papersDone = state.management === "done" || Boolean(order.papersCheckedAt) || missing.length === 0;
   const papers: State = papersDone ? "done" : "missing";
   // A guarantee letter's claim on the agency, sent by Finance after the delivery (22 Nov); a letter
@@ -206,18 +220,24 @@ export function OrderJourney({
         faint: !on,
       });
     }
-  for (const key of ["management", "finance", "dispatch", "delivered"] as const)
+  for (const key of ["management", "finance", "dispatch", "delivered"] as const) {
+    // Paid in advance with no proof yet: Finance's stop says so and opens its Payment, where the
+    // proof is added (it was marked on the Rx papers' stop, which opened Management's step).
+    const proof = key === "finance" && proofMissing;
     stops.push({
       key,
       step: key,
       x: X[key],
       y: main,
       label: step(key).label,
-      hint: hintOf(step(key)),
+      hint: proof ? "Proof of payment missing" : hintOf(step(key)),
+      more: proof ? "Missing: Proof of payment (added under Finance check → Payment)" : undefined,
       took: step(key).took,
-      state: state[key],
+      state: proof && state[key] === "todo" ? "missing" : state[key],
       faint: false,
+      check: proof ? "payment" : undefined,
     });
+  }
   if (road === "gl")
     stops.push({
       key: "claim",
@@ -277,14 +297,12 @@ export function OrderJourney({
   const nameColor = (lane: PayRoad) =>
     lane !== road ? "fill-slate-400" : lane === "gl" ? "fill-violet-700" : lane === "senior" ? "fill-amber-700" : "fill-emerald-700";
   const open = (stop: Stop) => {
-    if (!stop.faint && canOpen(stop.step)) onOpen(stop.step);
+    if (!stop.faint && canOpen(stop.step)) onOpen(stop.step, stop.check);
   };
+  // A desk's wait in office hours, the road's on the clock (the API counts each step as Speed does),
+  // in Speed's words (29 Nov, the full check: 2MG-500043 read "waiting 5h" on a Sunday).
   const tookWords = (took: NonNullable<JourneyStep["took"]>) =>
-    took.minutes < 1
-      ? took.open
-        ? "just came"
-        : "took <1m"
-      : `${took.open ? "waiting" : "took"} ${shortSpan(took.minutes)}`;
+    `${took.open ? "waiting" : "took"} ${spoken(took.minutes)}`;
 
   return (
     <section className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

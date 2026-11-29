@@ -20,6 +20,9 @@ const TABS: { key: Tab; label: string; hint: string }[] = [
   { key: "agency", label: "Waiting for the agency", hint: "Claim sent, nothing paid yet. Agencies take weeks, often months: not the patient's debt meanwhile." },
   { key: "short", label: "Paid short", hint: "The agency paid less than its letter: the patient pays the rest, or Finance lets it go." },
   { key: "deliver", label: "Not delivered yet", hint: "The medicine is on its way: the claim goes after the delivery." },
+  // Not billed yet (29 Nov, the full check: an order waiting for Management was counted "Still owed"
+  // and "on its way"): no invoice, so nothing is owed on it until Management approves it.
+  { key: "approve", label: "Not billed yet", hint: "Waiting for Management's approval: no invoice yet, so nothing is owed on it till then." },
   { key: "done", label: "Done", hint: "Nothing owed." },
   { key: "all", label: "All", hint: "Every guarantee letter." },
 ];
@@ -159,7 +162,7 @@ function Row({
         <td className="px-3 py-2 text-right tabular-nums">{row.patientPaid ? peso(row.patientPaid) : "—"}</td>
         <td className="px-3 py-2 text-right tabular-nums">{row.letGo ? peso(row.letGo) : "—"}</td>
         <td className={`px-3 py-2 text-right font-semibold tabular-nums ${row.owed > 0 ? "text-slate-900" : "text-good"}`}>
-          {row.owed > 0 ? peso(row.owed) : "Paid"}
+          {row.stage === "approve" ? <span className="font-normal text-slate-500">Not billed yet</span> : row.owed > 0 ? peso(row.owed) : "Paid"}
         </td>
         <td className="px-3 py-2 text-right">
           {can.mark && row.stage !== "deliver" && row.owed > 0 && (
