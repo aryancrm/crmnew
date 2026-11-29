@@ -46,8 +46,8 @@ export function MrReportsPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <MrHead title="Reports" back="/field" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile to="/field/reports?view=calls" icon={BarChart3} label="Call reports" tone="bg-sky-50 text-sky-700" />
-        <Tile to="/field/reports?view=missed" icon={PhoneOff} label="Missed call report" tone="bg-rose-50 text-rose-700" />
+        <Tile to="/field/reports?view=calls" icon={BarChart3} label="Visit reports" tone="bg-sky-50 text-sky-700" />
+        <Tile to="/field/reports?view=missed" icon={PhoneOff} label="Missed visit report" tone="bg-rose-50 text-rose-700" />
         <Tile to="/field/reports?view=attendance" icon={CalendarCheck} label="Attendance report" tone="bg-emerald-50 text-emerald-700" />
         <Tile to="/orders" icon={ShoppingCart} label={lead ? "Team orders" : "My orders"} tone="bg-orange-50 text-orange-700" />
         <Tile to="/field/follow-ups" icon={ListChecks} label="Follow-ups" tone="bg-amber-50 text-amber-700" />
@@ -89,7 +89,7 @@ function CallReports({ missed }: { missed: boolean }) {
   if (!data) return <PageState query={query} what="the call report" />;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <MrHead title={missed ? "Missed call report" : "Call reports"} />
+      <MrHead title={missed ? "Missed visit report" : "Visit reports"} />
       {data.people.length > 0 && <TeamSwitch field />}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <input type="date" aria-label="From" className="h-9 rounded-lg border border-slate-300 px-2 text-sm" value={from} onChange={(event) => setFrom(event.target.value)} />
@@ -134,8 +134,8 @@ function CallReports({ missed }: { missed: boolean }) {
             <Line label="Last visit date" value={open.lastVisit ? dayWords(open.lastVisit) : "NA"} />
             <Line label="Check-in time" value={open.checkedInAt ? clockOf(open.checkedInAt) : "—"} />
             <Line label="Check-out time" value={open.doneAt ? clockOf(open.doneAt) : "—"} />
-            <Line label="Call objective" value={open.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ")} />
-            <Line label="Call objective remark" value={open.objectiveNote ?? ""} />
+            <Line label="Visit objective" value={open.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ")} />
+            <Line label="Visit objective remark" value={open.objectiveNote ?? ""} />
             <Line label="Working with" value={open.workingWith.join(", ")} />
             <Line label="Client's feedback" value={open.feedback ?? ""} />
             <Line label="Follow up date" value={open.followUpOn ? dayWords(open.followUpOn) : "NA"} />

@@ -178,7 +178,7 @@ function WorkTheCall({ data }: { data: VisitPage }) {
             onChange={(next) => setObjectives(next)}
             many
           />
-          <Label text="Call objective remark">
+          <Label text="Visit objective remark">
             <input className={FIELD} value={objectiveNote} onChange={(event) => setObjectiveNote(event.target.value)} placeholder="What you want from this visit" />
           </Label>
           {/* Working with and the priority under one line, opened with a press (29 Nov, the flow: on
@@ -707,7 +707,7 @@ function ClosedCall({ data }: { data: VisitPage }) {
   const spent = v.checkedInAt && v.doneAt ? Math.round((Date.parse(v.doneAt) - Date.parse(v.checkedInAt)) / 60_000) : null;
   return (
     <section className={`${CARD} grid gap-3 p-4 text-[13px] sm:grid-cols-2`}>
-      <Fact label="Call objective">{v.objectives.length ? objectiveWords(v.objectives) : "—"}{v.objectiveNote ? ` · ${v.objectiveNote}` : ""}</Fact>
+      <Fact label="Visit objective">{v.objectives.length ? objectiveWords(v.objectives) : "—"}{v.objectiveNote ? ` · ${v.objectiveNote}` : ""}</Fact>
       <Fact label="Working with">{v.workingWith.map((one) => one.name).join(", ") || "—"}</Fact>
       <Fact label="Check-in time">
         {v.checkedInAt ? clockOf(v.checkedInAt) : "—"} {v.checkInPlace && <PlaceLink place={v.checkInPlace} />}
@@ -847,7 +847,7 @@ function History({ data }: { data: VisitPage }) {
               <div className="text-slate-600">
                 Check-in {one.checkedInAt ? clockOf(one.checkedInAt) : "—"} · Check-out {one.doneAt ? clockOf(one.doneAt) : "—"}
               </div>
-              <div>Call objective: {objectiveWords(one.objectives) || "—"}{one.objectiveNote ? ` · ${one.objectiveNote}` : ""}</div>
+              <div>Visit objective: {objectiveWords(one.objectives) || "—"}{one.objectiveNote ? ` · ${one.objectiveNote}` : ""}</div>
               {one.meeting && <div>{MEETING_WORDS[one.meeting]}{one.outcome ? ` · ${OUTCOME_WORDS[one.outcome]}` : ""}</div>}
               <div className="text-slate-600">Customer's feedback: {one.feedback || "—"}</div>
               {one.status !== "done" && <div className="text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}

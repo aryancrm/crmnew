@@ -162,7 +162,7 @@ export function TeamHome() {
         <Link to={withUnit("/visits/expenses?waiting=1", unit)} className="hover:underline">Expenses</Link>
         {/* The team's follow-ups, not the lead's own; the call list itself, not the page of tiles. */}
         <Link to="/field/follow-ups?person=all" className="hover:underline">Follow-ups</Link>
-        <Link to={withUnit("/field/reports?view=calls", unit)} className="hover:underline">Call reports</Link>
+        <Link to={withUnit("/field/reports?view=calls", unit)} className="hover:underline">Visit reports</Link>
         <Link to={withUnit("/field/clients?scope=team", unit)} className="hover:underline">Customers</Link>
       </nav>
 
@@ -258,7 +258,7 @@ export function TeamHome() {
               {offWords ? ` · ${offWords}` : ""}
             </div>
           </Panel>
-          <Panel title="Call Champion (today)">
+          <Panel title="Visit Champion (today)">
             <ol className="divide-y divide-slate-100">
               {data.champions.map((one, at) => (
                 <li

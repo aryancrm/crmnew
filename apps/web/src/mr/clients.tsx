@@ -405,8 +405,8 @@ function VisitLine({ one }: { one: VisitPage["history"][number] }) {
         <div>Visit date: {dayWords(one.day)}</div>
         <div>Check-in time: {one.checkedInAt ? clockOf(one.checkedInAt) : "—"}</div>
         <div>Check-out time: {one.doneAt ? clockOf(one.doneAt) : "—"}</div>
-        <div>Call objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
-        <div>Call objective remark: {one.objectiveNote || ""}</div>
+        <div>Visit objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
+        <div>Visit objective remark: {one.objectiveNote || ""}</div>
         {one.meeting && <div>Meeting: {MEETING_WORDS[one.meeting]}</div>}
         <div>Customer's feedback: {one.feedback || one.notes || ""}</div>
         {one.status !== "done" && one.status !== "planned" && <div className="font-semibold text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}

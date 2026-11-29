@@ -616,7 +616,7 @@ function DoctorList({
                     <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, one.hospital].filter(Boolean).join(" · ")}</span>
                   )}
                 </span>
-                <span className="shrink-0 text-right text-[12px] tabular-nums">
+                <span className="max-w-[45%] shrink-0 text-right text-[12px] tabular-nums">
                   <span className="block font-semibold text-slate-900" title={exactPeso(one.month.value)}>
                     {one.month.orders ? (
                       <>
@@ -631,7 +631,8 @@ function DoctorList({
                     {shortPeso(one.value)} in 12 months
                     {/* Invoiced and not paid yet (29 Nov, walk-mr2 #6: "pending" read as owed while the
                         doctor's page said nothing owed). */}
-                    {one.pending >= 100 && <span className="font-semibold text-amber-700"> · {shortPeso(one.pending)} not paid yet</span>}
+                    {/* On a line of its own, so a phone keeps the doctor's name whole (29 Nov: "Dr. / Wal / k"). */}
+                    {one.pending >= 100 && <span className="block font-semibold text-amber-700">{shortPeso(one.pending)} not paid yet</span>}
                   </span>
                 </span>
               </button>

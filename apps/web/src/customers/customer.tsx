@@ -97,12 +97,12 @@ const LIST_OF: Record<string, [string, string]> = {
  *  way back went to /doctors, /patients or /hospitals, pages not in a MedRep's menu). */
 const FROM_WORDS: [RegExp, string][] = [
   [/^\/rx\/doctors/, "My doctors"],
-  [/^\/rx\/business/, "My prescriptions"],
+  [/^\/rx\/business/, "My doctors"],
   [/^\/field\/clients/, "All my customers"],
   [/^\/field\/plan/, "Tour plan"],
   [/^\/field/, "My day"],
   [/^\/visits\/\d+/, "The visit"],
-  [/^\/visits/, "My doctor calls"],
+  [/^\/visits/, "My visits"],
   [/^\/orders\/\d+/, "The order"],
   [/^\/orders/, "My orders"],
   [/^\/collections/, "Collections"],

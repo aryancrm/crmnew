@@ -181,7 +181,7 @@ describe("My doctors, one page for an Rx CHC", () => {
     expect(text).toContain("1 doctor wrote this month, 1 new | Dr. Walk Test | New");
     // His HQ's two doctor lists, the 12 months and what is not paid yet.
     expect(text).toContain("TAFT · my doctors");
-    expect(text).toContain("₱26.5K in 12 months | · ₱26.1K not paid yet");
+    expect(text).toContain("₱26.5K in 12 months | ₱26.1K not paid yet");
     expect(text).toContain("Orders counted up to Nov 29");
     // The doctors' part isn't drawn under it.
     expect(text).not.toContain("To chase");
