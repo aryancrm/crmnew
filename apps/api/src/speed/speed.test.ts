@@ -5,6 +5,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
+import { todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import type { SpeedReport } from "../types";
 
@@ -93,5 +94,31 @@ describe("speed", () => {
       "Your team's orders",
     );
     expect((await get("ryan", "/api/speed")).status).toBe(403);
+  });
+
+  it("says how long placed to delivered took, as a number (29 Nov: \"<1m\" beside Management's 9m and the road's 4m)", async () => {
+    // Two orders delivered today, three and five hours after they were placed.
+    const two = await rows<{ id: number }>(db, sql`select id::int as id from sales_order order by id desc limit 2`);
+    expect(two.length).toBe(2);
+    for (const [n, one] of two.entries())
+      await db.execute(
+        sql`update sales_order set status = 'completed', submitted_at = now() - make_interval(hours => ${n === 0 ? 3 : 5}),
+          delivered_at = now(), delivered_on = ${todayManila()}::date where id = ${one.id}`,
+      );
+    const report = (await (await get("naresh", "/api/speed")).json()) as SpeedReport;
+    const ends = await rows<{ minutes: number }>(
+      db,
+      sql`select (extract(epoch from delivered_at - coalesce(submitted_at, created_at)) / 60)::float8 as minutes
+        from sales_order where status = 'completed' and delivered_at is not null
+          and delivered_on between ${report.from}::date and ${report.to}::date order by 1`,
+    );
+    const minutes = ends.map((one) => one.minutes);
+    expect(report.endToEnd.orders).toBe(minutes.length);
+    expect(typeof report.endToEnd.avgMinutes).toBe("number");
+    expect(report.endToEnd.avgMinutes).toBeCloseTo(minutes.reduce((sum, one) => sum + one, 0) / minutes.length, 3);
+    expect(report.endToEnd.avgMinutes).toBeGreaterThanOrEqual(179);
+    const mid = Math.floor(minutes.length / 2);
+    const median = minutes.length % 2 ? (minutes[mid] as number) : ((minutes[mid - 1] as number) + (minutes[mid] as number)) / 2;
+    expect(report.endToEnd.medianMinutes).toBeCloseTo(median, 3);
   });
 });

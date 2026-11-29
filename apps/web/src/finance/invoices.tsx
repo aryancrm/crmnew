@@ -1,6 +1,9 @@
-// Invoices, as Zoho Books lists them: date, number, order, customer, company, status, due
-// date, amount and balance, with tabs; and one invoice as a document with its payments.
+// Invoices, as Zoho Books lists them: date, number, order, customer, status, due date, amount and
+// balance, with tabs; and one invoice as a document with its payments. The company billing is the
+// page's own (its title says it), so no column says it on every row (29 Nov, the structure check:
+// "2MG Inc." on each); an older invoice another company issued names it under its customer.
 
+import { OWN } from "@2mg/api/companies";
 import { letterWay } from "@2mg/api/divisions";
 import type { DocLine, InvoiceDetail, InvoiceList, InvoiceTab } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +18,7 @@ import {
   RefundDialog,
   RemovePaymentDialog,
 } from "./parts";
+import { recordedAt } from "./money";
 import { SendToCustomer } from "../orders/send-update";
 import {
   Button,
@@ -154,7 +158,6 @@ export function Invoices() {
                 <th>Invoice</th>
                 <th>Order</th>
                 <th>Customer</th>
-                <th>Company</th>
                 <th>Status</th>
                 <th>Due date</th>
                 <th className="num">Amount</th>
@@ -187,8 +190,14 @@ export function Invoices() {
                       {row.orderCode}
                     </Link>
                   </td>
-                  <td className="font-semibold">{row.customer}</td>
-                  <td className="whitespace-nowrap text-ink-2">{row.invoiceFromLabel}</td>
+                  <td className="font-semibold">
+                    {row.customer}
+                    {row.invoiceFrom && row.invoiceFrom !== OWN && (
+                      <div className="text-xs font-normal whitespace-nowrap text-ink-2">
+                        Billed by {row.invoiceFromLabel}
+                      </div>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap">
                     <InvoiceStatus state={row.state} />
                   </td>
@@ -371,7 +380,7 @@ export function Invoice() {
                     </td>
                     <td className="whitespace-nowrap">
                       {payment.by}
-                      <div className="text-xs text-ink-2">{timeLabel(payment.at)}</div>
+                      <div className="text-xs text-ink-2">{recordedAt(payment.at, payment.paidOn)}</div>
                     </td>
                     <td
                       className={`num font-semibold whitespace-nowrap ${payment.active ? "" : "line-through"}`}

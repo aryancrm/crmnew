@@ -5,7 +5,9 @@
 // so is advance pay whose money Finance hasn't checked yet, named for what it is (29 Nov, the full
 // check, finance/dues.ts's rule). A guarantee letter is one way of paying among the others, named
 // in each row's terms ("Guarantee letter · PCSO"), never late on a fixed day; cash a rider collected
-// at the door is never late while Finance records it (29 Nov).
+// at the door is never late while Finance records it (29 Nov). Each customer's row says how they
+// pay, a guarantee letter's way as any other; the two lists of money not owed yet say only what
+// differs from row to row, each by its order (29 Nov, the structure check).
 
 import type { OwedInvoices } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -266,7 +268,7 @@ export function OwedReport() {
           <h2 className="pt-2 text-sm font-semibold text-slate-900">
             Cash on delivery, not delivered yet
           </h2>
-          <Invoices rows={onDelivery} />
+          <NotOwedYet rows={onDelivery} />
         </section>
       )}
 
@@ -275,7 +277,7 @@ export function OwedReport() {
           <h2 className="pt-2 text-sm font-semibold text-slate-900">
             Paid in advance, money not checked yet
           </h2>
-          <Invoices rows={data.checking} />
+          <NotOwedYet rows={data.checking} />
         </section>
       )}
     </div>
@@ -297,6 +299,10 @@ function Group({
 }) {
   const [open, setOpen] = useState(false);
   const first = rows[0] as Row;
+  // How the customer pays, said once on their row in Due payments' words: "Guarantee letter · PCSO"
+  // as "Cash on delivery" or "Credit · 30 days" (29 Nov, the structure check: a letter patient's row
+  // named no way). The total stays one figure.
+  const ways = by === "customer" ? [...new Set(rows.map((row) => row.wayWords))] : [];
   const name =
     by === "customer" ? first.customer : by === "medrep" ? first.medrep : (first.team ?? "No team");
   const sub =
@@ -322,7 +328,17 @@ function Group({
           <ChevronRight className="size-4 shrink-0 text-slate-400" />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-slate-900">{name}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="truncate text-sm font-semibold text-slate-900">{name}</span>
+            {ways.map((way) => (
+              <span
+                key={way}
+                className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-600"
+              >
+                {way}
+              </span>
+            ))}
+          </span>
           <span className="block truncate text-xs text-slate-500">{sub}</span>
         </span>
         <span className="hidden w-28 text-right text-xs text-slate-500 sm:block">
@@ -351,6 +367,61 @@ function Group({
   );
 }
 
+/** Money not owed yet, apart (cash on delivery not delivered, advance pay not checked): one line
+ *  per order, only what differs from row to row (29 Nov, the structure check: "Finance checks it",
+ *  "Advance" and "—" on every line, and two numbers for one order). Its heading says how it pays
+ *  and why nothing is late; the order opens where Finance checks it or Dispatch delivers it. */
+function NotOwedYet({ rows }: { rows: Row[] }) {
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
+            <th className="px-4 py-2 font-medium">Order</th>
+            <th className="px-3 py-2 font-medium">Customer</th>
+            <th className="px-3 py-2 font-medium">MedRep · team</th>
+            <th className="px-3 py-2 font-medium">Made</th>
+            <th className="px-4 py-2 text-right font-medium">Left to pay</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.map((row) => (
+            <tr key={row.invoiceId} className="hover:bg-slate-50">
+              <td className="px-4 py-2">
+                {row.orderId ? (
+                  <Link to={`/orders/${row.orderId}`} className="font-semibold text-slate-800 hover:underline">
+                    {row.orderCode}
+                  </Link>
+                ) : (
+                  <Link to={`/invoices/${row.invoiceId}`} className="font-semibold text-slate-800 hover:underline">
+                    {row.invoiceCode}
+                  </Link>
+                )}
+              </td>
+              <td className="px-3 py-2">
+                <Link to={`/customers/${row.customerId}`} className="hover:underline">
+                  {row.customer}
+                </Link>
+              </td>
+              <td className="px-3 py-2 text-slate-600">
+                {row.medrep}
+                {row.team && <span className="block text-[11px] text-slate-400">{row.team}</span>}
+              </td>
+              <td className="px-3 py-2 whitespace-nowrap text-slate-600">{dayLabel(row.issuedOn)}</td>
+              <td className="px-4 py-2 text-right font-semibold tabular-nums">
+                {peso(row.balance)}
+                {row.paid > 0 && (
+                  <span className="block text-[11px] font-normal text-slate-400">of {peso(row.total)}</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** One line per invoice: whose, the days we gave them, how late, what is left. */
 function Invoices({ rows }: { rows: Row[] }) {
   return (
@@ -363,7 +434,7 @@ function Invoices({ rows }: { rows: Row[] }) {
             <th className="px-3 py-2 font-medium">MedRep · team</th>
             <th className="px-3 py-2 font-medium">Made</th>
             <th className="px-3 py-2 font-medium">To pay by</th>
-            <th className="px-3 py-2 font-medium">Terms</th>
+            <th className="px-3 py-2 font-medium">How it is paid</th>
             <th className="px-3 py-2 text-right font-medium">Late</th>
             <th className="px-4 py-2 text-right font-medium">Left to pay</th>
           </tr>
@@ -414,7 +485,7 @@ function Invoices({ rows }: { rows: Row[] }) {
                           ? "—"
                           : "After delivery"}
               </td>
-              <td className="px-3 py-2 text-slate-600">{row.terms}</td>
+              <td className="px-3 py-2 text-slate-600">{row.wayWords}</td>
               <td className="px-3 py-2 text-right">
                 {row.state === "late" ? (
                   <span

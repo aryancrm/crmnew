@@ -128,9 +128,12 @@ export async function speedReport(
         where p.step is not null
         group by p.order_id, o.code, c.name, p.step`,
     ),
+    // On the clock, placed to delivered. A number, not the database's exact decimal (which comes
+    // back as text): added up as text it made no figure at all, shown as "<1m" beside Management's
+    // 9m and the road's 4m (29 Nov, the structure check).
     rows<{ minutes: number }>(
       db,
-      sql`select extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60 as minutes
+      sql`select (extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60)::float8 as minutes
         from sales_order o where o.status = 'completed' and o.delivered_at is not null
           and o.delivered_on between ${from}::date and ${to}::date and ${scope.where}`,
     ),

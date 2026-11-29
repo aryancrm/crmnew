@@ -10,7 +10,7 @@ import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { METHODS, RefundDialog } from "./parts";
 import { Bars } from "../team/charts";
-import { Button, Card, count, dayLabel, PageHead, PageState, peso, Tile, timeLabel } from "../ui";
+import { Button, Card, count, dayLabel, manilaDay, PageHead, PageState, peso, Tile, timeLabel } from "../ui";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 
 /** The address's own filters, with a box that types into `q`. */
@@ -59,6 +59,15 @@ function SearchBox({
     </div>
   );
 }
+
+/** When a payment was recorded, beside the day it was paid on: the time alone when it is that very
+ *  day ("10:39 AM"), so the row says its day once (29 Nov, the structure check: "29 Nov 2026" and
+ *  "Nov 29, 10:39 AM" on every row); with its own day when recorded on another ("Nov 30, 9:05 AM").
+ *  Payments received and an invoice's payments read it. */
+export const recordedAt = (at: string, paidOn: string) =>
+  manilaDay(at) === paidOn
+    ? new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }).format(new Date(at))
+    : timeLabel(at);
 
 const shiftMonth = (month: string, by: number) => {
   const [year, number] = month.split("-").map(Number);
@@ -248,7 +257,7 @@ export function Payments() {
                   <td className="whitespace-nowrap">{row.reference ?? "—"}</td>
                   <td className="whitespace-nowrap">
                     {row.by}
-                    <div className="text-xs text-ink-2">{timeLabel(row.at)}</div>
+                    <div className="text-xs text-ink-2">{recordedAt(row.at, row.paidOn)}</div>
                   </td>
                   <td className="num font-semibold whitespace-nowrap">{peso(row.amount)}</td>
                 </tr>

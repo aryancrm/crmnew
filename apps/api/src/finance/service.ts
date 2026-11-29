@@ -7,7 +7,7 @@ import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
 import { keepFile } from "../files/store";
 import { releaseCredit } from "./credit";
-import { awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
+import { advanceAtCheckSql, awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
 import { customerDetail } from "../customers/service";
@@ -207,26 +207,36 @@ export async function orderMoney(
   };
 }
 
-/** The advance payments waiting for Finance's money check (dues.ts `awaitingPaymentSql`: paid in
- *  advance, its invoice made at Management's approval, the money not checked yet), the oldest
- *  first: how many, the money, and each order with how long it has waited in office hours since it
- *  came to Finance (Aryan, 29 Nov: "a reminder for advance money waiting for Finance's check: yes").
- *  Finance's Home and its morning reminder read this one list. */
+/** The advance payments waiting for Finance's money check (dues.ts `advanceAtCheckSql`: paid in
+ *  advance, its invoice made at Management's approval, the money not checked yet, the order at
+ *  Finance's check), the oldest first: how many, the money, and each order with how long it has
+ *  waited in office hours since it came to Finance (Aryan, 29 Nov: "a reminder for advance money
+ *  waiting for Finance's check: yes"). The very orders its Home's Needs you lists (29 Nov, the
+ *  structure check: "2 advance payments wait" over a list of 1, the other on hold); those on hold
+ *  are counted apart. Finance's Home and its morning reminder read this one list. */
 export async function advanceToCheck(db: Runner): Promise<AdvanceToCheck> {
-  const found = await rows<AdvanceToCheck["orders"][number]>(
-    db,
-    sql`select o.id::int as id, o.code, c.name as customer, (i.total - i.paid)::int as amount, o.status,
-        ${iso("coalesce(o.approved_at, o.status_since)")} as since,
-        round(work_minutes(coalesce(o.approved_at, o.status_since), now()))::int as minutes
-      from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = o.customer_id
-      where i.status = 'open' and i.total > i.paid and ${awaitingPaymentSql}
-      order by coalesce(o.approved_at, o.status_since), o.id`,
-  );
+  const [found, [held]] = await Promise.all([
+    rows<AdvanceToCheck["orders"][number]>(
+      db,
+      sql`select o.id::int as id, o.code, c.name as customer, (i.total - i.paid)::int as amount, o.status,
+          ${iso("coalesce(o.approved_at, o.status_since)")} as since,
+          round(work_minutes(coalesce(o.approved_at, o.status_since), now()))::int as minutes
+        from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = o.customer_id
+        where ${advanceAtCheckSql}
+        order by coalesce(o.approved_at, o.status_since), o.id`,
+    ),
+    rows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from invoice i join sales_order o on o.id = i.order_id
+        where i.status = 'open' and i.total > i.paid and ${awaitingPaymentSql} and o.status in ('on_hold', 'exception')`,
+    ),
+  ]);
   return {
     count: found.length,
     amount: found.reduce((sum, row) => sum + row.amount, 0),
     oldestMinutes: found[0]?.minutes ?? 0,
     orders: found.slice(0, 50),
+    held: held?.n ?? 0,
   };
 }
 
