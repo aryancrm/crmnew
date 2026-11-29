@@ -372,7 +372,7 @@ export function Shell() {
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
           {location.pathname !== "/" && !OWN_BACK.some((test) => test.test(location.pathname)) && (
-            <PageBack trail={trailOf(space, location.pathname)} />
+            <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
           <Outlet />
           <UndoConfirmBar />
@@ -510,17 +510,25 @@ const OWN_BACK = [
 ];
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
-function trailOf(space: { groups: MenuGroup[] }, pathname: string): string[] {
-  let best: { length: number; trail: string[] } = { length: 0, trail: [] };
+function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""): string[] {
+  const asked = new URLSearchParams(search);
+  let best: { length: number; fit: number; trail: string[] } = { length: 0, fit: -1, trail: [] };
   const consider = (item: MenuItem, parent?: MenuItem) => {
-    const path = item.to.split("?")[0] ?? "";
+    const [path = "", query = ""] = item.to.split("?");
     if (path === "/" || !(pathname === path || pathname.startsWith(`${path}/`))) return;
-    if (path.length > best.length)
-      best = { length: path.length, trail: parent ? [parent.label, item.label] : [item.label] };
+    // Two links to one page told apart by their ?query (29 Nov, the re-check: Honey's Patients'
+    // refills, /to-call?kind=patient, read "Refills due"; Javed's /to-call read "Patients' refills"):
+    // the link whose whole query the address carries, then a plain link, then any other.
+    const wanted = [...new URLSearchParams(query)];
+    const fit = !wanted.length ? 1 : wanted.every(([key, value]) => asked.get(key) === value) ? 2 : 0;
+    if (path.length > best.length || (path.length === best.length && fit > best.fit))
+      best = { length: path.length, fit, trail: parent ? [parent.label, item.label] : [item.label] };
   };
   for (const group of space.groups)
     for (const item of group.items) {
-      consider(item);
+      // A folder's own address is its first page's: that page names itself under the folder
+      // ("Stopped orders › Sent back"), never the folder alone (29 Nov, the re-check).
+      if (!item.children) consider(item);
       for (const child of item.children ?? []) consider(child, item);
     }
   return best.trail;
