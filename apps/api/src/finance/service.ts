@@ -73,6 +73,7 @@ import {
   NOT_CASH,
   DEDUCTION_LABEL,
   vatSplit,
+  wayOfPaying,
 } from "./rules";
 import { MONEY_TYPES } from "../books/accounts";
 
@@ -240,9 +241,14 @@ export async function financeCounts(
     db,
     sql`select (select count(*) from sales_order where status = 'finance_check')::int as "toConfirm",
         (select count(*) from sales_order where status = 'ready_for_invoice')::int as "toInvoice",
-        -- Due payments past their day (this CRM's: delivered, or advance checked), beside Due payments.
-        (select count(*) from invoice i join sales_order o on o.id = i.order_id
-          where i.status = 'open' and i.total > i.paid and not ${notDueSql} and i.due_on < ${today}::date)::int as "latePayments",
+        -- Due payments past their day, beside Due payments: the very rows its Late filter lists
+        -- (owedInvoices), this CRM's (delivered, or advance checked) and Zoho's from before, which
+        -- are in its one list since 29 Nov.
+        ((select count(*) from invoice i join sales_order o on o.id = i.order_id
+          where i.status = 'open' and i.total > i.paid and not ${notDueSql} and i.due_on < ${today}::date)
+          + (select count(*) from book_doc d join customer zc on zc.id = d.customer_id
+            where d.kind = 'invoice' and d.zoho_id is not null and d.balance > 0 and d.status not in ('void', 'draft')
+              and d.due_date < ${today}::date))::int as "latePayments",
         ${refundsOwedCountSql}::int as refunds`,
   );
   return counted ?? { toConfirm: 0, toInvoice: 0, refunds: 0, latePayments: 0 };
@@ -1587,34 +1593,93 @@ export async function customerStatement(
   };
 }
 
-/** Every unpaid invoice with whose it is and its days (Finance, Management, the CEO, the Admin). */
-/** Cash-on-delivery and credit orders paid in full in the last days, newest first: what Finance
- *  (or the Online desk) marked paid from the money that came in later. */
-export async function collectedLater(db: Database, me: Me, days = 30): Promise<CollectedLater> {
+/**
+ * Collected, Due payments' second tab (Aryan, 29 Nov: "one Due and one Collected, that's all"): the
+ * money that came in over a month (or the last days), one row per order, newest first: how it was
+ * due (its way), how it was paid, the day, who recorded it and how much. Every payment recorded in
+ * those days is in it, whatever the way (paid in advance too), and part payments as well, so its
+ * total is Payments received's for the same days: the same payments, read the same way (one number
+ * everywhere). Money on Zoho's invoices from before is recorded in Books, as Payments received
+ * leaves it.
+ */
+export async function collectedLater(
+  db: Database,
+  me: Me,
+  asked: { month?: string | null; days?: number | null } = {},
+): Promise<CollectedLater> {
   allow(me, FINANCE_READ_ROLES, "see the payments collected");
-  const since = addDays(todayManila(), -Math.max(1, Math.min(days, 366)));
-  const found = await rows<CollectedLater["rows"][number] & { termsKey: string; payDays: number | null; agencyKey: string | null }>(
+  const today = todayManila();
+  const month = /^\d{4}-\d{2}$/.test(asked.month ?? "") ? (asked.month as string) : null;
+  const [year, monthNumber] = (month ?? today.slice(0, 7)).split("-").map(Number);
+  const from = month ? `${month}-01` : addDays(today, -Math.max(1, Math.min(asked.days ?? 30, 366)));
+  const to = month ? new Date(Date.UTC(year ?? 2026, monthNumber ?? 1, 0)).toISOString().slice(0, 10) : today;
+  // A month as Payments received reads it (to the letter), else from the first day counted on.
+  const within = month ? sql`to_char(p.paid_on, 'YYYY-MM') = ${month}` : sql`p.paid_on >= ${from}::date`;
+  const found = await rows<
+    Omit<CollectedLater["rows"][number], "terms" | "way" | "wayWords" | "agency" | "methods"> & {
+      termsKey: string;
+      payDays: number | null;
+      agencyKey: string | null;
+      methodKeys: PaymentRow["method"][];
+    }
+  >(
     db,
     sql`select i.id::int as "invoiceId", i.code as "invoiceCode", o.id::int as "orderId", o.code as "orderCode",
+        i.customer_id::int as "customerId", (select cc.name from customer cc where cc.id = i.customer_id) as customer,
+        rep.name as medrep,
+        coalesce(u.name, (select u2.name from seat_holder h join seat s2 on s2.id = h.seat_id join org_unit u2 on u2.id = s2.unit_id
+          where h.person_id = o.medrep_id and h.kind = 'holder' order by h.starts_on desc limit 1)) as team,
         case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as "agencyKey",
-        c.name as customer, rep.name as medrep, i.terms as "termsKey", o.payment_days::int as "payDays", i.total::int as total,
-        ${day("max(p.paid_on)")} as "paidOn", (array_agg(who.name order by p.at desc))[1] as by,
-        (o.status = 'completed') as delivered
-      from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id
-        join person rep on rep.id = o.medrep_id
-        join payment p on p.invoice_id = i.id and p.active join person who on who.id = p.by_person
-      where i.terms in ('cod', 'days') and i.status <> 'cancelled' and i.paid >= i.total and i.total > 0
-      group by i.id, o.id, c.name, rep.name
-      having max(p.paid_on) >= ${since}::date
-      order by max(p.paid_on) desc, i.id desc
-      limit 500`,
+        case when i.terms = 'days' and o.pay_by is not null then 'by_date' else i.terms end as "termsKey",
+        o.payment_days::int as "payDays", i.total::int as total, (i.total - i.paid)::int as balance,
+        (i.status = 'cancelled') as cancelled, (o.status = 'completed') as delivered,
+        sum(p.amount)::int as amount, count(*)::int as payments,
+        array_agg(p.method order by p.paid_on, p.id) as "methodKeys",
+        ${day("max(p.paid_on)")} as "paidOn", (array_agg(who.name order by p.paid_on desc, p.at desc, p.id desc))[1] as by
+      ${paymentFrom} join person rep on rep.id = o.medrep_id
+        left join seat s on s.id = o.seat_id left join org_unit u on u.id = s.unit_id
+      where p.active and ${within}
+      group by i.id, o.id, rep.name, u.name
+      order by max(p.paid_on) desc, max(p.at) desc, i.id desc`,
+  );
+  // The same payments, counted as Payments received counts them: how many, how much, and how much
+  // of it brought no money in.
+  const [counted] = await rows<{ payments: number; sum: number; notMoney: number }>(
+    db,
+    sql`select count(*)::int as payments, coalesce(sum(p.amount), 0)::float8 as sum,
+        coalesce(sum(p.amount) filter (where p.method in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})), 0)::float8 as "notMoney"
+      ${paymentFrom} where p.active and ${within}`,
   );
   return {
-    rows: found.map(({ termsKey, payDays, agencyKey, ...row }) => ({
-      ...row,
-      // A guarantee letter's way named as the others' (29 Nov), never "60 days".
-      terms: agencyKey !== null ? letterWay(agencyShort(agencyKey)) : termsKey === "cod" ? "COD" : `${payDays ?? ""} days`.trim(),
-    })),
+    rows: found.map(({ termsKey, payDays, agencyKey, methodKeys, ...row }) => {
+      const agency = agencyKey === null ? null : (agencyShort(agencyKey) ?? "");
+      return {
+        ...row,
+        agency,
+        ...wayOfPaying(termsKey === "by_date" ? "days" : termsKey, payDays, agency, termsKey === "by_date"),
+        methods: [...new Set(methodKeys)].map((method) => METHOD_LABEL[method] ?? method),
+        // A guarantee letter's way named as the others' (29 Nov), never "60 days".
+        terms:
+          agency !== null
+            ? letterWay(agency || null)
+            : termsKey === "cod"
+              ? "COD"
+              : termsKey === "advance"
+                ? "Advance"
+                : termsKey === "by_date"
+                  ? "By a date"
+                  : `${payDays ?? ""} days`.trim(),
+      };
+    }),
+    month,
+    monthLabel: month
+      ? new Date(Date.UTC(year ?? 2026, (monthNumber ?? 1) - 1, 1)).toLocaleString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" })
+      : null,
+    from,
+    to,
+    payments: counted?.payments ?? 0,
+    sum: counted?.sum ?? 0,
+    notMoney: counted?.notMoney ?? 0,
   };
 }
 
@@ -1649,11 +1714,12 @@ export async function owedGlance(db: Database, me: Me): Promise<OwedGlance> {
   };
 }
 
+/** Every unpaid invoice with whose it is and its days (Finance, Management, the CEO, the Admin). */
 export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> {
   allow(me, FINANCE_READ_ROLES, "see what customers owe");
   const today = todayManila();
   const found = await rows<
-    Omit<OwedInvoices["rows"][number], "terms" | "agency"> & {
+    Omit<OwedInvoices["rows"][number], "terms" | "agency" | "way" | "wayWords"> & {
       termsKey: string;
       days: number | null;
       /** Advance pay waiting for Finance's money check (finance/dues.ts): not owed, said apart. */
@@ -1697,7 +1763,7 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
   // Zoho's invoices still unpaid when Zoho was closed (the books): their seller is whoever holds
   // the seat of the customer's area now (else Zoho's salesperson).
   const zoho = await rows<
-    Omit<OwedInvoices["rows"][number], "terms" | "agency"> & { termsKey: string; days: number | null; checking: boolean; agencyKey: string | null }
+    Omit<OwedInvoices["rows"][number], "terms" | "agency" | "way" | "wayWords"> & { termsKey: string; days: number | null; checking: boolean; agencyKey: string | null }
   >(
     db,
     sql`select -d.id::int as "invoiceId", d.number as "invoiceCode", null::int as "orderId", false as checking, null as "agencyKey", 0 as "riderCash",
@@ -1724,6 +1790,8 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
     return {
       ...row,
       agency,
+      // Due payments' one list (29 Nov): its way as a key and in words, credit with its own days.
+      ...wayOfPaying(termsKey === "by_date" ? "days" : termsKey, days, agency, termsKey === "by_date"),
       terms:
         agency !== null
           ? letterWay(agency)

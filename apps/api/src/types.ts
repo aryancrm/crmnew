@@ -4360,9 +4360,15 @@ export type Statement = {
   aging: { current: number; d30: number; d60: number; older: number };
 };
 
+/** How an invoice is paid, as Due payments lists and filters it (29 Nov): cash on delivery, credit
+ *  (any days, or by a date), a guarantee letter (its agency), in advance, or an invoice from before
+ *  the switch (Zoho's). */
+export type PayWay = "cod" | "credit" | "gl" | "advance" | "before";
+
 /** Every unpaid invoice, one line each: whose (customer, MedRep, team), when it was made and the day
  *  it was due, how late, what is left. Cash on delivery not delivered yet is kept apart. */
-/** Later payments that came in (cash on delivery, credit): Finance's "Collected" list. */
+/** The money that came in over some days, one row per order: Due payments' "Collected" (29 Nov:
+ *  every payment recorded in those days, of every way, so its total is Payments received's). */
 export type CollectedLater = {
   rows: {
     invoiceId: number;
@@ -4377,7 +4383,35 @@ export type CollectedLater = {
     paidOn: string;
     by: string;
     delivered: boolean;
+    customerId: number;
+    /** The seller's team. */
+    team: string | null;
+    /** How it was due: its way, as Due lists it ("Cash on delivery", "Credit · 30 days",
+     *  "Guarantee letter · PCSO", "In advance"). */
+    way: PayWay;
+    wayWords: string;
+    /** A guarantee letter's agency ("PCSO"; "" unnamed); null on every other. */
+    agency: string | null;
+    /** How it was paid, as recorded ("Cash", "Bank transfer"…), each once. */
+    methods: string[];
+    /** What came in on it in those days (centavos), in how many payments. */
+    amount: number;
+    payments: number;
+    /** Still to pay on it now (0 once paid in full). */
+    balance: number;
+    /** Its invoice was cancelled after the money came in (a refund is Finance's Refunds owed). */
+    cancelled: boolean;
   }[];
+  /** The month asked ("2026-11", with its words "November 2026"), else the last days counted. */
+  month: string | null;
+  monthLabel: string | null;
+  from: string;
+  to: string;
+  /** Every payment in those days: how many and how much, as Payments received counts them; of it,
+   *  what was settled without money (credit, deducted, tax withheld, points). */
+  payments: number;
+  sum: number;
+  notMoney: number;
 };
 
 export type OwedInvoices = {
@@ -4417,6 +4451,10 @@ export type OwedInvoices = {
      *  named in `terms` as any other ("Guarantee letter · PCSO"), never late; null on every other
      *  invoice (29 Nov). */
     agency: string | null;
+    /** How it is paid, a key and in words, as Due payments lists and filters it ("Cash on delivery",
+     *  "Credit · 30 days" with the order's own days, "Guarantee letter · PCSO", "From before"). */
+    way: PayWay;
+    wayWords: string;
   }[];
   /** Paid in advance, the money not checked by Finance yet: not owed till then (finance/dues.ts),
    *  so not in `rows` or the totals' owed; said apart, named for what it is (29 Nov). */
