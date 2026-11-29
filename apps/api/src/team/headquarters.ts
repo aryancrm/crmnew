@@ -363,7 +363,7 @@ export async function monthPrescribers(db: Database, seatIds: number[], first: s
 /** The ways a doctor's order counts as (Aryan, 28 Nov: a guarantee letter is a patient's order, a
  *  referral's). */
 const LETTER_SOURCES = ["DSWD", "PCSO", "Office of the President", "IAPF", "Malasakit"];
-const wayOfSource = (source: string | null): "dispense" | "referral" | null =>
+export const wayOfSource = (source: string | null): "dispense" | "referral" | null =>
   source === "Doctor order"
     ? "dispense"
     : source === "Patient order referred by doctor" || (source !== null && LETTER_SOURCES.includes(source))
@@ -382,7 +382,7 @@ const ZOHO_STATUS: Record<string, string> = {
   void: "Cancelled",
 };
 
-type DoctorOrder = {
+export type DoctorOrder = {
   seat: number;
   doctor: string;
   dkey: string;
@@ -402,7 +402,7 @@ type DoctorOrder = {
  *  by its number) at their balance. And whether each is invoiced (29 Nov): this CRM's order once
  *  its invoice is made (Management's approval makes it), a Zoho order once the books hold an
  *  invoice for it or Zoho says it was invoiced or delivered. */
-async function doctorOrdersWithPending(db: Database, seats: SQL, where: SQL): Promise<(DoctorOrder & { pending: number; invoiced: boolean })[]> {
+export async function doctorOrdersWithPending(db: Database, seats: SQL, where: SQL): Promise<(DoctorOrder & { pending: number; invoiced: boolean })[]> {
   const found = await rows<DoctorOrder>(
     db,
     sql`select x.seat::int as seat, x.doctor, x.dkey, to_char(x.day, 'YYYY-MM-DD') as day, x.total::float8 as total,
