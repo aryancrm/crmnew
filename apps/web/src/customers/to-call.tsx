@@ -246,7 +246,10 @@ export function ToCallPage() {
                 <th className="px-4 py-2">HQ · seller</th>
                 {/* The days set by hand on the line's list: the seller's own Next refills tab. */}
                 <th className="px-3 py-2 text-right">{NEXT_LABEL}</th>
+                {/* Every state the seller's own list counts has its column, so a line adds up to
+                    that list (29 Nov, the re-check: a doctor due in two days was on no column). */}
                 <th className="px-3 py-2 text-right">On time</th>
+                <th className="px-3 py-2 text-right">{STATE_LABEL.soon}</th>
                 <th className="px-3 py-2 text-right">Due</th>
                 <th className="px-3 py-2 text-right">Late</th>
                 <th className="px-3 py-2 text-right">At risk</th>
@@ -281,6 +284,7 @@ export function ToCallPage() {
                   </td>
                   <td className="px-3 py-2 text-right text-emerald-700 tabular-nums">{count(row.handSet ?? 0)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{count(row.ok)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{count(row.soon ?? 0)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{count(row.due)}</td>
                   <td className="px-3 py-2 text-right text-amber-700 tabular-nums">{count(row.late)}</td>
                   <td className="px-3 py-2 text-right text-red-700 tabular-nums">{count(row.atRisk)}</td>

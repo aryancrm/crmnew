@@ -211,6 +211,9 @@ export async function reorders(
           db,
           sql`${base} select x.* from (
               select m.hq::int as "areaId", coalesce(a.name, case when ${ownLine} then 'Own line' else 'No area' end) as area,
+                -- Every state the seller's own list counts, so the lines add up to the lists (29 Nov,
+                -- the re-check: a doctor due in two days was on no line).
+                count(*) filter (where st.state = 'soon')::int as soon,
                 count(*) filter (where st.state = 'due')::int as due, count(*) filter (where st.state = 'late')::int as late,
                 count(*) filter (where st.state = 'at_risk')::int as "atRisk", count(*) filter (where st.state = 'lost')::int as lost,
                 count(*) filter (where st.state = 'ok')::int as ok,

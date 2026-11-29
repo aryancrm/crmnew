@@ -111,6 +111,8 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
     expect(lookUp?.items[1]?.badge).toBeUndefined();
+    // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
+    expect(lookUp?.items[2]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {

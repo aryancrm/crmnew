@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, spaceFor } from "../menus";
+import { allItems, appsFor, spaceFor } from "../menus";
 import { listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 
@@ -54,6 +54,24 @@ describe("the customers page is titled as the menu names it", () => {
 });
 
 describe("the menus say what their pages say", () => {
+  it("Finance's suppliers' bills: Bills, as the page names itself (it opens on the bills to pay)", () => {
+    const finance = person({ role: "finance", roleLabel: "Finance", title: "Finance officer" });
+    expect(menuLabel(finance, "/purchases/bills?view=open")).toBe("Bills");
+  });
+
+  it("the letters' money is Guarantee letters on every menu, as its page; PAP's cases PAP cases", () => {
+    const pap = person({ role: "medrep", title: "PAP Officer", channel: channel("PAP") });
+    const finance = person({ role: "finance", roleLabel: "Finance", title: "Finance officer" });
+    expect(menuLabel(pap, "/finance/gl")).toBe("Guarantee letters");
+    expect(menuLabel(finance, "/finance/gl")).toBe("Guarantee letters");
+    // The CEO's and the Admin's PAP app.
+    const app = appsFor(person({ role: "ceo", roleLabel: "CEO", title: "CEO" })).find((one) => one.key === "pap");
+    expect(app?.groups.flatMap((group) => group.items).map((item) => [item.label, item.to])).toEqual([
+      ["PAP cases", "/pap"],
+      ["Guarantee letters", "/finance/gl"],
+    ]);
+  });
+
   it("the Online desk's guarantee-letter cases: My patients with PAP, as the page", () => {
     expect(menuLabel(onlineDesk, "/pap")).toBe("My patients with PAP");
     expect(menuLabel(onlineMedrep, "/pap")).toBe("My patients with PAP");
@@ -61,7 +79,9 @@ describe("the menus say what their pages say", () => {
 
   it("the refills page is titled as each menu names it", () => {
     const rxChc = person({ role: "medrep", title: "Rx CHC", channel: channel("RX"), works: "field" } as Partial<Me>);
-    for (const me of [onlineDesk, coach, rxChc]) expect(toCallTitle(me, null)).toBe(menuLabel(me, "/to-call"));
+    // The Country Mentor's doctors' and businesses' refills too (29 Nov, the re-check: no link).
+    for (const me of [onlineDesk, coach, rxChc, mentor]) expect(toCallTitle(me, null), me.title ?? "").toBe(menuLabel(me, "/to-call"));
+    expect(menuLabel(mentor, "/to-call")).toBe("Doctors to call");
     for (const me of [coach, mentor]) expect(toCallTitle(me, "patient")).toBe(menuLabel(me, "/to-call?kind=patient"));
   });
 

@@ -169,6 +169,8 @@ describe("a head's refills, seller by seller (decision 9)", () => {
   });
 
   it("counts each seller's line as that seller's own list holds, and each line opens what it counts", async () => {
+    // Kim has one due in two days (the seed's Lourdes Ramos, every 30 days, 29 days ago): its column.
+    expect((await read<Reorders>("lara", "/api/my/reorders?state=soon&kind=patient")).areas.find((one) => one.sellerId === ids.kim)?.soon).toBeGreaterThan(0);
     for (const head of ["lara", "rosa"]) {
       const list = await read<Reorders>(head, "/api/my/reorders?state=due&kind=patient");
       for (const seller of ["kim", "odette"]) {
@@ -179,13 +181,18 @@ describe("a head's refills, seller by seller (decision 9)", () => {
         // The seller's own list, asked for the same kind: the same count in every state.
         const own = await read<Reorders>(seller, "/api/my/reorders?state=due&kind=patient");
         const count = (state: string) => own.counts.find((one) => one.state === state)?.customers ?? 0;
-        expect([line.ok, line.due, line.late, line.atRisk, line.lost], `${head}: ${seller}`).toEqual([
+        expect([line.ok, line.soon, line.due, line.late, line.atRisk, line.lost], `${head}: ${seller}`).toEqual([
           count("ok"),
+          count("soon"),
           count("due"),
           count("late"),
           count("at_risk"),
           count("lost"),
         ]);
+        // So the line adds up to the seller's whole list (29 Nov, the re-check: one due in two days
+        // was on no column).
+        const lineTotal = line.ok + (line.soon ?? 0) + line.due + line.late + line.atRisk + line.lost;
+        expect(lineTotal, `${head}: ${seller}'s line adds up`).toBe(own.counts.reduce((sum, one) => sum + one.customers, 0));
         // And its Next refills, the seller's own tab.
         expect(line.handSet, `${head}: ${seller}'s Next refills`).toBe(own.handSet);
         // Pressing the line (its HQ) opens those customers, and the same Next refills.

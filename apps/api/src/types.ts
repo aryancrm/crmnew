@@ -6162,7 +6162,7 @@ export type Reorders = {
    *  seller's list (whoever sold the customer's last order; one with no order here stays with their
    *  HQ's seat), its HQ (`area`; "Own line" for a lead's own, no `areaId`), whose it is (`sellerId`),
    *  and its Next refills (`handSet`, the days set by hand, as that seller's own tab counts them). */
-  areas: { areaId: number | null; area: string; seller: string | null; sellerId?: number | null; handSet?: number; due: number; late: number; atRisk: number; lost: number; ok: number }[];
+  areas: { areaId: number | null; area: string; seller: string | null; sellerId?: number | null; handSet?: number; soon?: number; due: number; late: number; atRisk: number; lost: number; ok: number }[];
   /** Whose customers these are: the seat's area, the teams led, the online desk, the company. */
   scope: { label: string; detail: string };
   /** How many of them have a next refill set by hand that still counts: the Next refills tab
