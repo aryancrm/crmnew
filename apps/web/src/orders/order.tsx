@@ -82,6 +82,7 @@ function stepsOf(data: OrderDetail) {
   );
   const financeSkipped = pastFinance && !stageAt("finance_verified") && Boolean(invoice);
   const delivered = order.status === "completed";
+  const settledByLetGo = invoice?.status === "paid" && (invoice.letGo ?? 0) > 0;
   const done: Record<StepKey, boolean> = {
     placed: order.status !== "draft",
     management: Boolean(order.approvedAt),
@@ -172,10 +173,12 @@ function stepsOf(data: OrderDetail) {
     {
       key: "paid",
       number: 6,
-      label: "Paid",
+      // A letter whose rest the company let go is settled, never "Paid" (29 Nov, R5: the road's last
+      // stop said "Paid" on 2MG-500036, ₱15.59 let go).
+      label: settledByLetGo ? "Settled" : "Paid",
       // Finance records the money of every order (29 Nov, the full check: an Online order said
       // "Online desk"; she has no such button).
-      who: stageBy("paid") ?? "Finance records it",
+      who: settledByLetGo ? `${peso(invoice?.letGo ?? 0)} let go` : (stageBy("paid") ?? "Finance records it"),
       when: done.paid ? stageAt("paid") : null,
       shape: shape("paid"),
       mine: mine.paid,
@@ -691,7 +694,6 @@ export function Order() {
       <FinanceStep
         data={data}
         money={money}
-        onInvoice={() => open("invoice")}
         part={finPart}
         n={FINANCE_PARTS.indexOf(finPart) + 1}
         next={() => {

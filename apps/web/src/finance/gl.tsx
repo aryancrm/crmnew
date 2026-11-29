@@ -198,9 +198,18 @@ type RowProps = {
   onRefuse: (mark: GlMark) => void;
 };
 
-/** Where its money stands, in words: still owed, paid, or not billed yet. */
+/** Where its money stands, in words: still owed, paid, settled (its rest let go: never "Paid", 29
+ *  Nov, R5), or not billed yet. */
 const owedWords = (row: GlMoneyRow) =>
-  row.stage === "approve" ? <span className="font-normal text-slate-500">Not billed yet</span> : row.owed > 0 ? peso(row.owed) : <span className="text-good">Paid</span>;
+  row.stage === "approve" ? (
+    <span className="font-normal text-slate-500">Not billed yet</span>
+  ) : row.owed > 0 ? (
+    peso(row.owed)
+  ) : row.letGo > 0 ? (
+    <span className="text-good">Settled</span>
+  ) : (
+    <span className="text-good">Paid</span>
+  );
 
 /** The day it was delivered, the claim, and how long the agency's money has waited. */
 function DeliveredClaim({ row }: { row: GlMoneyRow }) {

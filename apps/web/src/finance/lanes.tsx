@@ -544,10 +544,12 @@ function CollectCard({
             : (row.courier ?? "the courier")}
         </p>
       )}
-      {/* Something came in and some is still left: a part payment, said as Money to collect says it
-          (29 Nov, Finance rebuilt: "Last paid 29 Nov" read as paid). */}
+      {/* Something came in and some is still left: a part payment, said the one way every screen
+          says it, with what is left (29 Nov, R5), and the day of its last payment. */}
       {row.lastPaidOn && (
-        <p className="text-[11px] text-slate-500">Part paid · last payment {dayLabel(row.lastPaidOn, todayManila())}</p>
+        <p className="text-[11px] text-slate-500">
+          Part paid · {peso(row.balance)} left · last payment {dayLabel(row.lastPaidOn, todayManila())}
+        </p>
       )}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: keeps a button's click off the card */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the buttons inside have their own keys */}

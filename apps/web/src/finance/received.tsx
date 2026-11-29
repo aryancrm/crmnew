@@ -73,13 +73,17 @@ const shiftMonth = (month: string, by: number) => {
   return new Date(Date.UTC(year ?? 2026, (number ?? 1) - 1 + by, 1)).toISOString().slice(0, 7);
 };
 
-/** A part payment named: what is still owed on its order now, or that it has been paid since. */
+/** A part payment named the one way every screen names it, "Part paid · ₱3,226 left" (29 Nov, R5: it
+ *  said "Part payment"), or what became of the rest since: paid in full, or a letter's rest let go
+ *  (settled, never "paid in full"). */
 function PartNote({ row }: { row: Row }) {
   if (row.cancelled) return <span className="block text-[11px] font-normal text-slate-500">Order cancelled</span>;
   if (!row.part) return null;
+  const letGo = row.part.letGo ?? 0;
   return (
     <span className="block text-[11px] font-normal text-violet-800">
-      Part payment · {row.part.leftNow > 0 ? `${peso(row.part.leftNow)} left` : "paid in full since"}
+      Part paid ·{" "}
+      {row.part.leftNow > 0 ? `${peso(row.part.leftNow)} left` : letGo > 0 ? `settled since: ${peso(letGo)} let go` : "paid in full since"}
     </span>
   );
 }
@@ -127,7 +131,7 @@ export function MoneyReceivedPage() {
   const listed = sumOf(figures.list);
   const summary =
     tab === "none"
-      ? `${payments(listed.n)} · ${peso(listed.amount)} settled without money (points, tax withheld, a customer's credit, deductions)`
+      ? `${payments(listed.n)} · ${peso(listed.amount)} settled without money (points, tax withheld, a customer's credit, deductions, a guarantee letter's rest let go)`
       : `${payments(listed.n)} · ${peso(listed.amount)} received`;
 
   return (

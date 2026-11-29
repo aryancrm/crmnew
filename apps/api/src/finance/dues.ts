@@ -99,6 +99,14 @@ export const duesSql = (today: string): SQL => sql`(
   from customer c where c.opening_receivables > 0
 )`;
 
+/** What the company let go of a guarantee letter's rest on an invoice, in centavos (`letGoSql`:
+ *  alias `i`): the agency paid less and Finance chose to let the rest go. The invoice is then
+ *  settled, never "Paid" (Aryan, 29 Nov: "Paid" only when paid in full). It changes nothing owed:
+ *  it only names it. */
+export const letGoOf = (invoiceId: SQL) => sql`(select coalesce(sum(lg.amount), 0) from payment lg
+  where lg.invoice_id = ${invoiceId} and lg.active and lg.method = 'deduction' and lg.deduction_kind = 'gl_waived')`;
+export const letGoSql = letGoOf(sql`i.id`);
+
 /** What was paid on an invoice (alias `i`) without cash: never given back as money. */
 const notCashOnSql = sql`(select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction'))`;
 

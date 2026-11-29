@@ -210,7 +210,8 @@ describe("Orders to check's Board look (29 Nov)", () => {
     // A card says its order's one number; the invoice's is the invoice's own.
     expect(text).toContain("Test Part Paid Hospital | 2MG-500761 | · Test Seller");
     expect(text).not.toContain("2MG-SI-000061");
-    expect(text).toMatch(/Part paid · last payment 29 Nov/);
+    // A part payment named the one way every screen names it, with what is left (29 Nov, R5).
+    expect(text).toMatch(/Part paid · ₱2,000 left · last payment 29 Nov/);
     expect(text).not.toContain("Last paid");
     expect(text).toContain("1 refund to give back");
     expect(text).not.toMatch(/Money in today|Customers owe/);

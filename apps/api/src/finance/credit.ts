@@ -14,7 +14,8 @@ import type { Runner } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
 import { settleOrderPoints } from "../points/service";
 import type { CustomerCredit, Me } from "../types";
-import { FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
+import { letGoSql } from "./dues";
+import { completedLine, FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
 
 /** Every credit's source with what is left, for some customers (aliases: none outside). */
 const sourcesSql = (customers: SQL) => sql`
@@ -114,12 +115,13 @@ export async function useCredit(
       left > 0 ? null : "paid",
     );
     if (left === 0) {
-      const [order] = await rows<{ status: string }>(
+      // Complete, in the one words (paid in full, or settled when a letter's rest was let go).
+      const [order] = await rows<{ status: string; letGo: number }>(
         tx,
-        sql`select status from sales_order where id = ${invoice.orderId}`,
+        sql`select o.status, ${letGoSql}::int as "letGo" from invoice i join sales_order o on o.id = i.order_id where i.id = ${invoice.id}`,
       );
       if (order?.status === "completed")
-        await logEvent(tx, invoice.orderId, me, "status", "Completed: delivered and paid.", "completed");
+        await logEvent(tx, invoice.orderId, me, "status", completedLine(order.letGo), "completed");
     }
     await settleOrderPoints(tx, invoice.orderId);
   });

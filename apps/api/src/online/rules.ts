@@ -14,6 +14,7 @@ import type {
   RoadStepWords,
   Vat,
 } from "../types";
+import { screenPeso } from "../finance/rules";
 import { AGENCY_SHORT, ROAD_STEP_DATA, type Road, roadStepData } from "./journey";
 
 /** Who works the cases. */
@@ -142,6 +143,9 @@ export type CaseFacts = {
     rider: string | null;
     method: string | null;
     paid: boolean;
+    /** Of the invoice, a guarantee letter's rest the company let go (centavos): settled, never
+     *  "Paid" (29 Nov). */
+    letGo?: number;
     /** Paid in advance: the agent records the money received. */
     advance: boolean;
     proof: boolean;
@@ -240,16 +244,21 @@ export function nextOf(f: CaseFacts, step: string): string {
       // Often months: the PAP person marks what comes in, Finance confirms it (26 Nov).
       return `Claim sent: waiting for ${agency} to pay (mark it under GL money when it comes)`;
     case "done":
-      return "Delivered and paid; refill when due";
+      // A letter whose rest was let go is settled, not paid (29 Nov, R5).
+      return (f.order?.letGo ?? 0) > 0
+        ? `Delivered, settled: ${screenPeso(f.order?.letGo ?? 0)} let go; refill when due`
+        : "Delivered and paid; refill when due";
     default:
       return roadStepData(journeyRoad(f.road), step).hint;
   }
 }
 
-/** The road's steps and where this one is on them. */
+/** The road's steps and where this one is on them. Done on a letter whose rest the company let go
+ *  (`letGo`, centavos) reads "Settled", never "Paid" (29 Nov, R5: the PAP case said "Paid"). */
 export function stepsOf(
   road: LeadRoad,
   step: string,
+  letGo = 0,
 ): { steps: RoadStepWords[]; index: number; words: RoadStepWords } {
   const steps = ROAD_STEP_DATA[journeyRoad(road)];
   const index = Math.max(
@@ -262,7 +271,9 @@ export function stepsOf(
     words:
       step === "lost"
         ? { value: "lost", label: "Lost", hint: "closed" }
-        : roadStepData(journeyRoad(road), step),
+        : step === "done" && letGo > 0
+          ? { value: "done", label: "Settled", hint: `${screenPeso(letGo)} let go` }
+          : roadStepData(journeyRoad(road), step),
   };
 }
 

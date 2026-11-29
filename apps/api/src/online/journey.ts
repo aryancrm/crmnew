@@ -376,7 +376,8 @@ export function journeyStops({ lead, rx, gl, order, approved }: JourneyFacts): J
     ...(road === "gl"
       ? [stop("photo", "Photo sent", photoSent), stop("claim", "Claim", claimed)]
       : []),
-    stop("paid", "Paid", settled),
+    // A letter whose rest the company let go is settled, never "Paid" (29 Nov, R5).
+    stop("paid", settled && Number(gl?.let_go ?? 0) > 0 ? "Settled" : "Paid", settled),
   ];
   if (lost) return stops;
 

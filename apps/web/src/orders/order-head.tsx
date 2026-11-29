@@ -271,7 +271,8 @@ export function OrderJourney({
     step: "paid",
     x: X.paid,
     y: main,
-    label: "Paid",
+    // "Settled" where a letter's rest was let go, as its step says (29 Nov, R5: never "Paid").
+    label: step("paid").label,
     hint: hintOf(step("paid")),
     when: whenOf(step("paid")),
     took: step("paid").took,
@@ -632,7 +633,8 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
                           row.invoiceBalance > 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"
                         }`}
                       >
-                        {row.invoiceBalance > 0 ? `${peso(row.invoiceBalance)} due` : "Paid"}
+                        {/* Nothing owed: paid, or settled where a letter's rest was let go (29 Nov, R5). */}
+                        {row.invoiceBalance > 0 ? `${peso(row.invoiceBalance)} due` : (row.invoiceLetGo ?? 0) > 0 ? "Settled" : "Paid"}
                       </span>
                     )}
                     {current && <span className="text-[10px] font-semibold text-emerald-700">this order</span>}

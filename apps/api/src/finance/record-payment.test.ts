@@ -13,20 +13,25 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
+import { caseHistory } from "../online/case-history";
+import { journeyStops } from "../online/journey";
+import { nextOf, stepsOf } from "../online/rules";
 import { seedDemo } from "../seed";
 import { ticked } from "../testing/approve";
 import { attachReceipt } from "../testing/receipt";
 import type {
   CollectedLater,
   Collections,
+  CustomerPage,
   GlMoneyList,
   InvoiceList,
+  MoneyReceived,
   OrderDetail,
   OwedInvoices,
   PaymentList,
   Statement,
 } from "../types";
-import { addDays } from "./rules";
+import { addDays, screenPeso } from "./rules";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -148,16 +153,17 @@ describe("a part payment", () => {
     const left = owedBefore - 30000;
     expect(await lastEvent(creditOrder)).toMatch(/received for .+\. A part payment: ₱[\d,.]+ still owed\.$/);
 
-    // The order: still owed, "Partly paid", its Paid stop not done (the invoice is open).
+    // The order: still owed, a part payment named one way everywhere ("Part paid · ₱X left", 29 Nov,
+    // R5), its Paid stop not done (the invoice is open).
     const after = await invoiceOf(creditOrder);
     expect(after).toMatchObject({ status: "open", paid: 30000, balance: left });
-    expect(after.state.word).toMatch(/^Partly paid · /);
+    expect(after.state.word).toBe(`Part paid · ${screenPeso(left)} left · Due in 30 days`);
     // Money to collect (Due payments): the rest, with what was paid.
     const owed = await read<OwedInvoices>("fiona", "/api/finance/owed/invoices");
     expect(owed.rows.find((row) => row.invoiceId === invoice.id)).toMatchObject({ paid: 30000, balance: left, way: "credit" });
-    // Invoices: among the unpaid, never among the paid, "Partly paid".
+    // Invoices: among the unpaid, never among the paid, the same words.
     const unpaid = await read<InvoiceList>("fiona", `/api/invoices?tab=unpaid&customer=${creditCustomer}`);
-    expect(unpaid.rows.find((row) => row.id === invoice.id)?.state.word).toMatch(/^Partly paid · /);
+    expect(unpaid.rows.find((row) => row.id === invoice.id)?.state.word).toBe(`Part paid · ${screenPeso(left)} left · Due in 30 days`);
     const paidTab = await read<InvoiceList>("fiona", `/api/invoices?tab=paid&customer=${creditCustomer}`);
     expect(paidTab.rows.some((row) => row.id === invoice.id)).toBe(false);
     // Collected (the money in): the ₱300, the rest still to pay.
@@ -169,6 +175,12 @@ describe("a part payment", () => {
     const statement = await read<Statement>("fiona", `/api/finance/statement/${creditCustomer}`);
     expect(statement.closing).toBe(left);
     expect(statement.lines.map((line) => [line.kind, line.credit])).toContainEqual(["payment", 30000]);
+
+    // The customer's page: the same words on its orders and its invoices (29 Nov, R5: "Partly paid ·
+    // Due in 30 days", with no amount left).
+    const page = await read<CustomerPage>("fiona", `/api/customers/${creditCustomer}/page`);
+    expect(page.orders.find((row) => row.id === creditOrder)?.invoice?.state.word).toBe(`Part paid · ${screenPeso(left)} left · Due in 30 days`);
+    expect(page.invoices.find((row) => row.id === invoice.id)?.state.word).toBe(`Part paid · ${screenPeso(left)} left · Due in 30 days`);
 
     // Without saying what happens to the rest, it stays owed too (nothing is ever let go unasked).
     await ok("fiona", `/api/invoices/${invoice.id}/payments`, { amount: 10000, method: "cash", reference: "PART-2", paidOn: todayManila() });
@@ -213,7 +225,7 @@ describe("a guarantee letter paid short", () => {
     await ok("fiona", `/api/invoices/${invoice.id}/payments`, { amount: 60000, method: "check", reference: "PCSO-CHK-1", paidOn: todayManila(), rest: "owed" });
     let letters = await read<GlMoneyList>("fiona", "/api/finance/gl");
     expect(letters.rows.find((row) => row.orderId === id)).toMatchObject({ agencyPaid: 60000, letGo: 0, owed: invoice.balance - 60000 });
-    expect((await invoiceOf(id)).state.word).toMatch(/^Partly paid · Guarantee letter · PCSO/);
+    expect((await invoiceOf(id)).state.word).toBe(`Part paid · ${screenPeso(invoice.balance - 60000)} left · Guarantee letter · PCSO`);
     // Nothing received and nothing chosen: nothing to record.
     expect(await refused(await pay(invoice.id, { amount: 0 }))).toMatchObject({ status: 400, field: "amount" });
     expect(await refused(await pay(invoice.id, { amount: 0, rest: "owed" }))).toMatchObject({ status: 400, field: "amount" });
@@ -258,5 +270,87 @@ describe("a guarantee letter paid short", () => {
     await ok("fiona", `/api/invoices/${invoice.id}/payments`, { amount: 0, method: "cash", paidOn: todayManila(), rest: "let_go" });
     expect(await invoiceOf(id)).toMatchObject({ status: "paid", balance: 0 });
     expect(await lastEvent(id)).toMatch(/^Nothing in cash, and ₱[\d,.]+ let go by the company \(the guarantee letter was paid short\) on .+\. Settled: the rest let go\.$/);
+  });
+});
+
+describe("a letter whose rest was let go reads Settled everywhere, never Paid (29 Nov, R5: 2MG-500036)", () => {
+  it("on the order, its timeline, the customer's page, Money received and the case", async () => {
+    const patient = await customer({ kind: "patient", name: "Settled Letter Patient", phone: "0917 555 9103", city: "Pasay", paymentTerms: "cod" });
+    const id = await placed(patient, "patient");
+    await asLetter(id, "pcso");
+    await approve(id);
+    await delivered(id);
+    const invoice = await invoiceOf(id);
+    // Delivered; the agency pays all but ₱15.59 and Finance lets the rest go.
+    const short = 1559;
+    await ok("fiona", `/api/invoices/${invoice.id}/payments`, {
+      amount: invoice.balance - short,
+      method: "check",
+      reference: "PCSO-R5",
+      paidOn: todayManila(),
+      rest: "let_go",
+    });
+
+    // The timeline: complete, settled with what was let go (it said "delivered and paid").
+    const [completed] = await rows<{ message: string }>(
+      db,
+      sql`select message from order_event where order_id = ${id} and stage = 'completed' order by id desc limit 1`,
+    );
+    expect(completed?.message).toBe("Completed: delivered, settled: ₱15.59 let go.");
+    // The order: its invoice settled, what was let go, the let-go row named for what it is.
+    let detail = await read<OrderDetail>("fiona", `/api/orders/${id}`);
+    expect(detail.money.invoice).toMatchObject({ status: "paid", balance: 0, letGo: short });
+    expect(detail.money.invoice?.state.word).toBe("Settled · ₱15.59 let go");
+    expect(detail.money.payments.find((row) => row.deductionKind === "gl_waived")?.methodLabel).toBe("Guarantee letter shortfall let go");
+    expect(detail.events.map((event) => event.message)).toContain("Completed: delivered, settled: ₱15.59 let go.");
+    // A line written before in the old words reads in today's, the timeline keeping what was written.
+    await db.execute(
+      sql`insert into order_event (order_id, kind, stage, message, by_person)
+        values (${id}, 'status', 'completed', 'Completed: delivered and paid.',
+          (select e.by_person from order_event e where e.order_id = ${id} order by e.id desc limit 1))`,
+    );
+    detail = await read<OrderDetail>("fiona", `/api/orders/${id}`);
+    expect(detail.events.map((event) => event.message)).not.toContain("Completed: delivered and paid.");
+    expect(detail.events.filter((event) => event.message === "Completed: delivered, settled: ₱15.59 let go.")).toHaveLength(2);
+
+    // The customer's page: paid is what was paid, the let-go apart; the order, the invoice and the
+    // activity say settled; the let-go row is the company's.
+    const page = await read<CustomerPage>("fiona", `/api/customers/${patient}/page`);
+    expect(page.totals).toMatchObject({ paid: invoice.total - short, letGo: short });
+    expect(page.orders.find((row) => row.id === id)?.invoice?.state.word).toBe("Settled · ₱15.59 let go");
+    expect(page.invoices.find((row) => row.id === invoice.id)).toMatchObject({ balance: 0, letGo: short, state: { word: "Settled · ₱15.59 let go" } });
+    expect(page.payments.map((row) => row.methodLabel)).toEqual(expect.arrayContaining(["Check", "Guarantee letter shortfall let go"]));
+    expect(page.payments.map((row) => row.methodLabel)).not.toContain("Deducted by the customer");
+    expect(page.events.map((event) => event.message)).not.toContain("Completed: delivered and paid.");
+    expect(page.events.map((event) => event.message)).toContain("Completed: delivered, settled: ₱15.59 let go.");
+
+    // Money received: the agency's money a part, settled since by letting the rest go.
+    const received = await read<MoneyReceived>("fiona", `/api/finance/received?month=${todayManila().slice(0, 7)}`);
+    const mine = received.rows.filter((row) => row.orderId === id);
+    expect(mine.find((row) => row.method === "check")?.part).toEqual({ leftThen: short, leftNow: 0, letGo: short });
+    expect(mine.find((row) => row.method === "deduction")).toMatchObject({ methodLabel: "Guarantee letter shortfall let go", money: false, part: null });
+
+    // The case: the history's line, the step, what is next and the road's last stop say settled.
+    const history = await caseHistory(db, { id: 0, phoneKey: null, customerId: patient });
+    expect(history.orders.find((row) => row.id === id)).toMatchObject({ invoiceBalance: 0, invoiceLetGo: short });
+    expect(stepsOf("gl", "done", short).words).toEqual({ value: "done", label: "Settled", hint: "₱15.59 let go" });
+    expect(stepsOf("gl", "done").words.label).toBe("Paid");
+    const facts = {
+      road: "gl" as const, agency: "pcso", lost: false, quoted: true, rxNeeded: true, files: new Set<never>(), glApplied: true,
+      glLetter: true, glVerified: true, glProblem: null, claimSent: true,
+      order: { status: "completed" as const, flagReason: null, courier: null, tracking: null, rider: null, method: null, paid: true, letGo: short, advance: false, proof: false },
+    };
+    expect(nextOf(facts, "done")).toBe("Delivered, settled: ₱15.59 let go; refill when due");
+    expect(nextOf({ ...facts, order: { ...facts.order, letGo: 0 } }, "done")).toBe("Delivered and paid; refill when due");
+    const road = (letGo: number) =>
+      journeyStops({
+        lead: { state: "ordered", assistance: "gl", road_step: "done", quote: "saved" },
+        rx: { state: "approved" },
+        gl: { state: "paid", claim_sent_on: todayManila(), let_go: letGo },
+        order: { state: "delivered" },
+        approved: [],
+      }).find((stop) => stop.key === "paid");
+    expect(road(short)).toMatchObject({ label: "Settled", state: "done" });
+    expect(road(0)).toMatchObject({ label: "Paid", state: "done" });
   });
 });

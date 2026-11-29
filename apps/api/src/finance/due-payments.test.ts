@@ -217,6 +217,31 @@ describe("Due: every way of paying in one list", () => {
     expect(dashboard.attention.latePayments).toBeGreaterThanOrEqual(2);
   });
 
+  it("puts each row in one of Money to collect's tabs: credit not delivered or within its days is not due now (29 Nov, R5)", async () => {
+    const owed = await read<OwedInvoices>("fiona", "/api/finance/owed/invoices");
+    const standOf = (orderId: number) => owed.rows.find((row) => row.orderId === orderId)?.stand;
+    // Cash on delivery: delivered today due, delivered days ago late, the rider's cash, not delivered yet.
+    expect(standOf(made.codDue as number)).toBe("due");
+    expect(standOf(made.codLate as number)).toBe("late");
+    expect(standOf(made.rider as number)).toBe("rider");
+    expect(standOf(made.codWaiting as number)).toBe("not_delivered");
+    // Credit: delivered, its 30 days not up (to pay by its day); not delivered yet, its days not started.
+    expect(standOf(made.thirty as number)).toBe("not_due");
+    expect(standOf(made.fortyFive as number)).toBe("not_delivered");
+    // A letter not delivered yet: its claim goes after the delivery.
+    expect(standOf(made.pcso as number)).toBe("not_delivered");
+    // From before, ten days past its day.
+    expect(owed.rows.find((row) => row.invoiceId === -zohoInvoice)?.stand).toBe("late");
+    // Each tab's money: All (what is owed) is every tab's but the cash on delivery not delivered yet.
+    const inStand = (stand: string) => owed.rows.filter((row) => row.stand === stand);
+    const stands = ["late", "due", "not_due", "rider", "not_delivered"];
+    expect(stands.reduce((total, stand) => total + inStand(stand).length, 0)).toBe(owed.rows.length);
+    expect(stands.reduce((total, stand) => total + sum(inStand(stand)), 0) - owed.totals.onDelivery).toBe(owed.totals.owed);
+    expect(sum(inStand("late"))).toBe(owed.totals.overdue);
+    // Late and due now as before for what has its day; nothing not delivered is late.
+    expect(inStand("not_delivered").every((row) => row.daysLate === 0)).toBe(true);
+  });
+
   it("names each way in plain words, credit with its own days", () => {
     expect(wayOfPaying("cod", null, null)).toEqual({ way: "cod", wayWords: "Cash on delivery" });
     expect(wayOfPaying("days", 30, null)).toEqual({ way: "credit", wayWords: "Credit · 30 days" });

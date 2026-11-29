@@ -39,6 +39,7 @@ export function MoneyCard({
 }) {
   const { order } = data;
   const invoice = data.money.invoice;
+  const letGo = invoice?.letGo ?? 0;
   const goods = data.items.reduce((sum, item) => sum + item.amount, 0);
   const free = data.items.filter((item) => item.free).length;
   const row = "flex items-baseline justify-between gap-3";
@@ -110,14 +111,23 @@ export function MoneyCard({
               {/* A guarantee letter's has no day to pay by: its way, as the others name theirs (29 Nov). */}
               <dd>{invoice.letter !== null ? letterWay(invoice.letter) : `due ${dayLabel(invoice.dueOn)}`}</dd>
             </div>
+            {/* A guarantee letter's rest the company let go is no money received: said apart, and
+                nothing owed then reads "Settled", never "Paid" (29 Nov, R5: "Still owed: Paid" on
+                2MG-500036, ₱200 received and ₱15.59 let go). */}
             <div className={row}>
               <dt className="text-slate-600">Received</dt>
-              <dd className="tabular-nums">{peso(invoice.paid)}</dd>
+              <dd className="tabular-nums">{peso(invoice.paid - letGo)}</dd>
             </div>
+            {letGo > 0 && (
+              <div className={row}>
+                <dt className="text-slate-600">Let go (letter paid short)</dt>
+                <dd className="tabular-nums">{peso(letGo)}</dd>
+              </div>
+            )}
             <div className={`${row} font-semibold`}>
               <dt>Still owed</dt>
               <dd className={`tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
-                {invoice.balance > 0 ? peso(invoice.balance) : "Paid"}
+                {invoice.balance > 0 ? peso(invoice.balance) : letGo > 0 ? "Settled" : "Paid"}
               </dd>
             </div>
           </>
