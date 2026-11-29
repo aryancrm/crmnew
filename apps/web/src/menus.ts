@@ -1059,7 +1059,7 @@ function ownDesk(me: Me): Space {
                 { to: "/pap", label: "PAP cases", icon: HeartHandshake, short: "Cases" },
                 // The letters' money after the delivery: she marks what came in (26 Nov). Named as the
                 // page names itself (29 Nov, the re-check: "GL money" opened "Guarantee letters").
-                { to: "/finance/gl", label: "Guarantee letters", icon: Banknote, short: "Money" },
+                { to: "/finance/gl", label: "Guarantee letters", icon: Banknote, short: "Letters" },
               ]
             : []),
           ordersLink("My orders"),
@@ -1580,7 +1580,7 @@ function ownDesk(me: Me): Space {
               // Its count: the payments past their day (cash on delivery once delivered, credit's days).
               { to: "/collect", label: "Due payments", icon: Wallet, short: "Due", badge: "latePayments" },
               // Guarantee letters: the agency pays months after the delivery; PAP marks it, Finance confirms (26 Nov).
-              { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "GL" },
+              { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
               // Money going out, every day: refunds owed to customers and suppliers' bills to pay (the
               // Bills page, opened on the bills to pay: named as the page names itself, 29 Nov).
               { to: "/refunds", label: "Refunds owed", icon: Undo2, badge: "refunds", short: "Refunds" },

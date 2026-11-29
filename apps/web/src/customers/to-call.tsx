@@ -116,7 +116,7 @@ export function ToCallPage() {
             {areaName ?? data.scope.label}
           </span>
         }
-        sub={`${data.scope.detail.replace("My customers", rxField ? "My doctors and patients" : words.myCustomers)} · ${count(of("ok")?.customers ?? 0)} ordering on time · each against their own usual gap between orders`}
+        sub={`${data.scope.detail.replace("My customers", kind === "patient" ? "My patients" : rxField ? "My doctors and patients" : words.myCustomers)} · ${count(of("ok")?.customers ?? 0)} ordering on time · each against their own usual gap between orders`}
         actions={
           area ? (
             <button type="button" className="text-[13px] font-semibold text-emerald-700 hover:underline" onClick={() => set("area", null)}>

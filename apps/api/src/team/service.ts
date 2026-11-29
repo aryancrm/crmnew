@@ -11,7 +11,7 @@ import { notDueSql } from "../finance/dues";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
-import { lateNow, passMinutes, waitedAt } from "../orders/clock";
+import { lateNow, notTheDesksStay, passMinutes, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
 import { inForce, ledUnits, menuUnits } from "../org/service";
 import { VACANT_LEAD_DAYS, vacantSince } from "../org/vacancies";
@@ -513,6 +513,8 @@ export async function teamBoard(
             from order_step st join sales_order o on o.id = st.order_id
             where o.seat_id in (${list}) and st.left_at is not null
               and ${inRange(sql`(st.left_at at time zone 'Asia/Manila')::date`)} and ${STEP_OF} is not null
+              -- A stay its desk didn't end (a withdrawal, a take-back) isn't counted, as on Speed.
+              and not ${notTheDesksStay(sql`st`)}
             group by st.order_id, 2
           ) x
           group by x.step`,

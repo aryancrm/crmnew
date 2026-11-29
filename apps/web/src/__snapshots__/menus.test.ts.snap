@@ -1907,7 +1907,7 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
         {
           "icon": "Banknote",
           "label": "Guarantee letters",
-          "short": "Money",
+          "short": "Letters",
           "to": "/finance/gl",
         },
         {

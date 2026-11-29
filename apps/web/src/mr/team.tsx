@@ -52,7 +52,8 @@ export function FieldTodayCard() {
   const dayVisits = `/visits?person=all&day=${data.day}`;
   // Named only when they have visits today and haven't started: a TeleSales or bidding seat under
   // the same head has no field day to start, and must not read as late.
-  const idle = data.people.filter((one) => !one.started && one.visits > 0);
+  // Not one who is off that day (a rest day, a holiday, leave), as Javed's box (29 Nov).
+  const idle = data.people.filter((one) => !one.started && one.visits > 0 && !one.off);
   const at = data.people.filter((one) => one.at && !one.ended);
   return (
     <section onClick={open("/field/team")} className={`${CARD} flex cursor-pointer flex-col gap-3 border-sky-200 p-4 hover:border-sky-300`}>
@@ -61,13 +62,16 @@ export function FieldTodayCard() {
         <Link to="/field/team" className="text-xs font-semibold text-sky-700 hover:underline">Team today →</Link>
       </div>
       <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-        <Figure label="Started the field day" value={t.started} to="/field/team" />
+        {/* Of those due at work, as Team today and Javed's box say it (29 Nov, the last check: Honey's
+            read "3" alone beside his "3 of 3 · 8 on a rest day"). */}
+        <Figure label="Started the field day" value={`${t.started} of ${Math.max(t.people - (t.off ?? 0), t.started)}`} to="/field/team" />
         {/* Closed of all the day's visits, those added on the day too, as the list it opens counts
             them (29 Nov, the walk: "5 of 5" beside a list of 6). */}
         <Figure label="Visits closed" value={t.visits > 0 ? `${t.done} of ${t.visits}` : t.done} to={dayVisits} />
         <Figure label="Ordered at visits" value={t.bookedAmount ? peso(t.bookedAmount) : "—"} to={dayVisits} />
         <Figure label="Waiting for you" value={w.reports + w.judge + w.plans + w.deviations + w.expenses} to="/field/team" />
       </div>
+      {offLine(data.people) && <p className="text-[13px] text-slate-600">Not due at work today: {offLine(data.people)}.</p>}
       {(idle.length > 0 || at.length > 0) && (
         <p className="text-[13px] text-slate-600">
           {at.length > 0 && <>Now at a customer: {at.map((one) => `${named(one.id, one.name)} (${one.at})`).join(", ")}. </>}

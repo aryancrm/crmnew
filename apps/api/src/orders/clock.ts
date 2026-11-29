@@ -31,3 +31,13 @@ export const lateNow = (): SQL =>
 /** An order (alias `o`) that hasn't moved from its step for two working days. */
 export const stuckNow = (): SQL =>
   sql`(work_minutes(coalesce(o.status_since, o.updated_at), now()) > ${STUCK_WORK_MINUTES}::int)`;
+
+/** A stay at a step (alias of an order_step row) that its desk didn't end, so it isn't that desk's
+ *  time: a seller withdrawing his own order while it waits for Management (decision 13), or Management
+ *  taking its approval back while the order is with Finance or Dispatch. Read from the timeline's
+ *  words at the moment the stay ended (orders/service.ts writes both). One rule for Speed and the team
+ *  pages' "Time at each desk" (29 Nov, the last check: the Homes counted the withdrawals, and Speed put
+ *  Management's take-back under Finance's people). */
+export const notTheDesksStay = (st: SQL): SQL => sql`exists (select 1 from order_event w where w.order_id = ${st}.order_id
+    and ((${st}.status = 'pending_approval' and w.message like 'Withdrawn by %') or w.message like 'Approval taken back by %')
+    and w.at between ${st}.left_at - interval '15 seconds' and ${st}.left_at + interval '15 seconds')`;
