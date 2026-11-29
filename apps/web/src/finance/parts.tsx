@@ -467,6 +467,44 @@ export function ConfirmPaymentDialog({
   );
 }
 
+/** Pesos with their centavos always, as the order's timeline writes them: "₱2,000.00". */
+const pesoCents = (centavos: number) =>
+  `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * What a payment typed in Record payment does to what is still owed (29 Nov, Aryan: "I wrote a
+ * smaller amount than the invoice, and the software asked me nothing, it just took it. This is the
+ * main thing of the whole business"): the whole of it; a part, which is said plainly and asks what
+ * happens to the rest before anything is saved (it stays owed; a guarantee letter's may be let go,
+ * the agency having paid less); or more than still owed, which is refused. A letter with nothing
+ * received now may still have its rest let go (the agency's money recorded before).
+ */
+export function paymentSays(
+  owed: number,
+  settles: number,
+  letter: boolean,
+):
+  | { kind: "none" | "whole"; asks: false }
+  | { kind: "part"; asks: true; left: number; words: string; choices: ("owed" | "let_go")[] }
+  | { kind: "over"; asks: false; more: number; words: string } {
+  if (!Number.isFinite(settles) || settles < 0) return { kind: "none", asks: false };
+  if (settles > owed)
+    return { kind: "over", asks: false, more: settles - owed, words: `${pesoCents(settles - owed)} more than still owed: check the amount.` };
+  if (settles === owed) return { kind: "whole", asks: false };
+  if (settles === 0 && !letter) return { kind: "none", asks: false };
+  return {
+    kind: "part",
+    asks: true,
+    left: owed - settles,
+    words:
+      settles > 0
+        ? `${pesoCents(settles)} of ${pesoCents(owed)} still owed: a part payment.`
+        : `Nothing received now: ${pesoCents(owed)} still owed.`,
+    // Any order's rest stays owed; only a guarantee letter's may be let go (no write-off otherwise).
+    choices: settles > 0 ? (letter ? ["owed", "let_go"] : ["owed"]) : ["let_go"],
+  };
+}
+
 /** Money received against an invoice, with an optional slip. */
 export function RecordPaymentDialog({
   invoiceId,
@@ -515,7 +553,7 @@ export function RecordPaymentDialog({
     queryKey: ["orders", "kind", orderId],
     queryFn: () =>
       api<{
-        order: Pick<OrderDetail["order"], "type" | "customerKind" | "paymentTerms" | "paymentDays" | "source" | "glClaim">;
+        order: Pick<OrderDetail["order"], "code" | "type" | "customerKind" | "paymentTerms" | "paymentDays" | "source" | "glClaim">;
       }>(`/api/orders/${orderId}`),
   });
   const invDetail = useQuery({
@@ -550,6 +588,15 @@ export function RecordPaymentDialog({
   const retentionTyped = retention.trim() ? centavos(retention) : 0;
   const deductedTyped = deducted.trim() ? centavos(deducted) : 0;
   const bankChargesTyped = bankCharges.trim() ? centavos(bankCharges) : 0;
+  // What this settles of what is still owed (the money, and tax withheld, retention or a deduction
+  // when typed), and what it leaves (29 Nov, Aryan: a smaller amount was taken without a word).
+  const settles = [typed, withheldTyped, retentionTyped, deductedTyped].every(Number.isFinite)
+    ? typed + withheldTyped + retentionTyped + deductedTyped
+    : Number.NaN;
+  const said = paymentSays(balance, settles, gl);
+  // The rest's choice, made for these very figures (typing another amount asks again).
+  const [rest, setRest] = useState<{ choice: "owed" | "let_go"; for: number } | null>(null);
+  const restChosen = rest && rest.for === settles ? rest.choice : null;
 
   function applyQuickSettlement(nextWithheld: number, nextRetention: number) {
     const ded = Number.isFinite(deductedTyped) ? deductedTyped : 0;
@@ -572,11 +619,14 @@ export function RecordPaymentDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // More than still owed, or a part payment not answered yet: nothing is saved.
+    if (said.kind === "over" || (said.asks && !restChosen)) return;
     // Nothing in cash (a shortfall let go, tax withheld only) went through no account.
     if (typed > 0 && !account.ready()) return;
     const done = await money.send(`/api/invoices/${invoiceId}/payments`, {
       amount: typed,
       payer: gl ? payer : null,
+      rest: said.asks ? restChosen : null,
       method,
       moneyAccount: account.value,
       reference,
@@ -597,8 +647,11 @@ export function RecordPaymentDialog({
     if (done) onClose();
   }
 
+  // The order's own number, the one every list shows (29 Nov, Aryan: "order and invoice numbers both
+  // create trouble"); the invoice's until the order is read.
+  const title = `Record payment · ${about.data?.order.code ?? code}`;
   return (
-    <Dialog title={`Record payment · ${code}`} onClose={onClose} busy={money.busy || uploading}>
+    <Dialog title={title} onClose={onClose} busy={money.busy || uploading}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center justify-between rounded-xl border border-line-soft bg-hover px-4 py-3 text-[13px]">
           <span>
@@ -623,6 +676,51 @@ export function RecordPaymentDialog({
           onChange={setAmount}
           error={money.at("amount")}
         />
+        {/* More than still owed: said with how much more, and nothing is saved (the server refuses
+            it too). */}
+        {said.kind === "over" && (
+          <div role="alert" className="-mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-800">
+            {said.words}
+          </div>
+        )}
+        {/* Less than still owed: a part payment, said plainly, and what happens to the rest is
+            answered before saving (29 Nov). */}
+        {said.kind === "part" && (
+          <fieldset className="-mt-1 rounded-xl border border-amber-300 bg-amber-50/80 px-3.5 py-3 text-[13px] text-amber-950">
+            <legend className="sr-only">What happens to the rest</legend>
+            <p className="font-semibold">
+              {said.words}{" "}
+              {restChosen === "let_go"
+                ? `${pesoCents(said.left)} let go by the company: the invoice is settled.`
+                : said.left < balance
+                  ? `${pesoCents(said.left)} stays owed.`
+                  : ""}
+            </p>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {said.choices.map((choice) => (
+                <label key={choice} className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white/70 px-2.5 py-2 ring-1 ring-amber-200">
+                  <input
+                    type="radio"
+                    name="rest"
+                    className="mt-0.5 size-4 accent-emerald-700"
+                    checked={restChosen === choice}
+                    onChange={() => setRest({ choice, for: settles })}
+                  />
+                  <span>
+                    <b>{choice === "owed" ? "The rest stays owed" : "The agency paid less: let the rest go"}</b>
+                    <span className="block text-[12px] text-amber-900/80">
+                      {choice === "owed"
+                        ? `${gl ? "The patient or the agency" : "The customer"} still owes ${pesoCents(said.left)}; it stays on Money to collect.`
+                        : `${pesoCents(said.left)} let go by the company (Guarantee letter shortfall let go); nothing more is collected.`}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {!restChosen && <p className="mt-2 text-[12px] font-semibold text-amber-900">Pick what happens to the rest to record it.</p>}
+            {money.at("rest") && <p className="mt-2 text-[12px] font-semibold text-rose-700">{money.at("rest")}</p>}
+          </fieldset>
+        )}
         {!patient && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
@@ -717,9 +815,11 @@ export function RecordPaymentDialog({
           </Field>
         </div>
         )}
-        {(!patient || gl) && (
+        {/* What a business deducted (a chain's near-expiry goods kept, a listing fee…). A guarantee
+            letter's shortfall is let go by the choice above, never typed here (29 Nov). */}
+        {!patient && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={gl ? "Let go / deducted (optional)" : "Deducted by them (optional)"} error={money.at("deducted")}>
+          <Field label="Deducted by them (optional)" error={money.at("deducted")}>
             {(field) => (
               <input
                 {...field}
@@ -735,17 +835,11 @@ export function RecordPaymentDialog({
             {(field) => (
               <select {...field} className={INPUT} disabled={!deducted.trim()} value={deductionKind} onChange={(event) => setDeductionKind(event.target.value)}>
                 <option value="">Pick…</option>
-                {gl && <option value="gl_waived">Guarantee letter shortfall let go</option>}
-                {/* A buyer's deductions are a business's: a patient's letter only lets its shortfall go. */}
-                {!patient && (
-                  <>
-                    <option value="penalty">Penalty (late delivery, etc.)</option>
-                    <option value="near_expiry">Near-expiry goods kept</option>
-                    <option value="listing_fee">Listing fee</option>
-                    <option value="promo">Promo / rebate</option>
-                    <option value="other">Other</option>
-                  </>
-                )}
+                <option value="penalty">Penalty (late delivery, etc.)</option>
+                <option value="near_expiry">Near-expiry goods kept</option>
+                <option value="listing_fee">Listing fee</option>
+                <option value="promo">Promo / rebate</option>
+                <option value="other">Other</option>
               </select>
             )}
           </Field>
@@ -894,14 +988,27 @@ export function RecordPaymentDialog({
             "deducted",
             "deductionKind",
             "deductionRef",
+            "rest",
           ])}
         />
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={money.busy}>
             Close
           </Button>
-          <Button type="submit" variant="primary" disabled={money.busy || uploading}>
-            {money.busy ? "Saving…" : "Record payment"}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={money.busy || uploading || said.kind === "over" || (said.asks && !restChosen)}
+          >
+            {money.busy
+              ? "Saving…"
+              : said.kind === "part"
+                ? restChosen === "let_go"
+                  ? typed > 0
+                    ? "Record and let the rest go"
+                    : "Let the rest go"
+                  : "Record part payment"
+                : "Record payment"}
           </Button>
         </div>
       </form>

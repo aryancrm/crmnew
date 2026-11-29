@@ -195,12 +195,12 @@ describe("Due: every way of paying in one list", () => {
     ]);
     expect(trs[0]).toBe("INV-000123 | Old Zoho Hospital | Pasay | Marwin Dy | RX Business | From before | Late 30 days | — | 30 Oct 2026 | ₱550 | Record in Books");
     expect(trs[1]).toContain("2MG-500012 | Cod Late Hospital | Pasay | Marwin Dy | RX Business | Cash on delivery | Late 12 days |");
-    expect(trs[3]).toBe("2MG-500015 | Thirty Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 30 days | Due | 29 Nov 2026 | 29 Dec 2026 | ₱2,500 | Mark paid");
+    expect(trs[3]).toBe("2MG-500015 | Thirty Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 30 days | Due | 29 Nov 2026 | 29 Dec 2026 | ₱2,500 | Record payment");
     // Credit not delivered yet: owed, its own days from delivery.
-    expect(trs[5]).toBe("2MG-500016 | Forty Five Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 45 days | Due | Not yet | 45 days after delivery | ₱700 | Mark paid");
+    expect(trs[5]).toBe("2MG-500016 | Forty Five Days Hospital | Pasay | Marwin Dy | RX Business | Credit · 45 days | Due | Not yet | 45 days after delivery | ₱700 | Record payment");
     // A guarantee letter is one way like the others, no day to pay by.
-    expect(trs[4]).toBe("2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | 29 Nov 2026 | — | ₱25,870.80 | Mark paid");
-    expect(trs[7]).toContain("Cash on delivery | Cash with the rider | ₱300 with Rider Juan, 29 Nov 2026: Mark paid once it is in the bank");
+    expect(trs[4]).toBe("2MG-500017 | Letter Patient PCSO | Pasay | Marwin Dy | RX Business | Guarantee letter · PCSO | Due | 29 Nov 2026 | — | ₱25,870.80 | Record payment");
+    expect(trs[7]).toContain("Cash on delivery | Cash with the rider | ₱300 with Rider Juan, 29 Nov 2026: record it once it is in the bank");
     expect(trs[9]).toContain("2MG-500014 | Cod Waiting Patient | Pasay | Marwin Dy | RX Business | Cash on delivery | Not delivered yet | Not yet | — | ₱200 | After delivery");
   });
 
@@ -272,7 +272,7 @@ describe("Collected: the money that came in, one row per order", () => {
     expect(heads).toEqual(["Order", "Customer", "Seller", "How it was due", "Paid how", "Received on", "Recorded by", "Amount"]);
     expect(heads).not.toContain("Terms");
     expect(trs[1]).toBe(
-      "2MG-500015 | Thirty Days Hospital | Marwin Dy | RX Business | Credit · 30 days | Bank transfer, Cash | 29 Nov 2026 · 2 payments | Sarla Devi | ₱500 | ₱2,000 still to pay",
+      "2MG-500015 | Thirty Days Hospital | Marwin Dy | RX Business | Credit · 30 days | Bank transfer, Cash | 29 Nov 2026 · 2 payments | Sarla Devi | ₱500 | Part paid · ₱2,000 left",
     );
     expect(trs[3]).toBe("2MG-500020 | Advance Doctor | Marwin Dy | RX Business | In advance | Bank transfer | 29 Nov 2026 | Sarla Devi | ₱3,168.90 | Paid in full");
     expect(html).not.toContain("2MG-SI-");

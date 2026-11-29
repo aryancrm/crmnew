@@ -52,6 +52,9 @@ const paymentInput = z.object({
   amount: z.number({ error: "Type the amount." }).int("Type the amount in pesos and centavos.").min(0, "Type the amount.").max(2_147_483_647, "That amount is too large."),
   // A guarantee letter's order: who paid this, the agency or the patient (the rest of a short letter).
   payer: z.enum(["agency", "patient"]).nullish(),
+  // Less than still owed (a part payment): the rest stays owed, or a guarantee letter's is let go
+  // (the agency paid less), as Finance chose it in the window (29 Nov).
+  rest: z.enum(["owed", "let_go"]).nullish(),
   method,
   reference: optional(80),
   paidOn: day,

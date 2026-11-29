@@ -2028,6 +2028,9 @@ export type PaymentInput = {
   amount: number;
   /** A guarantee letter's order: the agency paid it (the default), or the patient paid the rest. */
   payer?: "agency" | "patient" | null;
+  /** Less than still owed, a part payment: the rest stays owed (the default), or a guarantee
+   *  letter's rest is let go by the company (the agency paid less), only when Finance chose it. */
+  rest?: "owed" | "let_go" | null;
   method: PaymentMethod;
   reference?: string | null;
   paidOn: string;

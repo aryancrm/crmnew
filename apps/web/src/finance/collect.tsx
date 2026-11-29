@@ -9,7 +9,8 @@
 //   a filter (pressed again: everything). Late first, then due now, the cash with the rider, then
 //   cash on delivery not delivered yet: not owed yet, so apart from the total.
 // - A row is one order with one ID, the order's (its invoice is on the order page); pressed
-//   anywhere it opens the order. Mark paid opens the Record payment window, as before.
+//   anywhere it opens the order. Record payment opens the Record payment window (a part payment
+//   is said and asked there, 29 Nov); a part-paid order says "Part paid · ₱X left".
 // - Collected: the money that came in over a month, one row per order, how it was due and how it
 //   was paid; its total is Payments received's for the same month. No terms column.
 
@@ -147,7 +148,7 @@ function CashNote({ row }: { row: Row }) {
   if (row.codCash)
     return (
       <span className="mt-1 block text-[11px] leading-snug text-sky-800">
-        {peso(row.codCash.amount)} with {row.codCash.by}, {dayLabel(row.codCash.on)}: Mark paid once it is in the bank
+        {peso(row.codCash.amount)} with {row.codCash.by}, {dayLabel(row.codCash.on)}: record it once it is in the bank
       </span>
     );
   if (row.way === "cod" && row.deliveredOn)
@@ -304,7 +305,7 @@ export function CollectPage() {
         : (STANDS.find((one) => one.key === stand)?.label ?? "");
     const notOwedNote = (sum: Sum) =>
       sum.orders > 0 ? <span className="text-slate-400"> · +{peso(sum.amount)} not delivered yet</span> : null;
-    // Mark paid as before (the Record payment window); an invoice from before is paid in Books.
+    // Record payment ("Mark paid" sounded like all of it, 29 Nov); an invoice from before is paid in Books.
     const action = (row: Row) =>
       !canMark ? null : row.invoiceId < 0 ? (
         <Link to={`/books/invoices/${-row.invoiceId}`} state={from} className="text-[12px] font-semibold text-slate-500 hover:underline">
@@ -314,7 +315,7 @@ export function CollectPage() {
         <span className="text-[11px] text-slate-400">After delivery</span>
       ) : (
         <Button small variant={row.deliveredOn ? "primary" : "plain"} onClick={() => setPaying(row)}>
-          Mark paid
+          Record payment
         </Button>
       );
     const idLink = (row: Row) => {
@@ -463,7 +464,7 @@ export function CollectPage() {
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="font-semibold text-slate-900 tabular-nums">{peso(row.balance)}</div>
-                      {row.paid > 0 && <div className="text-[11px] text-slate-500">of {peso(row.total)}</div>}
+                      {row.paid > 0 && <div className="text-[11px] text-amber-700">Part paid · of {peso(row.total)}</div>}
                     </div>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-700">
@@ -528,7 +529,7 @@ export function CollectPage() {
                     <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">{toPayBy(row) ?? <span className="text-slate-400">—</span>}</td>
                     <td className="px-3 py-2.5 text-right font-semibold whitespace-nowrap tabular-nums">
                       {peso(row.balance)}
-                      {row.paid > 0 && <span className="block text-[11px] font-normal text-slate-500">of {peso(row.total)}</span>}
+                      {row.paid > 0 && <span className="block text-[11px] font-normal text-amber-700">Part paid · of {peso(row.total)}</span>}
                     </td>
                     <td className="px-4 py-2.5 text-right">{action(row)}</td>
                   </tr>,
@@ -560,7 +561,7 @@ export function CollectPage() {
       row.cancelled ? (
         <span className="text-slate-500">Order cancelled</span>
       ) : row.balance > 0 ? (
-        <span className="text-amber-700">{peso(row.balance)} still to pay</span>
+        <span className="text-amber-700">Part paid · {peso(row.balance)} left</span>
       ) : (
         <span className="text-emerald-700">Paid in full</span>
       );
