@@ -305,21 +305,34 @@ export type MonthFacts = { sales: number; target: number | null; owed: number; w
  *  enquiry too, and a returning patient of Marwin's as new business). The new enquiries: those that
  *  came to them in the days, each customer once (an enquiry with no customer yet is one); an enquiry
  *  from a customer who had already ordered before it came (an order here not cancelled, or Zoho's
- *  history) is not new, a refill or a returning patient. The new customers: of those enquiries'
- *  customers, the ones whose first order ever was invoiced in the days, by the very test My KPIs'
- *  "New customers" counts with (kpis/invoices.ts firstOrderSql), each once. */
+ *  history) is not new, a refill or a returning patient, ordered or not. An enquiry's customer is the
+ *  one it is linked to, else the patient its number finds, the very one its order would land on (the
+ *  re-check, 29 Nov: the lost case ENQ-00030 on a number with 3 earlier orders counted as new, as a
+ *  case is linked only when its order is placed). The new customers: of those enquiries' customers,
+ *  the ones whose first order ever was invoiced in the days, by the very test My KPIs' "New
+ *  customers" counts with (kpis/invoices.ts firstOrderSql), each once. */
 async function newBusiness(db: Database, personId: number, first: string, upTo: string): Promise<{ enquiries: number; customers: number }> {
-  const came = sql`(l.first_contact_at at time zone 'Asia/Manila')::date`;
   const fresh = await rows<{ leadId: number; customerId: number | null }>(
     db,
-    sql`select l.id::int as "leadId", l.customer_id::int as "customerId" from lead l
-      where l.assigned_to = ${personId} and ${came} between ${first}::date and ${upTo}::date
-        and not (l.customer_id is not null and (
-          exists (select 1 from sales_order e where e.customer_id = l.customer_id and e.status not in ('draft', 'cancelled')
-            and e.created_at < l.first_contact_at)
-          or exists (select 1 from past_order p where p.customer_id = l.customer_id and p.status <> 'void' and p.ordered_on < ${came})
-          or exists (select 1 from book_doc b where b.customer_id = l.customer_id and b.kind = 'invoice' and b.zoho_id is not null
-            and b.status not in ('draft', 'void') and b.doc_date < ${came})))`,
+    sql`with came as (
+        select l.id, l.first_contact_at as at, (l.first_contact_at at time zone 'Asia/Manila')::date as day,
+          -- Whose enquiry it is: its customer, else (a patient's case; a business buying is picked from
+          -- the list, never found by number) the patient on file with its number, the one of the case's
+          -- patient's name first, else the first filed: where its order lands (patientOf,
+          -- online/service.ts) and whose orders its case lists (online/case-history.ts).
+          coalesce(l.customer_id, case when l.buyer_kind is null and l.phone_key is not null then
+            (select c.id from customer c where c.active and c.kind = 'patient' and c.phone_key = l.phone_key
+              order by (lower(c.name) = lower(coalesce(l.patient_name, l.name))) desc, c.id limit 1) end) as customer_id
+        from lead l
+        where l.assigned_to = ${personId}
+          and (l.first_contact_at at time zone 'Asia/Manila')::date between ${first}::date and ${upTo}::date)
+      select k.id::int as "leadId", k.customer_id::int as "customerId" from came k
+      where not (k.customer_id is not null and (
+        exists (select 1 from sales_order e where e.customer_id = k.customer_id and e.status not in ('draft', 'cancelled')
+          and e.created_at < k.at)
+        or exists (select 1 from past_order p where p.customer_id = k.customer_id and p.status <> 'void' and p.ordered_on < k.day)
+        or exists (select 1 from book_doc b where b.customer_id = k.customer_id and b.kind = 'invoice' and b.zoho_id is not null
+          and b.status not in ('draft', 'void') and b.doc_date < k.day)))`,
   );
   const customers = [...new Set(fresh.flatMap((one) => (one.customerId ? [one.customerId] : [])))];
   const enquiries = customers.length + fresh.filter((one) => !one.customerId).length;
