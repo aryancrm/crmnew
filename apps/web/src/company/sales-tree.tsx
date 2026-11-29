@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { headsMenuName } from "../menus";
@@ -136,6 +136,8 @@ export function placeOf(seat: { area: { name: string } | null; person: { name: s
 
 /** The frame of the tree on a Home: a card the page scrolls past, the full screen a press away. */
 const FRAME = "relative flex h-[880px] max-h-[88dvh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
+// Its own page sits beside the side bar (30 Nov: the whole-screen cover hid it), filling the height.
+const PAGE = "relative flex h-[calc(100dvh-8.5rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
 
 export function SalesTreePage({
   embedded = false,
@@ -149,7 +151,6 @@ export function SalesTreePage({
   range?: { from: string; to: string };
 } = {}) {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const unit = embedded ? null : params.get("unit");
   const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">("chart");
   const look = embedded ? embeddedLook : params.get("look") === "chart" ? "chart" : "tree";
@@ -195,16 +196,15 @@ export function SalesTreePage({
     orgStamp.current = org.dataUpdatedAt;
   }, [org.dataUpdatedAt, queries]);
 
-  // Esc closes the side panel, then the page (a window open on top closes itself).
+  // Esc closes the side panel (a window open on top closes itself).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || pop) return;
       if (picked) setPicked(null);
-      else if (!embedded) navigate(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picked, navigate, pop, embedded]);
+  }, [picked, pop]);
 
   if (!board.data || !tree)
     return embedded ? (
@@ -212,7 +212,7 @@ export function SalesTreePage({
         <PageState query={board} what="the team's tree" />
       </div>
     ) : (
-      <div className="fixed inset-0 z-50 grid place-items-center bg-[#f6f7f9]">
+      <div className={`${PAGE} grid place-items-center`}>
         <PageState query={board} what="the sales organisation" />
       </div>
     );
@@ -280,7 +280,7 @@ export function SalesTreePage({
   };
 
   return (
-    <div className={embedded ? FRAME : "fixed inset-0 z-50 flex flex-col bg-[#f6f7f9]"}>
+    <div className={embedded ? FRAME : PAGE}>
       {/* The bar on top: what it is, find, open all, heads only, the zoom (in the canvas), the look. */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
@@ -348,7 +348,7 @@ export function SalesTreePage({
             ))}
           </div>
           {embedded ? (
-            // The same tree on the whole screen (Esc or the X brings the Home back).
+            // The same tree on its own page, beside the side bar.
             <Link
               to={`/company/sales${look === "chart" ? "?look=chart" : ""}`}
               title="Open on the whole screen"
@@ -370,15 +370,6 @@ export function SalesTreePage({
                 className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               >
                 <Maximize className="size-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Close"
-                title="Close (Esc)"
-                onClick={() => navigate(-1)}
-                className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              >
-                <X className="size-4" />
               </button>
             </>
           )}
