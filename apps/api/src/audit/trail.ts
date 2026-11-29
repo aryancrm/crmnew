@@ -18,6 +18,7 @@ export const AUDIT_KINDS: Record<string, string> = {
   people: "Seats and people",
   hr: "HR records",
   complaint: "Complaints",
+  security: "Sign-ins and acting through accounts",
   zoho: "Zoho's own log",
 };
 
@@ -69,6 +70,14 @@ export const TRAIL = sql`(
   select a.at, coalesce(a.user_name, 'Zoho'), 'zoho', a.transaction_name, null,
       concat_ws(' · ', a.operation, a.transaction_type, a.customer_name, a.description)
     from book_activity a where a.at is not null
+  union all
+  -- The activity log (docs/PLAN.md 33): sign-ins, looking and acting through an account, and every
+  -- change made through someone else's account, with both names. One's own changes are in the
+  -- logs above, in words.
+  select a.at, coalesce(d.name, 'Someone unknown') || coalesce(' through ' || t.name, ''), 'security', a.ip, null,
+      a.what || coalesce(' · session ' || a.session_id, '')
+    from activity_log a left join person d on d.id = a.doer_id left join person t on t.id = a.through_id
+    where a.kind <> 'change' or a.through_id is not null
 ) t`;
 
 export async function auditTrail(

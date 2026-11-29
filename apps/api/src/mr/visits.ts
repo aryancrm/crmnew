@@ -14,7 +14,7 @@ import { seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { bytesOf, type IncomingFile, keepFile } from "../files/store";
 import { moneyOf } from "../finance/service";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -535,7 +535,7 @@ export async function pinFromVisit(db: Database, me: Me, visitId: number): Promi
     const visit = await lockVisit(tx, visitId);
     const [found] = await rows<{ place: string | null }>(tx, sql`select check_in_place as place from visit where id = ${visit.id}`);
     if (!found?.place) throw new Refusal(400, "invalid", "That check-in has no place to pin with.");
-    const own = visit.personId === me.id && !me.viewedBy;
+    const own = visit.personId === me.id && !lookingOnly(me);
     const boss = await mayDecideFor(tx, me, visit.personId);
     if (!own && !boss) throw new Refusal(403, "not_allowed", "Only the MR who checked in, or their team lead, pins it.");
     if (visit.pin && !boss) throw new Refusal(409, "taken", "This place is pinned already. Ask your team lead to move it.");
@@ -683,7 +683,7 @@ export async function visitPage(db: Database, me: Me, visitId: number): Promise<
     rows<{ n: number }>(db, sql`select coalesce(sum(qty), 0)::int as n from sample_stock where person_id = ${card.person.id}`),
     mayDecideFor(db, me, card.person.id),
   ]);
-  const work = card.person.id === me.id && (access === "mr" || access === "lead") && !me.viewedBy;
+  const work = card.person.id === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   const planned = card.status === "planned";
   const money = owed.get(customerId);
   const { clientFull, draft, ...rest } = card;
@@ -780,6 +780,6 @@ export async function visitList(
     states,
     rows: all,
     people,
-    can: { work: personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy },
+    can: { work: personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me) },
   };
 }

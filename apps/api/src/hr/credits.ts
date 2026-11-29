@@ -8,7 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean } from "../inventory/service";
 import type { LeaveCredits, Me, VlConversion } from "../types";
@@ -44,7 +44,7 @@ export async function leaveCredits(
   const person = await personOf(db, personId);
   const year = yearOf(askedYear);
   const classification = await classificationOf(db, personId);
-  const adjust = HR_WRITE_ROLES.includes(me.role) && !me.viewedBy;
+  const adjust = HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me);
   const [balances, lines, second, approvers] = await Promise.all([
     balancesOf(db, personId, year, classification),
     creditLines(db, personId, year),
@@ -83,7 +83,7 @@ export async function addCredit(
   input: { year?: number | null; kind: "vl" | "sl"; days: number; reason?: string | null },
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "adjust leave credits");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (input.kind !== "vl" && input.kind !== "sl")
     throw new Refusal(400, "invalid", "Pick vacation or sick leave.", "kind");
   const halves = halfDaysOf(input.days);
@@ -118,7 +118,7 @@ export async function reverseCredit(
   input: { reason?: string | null },
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "adjust leave credits");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const reason = clean(input.reason);
   if (!reason) throw new Refusal(400, "invalid", "Say why it is reversed.", "reason");
   return db.transaction(async (tx) => {
@@ -164,7 +164,7 @@ export async function setSecondApprover(
   secondId: number | null,
 ): Promise<void> {
   allow(me, HR_WRITE_ROLES, "name a second approver");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const person = await personOf(db, personId);
   let second: { id: number; name: string } | null = null;
   if (secondId !== null) {

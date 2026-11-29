@@ -13,7 +13,7 @@
 import { bytesOf, type KeptFile, keepFile } from "../files/store";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -203,7 +203,7 @@ function mayCancel(
   line: { personId: number; status: string; from: string },
   today: string,
 ) {
-  if (me.viewedBy) return false;
+  if (lookingOnly(me)) return false;
   if (ATTENDANCE_WRITE_ROLES.includes(me.role))
     return line.status === "asked" || line.status === "approved";
   return (
@@ -388,7 +388,7 @@ export async function requestLeave(
   input: { kind: LeaveKind; from: string; to: string; halfDay?: boolean; reason?: string | null },
   incoming: LeaveFile | LeaveFile[] | null,
 ): Promise<{ id: number }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (me.role === "ceo" || me.role === "admin")
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's leave is recorded by HR.");
   if (!KINDS.includes(input.kind))
@@ -587,7 +587,7 @@ export async function revokeLeave(
   leaveId: number,
   input: { reason?: string | null },
 ): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const reason = clean(input.reason) ?? null;
   await db.transaction(async (tx) => {
     const [line] = await rows<

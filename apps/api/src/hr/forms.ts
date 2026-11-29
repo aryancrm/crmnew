@@ -14,7 +14,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -114,28 +114,28 @@ const ownerOf = (row: Who) => row.headById ?? row.personId;
 
 const mayDecide = (me: Me, row: Who & { status: string }) =>
   row.status === "asked" &&
-  !me.viewedBy &&
+  !lookingOnly(me) &&
   me.id !== row.personId &&
   me.id !== row.headById &&
   (row.approverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
 const mayCancel = (me: Me, row: Who & { status: string; day: string }, today: string) =>
-  !me.viewedBy &&
+  !lookingOnly(me) &&
   (ATTENDANCE_WRITE_ROLES.includes(me.role)
     ? row.status === "asked" || row.status === "approved"
     : me.id === ownerOf(row) &&
       (row.status === "asked" || (row.status === "approved" && row.day > today)));
 /** Revoked by whoever filed it, until it is decided (or once returned to them). */
 const mayRevoke = (me: Me, row: Who & { status: string }) =>
-  !me.viewedBy && me.id === ownerOf(row) && (row.status === "asked" || row.status === "returned");
+  !lookingOnly(me) && me.id === ownerOf(row) && (row.status === "asked" || row.status === "returned");
 /** HR returns a form waiting or approved to whoever filed it, to fix (an incident report is not). */
 const mayReturn = (me: Me, row: Who & { status: string; kind: FormKind }) =>
-  !me.viewedBy &&
+  !lookingOnly(me) &&
   ATTENDANCE_WRITE_ROLES.includes(me.role) &&
   row.kind !== "incident" &&
   me.id !== row.personId &&
   (row.status === "asked" || row.status === "approved");
 const mayResend = (me: Me, row: Who & { status: string }) =>
-  !me.viewedBy && row.status === "returned" && me.id === ownerOf(row);
+  !lookingOnly(me) && row.status === "returned" && me.id === ownerOf(row);
 
 /** Who opens a form's printout: the person, the head who filed it, whom it went to or who decided
  *  it, the leads above the person, HR, the CEO and the Admin. */
@@ -406,7 +406,7 @@ const whenWords = (form: Ready) =>
   `${dayWords(form.day)}${form.fromTime ? ` ${form.fromTime}–${form.toTime}` : ""}`;
 
 export async function requestForm(db: Database, me: Me, input: FormInput): Promise<{ id: number }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const form = await readForm(db, me, input);
   return db.transaction(async (tx) => {
     const [taken] = await rows<{ id: number }>(
@@ -522,7 +522,7 @@ export async function cancelForm(db: Database, me: Me, formId: number): Promise<
 /** Whoever filed a form takes it back until it is decided (or once returned to them): kept as
  *  revoked, with who, when, the status it had and the desk it was at. Whom it waited for is told. */
 export async function revokeForm(db: Database, me: Me, formId: number): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   await db.transaction(async (tx) => {
     const [row] = await rows<Held & { name: string }>(
       tx,
@@ -590,7 +590,7 @@ export async function resendForm(
   formId: number,
   input: FormInput,
 ): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const [row] = await rows<Held>(db, sql`select ${heldColumns} from hr_form where id = ${formId}`);
   if (!row) throw new Refusal(404, "not_found", "No such form.");
   if (!mayResend(me, row))

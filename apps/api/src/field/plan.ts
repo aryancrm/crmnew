@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -122,7 +122,7 @@ export async function fieldPlan(
     leads(db, me, personId),
   ]);
   const withNeeds = customers.map((one) => ({ ...one, needed: one.tier ? TIER_VISITS[one.tier] : visitsNeeded(one.visitClass) }));
-  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !me.viewedBy;
+  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !lookingOnly(me);
   const open = !plan || plan.status === "draft" || plan.status === "sent_back";
   const current = month >= today.slice(0, 7);
   return {
@@ -147,9 +147,9 @@ export async function fieldPlan(
       decide:
         plan?.status === "sent" &&
         me.id !== personId &&
-        !me.viewedBy &&
+        !lookingOnly(me) &&
         (isLead || ["admin", "management"].includes(me.role)),
-      setClass: !me.viewedBy && (isLead || ["admin", "management"].includes(me.role)),
+      setClass: !lookingOnly(me) && (isLead || ["admin", "management"].includes(me.role)),
     },
   };
 }

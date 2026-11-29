@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { clean, iso, type Runner } from "../inventory/service";
 import type { HolidayInput, HolidayRow, HolidayYear, Me } from "../types";
 import { HR_ROLES, HR_WRITE_ROLES } from "./people";
@@ -273,14 +273,14 @@ export async function holidayYear(
     province,
     town,
     holidays,
-    can: { change: HR_WRITE_ROLES.includes(me.role) && !me.viewedBy },
+    can: { change: HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 
 /** HR adds a holiday: national (no province), a whole province's, or one town's. */
 export async function addHoliday(db: Database, me: Me, input: HolidayInput): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "add holidays");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (!DAY.test(input.day ?? "")) throw new Refusal(400, "invalid", "Pick the day.", "day");
   const name = clean(input.name);
   if (!name) throw new Refusal(400, "invalid", "Name the holiday.", "name");
@@ -337,7 +337,7 @@ export async function archiveHoliday(
   note: string | null | undefined,
 ): Promise<void> {
   allow(me, HR_WRITE_ROLES, "archive holidays");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const table = sql.raw(scope === "national" ? "holiday" : "local_holiday");
   const [done] = await rows<{ id: number }>(
     db,

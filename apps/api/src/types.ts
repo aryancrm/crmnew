@@ -110,6 +110,11 @@ export type Me = {
   works?: SeatWorks | null;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
+  /** The Admin acting through this account after typing its own password again (docs/PLAN.md 33):
+   *  when it ends, at the latest (a day), and how long idle ends it. */
+  acting?: { since: string; endsBy: string; idleMinutes: number } | null;
+  /** The session, for the activity log (the server's own; never a secret). */
+  sessionId?: number;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
   /** A desk's shared screen (Management, Finance or Dispatch), opened with the desks' common

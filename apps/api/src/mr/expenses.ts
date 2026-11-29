@@ -11,7 +11,7 @@ import { type Database, rows } from "../db/index";
 import { EXPENSE_KINDS } from "../field/expenses";
 import { FIELD_READ_ROLES, LEAD_ROLES } from "../field/visits";
 import { bytesOf, type IncomingFile, keepFile } from "../files/store";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -112,9 +112,9 @@ export async function expenseMonth(
     people,
     allowances: WORK_TYPES.map((workType) => allowances.find((one) => one.workType === workType) ?? { workType, perDiem: 0, ta: 0 }),
     can: {
-      add: personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy,
-      decide: decide && !me.viewedBy && me.role !== "ceo",
-      setRates: RATE_ROLES.includes(me.role) && !me.viewedBy,
+      add: personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me),
+      decide: decide && !lookingOnly(me) && me.role !== "ceo",
+      setRates: RATE_ROLES.includes(me.role) && !lookingOnly(me),
     },
   };
 }

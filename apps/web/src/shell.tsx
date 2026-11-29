@@ -2,6 +2,7 @@
 // desk, the same menu as a tab bar on a phone.
 
 import { Avatar } from "./account/avatar";
+import { LookingBar } from "./account/acting";
 import { useIdleSignOut } from "./account/idle";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
@@ -305,13 +306,7 @@ export function Shell() {
   const viewer = me.data?.viewedBy;
   return (
     <div className="flex min-h-dvh flex-col">
-      {viewer && (
-        <LookingBar
-          name={me.data?.name ?? ""}
-          role={me.data?.roleLabel ?? ""}
-          viewer={viewer.name}
-        />
-      )}
+      {viewer && me.data && <LookingBar me={me.data} />}
 
       <div className="flex min-w-0 flex-1">
         <aside
@@ -1294,30 +1289,6 @@ function useWide(): boolean {
 }
 
 /** While the CEO (or the Admin) looks as someone: whose screens these are, and the way back. */
-function LookingBar({ name, role, viewer }: { name: string; role: string; viewer: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-4 py-1.5 text-center text-[13px] font-medium text-amber-950 print:hidden">
-      <span>
-        You are looking as <b>{name}</b> ({role}): you see what they see, and nothing can be
-        changed.
-      </span>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await api("/api/auth/view/back", { method: "POST" }).catch(() => undefined);
-          window.location.href = "/";
-        }}
-        className="rounded-md bg-amber-950 px-2.5 py-0.5 text-xs font-semibold text-amber-50 hover:bg-amber-900 disabled:opacity-60"
-      >
-        {busy ? "Going back…" : `Back to ${viewer}`}
-      </button>
-    </div>
-  );
-}
-
 /** The CEO (or the Admin) starts looking as someone, then the app opens as they see it. */
 export async function lookAs(personId: number): Promise<void> {
   await api(`/api/auth/view/${personId}`, { method: "POST" });

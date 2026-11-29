@@ -3,7 +3,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -27,7 +27,7 @@ async function log(tx: Runner, id: number, me: Me, message: string) {
 }
 
 export async function reportComplaint(db: Database, me: Me, input: ComplaintInput): Promise<{ id: number; code: string }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Report it from your own login.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Report it from your own login.");
   if (!KINDS.includes(input.kind)) throw new Refusal(400, "invalid", "Pick what it is about.", "kind");
   const description = input.description?.trim();
   if (!description || description.length < 10) throw new Refusal(400, "invalid", "Say what happened (a few words at least).", "description");

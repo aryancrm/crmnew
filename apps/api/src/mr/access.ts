@@ -7,7 +7,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { rows } from "../db/index";
 import { FIELD_READ_ROLES, FIELD_ROLES, LEAD_ROLES, leads, maySeeField, refuseOffice } from "../field/visits";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -33,7 +33,7 @@ export async function mustUse(db: Runner, me: Me): Promise<MrAccess> {
 
 /** Working one's own field day, in one's own login. */
 export async function mustWork(_db: Runner, me: Me): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   if (!FIELD_ROLES.includes(me.role))
     throw new Refusal(403, "not_allowed", "The field day is worked by the MedReps and their leads.");
   refuseOffice(me);

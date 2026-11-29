@@ -11,7 +11,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { bytesOf, keepFile } from "../files/store";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { iso, type Runner } from "../inventory/service";
 import { readXlsxBytes, type Sheet } from "../reports/xlsx-read";
 import type {
@@ -350,7 +350,7 @@ export async function registerPage(
   const people = slips
     .map((one) => ({ id: one.person.id, name: one.person.name, code: one.person.employeeCode }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const can = { upload: HR_WRITE_ROLES.includes(me.role) && !me.viewedBy };
+  const can = { upload: HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me) };
   if (!pick) return { month, registers, current: null, people, can };
   const file = await registerOf(db, pick.id);
   const sheets = await sheetsOf(file);
@@ -405,7 +405,7 @@ export async function registerPage(
 
 function writer(me: Me) {
   allow(me, HR_WRITE_ROLES, "compare payroll registers");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
 }
 
 /** HR uploads its register for a month; compared at once when the mapping in force fits it. */

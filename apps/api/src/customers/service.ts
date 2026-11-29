@@ -5,7 +5,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { duesSql } from "../finance/dues";
-import { allow, may, onlineDesk, Refusal } from "../http";
+import { allow, may, onlineDesk, Refusal, lookingOnly } from "../http";
 import { addDays, EXPIRING_DAYS, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -970,7 +970,7 @@ export async function saveCustomer(
  *  area may work at a big hospital elsewhere), as the edit window's "Works at" allows. */
 export async function setWorksAt(db: Database, me: Me, doctorId: number, hospitalId: number | null): Promise<void> {
   allow(me, CUSTOMER_ADD_ROLES, "say where a doctor works");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   await db.transaction(async (tx) => {
     const [doctor] = await rows<{ kind: CustomerKind }>(
       tx,

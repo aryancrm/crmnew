@@ -1,9 +1,11 @@
 // What every route shares: the refusal, reading a body, who is asking, who may.
 
+import { sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
+import { logActivity, whereFrom } from "./audit/activity";
 import { SESSION_COOKIE, whoIs } from "./auth/sessions";
 import { type Database, uncounted } from "./db/index";
 import { ROLE_LABEL, type Role } from "./people/roles";
@@ -59,15 +61,22 @@ export function signedInWith(
     const token = getCookie(c, SESSION_COOKIE);
     const me = token ? await whoIs(db, token) : null;
     if (!token || !me) throw new Refusal(401, "signed_out", "Sign in first.");
-    // Looking as someone else is reading only: nothing is changed in their name.
+    // Looking as someone else is reading only: nothing is changed in their name, unless the Admin
+    // typed its own password again to act through the account (docs/PLAN.md 33).
     const reading = c.req.method === "GET" || c.req.method === "HEAD";
     const leaving = ["/api/auth/view/back", "/api/auth/logout"].includes(c.req.path);
-    if (me.viewedBy && !reading && !leaving)
+    const acting = c.req.path.startsWith("/api/auth/act");
+    if (me.viewedBy && !reading && !leaving && !acting && !me.acting)
       throw new Refusal(
         403,
         "viewing",
-        `You are looking as ${me.name}: nothing can be changed. Go back to ${me.viewedBy.name} first.`,
+        me.viewedBy.role === "admin"
+          ? `You are looking as ${me.name}. To change something, press "Act as ${me.name}" at the top and type your own password.`
+          : `You are looking as ${me.name}: nothing can be changed. Go back to ${me.viewedBy.name} first.`,
       );
+    // A change while acting keeps the acting alive (a press is a press).
+    if (me.viewedBy && me.acting && !reading && !acting && me.sessionId)
+      await db.execute(sql`update session set acting_seen = now() where id = ${me.sessionId}`);
     // A one-time password opens one thing: choosing their own. (A hidden screen isn't the guard.)
     if (me.mustChangePassword && !["/api/me", "/api/auth/password"].includes(c.req.path))
       throw new Refusal(403, "password_change", "Choose your own password first.");
@@ -78,6 +87,23 @@ export function signedInWith(
         console.error("attendance: couldn't note", error),
       );
     await next();
+    // Every change, written with who was at the keyboard and through which account. The acting
+    // endpoints and the sign-ins write their own lines; a keep-alive is no change.
+    if (!reading && !acting && !leaving && c.req.path !== "/api/auth/logout") {
+      const status = c.res.status;
+      if (status < 400 || status === 403)
+        await logActivity(db, {
+          kind: "change",
+          what: `${status < 400 ? "" : "Refused: "}${c.req.method} ${c.req.path}`,
+          doerId: me.viewedBy?.id ?? me.id,
+          throughId: me.viewedBy ? me.id : null,
+          sessionId: me.sessionId ?? null,
+          method: c.req.method,
+          path: c.req.path,
+          status,
+          ...whereFrom(c),
+        });
+    }
   });
 }
 
@@ -88,6 +114,10 @@ export const officeMedrep = (me: Me) => me.role === "medrep" && me.channel?.code
 export const onlineDesk = (me: Me) => me.role === "online" || officeMedrep(me);
 export const may = (me: Me, roles: readonly Role[]) =>
   roles.includes(me.role) || (roles.includes("online") && officeMedrep(me));
+
+/** Looking as someone else, and not acting through their account (docs/PLAN.md 33): nothing is
+ *  changed. The Admin acting after its own password again changes things as the account. */
+export const lookingOnly = (me: Me): boolean => Boolean(me.viewedBy) && !me.acting;
 
 /** Refuses unless the person has one of the roles; says who can. */
 export function allow(me: Me, roles: readonly Role[], what: string): void {

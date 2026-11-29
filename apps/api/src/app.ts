@@ -17,6 +17,7 @@ import { z } from "zod";
 import { accountEvent } from "./account/events";
 import { accountRoutes } from "./account/routes";
 import { signUpRoutes } from "./account/sign-up-routes";
+import { ACT_MAX_HOURS, logActivity, whereFrom } from "./audit/activity";
 import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
@@ -379,8 +380,14 @@ export function createApp(db: Database, options: AppOptions) {
     deleteCookie(c, BACK_COOKIE, { path: "/" });
     keepMore(c, kept);
     rememberDevice(c, found);
-    return c.json({ me: await whoIs(db, token) });
+    const me = await whoIs(db, token);
+    await logActivity(db, { kind: "sign_in", what: `Signed in as ${found.name}`, doerId: found.id, sessionId: me?.sessionId, ...whereFrom(c) });
+    return c.json({ me });
   }
+
+  /** A sign-in refused, written with the login typed (never the password). */
+  const refusedSignIn = (c: Context<Env>, who: number | null, typed: string, why: string) =>
+    logActivity(db, { kind: "sign_in_failed", what: `${why} (login "${typed.slice(0, 120)}")`, doerId: who, ...whereFrom(c) });
 
   // ---- A desk's shared screen (Aryan, 19 Nov; back on 27 Nov: "Management, Finance and Dispatch had
   // a common password only, bring it back"). The desks' password, set by the company's Admin in the
@@ -466,7 +473,10 @@ export function createApp(db: Database, options: AppOptions) {
           : eq(sql`lower(${person.email})`, input.email.toLowerCase()),
       )
       .limit(1);
-    if (!found?.active) throw wrong;
+    if (!found?.active) {
+      await refusedSignIn(c, null, input.email, "Unknown or closed login");
+      throw wrong;
+    }
     // Said before any password is checked, so this is no way to test the company's old one.
     if (found.passwordPending)
       throw new Refusal(
@@ -475,7 +485,10 @@ export function createApp(db: Database, options: AppOptions) {
         "This login has no password yet. Use the link in your acceptance email, or ask your administrator for a one-time password.",
         "email",
       );
-    if (!(await passwordRight(found, input.password, getCookie(c, deviceCookie(found.id))))) throw wrong;
+    if (!(await passwordRight(found, input.password, getCookie(c, deviceCookie(found.id))))) {
+      await refusedSignIn(c, found.id, input.email, "Wrong password");
+      throw wrong;
+    }
 
     // Checked only after the password is right, so a wrong page never tells a stranger whose login
     // it is. A right password on the wrong department isn't a wrong try: it opens nothing.
@@ -523,6 +536,16 @@ export function createApp(db: Database, options: AppOptions) {
   // Signing out signs out every account on this browser.
   app.post("/api/auth/logout", async (c) => {
     const token = getCookie(c, SESSION_COOKIE);
+    const leaving = token ? await whoIs(db, token) : null;
+    if (leaving)
+      await logActivity(db, {
+        kind: "sign_out",
+        what: leaving.viewedBy ? `Signed out while looking as ${leaving.name}` : "Signed out",
+        doerId: leaving.viewedBy?.id ?? leaving.id,
+        throughId: leaving.viewedBy ? leaving.id : null,
+        sessionId: leaving.sessionId,
+        ...whereFrom(c),
+      });
     if (token) await endSession(db, token);
     for (const one of moreOf(c)) await endKept(one);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
@@ -627,6 +650,14 @@ export function createApp(db: Database, options: AppOptions) {
   app.post("/api/auth/view/back", signedIn, async (c) => {
     const me = c.get("me");
     if (!me.viewedBy) throw new Refusal(400, "invalid", "You are already yourself.");
+    await logActivity(db, {
+      kind: me.acting ? "act_end" : "look_end",
+      what: me.acting ? `Stopped acting through ${me.name}: went back` : `Stopped looking as ${me.name}`,
+      doerId: me.viewedBy.id,
+      throughId: me.id,
+      sessionId: me.sessionId,
+      ...whereFrom(c),
+    });
     await endSession(db, c.get("token"));
     const back = getCookie(c, BACK_COOKIE);
     const mine = back ? await sessionOf(db, back) : null;
@@ -680,8 +711,87 @@ export function createApp(db: Database, options: AppOptions) {
       path: "/",
       maxAge: 2 * 60 * 60,
     });
-    return c.json({ me: await whoIs(db, token) });
+    const looking = await whoIs(db, token);
+    await logActivity(db, {
+      kind: "look_start",
+      what: `Started looking as ${found.name}`,
+      doerId: me.id,
+      throughId: found.id,
+      sessionId: looking?.sessionId,
+      ...whereFrom(c),
+    });
+    return c.json({ me: looking });
   });
+
+  // ---- Acting through an account (docs/PLAN.md 33, 29 Nov): the Admin, looking as an account, types
+  // its own password again (and its two-step code when it has one on) and may then change things
+  // through it, for a day at most, ended by 15 minutes without a press, a key or a scroll, by going
+  // back or by signing out. The account's own password is never asked. Every change is written in
+  // the activity log with both names: done by the Admin, through the account. ----
+  app.post("/api/auth/act", signedIn, async (c) => {
+    const me = c.get("me");
+    const viewer = me.viewedBy;
+    if (!viewer) throw new Refusal(400, "invalid", "Open the account's screen first.");
+    if (viewer.role !== "admin")
+      throw new Refusal(403, "not_allowed", "Only the Admin acts through an account; everyone else looks.");
+    const input = await readBody(
+      c,
+      z.object({
+        password: z.string().min(1, "Type your own password.").max(200),
+        code: z.string().trim().max(24).optional(),
+      }),
+    );
+    const [row] = await db.select().from(person).where(eq(person.id, viewer.id)).limit(1);
+    if (!row?.active) throw new Refusal(401, "signed_out", "Sign in first.");
+    const where = whereFrom(c);
+    if (!(await passwordRight(row, input.password, getCookie(c, deviceCookie(row.id))))) {
+      await logActivity(db, { kind: "act_refused", what: `Wrong password to act through ${me.name}`, doerId: viewer.id, throughId: me.id, sessionId: me.sessionId, ...where });
+      throw new Refusal(400, "invalid", "That isn't your password.", "password");
+    }
+    if (await twoStepOn(db, row.id)) {
+      if (!input.code) throw new Refusal(400, "invalid", "Enter the code from your authenticator app.", "code");
+      await useCode(db, row.id, input.code);
+    }
+    const until = new Date(Date.now() + ACT_MAX_HOURS * 60 * 60 * 1000);
+    await db.execute(
+      sql`update session set acting_since = now(), acting_seen = now(), expires_at = ${until.toISOString()}::timestamptz where id = ${me.sessionId ?? 0}`,
+    );
+    // The two cookies last as long as the acting may.
+    const back = getCookie(c, BACK_COOKIE);
+    if (back) setCookie(c, BACK_COOKIE, back, { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: ACT_MAX_HOURS * 60 * 60 });
+    setCookie(c, SESSION_COOKIE, c.get("token"), { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: ACT_MAX_HOURS * 60 * 60 });
+    await logActivity(db, { kind: "act_start", what: `Started acting through ${me.name} (${me.roleLabel})`, doerId: viewer.id, throughId: me.id, sessionId: me.sessionId, ...where });
+    return c.json({ me: await whoIs(db, c.get("token")) });
+  });
+
+  /** A press, a key or a scroll while acting keeps it alive; one that came too late says it ended. */
+  app.post("/api/auth/act/alive", signedIn, async (c) => {
+    const me = c.get("me");
+    if (!me.viewedBy || !me.sessionId) return c.json({ acting: null });
+    if (me.acting) {
+      await db.execute(sql`update session set acting_seen = now() where id = ${me.sessionId}`);
+      return c.json({ acting: (await whoIs(db, c.get("token")))?.acting ?? null });
+    }
+    await endActing(c, me, "ended by itself: 15 minutes idle or a day passed");
+    return c.json({ acting: null });
+  });
+
+  app.post("/api/auth/act/stop", signedIn, async (c) => {
+    const me = c.get("me");
+    if (!me.viewedBy) throw new Refusal(400, "invalid", "You are not looking as anyone.");
+    await endActing(c, me, "stopped");
+    return c.json({ me: await whoIs(db, c.get("token")) });
+  });
+
+  /** Back to looking only; written once, when there was acting to end. */
+  async function endActing(c: Context<Env>, me: Me, why: string) {
+    const ended = await rows<{ id: number }>(
+      db,
+      sql`update session set acting_since = null, acting_seen = null where id = ${me.sessionId ?? 0} and acting_since is not null returning id::int as id`,
+    );
+    if (ended.length && me.viewedBy)
+      await logActivity(db, { kind: "act_end", what: `Stopped acting through ${me.name}: ${why}`, doerId: me.viewedBy.id, throughId: me.id, sessionId: me.sessionId, ...whereFrom(c) });
+  }
 
   app.post("/api/auth/password", signedIn, async (c) => {
     const input = await readBody(c, z.object({ current: z.string().max(200), next: z.string() }));

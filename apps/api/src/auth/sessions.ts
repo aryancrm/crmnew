@@ -8,6 +8,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/index";
 import { area, channel, person, session } from "../db/schema";
 import { isRole, ROLE_LABEL } from "../people/roles";
+import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 
 export const SESSION_COOKIE = "sid";
@@ -99,6 +100,21 @@ export async function otherSessionCount(db: Database, personId: number, keep: st
   return found?.n ?? 0;
 }
 
+/** The Admin's acting through an account, while it lasts: a day at most, and 15 minutes without
+ *  a press, a key or a scroll end it (docs/PLAN.md 33). Only the Admin acts; others look. */
+function actingOf(row: {
+  viewerId: number | null;
+  viewerRole: string | null;
+  actingSince: Date | null;
+  actingSeen: Date | null;
+}): Me["acting"] {
+  if (!row.viewerId || row.viewerRole !== "admin" || !row.actingSince || !row.actingSeen) return null;
+  const now = Date.now();
+  const endsBy = row.actingSince.getTime() + ACT_MAX_HOURS * 60 * 60 * 1000;
+  if (now >= endsBy || now - row.actingSeen.getTime() >= ACT_IDLE_MINUTES * 60 * 1000) return null;
+  return { since: row.actingSince.toISOString(), endsBy: new Date(endsBy).toISOString(), idleMinutes: ACT_IDLE_MINUTES };
+}
+
 /** Who is asking, in one query. Null when the token is unknown, expired or the person is off. */
 export async function whoIs(db: Database, token: string): Promise<Me | null> {
   const boss = alias(person, "boss");
@@ -124,6 +140,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       viewerId: viewer.id,
       viewerName: viewer.name,
       viewerRole: viewer.role,
+      actingSince: session.actingSince,
+      actingSeen: session.actingSeen,
       workspace: session.workspace,
       desk: session.desk,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
@@ -221,6 +239,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
         : null,
     reportsTo: row.bossName ? { name: row.bossName, title: row.bossTitle } : null,
     viewedBy: row.viewerId ? { id: row.viewerId, name: row.viewerName ?? "", role: row.viewerRole ?? "" } : null,
+    acting: actingOf(row),
+    sessionId: row.sessionId,
   };
 }
 

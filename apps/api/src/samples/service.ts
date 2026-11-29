@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { keepFile } from "../files/store";
 import type { IncomingFile } from "../files/store";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
@@ -430,7 +430,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
       countedSamples: Boolean(moves?.countedSamples),
       countedGifts: Boolean(moves?.countedGifts),
     },
-    can: { ask: own && FIELD_ROLES.includes(me.role) && !me.viewedBy },
+    can: { ask: own && FIELD_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 

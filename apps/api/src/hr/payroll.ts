@@ -7,7 +7,7 @@
 import { sql } from "drizzle-orm";
 import { ownCompanyName } from "../companies/context";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -370,7 +370,7 @@ export async function payrollMonth(db: Database, me: Me, key: string): Promise<P
   const { slips, noSalary } = released
     ? { slips: released, noSalary: [] as Employee[] }
     : await workOut(db, month);
-  const writer = HR_WRITE_ROLES.includes(me.role) && !me.viewedBy;
+  const writer = HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me);
   const whyNotRelease =
     period.status === "released"
       ? null
@@ -405,7 +405,7 @@ export async function addAdjustment(
   input: PayAdjustmentInput,
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "change payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const month = monthOrRefuse(key);
   const label = clean(input.label);
   if (!label) throw new Refusal(400, "invalid", "Name the line (cash advance, loan…).", "label");
@@ -442,7 +442,7 @@ export async function addAdjustment(
 
 export async function removeAdjustment(db: Database, me: Me, id: number): Promise<void> {
   allow(me, HR_WRITE_ROLES, "change payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   await db.transaction(async (tx) => {
     const [line] = await rows<{ month: string; removed: boolean }>(
       tx,
@@ -467,7 +467,7 @@ export async function releaseMonth(
   key: string,
 ): Promise<{ people: number; net: number }> {
   allow(me, HR_WRITE_ROLES, "release payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const month = monthOrRefuse(key);
   const today = todayManila();
   if (month.to >= today)
