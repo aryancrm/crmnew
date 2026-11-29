@@ -114,7 +114,9 @@ describe("Money received, in the Invoices page's look", () => {
     expect(trs.map((one) => one.split(" | ")[1])).toEqual(["2MG-500020", "2MG-500018", "2MG-500015", "2MG-500015", "2MG-500011"]);
     expect(trs[1]).toContain("29 Nov | 2MG-500018 | Letter Patient DSWD | Marwin Dy | RX Business | Guarantee letter · DSWD | Check · the agency | CHK-1 | Sarla Devi");
     expect(trs[3]).toContain("2MG-500015 | Thirty Days Hospital | Marwin Dy | RX Business | Credit · 30 days | Bank transfer | BDO-1 | Sarla Devi");
-    expect(trs[3]).toMatch(/₱300 \| Part payment · ₱2,000 left$/);
+    // A part payment named the one way every screen names it (29 Nov, R5: it said "Part payment").
+    expect(trs[3]).toMatch(/₱300 \| Part paid · ₱2,000 left$/);
+    expect(text).not.toContain("Part payment");
     expect(trs[4]).toMatch(/₱1,000$/);
     expect(html).not.toContain("2MG-SI-");
   });
@@ -132,5 +134,48 @@ describe("Money received, in the Invoices page's look", () => {
     // Payments received's "?method=" lands on its tab.
     expect(table(page("/finance/received?month=2026-11&method=bank")).trs.map((one) => one.split(" | ")[1])).toEqual(["2MG-500020", "2MG-500015"]);
     expect(table(page("/finance/received?month=2026-11&way=credit")).trs).toHaveLength(2);
+  });
+});
+
+describe("a guarantee letter paid short, its rest let go (29 Nov, R5)", () => {
+  // 2MG-500036 on the copy: the agency's ₱200 a part, then ₱15.59 let go by the company.
+  const letter: MoneyReceived = {
+    ...received,
+    rows: [
+      paid({
+        id: 8, method: "deduction", methodLabel: "Guarantee letter shortfall let go", money: false, amount: 1559, deductionKind: "gl_waived",
+        invoiceId: 36, orderId: 36, orderCode: "2MG-500036", customer: "Short Letter Patient", way: "gl", wayWords: "Guarantee letter · PCSO",
+      }),
+      paid({
+        id: 7, method: "check", methodLabel: "Check", amount: 20000, payer: "agency", invoiceId: 36, orderId: 36, orderCode: "2MG-500036",
+        customer: "Short Letter Patient", way: "gl", wayWords: "Guarantee letter · PCSO", part: { leftThen: 1559, leftNow: 0, letGo: 1559 },
+      }),
+    ],
+    money: 20000,
+    notMoney: 1559,
+    payments: 2,
+  };
+  const render = (path: string) => {
+    const queries = new QueryClient();
+    queries.setQueryData(ME, sarla);
+    queries.setQueryData(["finance", "received", "2026-11"], letter);
+    return words(
+      renderToString(
+        <QueryClientProvider client={queries}>
+          <MemoryRouter initialEntries={[path]}>
+            <MoneyReceivedPage />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+  };
+  it("says the agency's part was settled since by letting the rest go, never paid in full; the let-go is the company's", () => {
+    const text = render("/finance/received?month=2026-11");
+    expect(text).toContain("Part paid · settled since: ₱15.59 let go");
+    expect(text).not.toContain("paid in full");
+    const without = render("/finance/received?month=2026-11&tab=none");
+    expect(without).toContain("Guarantee letter shortfall let go");
+    expect(without).not.toContain("Deducted by the customer");
+    expect(without).toContain("a guarantee letter's rest let go");
   });
 });

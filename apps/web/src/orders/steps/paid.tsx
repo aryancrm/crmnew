@@ -41,18 +41,14 @@ export function PaidStep({
   const letGo = sumOf((payment) => payment.method === "deduction" && payment.deductionKind === "gl_waived");
   const byPatient = sumOf((payment) => payment.method !== "deduction" && payment.payer !== "agency");
   const notCash = sumOf((payment) => ["points", "withholding", "credit", "deduction"].includes(payment.method));
+  // The let-go row names itself ("Guarantee letter shortfall let go"): no "Let go ·" before it.
   const whoOf = (payment: (typeof live)[number]) =>
-    !gl
-      ? ""
-      : payment.method === "deduction"
-        ? payment.deductionKind === "gl_waived"
-          ? "Let go · "
-          : ""
-        : payment.payer === "agency"
-          ? "The agency · "
-          : "The patient · ";
+    !gl || payment.method === "deduction" ? "" : payment.payer === "agency" ? "The agency · " : "The patient · ";
+  // A letter whose rest the company let go is settled, never "Paid" (29 Nov, R5); the road's last
+  // stop and this step say so alike.
+  const settled = invoice?.status === "paid" && letGo > 0;
   return (
-    <StepPanel number={n ?? 6} title="Paid">
+    <StepPanel number={n ?? 6} title={settled ? "Settled" : "Paid"}>
       {!invoice ? (
         <Fact shape="later">
           <b>No invoice yet</b> · it is made when Management approves
@@ -61,7 +57,7 @@ export function PaidStep({
         <>
           {invoice.status === "paid" ? (
             <Fact shape="done">
-              <b>Paid in full</b>
+              <b>{settled ? invoice.state.word : "Paid in full"}</b>
             </Fact>
           ) : (
             <Fact

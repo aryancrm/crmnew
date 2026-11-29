@@ -9,6 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
+import { letGoOf } from "../finance/dues";
 import { iso } from "../inventory/service";
 import { STATUS_LABEL } from "../orders/rules";
 import { mayReadOrder } from "../orders/service";
@@ -57,6 +58,7 @@ export async function caseHistory(
       leadId: number | null;
       medicines: string | null;
       invoiceBalance: number | null;
+      invoiceLetGo: number | null;
       seller: string | null;
     }>(
       db,
@@ -65,7 +67,10 @@ export async function caseHistory(
           (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
           (select (v.total - v.paid)::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
-             order by v.id desc limit 1) as "invoiceBalance"
+             order by v.id desc limit 1) as "invoiceBalance",
+          -- A letter's rest let go: nothing owed reads "Settled", not "Paid" (29 Nov, R5).
+          (select ${letGoOf(sql`v.id`)}::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
+             order by v.id desc limit 1) as "invoiceLetGo"
         from sales_order o
         where o.status <> 'draft' and (o.customer_id in ${customers}
           or o.lead_id in (select l.id from lead l where ${sameCase}))

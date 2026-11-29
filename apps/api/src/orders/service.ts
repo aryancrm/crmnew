@@ -113,7 +113,7 @@ import {
   WITHDRAWN_BY,
 } from "./rules";
 import { customerCredit } from "../finance/credit";
-import { FINANCE_ROLES } from "../finance/rules";
+import { completedLineNow, FINANCE_ROLES } from "../finance/rules";
 import { asksOf, leadsUp } from "./asks";
 import { duesSql } from "../finance/dues";
 import { activeOffers, withOfferLines } from "./offers";
@@ -1885,7 +1885,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           ? null
           : (events.findLast((event) => event.stage === stage.key)?.at ?? null),
     })),
-    events: events.map(({ role, channel, ...event }) => ({ ...event, byRole: roleWord(role, channel) })),
+    // The completed line in today's words: "settled: ₱X let go" where a letter's rest was let go (29 Nov).
+    events: events.map(({ role, channel, ...event }) => ({ ...event, message: completedLineNow(event.message, money.invoice?.letGo ?? 0), byRole: roleWord(role, channel) })),
     steps: steps.map((step) => ({ ...step, label: STATUS_LABEL[step.status] })),
     warehouses: places,
     // The checks Management has approved one by one (19 Nov), with who and when.

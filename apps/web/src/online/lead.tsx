@@ -2696,7 +2696,9 @@ function ClaimSteps({ data }: { data: LeadCase }) {
           <div className="font-semibold text-slate-800">4.3 {agency} pays</div>
           <div className="text-slate-600">
             {data.step.value === "done"
-              ? "Paid."
+              ? letGoOf(data) > 0
+                ? `Settled: ${peso(letGoOf(data))} let go (the agency paid less).`
+                : "Paid."
               : data.can.pay
                 ? "Record the agency's money below when it comes."
                 : "Often months after the claim. When it comes, mark it under GL money (with its proof): Finance confirms it against the bank. If the agency paid less, the patient pays the rest, or Finance lets it go."}
@@ -2711,6 +2713,11 @@ function ClaimSteps({ data }: { data: LeadCase }) {
     </div>
   );
 }
+
+/** What of a guarantee letter's rest the company let go on the case's order (its "Let go" payments):
+ *  the case is then settled, never "Paid" (29 Nov, R5). */
+const letGoOf = (data: LeadCase) =>
+  (data.order?.trail.payments ?? []).filter((payment) => payment.who === "Let go").reduce((sum, payment) => sum + payment.amount, 0);
 
 function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
   const write = useCaseWrite(data.lead.id);
@@ -2779,7 +2786,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
             <dd
               className={`font-semibold tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}
             >
-              {invoice.balance > 0 ? peso(invoice.balance) : "Paid in full"}
+              {/* A letter whose rest the company let go is settled, never paid in full (29 Nov, R5). */}
+              {invoice.balance > 0 ? peso(invoice.balance) : letGoOf(data) > 0 ? invoice.state.word : "Paid in full"}
             </dd>
           </div>
         </dl>
@@ -2791,7 +2799,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
                 <span>
-                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who ? `${payment.who} · ` : ""}
+                  {/* The let-go row names itself ("Guarantee letter shortfall let go"). */}
+                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who && payment.who !== "Let go" ? `${payment.who} · ` : ""}
                   {payment.methodLabel}
                   {payment.reference ? ` · ${payment.reference}` : ""}
                 </span>

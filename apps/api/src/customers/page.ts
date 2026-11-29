@@ -8,8 +8,8 @@ import { may } from "../http";
 import { sql } from "drizzle-orm";
 import { customerCalls } from "../calls/service";
 import { type Database, rows } from "../db/index";
-import { duesSql, glWaitingSql } from "../finance/dues";
-import { invoiceState, METHOD_LABEL } from "../finance/rules";
+import { duesSql, glWaitingSql, letGoOf } from "../finance/dues";
+import { completedLineNow, DEDUCTION_LABEL, invoiceState, METHOD_LABEL, partPaidWords } from "../finance/rules";
 import { addDays, medicineLabel, todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
 import { caseProgress } from "../online/service";
@@ -20,7 +20,7 @@ import { pointsByPhone } from "../points/service";
 import { doctorOrderMoney, doctorOrders, GL_SOURCES } from "../rx/doctors";
 import { seatsInView } from "../team/headquarters";
 import { hqOf } from "../team/hq-name";
-import type { CustomerPage, CustomerSent, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
+import type { CustomerPage, CustomerSent, DeductionKind, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
 import { refillOf } from "./reorders";
 import { customerDetail, letterWay, wayWords } from "./service";
 
@@ -40,9 +40,10 @@ const letterAgencyOfOrderSql = sql`coalesce((select lg.agency from lead lg where
 const noDueDaySql = sql`(v.id is not null and v.status = 'open' and exists (select 1 from invoice i where i.id = v.id and ${glWaitingSql}))`;
 
 /** An invoice's state on this page: invoiceState's, except a letter's the agency hasn't paid yet,
- *  which has no day to be late by (29 Nov). */
-const stateOn = (state: InvoiceState, noDueDay: boolean, paid: number): InvoiceState =>
-  noDueDay ? { word: `${paid > 0 ? "Partly paid · " : ""}Not paid yet`, tone: "info", overdueDays: 0 } : state;
+ *  which has no day to be late by (29 Nov): not paid yet, or a part paid with what is left (a part
+ *  payment named one way everywhere, 29 Nov, R5). */
+const stateOn = (state: InvoiceState, noDueDay: boolean, paid: number, total: number): InvoiceState =>
+  noDueDay ? { word: paid > 0 && total > paid ? partPaidWords(total - paid) : "Not paid yet", tone: "info", overdueDays: 0 } : state;
 
 export async function customerPage(db: Database, me: Me, id: number): Promise<CustomerPage> {
   // The access check: refuses a customer this person may not see.
@@ -80,6 +81,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         letter: boolean;
         agency: string | null;
         noDueDay: boolean;
+        letGo: number;
       }>(
         db,
         sql`select o.id::int as id, o.code, o.status, o.total::int as total, ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
@@ -89,7 +91,8 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
              from order_item i join medicine md on md.id = i.medicine_id where i.order_id = o.id) as items,
           v.id::int as "invoiceId", v.code as "invoiceCode", v.status as "invoiceStatus", v.total::int as "invoiceTotal",
           v.paid::int as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId",
-          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay"
+          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay",
+          coalesce(${letGoOf(sql`v.id`)}, 0)::int as "letGo"
         from sales_order o
         join person m on m.id = o.medrep_id
         join person r on r.id = o.raised_by
@@ -101,10 +104,16 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       // it), its own total before. Paid is what is settled on those bills, less what was given
       // back; it was the listed payments added up, which counted a cancelled order's money and a
       // credit twice and never took a refund off (23 Nov).
-      rows<{ orders: number; bought: number; paid: number; firstAt: string | null; lastAt: string | null }>(
+      rows<{ orders: number; bought: number; paid: number; letGo: number; firstAt: string | null; lastAt: string | null }>(
         db,
         sql`select count(*)::int as orders, coalesce(sum(coalesce(v.total, o.total)), 0)::float8 as bought,
           coalesce(sum(v.paid - v.refunded), 0)::float8 as paid,
+          -- Of it, a guarantee letter's rest the company let go: settled, not paid (29 Nov, R5: "Paid
+          -- ₱215.59" where ₱15.59 was let go).
+          (select coalesce(sum(lp.amount), 0) from payment lp join invoice lv on lv.id = lp.invoice_id
+            join sales_order lo on lo.id = lv.order_id
+            where lo.customer_id = ${id} and lo.status not in ('draft', 'cancelled') and lv.status <> 'cancelled'
+              and lp.active and lp.method = 'deduction' and lp.deduction_kind = 'gl_waived')::float8 as "letGo",
           ${iso("min(o.created_at)")} as "firstAt", ${iso("max(o.created_at)")} as "lastAt"
         from sales_order o left join invoice v on v.order_id = o.id and v.status <> 'cancelled'
         where o.customer_id = ${id} and o.status not in ('draft', 'cancelled')`,
@@ -139,12 +148,14 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         letter: boolean;
         agency: string | null;
         noDueDay: boolean;
+        letGo: number;
       }>(
         db,
         sql`select v.id::int as id, v.code, v.order_id::int as "orderId", o.code as "orderCode",
           ${day("v.issued_on")} as "issuedOn", ${day("v.due_on")} as "dueOn", v.total::int as total, v.paid::int as paid,
           v.status, v.terms, (o.status = 'completed') as delivered, o.payment_days::int as days,
-          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay"
+          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay",
+          ${letGoOf(sql`v.id`)}::int as "letGo"
         from invoice v join sales_order o on o.id = v.order_id
         where v.customer_id = ${id}
         order by v.issued_on desc, v.id desc limit ${LIMIT}`,
@@ -158,10 +169,11 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         invoiceId: number;
         invoiceCode: string;
         by: string;
+        deductionKind: DeductionKind | "retention" | null;
       }>(
         db,
         sql`select p.id::int as id, p.amount::int as amount, p.method, p.reference, ${day("p.paid_on")} as "paidOn",
-          v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by
+          v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, p.deduction_kind as "deductionKind"
         from payment p join invoice v on v.id = p.invoice_id join person b on b.id = p.by_person
         where p.customer_id = ${id} and p.active
         order by p.paid_on desc, p.id desc limit ${LIMIT}`,
@@ -178,10 +190,13 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
             order by l.first_contact_at desc, l.id desc limit ${LIMIT}`,
           )
         : Promise.resolve(null),
-      rows<CustomerPage["events"][number]>(
+      rows<CustomerPage["events"][number] & { letGo: number }>(
         db,
         sql`select e.id::int as id, e.message, coalesce(p.name, 'System') as by, ${iso("e.at")} as at,
-          o.id::int as "orderId", o.code as "orderCode"
+          o.id::int as "orderId", o.code as "orderCode",
+          (select coalesce(sum(lp.amount), 0) from payment lp join invoice lv on lv.id = lp.invoice_id
+            where lv.order_id = o.id and lv.status <> 'cancelled' and lp.active and lp.method = 'deduction'
+              and lp.deduction_kind = 'gl_waived')::int as "letGo"
         from order_event e
         join sales_order o on o.id = e.order_id
         left join person p on p.id = e.by_person
@@ -223,7 +238,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     : [];
 
   const invoiceRows = invoices.map((invoice) => {
-    const state = stateOn(invoiceState(invoice, today), invoice.noDueDay, invoice.paid);
+    const state = stateOn(invoiceState(invoice, today), invoice.noDueDay, invoice.paid, invoice.total);
     return {
       id: invoice.id,
       code: invoice.code,
@@ -238,6 +253,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       // Each row names its way, a guarantee letter one of them (29 Nov).
       way: wayWords(invoice.terms, invoice.days, invoice.letter ? letterWay(invoice.agency) : null),
       noDueDay: invoice.noDueDay,
+      letGo: invoice.letGo,
     };
   });
   // What Zoho's invoices and opening balance still have them owing (their days late too).
@@ -317,7 +333,9 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       zohoDays: zoho?.days ?? 0,
       firstOrderAt: counted[0]?.firstAt ?? null,
       lastOrderAt: counted[0]?.lastAt ?? null,
-      paid: counted[0]?.paid ?? 0,
+      // Paid is what they paid: a letter's rest let go is said apart, never as paid (29 Nov, R5).
+      paid: (counted[0]?.paid ?? 0) - (counted[0]?.letGo ?? 0),
+      letGo: counted[0]?.letGo ?? 0,
     },
     orders: orders.map((order) => {
       const invoice =
@@ -331,11 +349,13 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
                   paid: order.invoicePaid ?? 0,
                   total: order.invoiceTotal ?? 0,
                   delivered: order.status === "completed",
+                  letGo: order.letGo,
                 },
                 today,
               ),
               order.noDueDay,
               order.invoicePaid ?? 0,
+              order.invoiceTotal ?? 0,
             )
           : null;
       return {
@@ -366,12 +386,14 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     }),
     medicines: medicines.map((medicine) => ({ ...medicine, label: medicineLabel(medicine.name, medicine.strength) })),
     invoices: invoiceRows,
-    payments: payments.map((payment) => ({
+    // A guarantee letter's rest let go is the company's, not a deduction of theirs (29 Nov).
+    payments: payments.map(({ deductionKind, ...payment }) => ({
       ...payment,
-      methodLabel: METHOD_LABEL[payment.method],
+      methodLabel: payment.method === "deduction" && deductionKind === "gl_waived" ? DEDUCTION_LABEL.gl_waived : METHOD_LABEL[payment.method],
     })),
     cases,
-    events,
+    // The completed line in today's words where a letter's rest was let go (29 Nov, R5).
+    events: events.map(({ letGo, ...event }) => ({ ...event, message: completedLineNow(event.message, letGo) })),
     points: points ? { balance: points.balance } : null,
     refill,
     calls,

@@ -52,7 +52,9 @@ const TAB_LABEL: Record<InvoiceTab, string> = {
   all: "All",
   unpaid: "Unpaid",
   overdue: "Overdue",
-  paid: "Paid",
+  // Nothing owed: paid in full, or settled where a guarantee letter's rest was let go ("Paid" only
+  // when paid in full, 29 Nov).
+  paid: "Paid & settled",
   cancelled: "Cancelled",
 };
 
@@ -472,9 +474,13 @@ export function Invoice() {
 function InvoicePaper({ data }: { data: InvoiceDetail }) {
   const { invoice, company } = data;
   const own = invoice.invoiceFrom === "2mg";
+  // A guarantee letter whose rest the company let go is settled, never "Paid" (29 Nov, R5).
+  const letGo = invoice.letGo ?? 0;
   const ribbon =
     invoice.status === "paid"
-      ? "Paid"
+      ? letGo > 0
+        ? "Settled"
+        : "Paid"
       : invoice.status === "cancelled"
         ? "Void"
         : invoice.state.overdueDays > 0
@@ -576,9 +582,11 @@ function InvoicePaper({ data }: { data: InvoiceDetail }) {
             <TotalRow label="Returned goods credited" value={`(-) ${plain(invoice.credited)}`} red />
           )}
           <TotalRow label="Total" value={php(invoice.total)} strong />
-          {invoice.paid > 0 && (
-            <TotalRow label="Payment Made" value={`(-) ${plain(invoice.paid)}`} red />
+          {invoice.paid - letGo > 0 && (
+            <TotalRow label="Payment Made" value={`(-) ${plain(invoice.paid - letGo)}`} red />
           )}
+          {/* The rest of a guarantee letter the company let go: not a payment (29 Nov, R5). */}
+          {letGo > 0 && <TotalRow label="Let go (letter paid short)" value={`(-) ${plain(letGo)}`} red />}
           {invoice.refunded > 0 && <TotalRow label="Given back" value={plain(invoice.refunded)} />}
           {invoice.balance < 0 ? (
             <TotalRow label="To give back" value={php(invoice.refundOwed)} strong shaded />

@@ -2,10 +2,13 @@
 // A to Z, in one list, whatever the way: cash on delivery, credit of any days, guarantee letters of
 // every agency (one way like the others, never late on a fixed day) and Zoho's open invoices from
 // before. It replaces Due payments and Customers owe, in the Invoices page's look: tabs with their
-// counts and money (All · Late · Due now · With the rider · Not delivered yet, which is not owed
-// yet), chips by way (and by agency for the letters), one summary line, the search, then the list.
-// All's money is what Invoices, Collections and the CEO call still owed (finance/dues.ts: advance
-// pay not checked yet and cash on delivery not delivered are not owed till then, said apart).
+// counts and money (All · Late · Due · Not due yet · With the rider · Not delivered yet; 29 Nov,
+// R5: a credit order not delivered, or delivered and within its days, isn't "due now"), chips by
+// way (and by agency for the letters), one summary line, the search, then the list. Each row is in
+// one tab. All's money is what Invoices, Collections and the CEO call still owed (finance/dues.ts:
+// advance pay not checked yet and cash on delivery not delivered are not owed till then, said
+// apart); credit and a letter not delivered yet are owed (their days start at delivery), so they
+// are in All and in Not delivered yet, whose cash on delivery is named as not owed yet.
 // - By order: a row an order with one number (the order's; the invoice is on its page), where it
 //   stands, a part payment named, and Record payment (the window says a part payment and asks).
 // - By customer / seller / team: who owes how much, by age, as Customers owe us did; a row opens
@@ -25,24 +28,30 @@ import { RecordPaymentDialog } from "./parts";
 
 type Row = OwedInvoices["rows"][number];
 /** Where a payment still to come stands. */
-export type Stand = "late" | "due" | "rider" | "waiting";
+export type Stand = "late" | "due" | "not_due" | "rider" | "waiting";
 type Tab = "all" | Stand;
 type View = "order" | "customer" | "seller" | "team";
 
-/** Where a row stands: late (past its day), due now, the cash the rider collected at the door for
- *  Finance to record (never late, dues.ts), or cash on delivery not delivered yet (not owed yet). A
- *  credit order not delivered yet is owed (Invoices, Collections and the CEO count it), its days
- *  starting at delivery: due, never late. */
-export const standOf = (row: Row): Stand =>
-  row.state === "late" ? "late" : row.state === "on_delivery" ? "waiting" : row.riderCash > 0 ? "rider" : "due";
+/** Where a row stands, as the server reads it (finance/service.ts owedInvoices, 29 Nov, R5): late
+ *  (past its day); due (its day today, or owed now with no day of its own: a guarantee letter's,
+ *  cash on delivery delivered); not due yet (credit within its days, "To pay by 29 Dec"); the cash
+ *  the rider collected at the door for Finance to record (never late, dues.ts); or not delivered
+ *  yet (cash on delivery, not owed till then; credit and a letter, owed, their days starting at
+ *  delivery). Each row is in one. */
+export const standOf = (row: Row): Stand => (row.stand === "not_delivered" ? "waiting" : row.stand);
+/** Owed now: everything but cash on delivery not delivered yet (the API's totals.owed). */
+const owed = (row: Row) => row.state !== "on_delivery";
 
 export const TABS: { key: Tab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "late", label: "Late" },
-  { key: "due", label: "Due now" },
+  { key: "due", label: "Due" },
+  { key: "not_due", label: "Not due yet" },
   { key: "rider", label: "With the rider" },
   { key: "waiting", label: "Not delivered yet" },
 ];
+/** The tabs' order down the list: late first, the rider's cash and what is not delivered last. */
+const STAND_ORDER: Stand[] = ["late", "due", "not_due", "rider", "waiting"];
 /** The ways money comes; In advance only when something is still owed that way. */
 export const WAYS: { key: PayWay; label: string }[] = [
   { key: "cod", label: "Cash on delivery" },
@@ -57,9 +66,10 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "seller", label: "By seller" },
   { key: "team", label: "By team" },
 ];
-/** Customers owe us' ages: not due yet, then days late. */
+/** Customers owe us' ages: not late (due, not due yet, the rider's, credit not delivered), then days
+ *  late. "Not late", not "Not due yet": that is a tab of its own here (29 Nov, R5). */
 export const AGES = [
-  { key: "now", label: "Not due yet", test: (row: Row) => row.state !== "late" },
+  { key: "now", label: "Not late", test: (row: Row) => row.state !== "late" },
   { key: "d30", label: "1–30 days", test: (row: Row) => row.state === "late" && row.daysLate <= 30 },
   { key: "d60", label: "31–60 days", test: (row: Row) => row.state === "late" && row.daysLate > 30 && row.daysLate <= 60 },
   { key: "d90", label: "61–90 days", test: (row: Row) => row.state === "late" && row.daysLate > 60 && row.daysLate <= 90 },
@@ -70,7 +80,7 @@ type Sum = { n: number; amount: number };
 const sumOf = (rows: Row[]): Sum => ({ n: rows.length, amount: rows.reduce((total, row) => total + row.balance, 0) });
 /** A letter's agency as a filter's key ("PCSO"; "-" when the order names none). */
 const agencyOf = (row: Row) => row.agency || "-";
-const inTab = (tab: Tab) => (row: Row) => (tab === "all" ? standOf(row) !== "waiting" : standOf(row) === tab);
+const inTab = (tab: Tab) => (row: Row) => (tab === "all" ? owed(row) : standOf(row) === tab);
 const ofWay = (way: string | null, agency: string | null) => (row: Row) =>
   (!way || row.way === way) && (!agency || (row.way === "gl" && agencyOf(row) === agency));
 
@@ -78,8 +88,9 @@ const ofWay = (way: string | null, agency: string | null) => (row: Row) =>
  * The page's figures from its rows (already narrowed to a customer, seller or team and the search):
  * each tab's within the way picked, each way's and agency's within the tab picked, and the list
  * itself. Every figure is the list it opens: a tab's = its rows with that chip; a chip's = its rows
- * in that tab. All is what is owed (not delivered yet is not), late, due now and the rider's adding
- * up to it; the ways add up to the tab.
+ * in that tab. All is what is owed: late, due, not due yet, the rider's and the owed part of not
+ * delivered yet (credit and letters) add up to it; that tab's cash on delivery is not owed yet
+ * (`notOwed`, said on the tab). The ways add up to the tab.
  */
 export function collectFigures(rows: Row[], tab: Tab, way: string | null, agency: string | null) {
   const chip = ofWay(way, agency);
@@ -98,6 +109,8 @@ export function collectFigures(rows: Row[], tab: Tab, way: string | null, agency
     agencies,
     list,
     late: sumOf(list.filter((row) => standOf(row) === "late")),
+    // Not delivered yet within the chip: the cash on delivery in it isn't owed yet.
+    notOwed: sumOf(rows.filter(inTab("waiting")).filter(chip).filter((row) => !owed(row))),
   };
 }
 
@@ -143,24 +156,27 @@ function toPayBy(row: Row, today: string): string | null {
   return /^\d+ days?$/.test(row.terms) ? `${row.terms} after delivery` : "After delivery";
 }
 
-/** Where it stands, as a pill; a part payment named beside it (on a phone with what is left; the
- *  table says what is left in its Still owed column, so not twice). */
-function Standing({ row, withLeft }: { row: Row; withLeft?: boolean }) {
+/** Where it stands, as a pill, in its tab's words; a part payment named beside it the one way every
+ *  screen names it: "Part paid · ₱3,226 left" (29 Nov, R5: here it read "Part paid · ₱3,226 of
+ *  ₱5,226"). */
+function Standing({ row }: { row: Row }) {
   const stand = standOf(row);
   const [tone, words] =
     stand === "late"
       ? ["bg-rose-100 text-rose-700", `Late ${days(row.daysLate)}`]
       : stand === "due"
         ? ["bg-amber-100 text-amber-800", "Due"]
-        : stand === "rider"
-          ? ["bg-sky-100 text-sky-800", "With the rider"]
-          : ["bg-slate-100 text-slate-600", "Not delivered yet"];
+        : stand === "not_due"
+          ? ["bg-emerald-50 text-emerald-800", "Not due yet"]
+          : stand === "rider"
+            ? ["bg-sky-100 text-sky-800", "With the rider"]
+            : ["bg-slate-100 text-slate-600", "Not delivered yet"];
   return (
     <span className="flex flex-wrap items-center gap-1">
       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${tone}`}>{words}</span>
       {row.paid > 0 && (
         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-violet-800 ring-1 ring-violet-200">
-          {withLeft ? `Part paid · ${peso(row.balance)} left` : "Part paid"}
+          Part paid · {peso(row.balance)} left
         </span>
       )}
     </span>
@@ -244,7 +260,7 @@ export function MoneyToCollectPage() {
   const figures = collectFigures(narrowed, tab, way, agency);
   const list = [...figures.list].sort(
     (a, b) =>
-      ["late", "due", "rider", "waiting"].indexOf(standOf(a)) - ["late", "due", "rider", "waiting"].indexOf(standOf(b)) ||
+      STAND_ORDER.indexOf(standOf(a)) - STAND_ORDER.indexOf(standOf(b)) ||
       b.daysLate - a.daysLate ||
       (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999") ||
       b.balance - a.balance,
@@ -260,24 +276,34 @@ export function MoneyToCollectPage() {
   const groups = view === "order" ? [] : owedBy(list, view);
   const anyFilter = Boolean(way || agency || q.trim());
 
-  // The list's one line, as Invoices says it: how many, how much still owed, how much of it late.
+  // The list's one line, as Invoices says it: how many, how much, and what it is (each tab's words).
+  const notDelivered = () => {
+    const cod = list.filter((row) => !owed(row)).reduce((total, row) => total + row.balance, 0);
+    const parts = [
+      listed.amount - cod > 0 ? `${peso(listed.amount - cod)} owed, its days counted from delivery` : null,
+      cod > 0 ? `${peso(cod)} cash on delivery, owed once delivered` : null,
+    ].filter(Boolean);
+    return `${orders(listed.n)} · ${peso(listed.amount)} not delivered yet${parts.length ? `: ${parts.join(" · ")}` : ""}`;
+  };
   const summary =
     tab === "waiting"
-      ? `${orders(listed.n)} · ${peso(listed.amount)} not owed yet: owed once delivered`
+      ? notDelivered()
       : tab === "rider"
         ? `${orders(listed.n)} · ${peso(listed.amount)} with the rider: record it once it is in the bank`
         : tab === "late"
           ? `${orders(listed.n)} · ${peso(listed.amount)} late`
           : tab === "due"
-            ? `${orders(listed.n)} · ${peso(listed.amount)} due now`
-            : `${orders(listed.n)} · ${peso(listed.amount)} still owed · ${peso(figures.late.amount)} late`;
+            ? `${orders(listed.n)} · ${peso(listed.amount)} due`
+            : tab === "not_due"
+              ? `${orders(listed.n)} · ${peso(listed.amount)} not due yet: within its days`
+              : `${orders(listed.n)} · ${peso(listed.amount)} still owed · ${peso(figures.late.amount)} late`;
 
   const action = (row: Row) =>
     !canRecord ? null : row.invoiceId < 0 ? (
       <Link to={`/books/invoices/${-row.invoiceId}`} state={from} className="text-[12px] font-semibold text-slate-500 hover:underline">
         Record in Books
       </Link>
-    ) : !row.orderId ? null : standOf(row) === "waiting" ? (
+    ) : !row.orderId ? null : !owed(row) ? (
       <span className="text-[11px] text-slate-400">After delivery</span>
     ) : (
       <Button small variant="primary" onClick={() => setPaying(row)}>
@@ -314,7 +340,8 @@ export function MoneyToCollectPage() {
             label: one.label,
             count: one.n,
             amount: one.amount,
-            note: one.key === "waiting" ? "not owed yet" : undefined,
+            // Its cash on delivery isn't owed till delivered (credit and letters in it are).
+            note: one.key === "waiting" && figures.notOwed.amount > 0 ? `${peso(figures.notOwed.amount)} not owed yet` : undefined,
           }))}
         />
       </PageHead>
@@ -404,11 +431,11 @@ export function MoneyToCollectPage() {
                       </div>
                       <div className="shrink-0 text-right">
                         <div className="font-semibold tabular-nums">{peso(row.balance)}</div>
-                        {row.paid > 0 && <div className="text-[11px] text-slate-500">of {peso(row.total)}</div>}
+                        {row.paid > 0 && <div className="text-[11px] text-slate-500">billed {peso(row.total)}</div>}
                       </div>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-700">
-                      <Standing row={row} withLeft />
+                      <Standing row={row} />
                       <span>{row.wayWords}</span>
                     </div>
                     <div className="mt-1 flex items-end justify-between gap-3">
@@ -464,7 +491,7 @@ export function MoneyToCollectPage() {
                         </td>
                         <td className="num whitespace-nowrap">
                           <span className="font-semibold">{peso(row.balance)}</span>
-                          {row.paid > 0 && <span className="block text-[11px] text-ink-2">of {peso(row.total)}</span>}
+                          {row.paid > 0 && <span className="block text-[11px] text-ink-2">billed {peso(row.total)}</span>}
                         </td>
                         <td className="text-right">{action(row)}</td>
                       </tr>

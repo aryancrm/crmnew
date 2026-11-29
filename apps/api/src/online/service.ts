@@ -9,6 +9,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { refillOf, setRefill } from "../customers/reorders";
 import { areaFor, areaOfCity, phoneKey } from "../customers/service";
 import { type Database, rows } from "../db/index";
+import { letGoSql } from "../finance/dues";
 import { invoiceState } from "../finance/rules";
 import { orderMoney } from "../finance/service";
 import { allow, may, onlineDesk, Refusal } from "../http";
@@ -146,6 +147,8 @@ type LeadRow = {
   invoiceDue: string | null;
   invoicePaid: number | null;
   invoiceTotal: number | null;
+  /** A guarantee letter's rest the company let go on the order's invoice (centavos). */
+  invoiceLetGo: number | null;
   kinds: LeadPaperKind[];
   chatChannel: "messenger" | "email" | null;
   chatAccount: string | null;
@@ -189,7 +192,7 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
   o.code as "orderCode", o.status as "orderStatus", o.total::int as "orderTotal", o.payment_terms as "orderTerms",
   exists (select 1 from order_file pf where pf.order_id = o.id and pf.kind = 'payment_proof' and pf.active) as "orderProof", o.flag_reason as "flagReason", o.courier, o.tracking, o.rider,
   o.delivery_method as method, i.code as "invoiceCode", i.status as "invoiceStatus", i.terms as "invoiceTerms", ${day("i.due_on")} as "invoiceDue",
-  i.paid::int as "invoicePaid", i.total::int as "invoiceTotal",
+  i.paid::int as "invoicePaid", i.total::int as "invoiceTotal", ${letGoSql}::int as "invoiceLetGo",
   (select coalesce(array_agg(distinct f.kind), '{}'::text[]) from lead_file f where f.lead_id = l.id and f.active) as kinds`;
 const leadFrom = sql`from lead l left join person maker on maker.id = l.created_by left join person who on who.id = l.assigned_to
   left join channel_account ca on ca.id = l.chat_account_id left join channel_account site on site.id = l.site_account_id
@@ -254,6 +257,7 @@ function factsOf(row: LeadRow): CaseFacts {
           rider: row.rider,
           method: row.method,
           paid: row.invoiceStatus === "paid",
+          letGo: row.invoiceLetGo ?? 0,
           advance: row.orderTerms === "advance",
           proof: row.orderProof,
         }
@@ -271,7 +275,7 @@ const interestOf = (row: LeadRow) =>
 function cardOf(row: LeadRow): LeadCard {
   const facts = factsOf(row);
   const step = roadStepOf(facts);
-  const { steps, index, words } = stepsOf(row.road, step);
+  const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
   const needed = papersFor(row.road, facts.rxNeeded);
   return {
     id: row.id,
@@ -577,6 +581,8 @@ function journeyOf(row: LeadRow, facts: CaseFacts, step: string): LeadCase["jour
             // What the letter approves, for the "Letter approved" stop (29 Nov, the walk: it said ₱0
             // while the order said ₱215.59; the chart read an amount it was never given).
             amount: row.glAmount,
+            // The rest the company let go: the last stop reads "Settled", not "Paid" (29 Nov, R5).
+            let_go: row.invoiceLetGo ?? 0,
           }
         : null,
     order:
@@ -600,7 +606,7 @@ export async function caseProgress(db: Database, leadId: number) {
   return {
     road: row.road,
     agency: row.agency,
-    step: stepsOf(row.road, step).words,
+    step: stepsOf(row.road, step, facts.order?.letGo ?? 0).words,
     next: nextOf(facts, step),
     journey: journeyOf(row, facts, step),
   };
@@ -889,7 +895,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
   ]);
   const facts = factsOf(row);
   const step = roadStepOf(facts);
-  const { steps, index, words } = stepsOf(row.road, step);
+  const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
   const needed = papersFor(row.road, facts.rxNeeded);
   // Senior / PWD is one road with one ID (18 Nov): its slot holds either card, each file saying
   // which it is; the PWD ID's own slot is left out there.
@@ -930,6 +936,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
               paid: row.invoicePaid ?? 0,
               total: row.invoiceTotal ?? 0,
               delivered: row.orderStatus === "completed",
+              // Settled, not "Paid", when a letter's rest was let go (29 Nov, R5).
+              letGo: row.invoiceLetGo ?? 0,
             },
             todayManila(),
           ),

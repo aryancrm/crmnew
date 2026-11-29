@@ -429,6 +429,13 @@ describe("the order's invoice in place (29 Nov: \"its invoice right there, every
     expect(times(text, "Record payment")).toBe(1);
   });
 
+  it("lets Finance open the invoice once: from the page's head, its Payment part saying when it was made and is due (29 Nov, R5)", () => {
+    const text = words(draw(finance, invoiced(), "/orders/7001?step=finance", withInvoice));
+    expect(text).toContain("Payment");
+    expect(times(text, "Open the invoice")).toBe(1);
+    expect(text).toContain("Invoice | Made 29 Nov 2026 · 2MG Inc.");
+  });
+
   it("says so when its invoice was cancelled with the approval taken back and made good again", () => {
     const again = invoiced();
     again.events = [
@@ -492,5 +499,72 @@ describe("Customer & papers says what is checked for who the customer is (29 Nov
     expect(checkStates(hospital).papers).toEqual({ ok: true, note: "Licence till 3 Mar 2027 · BIR papers · owes nothing" });
     const drugstore = detail({ findings: [], papers: [], paperList: businessPapers(false), order: { customerKind: "drugstore", type: "no_po", customerReview: "ok" } });
     expect(note(drugstore)).toBe("No licence on file · No BIR papers · owes nothing");
+  });
+});
+
+describe("a guarantee letter whose rest was let go reads Settled, never Paid (29 Nov, R5: 2MG-500036)", () => {
+  // Delivered; the agency paid ₱200 of ₱215.59 and Finance let the ₱15.59 go.
+  const payment = (over: Partial<OrderDetail["money"]["payments"][number]>) => ({
+    id: 1, invoiceId: 51, invoiceCode: "2MG-SI-000051", orderId: 7001, orderCode: "2MG-509001", customerId: 92001,
+    customer: "Test Patient One", amount: 20000, method: "check", methodLabel: "Check", reference: "PCSO-1", paidOn: "2026-11-29",
+    note: null, proofId: null, by: "Test Finance", at: "2026-11-29T09:00:00Z", payer: "agency", deductionKind: null, active: true,
+    removedReason: null, ...over,
+  });
+  const settled = detail({
+    order: {
+      status: "completed", statusLabel: "Completed", type: "gl", source: "pcso", total: 21559, paymentTerms: "days", paymentDays: 60,
+      approvedAt: "2026-11-29T01:59:00Z", approvedBy: "Test Manager", customerReview: "ok", shippedAt: "2026-11-29T05:00:00Z",
+      shippedBy: "Test Dispatch", deliveredOn: "2026-11-29", deliveredBy: "Test Dispatch", glAmount: 21559,
+    },
+    findings: [],
+    items: [
+      {
+        id: 1, medicineId: 170, medicine: "Testmed 1mg", sku: "T-1", unit: "pcs", packSize: 1, qty: 1, priceKind: "patient",
+        priceLabel: "Patient", listPrice: 21559, unitPrice: 21559, reason: null, amount: 21559, inStock: 900, lastPrice: null,
+        free: false, relief: false, vat: "exempt", rx: true, offerId: null, cold: false, coldBox: false,
+      },
+    ] as unknown as OrderDetail["items"],
+    stages: [
+      { key: "created", label: "Created", at: "2026-11-29T01:18:35Z" },
+      { key: "approved", label: "Management Approved", at: "2026-11-29T01:59:00Z" },
+      { key: "finance_verified", label: "Finance Verified", at: "2026-11-29T02:30:00Z" },
+      { key: "paid", label: "Paid", at: "2026-11-29T09:00:00Z" },
+    ] as OrderDetail["stages"],
+    events: [
+      ...detail().events,
+      { id: 9, kind: "status", stage: "completed", message: "Completed: delivered, settled: ₱15.59 let go.", by: "Test Finance", byRole: "Finance", at: "2026-11-29T09:00:00Z" },
+    ] as OrderDetail["events"],
+    money: {
+      invoice: {
+        id: 51, code: "2MG-SI-000051", orderId: 7001, orderCode: "2MG-509001", customerId: 92001, customer: "Test Patient One",
+        customerKind: "patient", invoiceFrom: "2mg", invoiceFromLabel: "2MG Inc.", terms: "days", issuedOn: "2026-11-29",
+        dueOn: "2027-01-28", total: 21559, paid: 21559, refunded: 0, balance: 0, status: "paid",
+        state: { word: "Settled · ₱15.59 let go", tone: "good", overdueDays: 0 }, letter: "PCSO", riderCash: 0, letGo: 1559,
+      },
+      payments: [
+        payment({}),
+        payment({ id: 2, amount: 1559, method: "deduction", methodLabel: "Guarantee letter shortfall let go", reference: null, payer: "customer", deductionKind: "gl_waived" }),
+      ],
+      refunds: [],
+    } as unknown as OrderDetail["money"],
+  });
+
+  it("the Money box says what was received, what was let go, and Settled; the road's last stop and the head say Settled", () => {
+    const page = draw(ceo, settled);
+    expect(section(page, "Money")).toContain("Received | ₱200 | Let go (letter paid short) | ₱15.59 | Still owed | Settled");
+    expect(section(page, "Money")).not.toMatch(/\bPaid\b/);
+    // The road's last stop (the phone list says its words in full): Settled, what was let go.
+    expect(words(page)).toContain("Settled | ₱15.59 let go");
+    // The head: the invoice's own words.
+    expect(words(page)).toContain("Settled · ₱15.59 let go");
+    expect(words(page)).not.toContain("Paid in full");
+  });
+
+  it("its last part says Settled with what was let go, never Paid in full; the let-go row names itself once", () => {
+    const text = words(draw(ceo, settled, "/orders/7001?step=paid"));
+    // The part's title, its done mark, the invoice's words.
+    expect(text).toContain("Settled | ✓ | Settled · ₱15.59 let go");
+    expect(text).not.toContain("Paid in full");
+    expect(text).not.toContain("Let go · ");
   });
 });

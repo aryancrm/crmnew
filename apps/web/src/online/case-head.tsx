@@ -274,7 +274,8 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : "Paid"}
+                          {/* Settled where a letter's rest was let go, never "Paid" (29 Nov, R5). */}
+                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : (order.invoiceLetGo ?? 0) > 0 ? "Settled" : "Paid"}
                         </span>
                       )}
                       {current && (

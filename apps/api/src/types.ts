@@ -1834,6 +1834,9 @@ export type InvoiceRow = {
   letter: string | null;
   /** Cash the rider collected at the door that Finance hasn't recorded yet (0 when none). */
   riderCash: number;
+  /** Of what is paid, a guarantee letter's rest the company let go (centavos; 0 when none): the
+   *  invoice is then settled, never "Paid" (Aryan, 29 Nov: "Paid" only when paid in full). */
+  letGo?: number;
 };
 
 export type InvoiceList = {
@@ -3066,6 +3069,9 @@ export type CaseHistory = {
     leadId: number | null;
     medicines: string | null;
     invoiceBalance: number | null;
+    /** Of its invoice, a guarantee letter's rest the company let go (centavos): nothing owed reads
+     *  "Settled", not "Paid" (29 Nov). */
+    invoiceLetGo?: number | null;
     /** Who sold it (the order's MedRep). */
     seller?: string | null;
     /** False: the reader may not open it (another seller's order): listed, not linked. */
@@ -3218,7 +3224,10 @@ export type CustomerPage = CustomerDetail & {
     zohoOverdue: number;
     /** How late Zoho's oldest unpaid amount is (an opening balance counts as a year). */
     zohoDays: number;
+    /** Paid on their bills (money, points, credit, tax withheld), less what was given back; a
+     *  guarantee letter's rest the company let go is not paid: `letGo`, apart (29 Nov). */
     paid: number;
+    letGo?: number;
     firstOrderAt: string | null;
     lastOrderAt: string | null;
   };
@@ -3268,6 +3277,8 @@ export type CustomerPage = CustomerDetail & {
     /** No fixed day to pay by: a guarantee letter's the agency hasn't paid yet (it pays when it
      *  pays; finance/dues.ts `gl_waiting`), so no due day is shown and it is never late. */
     noDueDay?: boolean;
+    /** A guarantee letter's rest the company let go (centavos): settled, not paid in full. */
+    letGo?: number;
   }[];
   payments: {
     id: number;
@@ -4436,8 +4447,9 @@ export type MoneyReceived = {
     way: PayWay;
     wayWords: string;
     /** A part payment: what was still owed right after it, and what is owed now (0: paid since);
-     *  null when it settled the invoice. */
-    part: { leftThen: number; leftNow: number } | null;
+     *  null when it settled the invoice. `letGo`: what of a guarantee letter's rest the company let
+     *  go since (settled, not paid in full; 29 Nov). */
+    part: { leftThen: number; leftNow: number; letGo?: number } | null;
     /** Its invoice was cancelled after (its money is on Refunds owed). */
     cancelled: boolean;
   }[];
@@ -4522,6 +4534,13 @@ export type OwedInvoices = {
     /** late: past its day; due: not yet; on_delivery: cash on delivery, goods not delivered yet;
      *  checking: paid in advance, the money not checked by Finance yet (only in `checking`). */
     state: "late" | "due" | "on_delivery" | "checking";
+    /** Where it stands, as Money to collect's tabs (29 Nov, R5): late (past its day); due (its day
+     *  today, or owed now with no day of its own: a guarantee letter's, cash on delivery delivered);
+     *  not_due (credit within its days, "To pay by 29 Dec"; Zoho's before their day); rider (the
+     *  cash the rider holds for Finance to record); not_delivered (cash on delivery, credit or a
+     *  letter whose goods aren't delivered yet: credit's days start then, cash on delivery isn't owed
+     *  till then). Each row is in one. */
+    stand: "late" | "due" | "not_due" | "rider" | "not_delivered";
     daysLate: number;
     /** Cash on delivery Dispatch noted as collected: how much, who has it, the day noted. Finance
      *  records the payment once it is in the bank. */

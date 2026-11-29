@@ -7,7 +7,7 @@ import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
 import { keepFile } from "../files/store";
 import { releaseCredit } from "./credit";
-import { advanceAtCheckSql, awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
+import { advanceAtCheckSql, awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, letGoSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
 import { customerDetail } from "../customers/service";
@@ -63,6 +63,7 @@ import type {
 import {
   addDays,
   AGE_BUCKETS,
+  completedLine,
   daysBetween,
   dueOn,
   FINANCE_READ_ROLES,
@@ -104,8 +105,7 @@ const invoiceColumns = sql`i.id::int as id, i.code, i.order_id::int as "orderId"
   i.terms, ${day("i.issued_on")} as "issuedOn", ${day("i.due_on")} as "dueOn", i.total::int as total,
   i.paid::int as paid, i.refunded::int as refunded, i.status, (o.status = 'completed') as delivered,
   ${awaitingPaymentSql} as awaiting, ${glOrderSql} as gl, case when ${glOrderSql} then ${glAgencySql} end as "agencyKey",
-  ${riderCashSql}::int as "riderCash",
-  (select coalesce(sum(lp.amount), 0) from payment lp where lp.invoice_id = i.id and lp.active and lp.method = 'deduction' and lp.deduction_kind = 'gl_waived')::int as "letGo"`;
+  ${riderCashSql}::int as "riderCash", ${letGoSql}::int as "letGo"`;
 const invoiceFrom = sql`from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id`;
 
 /** Unpaid and past its due day; cash on delivery is never late before the goods arrive, nor
@@ -133,9 +133,11 @@ const paymentColumns = sql`p.id::int as id, p.invoice_id::int as "invoiceId", i.
   who.name as by, ${iso("p.at")} as at, p.active, p.removed_reason as "removedReason", p.payer, p.deduction_kind as "deductionKind"`;
 const paymentFrom = sql`from payment p join invoice i on i.id = p.invoice_id join sales_order o on o.id = i.order_id
   join customer c on c.id = p.customer_id join person who on who.id = p.by_person`;
-const withMethod = <T extends { method: PaymentRow["method"] }>(row: T) => ({
+/** A payment's way in words; a guarantee letter's rest let go is the company's, never "Deducted by
+ *  the customer" (29 Nov). */
+const withMethod = <T extends { method: PaymentRow["method"]; deductionKind?: PaymentRow["deductionKind"] }>(row: T) => ({
   ...row,
-  methodLabel: METHOD_LABEL[row.method],
+  methodLabel: row.method === "deduction" && row.deductionKind === "gl_waived" ? DEDUCTION_LABEL.gl_waived : METHOD_LABEL[row.method],
 });
 
 const refundColumns = sql`r.id::int as id, r.invoice_id::int as "invoiceId", r.amount::int as amount, r.method, r.reference,
@@ -630,13 +632,14 @@ export async function confirmPayment(
     );
     const due = Math.max(0, (bill?.total ?? order.total) - (bill?.paid ?? 0));
     if (due > 0 || input.amount > 0) payable(input);
+    // In Record payment's words (29 Nov, R5: the two windows behave as one).
     if (input.amount > due)
       throw new Refusal(
         400,
         "invalid",
         due === 0
           ? `${invoice.code} is paid already: confirm with 0.`
-          : `That is more than the ${peso(due)} the customer still pays.`,
+          : `${peso(input.amount - due)} more than the ${peso(due)} still owed: check the amount.`,
         "amount",
       );
     const [proof] = await rows<{ id: number }>(
@@ -1053,19 +1056,14 @@ export async function recordPayment(
       left > 0 ? null : "paid",
     );
     if (left === 0) {
-      const [order] = await rows<{ status: string }>(
+      // Delivered and nothing owed: complete. Paid in full, or settled when a letter's rest was let
+      // go (29 Nov, R5: it read "delivered and paid" on 2MG-500036, ₱15.59 let go).
+      const [order] = await rows<{ status: string; letGo: number }>(
         tx,
-        sql`select status from sales_order where id = ${invoice.orderId}`,
+        sql`select o.status, ${letGoSql}::int as "letGo" from invoice i join sales_order o on o.id = i.order_id where i.id = ${invoice.id}`,
       );
       if (order?.status === "completed")
-        await logEvent(
-          tx,
-          invoice.orderId,
-          me,
-          "status",
-          "Completed: delivered and paid.",
-          "completed",
-        );
+        await logEvent(tx, invoice.orderId, me, "status", completedLine(order.letGo), "completed");
     }
     await settleOrderPoints(tx, invoice.orderId);
   });
@@ -1676,6 +1674,7 @@ export async function moneyReceived(db: Database, me: Me, asked: { month?: strin
       total: number;
       balanceNow: number;
       settledThen: number;
+      letGoNow: number;
     }
   >(
     db,
@@ -1688,7 +1687,7 @@ export async function moneyReceived(db: Database, me: Me, asked: { month?: strin
         case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as "agencyKey",
         case when i.terms = 'days' and o.pay_by is not null then 'by_date' else i.terms end as "termsKey",
         o.payment_days::int as "payDays", i.total::int as total, (i.total - i.paid)::int as "balanceNow",
-        (i.status = 'cancelled') as cancelled,
+        (i.status = 'cancelled') as cancelled, ${letGoSql}::int as "letGoNow",
         -- What was settled on its invoice with it: this payment and those before it, in their order.
         (select coalesce(sum(q.amount), 0) from payment q where q.invoice_id = i.id and q.active
           and (q.paid_on < p.paid_on or (q.paid_on = p.paid_on and q.id <= p.id)))::int as "settledThen"
@@ -1697,16 +1696,18 @@ export async function moneyReceived(db: Database, me: Me, asked: { month?: strin
       where p.active and to_char(p.paid_on, 'YYYY-MM') = ${month}
       order by p.paid_on desc, p.at desc, p.id desc`,
   );
-  const shaped = found.map(({ termsKey, payDays, agencyKey, total, balanceNow, settledThen, ...row }) => {
+  const shaped = found.map(({ termsKey, payDays, agencyKey, total, balanceNow, settledThen, letGoNow, ...row }) => {
     const agency = agencyKey === null ? null : (agencyShort(agencyKey) ?? "");
     const leftThen = Math.max(0, total - settledThen);
     return {
       ...row,
-      methodLabel: METHOD_LABEL[row.method],
+      // A guarantee letter's rest let go is no deduction of the customer's: the company let it go.
+      methodLabel: row.method === "deduction" && row.deductionKind === "gl_waived" ? DEDUCTION_LABEL.gl_waived : METHOD_LABEL[row.method],
       money: !NOT_CASH_SET.has(row.method),
       ...wayOfPaying(termsKey === "by_date" ? "days" : termsKey, payDays, agency, termsKey === "by_date"),
-      // A part payment: the invoice still owed something right after it (a cancelled one owes nothing).
-      part: !row.cancelled && leftThen > 0 ? { leftThen, leftNow: Math.max(0, balanceNow) } : null,
+      // A part payment: the invoice still owed something right after it (a cancelled one owes nothing);
+      // settled since by letting a letter's rest go, it says so (never "paid in full", 29 Nov).
+      part: !row.cancelled && leftThen > 0 ? { leftThen, leftNow: Math.max(0, balanceNow), ...(letGoNow > 0 ? { letGo: letGoNow } : {}) } : null,
     };
   });
   const sumOf = (list: typeof shaped) => list.reduce((sum, row) => sum + row.amount, 0);
@@ -1877,6 +1878,15 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
         case when i.terms = 'cod' and o.status <> 'completed' then 'on_delivery'
              when i.terms = 'days' and o.status <> 'completed' then 'due'
              when i.due_on < ${today}::date and not ${notDueSql} then 'late' else 'due' end as state,
+        -- Money to collect's tabs (29 Nov, R5): not delivered yet (credit and a letter too, their
+        -- days start at delivery; cash on delivery isn't owed till then), the rider's cash, late
+        -- (past its day), not due yet (credit within its days), due (its day today, or owed now with
+        -- no day of its own: a letter's, cash on delivery delivered).
+        case when i.terms in ('cod', 'days') and o.status <> 'completed' then 'not_delivered'
+             when ${riderCashSql} > 0 then 'rider'
+             when i.due_on < ${today}::date and not ${notDueSql} then 'late'
+             when i.terms = 'days' and i.due_on > ${today}::date and not ${glOrderSql} then 'not_due'
+             else 'due' end as stand,
         case when not ${notDueSql} and i.due_on < ${today}::date
              then (${today}::date - i.due_on)::int else 0 end as "daysLate",
         ${riderCashSql}::int as "riderCash",
@@ -1905,6 +1915,7 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
         ${day("d.doc_date")} as "issuedOn", ${day("d.due_date")} as "dueOn", null as "deliveredOn", 'zoho' as "termsKey", null::int as days,
         round(d.total * d.fx_rate)::int as total, round((d.total - d.balance) * d.fx_rate)::int as paid, round(d.balance * d.fx_rate)::int as balance,
         case when d.due_date < ${today}::date then 'late' else 'due' end as state,
+        case when d.due_date < ${today}::date then 'late' when d.due_date > ${today}::date then 'not_due' else 'due' end as stand,
         case when d.due_date < ${today}::date then (${today}::date - d.due_date)::int else 0 end as "daysLate",
         null as "codCash"
       from book_doc d join customer c on c.id = d.customer_id

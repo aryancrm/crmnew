@@ -510,8 +510,12 @@ export function Customer() {
               label: "Paid",
               value: peso(totals.paid),
               tone: "good",
-              // What was paid in the old system isn't kept here; said so, not read as nothing paid.
-              sub: before?.orders ? "in this system" : undefined,
+              // What was paid in the old system isn't kept here; said so, not read as nothing paid. A
+              // guarantee letter's rest the company let go is not paid: said apart (29 Nov, R5).
+              sub:
+                [before?.orders ? "in this system" : null, (totals.letGo ?? 0) > 0 ? `${peso(totals.letGo ?? 0)} let go` : null]
+                  .filter(Boolean)
+                  .join(" · ") || undefined,
             },
             {
               label: "Owed now",
@@ -932,10 +936,13 @@ function Money({ data }: { data: CustomerPage }) {
                   <span className="w-24 text-right text-sm tabular-nums text-slate-700">
                     {peso(invoice.total)}
                   </span>
+                  {/* What is still owed; nothing owed says so once, the pill beside it saying how
+                      (paid, settled with a letter's rest let go, cancelled): never "Paid | Paid"
+                      (29 Nov, R5). */}
                   <span
                     className={`w-24 text-right text-sm font-semibold tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}
                   >
-                    {invoice.balance > 0 ? peso(invoice.balance) : "Paid"}
+                    {invoice.balance > 0 ? peso(invoice.balance) : "Nothing owed"}
                   </span>
                   <span className={`${PILL} ${invoiceTone(invoice.state.tone)}`}>
                     {invoice.state.word}

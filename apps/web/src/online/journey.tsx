@@ -292,7 +292,10 @@ export function LeadJourney({
     paid:
       road === "agency"
         ? settled
-          ? "agency paid"
+          ? // Settled, never "paid", where the company let the rest go (29 Nov, R5).
+            Number(gl?.let_go ?? 0) > 0
+            ? `${peso(Number(gl?.let_go))} let go`
+            : "agency paid"
           : claimed
             ? `waiting for ${agency}`
             : undefined
