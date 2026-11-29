@@ -171,7 +171,7 @@ export function StatementPage() {
         <section className="mt-5 grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
           {(
             [
-              ["Not due yet", data.aging.current, "text-slate-800"],
+              ["Not late", data.aging.current, "text-slate-800"],
               ["1–30 days late", data.aging.d30, "text-amber-700"],
               ["31–60 days late", data.aging.d60, "text-orange-700"],
               ["Over 60 days", data.aging.older, "text-rose-700"],

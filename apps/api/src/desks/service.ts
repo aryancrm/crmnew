@@ -317,8 +317,9 @@ export async function deskReport(
           (select e.by_person from order_event e where e.order_id = st.order_id
             and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
             order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person,
-          (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.entered_at >= st.left_at
-            order by st2.entered_at limit 1) as went,
+          -- The step it went to: a later one (never the step itself, entered and left in one clock tick).
+          (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.id > st.id and st2.entered_at >= st.left_at
+            order by st2.entered_at, st2.id limit 1) as went,
           st.entered_at
         from order_step st join sales_order o on o.id = st.order_id
         where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
@@ -394,8 +395,8 @@ export async function deskPerson(
             (select e.by_person from order_event e where e.order_id = st.order_id
               and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
               order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person,
-            (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.entered_at >= st.left_at
-              order by st2.entered_at limit 1) as went
+            (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.id > st.id and st2.entered_at >= st.left_at
+              order by st2.entered_at, st2.id limit 1) as went
           from order_step st where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
         )
         select o.id::int as id, o.code, c.name as customer, o.total::int as total,

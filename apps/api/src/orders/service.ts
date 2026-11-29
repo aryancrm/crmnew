@@ -115,7 +115,7 @@ import {
 import { customerCredit } from "../finance/credit";
 import { completedLineNow, FINANCE_ROLES } from "../finance/rules";
 import { asksOf, leadsUp } from "./asks";
-import { duesSql } from "../finance/dues";
+import { duesSql, letGoOf } from "../finance/dues";
 import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
@@ -218,7 +218,10 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
           (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
           (select (v.total - v.paid)::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
-             order by v.id desc limit 1) as "invoiceBalance"
+             order by v.id desc limit 1) as "invoiceBalance",
+          -- A letter's rest let go: nothing owed reads "Settled", not "Paid" (29 Nov, R5).
+          (select ${letGoOf(sql`v.id`)}::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
+             order by v.id desc limit 1) as "invoiceLetGo"
         from sales_order o
         where o.status <> 'draft' and ${same} and ${seen(me)}
         order by o.created_at desc, o.id desc limit 50`,

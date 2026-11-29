@@ -9,6 +9,8 @@ import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, day, iso, logMove, putIn, type Runner, takeOut } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
+import { letGoOf } from "../finance/dues";
+import { completedLine } from "../finance/rules";
 import { orderActions, STATUS_LABEL } from "../orders/rules";
 import { settleOrderPoints } from "../points/service";
 import type {
@@ -605,17 +607,19 @@ export async function deliverOrder(
           received_by = ${receivedBy}, delivery_method = coalesce(delivery_method, ${pickup ? "pickup" : null}), updated_at = now()
         where id = ${orderId}`,
     );
-    const [invoice] = await rows<{ code: string; status: string; balance: number; terms: string }>(
+    const [invoice] = await rows<{ code: string; status: string; balance: number; terms: string; letGo: number }>(
       tx,
       // Cash on delivery falls due on delivery; credit counts its days from delivery, not from the
-      // invoice (goods not yet received are never late).
+      // invoice (goods not yet received are never late). The order's live invoice only: one taken
+      // back and made again leaves a cancelled one beside it.
       sql`update invoice set due_on = case
           when terms = 'cod' and status = 'open' then ${input.deliveredOn}::date
           when terms = 'days' and status = 'open'
             then coalesce((select o.pay_by from sales_order o where o.id = ${orderId}),
               ${input.deliveredOn}::date + coalesce((select o.payment_days from sales_order o where o.id = ${orderId}), 0))
           else due_on end
-        where order_id = ${orderId} returning code, status, (total - paid)::int as balance, terms`,
+        where order_id = ${orderId} and status <> 'cancelled'
+        returning code, status, (total - paid)::int as balance, terms, ${letGoOf(sql`invoice.id`)}::int as "letGo"`,
     );
     const cash = input.cod ? await noteCash(tx, me, order, await currentInvoice(tx, orderId), input.cod) : "";
     const collect = cash
@@ -632,7 +636,8 @@ export async function deliverOrder(
       "delivered",
     );
     if (invoice?.status === "paid")
-      await logEvent(tx, orderId, me, "status", "Completed: delivered and paid.", "completed");
+      // Paid in full, or settled when a guarantee letter's rest was let go (29 Nov, R5).
+      await logEvent(tx, orderId, me, "status", completedLine(invoice.letGo ?? 0), "completed");
     // Paid before it arrived: the points are earned now.
     await settleOrderPoints(tx, orderId);
   });

@@ -24,6 +24,7 @@ import type { LeadRoad, LeadSource, Me, OrderStatus, TeamDoctorsMonth, TeamLette
 import { collectionsWhose } from "../sellers/service";
 import { hqOf } from "./hq-name";
 import { agencyMoney } from "./owed";
+import { letGoOf } from "../finance/dues";
 import { teamSeats } from "./service";
 import { ONLINE_DESK, waysOf } from "./ways";
 
@@ -209,6 +210,8 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
       -- said "Done"): its order's step and whether its invoice is paid, the road and the claim.
       l.road, o.status as "orderStatus", (l.claim_sent_on is not null) as "claimSent",
       (select v.status from invoice v where v.order_id = o.id and v.status <> 'cancelled' order by v.id desc limit 1) as "invoiceStatus",
+      -- A letter's rest let go: the case reads "Settled", never "Paid" (29 Nov, R5).
+      (select ${letGoOf(sql`v.id`)}::int from invoice v where v.order_id = o.id and v.status <> 'cancelled' order by v.id desc limit 1) as "invoiceLetGo",
       -- Who may open the case page (the case's own read rule, online/service.ts leadGate).
       l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId", ${headsTeamCase(me)} as team`;
   type CaseRow = {
@@ -232,6 +235,7 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
     orderStatus: OrderStatus | null;
     claimSent: boolean;
     invoiceStatus: string | null;
+    invoiceLetGo: number | null;
     desk: "online" | "pap";
     assignedTo: number | null;
     originPersonId: number | null;
@@ -267,7 +271,7 @@ export async function teamOnlineMonth(db: Database, me: Me): Promise<TeamOnlineM
         proof: false,
       },
     });
-    return stepsOf(one.road, step).words.label;
+    return stepsOf(one.road, step, one.invoiceLetGo ?? 0).words.label;
   };
   // Whether the one looking may open the case page: the same two checks the case page makes
   // (online/service.ts leadGate), so a row opens only what will open.

@@ -549,7 +549,7 @@ const _AGE: {
   label: string;
   color: string;
 }[] = [
-  { key: "current", label: "Not due yet", color: "bg-emerald-500" },
+  { key: "current", label: "Not late", color: "bg-emerald-500" },
   { key: "d30", label: "1–30 days late", color: "bg-amber-400" },
   { key: "d60", label: "31–60 days", color: "bg-orange-500" },
   { key: "d90", label: "61–90 days", color: "bg-rose-500" },
@@ -593,7 +593,7 @@ export function OwedCard({
   const agencyOf = new Map((apart?.agency?.customers ?? []).map((one) => [one.customerId, one]));
   const awaiting = apart?.awaitingCheck;
   const ages = [
-    { label: "Not due yet", color: "bg-emerald-500", amount: data.ages.notDue },
+    { label: "Not late", color: "bg-emerald-500", amount: data.ages.notDue },
     { label: "1–30 days late", color: "bg-amber-400", amount: data.ages.d30 },
     { label: "31–60 days", color: "bg-orange-500", amount: data.ages.d60 },
     { label: "Over 60 days", color: "bg-rose-600", amount: data.ages.older },
