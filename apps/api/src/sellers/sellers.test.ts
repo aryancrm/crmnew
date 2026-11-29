@@ -130,7 +130,7 @@ describe("a Hospital CHC's day", () => {
 });
 
 describe("a guarantee letter's money and the age boxes on Collections (29 Nov)", () => {
-  it("says the agency pays a letter's money, keeps it in the total, and each box lists its own", async () => {
+  it("names a letter's money by its payment way, keeps it in the total, and each box lists its own", async () => {
     // The walk: Javed's "Biggest owers" listed a GL patient's ₱216 as his debt, while the patient's
     // own page says he owes nothing (the agency's money, 26 Nov).
     const [ryan] = await rows<{ id: number; area: number }>(
@@ -155,7 +155,7 @@ describe("a guarantee letter's money and the age boxes on Collections (29 Nov)",
     const mine = (await (await get("ryan", "/api/my/collections?all=1")).json()) as Collections;
     const row = mine.rows.find((one) => one.customer === "GL Words Patient");
     expect(row).toMatchObject({ owed: 21559, glOwed: 21559, glAgency: "PCSO" });
-    expect(row?.note).toBe("The agency pays: PCSO's guarantee letter");
+    expect(row?.note).toBe("Guarantee letter · PCSO");
     // Still the company's to collect: in the total and the boxes.
     expect(mine.buckets.reduce((sum, one) => sum + one.amount, 0)).toBe(mine.total);
     expect(mine.rows.reduce((sum, one) => sum + one.owed, 0)).toBe(mine.total);
@@ -262,7 +262,7 @@ describe("one owed rule: Collections, the team board, a head's letters card (29 
     expect(letters.listed).toBe(letters.rows.length);
     const ours = letters.rows.find((one) => one.customer === "Agency Only Patient");
     expect(ours).toMatchObject({ owed: 27600, glOwed: 21600 });
-    expect(ours?.note).toBe("₱216 of it the agency pays: PCSO's guarantee letter");
+    expect(ours?.note).toBe("₱216 of it: Guarantee letter · PCSO");
     // The head's Guarantee letters card says the same figure (team/health.ts).
     const card = (await (await get("daniel", "/api/team/letters")).json()) as TeamLetters;
     expect(card.due).toBe(letters.agency?.amount);

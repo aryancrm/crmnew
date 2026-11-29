@@ -123,15 +123,6 @@ export function CollectionsPage() {
                 {" · Finance checks the money, not owed till then"}
               </div>
             )}
-            {/* Of the total, the guarantee letters' money: the agencies', not the patients' own. */}
-            {agency.amount > 0 && !gl && (
-              <div className="mt-0.5" title={exactPeso(agency.amount)}>
-                <button type="button" onClick={() => setParam("gl", "1")} className="font-semibold text-violet-800 hover:underline">
-                  Of it {shortPeso(agency.amount)} the agencies pay
-                </button>
-                {` · guarantee letters of ${count(agency.customers)} ${agency.customers === 1 ? "patient" : "patients"}`}
-              </div>
-            )}
           </>
         }
       />

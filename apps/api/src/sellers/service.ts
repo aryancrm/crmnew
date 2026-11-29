@@ -268,13 +268,13 @@ export async function collections(
   // The agencies' money in the total, the same figure as Javed's Guarantee letters card.
   const agency = await agencyMoney(db, whose);
   const flag = (age: number): Collections["rows"][number]["flag"] => (age >= 90 ? "d90" : age >= 75 ? "d75" : age >= 60 ? "d60" : "ok");
-  // A guarantee letter's money in words (29 Nov, the walk: Javed's "Biggest owers" listed a GL
-  // patient's ₱216 as his debt, while the patient's own page says he owes nothing): whose money it is.
+  // How it is paid when it is a guarantee letter: one payment way like the others, named as the
+  // others are ("Guarantee letter · PCSO"; Aryan, 29 Nov: "it is just one way", not a sentence apart).
   const agencyWord = (agency: string | null) => (agency ? (AGENCY_SHORT[agency.toLowerCase()] ?? agency) : null);
   const glNote = (owed: number, glOwed: number, agency: string | null) => {
     if (glOwed <= 0) return null;
-    const whose = agencyWord(agency) ? `${agencyWord(agency)}'s guarantee letter` : "a guarantee letter";
-    return glOwed >= owed ? `The agency pays: ${whose}` : `₱${Math.round(glOwed / 100).toLocaleString("en-PH")} of it the agency pays: ${whose}`;
+    const way = agencyWord(agency) ? `Guarantee letter · ${agencyWord(agency)}` : "Guarantee letter";
+    return glOwed >= owed ? way : `₱${Math.round(glOwed / 100).toLocaleString("en-PH")} of it: ${way}`;
   };
   const withFlags = found.map(({ area, pastDue: _pastDue, glOwed, glAgency, ...row }) => ({
     ...row,
