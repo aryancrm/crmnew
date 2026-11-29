@@ -403,7 +403,7 @@ export async function rewardOrders(db: Runner, accountId: number | null) {
     sql`select o.code, o.status, to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt", o.total::int as total,
         s.paid, s.credited, o.points_used::int as redeemed, (i.total - i.paid)::int as balance, coalesce(l.road = 'gl', false) as gl,
         w.ref as "webRef", acct.key as site,
-        coalesce((select jsonb_agg(jsonb_build_object('name', m.name || coalesce(' ' || m.strength, ''), 'quantity', it.qty)) from order_item it join medicine m on m.id = it.medicine_id where it.order_id = o.id), '[]'::jsonb) as items
+        coalesce((select jsonb_agg(jsonb_build_object('name', medicine_label(m.name, m.strength), 'quantity', it.qty)) from order_item it join medicine m on m.id = it.medicine_id where it.order_id = o.id), '[]'::jsonb) as items
       from sales_order o
       left join points_settlement s on s.order_id = o.id and s.account_id = ${accountId}
       left join invoice i on i.order_id = o.id and i.status <> 'cancelled'

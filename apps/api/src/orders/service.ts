@@ -479,7 +479,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
     : rows<ItemRow>(
         db,
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
-            m.name || coalesce(' ' || m.strength, '') as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
+            medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
             i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
             i.unit_price::int as "unitPrice", i.price_reason as reason, (i.qty * i.unit_price)::int as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", m.cold_chain as cold, m.cold_box as "coldBox",
@@ -1518,7 +1518,7 @@ async function warehouseFill(db: Runner, orderId: number): Promise<OrderDetail["
           select medicine_id, sum(qty)::int as qty from order_item where order_id = ${orderId} group by 1
         )
         select w.id::int as id, w.name, w.is_default as "isDefault",
-          m.name || coalesce(' ' || m.strength, '') as medicine, n.qty as need,
+          medicine_label(m.name, m.strength) as medicine, n.qty as need,
           greatest(0,
             coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
               where s.warehouse_id = w.id and b.medicine_id = n.medicine_id and s.qty > 0
@@ -1667,7 +1667,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     moneyOf(db, [order.customerId], id),
     rows<OrderPick>(
       db,
-      sql`select p.id::int as id, p.order_item_id::int as "itemId", m.name || coalesce(' ' || m.strength, '') as medicine,
+      sql`select p.id::int as id, p.order_item_id::int as "itemId", medicine_label(m.name, m.strength) as medicine,
           p.batch_id::int as "batchId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", w.name as warehouse,
           p.qty::int as qty, m.pack_size::int as "packSize"
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id join warehouse w on w.id = p.warehouse_id
@@ -2317,7 +2317,7 @@ async function saveVersion(
     sql`insert into order_version (order_id, n, kind, by_person, why, lines, total)
       select ${orderId}, coalesce((select max(n) from order_version where order_id = ${orderId}), 0) + 1, ${kind}, ${me.id}, ${why},
         coalesce((select jsonb_agg(jsonb_build_object(
-            'medicineId', i.medicine_id, 'name', m.name || coalesce(' ' || m.strength, ''), 'qty', i.qty,
+            'medicineId', i.medicine_id, 'name', medicine_label(m.name, m.strength), 'qty', i.qty,
             'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price, 'reason', i.price_reason,
             'free', i.free, 'relief', i.relief) order by i.id)
           from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId}), '[]'::jsonb),
@@ -3144,7 +3144,7 @@ export async function reviseOrder(
       free: boolean;
     }>(
       tx,
-      sql`select i.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as name, i.qty::int as qty,
+      sql`select i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
           i.unit_price::int as "unitPrice", i.price_kind as "priceKind", i.free
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${id} order by i.id`,
     );

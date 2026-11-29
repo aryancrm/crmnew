@@ -12,6 +12,7 @@ import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const useMt = () => useQuery({ queryKey: ["mt", "day"], queryFn: () => api<MtDay>("/api/mt/day") });
 const STATE: Record<string, string> = { ok: "On track", due: "Due to reorder", late: "Late", stopped: "Stopped 90 days", lost: "Lost" };
@@ -41,7 +42,7 @@ function ListingDialog({ chains, onClose }: { chains: MtDay["chains"]; onClose: 
             <option value="">Pick</option>
             {(medicines.data?.rows ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.strength ?? ""}
+                {medicineLabel(m.name, m.strength)}
               </option>
             ))}
           </select>

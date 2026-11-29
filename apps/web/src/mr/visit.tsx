@@ -64,6 +64,7 @@ import {
   whereAmI,
 } from "./parts";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const NEAR = 300;
 const objectiveWords = (list: string[]) =>
@@ -424,7 +425,7 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
                             setFind("");
                           }}
                         >
-                          <Plus size={14} /> {one.name} {one.strength}
+                          <Plus size={14} /> {medicineLabel(one.name, one.strength)}
                         </button>
                       </li>
                     ))}

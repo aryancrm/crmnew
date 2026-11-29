@@ -98,7 +98,7 @@ type ItemRow = {
 const itemsOf = (db: Runner, orderId: number) =>
   rows<ItemRow>(
     db,
-    sql`select i.id::int as "itemId", i.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select i.id::int as "itemId", i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
         i.qty::int as qty, m.pack_size::int as "packSize"
       from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId} order by i.id`,
   );
@@ -389,7 +389,7 @@ export async function unpackOrder(
 async function mustBePicked(tx: Runner, orderId: number): Promise<void> {
   const [short] = await rows<{ medicine: string; ordered: number; picked: number }>(
     tx,
-    sql`select m.name || coalesce(' ' || m.strength, '') as medicine, i.qty::int as ordered,
+    sql`select medicine_label(m.name, m.strength) as medicine, i.qty::int as ordered,
         coalesce((select sum(p.qty) from order_pick p where p.order_item_id = i.id and p.active), 0)::int as picked
       from order_item i join medicine m on m.id = i.medicine_id
       where i.order_id = ${orderId}

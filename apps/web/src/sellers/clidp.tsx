@@ -14,6 +14,7 @@ import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction
 import { withUnit } from "../team/switch";
 import { ClidpRoadCard } from "./clidp-road";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const useClidp = () => useQuery({ queryKey: ["clidp", "day"], queryFn: () => api<ClidpDay>("/api/clidp/day") });
 
@@ -49,7 +50,7 @@ function ListingDialog({ accounts, onClose }: { accounts: ClidpDay["accounts"]; 
             <option value="">Pick</option>
             {(medicines.data?.rows ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.strength ?? ""}
+                {medicineLabel(m.name, m.strength)}
               </option>
             ))}
           </select>

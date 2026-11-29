@@ -386,7 +386,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
   const [person] = await rows<{ name: string }>(db, sql`select name from person where id = ${personId}`);
   const held = await rows<SamplesOfPerson["held"][number]>(
     db,
-    sql`select s.kind, b.id::int as "batchId", b.batch_no as "batchNo", m.id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select s.kind, b.id::int as "batchId", b.batch_no as "batchNo", m.id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
         to_char(b.expires_on, 'YYYY-MM-DD') as expires, s.qty::int as qty,
         case when b.expires_on is not null and b.expires_on <= ${today}::date then 'expired'
           when b.expires_on is not null and b.expires_on <= ${today}::date + 90 then 'soon' else 'ok' end as tone
@@ -396,7 +396,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
   const requests = await rows<SamplesOfPerson["requests"][number]>(
     db,
     sql`select r.id::int as id, r.code, r.kind, r.status, r.note, r.reject_reason as "rejectReason", r.asked_at::text as "askedAt",
-        coalesce((select json_agg(json_build_object('medicine', m.name || coalesce(' ' || m.strength, ''), 'qty', (l->>'qty')::int))
+        coalesce((select json_agg(json_build_object('medicine', medicine_label(m.name, m.strength), 'qty', (l->>'qty')::int))
           from jsonb_array_elements(r.lines) l join medicine m on m.id = (l->>'medicineId')::bigint), '[]'::json) as lines
       from sample_request r where r.person_id = ${personId}
         and (r.status in ('submitted', 'approved', 'issued') or to_char(r.asked_at, 'YYYY-MM') = ${month})
@@ -461,7 +461,7 @@ export async function teamSamples(db: Database, me: Me, asked: { month?: string 
   const open = await rows<Omit<TeamSamples["requests"][number], "canDecide" | "canIssue">>(
     db,
     sql`select r.id::int as id, r.code, r.kind, r.status, r.note, p.id::int as "personId", p.name as person, r.asked_at::text as "askedAt",
-        coalesce((select json_agg(json_build_object('medicine', m.name || coalesce(' ' || m.strength, ''), 'qty', (l->>'qty')::int))
+        coalesce((select json_agg(json_build_object('medicine', medicine_label(m.name, m.strength), 'qty', (l->>'qty')::int))
           from jsonb_array_elements(r.lines) l join medicine m on m.id = (l->>'medicineId')::bigint), '[]'::json) as lines
       from sample_request r join person p on p.id = r.person_id
       where r.status in ('submitted', 'approved', 'issued') and ${scope} order by r.asked_at`,

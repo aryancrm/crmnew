@@ -24,7 +24,7 @@ const MOVE_PAGE = 50;
 /** One ledger line with the names a person reads. `m` is the move. */
 const moveColumns = sql`
   m.id::int as id, ${iso("m.at")} as at, m.kind, m.medicine_id::int as "medicineId",
-  med.name || coalesce(' ' || med.strength, '') as medicine, med.unit,
+  medicine_label(med.name, med.strength) as medicine, med.unit,
   b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
   w.name as warehouse, m.qty::int as qty, m.ref, m.note, p.name as by`;
 

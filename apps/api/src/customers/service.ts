@@ -553,7 +553,7 @@ async function standingOf(db: Database, id: number, kind: string): Promise<Custo
     ),
     rows<CustomerDetail["standing"]["clidpRates"][number]>(
       db,
-      sql`select r.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine, r.unit_price::int as "unitPrice",
+      sql`select r.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, r.unit_price::int as "unitPrice",
           r.moq, ${day("r.agreed_on")} as "agreedOn"
         from clidp_rate r join medicine m on m.id = r.medicine_id
         where r.customer_id = ${id} and r.replaced_at is null order by m.name`,

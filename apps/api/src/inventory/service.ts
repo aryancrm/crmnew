@@ -56,7 +56,7 @@ export async function warehouses(db: Runner): Promise<Warehouse[]> {
 function newsQuery(where: SQL): SQL {
   return sql`
     select n.id::int as id, n.medicine_id::int as "medicineId",
-      m.name || coalesce(' ' || m.strength, '') as medicine,
+      medicine_label(m.name, m.strength) as medicine,
       n.kind, n.message, p.name as by, ${iso("n.created_at")} as at
     from stock_news n
     join medicine m on m.id = n.medicine_id

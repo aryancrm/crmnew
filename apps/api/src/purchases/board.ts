@@ -95,7 +95,7 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
             from book_doc d join book_line l on l.doc_id = d.id left join supplier s on s.id = d.supplier_id
             where d.kind in ('purchase_order', 'bill') and d.status not in ('void', 'cancelled', 'draft') and l.medicine_id is not null and coalesce(l.rate, 0) > 0
             order by l.medicine_id, d.doc_date desc, d.id desc)
-        select m.id::int as id, m.name || coalesce(' ' || m.strength, '') as name, m.pack, m.pack_size::int as "packSize",
+        select m.id::int as id, medicine_label(m.name, m.strength) as name, m.pack, m.pack_size::int as "packSize",
           greatest(coalesce(f.qty, 0), 0)::int as free, greatest(-coalesce(f.qty, 0), 0)::int as short,
           m.reorder_level::int as "reorderLevel", coalesce(so.qty, 0)::int as "sold30",
           coalesce(c.qty, 0)::int as coming,
@@ -165,7 +165,7 @@ export async function vendorItems(db: Database, me: Me, id: number): Promise<Ven
   allow(me, COST_ROLES, "see the purchases");
   const items = await rows<VendorItems["items"][number]>(
     db,
-    sql`select l.medicine_id::int as "medicineId", coalesce(m.name || coalesce(' ' || m.strength, ''), l.item_name, l.account) as name,
+    sql`select l.medicine_id::int as "medicineId", coalesce(medicine_label(m.name, m.strength), l.item_name, l.account) as name,
         count(distinct d.id)::int as orders, coalesce(sum(l.qty), 0)::float8 as qty,
         (array_agg(l.rate::float8 order by d.doc_date desc, d.id desc))[1] as "lastRate",
         (array_agg(d.currency order by d.doc_date desc, d.id desc))[1] as currency,

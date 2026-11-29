@@ -10,6 +10,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 export const STAGE: Record<PipelineStage, string> = {
   identified: "Identified", talks: "In talks", agreement: "Agreement signed", dossier: "Dossier in hand",
@@ -143,13 +144,13 @@ function RegistrationDialog({ row, people, onClose }: { row: RegistrationRow | n
             value={form.medicineId}
             onChange={(event) => {
               const m = medicines.data?.rows.find((x) => String(x.id) === event.target.value);
-              setForm({ ...form, medicineId: event.target.value, product: form.product || (m ? `${m.name} ${m.strength ?? ""}`.trim() : "") });
+              setForm({ ...form, medicineId: event.target.value, product: form.product || (m ? medicineLabel(m.name, m.strength) : "") });
             }}
           >
             <option value="">Not in our list yet</option>
             {(medicines.data?.rows ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.strength ?? ""}
+                {medicineLabel(m.name, m.strength)}
               </option>
             ))}
           </select>
@@ -244,7 +245,7 @@ export function PipelineList({ data, only }: { data: RegulatoryDesk; only?: "liv
               <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-semibold text-slate-900">
-                    {p.name} {p.strength} <span className="font-normal text-slate-500">· {[p.partner, p.country].filter(Boolean).join(", ") || "no partner yet"}</span>
+                    {medicineLabel(p.name, p.strength)} <span className="font-normal text-slate-500">· {[p.partner, p.country].filter(Boolean).join(", ") || "no partner yet"}</span>
                   </span>
                   <span className={`text-[11.5px] ${late ? "text-rose-700" : "text-slate-500"}`}>
                     {STAGE[p.stage]}

@@ -371,10 +371,12 @@ export function MedrepHome() {
             to: ordersOf("ready_for_dispatch,packing,shipped", "In fulfilment"),
           },
           {
-            label: "Completed",
+            // Delivered, paid or not (a guarantee letter's waits for the agency): the road says
+            // "Completed" only once paid (29 Nov, the full check). The figure is the same.
+            label: "Delivered",
             value: data?.completed,
             sub: data ? peso(data.completedValue) : null,
-            to: ordersOf("completed", "Completed"),
+            to: ordersOf("completed", "Delivered"),
           },
           { label: "Cancelled", value: data?.cancelled, to: ordersOf("cancelled", "Cancelled") },
           // Not My KPIs' "New customers" (a first order invoiced): the customers he added, by name

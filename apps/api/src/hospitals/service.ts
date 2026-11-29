@@ -119,7 +119,7 @@ export async function hospitalBoard(db: Database, me: Me): Promise<HospitalBoard
     rows<{ customerId: number; medicine: string; status: "requested" | "approved" | "not_approved" | "removed"; onDay: string; doctor: string | null }>(
       db,
       sql`select distinct on (f.customer_id, f.medicine_id) f.customer_id::int as "customerId",
-          m.name || coalesce(' ' || m.strength, '') as medicine, f.status, to_char(f.on_day, 'YYYY-MM-DD') as "onDay", f.doctor
+          medicine_label(m.name, m.strength) as medicine, f.status, to_char(f.on_day, 'YYYY-MM-DD') as "onDay", f.doctor
         from hospital_formulary f join medicine m on m.id = f.medicine_id
         where f.customer_id in (${ids(customerIds)}) order by f.customer_id, f.medicine_id, f.id desc`,
     ),

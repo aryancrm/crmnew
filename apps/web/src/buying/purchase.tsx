@@ -28,6 +28,7 @@ import {
   timeLabel,
   useAction,
 } from "../ui";
+import { medicineLabel } from "../inventory/names";
 
 const number = (text: string) => (text.trim() === "" ? Number.NaN : Number(text.replace(/,/g, "")));
 const centavos = (text: string) => Math.round(number(text) * 100);
@@ -214,7 +215,7 @@ function PurchaseForm({
 
   const medicineName = (medicineId: string) => {
     const medicine = choices.medicines.find((entry) => String(entry.id) === medicineId);
-    return medicine ? `${medicine.name}${medicine.strength ? ` ${medicine.strength}` : ""}` : "";
+    return medicine ? medicineLabel(medicine.name, medicine.strength) : "";
   };
 
   return (
@@ -369,7 +370,7 @@ function PurchaseForm({
                       <option value="">Pick a medicine</option>
                       {choices.medicines.map((medicine) => (
                         <option key={medicine.id} value={medicine.id}>
-                          {medicine.name} {medicine.strength}
+                          {medicineLabel(medicine.name, medicine.strength)}
                           {medicine.pack ? ` · ${medicine.pack}` : ""}
                         </option>
                       ))}

@@ -9,6 +9,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Dialog, PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const BTN = "h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 const PRIMARY = "h-9 rounded-lg bg-brand px-3 text-sm font-semibold text-white disabled:opacity-40";
@@ -88,7 +89,7 @@ function ReportDialog({ onClose, customerId }: { onClose: () => void; customerId
               <option value="">{kind === "side_effect" ? "Pick the medicine…" : "None"}</option>
               {(catalogue.data?.rows ?? []).map((row) => (
                 <option key={row.id} value={row.id}>
-                  {row.name} {row.strength ?? ""}
+                  {medicineLabel(row.name, row.strength)}
                 </option>
               ))}
             </select>

@@ -86,13 +86,13 @@ export async function dispatchBoard(db: Database, me: Me): Promise<DispatchBoard
   const [items, picks, papers] = await Promise.all([
     rows<DispatchCard["items"][number] & { orderId: number }>(
       db,
-      sql`select i.order_id::int as "orderId", m.name || coalesce(' ' || m.strength, '') as name, i.qty::int as qty,
+      sql`select i.order_id::int as "orderId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
           m.pack_size::int as "packSize", m.unit, i.free, m.cold_chain as cold
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id in (${list}) order by i.id`,
     ),
     rows<DispatchCard["picks"][number] & { orderId: number }>(
       db,
-      sql`select p.order_id::int as "orderId", m.name || coalesce(' ' || m.strength, '') as medicine, b.batch_no as "batchNo",
+      sql`select p.order_id::int as "orderId", medicine_label(m.name, m.strength) as medicine, b.batch_no as "batchNo",
           ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id
         where p.active and p.order_id in (${list}) order by p.order_item_id, b.expires_on, p.id`,

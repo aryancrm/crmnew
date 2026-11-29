@@ -97,7 +97,7 @@ export async function listPurchases(db: Database, me: Me): Promise<PurchaseList>
           ${day("p.ordered_on")} as "orderedOn", ${day("p.expected_on")} as "expectedOn",
           (p.state = 'ordered' and p.expected_on < ${today}::date) as late,
           coalesce((
-            select string_agg(m.name || coalesce(' ' || m.strength, '') || ' × ' || l.qty, ', ' order by l.id)
+            select string_agg(medicine_label(m.name, m.strength) || ' × ' || l.qty, ', ' order by l.id)
             from purchase_line l join medicine m on m.id = l.medicine_id
             where l.purchase_id = p.id
           ), '') as lines,
@@ -131,7 +131,7 @@ export async function purchaseDetail(db: Database, me: Me, id: number): Promise<
     rows<PurchaseDetail["lines"][number]>(
       db,
       sql`select l.id::int as id, l.medicine_id::int as "medicineId",
-            m.name || coalesce(' ' || m.strength, '') as medicine,
+            medicine_label(m.name, m.strength) as medicine,
             l.qty::int as qty, l.unit_cost::float8 as "unitCost", l.received_qty::int as "receivedQty",
             b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
             l.goods::int as goods, l.extras::int as extras, l.landed_unit::int as "landedUnit"

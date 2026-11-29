@@ -14,6 +14,7 @@ import { bidDateText, deliveryText } from "./bid-dates";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, Facts, PageHead, PageState, Pill, Problem, peso, Tabs, Tile, useAction } from "../ui";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const PORTAL = { philgeps: "PhilGEPS", ps: "PS-PhilGEPS" } as const;
 const MODE: Record<TenderMode, string> = {
@@ -1134,7 +1135,7 @@ function MakeTenderDialog({ detail, onClose }: { detail: FoundDetail; onClose: (
         <ul className="mt-1 divide-y divide-slate-100 rounded-xl border border-slate-200">
           {detail.lines.map((line) => {
             const draft = drafts[line.id] as Draft;
-            const options = line.candidates.length ? line.candidates.map((one) => ({ id: one.id, name: one.name })) : (catalogue.data?.rows ?? []).map((m) => ({ id: m.id, name: `${m.name} ${m.strength ?? ""}`.trim() }));
+            const options = line.candidates.length ? line.candidates.map((one) => ({ id: one.id, name: one.name })) : (catalogue.data?.rows ?? []).map((m) => ({ id: m.id, name: medicineLabel(m.name, m.strength) }));
             const above = line.abcUnit !== null && draft.price && toCentavos(draft.price) > line.abcUnit;
             return (
               <li key={line.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_6.5rem_7.5rem] sm:items-start">

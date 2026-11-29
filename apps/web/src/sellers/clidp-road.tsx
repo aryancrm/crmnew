@@ -16,6 +16,7 @@ import { exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "../team/switch";
 import { Button, CARD, Dialog, PageHead, PageState, Problem, peso, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 type Row = ClidpRoad["rows"][number];
 
@@ -506,7 +507,7 @@ function RateDialog({ row, onClose }: { row: Row; onClose: () => void }) {
             <option value="">Pick</option>
             {(medicines.data?.rows ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.strength ?? ""}
+                {medicineLabel(m.name, m.strength)}
               </option>
             ))}
           </select>

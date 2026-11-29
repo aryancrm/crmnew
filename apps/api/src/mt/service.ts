@@ -87,7 +87,7 @@ export async function mtDay(db: Database, me: Me): Promise<MtDay> {
     ids.length
       ? rows<MtDay["listings"][number]>(
           db,
-          sql`select l.id::int as id, l.customer_id::int as "customerId", c.name as chain, m.name || coalesce(' ' || m.strength, '') as medicine,
+          sql`select l.id::int as id, l.customer_id::int as "customerId", c.name as chain, medicine_label(m.name, m.strength) as medicine,
               l.branches, l.listed, to_char(l.added_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as since
             from mt_listing l join customer c on c.id = l.customer_id join medicine m on m.id = l.medicine_id
             where l.customer_id in (${chainList})

@@ -127,7 +127,7 @@ export async function listComplaints(db: Database, me: Me, asked: { view?: strin
     db,
     sql`select k.id::int as id, k.code, k.kind, k.serious, k.status, k.description, to_char(k.received_on, 'YYYY-MM-DD') as "receivedOn",
         to_char(k.due_on, 'YYYY-MM-DD') as "dueOn", c.id::int as "customerId", c.name as customer, k.patient_name as "patientName",
-        m.name || coalesce(' ' || m.strength, '') as medicine, k.batch_no as "batchNo", o.id::int as "orderId", o.code as "orderCode",
+        medicine_label(m.name, m.strength) as medicine, k.batch_no as "batchNo", o.id::int as "orderId", o.code as "orderCode",
         r.name as "reportedBy", ow.name as owner, k.owner_id::int as "ownerId", k.fda_ref as "fdaRef", k.outcome,
         coalesce((select json_agg(json_build_object('at', e.at::text, 'message', e.message) order by e.at) from complaint_event e where e.complaint_id = k.id), '[]'::json) as events
       from complaint k join person r on r.id = k.reported_by left join person ow on ow.id = k.owner_id

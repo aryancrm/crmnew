@@ -98,7 +98,7 @@ export async function tenderDetail(db: Database, me: Me, id: number) {
   const [lines, events, bidders] = await Promise.all([
     rows<{ id: number; medicineId: number; medicine: string; qty: number; unitPrice: number }>(
       db,
-      sql`select l.id::int as id, l.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine, l.qty, l.unit_price as "unitPrice"
+      sql`select l.id::int as id, l.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, l.qty, l.unit_price as "unitPrice"
         from tender_line l join medicine m on m.id = l.medicine_id where l.tender_id = ${id} and l.replaced_at is null order by l.id`,
     ),
     rows<{ step: string; note: string | null; by: string; at: string }>(
@@ -307,7 +307,7 @@ export async function moveTender(
     // book's Bidding price, and none where the book has none): the same rule, line by line.
     const [unpriced] = await rows<{ medicine: string }>(
       db,
-      sql`select m.name || coalesce(' ' || m.strength, '') as medicine from tender_line l join medicine m on m.id = l.medicine_id
+      sql`select medicine_label(m.name, m.strength) as medicine from tender_line l join medicine m on m.id = l.medicine_id
         where l.tender_id = ${id} and l.replaced_at is null and l.unit_price = 0 order by l.id limit 1`,
     );
     if (unpriced) throw new Refusal(400, "invalid", `${unpriced.medicine} has no price yet: put it before the price is approved.`);
