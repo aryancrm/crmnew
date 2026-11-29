@@ -16,7 +16,7 @@ import type {
   CustomerPrices,
   Me,
 } from "@2mg/api/types";
-import { listTitle } from "./customers";
+import { CHECK_TITLE, listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -130,7 +130,7 @@ function backWords(me: Me | null | undefined, from: string, kinds: CustomerPage[
   const [path = "", search = ""] = from.split("?");
   const asked = new URLSearchParams(search);
   if (path === "/customers" || path === "/my/area") {
-    if (path === "/customers" && asked.get("review") === "1") return "New customers to check";
+    if (path === "/customers" && asked.get("review") === "1") return CHECK_TITLE;
     return listTitle(me, { mine: path === "/my/area", kindPlural: kinds.find((one) => one.key === asked.get("kind"))?.plural });
   }
   if (path === "/to-call") return toCallTitle(me, asked.get("kind"));
@@ -193,12 +193,15 @@ export function Customer() {
     if (done) await queries.invalidateQueries({ queryKey: ["customers"] });
   }
 
+  // A guarantee-letter patient pays by the letter, named as any way is ("Guarantee letter · PCSO"),
+  // never its order's fixed days (Aryan, 29 Nov: "it is just one way").
   const pays =
-    customer.paymentTerms === "days"
+    customer.letter ??
+    (customer.paymentTerms === "days"
       ? `${customer.paymentDays} days`
       : customer.paymentTerms === "cod"
         ? "On delivery"
-        : "In advance";
+        : "In advance");
   const creditLeft = customer.creditLimit ? Math.max(0, customer.creditLimit - totals.owed) : null;
 
   const missing = !customer.phone || !customer.email || !(customer.address || customer.city);
@@ -649,6 +652,8 @@ function Orders({ data, before }: { data: CustomerPage; before?: number }) {
                   <div className="text-[11px] text-slate-500">
                     MedRep {order.medrep}
                     {order.raisedBy !== order.medrep ? ` · placed by ${order.raisedBy}` : ""}
+                    {/* How it is paid, a guarantee letter one way among the others (29 Nov). */}
+                    {order.way ? ` · ${order.way}` : ""}
                   </div>
                 </div>
                 <span className="w-24 shrink-0 text-right text-sm font-semibold text-slate-900 tabular-nums">
@@ -919,8 +924,10 @@ function Money({ data }: { data: CustomerPage }) {
                       {dayLabel(invoice.issuedOn)} · {invoice.orderCode}
                     </div>
                   </div>
+                  {/* Its way, and the day it is due by (a guarantee letter's the agency hasn't paid
+                      has none: it pays when it pays, 29 Nov). */}
                   <div className="min-w-0 flex-1 text-xs text-slate-500">
-                    Due {dayLabel(invoice.dueOn)}
+                    {[invoice.way, invoice.noDueDay ? null : `Due ${dayLabel(invoice.dueOn)}`].filter(Boolean).join(" · ")}
                   </div>
                   <span className="w-24 text-right text-sm tabular-nums text-slate-700">
                     {peso(invoice.total)}
@@ -1364,11 +1371,13 @@ function Details({ data }: { data: CustomerPage }) {
     ["TIN", customer.tin],
     [
       "Pays",
-      customer.paymentTerms === "days"
-        ? `${customer.paymentDays} days after delivery`
-        : customer.paymentTerms === "cod"
-          ? "Cash on delivery"
-          : "In advance",
+      // A guarantee-letter patient by the letter, never "60 days after delivery" (29 Nov).
+      customer.letter ??
+        (customer.paymentTerms === "days"
+          ? `${customer.paymentDays} days after delivery`
+          : customer.paymentTerms === "cod"
+            ? "Cash on delivery"
+            : "In advance"),
     ],
     ["Credit limit", customer.creditLimit ? peso(customer.creditLimit) : null],
     ["Added by", `${customer.addedBy} · ${timeLabel(customer.addedAt)}`],

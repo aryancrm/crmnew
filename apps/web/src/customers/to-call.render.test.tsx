@@ -122,4 +122,30 @@ describe("a head's patients' refills", () => {
     expect(text).toContain("ON SITE | Rachelle Upao | 2 | 1 | 0 | 1 | 0 | 0 | 0");
     expect(text).toContain("Own line | Javed Shaikh | 0 | 1 | 0 | 0 | 0 | 0 | 0");
   });
+  it("opens the head's own line like every line: its name pressed is a button (29 Nov)", () => {
+    const html = page();
+    expect(html).toMatch(/<button[^>]*>Own line<\/button>/);
+    expect(html).toMatch(/<button[^>]*>TAFT<\/button>/);
+  });
+});
+
+describe("the head's own line, opened by its seller", () => {
+  const own = reorders.areas[2] as Reorders["areas"][number];
+  const queries = new QueryClient();
+  queries.setQueryData(ME, javed);
+  queries.setQueryData(["reorders", "due", null, "patient", "563"], { ...reorders, rows: [], areas: [own] });
+  const text = words(
+    renderToString(
+      <QueryClientProvider client={queries}>
+        <MemoryRouter initialEntries={["/to-call?kind=patient&seller=563"]}>
+          <ToCallPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  );
+  it("names the line it shows, with a way back to every line, and no By seller table under it", () => {
+    expect(text).toContain("Patients' refills | Own line · Javed Shaikh");
+    expect(text).toContain("All areas");
+    expect(text).not.toContain("By seller: whose customers are slipping");
+  });
 });

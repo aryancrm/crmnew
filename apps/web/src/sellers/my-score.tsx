@@ -74,6 +74,12 @@ function listOf(recipe: string, key: string, month: string, person: string | nul
     if (key === "pap") return "/pap";
     if (key === "ccf") return "/rx/doctors";
   }
+  // PAP's own card (29 Nov: her own work as counts): her cases and their letters on PAP cases, the
+  // letter orders and their claims on her Guarantee letters.
+  if (recipe === "pap" && mine) {
+    if (key === "cases" || key === "pap") return "/pap";
+    if (key === "orders" || key === "claims" || key === "paid") return "/finance/gl";
+  }
   return null;
 }
 

@@ -8,7 +8,7 @@ import { may } from "../http";
 import { sql } from "drizzle-orm";
 import { customerCalls } from "../calls/service";
 import { type Database, rows } from "../db/index";
-import { duesSql } from "../finance/dues";
+import { duesSql, glWaitingSql } from "../finance/dues";
 import { invoiceState, METHOD_LABEL } from "../finance/rules";
 import { addDays, medicineLabel, todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
@@ -20,11 +20,29 @@ import { pointsByPhone } from "../points/service";
 import { doctorOrderMoney, doctorOrders, GL_SOURCES } from "../rx/doctors";
 import { seatsInView } from "../team/headquarters";
 import { hqOf } from "../team/hq-name";
-import type { CustomerPage, CustomerSent, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
+import type { CustomerPage, CustomerSent, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
 import { refillOf } from "./reorders";
-import { customerDetail } from "./service";
+import { customerDetail, letterWay, wayWords } from "./service";
 
 const LIMIT = 100;
+
+/** A guarantee letter's order (alias `o`): its type, or a letter case's order (as dues.ts reads it).
+ *  One way of paying among the others (Aryan, 29 Nov: "it is just one way"). */
+const letterOrderSql = sql`(o.order_type = 'gl' or exists (select 1 from lead lg where lg.order_id = o.id and lg.road = 'gl'))`;
+/** Its agency (alias `o`): its case's, else the order's source when that is an agency. */
+const letterAgencyOfOrderSql = sql`coalesce((select lg.agency from lead lg where lg.order_id = o.id and lg.road = 'gl' order by lg.id desc limit 1),
+  case when o.source in (${sql.join(
+    GL_SOURCES.map((one) => sql`${one}`),
+    sql`, `,
+  )}) then o.source end)`;
+/** An invoice (alias `v`, its order `o`) with no fixed day to pay by: a guarantee letter's the agency
+ *  hasn't paid yet (dues.ts `gl_waiting`): the agency pays when it pays, so it is never late. */
+const noDueDaySql = sql`(v.id is not null and v.status = 'open' and exists (select 1 from invoice i where i.id = v.id and ${glWaitingSql}))`;
+
+/** An invoice's state on this page: invoiceState's, except a letter's the agency hasn't paid yet,
+ *  which has no day to be late by (29 Nov). */
+const stateOn = (state: InvoiceState, noDueDay: boolean, paid: number): InvoiceState =>
+  noDueDay ? { word: `${paid > 0 ? "Partly paid · " : ""}Not paid yet`, tone: "info", overdueDays: 0 } : state;
 
 export async function customerPage(db: Database, me: Me, id: number): Promise<CustomerPage> {
   // The access check: refuses a customer this person may not see.
@@ -59,6 +77,9 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         dueOn: string | null;
         leadId: number | null;
         items: { name: string; strength: string | null; qty: number; free: boolean }[] | null;
+        letter: boolean;
+        agency: string | null;
+        noDueDay: boolean;
       }>(
         db,
         sql`select o.id::int as id, o.code, o.status, o.total::int as total, ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
@@ -67,7 +88,8 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
           (select json_agg(json_build_object('name', md.name, 'strength', md.strength, 'qty', i.qty, 'free', i.free) order by i.id)
              from order_item i join medicine md on md.id = i.medicine_id where i.order_id = o.id) as items,
           v.id::int as "invoiceId", v.code as "invoiceCode", v.status as "invoiceStatus", v.total::int as "invoiceTotal",
-          v.paid::int as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId"
+          v.paid::int as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId",
+          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay"
         from sales_order o
         join person m on m.id = o.medrep_id
         join person r on r.id = o.raised_by
@@ -113,11 +135,16 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         status: "open" | "paid" | "cancelled";
         terms: PaymentTerms;
         delivered: boolean;
+        days: number | null;
+        letter: boolean;
+        agency: string | null;
+        noDueDay: boolean;
       }>(
         db,
         sql`select v.id::int as id, v.code, v.order_id::int as "orderId", o.code as "orderCode",
           ${day("v.issued_on")} as "issuedOn", ${day("v.due_on")} as "dueOn", v.total::int as total, v.paid::int as paid,
-          v.status, v.terms, (o.status = 'completed') as delivered
+          v.status, v.terms, (o.status = 'completed') as delivered, o.payment_days::int as days,
+          ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay"
         from invoice v join sales_order o on o.id = v.order_id
         where v.customer_id = ${id}
         order by v.issued_on desc, v.id desc limit ${LIMIT}`,
@@ -196,7 +223,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     : [];
 
   const invoiceRows = invoices.map((invoice) => {
-    const state = invoiceState(invoice, today);
+    const state = stateOn(invoiceState(invoice, today), invoice.noDueDay, invoice.paid);
     return {
       id: invoice.id,
       code: invoice.code,
@@ -208,6 +235,9 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       paid: invoice.paid,
       balance: invoice.status === "cancelled" ? 0 : Math.max(0, invoice.total - invoice.paid),
       state,
+      // Each row names its way, a guarantee letter one of them (29 Nov).
+      way: wayWords(invoice.terms, invoice.days, invoice.letter ? letterWay(invoice.agency) : null),
+      noDueDay: invoice.noDueDay,
     };
   });
   // What Zoho's invoices and opening balance still have them owing (their days late too).
@@ -220,12 +250,13 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
   );
   // What they owe now, counted as the customer list, Collections and the Home count it (28 Nov, the
   // walk: this page alone counted a cash-on-delivery invoice not delivered yet, ₱35.10 on Dr. Walk
-  // Test): cash on delivery and advance pay are owed once delivered or checked (15 Nov), and a
-  // guarantee letter's money is the agency's, not the patient's (26 Nov). Each invoice still shows
-  // below with its own balance.
+  // Test): cash on delivery and advance pay are owed once delivered or checked (15 Nov). A guarantee
+  // letter's order is owed like any other, in the one figure, as Collections lists him (Aryan, 29
+  // Nov: "it is just one way"), but never overdue on a fixed day while the agency hasn't paid (it
+  // pays when it pays). Each invoice still shows below with its own balance and its way.
   const [dues] = await rows<{ owed: number; overdue: number }>(
     db,
-    sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting and not dd.gl_waiting), 0)::float8 as owed,
+    sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting), 0)::float8 as owed,
         coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue
       from ${duesSql(today)} dd where dd.customer_id = ${detail.customer.id}`,
   );
@@ -291,16 +322,20 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     orders: orders.map((order) => {
       const invoice =
         order.invoiceId && order.invoiceStatus
-          ? invoiceState(
-              {
-                status: order.invoiceStatus,
-                terms: order.terms,
-                dueOn: order.dueOn ?? today,
-                paid: order.invoicePaid ?? 0,
-                total: order.invoiceTotal ?? 0,
-                delivered: order.status === "completed",
-              },
-              today,
+          ? stateOn(
+              invoiceState(
+                {
+                  status: order.invoiceStatus,
+                  terms: order.terms,
+                  dueOn: order.dueOn ?? today,
+                  paid: order.invoicePaid ?? 0,
+                  total: order.invoiceTotal ?? 0,
+                  delivered: order.status === "completed",
+                },
+                today,
+              ),
+              order.noDueDay,
+              order.invoicePaid ?? 0,
             )
           : null;
       return {
@@ -325,6 +360,8 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
                 state: invoice,
               }
             : null,
+        // How it is paid, a guarantee letter one way among the others (29 Nov).
+        way: wayWords(order.terms, order.days, order.letter ? letterWay(order.agency) : null),
       };
     }),
     medicines: medicines.map((medicine) => ({ ...medicine, label: medicineLabel(medicine.name, medicine.strength) })),

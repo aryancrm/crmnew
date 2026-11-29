@@ -39,6 +39,10 @@ export function listTitle(me: Me | null | undefined, list: { mine?: boolean; kin
   return list.kindPlural ?? customersMenuName(me) ?? (fieldSeller ? "All my customers" : "Customers");
 }
 
+/** Management's check of the customers a seller added (?review=1), in its menu's words (Aryan, 29
+ *  Nov: "the page says the menu's words"; "New customers" is a first order invoiced, decision 7). */
+export const CHECK_TITLE = "Customers to check";
+
 /** The pattern of the tiles' lines (heights in %): low ticks with a few tall lines, as the wave. */
 const TILE_WAVE = [22, 22, 30, 22, 55, 30, 22, 22, 70, 40, 22, 30, 22, 85, 45, 22, 22, 35, 60, 22, 22, 30, 22, 22];
 
@@ -154,7 +158,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
             <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-ink">
-              {review && !mine ? "New customers to check" : title}
+              {review && !mine ? CHECK_TITLE : title}
             </h1>
             {review ? (
               <p className="mt-0.5 max-w-2xl text-[13px] text-slate-500">
