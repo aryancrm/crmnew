@@ -377,10 +377,12 @@ describe("PAP cases", () => {
     const moved = await lead("jane", id);
     expect(moved.lead.desk).toBe("pap");
     expect(moved.lead.cameFrom?.name).toBe("Jane");
-    // Jane reads it to the end, and can't work it; it left the Online desk's list for hers "with PAP".
+    // Jane reads it to the end, and can't work it; it is on her list "with PAP", and still on the
+    // Online desk's list, marked PAP's: the desk's enquiry still (Aryan, 29 Nov: "PAP is only a way
+    // orders come").
     expect(moved.can.work).toBe(false);
     expect((await post("jane", `/api/leads/${id}/note`, { message: "hi" })).status).toBe(403);
-    expect((await read<LeadDesk>("jane", "/api/leads?queue=all")).cards.map((card) => card.id)).not.toContain(id);
+    expect((await read<LeadDesk>("jane", "/api/leads?queue=all")).cards.find((card) => card.id === id)?.desk).toBe("pap");
     const withPap = await read<LeadDesk>("jane", "/api/leads?desk=pap&queue=all");
     expect(withPap.cards.map((card) => card.id)).toContain(id);
     expect(withPap.can.add).toBe(false);

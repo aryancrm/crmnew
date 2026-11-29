@@ -2447,6 +2447,9 @@ export type LeadCard = {
   /** The medicines asked for, in one line. */
   interest: string | null;
   owner: string | null;
+  /** Which desk works it now: on the Online desk's list, "pap" is an enquiry it handed to PAP
+   *  (still the desk's enquiry, 29 Nov; PAP works it). */
+  desk?: "online" | "pap";
   step: RoadStepWords;
   stepIndex: number;
   steps: RoadStepWords[];

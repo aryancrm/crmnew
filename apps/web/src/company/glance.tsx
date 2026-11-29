@@ -248,7 +248,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           </p>
           {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
           {data.enquiries.pap ? (
-            <Link to="/pap?queue=all" className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
+            <Link to={`/pap?queue=all&only=apart&month=${data.today.slice(0, 7)}`} className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
               + {counted(data.enquiries.pap, "PAP case")} this month →
             </Link>
           ) : null}

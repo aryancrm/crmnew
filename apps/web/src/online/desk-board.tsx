@@ -182,7 +182,7 @@ function BoardCard({ card }: { card: LeadCard }) {
         <span
           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${road.bg} ${road.text} ${road.border}`}
         >
-          {card.road === "gl" ? `GL${agency ? ` (${agency})` : ""}` : road.label}
+          {card.road === "gl" ? `Guarantee letter${agency ? ` · ${agency}` : ""}` : road.label}
         </span>
         <span className="max-w-[140px] truncate text-[10px] font-semibold text-slate-600">
           {card.sourceLabel}

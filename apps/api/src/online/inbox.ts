@@ -20,6 +20,7 @@ import type {
   Me,
 } from "../types";
 import { chatOf, mayAnswer } from "./conversation";
+import { leadGate } from "./service";
 import { mailSink, pullMailbox, replyByEmail } from "./email";
 import {
   appSecrets,
@@ -108,9 +109,10 @@ export async function inboxCount(db: Database, me: Me): Promise<{ needs: number;
 
 /** The whole conversation: every case on it (theirs and ours), with the desk's notes. */
 export async function chatThread(db: Database, me: Me, leadId: number): Promise<ChatThread> {
-  // The desk reads every conversation; the PAP person their own cases' (26 Nov).
+  // The desk reads every conversation; the PAP person their own cases' (26 Nov); whoever may read
+  // the case reads its conversation too (a head or a team lead their people's cases, 29 Nov).
   if (!may(me, LEAD_READ_ROLES) && !(await mayAnswer(db, me, leadId)))
-    allow(me, LEAD_READ_ROLES, "read a conversation");
+    await leadGate(db, me, leadId, "read", "read a conversation");
   const chat = await chatOf(db, leadId);
   if (!chat) throw new Refusal(404, "not_found", "This case has no conversation.");
   const [messages, notes, [lead]] = await Promise.all([

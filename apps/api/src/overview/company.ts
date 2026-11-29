@@ -9,6 +9,7 @@ import { type Database, rows } from "../db/index";
 import { allow } from "../http";
 import { attendanceToday } from "../hr/attendance";
 import { addDays, todayManila } from "../inventory/rules";
+import { deskEnquirySql, waitsForAnswerSql } from "../online/desk";
 import { periodFacts } from "../sales/rules";
 import { NO_HQ_ROW, sheetChannelSales } from "../sales/service";
 import type { CompanyGlance, Me } from "../types";
@@ -88,21 +89,24 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
     ),
     // The Online desk's enquiries, the ones its list (/leads) shows, by the day they first came in as
     // the list's month does (29 Nov, the full check: "Enquiries this month 16" counted 7 PAP referral
-    // cases its list of 9 doesn't have). PAP's cases are counted apart, with their own list.
+    // cases its list of 9 doesn't have). An enquiry the desk handed to PAP is still the desk's
+    // (Aryan, 29 Nov: "PAP is only a way orders come"), in its list too (online/desk.ts); PAP's own
+    // cases (the MedReps' referrals, the ones PAP opened) are counted apart, with their own list.
     rows<{ source: string; count: number }>(
       db,
-      sql`select coalesce(nullif(chat_channel, ''), nullif(source, ''), 'Other') as source, count(*)::int as count from lead
-        where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
+      sql`select coalesce(nullif(l.chat_channel, ''), nullif(l.source, ''), 'Other') as source, count(*)::int as count from lead l
+        where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
     ),
     rows<{ all: number; waiting: number; ordered: number; month: number; pap: number }>(
       db,
-      sql`select count(*) filter (where desk = 'online')::int as all,
-          count(*) filter (where desk = 'online' and state = 'open' and awaiting_reply)::int as waiting,
-          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date
-            and exists (select 1 from sales_order o where o.id = lead.order_id and o.status not in ('draft', 'cancelled')))::int as ordered,
-          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month,
-          count(*) filter (where desk = 'pap' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as pap
-        from lead`,
+      sql`select count(*) filter (where ${deskEnquirySql("l")})::int as all,
+          -- Waiting for the desk's answer now (a case typed by hand and left at New too, 29 Nov).
+          count(*) filter (where l.desk = 'online' and ${waitsForAnswerSql("l")})::int as waiting,
+          count(*) filter (where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date
+            and exists (select 1 from sales_order o where o.id = l.order_id and o.status not in ('draft', 'cancelled')))::int as ordered,
+          count(*) filter (where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month,
+          count(*) filter (where l.desk = 'pap' and not ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as pap
+        from lead l`,
     ),
     rows<{ status: string; count: number }>(
       db,

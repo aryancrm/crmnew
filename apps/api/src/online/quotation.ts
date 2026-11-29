@@ -22,6 +22,7 @@ import { companyInfo } from "../settings/service";
 import type { CompanyInfo, LeadCase, Me } from "../types";
 import { replyByEmail, sendOnCase, startEmailThread } from "./email";
 import { replyOnMessenger } from "./messenger";
+import { AGENCY_SHORT } from "./journey";
 import { LEAD_READ_ROLES, LEAD_WORK_ROLES } from "./rules";
 import { leadCase, leadGate, quoteSent } from "./service";
 
@@ -325,8 +326,10 @@ export async function drawQuotation(s: QuotationSnapshot): Promise<Uint8Array> {
     ...(s.to !== s.patient ? ([["For", s.to]] as [string, string][]) : []),
     ["Contact", s.contact],
     ...(s.address ? ([["Address", s.address]] as [string, string][]) : []),
+    // A guarantee letter is one way to pay, named as the others (Aryan, 29 Nov: "Guarantee letter ·
+    // PCSO", no sentences of its own).
     ...(s.road === "gl"
-      ? ([["Assistance", `Guarantee letter, ${AGENCY[s.agency ?? ""] ?? "agency"}`]] as [
+      ? ([["Pays by", `Guarantee letter${s.agency ? ` · ${AGENCY_SHORT[s.agency] ?? s.agency.toUpperCase()}` : ""}`]] as [
           string,
           string,
         ][])
@@ -421,7 +424,7 @@ export async function drawQuotation(s: QuotationSnapshot): Promise<Uint8Array> {
     sum("Total", money(s.total));
     sum(`Less ${s.points.toLocaleString("en-PH")} points`, `-${money(s.points * 100)}`);
     sum("Amount to pay", money(s.toPay), true);
-  } else sum(s.road === "gl" ? "Total (to the agency)" : "Total", money(s.total), true);
+  } else sum("Total", money(s.total), true);
 
   // The terms.
   y += 18;
@@ -429,9 +432,7 @@ export async function drawQuotation(s: QuotationSnapshot): Promise<Uint8Array> {
     `Valid for ${s.validityDays} days from ${s.date}. Prices may change after that without notice.`,
     s.road === "senior" || s.road === "pwd"
       ? "The VAT exemption and the 20% discount are for the patient named, against their senior citizen's or PWD's ID and prescription."
-      : s.road === "gl"
-        ? "For the guarantee letter: the agency pays the amount it approves; the patient pays any part it doesn't cover."
-        : "",
+      : "",
     "Prescription medicines are released only against a valid prescription.",
   ].filter(Boolean);
   for (const term of terms)

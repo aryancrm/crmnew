@@ -223,7 +223,7 @@ export function LeadPage() {
       key: "pay",
       number: "4",
       label: gl ? "Claim & payment" : "Payment & follow-up",
-      who: gl ? "The claim · the agency pays (PAP marks it, Finance confirms)" : "Money in · the refill reminder",
+      who: gl ? "The claim · PAP marks the money in, Finance confirms" : "Money in · the refill reminder",
     },
   ];
   const roadLock = orderLive
@@ -2178,12 +2178,16 @@ function PlacedOrder({
   const gl = data.lead.road === "gl";
   const { trail } = order;
   const check = trail.check;
+  // A guarantee letter is one way to pay, named as the others (Aryan, 29 Nov: "Guarantee letter ·
+  // PCSO", no sentences of its own).
   const pays =
     order.terms === "cod"
       ? "Cash on delivery"
       : order.terms === "advance"
         ? "Paid in advance"
-        : "Billed to the agency";
+        : gl
+          ? `Guarantee letter${data.lead.agency ? ` · ${AGENCIES.find((one) => one.key === data.lead.agency)?.short ?? data.lead.agency.toUpperCase()}` : ""}`
+          : "On the customer's terms";
   const delivered = order.status === "completed";
   const stopped = check.state === "held" || check.state === "sent_back";
   const paidAhead =
@@ -2287,7 +2291,9 @@ function PlacedOrder({
                   : "checks the payment"
                 : order.terms === "cod"
                   ? "cash on delivery: checks what they owe"
-                  : "checks the agency's bill"
+                  : gl
+                    ? "guarantee letter: checks what is billed"
+                    : "checks what they owe"
             }
           />
         ) : trail.finance.state === "held" ? (
@@ -2447,7 +2453,7 @@ function CaseRoute({
   const steps = [
     "Management approves",
     gl
-      ? "Finance checks the agency's bill"
+      ? "Finance checks what is billed"
       : pay === "advance"
         ? "Finance checks the payment"
         : pay === "cod" || pay === "terms"
@@ -2539,7 +2545,7 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
                 </li>
               )}
               <li className="mt-1 flex justify-between border-t border-slate-200 pt-1.5 font-bold">
-                <span>{gl ? "Billed to the agency" : "To pay"}</span>
+                <span>{gl ? "Total" : "To pay"}</span>
                 <span className="tabular-nums">
                   {peso(data.quote.total + fee - (gl ? 0 : data.points.toUse * 100))}
                 </span>
