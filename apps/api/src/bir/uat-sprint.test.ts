@@ -469,4 +469,72 @@ describe("Step 2A Finance UAT Sprint workflows", () => {
     expect(invEntries.some((e) => e.debit === bigTotal)).toBe(true);
     expect(entries.some((e) => e.kind === "crm_payment" && e.debit === bigCharge)).toBe(true);
   });
+
+  it("enforces Sir Mel's TAMP withholding rule on local bills/expenses (must pick ATC or no-withholding reason)", async () => {
+    const vRes = await postJson("fiona", "/api/books/vendors", {
+      name: "Local TAMP Vendor",
+      company: "Local TAMP Vendor Corp",
+      tin: "000-888-999-00000",
+      country: "Philippines",
+      billingAddress: "Pasig City",
+      currency: "PHP",
+    });
+    expect(vRes.status).toBe(200);
+    const vendorId = ((await vRes.json()) as { id: number }).id;
+
+    // Missing both ATC and noWithholdingReason on a local bill -> refused (400) by Sir Mel's TAMP rule
+    const refused = await postJson("fiona", "/api/books/bill/new", {
+      supplierId: vendorId,
+      number: "TAMP-FAIL-01",
+      date: "2026-02-18",
+      dueDate: "2026-03-18",
+      lines: [{ itemName: "Utility Services", account: "Utilities Expense", qty: 1, rate: 5000, taxPct: 12 }],
+      birTax: {
+        supplierOrigin: "local",
+        vatKind: "vat",
+        purchaseType: "services",
+      },
+    });
+    expect(refused.status).toBe(400);
+    const refusedBody = (await refused.json()) as { error?: { field?: string; message?: string } };
+    expect(refusedBody.error?.field).toBe("noWithholdingReason");
+    expect(refusedBody.error?.message).toMatch(/Pick a withholding code/i);
+
+    // Providing an explicit no-withholding reason succeeds (200)
+    const exemptOk = await postJson("fiona", "/api/books/bill/new", {
+      supplierId: vendorId,
+      number: "TAMP-EXEMPT-01",
+      date: "2026-02-18",
+      dueDate: "2026-03-18",
+      lines: [{ itemName: "Gov Permit Pass-through", account: "Utilities Expense", qty: 1, rate: 5000, taxPct: 0 }],
+      birTax: {
+        supplierOrigin: "local",
+        vatKind: "exempt",
+        purchaseType: "services",
+        noWithholdingReason: "government",
+      },
+    });
+    expect(exemptOk.status).toBe(200);
+
+    // Same TAMP rule applies to local expenses
+    const choices = (await (await req("fiona", "/api/books-ledger-choices")).json()) as { options: Record<string, string[]> };
+    const expRefused = await postJson("fiona", "/api/books/expense/new", {
+      date: "2026-02-18",
+      lines: [{ account: "Utilities Expense", amount: 1200_00, description: "Local service fee", taxId: null }],
+      taxInclusive: false,
+      paidThrough: "Petty Cash",
+      supplierId: vendorId,
+      costCentre: choices.options["Cost Centre"]?.[0] ?? "Head Office",
+      type: choices.options["Type"]?.[0] ?? "Goods",
+      department: choices.options["Department"]?.[0] ?? "Finance",
+      pic: "Fiona",
+      birTax: {
+        supplierOrigin: "local",
+        vatKind: "none",
+        purchaseType: "services",
+      },
+    });
+    expect(expRefused.status).toBe(400);
+    expect(((await expRefused.json()) as { error?: { field?: string } }).error?.field).toBe("noWithholdingReason");
+  });
 });

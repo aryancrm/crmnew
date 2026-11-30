@@ -203,53 +203,53 @@ createRoot(root).render(
           <Route path="/hr/print/leave/:id" element={<PrintPage key="leave" of="leave" />} />
           <Route path="/hr/print/form/:id" element={<PrintPage key="form" of="form" />} />
           <Route path="/hr/documents/:id" element={<DocumentPaperPage />} />
-          {/* Zoho Inventory's Sales and Purchases, in Zoho's own frame (docs/PLAN.md 17). */}
-          <Route path="/books" element={<BooksShell />}>
-            <Route index element={<BooksIndex />} />
-            <Route path="home" element={<BooksHome />} />
-            <Route path="finance/checks" element={<Navigate to="/finance" replace />} />
-            <Route path="finance/owed" element={<Navigate to="/owed" replace />} />
-            <Route path="finance/invoices" element={<Navigate to="/invoices" replace />} />
-            <Route path="finance/payments" element={<Navigate to="/payments" replace />} />
-            <Route path="finance/refunds" element={<Navigate to="/refunds" replace />} />
-            <Route path="finance/returns" element={<Navigate to="/returns" replace />} />
-            <Route path="vendors/new" element={<NewVendorPage />} />
-            <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
-            <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
-            <Route path="purchaseorders/:id/bill" element={<BillFromOrderPage />} />
-            <Route path="bills/new" element={<NewBillPage />} />
-            <Route path="paymentsmade/new" element={<NewPaymentPage />} />
-            <Route path="paymentsreceived/new" element={<NewReceiptPage />} />
-            <Route path="vendorcredits/new" element={<NewVendorCreditPage />} />
-            <Route path="expenses/new" element={<NewExpensePage />} />
-            <Route path="journals/new" element={<NewJournalPage />} />
-            <Route path="transfers/new" element={<NewTransferPage />} />
-            <Route path="deposits/new" element={<NewDepositPage />} />
-            <Route path="creditnotes/new" element={<NewCreditNotePage />} />
-            <Route path="locking" element={<LockingPage />} />
-            <Route path="bankstatement" element={<BankStatementPage />} />
-            <Route path="reconcile" element={<ReconcilePage />} />
-            <Route path="items" element={<ItemsPage />} />
-            <Route path="items/:id" element={<ItemsPage />} />
-            <Route path="pricelists" element={<PriceListsPage />} />
-            <Route path="customers" element={<CustomersPage />} />
-            <Route path="customers/:id" element={<CustomersPage />} />
-            <Route path="vendors" element={<VendorsPage />} />
-            <Route path="vendors/:id" element={<VendorsPage />} />
-            <Route path="accounts" element={<ChartOfAccountsPage />} />
-            <Route path="accounts/:id" element={<ChartOfAccountsPage />} />
-            <Route path="banking" element={<BankingPage />} />
-            <Route path="reports" element={<ReportsPage />} />
-            <Route path="reports/:report" element={<ReportsPage />} />
-            <Route path="bir" element={<Navigate to="/books/bir/readiness" replace />} />
-            <Route path="bir/readiness" element={<BirReadinessPage />} />
-            <Route path="bir/returns" element={<BirReturnsPage />} />
-            <Route path="bir/certificates" element={<BirCertificatesPage />} />
-            <Route path="bir/settings" element={<BirSettingsPage />} />
-            <Route path=":list" element={<BookListPage />} />
-            <Route path=":list/:id" element={<BookListPage />} />
-          </Route>
           <Route element={<Shell />}>
+            {/* All Books & BIR screens now render natively inside the CRM Shell (zero dark Zoho sidebar). */}
+            <Route path="books" element={<BooksShell />}>
+              <Route index element={<BooksIndex />} />
+              <Route path="home" element={<BooksHome />} />
+              <Route path="finance/checks" element={<Navigate to="/finance" replace />} />
+              <Route path="finance/owed" element={<Navigate to="/finance/collect" replace />} />
+              <Route path="finance/invoices" element={<Navigate to="/invoices" replace />} />
+              <Route path="finance/payments" element={<Navigate to="/finance/received" replace />} />
+              <Route path="finance/refunds" element={<Navigate to="/returns" replace />} />
+              <Route path="finance/returns" element={<Navigate to="/returns" replace />} />
+              <Route path="vendors/new" element={<NewVendorPage />} />
+              <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
+              <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
+              <Route path="purchaseorders/:id/bill" element={<BillFromOrderPage />} />
+              <Route path="bills/new" element={<NewBillPage />} />
+              <Route path="paymentsmade/new" element={<NewPaymentPage />} />
+              <Route path="paymentsreceived/new" element={<NewReceiptPage />} />
+              <Route path="vendorcredits/new" element={<NewVendorCreditPage />} />
+              <Route path="expenses/new" element={<NewExpensePage />} />
+              <Route path="journals/new" element={<NewJournalPage />} />
+              <Route path="transfers/new" element={<NewTransferPage />} />
+              <Route path="deposits/new" element={<NewDepositPage />} />
+              <Route path="creditnotes/new" element={<NewCreditNotePage />} />
+              <Route path="locking" element={<LockingPage />} />
+              <Route path="bankstatement" element={<BankStatementPage />} />
+              <Route path="reconcile" element={<ReconcilePage />} />
+              <Route path="items" element={<ItemsPage />} />
+              <Route path="items/:id" element={<ItemsPage />} />
+              <Route path="pricelists" element={<PriceListsPage />} />
+              <Route path="customers" element={<CustomersPage />} />
+              <Route path="customers/:id" element={<CustomersPage />} />
+              <Route path="vendors" element={<VendorsPage />} />
+              <Route path="vendors/:id" element={<VendorsPage />} />
+              <Route path="accounts" element={<ChartOfAccountsPage />} />
+              <Route path="accounts/:id" element={<ChartOfAccountsPage />} />
+              <Route path="banking" element={<BankingPage />} />
+              <Route path="reports" element={<ReportsPage />} />
+              <Route path="reports/:report" element={<ReportsPage />} />
+              <Route path="bir" element={<Navigate to="/books/bir/readiness" replace />} />
+              <Route path="bir/readiness" element={<BirReadinessPage />} />
+              <Route path="bir/returns" element={<BirReturnsPage />} />
+              <Route path="bir/certificates" element={<BirCertificatesPage />} />
+              <Route path="bir/settings" element={<BirSettingsPage />} />
+              <Route path=":list" element={<BookListPage />} />
+              <Route path=":list/:id" element={<BookListPage />} />
+            </Route>
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="profile/:section?" element={<ProfilePage />} />

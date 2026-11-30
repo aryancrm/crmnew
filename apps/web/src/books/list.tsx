@@ -43,7 +43,7 @@ const dot = (state: DoneState | null) =>
   state === null ? null : (
     <span
       title={state === "full" ? "Fully" : state === "partial" ? "Partly" : "Not yet"}
-      className={`inline-block size-[7px] rounded-full ${state === "full" ? "bg-[#408dfb]" : state === "partial" ? "border-2 border-[#408dfb]" : "bg-[#d5d6dd]"}`}
+      className={`inline-block size-[7px] rounded-full ${state === "full" ? "bg-brand" : state === "partial" ? "border-2 border-brand" : "bg-slate-300"}`}
     />
   );
 const status = (row: BookRow) => <span className={`text-[12px] uppercase ${statusClass(row.status)}`}>{statusText(row.status, row.overdueDays)}</span>;
@@ -51,7 +51,7 @@ const amount = (value: number | null, row: BookRow) => zMoney(value, row.currenc
 /** A card's name when the document has no party: a transfer's accounts, a journal's notes. */
 const cardName = (row: BookRow) =>
   row.extra?.from || row.extra?.to ? `${String(row.extra?.from ?? "")} → ${String(row.extra?.to ?? "")}` : String(row.extra?.notes ?? row.extra?.account ?? row.extra?.name ?? "—");
-const num = (row: BookRow) => <span className="font-medium text-[#1c5bd9]">{row.number}</span>;
+const num = (row: BookRow) => <span className="font-semibold text-brand-dark">{row.number}</span>;
 
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value));
 
@@ -182,7 +182,7 @@ export const COLUMNS: Record<string, Column[]> = {
     { key: "reason", label: "Reason", cell: (r) => String(r.extra?.reason ?? "") },
     { key: "description", label: "Description", cell: (r) => String(r.extra?.description ?? "") },
     { key: "status", label: "Status", sort: "status", cell: status },
-    { key: "number", label: "Reference Number", sort: "number", cell: (r) => <span className="font-medium text-[#1c5bd9]">{r.reference || r.number}</span> },
+    { key: "number", label: "Reference Number", sort: "number", cell: (r) => <span className="font-medium text-brand-dark">{r.reference || r.number}</span> },
     { key: "type", label: "Type", cell: (r) => String(r.extra?.type ?? "Quantity") },
     { key: "by", label: "Created By", cell: (r) => String(r.extra?.by ?? "") },
     { key: "warehouse", label: "Warehouse Name", cell: (r) => String(r.extra?.warehouse ?? "") },
@@ -296,11 +296,11 @@ export function ViewMenu({ views, view, plural, onPick, labelOf }: { views: { ke
   }, []);
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} className="flex max-w-[230px] items-center gap-1.5 text-[16px] font-semibold whitespace-nowrap text-[#212529]" aria-expanded={open}>
-        <span className="truncate">{name(view)}</span> <ChevronDown size={16} className="text-[#408dfb]" aria-hidden="true" />
+      <button type="button" onClick={() => setOpen(!open)} className="flex max-w-[230px] items-center gap-1.5 text-[16px] font-semibold whitespace-nowrap text-slate-900" aria-expanded={open}>
+        <span className="truncate">{name(view)}</span> <ChevronDown size={16} className="text-brand" aria-hidden="true" />
       </button>
       {open && (
-        <ul className="absolute top-8 left-0 z-30 max-h-96 w-64 overflow-y-auto rounded-md border border-[#ebeaf2] bg-white py-1 shadow-lg">
+        <ul className="absolute top-8 left-0 z-30 max-h-96 w-64 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-lg">
           {views.map((v) => (
             <li key={v.key}>
               <button
@@ -309,7 +309,7 @@ export function ViewMenu({ views, view, plural, onPick, labelOf }: { views: { ke
                   setOpen(false);
                   onPick(v.key);
                 }}
-                className={`flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-[#408dfb] hover:text-white ${v.key === view ? "font-medium text-[#408dfb]" : ""}`}
+                className={`flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-brand hover:text-white ${v.key === view ? "font-medium text-brand" : ""}`}
               >
                 {name(v.key)} <span className="text-[12px] opacity-70">{v.count}</span>
               </button>
@@ -326,9 +326,9 @@ export function Pager({ page, perPage, total, onPage, onPer }: { page: number; p
   const from = total ? (page - 1) * perPage + 1 : 0;
   const to = Math.min(total, page * perPage);
   return (
-    <div className="flex items-center justify-end gap-3 border-t border-[#ebeaf2] px-4 py-2 text-[12px] text-[#6c718a]">
+    <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-4 py-2 text-[12px] text-slate-500">
       <label className="flex items-center gap-1">
-        <select value={perPage} onChange={(event) => onPer(Number(event.target.value))} className="rounded border border-[#d7d5e2] bg-white px-1 py-0.5 text-[12px]">
+        <select value={perPage} onChange={(event) => onPer(Number(event.target.value))} className="rounded border border-slate-300 bg-white px-1 py-0.5 text-[12px]">
           {[10, 25, 50, 100, 200].map((n) => (
             <option key={n} value={n}>
               {n} per page
@@ -336,13 +336,13 @@ export function Pager({ page, perPage, total, onPage, onPer }: { page: number; p
           ))}
         </select>
       </label>
-      <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="rounded p-1 hover:bg-[#f1f1fa] disabled:opacity-30" aria-label="Previous page">
+      <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="rounded p-1 hover:bg-slate-100 disabled:opacity-30" aria-label="Previous page">
         <ChevronLeft size={15} />
       </button>
       <span>
         {from} – {to} of {total}
       </span>
-      <button type="button" disabled={to >= total} onClick={() => onPage(page + 1)} className="rounded p-1 hover:bg-[#f1f1fa] disabled:opacity-30" aria-label="Next page">
+      <button type="button" disabled={to >= total} onClick={() => onPage(page + 1)} className="rounded p-1 hover:bg-slate-100 disabled:opacity-30" aria-label="Next page">
         <ChevronRight size={15} />
       </button>
     </div>
@@ -357,7 +357,7 @@ export function BookListPage() {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const may = useMay();
   const query = useBookList(info ?? { kind: "bill", path: "bills", plural: "Bills", one: "Bill", numberLabel: "Bill#", section: "Purchases" });
-  if (!info) return <p className="p-6 text-[#6c718a]">No such list.</p>;
+  if (!info) return <p className="p-6 text-slate-500">No such list.</p>;
   const data = query.data;
   const set = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -382,19 +382,19 @@ export function BookListPage() {
   const dir = params.get("dir") ?? "desc";
   const search = params.toString() ? `?${params}` : "";
   const header = (
-    <div className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[#ebeaf2] px-5">
+    <div className="flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/60 px-5">
       <ViewMenu views={data?.views ?? [{ key: "all", count: 0 }]} view={data?.view ?? "all"} plural={info.plural} onPick={(key) => set({ view: key === "all" ? null : key, page: null })} />
       <div className="flex items-center gap-2">
         {newTo ? (
-          <Link to={newTo} className="flex h-[32px] items-center gap-1 rounded-[5px] bg-[#408dfb] px-2.5 text-white hover:bg-[#2f7ef0]">
+          <Link to={newTo} className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:bg-brand-dark">
             <Plus size={15} aria-hidden="true" /> New
           </Link>
         ) : (
-          <span title={NEW_HINT[info.kind] ?? "Not made here yet."} className="flex h-[32px] cursor-not-allowed items-center gap-1 rounded-[5px] bg-[#408dfb]/50 px-2.5 text-white">
+          <span title={NEW_HINT[info.kind] ?? "Not made here yet."} className="inline-flex h-8 cursor-not-allowed items-center gap-1 rounded-lg bg-brand/40 px-3 text-xs font-semibold text-white">
             <Plus size={15} aria-hidden="true" /> New
           </span>
         )}
-        <span className="flex size-[32px] items-center justify-center rounded-[5px] border border-[#d7d5e2] bg-[#f7f7fe] text-[#6c718a]" aria-hidden="true">
+        <span className="flex size-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400" aria-hidden="true">
           <Ellipsis size={16} />
         </span>
       </div>
@@ -403,20 +403,20 @@ export function BookListPage() {
   if (id)
     return (
       <div className="flex h-full">
-        <aside className="hidden w-[340px] shrink-0 flex-col border-r border-[#ebeaf2] lg:flex">
+        <aside className="hidden w-[340px] shrink-0 flex-col border-r border-slate-200 lg:flex">
           {header}
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {(data?.rows ?? []).map((row) => (
               <li key={row.id}>
                 <Link
                   to={`/books/${info.path}/${row.id}${search}`}
-                  className={`block border-b border-[#ebeaf2] px-4 py-2.5 hover:bg-[#f1f1fa] ${String(row.id) === id ? "bg-[#f1f1fa]" : ""}`}
+                  className={`block border-b border-slate-100 px-4 py-2.5 hover:bg-slate-50 ${String(row.id) === id ? "bg-brand-tint/40" : ""}`}
                 >
                   <div className="flex justify-between gap-2">
-                    <span className="truncate font-medium text-[#212529]">{row.party ?? cardName(row)}</span>
+                    <span className="truncate font-medium text-slate-900">{row.party ?? cardName(row)}</span>
                     <span className="shrink-0">{info.kind === "purchase_receive" ? `${zQty(row.qty)} qty` : zMoney(row.total, row.currency)}</span>
                   </div>
-                  <div className="text-[12px] text-[#6c718a]">
+                  <div className="text-[12px] text-slate-500">
                     {row.number} • {zDate(row.date)}
                   </div>
                   <div className="text-[12px]">{status(row)}</div>
@@ -445,24 +445,24 @@ export function BookListPage() {
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-white">
-            <tr className="border-b border-[#ebeaf2]">
+            <tr className="border-b border-slate-200">
               <th className="w-10 py-3 pl-4 text-left">
-                <SlidersHorizontal size={14} className="text-[#408dfb]" aria-hidden="true" />
+                <SlidersHorizontal size={14} className="text-brand" aria-hidden="true" />
               </th>
               <th className="w-8 py-3">
-                <input type="checkbox" aria-label="Pick every row" className="size-[15px] rounded border-[#c4c6d4] align-middle" checked={picked.size > 0 && picked.size === (data?.rows.length ?? 0)} onChange={(event) => setPicked(event.target.checked ? new Set((data?.rows ?? []).map((r) => r.id)) : new Set())} />
+                <input type="checkbox" aria-label="Pick every row" className="size-[15px] rounded border-slate-300 align-middle" checked={picked.size > 0 && picked.size === (data?.rows.length ?? 0)} onChange={(event) => setPicked(event.target.checked ? new Set((data?.rows ?? []).map((r) => r.id)) : new Set())} />
               </th>
               {columns.map((column) => (
                 <th
                   key={column.key}
                   scope="col"
-                  className={`px-2 py-3 text-[11px] font-normal tracking-normal whitespace-nowrap text-[#6c718a] uppercase ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : "text-left"}`}
+                  className={`px-2 py-3 text-[11px] font-normal tracking-normal whitespace-nowrap text-slate-500 uppercase ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : "text-left"}`}
                 >
                   {column.sort ? (
                     <button
                       type="button"
                       onClick={() => set({ sort: column.sort ?? null, dir: sort === column.sort && dir === "desc" ? "asc" : "desc", page: null })}
-                      className="inline-flex items-center gap-1 uppercase hover:text-[#212529]"
+                      className="inline-flex items-center gap-1 uppercase hover:text-slate-900"
                     >
                       {column.label}
                       {sort === column.sort && (dir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
@@ -476,13 +476,13 @@ export function BookListPage() {
           </thead>
           <tbody>
             {(data?.rows ?? []).map((row) => (
-              <tr key={row.id} onClick={() => navigate(`/books/${info.path}/${row.id}${search}`)} className="cursor-pointer border-b border-[#ebeaf2] hover:bg-[#f9f9fb]">
+              <tr key={row.id} onClick={() => navigate(`/books/${info.path}/${row.id}${search}`)} className="cursor-pointer border-b border-slate-200 hover:bg-slate-50">
                 <td className="py-2.5 pl-4" />
                 <td className="py-2.5" onClick={(event) => event.stopPropagation()}>
                   <input
                     type="checkbox"
                     aria-label={`Pick ${row.number}`}
-                    className="size-[15px] rounded border-[#c4c6d4] align-middle"
+                    className="size-[15px] rounded border-slate-300 align-middle"
                     checked={picked.has(row.id)}
                     onChange={() => {
                       const next = new Set(picked);
@@ -505,7 +505,7 @@ export function BookListPage() {
           </tbody>
         </table>
         {data && !data.rows.length && <EmptyState title="Nothing in this view.">They show here as soon as there are any. Pick another view to see the rest.</EmptyState>}
-        {query.isError && <p className="px-6 py-10 text-center text-[#f76831]">{query.error.message}</p>}
+        {query.isError && <p className="px-6 py-10 text-center text-warn">{query.error.message}</p>}
       </div>
       {data && <Pager page={data.page} perPage={data.perPage} total={data.total} onPage={(page) => set({ page: String(page) })} onPer={(per) => set({ perPage: String(per), page: null })} />}
     </div>
@@ -520,32 +520,32 @@ function Payables() {
   if (!p) return null;
   if (hidden)
     return (
-      <button type="button" onClick={() => setHidden(false)} className="mx-5 mt-2 self-end text-[12px] text-[#1c5bd9]">
+      <button type="button" onClick={() => setHidden(false)} className="mx-5 mt-2 self-end text-[12px] text-brand-dark">
         Show payables
       </button>
     );
   return (
-    <div className="relative mx-5 my-3 flex flex-wrap items-center gap-8 rounded-lg bg-[#f7f7fe] px-5 py-4">
-      <button type="button" onClick={() => setHidden(true)} className="absolute top-2 right-3 text-[12px] text-[#212529]">
+    <div className="relative mx-5 my-3 flex flex-wrap items-center gap-8 rounded-lg bg-slate-50 px-5 py-4">
+      <button type="button" onClick={() => setHidden(true)} className="absolute top-2 right-3 text-[12px] text-slate-900">
         ^ Hide
       </button>
-      <span className="flex size-11 items-center justify-center rounded-full bg-[#f5c88a] text-[#9a5b12]" aria-hidden="true">
+      <span className="flex size-11 items-center justify-center rounded-full bg-amber-300 text-warn" aria-hidden="true">
         <ArrowUpRight size={20} />
       </span>
       <div className="-ml-4">
-        <div className="text-[#6c718a]">Total Outstanding Payables</div>
+        <div className="text-slate-500">Total Outstanding Payables</div>
         <div className="text-[15px] font-semibold">{zMoney(p.total)}</div>
       </div>
-      <div className="border-l border-[#ebeaf2] pl-6">
-        <div className="text-[#6c718a]">Due Today</div>
-        <div className="text-[15px] text-[#f7a524]">{zMoney(p.dueToday)}</div>
+      <div className="border-l border-slate-200 pl-6">
+        <div className="text-slate-500">Due Today</div>
+        <div className="text-[15px] text-amber-500">{zMoney(p.dueToday)}</div>
       </div>
-      <div className="border-l border-[#ebeaf2] pl-6">
-        <div className="text-[#6c718a]">Due Within 30 Days</div>
+      <div className="border-l border-slate-200 pl-6">
+        <div className="text-slate-500">Due Within 30 Days</div>
         <div className="text-[15px]">{zMoney(p.due30)}</div>
       </div>
-      <div className="border-l border-[#ebeaf2] pl-6">
-        <div className="text-[#6c718a]">OverDue Bills</div>
+      <div className="border-l border-slate-200 pl-6">
+        <div className="text-slate-500">OverDue Bills</div>
         <div className="text-[15px]">{zMoney(p.overdue)}</div>
       </div>
     </div>
@@ -555,14 +555,14 @@ function Payables() {
 /** Packages as Zoho shows them: three columns — Not Shipped, Shipped, Delivered — of cards. */
 function PackagesBoard({ search, onList }: { search: string; onList: () => void }) {
   const columns: [string, string, string][] = [
-    ["not_shipped", "Packages, Not Shipped", "bg-[#d9f0fa]"],
-    ["shipped", "Shipped Packages", "bg-[#fbf3c8]"],
-    ["delivered", "Delivered Packages", "bg-[#d8f2c9]"],
+    ["not_shipped", "Packages, Not Shipped", "bg-brand-tint"],
+    ["shipped", "Shipped Packages", "bg-warn-tint"],
+    ["delivered", "Delivered Packages", "bg-good-tint"],
   ];
   return (
     <div className="min-h-0 flex-1 overflow-auto p-5">
       <div className="mb-3 flex justify-end">
-        <button type="button" onClick={onList} className="text-[12px] text-[#1c5bd9]">
+        <button type="button" onClick={onList} className="text-[12px] text-brand-dark">
           Show as a list
         </button>
       </div>
@@ -587,15 +587,15 @@ function BoardColumn({ view, title, tone, search }: { view: string; title: strin
       <ul className="space-y-3">
         {(data?.rows ?? []).map((row) => (
           <li key={row.id}>
-            <Link to={`/books/packages/${row.id}${search}`} className="block rounded border border-[#ebeaf2] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#408dfb]">
+            <Link to={`/books/packages/${row.id}${search}`} className="block rounded border border-slate-200 bg-white px-4 py-3 shadow-card hover:border-brand">
               <div className="flex justify-between gap-2">
                 <span className="truncate">{row.party ?? ""}</span>
                 <span className="shrink-0">{zQty(Number(row.extra?.qty ?? 0))}</span>
               </div>
               <div className="text-[12px]">
-                <span className="text-[#1c5bd9]">{row.number}</span> <span className="text-[#6c718a]">| {String(row.extra?.so ?? row.reference ?? "")}</span>
+                <span className="text-brand-dark">{row.number}</span> <span className="text-slate-500">| {String(row.extra?.so ?? row.reference ?? "")}</span>
               </div>
-              <div className="text-[12px] text-[#6c718a]">
+              <div className="text-[12px] text-slate-500">
                 {row.extra?.carrier ? `${String(row.extra.carrier)} | ` : ""}
                 {zDate(row.date)}
               </div>
@@ -604,7 +604,7 @@ function BoardColumn({ view, title, tone, search }: { view: string; title: strin
         ))}
       </ul>
       {data && data.rows.length < data.total && (
-        <button type="button" onClick={() => setPer(Math.min(200, per + 50))} className="mt-3 w-full rounded bg-[#f1f1fa] py-1.5 text-[12px] text-[#1c5bd9]">
+        <button type="button" onClick={() => setPer(Math.min(200, per + 50))} className="mt-3 w-full rounded bg-slate-100 py-1.5 text-[12px] text-brand-dark">
           Show more
         </button>
       )}

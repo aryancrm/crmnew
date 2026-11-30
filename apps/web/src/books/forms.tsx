@@ -32,22 +32,22 @@ export function useMay() {
 
 export const useChoices = () => useQuery({ queryKey: ["books", "choices"], queryFn: () => api<BookChoices>("/api/books-choices"), staleTime: 60_000 });
 
-export const ZIN = "h-[34px] w-full rounded-md border border-[#d7d5e2] bg-white px-2.5 text-[13px] outline-none focus:border-[#408dfb] disabled:bg-[#f7f7fe]";
-const ZBTN = "h-[32px] rounded-[5px] px-3 text-[13px]";
+export const ZIN = "h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:bg-slate-50";
+const ZBTN = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-colors";
 
 export function ZPage({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   return (
     <div className="flex h-full flex-col bg-white">
-      <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-[#ebeaf2] px-5">
-        <h1 className="flex items-center gap-2 text-[20px] font-medium text-[#212529]">
-          <ShoppingBag size={20} aria-hidden="true" /> {title}
+      <div className="flex h-[56px] shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50/60 px-5">
+        <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+          <ShoppingBag size={18} className="text-brand" aria-hidden="true" /> {title}
         </h1>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-[#6c718a] hover:bg-[#f1f1fa]">
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
           <X size={18} />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-[#ebeaf2] bg-white px-5 py-3 shadow-[0_-2px_6px_rgba(0,0,0,0.04)]">{footer}</div>
+      <div className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-5 py-3 shadow-[0_-2px_6px_rgba(0,0,0,0.03)]">{footer}</div>
     </div>
   );
 }
@@ -55,29 +55,29 @@ export function ZPage({ title, onClose, children, footer }: { title: string; onC
 export function ZRow({ label, required, children, error, wide }: { label: string; required?: boolean; children: ReactNode; error?: string; wide?: boolean }) {
   return (
     <div className="grid grid-cols-1 items-start gap-1 py-2 sm:grid-cols-[180px_1fr] sm:gap-4">
-      <label className={`pt-1.5 ${required ? "text-[#d6141d]" : "text-[#212529]"}`}>
+      <label className={`pt-2 text-xs font-medium ${required ? "text-rose-700" : "text-slate-700"}`}>
         {label}
         {required ? "*" : ""}
       </label>
       <div className={wide ? "max-w-[760px]" : "max-w-[380px]"}>
         {children}
-        {error && <div className="mt-1 text-[12px] text-[#d6141d]">{error}</div>}
+        {error && <div className="mt-1 text-xs text-rose-700">{error}</div>}
       </div>
     </div>
   );
 }
 
 export const Primary = ({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick: () => void }) => (
-  <button type="button" disabled={disabled} onClick={onClick} className={`${ZBTN} bg-[#408dfb] text-white hover:bg-[#2f7ef0] disabled:opacity-50`}>
+  <button type="button" disabled={disabled} onClick={onClick} className={`${ZBTN} bg-brand text-white hover:bg-brand-dark disabled:opacity-50`}>
     {children}
   </button>
 );
 export const Plain = ({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick: () => void }) => (
-  <button type="button" disabled={disabled} onClick={onClick} className={`${ZBTN} border border-[#d7d5e2] bg-[#f7f7fe] text-[#212529] hover:bg-white disabled:opacity-50`}>
+  <button type="button" disabled={disabled} onClick={onClick} className={`${ZBTN} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50`}>
     {children}
   </button>
 );
-const Problem = ({ message }: { message?: string | null }) => (message ? <div className="mx-5 mt-3 rounded-md border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-[#b91c1c]">{message}</div> : null);
+const Problem = ({ message }: { message?: string | null }) => (message ? <div className="mx-5 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">{message}</div> : null);
 
 /** A vendor picked by typing its name (Zoho's searchable "Select a Vendor"). */
 function VendorPick({ choices, value, onChange }: { choices: BookChoices; value: number | null; onChange: (id: number | null) => void }) {
@@ -144,9 +144,9 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
         ))}
       </datalist>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] border border-[#ebeaf2]">
+        <table className="w-full min-w-[820px] border border-slate-200">
           <thead>
-            <tr className="border-b border-[#ebeaf2] bg-[#f9f9fb] text-left text-[11px] text-[#6c718a] uppercase">
+            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] text-slate-500 uppercase">
               <th className="px-3 py-2 font-normal">Item Details</th>
               <th className="w-48 px-2 py-2 font-normal">Account</th>
               <th className="w-24 px-2 py-2 text-right font-normal">Quantity</th>
@@ -158,7 +158,7 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
           </thead>
           <tbody>
             {rows.map((row, at) => (
-              <tr key={at} className="border-b border-[#ebeaf2] align-top">
+              <tr key={at} className="border-b border-slate-200 align-top">
                 <td className="px-3 py-2">
                   <input
                     className={ZIN}
@@ -171,13 +171,13 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
                     }}
                   />
                   <textarea
-                    className="mt-1 w-full resize-y rounded-md border border-transparent px-2.5 py-1 text-[12px] text-[#4b4f63] outline-none hover:border-[#d7d5e2] focus:border-[#408dfb]"
+                    className="mt-1 w-full resize-y rounded-md border border-transparent px-2.5 py-1 text-[12px] text-slate-700 outline-none hover:border-slate-300 focus:border-brand"
                     rows={1}
                     placeholder="Add a description"
                     value={row.description}
                     onChange={(event) => set(at, { description: event.target.value })}
                   />
-                  {row.itemName && !row.medicineId && <div className="text-[11px] text-[#6c718a]">Not a medicine on the list: no stock moves for it.</div>}
+                  {row.itemName && !row.medicineId && <div className="text-[11px] text-slate-500">Not a medicine on the list: no stock moves for it.</div>}
                 </td>
                 <td className="px-2 py-2">
                   <input className={ZIN} list="book-accounts" placeholder="Select an account" value={row.account} onChange={(event) => set(at, { account: event.target.value })} />
@@ -194,7 +194,7 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
                 <td className="px-2 py-3 text-right">{zMoney(rowAmount(row), "")}</td>
                 <td className="py-2">
                   {rows.length > 1 && (
-                    <button type="button" aria-label="Remove this row" onClick={() => setRows(rows.filter((_, i) => i !== at))} className="p-1.5 text-[#d6141d]">
+                    <button type="button" aria-label="Remove this row" onClick={() => setRows(rows.filter((_, i) => i !== at))} className="p-1.5 text-bad">
                       <Trash2 size={14} />
                     </button>
                   )}
@@ -205,10 +205,10 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
         </table>
       </div>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
-        <button type="button" onClick={() => setRows([...rows, emptyRow()])} className="flex items-center gap-1 rounded-md bg-[#f1f1fa] px-3 py-1.5 text-[#1c5bd9]">
+        <button type="button" onClick={() => setRows([...rows, emptyRow()])} className="flex items-center gap-1 rounded-md bg-slate-100 px-3 py-1.5 text-brand-dark">
           <Plus size={14} /> Add New Row
         </button>
-        <div className="w-full max-w-sm rounded-md bg-[#f9f9fb] p-4">
+        <div className="w-full max-w-sm rounded-md bg-slate-50 p-4">
           <div className="flex justify-between py-1">
             <span>Sub Total</span>
             <span>{zMoney(subTotal, "")}</span>
@@ -219,7 +219,7 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
               <span>{zMoney(tax, "")}</span>
             </div>
           )}
-          <div className="mt-1 flex justify-between border-t border-[#ebeaf2] pt-2 text-[15px] font-semibold">
+          <div className="mt-1 flex justify-between border-t border-slate-200 pt-2 text-[15px] font-semibold">
             <span>Total ( {currency} )</span>
             <span>{zMoney(subTotal + tax, "")}</span>
           </div>
@@ -229,7 +229,7 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
   );
 }
 
-const Grey = ({ children }: { children: ReactNode }) => <div className="border-t border-[#ebeaf2] bg-[#fbfbfe] px-5 py-3">{children}</div>;
+const Grey = ({ children }: { children: ReactNode }) => <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">{children}</div>;
 
 // ------------------------------------------------------------------ New Purchase Order
 
@@ -242,7 +242,7 @@ export function NewPurchaseOrderPage() {
   const [vendorId, setVendorId] = useState<number | null>(null);
   const [form, setForm] = useState({ reference: "", date: "", deliveryDate: "", paymentTerms: "", warehouseId: "", fxRate: "", notes: "", terms: "" });
   const [rows, setRows] = useState<ItemRow[]>([emptyRow()]);
-  if (!choices) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const vendor = choices.vendors.find((v) => v.id === vendorId);
   const currency = vendor?.currency ?? "PHP";
   const warehouseId = form.warehouseId || String(choices.warehouses[0]?.id ?? "");
@@ -283,15 +283,15 @@ export function NewPurchaseOrderPage() {
       }
     >
       <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
+      <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
           <VendorPick choices={choices} value={vendorId} onChange={setVendorId} />
-          {vendor && vendor.currency !== "PHP" && <div className="mt-1 text-[12px] text-[#6c718a]">This vendor bills in {vendor.currency}.</div>}
+          {vendor && vendor.currency !== "PHP" && <div className="mt-1 text-[12px] text-slate-500">This vendor bills in {vendor.currency}.</div>}
         </ZRow>
       </div>
       <div className="px-5 py-3">
         <ZRow label="Delivery Address" required error={action.at("warehouseId")}>
-          <div className="mb-1 text-[12px] text-[#6c718a]">Warehouse</div>
+          <div className="mb-1 text-[12px] text-slate-500">Warehouse</div>
           <select className={ZIN} value={warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })}>
             {choices.warehouses.map((w) => (
               <option key={w.id} value={w.id}>
@@ -322,16 +322,16 @@ export function NewPurchaseOrderPage() {
         )}
       </div>
       <Grey>
-        <span className="text-[#6c718a]">Prices are {currency}, tax added on top of the rate.</span>
+        <span className="text-slate-500">Prices are {currency}, tax added on top of the rate.</span>
       </Grey>
       <ItemTable rows={rows} setRows={setRows} choices={choices} currency={currency} />
       <div className="grid gap-4 px-5 pb-6 md:grid-cols-2">
         <label className="block">
-          <span className="text-[#212529]">Notes</span>
+          <span className="text-slate-900">Notes</span>
           <textarea className={`${ZIN} mt-1 h-20 py-2`} placeholder="Will be displayed on purchase order" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
         </label>
         <label className="block">
-          <span className="text-[#212529]">Terms &amp; Conditions</span>
+          <span className="text-slate-900">Terms &amp; Conditions</span>
           <textarea className={`${ZIN} mt-1 h-20 py-2`} placeholder="Enter the terms and conditions of your business to be displayed in your transaction" value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} />
         </label>
       </div>
@@ -354,7 +354,7 @@ export function ReceivePage() {
   const [warehouseId, setWarehouseId] = useState("");
   const [notes, setNotes] = useState("");
   const [entries, setEntries] = useState<Record<number, { qty: string; batchNo: string; expiresOn: string }>>({});
-  if (!order || !choices) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!order || !choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const left = (line: BookDoc["lines"][number]) => (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone.received ?? 0);
   const entry = (lineId: number) => entries[lineId] ?? { qty: "", batchNo: "", expiresOn: "" };
   const close = () => navigate(`/books/purchaseorders/${id}`);
@@ -415,9 +415,9 @@ export function ReceivePage() {
         )}
       </div>
       <div className="px-5 pb-4">
-        <table className="w-full border border-[#ebeaf2]">
+        <table className="w-full border border-slate-200">
           <thead>
-            <tr className="border-b border-[#ebeaf2] bg-[#f9f9fb] text-left text-[11px] text-[#6c718a] uppercase">
+            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] text-slate-500 uppercase">
               <th className="px-3 py-2 font-normal">Items &amp; Description</th>
               <th className="px-2 py-2 text-right font-normal">Ordered</th>
               <th className="px-2 py-2 text-right font-normal">Received</th>
@@ -429,11 +429,11 @@ export function ReceivePage() {
           </thead>
           <tbody>
             {order.lines.map((line, at) => (
-              <tr key={line.id} className="border-b border-[#ebeaf2] align-top">
+              <tr key={line.id} className="border-b border-slate-200 align-top">
                 <td className="px-3 py-2">
                   <div className="font-medium">{line.itemName ?? line.account}</div>
-                  {line.sku && <div className="text-[11.5px] text-[#6c718a]">SKU: {line.sku}</div>}
-                  {!line.medicineId && <div className="text-[11px] text-[#6c718a]">Not a medicine on the list: no stock moves</div>}
+                  {line.sku && <div className="text-[11.5px] text-slate-500">SKU: {line.sku}</div>}
+                  {!line.medicineId && <div className="text-[11px] text-slate-500">Not a medicine on the list: no stock moves</div>}
                 </td>
                 <td className="px-2 py-2 text-right">{zQty(line.qty)}</td>
                 <td className="px-2 py-2 text-right">{zQty(line.qtyDone.received ?? 0)}</td>
@@ -447,19 +447,19 @@ export function ReceivePage() {
                     disabled={left(line) <= 0}
                     onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line.id), qty: event.target.value } })}
                   />
-                  {action.at(`lines.${at}.qty`) && <div className="text-[11px] text-[#d6141d]">{action.at(`lines.${at}.qty`)}</div>}
+                  {action.at(`lines.${at}.qty`) && <div className="text-[11px] text-bad">{action.at(`lines.${at}.qty`)}</div>}
                 </td>
                 <td className="px-2 py-2">
                   {line.medicineId && (
                     <input className={ZIN} value={entry(line.id).batchNo} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line.id), batchNo: event.target.value } })} />
                   )}
-                  {action.at(`lines.${at}.batchNo`) && <div className="text-[11px] text-[#d6141d]">{action.at(`lines.${at}.batchNo`)}</div>}
+                  {action.at(`lines.${at}.batchNo`) && <div className="text-[11px] text-bad">{action.at(`lines.${at}.batchNo`)}</div>}
                 </td>
                 <td className="px-2 py-2">
                   {line.medicineId && (
                     <input type="date" className={ZIN} value={entry(line.id).expiresOn} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line.id), expiresOn: event.target.value } })} />
                   )}
-                  {action.at(`lines.${at}.expiresOn`) && <div className="text-[11px] text-[#d6141d]">{action.at(`lines.${at}.expiresOn`)}</div>}
+                  {action.at(`lines.${at}.expiresOn`) && <div className="text-[11px] text-bad">{action.at(`lines.${at}.expiresOn`)}</div>}
                 </td>
               </tr>
             ))}
@@ -489,7 +489,7 @@ export function BillFromOrderPage() {
   const [form, setForm] = useState({ number: "", date: "", dueDate: "", notes: "" });
   const [entries, setEntries] = useState<Record<number, { qty: string; rate: string }>>({});
   const birTax = useBirTaxDraft("other_goods", order?.party ?? null);
-  if (!order || !choices || (receiveId && !receive)) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!order || !choices || (receiveId && !receive)) return <p className="p-6 text-slate-500">Loading…</p>;
   const left = (line: BookDoc["lines"][number]) => (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone.billed ?? 0);
   // From a receive, what came in that receive; otherwise all that is still to be billed.
   const fromReceive = (line: BookDoc["lines"][number]) => receive?.lines.filter((r) => r.fromLine === line.id).reduce((sum, r) => sum + (r.qty ?? 0), 0) ?? null;
@@ -550,9 +550,9 @@ export function BillFromOrderPage() {
         </ZRow>
       </div>
       <div className="px-5 pb-4">
-        <table className="w-full border border-[#ebeaf2]">
+        <table className="w-full border border-slate-200">
           <thead>
-            <tr className="border-b border-[#ebeaf2] bg-[#f9f9fb] text-left text-[11px] text-[#6c718a] uppercase">
+            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] text-slate-500 uppercase">
               <th className="px-3 py-2 font-normal">Item Details</th>
               <th className="px-2 py-2 text-right font-normal">To Be Billed</th>
               <th className="w-28 px-2 py-2 text-right font-normal">Quantity</th>
@@ -562,15 +562,15 @@ export function BillFromOrderPage() {
           </thead>
           <tbody>
             {order.lines.map((line, at) => (
-              <tr key={line.id} className="border-b border-[#ebeaf2]">
+              <tr key={line.id} className="border-b border-slate-200">
                 <td className="px-3 py-2">
                   <div className="font-medium">{line.itemName ?? line.account}</div>
-                  {line.account && <div className="text-[11.5px] text-[#6c718a]">{line.account}</div>}
+                  {line.account && <div className="text-[11.5px] text-slate-500">{line.account}</div>}
                 </td>
                 <td className="px-2 py-2 text-right">{zQty(Math.max(0, left(line)))}</td>
                 <td className="px-2 py-2">
                   <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).qty} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), qty: event.target.value } })} />
-                  {action.at(`orderLines.${at}.qty`) && <div className="text-[11px] text-[#d6141d]">{action.at(`orderLines.${at}.qty`)}</div>}
+                  {action.at(`orderLines.${at}.qty`) && <div className="text-[11px] text-bad">{action.at(`orderLines.${at}.qty`)}</div>}
                 </td>
                 <td className="px-2 py-2">
                   <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).rate} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), rate: event.target.value } })} />
@@ -580,7 +580,7 @@ export function BillFromOrderPage() {
             ))}
           </tbody>
         </table>
-        <div className="mt-3 ml-auto max-w-sm rounded-md bg-[#f9f9fb] p-4 text-[15px] font-semibold">
+        <div className="mt-3 ml-auto max-w-sm rounded-md bg-slate-50 p-4 text-[15px] font-semibold">
           <div className="flex justify-between">
             <span>Total ( {order.currency} )</span>
             <span>{zMoney(Math.round(total), "")}</span>
@@ -611,7 +611,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
   const list = bill ? "bills" : "vendorcredits";
   const pickedVendor = choices?.vendors.find((v) => v.id === vendorId);
   const birTax = useBirTaxDraft("services", pickedVendor?.name ?? null);
-  if (!choices) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const vendor = pickedVendor;
   const currency = vendor?.currency ?? "PHP";
   const fxNum = currency === "PHP" ? 1 : Number(form.fxRate) || 1;
@@ -659,7 +659,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
       }
     >
       <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
+      <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
           <VendorPick choices={choices} value={vendorId} onChange={setVendorId} />
         </ZRow>
@@ -706,7 +706,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
               ))}
             </select>
             {landedOn && (
-              <div className="mt-1 text-[12px] text-[#6c718a]">
+              <div className="mt-1 text-[12px] text-slate-500">
                 Freight, customs, insurance or packaging for that order: it is shared over its goods by value and each
                 piece still on the shelf costs more. The bill is kept in Inventory Asset and reaches Cost of Goods Sold as they sell.
               </div>
@@ -752,9 +752,9 @@ function useOpenBills(partyId: number | null, kind: "bill" | "invoice" = "bill")
 
 function BillsTable({ bills, amounts, setAmounts, error, sales }: { bills: BookList["rows"]; amounts: Record<number, string>; setAmounts: (next: Record<number, string>) => void; error?: (at: number) => string | undefined; sales?: boolean }) {
   return (
-    <table className="w-full border border-[#ebeaf2]">
+    <table className="w-full border border-slate-200">
       <thead>
-        <tr className="border-b border-[#ebeaf2] bg-[#f9f9fb] text-left text-[11px] text-[#6c718a] uppercase">
+        <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] text-slate-500 uppercase">
           <th className="px-3 py-2 font-normal">Date</th>
           <th className="px-2 py-2 font-normal">{sales ? "Invoice Number" : "Bill#"}</th>
           <th className="px-2 py-2 font-normal">{sales ? "Order Number" : "PO#"}</th>
@@ -765,10 +765,10 @@ function BillsTable({ bills, amounts, setAmounts, error, sales }: { bills: BookL
       </thead>
       <tbody>
         {bills.map((bill, at) => (
-          <tr key={bill.id} className="border-b border-[#ebeaf2]">
+          <tr key={bill.id} className="border-b border-slate-200">
             <td className="px-3 py-2">
               {zDate(bill.date)}
-              {bill.dueDate && <div className="text-[11px] text-[#6c718a]">Due {zDate(bill.dueDate)}</div>}
+              {bill.dueDate && <div className="text-[11px] text-slate-500">Due {zDate(bill.dueDate)}</div>}
             </td>
             <td className="px-2 py-2">{bill.number}</td>
             <td className="px-2 py-2">{(sales ? bill.linked : bill.reference) ?? ""}</td>
@@ -776,10 +776,10 @@ function BillsTable({ bills, amounts, setAmounts, error, sales }: { bills: BookL
             <td className="px-2 py-2 text-right">{zMoney(bill.balance, "")}</td>
             <td className="px-3 py-2">
               <input className={`${ZIN} text-right`} inputMode="decimal" value={amounts[bill.id] ?? ""} onChange={(event) => setAmounts({ ...amounts, [bill.id]: event.target.value })} />
-              <button type="button" className="mt-0.5 text-[11.5px] text-[#1c5bd9]" onClick={() => setAmounts({ ...amounts, [bill.id]: (bill.balance / 100).toFixed(2) })}>
+              <button type="button" className="mt-0.5 text-[11.5px] text-brand-dark" onClick={() => setAmounts({ ...amounts, [bill.id]: (bill.balance / 100).toFixed(2) })}>
                 Pay in Full
               </button>
-              {error?.(at) && <div className="text-[11px] text-[#d6141d]">{error(at)}</div>}
+              {error?.(at) && <div className="text-[11px] text-bad">{error(at)}</div>}
             </td>
           </tr>
         ))}
@@ -820,7 +820,7 @@ export function NewPaymentPage() {
     if (bill && out[bill.id] === undefined) out[bill.id] = (bill.balance / 100).toFixed(2);
     return out;
   }, [amounts, bills, forBill]);
-  if (!choices) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const used = bills.reduce((sum, bill) => sum + Math.round((Number(picked[bill.id]) || 0) * 100), 0);
   const paid = form.amount ? Math.round(Number(form.amount) * 100) : used;
   return (
@@ -858,7 +858,7 @@ export function NewPaymentPage() {
       }
     >
       <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
+      <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
           <VendorPick choices={choices} value={vendorId} onChange={setVendorId} />
         </ZRow>
@@ -895,7 +895,7 @@ export function NewPaymentPage() {
       </div>
       <div className="px-5 pb-4">
         <BillsTable bills={bills} amounts={picked} setAmounts={setAmounts} error={(at) => action.at(`bills.${at}.amount`)} />
-        <div className="mt-3 ml-auto max-w-sm space-y-1 rounded-md bg-[#f9f9fb] p-4">
+        <div className="mt-3 ml-auto max-w-sm space-y-1 rounded-md bg-slate-50 p-4">
           <div className="flex justify-between">
             <span>Amount Paid:</span>
             <span>{zMoney(paid, "")}</span>
@@ -928,14 +928,14 @@ export function ApplyToBills({ doc, onDone }: { doc: BookDoc; onDone: () => void
   const [amounts, setAmounts] = useState<Record<number, string>>({});
   const used = bills.reduce((sum, bill) => sum + Math.round((Number(amounts[bill.id]) || 0) * 100), 0);
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#408dfb] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-brand p-4">
       <div className="mb-2 flex items-center justify-between">
         <span className="font-medium">Apply credits to {sales ? "invoices" : "bills"} · {zMoney(doc.unused ?? doc.balance, doc.currency)} available</span>
-        <button type="button" aria-label="Close" onClick={onDone} className="text-[#6c718a]">
+        <button type="button" aria-label="Close" onClick={onDone} className="text-slate-500">
           <X size={16} />
         </button>
       </div>
-      {action.problem && <div className="mb-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mb-2 text-bad">{action.problem.message}</div>}
       <BillsTable bills={bills} amounts={amounts} setAmounts={setAmounts} sales={sales} />
       <div className="mt-3 flex items-center justify-end gap-3">
         <span>Amount to credit: {zMoney(used, "")}</span>
@@ -964,12 +964,12 @@ export function VoidBox({ doc, onDone }: { doc: BookDoc; onDone: () => void }) {
   const action = useAction();
   const [reason, setReason] = useState("");
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#f76831] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-warn p-4">
       <div className="mb-2 font-medium">
         Void {doc.number}? It stays in the books, marked void{doc.kind !== "bill" ? `; what it put on ${doc.kind === "customer_payment" || doc.kind === "credit_note" ? "invoices" : "bills"} goes back onto them` : ""}.
       </div>
       <input className={ZIN} placeholder="Why" value={reason} onChange={(event) => setReason(event.target.value)} />
-      {action.problem && <div className="mt-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mt-2 text-bad">{action.problem.message}</div>}
       <div className="mt-3 flex gap-2">
         <button
           type="button"
@@ -981,7 +981,7 @@ export function VoidBox({ doc, onDone }: { doc: BookDoc; onDone: () => void }) {
               onDone();
             })
           }
-          className={`${ZBTN} bg-[#f76831] text-white disabled:opacity-50`}
+          className={`${ZBTN} bg-warn text-white disabled:opacity-50`}
         >
           Void
         </button>
@@ -1070,12 +1070,12 @@ function CustomerPick({ value, onChange }: { value: { id: number; name: string }
         }}
       />
       {found && text !== value?.name && found.rows.length > 0 && (
-        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-[#ebeaf2] bg-white shadow-lg">
+        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg">
           {found.rows.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
-                className="flex w-full justify-between px-3 py-1.5 text-left hover:bg-[#408dfb] hover:text-white"
+                className="flex w-full justify-between px-3 py-1.5 text-left hover:bg-brand hover:text-white"
                 onClick={() => {
                   setText(c.name);
                   onChange({ id: c.id, name: c.name });
@@ -1109,7 +1109,7 @@ export function NewReceiptPage() {
     if (invoice && out[invoice.id] === undefined) out[invoice.id] = (invoice.balance / 100).toFixed(2);
     return out;
   }, [amounts, invoices, forInvoice]);
-  if (!choices) return <p className="p-6 text-[#6c718a]">Loading…</p>;
+  if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const used = invoices.reduce((sum, bill) => sum + Math.round((Number(picked[bill.id]) || 0) * 100), 0);
   const paid = form.amount ? Math.round(Number(form.amount) * 100) : used;
   return (
@@ -1146,7 +1146,7 @@ export function NewReceiptPage() {
       }
     >
       <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
+      <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Customer Name" required error={action.at("customerId")}>
           <CustomerPick value={customer} onChange={setCustomer} />
         </ZRow>
@@ -1175,7 +1175,7 @@ export function NewReceiptPage() {
       </div>
       <div className="px-5 pb-4">
         <BillsTable bills={invoices} amounts={picked} setAmounts={setAmounts} sales error={(at) => action.at(`bills.${at}.amount`)} />
-        <div className="mt-3 ml-auto max-w-sm space-y-1 rounded-md bg-[#f9f9fb] p-4">
+        <div className="mt-3 ml-auto max-w-sm space-y-1 rounded-md bg-slate-50 p-4">
           <div className="flex justify-between">
             <span>Amount Received:</span>
             <span>{zMoney(paid, "")}</span>
@@ -1189,7 +1189,7 @@ export function NewReceiptPage() {
             <span>{zMoney(Math.max(0, paid - used), "")}</span>
           </div>
         </div>
-        <p className="mt-3 text-[12px] text-[#6c718a]">Invoices made on the CRM's order line take their payments there (Finance → the invoice).</p>
+        <p className="mt-3 text-[12px] text-slate-500">Invoices made on the CRM's order line take their payments there (Finance → the invoice).</p>
       </div>
     </ZPage>
   );

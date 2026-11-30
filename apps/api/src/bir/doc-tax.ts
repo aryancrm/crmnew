@@ -2,6 +2,7 @@
 // SLI customs fields, or no-withholding reason) on Books bills and expenses inside the same DB tx.
 
 import { sql } from "drizzle-orm";
+import { OWN } from "../companies";
 import { rows } from "../db/index";
 import { Refusal } from "../http";
 import type { Runner } from "../inventory/service";
@@ -50,12 +51,19 @@ export async function saveDocBirTaxMeta(
   if (!hasAny) return;
 
   const origin = birTax.supplierOrigin ?? originByName(doc.partyName);
+  // Sir Mel's TAMP rule: when the company is a Top Withholding Agent, every local bill/expense
+  // must carry either a valid withholding ATC code or an explicit no-withholding reason.
+  const [prof] = await rows<{ isTamp: boolean }>(
+    tx,
+    sql`select is_tamp as "isTamp" from bir_taxpayer_profile where company = ${OWN} limit 1`,
+  );
+  const isTamp = prof?.isTamp ?? true;
   const { code, reason, note } = withholdingDecision(
     origin,
     birTax.atcCode,
     birTax.noWithholdingReason,
     birTax.noWithholdingNote,
-    false,
+    isTamp,
   );
 
   const fx = doc.fxRate > 0 ? doc.fxRate : 1;

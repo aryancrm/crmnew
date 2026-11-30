@@ -25,7 +25,7 @@ const cents = (text: string) => {
   return Number.isFinite(value) ? Math.round(value * 100) : 0;
 };
 const Problem = ({ message }: { message?: string | null }) =>
-  message ? <div className="mx-5 mt-3 rounded-md border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-[#b91c1c]">{message}</div> : null;
+  message ? <div className="mx-5 mt-3 rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{message}</div> : null;
 
 function Select({ value, onChange, options, placeholder }: { value: string; onChange: (value: string) => void; options: string[]; placeholder: string }) {
   return (
@@ -71,7 +71,7 @@ function useDone(list: string) {
 }
 
 function Loading({ children }: { children?: ReactNode }) {
-  return <p className="p-6 text-[#6c718a]">{children ?? "Loading…"}</p>;
+  return <p className="p-6 text-slate-500">{children ?? "Loading…"}</p>;
 }
 
 // ------------------------------------------------------------------ Record Expense
@@ -149,7 +149,7 @@ export function NewExpensePage() {
             Save
           </Primary>
           <Plain onClick={() => navigate("/books/expenses")}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">Expense# {choices.next.expense}</span>
+          <span className="ml-auto text-[13px] text-slate-500">Expense# {choices.next.expense}</span>
         </>
       }
     >
@@ -162,21 +162,21 @@ export function NewExpensePage() {
           <>
             <ZRow label="Expense Account" required error={action.at("lines.0.account")}>
               <AccountSelect choices={choices} value={rows[0]?.account ?? ""} onChange={(value) => setRow(0, "account", value)} />
-              <button type="button" className="mt-1 text-[12px] text-[#1c5bd9]" onClick={() => setItemize(true)}>
+              <button type="button" className="mt-1 text-[12px] text-brand-dark" onClick={() => setItemize(true)}>
                 ☰ Itemize
               </button>
             </ZRow>
             <ZRow label="Amount" required error={action.at("lines.0.amount")}>
               <div className="flex">
-                <span className="flex h-[34px] items-center rounded-l-md border border-r-0 border-[#d7d5e2] bg-[#f7f7fe] px-2 text-[12px]">PHP</span>
+                <span className="flex h-[34px] items-center rounded-l-md border border-r-0 border-slate-300 bg-slate-50 px-2 text-[12px]">PHP</span>
                 <input className={`${ZIN} rounded-l-none`} inputMode="decimal" value={rows[0]?.amount ?? ""} onChange={(event) => setRow(0, "amount", event.target.value)} />
               </div>
             </ZRow>
           </>
         ) : (
-          <div className="my-2 max-w-[860px] overflow-x-auto rounded-md border border-[#ebeaf2]">
+          <div className="my-2 max-w-[860px] overflow-x-auto rounded-md border border-slate-200">
             <table className="w-full min-w-[640px] text-[13px]">
-              <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
                 <tr>
                   <th className="px-2 py-2 text-left font-normal">Expense Account</th>
                   <th className="px-2 py-2 text-left font-normal">Notes</th>
@@ -187,7 +187,7 @@ export function NewExpensePage() {
               </thead>
               <tbody>
                 {rows.map((row, at) => (
-                  <tr key={at} className="border-t border-[#ebeaf2]">
+                  <tr key={at} className="border-t border-slate-200">
                     <td className="p-1.5">
                       <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
                     </td>
@@ -209,7 +209,7 @@ export function NewExpensePage() {
                     </td>
                     <td className="p-1.5">
                       {rows.length > 1 && (
-                        <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                        <button type="button" aria-label="Remove line" className="text-bad" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
                           <Trash2 size={14} />
                         </button>
                       )}
@@ -218,7 +218,7 @@ export function NewExpensePage() {
                 ))}
               </tbody>
             </table>
-            <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, { account: "", amount: "", description: "", taxId: "" }])}>
+            <button type="button" className="flex items-center gap-1 px-3 py-2 text-brand-dark" onClick={() => setRows([...rows, { account: "", amount: "", description: "", taxId: "" }])}>
               <Plus size={14} /> Add New Row
             </button>
           </div>
@@ -268,7 +268,7 @@ export function NewExpensePage() {
         </ZRow>
       </div>
       <BirBillTaxSection draft={birTax.draft} setDraft={birTax.setDraft} subTotalCentavos={subTotal} totalCentavos={total} />
-      <div className="border-t border-[#ebeaf2] px-5 py-3">
+      <div className="border-t border-slate-200 px-5 py-3">
         <ZRow label="Cost Centre" required error={action.at("costCentre")}>
           <Select value={form.costCentre} onChange={(value) => set("costCentre", value)} options={choices.options["Cost Centre"] ?? []} placeholder="Select" />
         </ZRow>
@@ -377,9 +377,9 @@ export function NewJournalPage() {
         </ZRow>
       </div>
       <div className="px-5 pb-3">
-        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-[#ebeaf2]">
+        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-slate-200">
           <table className="w-full min-w-[760px] text-[13px]">
-            <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
+            <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
               <tr>
                 <th className="px-2 py-2 text-left font-normal">Account</th>
                 <th className="px-2 py-2 text-left font-normal">Description</th>
@@ -391,7 +391,7 @@ export function NewJournalPage() {
             </thead>
             <tbody>
               {rows.map((row, at) => (
-                <tr key={at} className="border-t border-[#ebeaf2]">
+                <tr key={at} className="border-t border-slate-200">
                   <td className="w-[260px] p-1.5">
                     <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
                   </td>
@@ -409,7 +409,7 @@ export function NewJournalPage() {
                   </td>
                   <td className="p-1.5">
                     {rows.length > 2 && (
-                      <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                      <button type="button" aria-label="Remove line" className="text-bad" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -418,16 +418,16 @@ export function NewJournalPage() {
               ))}
             </tbody>
           </table>
-          <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, blank])}>
+          <button type="button" className="flex items-center gap-1 px-3 py-2 text-brand-dark" onClick={() => setRows([...rows, blank])}>
             <Plus size={14} /> Add New Row
           </button>
         </div>
-        <div className="mt-3 ml-auto grid max-w-[420px] grid-cols-[1fr_auto_auto] gap-x-6 gap-y-1 rounded-md bg-[#f9f9fb] p-3 text-right">
+        <div className="mt-3 ml-auto grid max-w-[420px] grid-cols-[1fr_auto_auto] gap-x-6 gap-y-1 rounded-md bg-slate-50 p-3 text-right">
           <span className="text-left">Total (PHP)</span>
           <span>{zMoney(debit, "")}</span>
           <span>{zMoney(credit, "")}</span>
-          <span className={`text-left ${debit === credit ? "" : "text-[#d6141d]"}`}>Difference</span>
-          <span className={`col-span-2 ${debit === credit ? "" : "text-[#d6141d]"}`}>{zMoney(Math.abs(debit - credit), "")}</span>
+          <span className={`text-left ${debit === credit ? "" : "text-bad"}`}>Difference</span>
+          <span className={`col-span-2 ${debit === credit ? "" : "text-bad"}`}>{zMoney(Math.abs(debit - credit), "")}</span>
         </div>
       </div>
     </ZPage>
@@ -466,7 +466,7 @@ export function NewMovePage({ kind }: { kind: "transfer_fund" | "deposit" }) {
             Save
           </Primary>
           <Plain onClick={() => navigate(`/books/${list}`)}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">{transfer ? choices.next.transfer : choices.next.deposit}</span>
+          <span className="ml-auto text-[13px] text-slate-500">{transfer ? choices.next.transfer : choices.next.deposit}</span>
         </>
       }
     >
@@ -474,7 +474,7 @@ export function NewMovePage({ kind }: { kind: "transfer_fund" | "deposit" }) {
       <div className="px-5 py-3">
         <ZRow label={transfer ? "From Account" : "Received From (account)"} required error={action.at("from")}>
           <AccountSelect choices={choices} money={transfer} value={form.from} onChange={(value) => set("from", value)} />
-          {!transfer && <p className="mt-1 text-[12px] text-[#6c718a]">Other income, interest income, or the owner's equity for a contribution.</p>}
+          {!transfer && <p className="mt-1 text-[12px] text-slate-500">Other income, interest income, or the owner's equity for a contribution.</p>}
         </ZRow>
         <ZRow label="To Account" required error={action.at("to")}>
           <AccountSelect choices={choices} money value={form.to} onChange={(value) => set("to", value)} />
@@ -555,12 +555,12 @@ export function NewCreditNotePage() {
             Save as Open
           </Primary>
           <Plain onClick={() => navigate("/books/creditnotes")}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">Credit Note# {choices.next.creditNote}</span>
+          <span className="ml-auto text-[13px] text-slate-500">Credit Note# {choices.next.creditNote}</span>
         </>
       }
     >
       <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
+      <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Customer Name" required error={action.at("customerId")}>
           <div className="relative">
             <input
@@ -573,12 +573,12 @@ export function NewCreditNotePage() {
               }}
             />
             {found && text !== customer?.name && found.rows.length > 0 && (
-              <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-[#ebeaf2] bg-white shadow-lg">
+              <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg">
                 {found.rows.map((c) => (
                   <li key={c.id}>
                     <button
                       type="button"
-                      className="w-full px-3 py-1.5 text-left hover:bg-[#408dfb] hover:text-white"
+                      className="w-full px-3 py-1.5 text-left hover:bg-brand hover:text-white"
                       onClick={() => {
                         setText(c.name);
                         setCustomer({ id: c.id, name: c.name });
@@ -605,9 +605,9 @@ export function NewCreditNotePage() {
         </ZRow>
       </div>
       <div className="px-5 pb-3">
-        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-[#ebeaf2]">
+        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-slate-200">
           <table className="w-full min-w-[760px] text-[13px]">
-            <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
+            <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
               <tr>
                 <th className="px-2 py-2 text-left font-normal">Item Details</th>
                 <th className="px-2 py-2 text-left font-normal">Account</th>
@@ -620,7 +620,7 @@ export function NewCreditNotePage() {
             </thead>
             <tbody>
               {rows.map((row, at) => (
-                <tr key={at} className="border-t border-[#ebeaf2]">
+                <tr key={at} className="border-t border-slate-200">
                   <td className="p-1.5">
                     <input className={ZIN} placeholder="What is credited" value={row.itemName} onChange={(event) => setRow(at, "itemName", event.target.value)} />
                   </td>
@@ -646,7 +646,7 @@ export function NewCreditNotePage() {
                   <td className="p-1.5 text-right">{zMoney(lineTotal(row), "")}</td>
                   <td className="p-1.5">
                     {rows.length > 1 && (
-                      <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                      <button type="button" aria-label="Remove line" className="text-bad" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -655,11 +655,11 @@ export function NewCreditNotePage() {
               ))}
             </tbody>
           </table>
-          <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, blank])}>
+          <button type="button" className="flex items-center gap-1 px-3 py-2 text-brand-dark" onClick={() => setRows([...rows, blank])}>
             <Plus size={14} /> Add New Row
           </button>
         </div>
-        <div className="mt-3 ml-auto max-w-[360px] rounded-md bg-[#f9f9fb] p-3 text-right text-[15px] font-semibold">Total (PHP) {zMoney(total, "")}</div>
+        <div className="mt-3 ml-auto max-w-[360px] rounded-md bg-slate-50 p-3 text-right text-[15px] font-semibold">Total (PHP) {zMoney(total, "")}</div>
         <label className="mt-3 block max-w-xl">
           <span>Customer Notes</span>
           <textarea className={`${ZIN} mt-1 h-16 py-2`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
@@ -678,9 +678,9 @@ export function RefundBox({ doc, onDone }: { doc: BookDoc; onDone: () => void })
   const [form, setForm] = useState({ date: "", amount: (doc.balance / 100).toFixed(2), from: "", mode: "", reference: "" });
   if (!choices) return <Loading />;
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#408dfb] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-brand p-4">
       <div className="mb-2 font-medium">Refund from {doc.number} (left: {zMoney(doc.balance)})</div>
-      {action.problem && <div className="mb-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mb-2 text-bad">{action.problem.message}</div>}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>
           Date
@@ -771,36 +771,36 @@ export function LockingPage() {
     });
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-[60px] shrink-0 items-center border-b border-[#ebeaf2] px-5">
-        <h1 className="text-[20px] font-medium text-[#212529]">Transaction Locking</h1>
+      <div className="flex h-[60px] shrink-0 items-center border-b border-slate-200 px-5">
+        <h1 className="text-[20px] font-medium text-slate-900">Transaction Locking</h1>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <p className="max-w-2xl text-[#4b4f63]">
+        <p className="max-w-2xl text-slate-700">
           Locking stops anyone from making, changing or voiding a module's transactions dated on or before the lock day. Unlocking needs a reason, and every lock and unlock is kept below.
         </p>
-        {action.problem && <div className="mt-3 max-w-2xl rounded-md border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-[#b91c1c]">{action.problem.message}</div>}
+        {action.problem && <div className="mt-3 max-w-2xl rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{action.problem.message}</div>}
         <div className="mt-4 grid max-w-3xl gap-3">
           {MODULES.map((m) => {
             const lock = data?.locks.find((l) => l.module === m.key);
             const open = editing?.module === m.key;
             return (
-              <div key={m.key} className="rounded-md border border-[#ebeaf2] p-4">
+              <div key={m.key} className="rounded-md border border-slate-200 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 font-semibold">
-                      {lock ? <Lock size={15} className="text-[#f76831]" /> : <LockOpen size={15} className="text-[#6c718a]" />} {m.label}
+                      {lock ? <Lock size={15} className="text-warn" /> : <LockOpen size={15} className="text-slate-500" />} {m.label}
                     </div>
-                    <div className="text-[12px] text-[#6c718a]">{m.what}</div>
+                    <div className="text-[12px] text-slate-500">{m.what}</div>
                     <div className="mt-1 text-[13px]">
                       {lock ? `Locked up to ${zDate(lock.lockDate)}${lock.reason ? ` · ${lock.reason}` : ""}${lock.by ? ` · by ${lock.by}` : ""}` : "You have not locked the transactions in this module."}
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    <button type="button" className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3" onClick={() => setEditing({ module: m.key, unlock: false })}>
+                    <button type="button" className="h-[32px] rounded-lg border border-slate-300 px-3" onClick={() => setEditing({ module: m.key, unlock: false })}>
                       {lock ? "Edit Lock" : "Lock"}
                     </button>
                     {lock && (
-                      <button type="button" className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3" onClick={() => setEditing({ module: m.key, unlock: true })}>
+                      <button type="button" className="h-[32px] rounded-lg border border-slate-300 px-3" onClick={() => setEditing({ module: m.key, unlock: true })}>
                         Unlock
                       </button>
                     )}
@@ -833,7 +833,7 @@ export function LockingPage() {
         {!!data?.log.length && (
           <div className="mt-6 max-w-3xl">
             <h2 className="mb-2 font-semibold">History</h2>
-            <ul className="divide-y divide-[#ebeaf2] rounded-md border border-[#ebeaf2]">
+            <ul className="divide-y divide-slate-200 rounded-md border border-slate-200">
               {data.log.map((entry, at) => (
                 <li key={at} className="px-3 py-2 text-[13px]">
                   {entry.at.slice(0, 16).replace("T", " ")} · {entry.by ?? "—"} {entry.action === "lock" ? `locked ${entry.module} up to ${zDate(entry.lockDate)}` : `unlocked ${entry.module}`}
@@ -863,9 +863,9 @@ export function NewAccountBox({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState({ name: "", code: "", type: "expense", parentId: "", description: "" });
   const parents = choices?.accounts.filter((a) => a.type === form.type) ?? [];
   return (
-    <div className="m-5 max-w-[640px] rounded-md border border-[#408dfb] p-4">
+    <div className="m-5 max-w-[640px] rounded-md border border-brand p-4">
       <div className="mb-2 font-medium">New Account</div>
-      {action.problem && <div className="mb-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mb-2 text-bad">{action.problem.message}</div>}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>
           Account Type*
@@ -929,7 +929,7 @@ export function AccountActiveButton({ id, active }: { id: number; active: boolea
     <button
       type="button"
       disabled={action.busy}
-      className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3 text-[13px]"
+      className="h-[32px] rounded-lg border border-slate-300 px-3 text-[13px]"
       title={action.problem?.message}
       onClick={() =>
         void action.run(async () => {
@@ -962,14 +962,14 @@ export function RecurringPanel({ doc }: { doc: BookDoc }) {
   const active = doc.status.toLowerCase() === "active";
   const list = doc.kind === "recurring_expense" ? "expenses" : "bills";
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#ebeaf2] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-slate-200 p-4">
       <div className="font-medium">Made here</div>
-      <p className="text-[13px] text-[#6c718a]">
+      <p className="text-[13px] text-slate-500">
         {crmFrom
           ? `This profile's ${list} are made here from ${zDate(crmFrom)} (each day once).`
           : "The old system still makes this profile's documents. Pick the day this CRM takes over, and stop the profile there on the same day."}
       </p>
-      {action.problem && <div className="mt-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mt-2 text-bad">{action.problem.message}</div>}
       <div className="mt-2 flex flex-wrap items-end gap-2">
         {!crmFrom && active && (
           <>
@@ -1003,10 +1003,10 @@ export function RecurringPanel({ doc }: { doc: BookDoc }) {
         </Plain>
       </div>
       {!!made?.length && (
-        <ul className="mt-3 divide-y divide-[#ebeaf2] rounded-md border border-[#ebeaf2]">
+        <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200">
           {made.map((one) => (
             <li key={one.id} className="flex justify-between px-3 py-1.5 text-[13px]">
-              <a className="text-[#1c5bd9]" href={`/books/${list}/${one.id}`}>
+              <a className="text-brand-dark" href={`/books/${list}/${one.id}`}>
                 {one.number}
               </a>
               <span>{zDate(one.date)}</span>
