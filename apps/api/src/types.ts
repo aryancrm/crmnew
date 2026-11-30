@@ -289,6 +289,9 @@ export type MedicineDetail = {
   warehouses: Warehouse[];
   buyerTypes: { key: BuyerType; label: string }[];
   medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number };
+  /** The low-stock level that counts (1 Dec): the one typed (medicine.reorderLevel), else worked out
+   *  from its sales, 45 days of the last 90 days' deliveries; 0 when neither. */
+  levelNow?: number;
   status: StockStatus;
   total: number;
   /** On placed orders not packed yet, and what is left free to sell (never under zero). */

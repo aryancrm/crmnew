@@ -236,9 +236,16 @@ export function Medicine() {
           {data.expired > 0 && (
             <Figure label="Expired, on the shelf" value={count(data.expired)} tone="bad" />
           )}
+          {/* The level typed, else the one worked out from its sales (1 Dec: stock automated). */}
           <Figure
-            label={medicine.reorderLevel > 0 ? "Low-stock level" : "Low-stock level not set"}
-            value={medicine.reorderLevel > 0 ? count(medicine.reorderLevel) : "—"}
+            label={
+              medicine.reorderLevel > 0
+                ? "Low-stock level"
+                : (data.levelNow ?? 0) > 0
+                  ? "Low-stock level · from its sales (45 days of the last 90)"
+                  : "Low-stock level: none typed, no sales lately"
+            }
+            value={medicine.reorderLevel > 0 ? count(medicine.reorderLevel) : (data.levelNow ?? 0) > 0 ? count(data.levelNow ?? 0) : "—"}
           />
         </div>
 
