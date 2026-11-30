@@ -60,6 +60,7 @@ import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
 import { CompanyMapPage } from "./company/map";
+import { PhilippinesMapPage } from "./places/ph-map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -355,6 +356,7 @@ createRoot(root).render(
             <Route path="team" element={<TeamSalesPage />} />
             <Route path="company" element={<OrgChartPage />} />
             <Route path="company/map" element={<CompanyMapPage />} />
+            <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />

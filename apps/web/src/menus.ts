@@ -1433,6 +1433,8 @@ function ownDesk(me: Me): Space {
             ),
             // The Directory's Doctors (Aryan, 30 Nov): every doctor of his teams' HQs, one bar each,
             // the HQ with who works it today.
+            // The Philippines map (30 Nov, step 1 of the map that is the business's base).
+            { to: "/places", label: "Philippines map", icon: MapIcon, lookUp: true },
             { to: "/rx/doctors", label: "Doctors", icon: Stethoscope, lookUp: true },
             // The Directory's Patients (30 Nov): every patient of his teams, each with their doctor,
             // prescription, refill, 12 months and letter.

@@ -160,3 +160,30 @@ its hospitals and doctors. This is where expansion is planned.
 of whole places per line, old HQs moved over, overlaps and gaps shown; (3) the country map and the
 master, the directories reading from it; (4) credit and lists switched to the territories, history
 kept.
+
+## 9. Aryan's way (30 Nov, evening): the map is the base, built in phases
+
+"Not your plan. A map everywhere: Javed's map with the areas he covers, and dots: hospitals, doctor
+referrals, patients. Geocode everything. Provinces are divided between Javed and Vanessa (that is
+the clashes' cause). A doctor buying onco goes to Javed, hematology or anesthesia to Vanessa, but
+not a hard wall (Javed's MedRep may take an anesthesia order). The hierarchy of which area is
+under whom is kept. Work on the map: zoom, see where each hospital is, who bought where. Step one:
+the whole Philippines map with the regions marked; put everything into the map: it is the base of
+the whole business."
+
+**Phases**
+1. **The Philippines map** (built 30 Nov): `/places`, "Philippines map" in Javed's Look up. A real
+   map (MapLibre; OpenFreeMap's street map underneath) with the PSA's borders on top: the 18 regions
+   in their colours and names; a region pressed opens its provinces (Metro Manila's 4 districts), a
+   province its cities and municipalities (cities deeper), a town picked in orange; the trail, the
+   list beside the map (Luzon, Visayas, Mindanao; counts) and the search all move the same map; the
+   address keeps where one is (Back works, a place can be sent as a link). Files built by
+   `apps/web/scripts/build-ph-geo.mjs` from the PSA's boundaries (regions light, provinces and towns
+   sharp), loaded a level at a time.
+2. **Who holds each place**: the CEO gives regions, provinces or cities to Javed and Vanessa (the
+   narrowest wins); each head splits his into territories (seats); the map colours each place by
+   its holder, overlaps refused, gaps shown.
+3. **Every customer on the map**: each hospital, doctor and patient geocoded (its address to a point,
+   checked against its town); dots by kind (hospitals, doctors by referral and dispense, patients),
+   zoom to see each; press a dot for the customer.
+4. **Sales on the map**: who bought where, by period; each head's map of his areas and figures.
