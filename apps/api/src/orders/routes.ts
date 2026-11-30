@@ -99,6 +99,7 @@ const orderInput = z.object({
   customerPo: optional(60),
   invoiceFrom: z.enum(COMPANY_CODES, { error: "Pick the company that bills it." }).optional(),
   doctorId: z.number().int().positive().nullish(),
+  doctorAreaId: z.number().int().positive().nullish(),
   tenderId: z.number().int().positive().nullish(),
   checks: z.object({ management: z.boolean(), finance: z.boolean() }).optional(),
   division: optional(40),

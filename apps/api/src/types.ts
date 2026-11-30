@@ -1270,6 +1270,10 @@ export type OrderInput = {
   invoiceFrom?: InvoiceFrom;
   /** The doctor behind the order, if any (a doctor customer). */
   doctorId?: number | null;
+  /** Where the doctor saw the patient (one of his HQs) when he sits in more than one: the order
+   *  counts for that HQ's person (Aryan, 30 Nov). Left out: the placer's HQ when it is one of his,
+   *  else his own. */
+  doctorAreaId?: number | null;
   /** The switch at the top of the order form: send it to Management and to Finance before
    *  Dispatch. Left out: both (as before). Management checks it anyway when the system finds
    *  something wrong on it. */
@@ -1508,6 +1512,8 @@ export type OrderDetail = {
     invoiceFromLabel: string;
     doctorId: number | null;
     doctor: string | null;
+    /** The doctor's HQ the order counts for (30 Nov): where he saw the patient. */
+    doctorAreaId: number | null;
     warehouseId: number | null;
     warehouse: string | null;
     heldFrom: OrderStatus | null;
@@ -7241,6 +7247,18 @@ export type SeatCustomers = {
 /** What one seat's customers owe, customer by customer (28 Nov, the flow): the invoices the team
  *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
  *  Centavos; the oldest unpaid invoice's day. */
+/** One of a doctor's HQs (Aryan, 30 Nov: the HQ is the base): his own, or another he sits in. */
+export type DoctorHq = {
+  areaId: number;
+  area: string;
+  /** The HQ as people say it: "TAFT". */
+  hq: string;
+  own: boolean;
+  /** Who holds its seat today; none when it is vacant. */
+  holder: string | null;
+  holderId: number | null;
+};
+
 /** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity" on the
  *  team lead's page; ours told only the first lead above the seller): each order's own timeline
  *  lines that move it (placed, approved, sent back, on hold, invoiced, packed, shipped, delivered,

@@ -31,6 +31,7 @@ import { hqName } from "../team/hq-name";
 import type {
   BuyerType,
   Catalogue,
+  DoctorHq,
   CatalogueRow,
   CustomerDetail,
   CustomerKind,
@@ -489,6 +490,22 @@ export function OrderNew({
   const [stockReason, setStockReason] = useState("");
   const [invoiceFrom, setInvoiceFrom] = useState<InvoiceFrom>("2mg");
   const [doctor, setDoctor] = useState<{ id: number; name: string } | null>(null);
+  // Where the doctor saw the patient, when he sits in more than one HQ (Aryan, 30 Nov: the HQ is the
+  // base; the order counts for that HQ's person). Empty: the rule picks (yours when it is one of his,
+  // else his own).
+  const [doctorAreaId, setDoctorAreaId] = useState<number | null>(null);
+  const doctorHqs = useQuery({
+    queryKey: ["customers", doctor?.id ?? 0, "hqs"],
+    queryFn: () => api<{ hqs: DoctorHq[] }>(`/api/customers/${doctor?.id}/hqs`),
+    enabled: Boolean(doctor?.id),
+  });
+  // Another doctor starts with no pick; an order opened to fix keeps the HQ it named.
+  const keptDoctorArea = useRef<{ doctor: number; area: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only another doctor resets the pick
+  useEffect(() => {
+    const kept = keptDoctorArea.current;
+    setDoctorAreaId(kept && kept.doctor === doctor?.id ? kept.area : null);
+  }, [doctor?.id]);
   const [findDoctor, setFindDoctor] = useState("");
   const [papers, setPapers] = useState<Partial<Record<PaperKind, File>>>({});
   // The order's type, picked first (Aryan, 19 Nov: "the MedRep knows whose order it is; pick it
@@ -713,6 +730,7 @@ export function OrderNew({
     setCustomerPo(order.customerPo ?? "");
     setNote(order.note ?? "");
     setInvoiceFrom(order.invoiceFrom);
+    keptDoctorArea.current = order.doctorId && order.doctorAreaId ? { doctor: order.doctorId, area: order.doctorAreaId } : null;
     setDoctor(order.doctorId && order.doctor ? { id: order.doctorId, name: order.doctor } : null);
     if (order.division) setDivision(order.division);
     if (order.subDivision) setSubDivision(order.subDivision);
@@ -1296,6 +1314,7 @@ export function OrderNew({
       note,
       invoiceFrom,
       doctorId: doctor?.id ?? null,
+      doctorAreaId: doctor ? doctorAreaId : null,
       tenderId: (customer.data?.standing.awards ?? []).some((award) => award.id === tenderId) ? tenderId : null,
       // The field sends no choice: Management checks it and decides about Finance on approving.
       // Only the Admin's switch is read (the API's ORDER_MANAGE_ROLES; Management places none).
@@ -2365,6 +2384,7 @@ export function OrderNew({
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
             )}
+            {doctor && me?.role !== "online" && <DoctorHqPick hqs={doctorHqs.data?.hqs ?? []} picked={doctorAreaId} onPick={setDoctorAreaId} />}
             {/* A referral names its doctor (Aryan, 28 Nov, PLAN 31): it counts on the HQ's doctor list. */}
             {source === REFERRAL_SOURCE && !doctor && !action.at("doctorId") && (
               <span className="text-xs text-amber-700">A referral order names the doctor who sent them.</span>
@@ -3614,5 +3634,38 @@ function HandToPapDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** Whose sale an order through a doctor is (Aryan, 30 Nov: the HQ is the base): his HQ's person,
+ *  whoever takes it. When he sits in more than one HQ, where he saw the patient decides. */
+function DoctorHqPick({ hqs, picked, onPick }: { hqs: DoctorHq[]; picked: number | null; onPick: (areaId: number | null) => void }) {
+  if (hqs.length === 0) return null;
+  const words = (one: DoctorHq) => `${one.hq} · ${one.holder ?? "vacant"}`;
+  if (hqs.length === 1)
+    return (
+      <span className="text-xs text-slate-500">
+        Counts for the doctor's HQ: <b className="font-semibold text-slate-700">{words(hqs[0] as DoctorHq)}</b>
+      </span>
+    );
+  return (
+    <label className="mt-1 flex flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-600">Where he saw the patient (he sits in {hqs.length} HQs)</span>
+      <select
+        aria-label="Where he saw the patient"
+        value={picked ?? ""}
+        onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)}
+        className={FIELD}
+      >
+        <option value="">Your HQ when it is one of his, else his own</option>
+        {hqs.map((one) => (
+          <option key={one.areaId} value={one.areaId}>
+            {words(one)}
+            {one.own ? " (his own)" : ""}
+          </option>
+        ))}
+      </select>
+      <span className="text-xs text-slate-500">The order counts for that HQ's person.</span>
+    </label>
   );
 }
