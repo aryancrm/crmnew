@@ -1687,7 +1687,8 @@ function ownDesk(me: Me): Space {
             title: "Look up",
             items: [
               { to: "/orders", label: "All orders", icon: ClipboardList },
-              { to: "/shipments", label: "Shipments", icon: Truck },
+              // Shipments left Dispatch's menu (1 Dec, the order walk): its On the road and Delivered
+              // are the Home's own tabs; the page stays for the CEO's look at Dispatch.
               stockLink,
               { to: "/customers", label: "Customers", icon: Users },
             ],
