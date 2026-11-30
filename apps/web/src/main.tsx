@@ -77,6 +77,7 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
+import { FinanceHome } from "./finance/home";
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
 import { ReimbursementsPage } from "./finance/reimbursements";
@@ -286,6 +287,7 @@ createRoot(root).render(
               path="orders/sent-back"
               element={<OrdersToCheck key="sent" defaultTab="sent" />}
             />
+            <Route path="finance/overview" element={<FinanceHome />} />
             <Route path="finance" element={<OrdersToCheck key="finance" desk="finance" />} />
             <Route path="dispatch" element={<OrdersToCheck key="dispatch" desk="dispatch" />} />
             <Route

@@ -423,41 +423,83 @@ const ordersApp = (me: Me): Space => ({
   ...(me.role === "admin" ? { cta: newOrder } : {}),
 });
 
-/** Finance's money pages (29 Nov, Finance rebuilt, Aryan: "Yes, build it"), in the order the money
- *  goes: what is still to come in (Money to collect: once Due payments and Customers owe), what came
- *  in (Money received: once Payments received and Due payments' Collected), and the BIR register. */
-const moneyLinks: MenuItem[] = [
-  { to: "/finance/collect", label: "Money to collect", icon: Wallet, short: "To collect" },
-  { to: "/finance/received", label: "Money received", icon: Banknote, short: "Received" },
-  { to: "/invoices", label: "Invoices", icon: FileText },
-];
-
-/** Finance's menu, top to bottom (29 Nov, the agreed shape): the orders to check (its prepaid ones a
- *  chip there, no page of their own), the money pages, the guarantee letters' own work, returns and
- *  the money to give back on one page, the suppliers' bills to pay (named as that page names itself
- *  open on them), then the team's figures. `home` is where its queue is (Finance's Home, the CEO's
- *  and the Admin's /finance), `team` its figures; the desk counts the late payments beside Money to
- *  collect, as it did beside Due payments. */
-const financeWork = (home: MenuItem, team: MenuItem, late = false): MenuItem[] => [
-  home,
-  ...moneyLinks.map((link) => (late && link.to === "/finance/collect" ? { ...link, badge: "latePayments" as const } : link)),
-  { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
-  { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
-  { to: "/purchases/bills?view=open", label: "Bills to pay", icon: Receipt, short: "Bills" },
-  team,
-];
-
-/** Zoho Books' own, moved in (docs/PLAN.md 17): the banks, expenses, journals and the chart of
- *  accounts, for Finance, the CEO and the Admin. */
-const booksLinks: MenuItem[] = [
-  { to: "/books/home", label: "Books Home", icon: BookOpen },
-  { to: "/books/banking", label: "Banking", icon: Landmark },
-  { to: "/books/expenses", label: "Expenses", icon: Receipt },
-  { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
-  { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
-  { to: "/books/reports", label: "Reports", icon: BarChart3 },
-  { to: "/books/locking", label: "Transaction locking", icon: Lock },
-  { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
+/** Domain-clustered Finance navigation (1 Dec): replaces the separate Zoho Books shell and flat list
+ *  with workflow-grouped dropdowns — Dashboard, Sales & Collections (AR), Purchases & Suppliers (AP),
+ *  Expenses & Payroll, Banking & Cash, and Accounting & BIR — shared by Finance, CEO, and Admin. */
+const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
+  { to: dashboardTo, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+  folder(
+    "Sales & Collections",
+    Wallet,
+    [
+      { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
+      {
+        to: "/finance/collect",
+        label: "Money to collect",
+        icon: Wallet,
+        ...(late ? { badge: "latePayments" as const } : {}),
+        short: "To collect",
+      },
+      { to: "/finance/received", label: "Money received", icon: Banknote, short: "Received" },
+      { to: "/invoices", label: "Invoices", icon: FileText },
+      { to: "/books/creditnotes", label: "Credit notes", icon: FileText },
+      { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
+      { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
+      { to: "/customers", label: "Customers", icon: Users },
+    ],
+    "Sales",
+  ),
+  folder(
+    "Purchases & Suppliers",
+    ShoppingCart,
+    [
+      { to: "/books/purchaseorders", label: "Purchase orders", icon: ShoppingCart },
+      { to: "/books/bills", label: "Bills & EWT", icon: Receipt, short: "Bills" },
+      { to: "/purchases/bills?view=open", label: "Bills to pay", icon: Receipt },
+      { to: "/books/paymentsmade", label: "Payments made", icon: CreditCard },
+      { to: "/books/vendorcredits", label: "Vendor credits", icon: Undo2 },
+      { to: "/books/vendors", label: "Vendors", icon: Factory },
+      { to: "/books/items", label: "Items", icon: Boxes },
+    ],
+    "Purchases",
+  ),
+  folder(
+    "Expenses & Payroll",
+    HandCoins,
+    [
+      { to: "/books/expenses", label: "Operating expenses", icon: Receipt },
+      { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
+      { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
+    ],
+    "Expenses",
+  ),
+  folder(
+    "Banking & Cash",
+    Landmark,
+    [
+      { to: "/books/banking", label: "Banking overview", icon: Landmark },
+      { to: "/books/bankstatement", label: "Bank statements & rules", icon: FileBarChart },
+      { to: "/books/reconcile", label: "Reconcile", icon: CheckCheck },
+      { to: "/books/transfers", label: "Transfers", icon: ArrowLeftRight },
+      { to: "/books/deposits", label: "Deposits", icon: Banknote },
+    ],
+    "Banking",
+  ),
+  folder(
+    "Accounting & BIR",
+    FileSpreadsheet,
+    [
+      { to: "/books/bir/readiness", label: "BIR readiness & TAMP", icon: ShieldCheck, short: "BIR" },
+      { to: "/books/bir/returns", label: "BIR returns & DAT", icon: FileSpreadsheet },
+      { to: "/books/bir/certificates", label: "Form 2307 & SAWT", icon: FileText },
+      { to: "/books/bir/settings", label: "BIR tax settings", icon: Settings },
+      { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
+      { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
+      { to: "/books/reports", label: "Financial reports", icon: BarChart3 },
+      { to: "/books/locking", label: "Transaction locking", icon: Lock },
+    ],
+    "BIR",
+  ),
 ];
 
 const financeApp: Space = {
@@ -467,17 +509,11 @@ const financeApp: Space = {
   tone: "bg-teal-600 text-white",
   groups: [
     {
-      // Finance's own menu, as the CEO and the Admin step into it.
       items: [
-        ...financeWork(
-          { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance" },
-          { to: "/desk/team?desk=finance", label: "Finance team figures", icon: BarChart3 },
-        ),
-        { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins },
-        { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck },
+        ...financeClusters("/finance/overview"),
+        { to: "/desk/team?desk=finance", label: "Finance team figures", icon: BarChart3 },
       ],
     },
-    { title: "Books", items: booksLinks },
   ],
 };
 
@@ -1604,29 +1640,25 @@ function ownDesk(me: Me): Space {
         cta: { to: "/leads?new=1", label: "New lead" },
       };
     case "finance":
-      // Its own work first (the board is its Home), then the money lists, then what it looks up.
+      // Domain-clustered Finance workspace: Living Overview dashboard at Home, then grouped
+      // dropdowns for AR, AP, Expenses/Payroll, Banking, and Accounting & BIR.
       return {
         key: "desk",
         label: me.roleLabel,
         icon: HandCoins,
         tone: "bg-brand text-white",
+        tabs: [
+          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
+          { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
+          { to: "/books/bills", label: "Bills & EWT", icon: Receipt, short: "Bills" },
+          { to: "/books/bir/readiness", label: "BIR readiness & TAMP", icon: ShieldCheck, short: "BIR" },
+        ],
         groups: [
           {
-            // One common screen for the whole of Finance, like Management's (Aryan, 18 Nov): the
-            // desk's work first (its people with their Start sit right under it in the menu), in the
-            // shape agreed on 29 Nov (financeWork): no Money folder, each money page once.
             items: [
-              ...financeWork(
-                { to: "/", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
-                { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
-                true,
-              ),
-              { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
-              { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
-              // Unified Books section inside the Finance workspace (no shell-jumping needed).
-              folder("Books", Landmark, booksLinks.filter((link) => link.to !== "/books/bir/readiness"), "Books"),
-              // Straight to Books' BIR & Tax, its Readiness check first (Aryan, 27 Nov).
-              { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
+              ...financeClusters("/", true),
+              { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
             ],
           },
           {
@@ -1635,7 +1667,6 @@ function ownDesk(me: Me): Space {
               { to: "/orders", label: "All orders", icon: ClipboardList },
               { to: "/finance/mine", label: "Confirmations by this login", icon: CheckCheck },
               { to: "/medicines", label: "Inventory", icon: Boxes },
-              { to: "/customers", label: "Customers", icon: Users },
             ],
           },
         ],
