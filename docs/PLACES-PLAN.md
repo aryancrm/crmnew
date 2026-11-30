@@ -379,3 +379,26 @@ doesn't like it we bring it back, or a switch between the two if it isn't too co
   Headquarters page and "Edit HQs" give way to the Territory Map, the typed HQ towns are no longer
   read; on "HQs" everything is as today. One press back.
 
+**The repeats removed (Aryan, 30 Nov: "remove what you found; People today on the map, and its
+own page too so places can be seen properly; then the next work in phases"):**
+- **People today**: "Where the team is" renamed People today, with a real map on top (each field
+  person's place now, named, and the day's places joined in order; `field/people-map.tsx`), the
+  list under it; "Today's places" left the menus (its page stays, for one person's day). On the
+  Territory Map, "People today" in the key puts the same dots on the map (leads, heads, the CEO).
+- The team-customer lists ("Team's customers", the field app's "KOLs, hospitals, KBLs") left the
+  menus: Team today's "Customers" opens them; Vanessa keeps her Hospitals board and Hospitals &
+  doctors.
+- The Patient Assistance Program left the Divisions page and the team lists (menus, team switch);
+  its person stays in the business's whole, its sales in the business's figures.
+- Javed's Headquarters and the "Ask for → Area" request go with the HQ switch (in map mode they
+  give way to the Territory Map); "Ask for → Region" asks for a team box, not a place: it stays.
+
+**The HQ switch, in phases** (Aryan: "end HQs completely, but save it first, or a switch"):
+1. Save point (this version marked, the database copied) and the CEO's switch "Areas by: HQs /
+   Map territories" (kept with the company; on the Territory Map, CEO only).
+2. In map mode, every seat's area named by its places, not its HQ name: the one helper the 32
+   screens use; each person "Marwin · Manila, Pasay"; a seat with no places "no places yet".
+3. In map mode, the Headquarters page, "Edit HQs" and "Ask for → Area" give way to the Territory
+   Map; the HQs' typed towns are no longer read anywhere.
+4. Check every screen that showed an HQ, in both modes; then the switch stays where the CEO puts it.
+

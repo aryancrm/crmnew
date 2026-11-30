@@ -45,7 +45,9 @@ export function DivisionsPage() {
             <Share node={head} pace={data.pace} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {head.children.map((channel) => (
+            {/* The Patient Assistance Program is no division (Aryan, 30 Nov): it is how a
+                guarantee-letter order is processed; its sales stay in the business's figures. */}
+            {head.children.filter((channel) => channel.code !== "PAP").map((channel) => (
               <Tile key={channel.key} channel={channel} pace={data.pace} />
             ))}
           </div>

@@ -1590,6 +1590,9 @@ export async function menuUnits(
           union all
           select u.id, u.parent_id, s.level + 1, u.sort, u.name, s.top_id from org_unit u join shown s on u.parent_id = s.id
           where u.active and s.level < 8
+            -- The Patient Assistance Program is no team (Aryan, 30 Nov): how a guarantee-letter
+            -- order is processed; its person stays in the business's whole.
+            and not exists (select 1 from channel pc where pc.id = u.channel_id and pc.code = 'PAP')
         )
       select s.id::int as id, s.name, s.level::int as level, s.top_id::int as "topId", s.parent_id::int as "parentId",
         (select p.name from seat st join seat_holder h on h.seat_id = st.id and h.kind = 'holder' and ${inForce("h", today)}

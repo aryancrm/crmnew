@@ -1,4 +1,5 @@
-// Where the team is now: each field person's last place from their phone while their working day
+// People today (renamed 30 Nov from "Where the team is"; the separate Today's places left the
+// menus, its places are here): where the team is now: each field person's last place from their phone while their working day
 // runs (a team lead's team, everyone for the CEO), the visit they are at, and a link to the map.
 // A place older than half an hour, or from a day already ended, isn't shown as where they are.
 // Today's places are here too (Aryan, 28 Nov: "are this many pages needed? how many repeat?",
@@ -15,6 +16,7 @@ import { EmptyState, NoResults } from "../no-results";
 import type { MapPeople } from "../mr/map";
 import { clockOf, mapLink } from "../mr/parts";
 import { useHqNames } from "../team/hq-name";
+import { PeopleMap } from "./people-map";
 import { CARD, PageHead, PageState, useOpenOnPress } from "../ui";
 
 const ago = (iso: string | null) => {
@@ -54,9 +56,21 @@ export function FieldLivePage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Where the team is"
-        sub={`${seen} of ${data.people.length} sharing a place now · ${working} working · each one's places today under them`}
+        title="People today"
+        sub={`${seen} of ${data.people.length} sharing a place now · ${working} working · each one's places today on the map and under them`}
       />
+      {/* On a real map (30 Nov: "so the places can be seen properly"): where each one is now, their
+          day's places joined in order. */}
+      <div className={`${CARD} p-1`}>
+        <PeopleMap
+          people={rows.map((one) => ({
+            id: one.personId,
+            name: named(one.personId, one.name),
+            now: one.place,
+            day: (dayOf.get(one.personId) ?? []).map((point) => point.place),
+          }))}
+        />
+      </div>
       <label className="relative flex max-w-xs items-center">
         <Search size={15} className="pointer-events-none absolute left-3 text-slate-400" />
         <input

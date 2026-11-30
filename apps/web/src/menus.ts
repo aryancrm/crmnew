@@ -257,13 +257,15 @@ const teamFieldItems = (calendar = false): MenuItem[] => [
   { to: "/visits?person=all", label: "Team visits", icon: CalendarCheck },
   { to: "/field/plan?view=team", label: "Approve tour plans", icon: CalendarRange },
   { to: "/visits/expenses?waiting=1", label: "Expenses to approve", icon: Receipt },
-  { to: "/field/clients?scope=team", label: "Team's customers", icon: Stethoscope },
+  // The team's customers open from Team today's "Customers" (30 Nov: the hospital lists repeated:
+  // Hospitals, Hospitals & doctors, Team's customers; the page stays).
   // The field's are visits; a call is a phone call (Aryan, 29 Nov).
   { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
   { to: "/field/report", label: "Visits report", icon: BarChart3 },
   ...(calendar ? [{ to: "/visits/calendar", label: "Team calendar", icon: CalendarDays }] : []),
-  { to: "/field/live", label: "Where the team is", icon: MapPin },
-  { to: "/field/map", label: "Today's places", icon: MapIcon },
+  // People today: where each one is and the day's places, on a map and listed (30 Nov: one page,
+  // "Today's places" no longer listed beside it; its page stays for one person's day).
+  { to: "/field/live", label: "People today", icon: MapPin },
   { to: "/field/samples", label: "Team samples & gifts", icon: Gift },
   { to: "/field", label: "My own day", icon: Smartphone },
 ];
@@ -613,13 +615,13 @@ const fieldApp: Space = {
         { to: "/visits", label: "Visits", icon: CalendarCheck },
         { to: "/field/plan?view=team", label: "Tour plans", icon: CalendarRange },
         { to: "/visits/expenses?waiting=1", label: "Expenses waiting", icon: Receipt },
-        { to: "/field/clients", label: "KOLs, hospitals, KBLs", icon: Stethoscope },
+        // KOLs, hospitals, KBLs open from Team today's "Customers" (30 Nov: a repeat of the
+        // customer lists; the page stays).
         // The field's are visits; a call is a phone call (Aryan, 29 Nov).
         { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
         { to: "/field/report", label: "Visits report", icon: CalendarCheck },
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
-        { to: "/field/live", label: "Where the team is", icon: MapPin },
-        { to: "/field/map", label: "Today's places", icon: MapIcon },
+        { to: "/field/live", label: "People today", icon: MapPin },
         { to: "/field/samples", label: "Samples & gifts", icon: Gift },
       ],
     },

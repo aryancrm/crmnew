@@ -18,12 +18,13 @@
 // its name), how it buys, which business and territory it falls under. Doctors and patients next.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { HospitalCard, HospitalChoice, HospitalJoins, HospitalList, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
+import type { HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { addPeopleLayers, type PersonPlaces, showPeople } from "../field/people-map";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { CARD, count, dayLabel, manilaDay, PageHead, Problem, peso, useAction } from "../ui";
@@ -141,6 +142,23 @@ export function PhilippinesMapPage() {
   const oursCodes = useMemo(() => new Set((joins.data?.rows ?? []).map((one) => one.code)), [joins.data]);
   // Who sold each hospital the most in Zoho before this CRM (30 Nov: "mark which were Javed's").
   const [colourBefore, setColourBefore] = useState(false);
+  // People today on the map (30 Nov): where each field person is now and their day's places, for
+  // those who see where the team is (the leads, the heads, the CEO).
+  const [showPeopleToday, setShowPeopleToday] = useState(false);
+  const peopleNow = useQuery({
+    queryKey: ["field", "live"],
+    queryFn: () => api<LivePeople>("/api/field/where"),
+    enabled: showPeopleToday,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const peopleDay = useQuery({
+    queryKey: ["mr", "map", null, null],
+    queryFn: () => api<{ people: { id: number; points: { place: string }[] }[] }>("/api/mr/map"),
+    enabled: showPeopleToday,
+    refetchInterval: 60_000,
+    retry: false,
+  });
   const beforeOf = useMemo(() => new Map((joins.data?.before ?? []).map((one) => [one.code, one.business])), [joins.data]);
   /** A seller no longer on the chart; a hospital that never bought there. */
   const EARLIER = "#475569";
@@ -428,6 +446,8 @@ export function PhilippinesMapPage() {
         },
         paint: { "text-color": "#881337", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
       });
+      // People today, above the places, below the hospitals' counts.
+      addPeopleLayers(map);
       map.addLayer({
         id: "hospital-count",
         type: "symbol",
@@ -588,6 +608,15 @@ export function PhilippinesMapPage() {
     if (!ready || !map) return;
     map.setFilter("hospital-pin-open", ["==", ["get", "code"], hospitalCode ?? ""]);
   }, [ready, hospitalCode]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const dayOf = new Map((peopleDay.data?.people ?? []).map((one) => [one.id, one.points.map((point) => point.place)]));
+    const people: PersonPlaces[] = showPeopleToday
+      ? (peopleNow.data?.people ?? []).map((one) => ({ id: one.personId, name: one.name, now: one.place, day: dayOf.get(one.personId) ?? [] }))
+      : [];
+    showPeople(map, people);
+  }, [ready, showPeopleToday, peopleNow.data, peopleDay.data]);
   const openedHospital = hospitalCode ? hospitals.data?.hospitals.find((one) => one.code === hospitalCode) : undefined;
 
   // What is open is marked, its parents faded, and the map flies to it.
@@ -743,6 +772,17 @@ export function PhilippinesMapPage() {
             </span>
             {!province && <span className="text-slate-400">· open a province: each hospital</span>}
           </span>
+        )}
+        {showKey && canRead && (
+          <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
+            <input type="checkbox" checked={showPeopleToday} onChange={(event) => setShowPeopleToday(event.target.checked)} className="size-3.5 accent-sky-700" />
+            <span className="size-2.5 rounded-full bg-sky-600" aria-hidden="true" />
+            People today
+            {showPeopleToday && peopleNow.isError ? <span className="text-slate-400">· not yours to see</span> : null}
+            {showPeopleToday && peopleNow.data ? (
+              <span className="text-slate-400">· {count(peopleNow.data.people.filter((one) => one.place).length)} sharing a place now</span>
+            ) : null}
+          </label>
         )}
         {showKey && showHospitals && canRead && (
           <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
