@@ -901,7 +901,7 @@ export function MyTeamPage() {
           >
             Targets
           </Link>
-          {/* The same people as a tree and on the map (the old reports, live), for this box. */}
+          {/* The same people as a tree, and the Philippines map (30 Nov: it replaced the old map). */}
           <Link
             to={`/company/sales${unit ? `?unit=${unit}` : ""}`}
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
@@ -909,7 +909,7 @@ export function MyTeamPage() {
             Tree
           </Link>
           <Link
-            to={`/company/map${unit ? `?unit=${unit}` : ""}`}
+            to="/places"
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
           >
             Map

@@ -20,7 +20,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { HospitalCard, HospitalChoice, HospitalJoins, HospitalList, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ChevronRight, MapPin, Search, X } from "lucide-react";
+import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -225,6 +225,40 @@ export function PhilippinesMapPage() {
 
   // ---- the map ----
   const holder = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  // Full screen: the map covers the whole window (the menu and the column beside it go); where the
+  // browser allows it, the browser's own full screen too. Esc, or the button, comes back.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFull(false);
+    };
+    // The browser's own full screen left (its Esc): the map comes back to the page too.
+    const left = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("fullscreenchange", left);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("fullscreenchange", left);
+    };
+  }, [full]);
+  const toggleFull = async () => {
+    if (full) {
+      setFull(false);
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    setFull(true);
+    await document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  // The map fits its new size at once.
+  useEffect(() => {
+    const id = window.setTimeout(() => mapRef.current?.resize(), 60);
+    return () => window.clearTimeout(id);
+  }, [full]);
   const mapRef = useRef<MapLibre | null>(null);
   const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<{ code: string; name: string; level: string; x: number; y: number } | null>(null);
@@ -395,8 +429,13 @@ export function PhilippinesMapPage() {
         ["region-fill", "regions"],
       ];
       let hovered: { source: string; id: string } | null = null;
+      // A dot is pressed a few pixels around it too (a finger on a phone, a hand on a mouse).
+      const near = (point: { x: number; y: number }): [[number, number], [number, number]] => [
+        [point.x - 7, point.y - 7],
+        [point.x + 7, point.y + 7],
+      ];
       map.on("mousemove", (event) => {
-        const pin = map.queryRenderedFeatures(event.point, { layers: ["hospital-pin"] })[0];
+        const pin = map.queryRenderedFeatures(near(event.point), { layers: ["hospital-pin"] })[0];
         if (pin) {
           if (hovered) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
           hovered = null;
@@ -431,7 +470,7 @@ export function PhilippinesMapPage() {
       });
       map.on("mouseout", () => setHover(null));
       map.on("click", (event) => {
-        const pin = map.queryRenderedFeatures(event.point, { layers: ["hospital-pin"] })[0];
+        const pin = map.queryRenderedFeatures(near(event.point), { layers: ["hospital-pin"] })[0];
         if (pin) {
           pickHospitalRef.current(String(pin.properties?.code));
           return;
@@ -601,11 +640,39 @@ export function PhilippinesMapPage() {
         />
       </div>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_25rem]">
-        <div className={`${CARD} relative overflow-hidden`}>
-          <div ref={holder} className={`h-[65vh] min-h-[420px] w-full ${TALL}`} aria-label="Map of the Philippines" />
+        <div ref={card} className={full ? "fixed inset-0 z-[70] overflow-hidden bg-white" : `${CARD} relative overflow-hidden`}>
+          <div ref={holder} className={full ? "h-screen w-full" : `h-[65vh] min-h-[420px] w-full ${TALL}`} aria-label="Map of the Philippines" />
+          {/* Full screen (Aryan, 30 Nov: "an option so the side pane goes and only the map shows"):
+              the map fills the screen, the trail and key stay on it, Esc or the button comes back. */}
+          <button
+            type="button"
+            onClick={() => void toggleFull()}
+            className="absolute top-2 right-12 z-10 inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-2.5 py-1.5 text-[12.5px] font-semibold text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.18)] hover:bg-white"
+          >
+            {full ? <Minimize2 className="size-3.5" aria-hidden="true" /> : <Maximize2 className="size-3.5" aria-hidden="true" />}
+            {full ? "Exit full screen" : "Full screen"}
+          </button>
+          {/* In full screen the opened hospital floats on the map. */}
+          {full && openedHospital && (
+            <div className="absolute top-24 right-2 z-20 max-h-[calc(100vh-7rem)] w-[24rem] max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl shadow-xl">
+              <HospitalPanel
+                key={`full-${openedHospital.code}`}
+                hospital={openedHospital}
+                canRead={canRead || (seller && inMine(openedHospital.town))}
+                mineHq={seller ? myHq(openedHospital.town) : null}
+                place={(code) => byCode.get(code)}
+                holders={holders.data}
+                colourOf={colourOf}
+                businessOf={businessOf}
+                territoryOf={territoryOf}
+                onClose={() => pickHospital(null)}
+                hospitalName={(code) => hospitals.data?.hospitals.find((one) => one.code === code)?.name ?? `registry hospital ${code}`}
+              />
+            </div>
+          )}
           {/* On the map: where one is (top), what the colours and dots mean (bottom). */}
       {/* The trail: where one is, each step a way back up. */}
-      <nav aria-label="Where on the map" className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-4rem)] flex-wrap items-center gap-1 rounded-lg bg-white/95 p-1 text-[13px] shadow-[0_1px_4px_rgba(15,23,42,0.18)]">
+      <nav aria-label="Where on the map" className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-13rem)] flex-wrap items-center gap-1 rounded-lg bg-white/95 p-1 text-[13px] shadow-[0_1px_4px_rgba(15,23,42,0.18)]">
         <button type="button" onClick={() => open(null)} className={`rounded-md px-2 py-1 font-semibold ${region ? "text-sky-700 hover:bg-sky-50" : "bg-slate-900 text-white"}`}>
           Philippines
         </button>

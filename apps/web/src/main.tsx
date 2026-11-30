@@ -59,7 +59,6 @@ import { Moves } from "./inventory/moves";
 import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
-import { CompanyMapPage } from "./company/map";
 import { PhilippinesMapPage } from "./places/ph-map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
@@ -355,7 +354,8 @@ createRoot(root).render(
             <Route path="team-scores" element={<TeamScoresPage />} />
             <Route path="team" element={<TeamSalesPage />} />
             <Route path="company" element={<OrgChartPage />} />
-            <Route path="company/map" element={<CompanyMapPage />} />
+            {/* The old map of the HQs' typed towns gave way to the Philippines map (30 Nov). */}
+            <Route path="company/map" element={<Navigate to="/places" replace />} />
             <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />

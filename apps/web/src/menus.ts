@@ -1779,9 +1779,9 @@ function ownDesk(me: Me): Space {
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
                   // has the same chart ("Org chart") and every team ("Every team"); Channels stays
                   // the Admin's page.
-                  { to: "/company/map", label: "Map", icon: MapPin },
                   // The Philippines map, the business's base (30 Nov, map phase A): the CEO gives
-                  // places to the businesses there, and sees every hospital.
+                  // places to the businesses there, and sees every hospital. It replaces the old
+                  // Map of the HQs' typed towns (Aryan, 30 Nov: "take the old map off").
                   placesLink,
                   // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
                   // "let the CEO or the Admin mark the month's holidays on a calendar").

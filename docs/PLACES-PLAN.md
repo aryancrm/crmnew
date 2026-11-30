@@ -268,8 +268,7 @@ type them themselves; and who decides each MedRep's area, from where: make a goo
   area a hospital's card shows ours or not and its figures; outside it, only the registry's facts
   ("Not your area"). `GET /api/places/mine`.
 - The old CEO Map (Company → Map: provinces coloured by each seat against its target, from the
-  HQs' typed towns) is the start of phase 4 (sales on the map). To ask Aryan: fold it into this map
-  as a "Colour by: against target" and take the old one off.
+  HQs' typed towns): taken off on Aryan's word (30 Nov); sales against target on this map is phase 4.
 
 **Phase B: places picked, never typed (built 30 Nov, night; Aryan: "Yes, phase B").**
 Checked first what already picks: since 23 Nov the MedRep's town picker (`mr/towns.tsx`, every
@@ -299,6 +298,15 @@ territories, each a seat (built); the **MedRep** holding the seat works it, and 
 seat sees it too (built). Still to build: each HQ's typed towns offered to its head as a ready split
 ("from TAFT's towns: Manila, Pasay…"), confirmed by him, never put in by itself; the HQ pages, the
 team pages and the customers' lists read the territory from the map instead of the typed towns;
-a customer's territory from its town. **To ask Aryan before switching**: whether a customer then
-belongs to the territory its town is in (that changes whose sales are whose beside the doctor-HQ
-rule), and whether a head may let his team leads split their own team's places.
+a customer's territory from its town. **Answered (Aryan, 30 Nov): only the head splits** (the
+team leads don't). **Still to ask**: whether a customer then belongs to the territory its town is
+in (that changes whose sales are whose beside the doctor-HQ rule); asked again with an example.
+
+**30 Nov, night: the old map off, full screen on.** Aryan: "take the old map off the CEO's page,
+put the new one; and full screen: an option so the side pane goes and only the map shows." The
+CEO's Company → Map (provinces by each seat against its target, from the HQs' typed towns) is gone:
+the Company folder and the team page's "Map" open the Philippines map; the old address forwards to
+it. On the map, "Full screen": the map covers the whole window (the menu and the column beside it
+go; the browser's own full screen too where it allows), the trail and key stay, a hospital pressed
+floats its card on the map; Esc or "Exit full screen" comes back. A dot takes a press a few pixels
+around it (it was easy to miss and open the town instead).
