@@ -44,7 +44,7 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { hqOfSeat } from "./hq-name";
+import { hqOfSeat, useAreasByMap } from "./hq-name";
 import { TeamSwitch } from "./switch";
 import { placesOrders, useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
@@ -648,6 +648,8 @@ function PerformanceTable({
 export function MyTeamPage() {
   const [params, setParams] = useSearchParams();
   const unit = params.get("unit");
+  // In map mode a new area is a split on the Territory Map, not an "Area" request (30 Nov).
+  const areasByMap = useAreasByMap();
   const query = useBoard(unit, params.get("from"), params.get("to"));
   // Team performance shows everyone, or only the low scores (?people=low), which were a list of
   // their own (29 Nov); in the address, so a way back keeps it.
@@ -883,7 +885,10 @@ export function MyTeamPage() {
                   ["region", "Region", Network],
                   ["area", "Area", MapPin],
                 ] as const
-              ).map(([key, label, Icon]) => (
+              )
+                // In map mode a new area is a split on the Territory Map (the HQ switch, 30 Nov).
+                .filter(([key]) => !(key === "area" && areasByMap))
+                .map(([key, label, Icon]) => (
                 <button
                   key={key}
                   type="button"

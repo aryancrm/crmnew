@@ -9,6 +9,7 @@ import { type Database, rows } from "../db/index";
 import { allow } from "../http";
 import { iso } from "../inventory/service";
 import type { AreaModeState, Me } from "../types";
+import { forgetAreaNames } from "./area-names";
 
 export type AreaMode = "hq" | "map";
 
@@ -33,4 +34,5 @@ export async function setAreaMode(db: Database, me: Me, mode: AreaMode): Promise
     sql`insert into setting (key, value, updated_by, updated_at) values ('area_mode', ${JSON.stringify({ mode })}::jsonb, ${me.id}, now())
       on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
   );
+  forgetAreaNames();
 }

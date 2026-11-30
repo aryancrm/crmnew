@@ -402,3 +402,24 @@ own page too so places can be seen properly; then the next work in phases"):**
    Map; the HQs' typed towns are no longer read anywhere.
 4. Check every screen that showed an HQ, in both modes; then the switch stays where the CEO puts it.
 
+**The HQ switch, phases 2 and 3 (built 30 Nov, night).** Aryan: "the switch and the old HQs aren't
+needed that much: do what you think right, start phase 2." In map mode (the CEO's switch):
+- Every area is named by the places its seat holds on the map ("City of Manila · Marwin Dy";
+  "no places yet"; the Online desk stays ON SITE): on the server one helper (team/hq-name.ts) reads
+  each company's area names kept in memory (`places/area-names.ts`, read again when a place is
+  given or split or the switch pressed, at most a minute old); on the screens the same helper reads
+  them once when the CRM opens. Seen on Headquarters, Team today, People today, Whole business,
+  Sales vs target, Doctors.
+- The Headquarters page is "Territories", with "Areas are on the Territory Map →" in place of
+  "Edit HQs"; "Ask for → Area" is gone (a new area is a split on the map).
+- In HQ mode everything is as before (checked: Edit HQs, NCL/TAFT/EAST AVE, Ask for → Area).
+- Doctors and hospitals follow the map in both modes (Aryan: the old HQs aren't needed much).
+
+## 11. Next (Aryan, 30 Nov, night)
+
+1. **People today on the Home page** of the heads and the CEO (Vanessa, Subir, Javed): the map of
+   where each of their people is now, where each will visit today and whom (the day's planned
+   visits), and how much is done so far (visits closed, orders), each business's people a screen of
+   its own, shown well. "I liked People today very much."
+2. Then the **Management**, **Finance** and **Dispatch** screens.
+

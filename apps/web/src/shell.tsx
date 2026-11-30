@@ -46,6 +46,7 @@ import { ME, onlineDesk, useMe } from "./auth";
 import { SignedOut } from "./account/signed-out";
 import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
+import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
@@ -79,6 +80,8 @@ export function Shell() {
   const navigate = useNavigate();
   // Nothing else is asked for until they have chosen their own password.
   const ready = Boolean(me.data && !me.data.mustChangePassword);
+  // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
+  useAreaNames(ready);
   useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();

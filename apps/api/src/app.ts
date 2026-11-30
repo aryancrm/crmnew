@@ -1,5 +1,6 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
 import { companyKey, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
@@ -207,6 +208,12 @@ export function createApp(db: Database, options: AppOptions) {
   app.get("/api/health", (c) => c.json({ ok: true, commit }));
   // Management's and Finance's waiting orders, each given to one of the desk's people: after
   // anything that may have moved an order, the new ones are shared out; the team on the screen.
+  // Areas named by their map places in map mode (the HQ switch, 30 Nov): this company's names in
+  // memory before the request names any area.
+  app.use("/api/*", async (_c, next) => {
+    await keepAreaNames(db).catch((error) => console.error("[area names]", error));
+    await next();
+  });
   app.use("/api/*", async (c, next) => {
     await next();
     const me = c.get("me");

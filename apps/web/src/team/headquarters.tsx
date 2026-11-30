@@ -17,7 +17,7 @@ import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
 import { CARD, Dialog, PageHead, PageState, peso, useOpenOnPress } from "../ui";
-import { ON_SITE, withHq } from "./hq-name";
+import { ON_SITE, useAreasByMap, withHq } from "./hq-name";
 import { TONE, toneOf } from "./pace";
 
 const day = (value: string) =>
@@ -38,6 +38,7 @@ function Head({ title, line }: { title: string; line: string }) {
 }
 
 export function HeadquartersPage() {
+  const areasByMap = useAreasByMap();
   const [params, setParams] = useSearchParams();
   const asked = params.get("month") ?? "";
   const query = useQuery({
@@ -85,6 +86,7 @@ export function HeadquartersPage() {
     );
   const arrow = "grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent";
   const count_ = data.channels.reduce((sum, one) => sum + one.hqs.length, 0);
+  const byMap = areasByMap;
   // A month gone by is said by its name ("sold in October"); null for this month.
   const monthWord = data.month < current ? (monthName(data.month).split(" ")[0] as string) : null;
   // The month's pace for the HQs' bars: the share of its days gone (a month gone by, all of them).
@@ -94,12 +96,22 @@ export function HeadquartersPage() {
   return (
     <div className={`mx-auto w-full max-w-6xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title="Headquarters"
-        sub="Each HQ and who works it. Press a person for their doctors, or for the Online desk's enquiries (MD Telesales)."
+        title={byMap ? "Territories" : "Headquarters"}
+        sub={
+          byMap
+            ? "Each person's places on the Territory Map. Press a person for their doctors, or for the Online desk's enquiries (MD Telesales)."
+            : "Each HQ and who works it. Press a person for their doctors, or for the Online desk's enquiries (MD Telesales)."
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
           {/* Changing the HQs is apart, on its own page (Aryan, 28 Nov, PLAN 31): this page only shows. */}
-          {data.channels.some((one) => one.canChange) && (
+          {/* In map mode the Territory Map decides the areas (the HQ switch, 30 Nov). */}
+          {byMap && (
+            <Link to="/places" className={`${CARD} inline-flex h-10 items-center px-3 text-sm font-semibold text-sky-700 hover:bg-slate-50`}>
+              Areas are on the Territory Map →
+            </Link>
+          )}
+          {!byMap && data.channels.some((one) => one.canChange) && (
             <Link to="/headquarters/edit" className={`${CARD} inline-flex h-10 items-center px-3 text-sm font-semibold text-emerald-700 hover:bg-slate-50`}>
               Edit HQs
             </Link>

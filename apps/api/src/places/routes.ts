@@ -8,6 +8,7 @@ import { type Env, readBody } from "../http";
 import type { PlaceFound } from "../types";
 import { givePlace, myPlaces, placeHistory, placeHolders, splitPlace } from "./holders";
 import { areaModeState, setAreaMode } from "./area-mode";
+import { areaNames } from "./area-names";
 import { hospitalCard, hospitalChoices, hospitalJoins, joinHospital } from "./hospital-joins";
 import { hospitalList } from "./hospitals";
 import { type Place, placeByCode, placeFromText, searchPlaces } from "./psgc";
@@ -32,6 +33,8 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     c.header("cache-control", "no-store");
     return c.json(hospitalList());
   });
+  // In map mode, each area named by its places, for the screens' own naming.
+  app.get("/api/places/area-names", async (c) => c.json(await areaNames(db)));
   // The HQ switch (30 Nov): read by everyone signed in, changed by the CEO.
   app.get("/api/places/area-mode", async (c) => c.json(await areaModeState(db)));
   app.post("/api/places/area-mode", async (c) => {

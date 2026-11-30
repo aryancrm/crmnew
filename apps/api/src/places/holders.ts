@@ -12,6 +12,7 @@ import { hqOf } from "../team/hq-name";
 import { todayManila } from "../inventory/rules";
 import { inForce, ledUnits } from "../org/service";
 import type { Me, MyPlaces, PlaceHistoryRow, PlaceHolders } from "../types";
+import { forgetAreaNames } from "./area-names";
 import { endStaleSplits, followMap } from "./follow";
 import { placeByCode, placeChain } from "./psgc";
 
@@ -176,6 +177,7 @@ export async function givePlace(db: Database, me: Me, code: string, unitId: numb
     await endStaleSplits(tx, me.id);
     await followMap(tx, me.id);
   });
+  forgetAreaNames();
 }
 
 /** A business's head splits one of its places to one of its seats, or takes it back (`seatId` null). */
@@ -203,6 +205,7 @@ export async function splitPlace(db: Database, me: Me, code: string, seatId: num
     // Its doctors and hospitals follow the map (Aryan, 30 Nov: "yes, follow the map").
     await followMap(tx, me.id);
   });
+  forgetAreaNames();
 }
 
 /** Every change to one place, newest first: given and taken back, split and moved. */
