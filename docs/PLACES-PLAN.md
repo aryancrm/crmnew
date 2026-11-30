@@ -474,5 +474,21 @@ patients").** `places/customers-on-map.ts`, `GET /api/places/customers`; in the 
 - Pressed on the copy: the test doctor in the City of Manila (his card with his two HQs), the two
   test patients counted in Manila and Pasay, Marwin seeing what his customer list shows.
 
-**Next**: phase 4, sales on the map; then the Management, Finance and Dispatch screens.
+**Phase 4: sales on the map (built 30 Nov, night; Aryan: "yes, sales").** `places/sales-on-map.ts`,
+`GET /api/places/sales` and `/api/places/sales/:code`; in the key, "Colour by: Sales":
+- Regions, provinces and towns coloured light to dark green by how much was sold there (without VAT,
+  as every sales figure in the CRM), against the most sold at that level; grey where nothing was
+  sold. A period to pick: this month, last month, last 30 days, this year (Manila days).
+- The key shows the period's total and what was sold to customers with no town picked yet (not on
+  the map). Hovering a place shows its sales.
+- The Details tab: the open place's (or the whole country's) sales, invoices, customers, its best
+  customers by name (each opens), and patients only summed, never named.
+- A sale counts in the town of its customer's picked place. Each person sees the sales of the
+  customers they see anywhere in the CRM (a MedRep his own); HR and desks without customers none.
+- Pressed on the copy as Javed: Sales, each of the four periods (this month nothing yet; November's
+  test invoice of ₱25,870.80 under last month, last 30 days and this year), the country, NCR (City
+  of Manila dark green, the other districts grey), hovering Manila. Not pressed: a top customer
+  (the only test sale is a patient's).
+
+**Next**: the Management, Finance and Dispatch screens.
 

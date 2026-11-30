@@ -18,7 +18,7 @@
 // its name), how it buys, which business and territory it falls under. Doctors and patients next.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { AreaModeState, CustomersOnMap, HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
+import type { AreaModeState, CustomersOnMap, HospitalCard, SalesOfPlace, SalesOnMap, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
@@ -70,7 +70,24 @@ const NOBODY = "#cbd5e1";
 /** A seller's own area, and a place part of which is theirs (a region or province holding it). */
 const MINE = "#2563eb";
 const PARTLY = "#93c5fd";
-type Mode = "regions" | "holders";
+type Mode = "regions" | "holders" | "sales";
+/** Sales on the map (30 Nov): light to dark green, less to more, against the most sold at that level. */
+const SALES_GREENS = ["#dcfce7", "#86efac", "#4ade80", "#16a34a", "#14532d"];
+type SalesSpan = "month" | "last" | "days30" | "year";
+const SPAN_WORDS: Record<SalesSpan, string> = { month: "This month", last: "Last month", days30: "Last 30 days", year: "This year" };
+/** The Manila day, and a period's first and last day. */
+function spanOf(span: SalesSpan): { from: string; to: string } {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const [y, m] = today.split("-").map(Number) as [number, number];
+  if (span === "year") return { from: `${y}-01-01`, to: today };
+  if (span === "last") {
+    const first = new Date(Date.UTC(y, m - 2, 1));
+    const last = new Date(Date.UTC(y, m - 1, 0));
+    return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+  }
+  if (span === "days30") return { from: new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10), to: today };
+  return { from: `${today.slice(0, 7)}-01`, to: today };
+}
 
 /** "Region VII (Central Visayas)" → "Central Visayas" and "VII"; NCR, CAR, BARMM by their short name. */
 export function regionWords(name: string): { short: string; tag: string | null } {
@@ -250,7 +267,45 @@ export function PhilippinesMapPage() {
     const deepest = shared.map((code) => byCode.get(code)).filter((one): one is Place => Boolean(one) && one?.level !== "city" && one?.level !== "municipality").pop();
     if (deepest) open(deepest);
   }, [seller, mine.data, byCode, myCodes, regionCode]);
+  // ---- sales on the map (30 Nov, phase 4): each place's sales over a period, without VAT ----
+  const [salesSpan, setSalesSpan] = useState<SalesSpan>("month");
+  const salesPeriod = spanOf(salesSpan);
+  const salesMap = useQuery({
+    queryKey: ["places", "sales", salesPeriod.from, salesPeriod.to],
+    queryFn: () => api<SalesOnMap>(`/api/places/sales?from=${salesPeriod.from}&to=${salesPeriod.to}`),
+    enabled: canRead && mode === "sales",
+  });
+  /** Each region's, province's and town's sales in the period. */
+  const salesNet = useMemo(() => {
+    const net = new Map<string, number>();
+    for (const one of salesMap.data?.towns ?? [])
+      for (const code of [one.town, one.province, one.region]) if (code) net.set(code, (net.get(code) ?? 0) + one.net);
+    return net;
+  }, [salesMap.data]);
+  /** The most sold by one place at each level, for the shades. */
+  const salesTop = useMemo(() => {
+    const top = new Map<string, number>();
+    for (const [code, net] of salesNet) {
+      const level = byCode.get(code)?.level ?? "";
+      const key = level === "city" || level === "municipality" ? "town" : level;
+      top.set(key, Math.max(top.get(key) ?? 0, net));
+    }
+    return top;
+  }, [salesNet, byCode]);
+  const salesShade = (code: string): string => {
+    const net = salesNet.get(code) ?? 0;
+    if (net <= 0) return NOBODY;
+    const level = byCode.get(code)?.level ?? "";
+    const top = salesTop.get(level === "city" || level === "municipality" ? "town" : level) ?? net;
+    const step = Math.min(SALES_GREENS.length - 1, Math.floor(Math.sqrt(net / top) * SALES_GREENS.length));
+    return SALES_GREENS[step] as string;
+  };
+  const salesNetRef = useRef((code: string) => salesNet.get(code) ?? 0);
+  salesNetRef.current = (code: string) => salesNet.get(code) ?? 0;
+  const salesOnRef = useRef(false);
+  salesOnRef.current = canRead && mode === "sales" && Boolean(salesMap.data);
   const fillOf = (code: string): string | undefined => {
+    if (!seller && canRead && mode === "sales") return salesMap.data ? salesShade(code) : NOBODY;
     if (seller) return inMine(code) ? MINE : partlyMine(code) ? PARTLY : NOBODY;
     if (shownMode !== "holders") return undefined;
     const held = businessOf(code);
@@ -585,7 +640,18 @@ export function PhilippinesMapPage() {
           map.setFeatureState({ source, id: code }, { hover: true });
           hovered = { source, id: code };
           const place = byCodeRef.current.get(code);
-          setHover(place ? { code, name: place.level === "region" ? regionWords(place.name).short : place.name, level: LEVEL_WORD[place.level], x: event.point.x, y: event.point.y } : null);
+          setHover(
+            place
+              ? {
+                  code,
+                  name: place.level === "region" ? regionWords(place.name).short : place.name,
+                  // Its sales in the period, when the map is coloured by them.
+                  level: salesOnRef.current ? `${LEVEL_WORD[place.level]} · ${peso(salesNetRef.current(code))} sold` : LEVEL_WORD[place.level],
+                  x: event.point.x,
+                  y: event.point.y,
+                }
+              : null,
+          );
         } else setHover(null);
         map.getCanvas().style.cursor = code ? "pointer" : "";
       });
@@ -646,17 +712,17 @@ export function PhilippinesMapPage() {
     const map = mapRef.current;
     if (!ready || !map || !regions.data) return;
     show(map, "regions", regions.data, true);
-  }, [ready, regions.data, shownMode, holders.data, mine.data]);
+  }, [ready, regions.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     show(map, "provinces", regionCode && provinces.data ? provinces.data : EMPTY);
-  }, [ready, regionCode, provinces.data, shownMode, holders.data, mine.data]);
+  }, [ready, regionCode, provinces.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     show(map, "towns", provinceCode && towns.data ? towns.data : EMPTY);
-  }, [ready, provinceCode, towns.data, shownMode, holders.data, mine.data]);
+  }, [ready, provinceCode, towns.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
 
   /** Each hospital's place: its town, province and region. */
   const hospitalPlace = (one: RegistryHospital) => {
@@ -805,7 +871,7 @@ export function PhilippinesMapPage() {
 
   const openPlace = town ?? province ?? region ?? null;
   const placeCount = province ? (province.towns ?? 0) : region ? (region.provinces ?? 0) : 18;
-  const hasDetails = Boolean(openedHospital) || Boolean(openedDoctor) || seller || Boolean(canRead && holders.data && openPlace);
+  const hasDetails = Boolean(openedHospital) || Boolean(openedDoctor) || seller || Boolean(canRead && holders.data && openPlace) || (canRead && mode === "sales");
   const shownTab = tab === "details" && !hasDetails ? "hospitals" : tab === "hospitals" && !(showHospitals && hospitals.data) ? "places" : tab;
   /** The map and the column beside it fill the screen below the page's head (30 Nov: "give the map
    *  more of the screen; the data beside it without scrolling far"). */
@@ -1024,6 +1090,7 @@ export function PhilippinesMapPage() {
             {(
               [
                 ["holders", "Who holds it"],
+                ["sales", "Sales"],
                 ["regions", "Regions"],
               ] as const
             ).map(([key, words]) => (
@@ -1038,6 +1105,42 @@ export function PhilippinesMapPage() {
               </button>
             ))}
           </fieldset>
+          {mode === "sales" && (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
+              <select
+                aria-label="Sales of which days"
+                value={salesSpan}
+                onChange={(event) => setSalesSpan(event.target.value as SalesSpan)}
+                className="h-7 rounded-md border border-slate-200 bg-white px-1.5 text-[12px]"
+              >
+                {(Object.keys(SPAN_WORDS) as SalesSpan[]).map((key) => (
+                  <option key={key} value={key}>
+                    {SPAN_WORDS[key]}
+                  </option>
+                ))}
+              </select>
+              {salesMap.data ? (
+                <>
+                  <b className="font-semibold text-slate-800">{peso(salesMap.data.total)}</b> sold, without VAT
+                  <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                    {SALES_GREENS.map((one) => (
+                      <span key={one} className="size-3 rounded-sm" style={{ background: one }} />
+                    ))}
+                  </span>
+                  less to more
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-3 rounded-sm" style={{ background: NOBODY }} aria-hidden="true" />
+                    none
+                  </span>
+                  {salesMap.data.unplaced.net > 0 && (
+                    <span className="text-slate-400">· {peso(salesMap.data.unplaced.net)} from customers with no town yet</span>
+                  )}
+                </>
+              ) : (
+                <span className="text-slate-400">{salesMap.isError ? "didn't load" : "loading…"}</span>
+              )}
+            </span>
+          )}
           {shownMode === "holders" && (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
               {holders.data.businesses.map((one) => (
@@ -1170,6 +1273,9 @@ export function PhilippinesMapPage() {
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {shownTab === "details" && (
               <>
+          {!openedHospital && !openedDoctor && canRead && mode === "sales" && (
+            <SalesPanel code={(town ?? province ?? region)?.code ?? null} name={openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "the Philippines"} period={salesPeriod} span={SPAN_WORDS[salesSpan]} total={salesMap.data} />
+          )}
           {openedDoctor && <DoctorPanel doctor={openedDoctor} townName={(code) => byCode.get(code)?.name ?? null} onClose={() => pickDoctor(null)} />}
           {openedHospital && (
             <HospitalPanel
@@ -1956,6 +2062,71 @@ function DoctorPanel({
       <Link to={`/customers/${doctor.id}`} className="mt-3 inline-block text-[12.5px] font-semibold text-sky-700 hover:underline">
         Open the doctor →
       </Link>
+    </div>
+  );
+}
+
+/** A place's sales over the period (30 Nov): the total, invoices, customers, its best customers by
+ *  name (each opens), patients summed and never named. With no place open, the whole country. */
+function SalesPanel({
+  code,
+  name,
+  period,
+  span,
+  total,
+}: {
+  code: string | null;
+  name: string;
+  period: { from: string; to: string };
+  span: string;
+  total: SalesOnMap | undefined;
+}) {
+  const place = useQuery({
+    queryKey: ["places", "sales", code, period.from, period.to],
+    queryFn: () => api<SalesOfPlace>(`/api/places/sales/${code}?from=${period.from}&to=${period.to}`),
+    enabled: Boolean(code),
+  });
+  const data = code ? place.data : undefined;
+  const net = code ? data?.net : total?.total;
+  const invoices = code ? data?.invoices : (total ? total.towns.reduce((sum, one) => sum + one.invoices, 0) + total.unplaced.invoices : undefined);
+  return (
+    <div className={`${CARD} p-3`}>
+      <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">Sales · {span}</p>
+      <h2 className="text-base font-semibold text-slate-900">{name}</h2>
+      {net === undefined ? (
+        <p className="mt-1 text-[12.5px] text-slate-500">Loading…</p>
+      ) : (
+        <>
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{peso(net)}</p>
+          <p className="text-[12px] text-slate-500">
+            without VAT · {count(invoices ?? 0)} invoice{invoices === 1 ? "" : "s"}
+            {data ? ` · ${count(data.customers)} customer${data.customers === 1 ? "" : "s"}` : ""}
+          </p>
+          {data && data.top.length > 0 && (
+            <ul className="mt-2 divide-y divide-slate-100 text-[12.5px]">
+              {data.top.map((one) => (
+                <li key={one.id}>
+                  <Link to={`/customers/${one.id}`} className="flex items-baseline justify-between gap-2 py-1.5 hover:text-sky-700">
+                    <span className="min-w-0 truncate">
+                      <b className="font-semibold">{one.name}</b> <span className="text-slate-400">· {one.kind}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums">{peso(one.net)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {data && data.patients.count > 0 && (
+            <p className="mt-1 text-[12px] text-slate-500">
+              Patients: {count(data.patients.count)}, {peso(data.patients.net)} (not named on the map)
+            </p>
+          )}
+          {!code && total && total.unplaced.net > 0 && (
+            <p className="mt-1 text-[12px] text-slate-500">{peso(total.unplaced.net)} of it from customers with no town picked yet: not on the map.</p>
+          )}
+          {data && data.net === 0 && <p className="mt-1 text-[12px] text-slate-500">Nothing sold here in these days.</p>}
+        </>
+      )}
     </div>
   );
 }

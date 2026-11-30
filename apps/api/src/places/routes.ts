@@ -10,6 +10,7 @@ import { givePlace, myPlaces, placeHistory, placeHolders, splitPlace } from "./h
 import { areaModeState, setAreaMode } from "./area-mode";
 import { areaNames } from "./area-names";
 import { customersOnMap } from "./customers-on-map";
+import { salesOfPlace, salesOnMap } from "./sales-on-map";
 import { hospitalCard, hospitalChoices, hospitalJoins, joinHospital } from "./hospital-joins";
 import { hospitalList } from "./hospitals";
 import { type Place, placeByCode, placeFromText, searchPlaces } from "./psgc";
@@ -34,6 +35,11 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     c.header("cache-control", "no-store");
     return c.json(hospitalList());
   });
+  // Sales on the map: each town's over a period, and one place's best customers.
+  app.get("/api/places/sales", async (c) => c.json(await salesOnMap(db, c.get("me"), { from: c.req.query("from"), to: c.req.query("to") })));
+  app.get("/api/places/sales/:code", async (c) =>
+    c.json(await salesOfPlace(db, c.get("me"), c.req.param("code"), { from: c.req.query("from"), to: c.req.query("to") })),
+  );
   // Doctors (where each is) and patients (counted per town) the person may see.
   app.get("/api/places/customers", async (c) => c.json(await customersOnMap(db, c.get("me"))));
   // In map mode, each area named by its places, for the screens' own naming.

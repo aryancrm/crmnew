@@ -9060,6 +9060,26 @@ export type HospitalList = {
   points: Record<string, [number, number]>;
 };
 
+/** Sales on the Territory Map (30 Nov): what was sold in each town over a period, without VAT, in
+ *  centavos; a customer with no town picked yet counted apart. */
+export type SalesOnMap = {
+  from: string;
+  to: string;
+  towns: { town: string; province: string | null; region: string | null; net: number; invoices: number; customers: number }[];
+  unplaced: { net: number; invoices: number; customers: number };
+  total: number;
+};
+/** One place's sales over a period: its best customers (patients summed, never named). */
+export type SalesOfPlace = {
+  code: string;
+  from: string;
+  to: string;
+  net: number;
+  invoices: number;
+  customers: number;
+  top: { id: number; name: string; kind: string; net: number; invoices: number }[];
+  patients: { count: number; net: number };
+};
 /** Doctors and patients on the Territory Map (30 Nov): each doctor where he is (his pin, his
  *  hospital, his town: `how`), patients only counted per town (never where they live). */
 export type CustomersOnMap = {
