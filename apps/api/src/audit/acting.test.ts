@@ -54,7 +54,7 @@ describe("the Admin acting through HR's account", () => {
     // Looking only: a change is refused, and says how to act.
     const refused = await send(looking, "/api/hr/holidays", "POST", holiday("Looking only"));
     expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("Act as");
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("Confirm with your own password");
 
     // HR's password isn't asked, and a wrong one of the Admin's doesn't open it.
     expect((await send(looking, "/api/auth/act", "POST", { password: "not-it" })).status).toBe(400);

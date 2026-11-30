@@ -15,9 +15,32 @@ export class ApiFailure extends Error {
   }
 }
 
+/** While the Admin views someone's screen, a change it tries asks for its own password first (a
+ *  dialog, account/acting.tsx); confirmed, the change goes on by itself. Reading never asks. */
+let askToAct: (() => Promise<boolean>) | null = null;
+export function onViewingRefusal(handler: () => Promise<boolean>): () => void {
+  askToAct = handler;
+  return () => {
+    if (askToAct === handler) askToAct = null;
+  };
+}
+
 export async function api<T>(
   path: string,
   options: { method?: "GET" | "POST" | "PATCH"; body?: unknown } = {},
+): Promise<T> {
+  try {
+    return await send<T>(path, options);
+  } catch (error) {
+    if (error instanceof ApiFailure && error.status === 403 && error.code === "viewing" && askToAct && (await askToAct()))
+      return send<T>(path, options);
+    throw error;
+  }
+}
+
+async function send<T>(
+  path: string,
+  options: { method?: "GET" | "POST" | "PATCH"; body?: unknown },
 ): Promise<T> {
   const method = options.method ?? (options.body === undefined ? "GET" : "POST");
   let response: Response;

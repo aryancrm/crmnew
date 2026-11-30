@@ -71,7 +71,7 @@ export function signedInWith(
         403,
         "viewing",
         me.viewedBy.role === "admin"
-          ? `You are looking as ${me.name}. To change something, press "Act as ${me.name}" at the top and type your own password.`
+          ? `Nothing was changed: you are viewing as ${me.name}. Confirm with your own password to make changes as them.`
           : `You are looking as ${me.name}: nothing can be changed. Go back to ${me.viewedBy.name} first.`,
       );
     // A change while acting keeps the acting alive (a press is a press).
