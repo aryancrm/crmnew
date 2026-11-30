@@ -546,3 +546,14 @@ change; the CEO has a switcher, everyone else sees their own work lit apart").**
   as the CEO (whole country, the switcher to Gienel and back, give Tarlac to Merry Joyce then Undo),
   as Gienel (My territory, Tarlac Provincial Hospital's card), as Honey Cordero (her team). Not pressed:
   people today's pins, a patient with orders on the map (the copy's only one is in Marwin's Manila).
+
+**Two designs, for the boss to choose (1 Dec; Aryan: "put a switch so I show the boss both; the one he
+likes becomes final").** "Design: Today's / Classic" on the map's bar, kept per browser. Classic is the
+old CEO map's look (Aryan's photo): every province drawn on a warm page, each place in the colour of
+how the person working it stands against their month's target (dark green on pace, green worked with
+no target, amber behind, rose far behind, pale yellow seat vacant, grey nobody's), solid over the
+country and see-through as one zooms so the streets show, thin white borders, a dark border on the
+place under the mouse, and the old map's card on hover: the place, where it lies, who works it (title,
+HQ, business), under whom, their sold of target (%). Pins, cards, histories, the switcher and giving
+places are the same in both. The old map's separate Metro Manila box was tried and left out (Aryan:
+"don't bring it"). The figures are the team board's (Sales vs target's).

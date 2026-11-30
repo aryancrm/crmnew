@@ -18,6 +18,7 @@
 // its name), how it buys, which business and territory it falls under. Doctors and patients next.
 
 import "maplibre-gl/dist/maplibre-gl.css";
+import type { TeamBoard } from "@2mg/api/types";
 import type { AreaModeState, CustomersOnMap, HospitalCard, SalesOfPlace, SalesOnMap, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Minus, Plus, Search, X } from "lucide-react";
@@ -26,6 +27,8 @@ import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapL
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { addPeopleLayers, type PersonPlaces, showPeople } from "../field/people-map";
+import { shortPeso } from "../ceo";
+import { TONE, type Tone, toneOf } from "../team/pace";
 import { CardHead, CustomerHistory } from "./map-cards";
 import { addDotLayers, DOT_COLOUR, DOT_LAYERS, type Dot, type DotKind, showDots } from "./map-dots";
 import { api } from "../api";
@@ -77,6 +80,27 @@ type Mode = "regions" | "holders" | "sales";
 // Bright and far apart (1 Dec: "the map's colours must make it stand out"), none rose, violet or teal
 // (the hospitals', doctors' and patients' pins).
 const PERSON_COLOURS = ["#2563eb", "#f97316", "#16a34a", "#eab308", "#0ea5e9", "#65a30d", "#4f46e5", "#d97706", "#0891b2", "#b45309", "#1e40af", "#ca8a04"];
+/** The classic design (1 Dec, Aryan's photo of the old CEO map: "make this design too, with a switch,
+ *  so the boss sees both"): each place in the colour of how the person working it stands against
+ *  their target, flat on a warm page; streets and names as one zooms in, a dark border on hover. */
+type Design = "now" | "classic";
+const CLASSIC: Record<Tone | "empty", string> = {
+  on: "#1f9d62",
+  none: "#5fbf8a",
+  behind: "#f2c15b",
+  far: "#ef8a8a",
+  vacant: "#f6e3a3",
+  empty: "#d9dde3",
+};
+const CLASSIC_WORD: Record<Tone | "empty", string> = {
+  on: "On pace to target",
+  none: "Worked, no target set",
+  behind: "Behind",
+  far: "Far behind",
+  vacant: "Seat vacant",
+  empty: "Nobody's area",
+};
+const CLASSIC_PAGE = "#f4f2ec";
 /** In the area, but nobody works it yet: grey, waiting for someone. */
 const UNSPLIT = "#94a3b8";
 /** Outside the area being looked at: faded. */
@@ -192,6 +216,13 @@ export function PhilippinesMapPage() {
     enabled: canRead,
   });
   const [mode, setMode] = useState<Mode>("holders");
+  // ---- the design: today's, or the classic one (kept per browser) ----
+  const [design, setDesignState] = useState<Design>(() => (localStorage.getItem("map-design") === "classic" ? "classic" : "now"));
+  const setDesign = (next: Design) => {
+    localStorage.setItem("map-design", next);
+    setDesignState(next);
+  };
+  const classic = design === "classic";
   // The HQ switch (30 Nov): areas by their HQ, or by the places split on this map; the CEO switches.
   const areaModeQuery = useQuery({ queryKey: ["places", "area-mode"], queryFn: () => api<AreaModeState>("/api/places/area-mode"), enabled: Boolean(me) });
   const switchAction = useAction();
@@ -534,14 +565,24 @@ export function PhilippinesMapPage() {
       }
     return { type: "FeatureCollection", features };
   };
+  // The classic design draws every province over the country, as the old map did.
+  const allProvinceFiles = useQueries({
+    queries: (classic ? (index.data?.places ?? []).filter((one) => one.level === "region").map((one) => one.code) : []).map((code) => ({
+      queryKey: ["geo", "provinces", code],
+      queryFn: () => fetchJson<Collection>(`/maps/geo/provinces/${code}.json`),
+      staleTime: Number.POSITIVE_INFINITY,
+    })),
+  });
+  const allProvincesKey = allProvinceFiles.map((one) => one.dataUpdatedAt).join(",");
   const shownProvinces = useMemo(
     () =>
       joinShapes([
+        ...allProvinceFiles.map((one) => one.data),
         regionCode ? provinces.data : null,
         areaView && !regionCode ? countryProvinces : null,
         ...viewProvinceFiles.map((one) => one.data),
       ]),
-    [regionCode, provinces.data, areaView, countryProvinces, viewProvincesKey],
+    [regionCode, provinces.data, areaView, countryProvinces, viewProvincesKey, allProvincesKey],
   );
   const shownTowns = useMemo(() => joinShapes([provinceCode ? towns.data : null, ...viewTownFiles.map((one) => one.data)]), [provinceCode, towns.data, viewTownsKey]);
   /** The regions and provinces whose finer places are drawn on them (those stay clear). */
@@ -772,8 +813,46 @@ export function PhilippinesMapPage() {
   salesNetRef.current = (code: string) => salesNet.get(code) ?? 0;
   const salesOnRef = useRef(false);
   salesOnRef.current = canRead && mode === "sales" && Boolean(salesMap.data);
+  // Each person's month against target (the team board, as Sales vs target counts it).
+  const board = useQuery({ queryKey: ["team", "board", "", "map"], queryFn: () => api<TeamBoard>("/api/team/board"), enabled: classic && canRead, retry: false });
+  const seatFigures = useMemo(() => {
+    const out = new Map<number, { sold: number; target: number | null; title: string; under: string | null }>();
+    const data = board.data;
+    if (!data) return out;
+    const leadOf = (unitId: number, own: number): string | null => {
+      let unit = data.units.find((one) => one.id === unitId);
+      for (let step = 0; unit && step < 8; step++) {
+        const lead = unit.leadSeatId && unit.leadSeatId !== own ? data.seats.find((one) => one.seatId === unit?.leadSeatId) : null;
+        if (lead?.person) return lead.person.name;
+        unit = data.units.find((one) => one.id === unit?.parentId);
+      }
+      return null;
+    };
+    for (const one of data.seats) out.set(one.seatId, { sold: one.sold, target: one.target, title: one.title, under: leadOf(one.unitId, one.seatId) });
+    return out;
+  }, [board.data]);
+  /** Who works a place, by the narrowest given (the business's seat), and how they stand. */
+  const workerOf = (code: string) => {
+    const held = holders.data ? businessOf(code) : null;
+    const seat = held ? territoryOf(code, held.grant.unitId)?.seat : null;
+    if (seat) {
+      const figures = seatFigures.get(seat.seatId) ?? null;
+      const tone: Tone = !seat.holder ? "vacant" : figures ? toneOf(figures.sold, figures.target, board.data?.pace ?? 1) : "none";
+      const business = holders.data?.businesses.find((one) => one.id === held?.grant.unitId);
+      return { seat, figures, tone, business };
+    }
+    // A MedRep's own places: theirs, no board to read.
+    if (seller && inMine(code)) return { seat: null, figures: null, tone: "none" as Tone, business: null };
+    return null;
+  };
+  const classicFill = (code: string): Paint => {
+    if (areaSet && !inArea(code)) return { fill: CLASSIC.empty, op: 1, line: "#ffffff" };
+    const worker = workerOf(code);
+    return { fill: worker ? CLASSIC[worker.tone] : CLASSIC.empty, op: 1, line: "#ffffff" };
+  };
   const fillOf = (code: string): Paint | undefined => {
     if (!seller && canRead && mode === "sales") return { fill: salesMap.data ? salesShade(code) : NOBODY };
+    if (classic) return classicFill(code);
     if (seller) return mine.data ? areaFill(code) : undefined;
     if (shownMode !== "holders") return undefined;
     // Who works where (1 Dec): each person's part (over the country, each business's), the area's
@@ -1135,17 +1214,58 @@ export function PhilippinesMapPage() {
     const map = mapRef.current;
     if (!ready || !map || !regions.data) return;
     show(map, "regions", regions.data, true);
-  }, [ready, regions.data, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn, drawnRegionsKey]);
+  }, [ready, regions.data, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn, drawnRegionsKey, design, seatFigures]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     show(map, "provinces", shownProvinces);
-  }, [ready, shownProvinces, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn, drawnTownsKey]);
+  }, [ready, shownProvinces, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn, drawnTownsKey, design, seatFigures]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     show(map, "towns", shownTowns);
-  }, [ready, shownTowns, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn]);
+  }, [ready, shownTowns, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, dotsOn, design, seatFigures]);
+  // The classic look on the map itself (1 Dec: "detailed in the design too: zoom, streets, a border on
+  // hover"): a warm page for land and sea, the places solid over the country and see-through as one
+  // zooms in so the streets show, thin white borders, a dark border on the place under the mouse.
+  const savedLook = useRef<Map<string, unknown> | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const keep = (key: string, value: unknown) => {
+      savedLook.current ??= new Map();
+      if (!savedLook.current.has(key)) savedLook.current.set(key, value);
+    };
+    const set = (layer: string, kind: "paint" | "layout", prop: string, value: unknown) => {
+      if (!map.getLayer(layer)) return;
+      const now = kind === "paint" ? map.getPaintProperty(layer, prop) : map.getLayoutProperty(layer, prop);
+      keep(`${kind}|${layer}|${prop}`, now);
+      if (kind === "paint") map.setPaintProperty(layer, prop, value as never);
+      else map.setLayoutProperty(layer, prop, value as never);
+    };
+    if (classic) {
+      for (const layer of map.getStyle().layers ?? []) {
+        if (layer.type === "background") set(layer.id, "paint", "background-color", CLASSIC_PAGE);
+        if (layer.type === "fill" && (layer as { "source-layer"?: string })["source-layer"] === "water") set(layer.id, "paint", "fill-color", CLASSIC_PAGE);
+      }
+      const solid = ["interpolate", ["linear"], ["zoom"], 7.6, ["*", 0.96, ["coalesce", ["get", "op"], 1]], 10.5, ["*", 0.45, ["coalesce", ["get", "op"], 1]]];
+      for (const layer of ["region-fill", "province-fill", "town-fill"]) set(layer, "paint", "fill-opacity", solid);
+      set("town-fill", "paint", "fill-color", ["coalesce", ["get", "fill"], "#a5b4fc"]);
+      for (const layer of ["province-line", "town-line", "region-line"]) {
+        set(layer, "paint", "line-color", ["case", ["boolean", ["feature-state", "hover"], false], "#0f172a", ["boolean", ["feature-state", "open"], false], "#0f172a", "#ffffff"]);
+        set(layer, "paint", "line-width", ["case", ["boolean", ["feature-state", "hover"], false], 2.4, ["boolean", ["feature-state", "open"], false], 2.4, layer === "town-line" ? 0.6 : 0.9]);
+      }
+      for (const layer of ["area-outline", "area-outline-edge", "area-outline-glow"]) set(layer, "layout", "visibility", "none");
+    } else if (savedLook.current) {
+      for (const [key, value] of savedLook.current) {
+        const [kind, layer, prop] = key.split("|") as [string, string, string];
+        if (!map.getLayer(layer)) continue;
+        if (kind === "paint") map.setPaintProperty(layer, prop, value as never);
+        else map.setLayoutProperty(layer, prop, (value ?? (prop === "visibility" ? "visible" : undefined)) as never);
+      }
+      savedLook.current = null;
+    }
+  }, [ready, classic]);
   // The area's outline (1 Dec): one line round all of it.
   useEffect(() => {
     const map = mapRef.current;
@@ -1370,6 +1490,28 @@ export function PhilippinesMapPage() {
       </nav>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+        {/* Two designs side by side for now (1 Dec: "a switch, so I show the boss both; the one he likes
+            stays"). */}
+        <fieldset className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12.5px]">
+          <legend className="sr-only">Design</legend>
+          <span className="px-2 text-[11.5px] font-semibold text-slate-500">Design</span>
+          {(
+            [
+              ["now", "Today's"],
+              ["classic", "Classic"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={design === key}
+              onClick={() => setDesign(key)}
+              className={`rounded-md px-2.5 py-1 ${design === key ? "bg-white font-semibold text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </fieldset>
         {/* The CEO's switcher (1 Dec: "the CEO has a switcher; everyone else sees their own"): the map
             as any business, team or person sees it. */}
         {switcher && holders.data && (
@@ -1538,7 +1680,17 @@ export function PhilippinesMapPage() {
             </span>
           </span>
         )}
-      {showKey && seller && mine.data && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
+      {showKey && classic && (
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-slate-600">
+          {(["on", "none", "behind", "far", "vacant", "empty"] as const).map((one) => (
+            <span key={one} className="inline-flex items-center gap-1">
+              <span className="size-3 rounded-sm border border-slate-200" style={{ background: CLASSIC[one] }} aria-hidden="true" />
+              {CLASSIC_WORD[one]}
+            </span>
+          ))}
+        </span>
+      )}
+      {showKey && !classic && seller && mine.data && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
                 {areaCodes ? (
                   <>
                     <span className="inline-flex items-center gap-1">
@@ -1627,7 +1779,7 @@ export function PhilippinesMapPage() {
               )}
             </span>
           )}
-          {shownMode === "holders" && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
+          {shownMode === "holders" && !classic && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
               {areaCodes ? (
                 <>
                   <span className="inline-flex items-center gap-1">
@@ -1661,11 +1813,30 @@ export function PhilippinesMapPage() {
       )}
       </div>
 
-          {hover && (
+          {hover && classic && hover.code && byCode.get(hover.code) ? (
+            <ClassicCard
+              x={hover.x}
+              y={hover.y}
+              name={hover.name}
+              within={(() => {
+                const one = byCode.get(hover.code);
+                const up = one?.level === "region" ? null : byCode.get(one?.region ?? "");
+                return up ? up.name : one ? LEVEL_WORD[one.level] : "";
+              })()}
+              worker={workerOf(hover.code)}
+              outside={Boolean(areaSet && !inArea(hover.code))}
+              business={(() => {
+                const held = holders.data ? businessOf(hover.code) : null;
+                const one = held ? holders.data?.businesses.find((b) => b.id === held.grant.unitId) : null;
+                return one ? `${one.name}${one.head ? ` · ${one.head}` : ""}` : null;
+              })()}
+              me={seller ? (me?.name ?? null) : null}
+            />
+          ) : hover ? (
             <div className="pointer-events-none absolute z-10 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[12px] text-white shadow" style={{ left: hover.x + 12, top: hover.y + 12 }}>
               <b className="font-semibold">{hover.name}</b> <span className="text-white/70">· {hover.level}</span>
             </div>
-          )}
+          ) : null}
           {(index.isError || regions.isError) && (
             <div className="absolute inset-x-0 top-0 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">The map's places didn't load. Reload the page.</div>
           )}
@@ -3181,3 +3352,67 @@ function PlaceCard({
     </div>
   );
 }
+
+/** The classic hover card (1 Dec, the old CEO map's): the place, where it lies, who works it (their
+ *  title, HQ and business), under whom, and their month against target. */
+function ClassicCard({
+  x,
+  y,
+  name,
+  within,
+  worker,
+  outside,
+  me,
+  business,
+}: {
+  /** The business holding it, when no person works it yet. */
+  business: string | null;
+  x: number;
+  y: number;
+  name: string;
+  within: string;
+  worker: {
+    seat: PlaceHolders["seats"][number] | null;
+    figures: { sold: number; target: number | null; title: string; under: string | null } | null;
+    tone: Tone;
+    business: { name: string } | null | undefined;
+  } | null;
+  outside: boolean;
+  me: string | null;
+}) {
+  const figures = worker?.figures ?? null;
+  return (
+    <div
+      className="pointer-events-none absolute z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-xl backdrop-blur"
+      style={{ left: x + 16, top: y + 16 }}
+    >
+      <p className="text-[17px] leading-snug font-bold text-slate-900">{name}</p>
+      <p className="text-[13px] text-slate-500">{within}</p>
+      {outside && !worker ? (
+        <p className="mt-2 text-[13px] text-slate-500">Outside this area.</p>
+      ) : !worker ? (
+        <p className="mt-2 text-[13px] text-slate-500">{business ? `${business} · not given to a person yet` : "Not given to a business yet."}</p>
+      ) : (
+        <div className="mt-2 text-[13.5px]">
+          <p>
+            <b className="font-semibold text-slate-900">{worker.seat ? (worker.seat.holder ?? "VACANT") : (me ?? "You")}</b>{" "}
+            <span className="text-slate-500">
+              {[figures?.title, worker.seat?.hq, worker.business?.name].filter(Boolean).join(" · ")}
+            </span>
+          </p>
+          {figures?.under && <p className="text-slate-500">Under {figures.under}</p>}
+          {figures && (
+            <p className="mt-0.5 flex items-center gap-1.5 text-slate-700">
+              <span className="size-2.5 rounded-full" style={{ background: CLASSIC[worker.tone] }} aria-hidden="true" />
+              {figures.target
+                ? `${shortPeso(figures.sold)} of ${shortPeso(figures.target)} (${Math.round((figures.sold / figures.target) * 100)}%)`
+                : `${shortPeso(figures.sold)} sold · no target set`}
+              <span className="text-slate-400">· {TONE[worker.tone].word}</span>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
