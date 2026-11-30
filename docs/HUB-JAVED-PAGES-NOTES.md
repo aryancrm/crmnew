@@ -105,11 +105,28 @@ Online desk's enquiries; Start my day.
   Scorecards, Calls, Doctors to call, Who's working, Leave & forms, Medicines, Speed, Create New Order
   (opened, not placed), Messages, To decide.
 
-### Not pressed yet
+### Pressed later on 30 Nov (the rest)
 
-Region and Area in "Ask for"; Edit HQs; Visits report; Samples & gifts; Patients' refills; Complaints;
-My leave / payslips / documents; Start my day; the top search; Low scores; Pick dates; an order's own
-page (no orders on the copy); a customer's page (no customers on the copy).
+- His order page: Sales order (print), Send to customer, Open the invoice, the timeline; Request
+  refund shows once the order may be returned. Marking delivered is Dispatch's (Aryan, 19 Nov), as
+  is the rule, so the hub's "Mark delivery complete" is not his here.
+- Ask for → An area: reached the CEO ("RX | TEST AREA · Pasig City · asked by Javed Shaikh"),
+  approved there; Javed got "approved the new area" and the team announcement. A region opens its
+  own form (name, lead, team).
+- Edit HQs: New HQ, Change person, Rename, Towns. **Every HQ's "Towns it covers" is "None set"**, so
+  the map shows no places and no customer falls in an HQ by its town. Towns added to TAFT on the copy
+  (Pasay City, Manila) show at once. Javed fills them (the HQs are his to set up).
+- Visits report, Samples & gifts, Patients' refills: open and work (empty on the copy).
+- Complaints → Report one: CMP-00001 reached Regulatory's Complaints & side-effects. **Fixed**: its
+  due day read "2026-12-30"; now "30 Dec 2026".
+- My leave: a leave on 8 Dec refused by itself (a holiday); on 9 Dec it went to HR, HR approved it,
+  Javed got "approved by Mike Angelo Hizon". Payslips and documents open.
+- Start my day → "In since 3:57 PM". The top search finds a patient by name, an order and an invoice
+  by number. Low scores (13) = 13 rows. Pick dates: 30 Nov alone shows Marwin's ₱25.9K against that
+  day's share of his target.
+- A customer Javed adds himself stays on his own line (Aryan, 27–28 Nov), even from Pasay City after
+  TAFT covers it. Open for Aryan: a new patient added inside an order he places **for Marwin**: his
+  own line, or Marwin's HQ?
 
 ### Seen on the way
 
