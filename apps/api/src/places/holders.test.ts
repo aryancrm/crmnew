@@ -90,6 +90,15 @@ describe("who holds each place (30 Nov)", () => {
     expect(seen.can).toMatchObject({ give: false });
     expect(seen.can.split).toContain(hers.id);
     expect(seen.can.split).not.toContain(otherId);
+    // The map's people (1 Dec): the head reads her business's seats (Ryan's among them) as the ones
+    // under her; the CEO reads every business's, none "under" him.
+    expect(seen.people.some((one) => one.seatId === ryanSeat?.id && one.unitId === hers.id)).toBe(true);
+    expect(seen.people.every((one) => one.unitId === hers.id)).toBe(true);
+    expect(seen.under.sort()).toEqual(seen.people.map((one) => one.seatId).sort());
+    const ceoSees = await read<PlaceHolders>("naresh", "/api/places/holders");
+    expect(ceoSees.under).toEqual([]);
+    expect(ceoSees.people.length).toBeGreaterThanOrEqual(seen.people.length);
+    expect(ceoSees.people.every((one) => ceoSees.businesses.some((business) => business.id === one.unitId))).toBe(true);
 
     // Vanessa splits Cebu City (her business's, by its region) to Ryan's seat; Bohol is not hers.
     expect((await call("vanessa", "/api/places/split", { code: CEBU_CITY, seatId: ryanSeat?.id })).status).toBe(200);

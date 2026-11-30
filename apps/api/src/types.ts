@@ -9023,6 +9023,12 @@ export type PlaceHolders = {
   };
   /** The seats one may split a place to, for each business one splits. */
   seatChoices: { unitId: number; seatId: number; label: string }[];
+  /** Every seat (a person's territory) of the businesses one reads (1 Dec, the map's people): its
+   *  business, its team, its HQ and who holds it today; a seat with no places yet too. */
+  people: { seatId: number; unitId: number; team: string | null; hq: string; holder: string | null }[];
+  /** The seats under the units one leads (a team lead's team, a head's business); none for the CEO,
+   *  the Admin and Management. */
+  under: number[];
 };
 
 /** A hospital as the Department of Health's registry lists it (30 Nov, PLACES-PLAN.md phase 3). */
@@ -9096,11 +9102,13 @@ export type CustomersOnMap = {
   }[];
   /** Doctors with no pin, no hospital and no town yet: not on the map. */
   doctorsUnplaced: number;
-  patients: { town: string; province: string | null; count: number }[];
+  /** Each patient a dot round their town's middle (never where they live); a press opens their
+   *  history (1 Dec). */
+  patients: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
   /** Patients with no town picked yet: counted, not on the map. */
   patientsUnplaced: number;
-  /** The map point of each town and province counted. */
-  points: Record<string, [number, number]>;
+  /** Our hospitals not matched to the registry yet, each round its town's middle. */
+  hospitals: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
 };
 /** The HQ switch (30 Nov): areas named and decided by their HQ, or by the Territory Map's places. */
 export type AreaModeState = { mode: "hq" | "map"; by: string | null; at: string | null };
@@ -9109,7 +9117,15 @@ export type AreaNames = { mode: "hq" | "map"; names: Record<string, string> };
 /** The places the signed-in person works (30 Nov, map phase A): each seat they hold or act in, with
  *  the places its business's head split to it on the map. */
 export type MyPlaces = {
-  seats: { seatId: number; hq: string; business: string | null; acting: boolean; places: string[] }[];
+  seats: {
+    seatId: number;
+    hq: string;
+    business: string | null;
+    acting: boolean;
+    places: string[];
+    /** Who gave the seat its places (its business's head), the latest, and when. */
+    given: { by: string; at: string } | null;
+  }[];
 };
 /** A registry hospital's sales in Zoho, before this CRM (to 16 Nov 2026): who sold, how much. */
 export type HospitalBefore = {

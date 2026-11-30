@@ -80,13 +80,36 @@ export async function placeHolders(db: Database, me: Me): Promise<PlaceHolders> 
               where h.seat_id = s.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
                 and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date) order by h.starts_on desc limit 1) as holder
           from seat s join business_of b on b.unit = s.unit_id left join area a on a.id = s.area_id
-          where s.active and not s.lead and b.business in (${sql.join(split.map((id) => sql`${id}`), sql`, `)})
+          where s.active and not s.lead and coalesce(s.works, works_of_channel(seat_channel(s.id)), 'field') <> 'office' and b.business in (${sql.join(split.map((id) => sql`${id}`), sql`, `)})
           order by a.name nulls last, s.title`,
       )
     : [];
+  // The map's people (1 Dec): every field seat of the businesses one reads, a seat with no places yet
+  // too (an office seat works by phone, never a territory: not on the map); the CEO, the Admin and
+  // Management read them all, a head their business, a lead their team.
+  const everyone = me.role === "ceo" || me.role === "admin" || me.role === "management";
+  const people =
+    everyone || (led && led.length)
+      ? await rows<{ seatId: number; unitId: number; teamUnit: number; team: string | null; area: string | null; title: string; holder: string | null }>(
+          db,
+          sql`${BUSINESS_OF}
+            select s.id::int as "seatId", b.business::int as "unitId", s.unit_id::int as "teamUnit", tu.name as team, a.name as area, s.title,
+              (select hp.name from seat_holder h join person hp on hp.id = h.person_id and hp.active
+                where h.seat_id = s.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+                  and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date) order by h.starts_on desc limit 1) as holder
+            from seat s join business_of b on b.unit = s.unit_id join org_unit tu on tu.id = s.unit_id left join area a on a.id = s.area_id
+            where s.active and not s.lead and coalesce(s.works, works_of_channel(seat_channel(s.id)), 'field') <> 'office'
+              ${everyone ? sql`` : sql`and s.unit_id in (${sql.join((led ?? []).map((id) => sql`${id}`), sql`, `)})`}
+            order by tu.name, a.name nulls last, s.title`,
+        )
+      : [];
   return {
     businesses,
     grants,
+    people: people
+      .filter((one) => businesses.some((business) => business.id === one.unitId))
+      .map(({ area, title, teamUnit: _unit, ...one }) => ({ ...one, hq: area ? hqOf(area, one.holder) : title })),
+    under: everyone ? [] : people.map((one) => one.seatId),
     seats: seats.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.holder) : one.seat })),
     can: { give: me.role === "ceo", split: me.role === "admin" || me.role === "management" ? [] : split },
     seatChoices: seatChoices.map(({ area, holder, title, ...one }) => ({
@@ -110,10 +133,11 @@ export async function myPlaces(db: Database, me: Me): Promise<MyPlaces> {
       order by s.id, h.kind = 'acting'`,
   );
   if (!seats.length) return { seats: [] };
-  const places = await rows<{ seat: number; code: string }>(
+  const places = await rows<{ seat: number; code: string; by: string; at: string }>(
     db,
-    sql`select seat_id::int as seat, place_code as code from place_seat where ended_at is null
-      and seat_id in (${sql.join(seats.map((one) => sql`${one.seatId}`), sql`, `)}) order by place_code`,
+    sql`select ps.seat_id::int as seat, ps.place_code as code, p.name as by, ${iso("ps.at")} as at
+      from place_seat ps join person p on p.id = ps.by_person where ps.ended_at is null
+      and ps.seat_id in (${sql.join(seats.map((one) => sql`${one.seatId}`), sql`, `)}) order by ps.place_code`,
   );
   return {
     seats: seats.map((one) => ({
@@ -122,6 +146,12 @@ export async function myPlaces(db: Database, me: Me): Promise<MyPlaces> {
       business: one.business,
       acting: one.acting,
       places: places.filter((row) => row.seat === one.seatId).map((row) => row.code),
+      // Who gave the seat its places, the latest (1 Dec: "where is it decided what area one gets").
+      given:
+        places
+          .filter((row) => row.seat === one.seatId)
+          .sort((a, b) => b.at.localeCompare(a.at))
+          .map((row) => ({ by: row.by, at: row.at }))[0] ?? null,
     })),
   };
 }

@@ -512,3 +512,37 @@ places nobody works yet amber; the rest under a light veil; a hospital count onl
 what nobody works yet (a press opens it). The CEO and the desks pick a business, or the whole country
 coloured by business. Aryan's notes while it was built: the side panel, not under the map; keep Hide;
 no blue borders; no +/- buttons; the layer buttons small.
+
+**Phase 1, second round (1 Dec; Aryan: "the same map for everyone, only the person and so the data
+change; the CEO has a switcher, everyone else sees their own work lit apart").**
+- **Whose map.** The CEO, the Admin and Management start on the whole country (coloured by business);
+  the CEO and the Admin switch with "See the map as": any business, team or person. A head starts on
+  their business, a team lead on their team (the seats under the units they lead), a MedRep on their
+  own places. A press on a business or person goes down to it, "Back" comes up. Office seats (by the
+  seat's own mark, else its channel) have no territory and are not listed.
+- **Who gave it.** "Places given by Naresh Bishnoi, 30 Nov" on a business; "by Javed Shaikh" on a
+  person, and on a MedRep's own map (`MyPlaces.seats[].given`).
+- **Giving places.** "Give places to the businesses" (CEO, whole country) and "Give places to the
+  people" (the head and the CEO, a business): pick who, press places on the map (a second press takes
+  it back), Undo at once. And on any place's card, the give or split choice right there.
+- **The narrowest wins on the map too.** A town of Gienel's province split to Marwin is Marwin's: it
+  is cut out of Gienel's outline and counts, and its card names Marwin.
+- **Any place pressed** (region, province, town) opens its card: where it sits (each step opens), whose
+  it is, who gave it, give or split, its hospitals (ours of all), doctors, patients and sales, a few of
+  each by name (a press opens their history), and the places inside with whose each is. A town
+  pressed opens where it is (the map stays); a region or province is gone into.
+- **As one zooms** past a region's size its provinces are drawn, past a province's its towns, with
+  their names, coloured as the rest, without a press.
+- **Pins**: lollipop pins, hospitals rose (filled when ours), doctors violet, patients teal, growing in
+  one by one from the area's middle; the picked one bigger with a dark ring. Patients are pins now,
+  each round their town's middle (never where they live). Our hospitals not matched to the ministry's
+  list are pins at their town too.
+- **History** in the panel, from the customer page's own data and check: orders, what they buy,
+  owed; a doctor's two ways and his visits; a patient's doctor and next refill; a hospital's doctors.
+- **Colours**: people's colours bright and apart from the pins' (no rose, violet, teal); white borders
+  inside the area; a soft blue glow round its outline; nobody-yet grey; the rest lightly veiled.
+- Pressed on the copy (test doctors and patients added in Gienel's, Antonette's and Marwin's towns):
+  as Javed (pins on, Gienel's row, Capas pressed, split Capas to Marwin and back, a patient's card),
+  as the CEO (whole country, the switcher to Gienel and back, give Tarlac to Merry Joyce then Undo),
+  as Gienel (My territory, Tarlac Provincial Hospital's card), as Honey Cordero (her team). Not pressed:
+  people today's pins, a patient with orders on the map (the copy's only one is in Marwin's Manila).

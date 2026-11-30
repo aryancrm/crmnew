@@ -1,8 +1,10 @@
 // Doctors and patients on the Territory Map (Aryan, 30 Nov: "doctors and patients"; PLACES-PLAN.md
 // phase 3). Each doctor where he is: his own pin (a visit pinned him), else the hospital he works at
 // (its place in the Department of Health's registry when it is joined, else its town), else his own
-// town; never a guessed spot. Patients only counted per town, never where they live. Each person sees
-// the doctors and patients they may see anywhere in the CRM (customers' `seen`).
+// town; never a guessed spot. Each person sees the doctors and patients they may see anywhere in the
+// CRM (customers' `seen`). Patients (1 Dec, Aryan: "press a patient, the patient's history comes"):
+// each a dot of their own, set round their town's middle, never where they live (no street, no
+// barangay spot); a press opens their history, which the customer page's own check guards.
 
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
@@ -22,6 +24,15 @@ export function pointOf(code: string | null | undefined): [number, number] | nul
   return points[code] ?? null;
 }
 
+/** The i-th dot round a town's middle: a sunflower's spiral, so a town's dots spread evenly and
+ *  stay in the same spot each time (by the order of their ids). */
+export function roundTown(at: [number, number], i: number, step = 0.0028): [number, number] {
+  if (i === 0) return at;
+  const angle = i * 2.399963;
+  const r = step * Math.sqrt(i);
+  return [Number((at[0] + r * Math.cos(angle)).toFixed(5)), Number((at[1] + r * Math.sin(angle)).toFixed(5))];
+}
+
 /** "14.5995,120.9842" as [longitude, latitude]. */
 function pinOf(pin: string | null): [number, number] | null {
   const [lat, lng] = String(pin ?? "").split(",").map(Number);
@@ -34,7 +45,7 @@ const ROLES = ["ceo", "admin", "management", "team_lead", "manager", "medrep", "
 export async function customersOnMap(db: Database, me: Me): Promise<CustomersOnMap> {
   allow(me, ROLES, "see the doctors and patients on the map");
   const today = sql`(now() at time zone 'Asia/Manila')::date`;
-  const [doctors, patients] = await Promise.all([
+  const [doctors, patients, ownHospitals] = await Promise.all([
     rows<{
       id: number;
       name: string;
@@ -65,10 +76,18 @@ export async function customersOnMap(db: Database, me: Me): Promise<CustomersOnM
         from customer c left join customer h on h.id = c.works_at left join area a on a.id = c.area_id
         where c.kind = 'doctor' and c.active and ${seen(me)}`,
     ),
-    rows<{ town: string | null; count: number }>(
+    rows<{ id: number; name: string; town: string | null }>(
       db,
-      sql`${team(me)} select c.town_code as town, count(*)::int as count from customer c
-        where c.kind = 'patient' and c.active and ${seen(me)} group by c.town_code`,
+      sql`${team(me)} select c.id::int as id, c.name, c.town_code as town from customer c
+        where c.kind = 'patient' and c.active and ${seen(me)} order by c.town_code, c.id`,
+    ),
+    // Our hospitals not matched to the registry yet: at their town, so none is missing from the map.
+    rows<{ id: number; name: string; town: string | null }>(
+      db,
+      sql`${team(me)} select c.id::int as id, c.name, c.town_code as town from customer c
+        where c.kind = 'hospital' and c.active and ${seen(me)}
+          and not exists (select 1 from hospital_join j where j.customer_id = c.id and j.ended_at is null)
+        order by c.town_code, c.id`,
     ),
   ]);
   let unplaced = 0;
@@ -99,20 +118,30 @@ export async function customersOnMap(db: Database, me: Me): Promise<CustomersOnM
       town: one.town ?? registry?.town ?? one.hospitalTown,
     });
   }
-  const towns = patients.filter((one) => one.town && pointOf(one.town));
+  /** Each row with a town as a dot round its town's middle; the rest counted apart. */
+  const spread = <T extends { id: number; name: string; town: string | null }>(list: T[], step: number) => {
+    const seenIn = new Map<string, number>();
+    const dots: { id: number; name: string; town: string; province: string | null; at: [number, number] }[] = [];
+    let none = 0;
+    for (const one of list) {
+      const middle = pointOf(one.town);
+      if (!one.town || !middle) {
+        none += 1;
+        continue;
+      }
+      const i = seenIn.get(one.town) ?? 0;
+      seenIn.set(one.town, i + 1);
+      dots.push({ id: one.id, name: one.name, town: one.town, province: placeByCode(one.town)?.province ?? null, at: roundTown(middle, i, step) });
+    }
+    return { dots, none };
+  };
+  const people = spread(patients, 0.0028);
+  const own = spread(ownHospitals, 0.0045);
   return {
     doctors: placed,
     doctorsUnplaced: unplaced,
-    patients: towns.map((one) => ({
-      town: one.town as string,
-      province: placeByCode(one.town as string)?.province ?? null,
-      count: one.count,
-    })),
-    patientsUnplaced: patients.filter((one) => !one.town || !pointOf(one.town)).reduce((sum, one) => sum + one.count, 0),
-    points: Object.fromEntries(
-      [...new Set(towns.flatMap((one) => [one.town as string, placeByCode(one.town as string)?.province ?? ""]))]
-        .map((code) => [code, pointOf(code)] as const)
-        .filter((pair): pair is readonly [string, [number, number]] => pair[1] !== null),
-    ),
+    patients: people.dots,
+    patientsUnplaced: people.none,
+    hospitals: own.dots,
   };
 }
