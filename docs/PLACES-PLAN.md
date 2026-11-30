@@ -115,3 +115,48 @@ number: never by its name), and its place is the NHFR's: barangay, city, provinc
 - [Administrative divisions of Metro Manila](https://en.wikipedia.org/wiki/Administrative_divisions_of_Metro_Manila); [PSA: NCR](https://psa.gov.ph/classification/psgc/citimuni/1300000000)
 - [Republic Act 12000 (Negros Island Region)](https://lawphil.net/statutes/repacts/ra2024/ra_12000_2024.html); [PSA press release, June 2024](https://psa.gov.ph/system/files/scd/Press-Release-June2024PSGC.pdf)
 - [DOH AO 2012-0012, hospital classification](https://legaldex.com/laws/rules-and-regulations-governing-the-new-classification-of-hospitals-and); [NHFR guidelines](https://legaldex.com/laws/guidelines-on-the-implementation-of-the-national-health-facility-registry); [PhilHealth accredited hospitals](https://www.philhealth.gov.ph/partners/providers/facilities/accredited/HOSP_053125.pdf)
+
+## 8. My recommendation (Aryan, 30 Nov: "leave my opinion aside, think for yourself how to build it so we cover the whole country")
+
+**1. Know the whole country first, then divide it.** Three master lists, each from an official
+source and each entry with one unique number:
+- **Places**: the PSA's list (have it; add barangays for addresses).
+- **Hospitals**: every hospital in the DOH's registry (its facility code, level, beds, place),
+  whether we sell to it or not. Today we only know the ones that bought.
+- **Doctors**: by PRC number, with each hospital or clinic he practises in. Built from what we have
+  (Zoho, the field), growing with every visit.
+Then "covering the country" becomes a number: per province, how many hospitals exist, how many we
+visit, how many buy.
+
+**2. Every customer stands at one exact place** (city or town, picked from the list, never typed).
+Old customers are read into places; what can't be read waits in "Place to set".
+
+**3. Divide by line, not by place alone.** Each line sells something different to someone different:
+- **Hospital** (Vanessa): the hospital as a buyer (POs, formulary). By the hospital's place.
+- **Rx** (Javed): the doctor as a prescriber, and the patients he sends. By the place of the
+  hospital or clinic where he practises.
+- **Business** (Subir: B2B, CLIDP), **MT**, **Bidding**: by account (a chain buys centrally); the
+  place is only for reports.
+- **Online desk** and **PAP**: by enquiry and letter, not by place.
+So the same province can have a Hospital territory and an Rx territory: no clash, because each
+covers its own customers and its own sales. A big hospital becomes one **account** with two people
+on it (Vanessa's CHC for the hospital, Javed's for its doctors), each seeing the other's work.
+I don't recommend splitting provinces between Javed and Vanessa: each would then have to do both
+jobs in their provinces.
+
+**4. Inside a line, territories are made of whole places**: provinces by default; cities and towns
+only where a province is split (Metro Manila, Cebu, Davao). No overlap inside a line; every gap
+shown. A territory's name is its base city, but it always shows what it covers.
+
+**5. Where a line has nobody** (Rx is in Metro Manila, Cebu and Davao only), a rule per place says
+who holds it meanwhile: the line's head, or the other line's person there. One setting per place,
+seen on the map, changed when someone is hired.
+
+**6. One screen for the country**: the map of provinces coloured by coverage per line (hospitals
+existing / visited / buying, doctors known, sales vs target), opening to the province, its cities,
+its hospitals and doctors. This is where expansion is planned.
+
+**Order**: (1) places with barangays, the hospital registry, every customer's place; (2) territories
+of whole places per line, old HQs moved over, overlaps and gaps shown; (3) the country map and the
+master, the directories reading from it; (4) credit and lists switched to the territories, history
+kept.
