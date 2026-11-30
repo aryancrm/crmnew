@@ -12,6 +12,8 @@ import { inForce } from "../org/service";
 import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
+import { barangayByCode } from "../places/barangays";
+import { describePlace, pickedPlace, placeByCode, readPlaces } from "../places/psgc";
 import { hqOf } from "../team/hq-name";
 import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
@@ -580,10 +582,11 @@ export async function listCustomers(
 export async function customerDetail(db: Database, me: Me, id: number): Promise<CustomerDetail> {
   const today = todayManila();
   const [found, doctors, areas, papers] = await Promise.all([
-    rows<Omit<CustomerDetail["customer"], "hq" | "letter"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
+    rows<Omit<CustomerDetail["customer"], "hq" | "letter" | "barangay"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
+            c.town_code as "townCode", c.barangay_code as "barangayCode",
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
             c.licence_owner as "licenceOwner", c.lto_type as "ltoType", ${day("c.licence_issued")} as "licenceIssued",
@@ -650,6 +653,7 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
     // The HQ it belongs to, shown in place of the territory's whole name (28 Nov).
     customer: {
       ...customer,
+      barangay: barangayByCode(customer.barangayCode)?.name ?? null,
       licenceState,
       hq: hqOfCustomer({ ...customer, leadArea: lead }),
       letter: letterAgency === null ? null : letterWay(letterAgency),
@@ -863,14 +867,32 @@ async function hospitalOrNull(
 }
 
 /** The area a new customer falls in: the adder's own, else the one area that names its city. */
-export async function areaFor(tx: Runner, me: Me, city: string | null): Promise<number | null> {
+export async function areaFor(tx: Runner, me: Me, city: string | null, townCode: string | null = null): Promise<number | null> {
   // A new customer joins the HQ of whoever adds it (Aryan, 27 Nov, PLAN 258): a MedRep's, and the
   // online desk's (its people's HQ is ON SITE).
   if ((me.role === "medrep" || me.role === "online") && me.area) return me.area.id;
   // A lead's or a head's own customer stays theirs (their own line, Aryan, 28 Nov: "His own line"),
   // not the HQ of whichever team names its town (Javed's hospital fell in the Hospital team's).
   if (me.role === "team_lead" || me.role === "manager") return null;
+  // A picked town: the one HQ whose towns, read as places, hold it (the town itself first, then
+  // its province); else the typed words as before.
+  if (townCode) return (await areaOfTown(tx, townCode)) ?? areaOfCity(tx, city);
   return areaOfCity(tx, city);
+}
+
+/** The one area whose towns (read by the CRM's one reading rule) name this town, else the one
+ *  naming its province; none when none or several do. */
+export async function areaOfTown(tx: Runner, townCode: string): Promise<number | null> {
+  const areas = await rows<{ id: number; cities: string[] }>(tx, sql`select id::int as id, cities from area where cardinality(cities) > 0`);
+  const read = areas.map((one) => ({ id: one.id, codes: readPlaces(one.cities).places.map((place) => place.code) }));
+  const town = placeByCode(townCode);
+  for (const code of [townCode, town?.province ?? null]) {
+    if (!code) continue;
+    const hits = read.filter((one) => one.codes.includes(code));
+    if (hits.length === 1) return hits[0]?.id ?? null;
+    if (hits.length > 1) return null;
+  }
+  return null;
 }
 
 /** The one area whose towns name this city (none when no area or several do). */
@@ -970,7 +992,8 @@ export async function addCustomer(
 ): Promise<number> {
   const can = customerCan(me);
   const name = input.name.trim();
-  const city = clean(input.city);
+  const picked = pickedPlace(input.townCode, input.barangayCode);
+  const city = picked ? describePlace(picked.town) : clean(input.city);
   return db.transaction(async (tx) => {
     await samePhoneRefused(tx, input.kind, phoneKey(input.phone), null);
     if (input.kind === "doctor") {
@@ -1023,16 +1046,16 @@ export async function addCustomer(
     }
     const worksAt = input.kind === "doctor" ? await hospitalOrNull(tx, input.worksAt) : null;
     const areaId =
-      can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city);
+      can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city, picked?.town.code ?? null);
     const { terms, days } = can.manage ? termsOf(input) : { terms: "advance", days: null };
 
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, specialty, works_at,
+      sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, specialty, works_at,
             licence_no, licence_expires, tin, licence_owner, lto_type, licence_issued,
             payment_terms, payment_days, credit_limit, note, review, added_by)
           values (${input.kind}, ${name}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)}, ${clean(input.email)},
-            ${clean(input.address)}, ${city}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
+            ${clean(input.address)}, ${city}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
             ${clean(input.licenceNo)}, ${clean(input.licenceExpires)}::date, ${clean(input.tin)},
             ${clean(input.licenceOwner)}, ${clean(input.ltoType)}, ${clean(input.licenceIssued)}::date,
             ${terms}, ${days}, ${can.manage ? (input.creditLimit ?? null) : null}, ${clean(input.note)},
@@ -1056,7 +1079,8 @@ export async function saveCustomer(
 ): Promise<void> {
   const can = customerCan(me);
   const name = input.name.trim();
-  const city = clean(input.city);
+  const picked = pickedPlace(input.townCode, input.barangayCode);
+  const city = picked ? describePlace(picked.town) : clean(input.city);
   await db.transaction(async (tx) => {
     const [now] = await rows<{ kind: CustomerKind }>(
       tx,
@@ -1091,6 +1115,11 @@ export async function saveCustomer(
             licence_issued = ${clean(input.licenceIssued)}::date
           where id = ${id}`,
     );
+    // The town and barangay, when the form sends them (a picked town, or taken off with null).
+    if (input.townCode !== undefined)
+      await tx.execute(
+        sql`update customer set town_code = ${picked?.town.code ?? null}, barangay_code = ${picked?.barangay?.code ?? null} where id = ${id}`,
+      );
     if (can.manage) {
       const { terms, days } = termsOf(input);
       await tx.execute(

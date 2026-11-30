@@ -18,6 +18,8 @@ import { clean, day, iso, type Runner } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
 import { STATUS_LABEL } from "../orders/rules";
 import { caseOrderChecks, placeOrder } from "../orders/service";
+import { barangayByCode } from "../places/barangays";
+import { describePlace, pickedPlace } from "../places/psgc";
 import { formatPhone } from "../phone";
 import { pointsByPhone, spendOnOrder } from "../points/service";
 import { useWebsiteReservation } from "../points/website";
@@ -90,6 +92,8 @@ type LeadRow = {
   phone: string | null;
   email: string | null;
   city: string | null;
+  townCode: string | null;
+  barangayCode: string | null;
   address: string | null;
   customerId: number | null;
   assignedTo: number | null;
@@ -165,7 +169,7 @@ type LeadRow = {
 };
 
 const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l.patient_name as "patientName", l.phone, l.email, l.city,
-  l.address, l.customer_id::int as "customerId", l.assigned_to::int as "assignedTo", who.name as "assignedName", l.road, l.agency, l.request,
+  l.town_code as "townCode", l.barangay_code as "barangayCode", l.address, l.customer_id::int as "customerId", l.assigned_to::int as "assignedTo", who.name as "assignedName", l.road, l.agency, l.request,
   l.buyer_kind as "buyerKind", l.quote_buyer as "quoteBuyer",
   (select bc.name from customer bc where bc.id = l.customer_id and bc.kind <> 'patient') as "buyerName",
   (select case bc.payment_terms when 'days' then coalesce(bc.payment_days, 30) || ' days' when 'cod' then 'on delivery' else 'in advance' end
@@ -964,6 +968,9 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       phone: row.phone,
       email: row.email,
       city: row.city,
+      townCode: row.townCode,
+      barangayCode: row.barangayCode,
+      barangay: barangayByCode(row.barangayCode)?.name ?? null,
       address: row.address,
       customerId: row.customerId,
       assignedTo: row.assignedTo,
@@ -1416,11 +1423,12 @@ export async function addLead(db: Database, me: Me, input: LeadInput): Promise<n
           : null
         : await agentOrNull(tx, input.assignedTo);
     const self = !clean(input.relation) || clean(input.relation)?.toLowerCase() === "self";
+    const picked = pickedPlace(input.townCode, input.barangayCode);
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into lead (desk, source, name, relation, patient_name, phone, phone_key, email, city, address, road, agency, request, assigned_to, created_by, opened_at)
+      sql`insert into lead (desk, source, name, relation, patient_name, phone, phone_key, email, city, town_code, barangay_code, address, road, agency, request, assigned_to, created_by, opened_at)
         values (${pap ? "pap" : "online"}, ${input.source}, ${name}, ${clean(input.relation)}, ${self ? name : (clean(input.patientName) ?? name)}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)},
-          ${clean(input.email)}, ${clean(input.city)}, ${clean(input.address)}, ${input.road ?? "regular"}, ${input.road === "gl" ? (input.agency ?? null) : null},
+          ${clean(input.email)}, ${picked ? describePlace(picked.town) : clean(input.city)}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${clean(input.address)}, ${input.road ?? "regular"}, ${input.road === "gl" ? (input.agency ?? null) : null},
           ${clean(input.request)}, ${assigned}, ${me.id}, now())
         returning id::int as id`,
     );
@@ -1485,14 +1493,18 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
       );
     const assigned = pap ? (kept?.assignedTo ?? null) : await agentOrNull(tx, input.assignedTo, kept?.assignedTo ?? null);
     const self = !clean(input.relation) || clean(input.relation)?.toLowerCase() === "self";
+    const picked = pickedPlace(input.townCode, input.barangayCode);
     await tx.execute(
       sql`update lead set source = ${input.source}, name = ${name}, relation = ${clean(input.relation)},
           patient_name = ${self ? name : (clean(input.patientName) ?? name)}, phone = ${formatPhone(input.phone)}, phone_key = ${phoneKey(input.phone)},
-          email = ${clean(input.email)}, city = ${clean(input.city)}, address = ${clean(input.address)}, road = ${road},
+          email = ${clean(input.email)}, city = ${picked ? describePlace(picked.town) : clean(input.city)}, address = ${clean(input.address)}, road = ${road},
           agency = ${road === "gl" ? (input.agency ?? null) : null}, request = ${clean(input.request)}, assigned_to = ${assigned},
           points_to_use = case when ${road} = 'regular' then points_to_use else 0 end
         where id = ${id}`,
     );
+    // The town and barangay, when the form sends them (a picked town, or taken off with null).
+    if (input.townCode !== undefined)
+      await tx.execute(sql`update lead set town_code = ${picked?.town.code ?? null}, barangay_code = ${picked?.barangay?.code ?? null} where id = ${id}`);
     const roadWords = {
       regular: "Regular",
       senior: "Senior citizen / PWD",
@@ -1982,9 +1994,12 @@ async function patientOf(
       originRole: string | null;
       origin: number | null;
       road: LeadRoad;
+      townCode: string | null;
+      barangayCode: string | null;
     }>(
       tx,
       sql`select customer_id::int as "customerId", name, patient_name as patient, phone, phone_key as key, email, city, address,
+          town_code as "townCode", barangay_code as "barangayCode",
           buyer_kind as buyer, origin_person_id::int as origin, road,
           (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea",
           (select p.role from person p where p.id = lead.origin_person_id) as "originRole"
@@ -2003,8 +2018,8 @@ async function patientOf(
     if (lead.buyer) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, review, added_by)
-          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId},
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, payment_terms, review, added_by)
+          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${lead.townCode}, ${lead.barangayCode}, ${areaId},
             ${pays === "advance" ? "advance" : "cod"}, 'to_review', ${me.id})
           returning id::int as id`,
       );
@@ -2044,8 +2059,8 @@ async function patientOf(
       const terms = lead.road === "gl" ? GL_TERMS : pays === "cod" ? { terms: "cod", days: null } : { terms: "advance", days: null };
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, payment_terms, payment_days, review, added_by)
-          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${areaId},
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, payment_terms, payment_days, review, added_by)
+          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${lead.townCode}, ${lead.barangayCode}, ${areaId},
             ${terms.terms}, ${terms.days}, 'to_review', ${me.id})
           returning id::int as id`,
       );

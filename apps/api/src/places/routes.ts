@@ -5,9 +5,22 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
+import type { PlaceFound } from "../types";
 import { givePlace, myPlaces, placeHistory, placeHolders, splitPlace } from "./holders";
 import { hospitalCard, hospitalChoices, hospitalJoins, joinHospital } from "./hospital-joins";
 import { hospitalList } from "./hospitals";
+import { type Place, placeByCode, placeFromText, searchPlaces } from "./psgc";
+
+/** A city or town as the picker shows it: its name and what it is within ("Tarlac, Central Luzon";
+ *  Metro Manila's cities "Metro Manila"; CAR, NIR, BARMM by their short names). */
+function placeFound(place: Place): PlaceFound {
+  if (place.region === "1300000000") return { code: place.code, name: place.name, within: "Metro Manila" };
+  const province = place.province ? placeByCode(place.province) : undefined;
+  const region = placeByCode(place.region)?.name ?? "";
+  const short = /^Region [IVX]+(?:-[AB])? \((.+)\)$/.exec(region)?.[1] ?? /\((CAR|NIR|BARMM)\)$/.exec(region)?.[1] ?? region;
+  const within = [province && province.code !== place.code && province.level === "province" ? province.name : null, short].filter(Boolean).join(", ");
+  return { code: place.code, name: place.name, within };
+}
 
 export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/places/*", signedIn);
@@ -17,6 +30,16 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   app.get("/api/places/hospitals", (c) => {
     c.header("cache-control", "no-store");
     return c.json(hospitalList());
+  });
+  // The place picker (phase B): cities and towns by what is typed, and what an old typed town reads
+  // as (the CRM's one reading rule; a person confirms it).
+  app.get("/api/places/search", (c) => {
+    const found = searchPlaces(c.req.query("q") ?? "", 12);
+    return c.json({ rows: found.map(placeFound) });
+  });
+  app.get("/api/places/read", (c) => {
+    const place = placeFromText(c.req.query("text") ?? "", null);
+    return c.json({ place: place && (place.level === "city" || place.level === "municipality") ? placeFound(place) : null });
   });
   // Which registry hospitals are ours; one hospital's card; our customers to join to it; the join.
   app.get("/api/places/hospital-joins", async (c) => c.json(await hospitalJoins(db)));

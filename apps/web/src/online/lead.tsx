@@ -470,11 +470,11 @@ export function LeadPage() {
                     </button>
                   )
                 )}
-                {(lead.address || lead.city) && (
+                {(lead.address || lead.barangay || lead.city) && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <MapPin className="size-3.5 shrink-0 text-slate-400" />
                     <span className="truncate">
-                      {[lead.address, lead.city].filter(Boolean).join(", ")}
+                      {[lead.address, lead.barangay, lead.city].filter(Boolean).join(", ")}
                     </span>
                   </span>
                 )}
@@ -3006,6 +3006,8 @@ const FIELDS = [
   "phone",
   "email",
   "city",
+  "townCode",
+  "barangayCode",
   "address",
   "road",
   "agency",
@@ -3034,6 +3036,8 @@ function EditDialog({
     phone: lead.phone,
     email: lead.email,
     city: lead.city,
+    townCode: lead.townCode,
+    barangayCode: lead.barangayCode,
     address: lead.address,
     road: lead.road,
     agency: lead.agency,

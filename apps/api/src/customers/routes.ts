@@ -47,6 +47,8 @@ const customerInput = z.object({
   ),
   address: optional(300),
   city: optional(80),
+  townCode: z.string().regex(/^\d{10}$/, "Pick a city or town from the list.").nullish(),
+  barangayCode: z.string().regex(/^\d{10}$/, "Pick a barangay from the list.").nullish(),
   specialty: optional(80),
   worksAt: z.number().int().positive().nullish(),
   licenceNo: optional(60),

@@ -656,6 +656,10 @@ export type CustomerInput = {
   email?: string | null;
   address?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (PSGC codes, 30 Nov, places phase B); when a
+   *  town is picked, `city` is its name. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   specialty?: string | null;
   worksAt?: number | null;
   licenceNo?: string | null;
@@ -704,6 +708,8 @@ export type CustomerDetail = {
   customer: Required<Omit<CustomerInput, "worksAt">> & {
     id: number;
     code: string;
+    /** The picked barangay's name (null when none is picked). */
+    barangay: string | null;
     worksAtId: number | null;
     worksAt: string | null;
     area: string | null;
@@ -2614,6 +2620,10 @@ export type LeadCase = {
     phone: string | null;
     email: string | null;
     city: string | null;
+    townCode: string | null;
+    barangayCode: string | null;
+    /** The picked barangay's name. */
+    barangay: string | null;
     address: string | null;
     customerId: number | null;
     assignedTo: number | null;
@@ -2772,6 +2782,10 @@ export type LeadInput = {
   phone?: string | null;
   email?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (30 Nov, places phase B); a picked town names
+   *  `city`. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   address?: string | null;
   road?: LeadRoad;
   agency?: GlAgency | null;
@@ -9051,6 +9065,8 @@ export type MyPlaces = {
 };
 /** The registry hospitals joined to our own customers (open joins only). */
 export type HospitalJoins = { rows: { code: string; customerId: number }[] };
+/** A city or town found by the picker's search, and what an old typed town reads as. */
+export type PlaceFound = { code: string; name: string; within: string };
 /** One registry hospital opened on the map: whether it is our customer and how it buys. */
 export type HospitalCard = {
   code: string;

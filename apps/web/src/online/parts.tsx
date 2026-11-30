@@ -15,6 +15,7 @@ import { Lock } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { PlacePicker } from "../places/place-picker";
 import { onlineDesk, useMe } from "../auth";
 import { smaller } from "../photo";
 import { Button, Dialog, Problem, useAction } from "../ui";
@@ -198,6 +199,10 @@ export function LeadForm({
     }
     onSubmit({
       ...value,
+      // A picked town names itself on the server; a town typed before is kept as it was.
+      city: value.townCode ? null : (value.city ?? null),
+      townCode: value.townCode ?? null,
+      barangayCode: value.barangayCode ?? null,
       relation: self ? null : relation,
       patientName: self ? null : value.patientName,
       agency: value.road === "gl" ? value.agency : null,
@@ -318,24 +323,23 @@ export function LeadForm({
           <input
             name="address"
             autoComplete="off"
-            placeholder="House no., street, barangay"
+            placeholder="House no., street, building"
             className={BOX}
             value={value.address ?? ""}
             onChange={(event) => set({ address: event.target.value })}
           />
           <Err message={at("address")} />
         </label>
-        <label className={`${LABEL} sm:col-span-2`}>
-          City / province
-          <input
-            name="city"
-            placeholder="e.g. Las Piñas City"
-            className={BOX}
-            value={value.city ?? ""}
-            onChange={(event) => set({ city: event.target.value })}
+        {/* The town and barangay picked from the PSA's list (30 Nov, places phase B). */}
+        <div className="sm:col-span-2">
+          <PlacePicker
+            value={{ town: value.townCode ?? null, barangay: value.barangayCode ?? null }}
+            onChange={(next) => set({ townCode: next.town, barangayCode: next.barangay })}
+            typedBefore={start.townCode ? null : start.city}
+            townError={at("townCode") ?? at("city")}
+            barangayError={at("barangayCode")}
           />
-          <Err message={at("city")} />
-        </label>
+        </div>
         <label className={LABEL}>
           Came in through
           <select

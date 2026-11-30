@@ -368,7 +368,7 @@ export function Customer() {
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <MapPin className="size-3.5 shrink-0 text-slate-400" />
                   <span className="truncate">
-                    {[customer.address, customer.city].filter(Boolean).join(", ")}
+                    {[customer.address, customer.barangay, customer.city].filter(Boolean).join(", ")}
                   </span>
                   {work.directionsHref && (
                     <a
@@ -1267,6 +1267,7 @@ export function Details({ data }: { data: CustomerPage }) {
     ["Email", customer.email],
     ["Address", customer.address],
     ["City", customer.city],
+    ["Barangay", customer.barangay],
     // Its HQ, never the territory's whole name (28 Nov).
     [
       "HQ",

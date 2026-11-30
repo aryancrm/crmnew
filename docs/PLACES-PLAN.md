@@ -271,16 +271,27 @@ type them themselves; and who decides each MedRep's area, from where: make a goo
   HQs' typed towns) is the start of phase 4 (sales on the map). To ask Aryan: fold it into this map
   as a "Colour by: against target" and take the old one off.
 
-**Phase B (next): places picked, never typed.** Every place people type today is picked from the
-PSA's list (region, province, city or town, barangay) with the same search as the map, and kept as
-its code; what was typed before stays shown beside it and is read into a code only where the CRM's
-one reading rule is certain, else left for a person to pick:
-1. A customer's town and barangay (add and edit; the street stays typed): the hospital picks its
-   registry hospital instead, which carries its town and barangay.
-2. An online enquiry's (lead's) town and address.
-3. A MedRep's day plan and field day towns.
-4. The local holidays' province and town.
-5. An employee's home town (HR), the street typed.
+**Phase B: places picked, never typed (built 30 Nov, night; Aryan: "Yes, phase B").**
+Checked first what already picks: since 23 Nov the MedRep's town picker (`mr/towns.tsx`, every
+city and town of the PSA with its province) already serves the day plan and home, a doctor added in
+the field, an HQ's towns, the local holidays, an employee's work town and HR's people; they keep the
+town's name (not its code) and move to codes with phase C. Typed by hand were only two:
+1. **A customer's town** (add and edit): now picked (the search reads "sta rosa", "las pinas",
+   "qc"), then its **barangay** (all 42,006 of the PSA's, each town's own list; Manila's with its
+   district); the street stays typed. Kept as codes (`customer.town_code`, `barangay_code`,
+   migration 0184); the town's name is its `city` ("City of Tarlac, Tarlac"), so lists and searches
+   go on as before. A town typed before stays as it was and is shown beside the picker; when it
+   reads as one town by the CRM's one reading rule the picker asks "is it City of Tarlac, Tarlac?
+   Yes, this one": a person confirms, nothing is changed by itself. A desk's new customer finds its
+   HQ from the picked town (the one HQ whose towns, read as places, hold it).
+2. **An Online desk enquiry's town** (new and edit): the same picker (`lead.town_code`,
+   `barangay_code`, migration 0185); the codes go on to the customer the enquiry becomes.
+- One picker for both (`places/place-picker.tsx`); `GET /api/places/search`, `/api/places/read`;
+  barangays: `apps/web/scripts/build-barangays.mjs` → `public/maps/geo/barangays/`, and
+  `apps/api/src/places/barangays.json` for the server's check (a barangay of another town is
+  refused).
+- Not done yet: a hospital customer picked straight from the ministry's list (its town and
+  barangay with it); the guarantee-letter hand-over takes the picked customer's town as words.
 
 **Phase C (after B): who decides each area, from where.** One chain, on the map, every change kept:
 the **CEO** gives places to a business (built); the business's **head** splits them to his
