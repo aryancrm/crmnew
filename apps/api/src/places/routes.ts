@@ -7,6 +7,7 @@ import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
 import type { PlaceFound } from "../types";
 import { givePlace, myPlaces, placeHistory, placeHolders, splitPlace } from "./holders";
+import { areaModeState, setAreaMode } from "./area-mode";
 import { hospitalCard, hospitalChoices, hospitalJoins, joinHospital } from "./hospital-joins";
 import { hospitalList } from "./hospitals";
 import { type Place, placeByCode, placeFromText, searchPlaces } from "./psgc";
@@ -30,6 +31,13 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   app.get("/api/places/hospitals", (c) => {
     c.header("cache-control", "no-store");
     return c.json(hospitalList());
+  });
+  // The HQ switch (30 Nov): read by everyone signed in, changed by the CEO.
+  app.get("/api/places/area-mode", async (c) => c.json(await areaModeState(db)));
+  app.post("/api/places/area-mode", async (c) => {
+    const body = await readBody(c, z.object({ mode: z.enum(["hq", "map"]) }));
+    await setAreaMode(db, c.get("me"), body.mode);
+    return c.json({ ok: true });
   });
   // The place picker (phase B): cities and towns by what is typed, and what an old typed town reads
   // as (the CRM's one reading rule; a person confirms it).

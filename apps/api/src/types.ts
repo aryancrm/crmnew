@@ -9060,6 +9060,8 @@ export type HospitalList = {
   points: Record<string, [number, number]>;
 };
 
+/** The HQ switch (30 Nov): areas named and decided by their HQ, or by the Territory Map's places. */
+export type AreaModeState = { mode: "hq" | "map"; by: string | null; at: string | null };
 /** The places the signed-in person works (30 Nov, map phase A): each seat they hold or act in, with
  *  the places its business's head split to it on the map. */
 export type MyPlaces = {

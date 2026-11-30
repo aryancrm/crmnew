@@ -18,7 +18,7 @@
 // its name), how it buys, which business and territory it falls under. Doctors and patients next.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
+import type { AreaModeState, HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
@@ -125,6 +125,16 @@ export function PhilippinesMapPage() {
     enabled: canRead,
   });
   const [mode, setMode] = useState<Mode>("holders");
+  // The HQ switch (30 Nov): areas by their HQ, or by the places split on this map; the CEO switches.
+  const areaModeQuery = useQuery({ queryKey: ["places", "area-mode"], queryFn: () => api<AreaModeState>("/api/places/area-mode"), enabled: Boolean(me) });
+  const switchAction = useAction();
+  const queriesForSwitch = useQueryClient();
+  const switchAreas = (next: "hq" | "map") =>
+    void switchAction.run(async () => {
+      await api("/api/places/area-mode", { body: { mode: next } });
+      // Every screen that names an area reads it again.
+      await queriesForSwitch.invalidateQueries();
+    });
   // ---- every hospital in the registry (phase 3) ----
   const hospitals = useQuery({
     queryKey: ["places", "hospitals"],
@@ -684,6 +694,43 @@ export function PhilippinesMapPage() {
     <div className="w-full">
       <div className="mb-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
         <PageHead
+          actions={
+            areaModeQuery.data && (me?.role === "ceo" || !seller) ? (
+              <div className="flex flex-col items-end gap-0.5">
+                {me?.role === "ceo" ? (
+                  <fieldset className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12.5px]">
+                    <legend className="sr-only">Areas by</legend>
+                    <span className="px-2 text-[11.5px] font-semibold text-slate-500">Areas by</span>
+                    {(
+                      [
+                        ["hq", "HQs"],
+                        ["map", "Map territories"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={areaModeQuery.data?.mode === key}
+                        disabled={switchAction.busy}
+                        onClick={() => areaModeQuery.data?.mode !== key && switchAreas(key)}
+                        className={`rounded-md px-2.5 py-1 ${areaModeQuery.data?.mode === key ? "bg-white font-semibold text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <span className="text-[12px] text-slate-500">Areas by {areaModeQuery.data.mode === "map" ? "the map's territories" : "HQs"}</span>
+                )}
+                {areaModeQuery.data.by && areaModeQuery.data.at ? (
+                  <span className="text-[11px] text-slate-400">
+                    set by {areaModeQuery.data.by}, {dayLabel(manilaDay(areaModeQuery.data.at))}
+                  </span>
+                ) : null}
+                <Problem message={switchAction.problem?.message} />
+              </div>
+            ) : undefined
+          }
           title={seller ? "My territory" : "Territory Map"}
           sub={`${counts.regions} regions · ${counts.provinces} provinces · ${count(counts.cities + counts.municipalities)} cities and towns${hospitals.data ? ` · ${count(hospitals.data.hospitals.length)} hospitals` : ""}`}
         />
