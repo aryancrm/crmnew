@@ -39,6 +39,33 @@ export const DATA_STEPS: DataStep[] = [
       say(`${moved} ${moved === 1 ? "doctor or hospital" : "doctors and hospitals"} moved to their territory's HQ.`);
     },
   },
+  {
+    // The places the CEO gave on 30 Nov (Aryan: "give Vanessa's and Javed's businesses their areas"),
+    // made on the local CRM: every region to the Hospital Division; Tarlac, the Metro Manila cities,
+    // the Cebu cities and Davao City to the Prescription Business (the narrowest wins). Only where
+    // nothing is given yet, so a CRM where the CEO has started giving keeps his own.
+    name: "2026-12-01 places-given",
+    run: async (db, say) => {
+      const [open] = await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant where ended_at is null`);
+      if ((open?.n ?? 0) > 0) return say("Places are given here already: nothing changed.");
+      const [by] = await rows<{ id: number }>(db, sql`select id::int as id from person where active and role = 'ceo' order by id limit 1`);
+      const units = await rows<{ id: number; name: string }>(
+        db,
+        sql`select id::int as id, name from org_unit where active and kind = 'business' and name in ('Hospital Division', 'Prescription Business')`,
+      );
+      const hospital = units.find((one) => one.name === "Hospital Division");
+      const rx = units.find((one) => one.name === "Prescription Business");
+      if (!by || !hospital || !rx) return say("No CEO, or no Hospital Division / Prescription Business here: nothing changed.");
+      const regions = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "16", "17", "18", "19"].map((two) => `${two}00000000`);
+      const rxPlaces = ["0306900000", "1380300000", "1380500000", "1380600000", "1381200000", "1381300000", "1381400000", "1381500000", "0730600000", "0731100000", "0731300000", "1130700000"];
+      await db.transaction(async (tx) => {
+        for (const code of regions) await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${hospital.id}, ${by.id})`);
+        for (const code of rxPlaces) await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${rx.id}, ${by.id})`);
+        await followMap(tx, by.id);
+      });
+      say(`${regions.length} regions given to the Hospital Division, ${rxPlaces.length} places to the Prescription Business.`);
+    },
+  },
 ];
 
 /** Runs every step this database hasn't done; says what each did. */

@@ -50,4 +50,30 @@ describe("one-time data steps", () => {
     const after = await rows<{ n: number }>(db, sql`select (select count(*) from org_unit) + (select count(*) from person) + (select count(*) from seat) as n`);
     expect(after[0]?.n).toBe(before[0]?.n);
   });
+
+  it("gives live the 30 Nov places once, only where nothing is given yet (1 Dec)", async () => {
+    // The two businesses as live has them (the demo company names its own differently).
+    for (const name of ["Hospital Division", "Prescription Business"])
+      await db.execute(sql`insert into org_unit (name, kind, parent_id)
+        select ${name}, 'business', (select id from org_unit where kind = 'company')
+        where not exists (select 1 from org_unit where name = ${name} and kind = 'business')`);
+    await db.execute(sql`delete from data_step where name = '2026-12-01 places-given'`);
+    await runDataSteps(db, () => {});
+    expect(await outcome("2026-12-01 places-given")).toBe("done");
+    const given = await rows<{ unit: string; n: number }>(
+      db,
+      sql`select u.name as unit, count(*)::int as n from place_grant g join org_unit u on u.id = g.unit_id where g.ended_at is null group by u.name`,
+    );
+    const units = await rows<{ name: string }>(db, sql`select name from org_unit where active and kind = 'business' and name in ('Hospital Division', 'Prescription Business')`);
+    expect(units.length).toBe(2);
+    expect(given.find((one) => one.unit === "Hospital Division")?.n).toBe(18);
+    expect(given.find((one) => one.unit === "Prescription Business")?.n).toBe(12);
+    // A CRM where places are given already keeps its own: the step changes nothing there.
+    const step = (await import("./data-steps")).DATA_STEPS.find((one) => one.name === "2026-12-01 places-given");
+    const before = await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant`);
+    const said: string[] = [];
+    await step?.run(db, (line) => said.push(line));
+    expect(said.join(" ")).toContain("nothing changed");
+    expect((await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant`))[0]?.n).toBe(before[0]?.n);
+  });
 });
