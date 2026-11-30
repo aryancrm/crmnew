@@ -7241,6 +7241,47 @@ export type SeatCustomers = {
 /** What one seat's customers owe, customer by customer (28 Nov, the flow): the invoices the team
  *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
  *  Centavos; the oldest unpaid invoice's day. */
+/** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity" on the
+ *  team lead's page; ours told only the first lead above the seller): each order's own timeline
+ *  lines that move it (placed, approved, sent back, on hold, invoiced, packed, shipped, delivered,
+ *  paid), newest first, never the notes and papers. */
+export type TeamActivity = {
+  rows: {
+    id: number;
+    orderId: number;
+    code: string;
+    customer: string;
+    /** Whose order it is (the MedRep), and their HQ. */
+    seller: string;
+    hq: string | null;
+    stage: OrderStage | null;
+    message: string;
+    by: string;
+    at: string;
+  }[];
+};
+
+/** The invoices a seat's "Sold" counts in the days shown (Aryan, 30 Nov: each figure opens what it
+ *  counts; the hub could not): this CRM's and Zoho's history, without VAT, adding up to Sold. */
+export type SeatSold = {
+  from: string;
+  to: string;
+  rows: {
+    source: "crm" | "zoho";
+    /** The invoice's number (this CRM's, or Zoho's). */
+    invoice: string;
+    /** This CRM's order, to open; none for Zoho's history. */
+    orderId: number | null;
+    orderCode: string | null;
+    customerId: number | null;
+    customer: string;
+    day: string;
+    /** Without VAT, centavos, as Sold counts it. */
+    sales: number;
+  }[];
+  total: number;
+};
+
 export type SeatOwed = {
   rows: {
     customerId: number;

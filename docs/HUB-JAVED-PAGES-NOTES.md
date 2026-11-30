@@ -73,14 +73,14 @@ Ours was opened as Javed (tl4, the Heads page) on a copy of the local data, whic
 
 | Hub | Ours |
 |---|---|
-| Stock news and promos on his home and an Announcements page (out of stock, low, back in stock, posted by Dispatch) | Medicines shows out of stock (39) and promos (101), but no news feed of what just went out or came back |
-| Orders table: MedRep filter, from–to dates, search, Export CSV, Imported history tab | Business orders: team switch and stage tabs; no export, no person or date filter seen (empty list, so search may only show with orders) |
-| Recent activity: approved / sent back / Finance verified, by whom, on his home | His own news under Messages → Updates; no team activity feed on his home |
+| Stock news and promos on his home and an Announcements page | Not wanted (Aryan, 30 Nov) |
+| Orders table: MedRep filter, from–to dates, search, Export CSV, Imported history tab | Business orders has a "Whose" person filter (shows once there are orders) and takes from–to dates when a Home figure opens it, but no date picker or export of its own. Sales by person, any dates, downloads as Excel on Sales performance (his way in: Sales vs target). Orders and invoices of a person for any days download as CSV on the Custom report, which only the CEO and the Admin may open |
+| Recent activity: approved / sent back / Finance verified, by whom, on his home | Each order's news goes to the seller and to the first lead above them (Honey for RX and MD Telesales), not to Javed; each order's page keeps its full timeline; his Business orders and Home show where each order stands. No team activity line for him |
 | On an order Javed can mark delivery complete, request a refund, print SO and address, sync from Zoho | Not checked: the copy has no orders |
 | "Stuck over 48h" count on his home | Speed (each desk's waiting orders against its time limit) and "Orders right now"; no single stuck count on Home |
-| My Own KPI next to My Team KPI | Home shows the team's KPI only |
+| My Own KPI next to My Team KPI | Exists: My Own KPI shows beside the team's whenever he has a target, a sale or an order of his own; empty, it is left out on purpose (27 Nov) |
 | "N orders verified, waiting for invoice: not counted yet" | Not seen (no orders) |
-| Zoho invoices copied every 15 minutes | No live Zoho feed: Zoho invoices come in only by a hand import, so every sales figure stays ₱0 until then |
+| Zoho invoices copied every 15 minutes | Not wanted: ours replaces Zoho (Aryan, 30 Nov) |
 
 ### What ours has that the hub does not
 
@@ -132,15 +132,22 @@ that every job the hub and Zoho did is done by ours, better.
 | Invoices, returns (credit notes) | Zoho | Finance's invoices; Refunds & returns (not pressed today) |
 | Sales by salesperson | Zoho's report | My KPIs, Whole business, each seat's page, Sales performance (counts only ours after the switch) |
 | What customers owe | Zoho | Collections (by age), the customer's page |
-| Stock news | Hub's Announcements | Medicines & stock counts; no news feed yet |
 
 Found on the way (a question for Aryan, not changed): a patient added inside Marwin's order (TAFT) by
 Javed sits under "Javed Shaikh · own line", not under TAFT, though the order counts for Marwin.
 
 ### To make ours better than the hub (proposals, Aryan to choose)
 
-1. Stock news on his Home: what went out of stock, ran low or came back this week.
-2. Business orders: Export, a person filter and dates.
-3. A team activity line on Home (approved, sent back, invoiced, delivered, by whom).
-4. His own KPI next to the team's, as in the hub.
-5. Show the invoices behind each person's month figure (the hub cannot).
+Checked 30 Nov against what ours already has, before building anything:
+
+- Stock news: not wanted (Aryan).
+- His own KPI: already there (shown when it has anything in it).
+- Sales by person with dates and an Excel download: already there (Sales performance).
+- An orders and invoices download by person and days: already there (Custom report), CEO and Admin only.
+- Truly missing then, **built 30 Nov** (Aryan: "build all that is missing"):
+  (a) a person's **"Sold" opens the invoices behind it** (number, order, customer, day, value without
+  VAT), adding up to the tile; (b) **"Placed … to …" day boxes on Business orders** (and Next/Previous
+  now keep the days and the person picked); (c) **Recent activity** on Business orders for a lead or a
+  head: the team's orders' moves (placed, approved, sent back, on hold, invoiced, packed, shipped,
+  delivered, paid), who did each and when, newest first, each opening its order, following the team
+  switch. Notes and papers stay out.
