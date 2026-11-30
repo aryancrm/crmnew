@@ -17,7 +17,7 @@ export const clientJson = sql`json_build_object('id', c.id::int,
     else coalesce(case f.firm_type when 'super_stockist' then 'Super stockist' when 'distributor' then 'Distributor'
       when 'sub_distributor' then 'Sub-distributor' when 'stockist' then 'Stockist' when 'retailer' then 'Retailer' end,
       case c.kind when 'drugstore' then 'Drugstore' else 'Distributor' end) end,
-  'pinned', c.pin is not null, 'prefDays', coalesce(to_json(f.pref_days), '[]'::json), 'prefTime', f.pref_time,
+  'pinned', c.pin is not null, 'pin', c.pin, 'prefDays', coalesce(to_json(f.pref_days), '[]'::json), 'prefTime', f.pref_time,
   'assignedTo', (select json_build_object('id', a.id::int, 'name', a.name) from person a
     where a.area_id = c.area_id and a.role = 'medrep' and a.active order by a.id limit 1))`;
 export const clientFrom = sql`from customer c left join customer_field f on f.customer_id = c.id`;

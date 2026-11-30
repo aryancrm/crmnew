@@ -224,6 +224,8 @@ export type ClientCard = {
   /** A hospital's Government / Private, a firm's type, a doctor's hospital. */
   detail: string | null;
   pinned: boolean;
+  /** Where it was pinned on a visit ("lat,lng"), for the maps (People today, 30 Nov). */
+  pin: string | null;
   prefDays: string[];
   prefTime: string | null;
   assignedTo: { id: number; name: string } | null;

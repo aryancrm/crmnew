@@ -31,9 +31,17 @@ type Feature = { type: "Feature"; properties: Record<string, unknown>; geometry:
 type Collection = { type: "FeatureCollection"; features: Feature[] };
 const asData = (data: Collection) => data as unknown as Parameters<GeoJSONSource["setData"]>[0];
 
-/** The people's places as the map's shapes: their day's line, the day's dots, where they are now. */
-export function peopleShapes(people: PersonPlaces[]): Collection {
+/** A visit of the day on the map: at its customer's pin, by how it stands. */
+export type VisitSpot = { id: number; client: string; person: string; pin: string | null; state: "done" | "open" | "missed" };
+
+/** The people's places as the map's shapes: their day's line, the day's dots, where they are now;
+ *  and the day's visits at their customers' pins. */
+export function peopleShapes(people: PersonPlaces[], visits: VisitSpot[] = []): Collection {
   const features: Feature[] = [];
+  for (const visit of visits) {
+    const at = lngLat(visit.pin);
+    if (at) features.push({ type: "Feature", properties: { kind: "visit", state: visit.state, name: visit.client, person: visit.person }, geometry: { type: "Point", coordinates: at } });
+  }
   for (const one of people) {
     const day = one.day.map(lngLat).filter((at): at is [number, number] => at !== null);
     if (day.length > 1) features.push({ type: "Feature", properties: { kind: "line", name: one.name }, geometry: { type: "LineString", coordinates: day } });
@@ -50,6 +58,27 @@ export function addPeopleLayers(map: MapLibre, source = "people"): void {
   map.addSource(source, { type: "geojson", data: asData({ type: "FeatureCollection", features: [] }) });
   map.addLayer({ id: `${source}-line`, type: "line", source, filter: ["==", ["get", "kind"], "line"], paint: { "line-color": "#0369a1", "line-width": 2, "line-opacity": 0.6, "line-dasharray": [2, 1.5] } });
   map.addLayer({ id: `${source}-day`, type: "circle", source, filter: ["==", ["get", "kind"], "day"], paint: { "circle-color": "#0369a1", "circle-radius": 3.5, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1 } });
+  map.addLayer({
+    id: `${source}-visit`,
+    type: "circle",
+    source,
+    filter: ["==", ["get", "kind"], "visit"],
+    paint: {
+      "circle-color": ["match", ["get", "state"], "done", "#16a34a", "missed", "#dc2626", "#f59e0b"],
+      "circle-radius": 5,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: `${source}-visit-name`,
+    type: "symbol",
+    source,
+    minzoom: 12,
+    filter: ["==", ["get", "kind"], "visit"],
+    layout: { "text-field": ["get", "name"], "text-size": 10, "text-font": ["Noto Sans Regular"], "text-offset": [0, 0.9], "text-anchor": "top" },
+    paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.3 },
+  });
   map.addLayer({
     id: `${source}-now`,
     type: "circle",
@@ -68,19 +97,30 @@ export function addPeopleLayers(map: MapLibre, source = "people"): void {
 }
 
 /** Puts the people on the map's people layers. */
-export function showPeople(map: MapLibre, people: PersonPlaces[], source = "people"): void {
-  (map.getSource(source) as GeoJSONSource | undefined)?.setData(asData(peopleShapes(people)));
+export function showPeople(map: MapLibre, people: PersonPlaces[], source = "people", visits: VisitSpot[] = []): void {
+  (map.getSource(source) as GeoJSONSource | undefined)?.setData(asData(peopleShapes(people, visits)));
 }
 
 /** A map of the people today, fitted to where they are (the whole country when nobody shared a place). */
-export function PeopleMap({ people, className = "h-[45vh] min-h-[320px]" }: { people: PersonPlaces[]; className?: string }) {
+export function PeopleMap({
+  people,
+  visits = [],
+  className = "h-[45vh] min-h-[320px]",
+}: {
+  people: PersonPlaces[];
+  /** The day's visits at their customers' pins (the Home's People today, 30 Nov). */
+  visits?: VisitSpot[];
+  className?: string;
+}) {
   const holder = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibre | null>(null);
   const ready = useRef(false);
   const latest = useRef(people);
   latest.current = people;
+  const latestVisits = useRef(visits);
+  latestVisits.current = visits;
   const fit = (map: MapLibre) => {
-    const points = peopleShapes(latest.current).features.filter((one) => one.properties.kind !== "line").map((one) => (one.geometry as { coordinates: [number, number] }).coordinates);
+    const points = peopleShapes(latest.current, latestVisits.current).features.filter((one) => one.properties.kind !== "line").map((one) => (one.geometry as { coordinates: [number, number] }).coordinates);
     if (!points.length) return map.fitBounds(PHILIPPINES as LngLatBoundsLike, { padding: 20, duration: 0 });
     const box: LngLatBoundsLike = [
       [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1]))],
@@ -94,7 +134,7 @@ export function PeopleMap({ people, className = "h-[45vh] min-h-[320px]" }: { pe
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("load", () => {
       addPeopleLayers(map);
-      showPeople(map, latest.current);
+      showPeople(map, latest.current, "people", latestVisits.current);
       fit(map);
       ready.current = true;
     });
@@ -108,8 +148,8 @@ export function PeopleMap({ people, className = "h-[45vh] min-h-[320px]" }: { pe
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready.current) return;
-    showPeople(map, people);
+    showPeople(map, people, "people", visits);
     fit(map);
-  }, [people]);
+  }, [people, visits]);
   return <div ref={holder} className={`w-full overflow-hidden rounded-xl ${className}`} aria-label="Map of the people today" />;
 }

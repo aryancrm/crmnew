@@ -423,3 +423,18 @@ needed that much: do what you think right, start phase 2." In map mode (the CEO'
    its own, shown well. "I liked People today very much."
 2. Then the **Management**, **Finance** and **Dispatch** screens.
 
+**People today on the Home page (built 30 Nov, night; Aryan: "yes, start it"; then "horizontal, as
+People today, the data a little below").** `field/people-today-card.tsx`:
+- The map across the width: where each field person is now (named), their day's places joined in
+  order, and the day's visits at their customers' pins (green done, amber to visit, red missed; a
+  visit's customer card now carries its pin). Under it a card per person: started (since when) or
+  not (or off: rest day, holiday, leave, WFH, OB), visits done of the day's, missed, orders booked
+  at visits, the day's towns, and whom they visit next; a card opens their day's visits.
+- What waits for the lead (day reports, visits to judge, tour plans, plan changes, expenses) as
+  chips on top; links to People today and Team today.
+- On the CEO's Home after the month's boxes, a tab per business (Hospital Division · Vanessa,
+  Prescription Business · Javed, Sales & Marketing · Subir, Modern Trade); on a head's or lead's
+  Home in place of "The field today" (its figures and waiting items are in this card); on Javed's
+  Home after his business. Pressed on the copy with a test day (Angelica: day started, a visit to
+  the test hospital, checked in and pinned): CEO's tabs, Javed's Home, Vanessa's Home.
+
