@@ -14,6 +14,7 @@ import { person } from "../db/schema";
 import { allow, type Env, idParam, readBody, Refusal } from "../http";
 import type { ApiError } from "../types";
 import { endAccountSessions, listAccounts, makeAccount } from "./admin-accounts";
+import { adminDashboard } from "./admin-dashboard";
 import { accountEvent } from "./events";
 import { setLogin } from "../hr/people";
 import { ownOnly, PHOTO_MAX_BYTES, profileOf, readPhoto, removePhoto, saveContact, savePersonal, savePhoto } from "./profile";
@@ -169,6 +170,7 @@ export function accountRoutes(
 
   // ---- The Admin's accounts (docs/PLAN.md 33): empty shells HR gives to people, logins, passwords,
   // sessions. The two-step reset is above; a new password is /api/org/people/:id/password. ----
+  app.get("/api/admin/dashboard", signedIn, async (c) => c.json(await adminDashboard(db, c.get("me"))));
   app.get("/api/admin/accounts", signedIn, async (c) =>
     c.json(await listAccounts(db, c.get("me"), { q: c.req.query("q") ?? null })),
   );

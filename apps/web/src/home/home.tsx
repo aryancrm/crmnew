@@ -6,6 +6,7 @@ import type { MyArea, Overview, StockNews } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Stethoscope, User, UserPlus } from "lucide-react";
 import { Navigate } from "react-router-dom";
+import { AdminDashboardPage } from "../admin/dashboard";
 import { api } from "../api";
 import { onlineDesk, useMe } from "../auth";
 import { shownChannel } from "../seat-words";
@@ -48,8 +49,8 @@ export const todayWords = () =>
 export function Home() {
   const me = useMe().data;
   if (!me) return null;
-  // The Admin login's Home is its Accounts: logins and sign-in security (30 Nov, docs/PLAN.md 33).
-  if (me.role === "admin") return <Navigate to="/admin/accounts" replace />;
+  // The Admin login's Home is its Overview: users, sign-ins, security and the system (30 Nov).
+  if (me.role === "admin") return <AdminDashboardPage />;
   if (me.role === "ceo") return <CeoHomePage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;

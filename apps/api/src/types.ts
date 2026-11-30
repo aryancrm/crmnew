@@ -8510,3 +8510,29 @@ export type AdminAccount = {
 };
 
 export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };
+
+/** The Admin's Home (account/admin-dashboard.ts, 30 Nov). */
+export type AdminDashboard = {
+  people: {
+    active: number;
+    assigned: number;
+    unassigned: number;
+    deactivated: number;
+    twoStepOn: number;
+    temporaryPassword: number;
+    locked: number;
+    neverSignedIn: number;
+  };
+  online: { now: number; today: number; week: number; month: number; sessions: number; acting: number; failedToday: number };
+  onlineMinutes: number;
+  roles: { role: string; label: string; count: number }[];
+  /** The last 30 days, oldest first (Manila days). */
+  days: { day: string; signIns: number; failed: number; changes: number; people: number }[];
+  /** The activity log's first line: the days before it have no figures. */
+  logSince: string | null;
+  /** Most changes in the last 7 days, by account. */
+  busiest: { id: number; name: string; role: string; roleLabel: string; changes: number }[];
+  /** The last sign-ins, refusals and acting. */
+  recent: { id: number; at: string; kind: string; what: string; who: string | null; through: string | null; ip: string | null }[];
+  system: { signUpsWaiting: number; slowAnswers: number; slowestPath: string | null };
+};

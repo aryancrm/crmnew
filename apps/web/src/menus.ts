@@ -1826,6 +1826,8 @@ function adminPanel(me: Me): Space {
     groups: [
       {
         items: [
+          // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
+          { to: "/", label: "Overview", icon: LayoutDashboard },
           { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
           // The same tree the CEO has: who is under whom, changed from a box's panel.
           // The tree to open anyone's screen from: to look, or to act after its own password

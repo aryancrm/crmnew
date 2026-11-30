@@ -21,6 +21,7 @@ export const MORE_COOKIE = "sid_more";
 export const MAX_ACCOUNTS = 5;
 export const SESSION_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
 /** They work on shared computers: their session ends with the working day, never kept alive. */
 /** A desk's shared screen, as its name reads (the desks' common password opens it). */
 const DESK_SCREEN_WORDS = { management: "Management", finance: "Finance", dispatch: "Dispatch" } as const;
@@ -123,6 +124,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     .select({
       sessionId: session.id,
       lastSeenAt: session.lastSeenAt,
+      expiresAt: session.expiresAt,
       id: person.id,
       name: person.name,
       email: person.email,
@@ -182,13 +184,18 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     .limit(1);
   if (!row || !isRole(row.role)) return null;
 
-  // Keep a session in use alive, writing at most once a day.
+  // Keep a session in use alive, its end moved at most once a day.
   // A shared computer's session ends with the working day: never kept alive past it.
-  if (!row.viewerId && !DAY_SESSION_ROLES.includes(row.role) && Date.now() - row.lastSeenAt.getTime() > DAY)
+  // Its last use is noted at most once a minute: the Admin's Home counts who is online now (30 Nov).
+  const extend =
+    !row.viewerId && !DAY_SESSION_ROLES.includes(row.role) && row.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY;
+  if (extend)
     await db
       .update(session)
       .set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) })
       .where(eq(session.id, row.sessionId));
+  else if (!row.viewerId && Date.now() - row.lastSeenAt.getTime() > MINUTE)
+    await db.update(session).set({ lastSeenAt: new Date() }).where(eq(session.id, row.sessionId));
 
   // A desk's shared screen is the desk's, nobody's own (Aryan, 18-19 Nov): its name, not the name of
   // the seat it was opened on; no picture, no own password or two-step to manage.
