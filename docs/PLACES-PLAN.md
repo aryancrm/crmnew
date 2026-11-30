@@ -1,73 +1,117 @@
-# Places first: the Philippines as a hierarchy, and territories built on it (plan, 30 Nov 2026)
+# Geography is the base: the Philippines, its regions, provinces, cities and towns, and every hospital and doctor in them (plan, 30 Nov 2026)
 
-Aryan, 30 Nov: "Keep the old classification (the HQs) only as a template. I asked my boss: a big
-region, and inside it a small place made the HQ: one man covers all of UP, but the HQ is named
-Lucknow, so only Lucknow's name shows. I don't like the classification they made. Tell me something
-better. India has 28 states, districts inside them, cities inside those; every city has doctors and
-hospitals. Make that hierarchy for the Philippines."
+Aryan, 30 Nov: "Everywhere the main hierarchy, the division, stays on geography. The whole
+Philippines, inside it 18 regions, inside them provinces, inside them cities and towns. We give
+Javed a region and every province in it comes to him by itself. Not exactly that either: a region
+has 10 provinces, 5 are Javed's and 5 Vanessa's; every hospital and every doctor of a province is
+under whoever has that province. A hospital must sit properly: in this city, this town, this
+province, this region, the Philippines, so there is no confusion anywhere. Read the geography
+properly, the latest data, how hospitals are there; then the plan."
 
-## 1. What is wrong with the HQs today
+## 1. The Philippines' geography (read 30 Nov 2026)
 
-- **A name, not an area**: "HOS | BAGUIO" covers Baguio, Ilocos and La Union, but only "Baguio"
-  shows; Javed's HQs are named after hospitals (SL NORTH, EAST AVE, TAFT) and have no area at all.
-- **Typed towns, not places**: an HQ's towns are words ("Cebu North", "Davao South") the system
-  can't always read; a customer's town is typed too.
-- **Overlaps can't be seen**: Javed's TAFT and Vanessa's PASAY both sit on Manila; nothing shows it,
-  and a town in two HQs places a new customer in neither.
+**The levels**: Philippines → **Region** (18) → **Province** (82) → **City or Municipality** (149
+cities, 1,493 municipalities) → **Barangay** (42,011, the smallest unit; every address names one).
+Counts from the Philippine Statistics Authority's Standard Geographic Code (PSGC), the official
+list, latest update as of 30 Sep 2025.
 
-## 2. The hierarchy (the government's own list, already in the CRM)
+**Why Metro Manila looks different**: Metro Manila (the National Capital Region, NCR) is the only
+region with **no provinces**. It is 16 cities (Manila, Quezon City, Makati, Pasig, Taguig…) and one
+municipality (Pateros), each standing equal to a province. For maps and statistics the PSA groups
+them in **4 districts** (First District = the City of Manila; Second, Third, Fourth), marked "not a
+province" in its own list. So in our tree **NCR's 4 districts stand in the province level**, and
+every region then has the same shape. A few other places are also listed apart in the PSA's list
+("not a province": the City of Isabela in Region IX, and BARMM's Special Geographic Area); they sit
+in the province level the same way.
 
-**Region → Province → City / Municipality** (PSGC, 3Q 2026: 18 regions, 82 provinces with Metro
-Manila's 4 districts, 1,642 cities and municipalities; each has its official code). Barangays can
-be added later if a city ever needs splitting (see question 2).
+**Cities and towns**: a *city* has a charter; a *municipality* is a town. 33 cities are "highly
+urbanized" (Cebu City, Davao City, Iloilo City…) and governed apart from their province, but they
+stand inside it on the map, so we keep each under its geographic province (Cebu City under Cebu).
 
-Every customer gets **one exact place**: the city or municipality of their address (a hospital's,
-a clinic's, a pharmacy's, a patient's). From it the CRM knows its province and region by itself.
-A doctor's place is his clinic's; the hospitals he works in have their own places.
+**Recent changes** (already in the CRM's list): the Negros Island Region (2024: Negros Occidental,
+Negros Oriental, Siquijor, the 18th region); Sulu back in Region IX (July 2025); Maguindanao split
+into del Norte and del Sur (2022); BARMM's Special Geographic Area (2024). The PSA updates its list
+every quarter; we bring each update in as a one-time data step.
 
-## 3. Territories on top of places
+**The CRM has this list today** (`apps/api/src/places/psgc-2026q3.json`, the map's and the town
+picker's): all 18 regions, the 82 provinces plus NCR's 4 districts and the 2 "not a province"
+entries (88), and all 1,642 cities and municipalities, each with its official 10-digit code. It
+matches the PSA's latest counts and changes. **Barangays are not in it yet** (step 1 below).
 
-A **territory** is what an HQ really is: **a team's area, made of whole places** (regions,
-provinces, cities), with **a base city** for its name and office, and **its seat** (the person
-today, who changes; the territory stays).
+## 2. Hospitals in the Philippines (read 30 Nov 2026)
 
-- Shown by what it covers, never by one name: **"BAGUIO · Benguet, Ilocos Norte, Ilocos Sur, La
-  Union"**; "UP, based in Lucknow" reads "Lucknow · all of Uttar Pradesh".
-- **Inside one team a place belongs to one territory only** (the CRM refuses an overlap and shows
-  it); a place no territory of the team covers shows as **"Not covered"** for its head.
-- **Across teams overlap is normal**: Rx, Hospital and Business all work Cebu. That is the master's
-  lines (MASTER-PLAN.md): each customer is covered once per team.
-- For a doctor, a team may divide **by hospital** instead of by town (Javed's way today: St. Luke's
-  BGC's doctors are SL SOUTH's): a territory can hold hospitals too, and a doctor goes by his
-  hospital first, else by his clinic's town (question 1).
+- Every hospital needs the Department of Health's **License to Operate**. DOH classifies hospitals
+  (Administrative Order 2012-0012): **General** hospitals at **Level 1, 2 or 3** (Level 3 the
+  biggest, teaching and training), and **Specialty** hospitals; below them infirmaries, clinics and
+  other facilities.
+- The DOH keeps the **National Health Facility Registry (NHFR)**: the official master list of every
+  health facility, each with **a unique facility code**, its type, its place and its beds,
+  downloadable by region.
+- PhilHealth publishes its accredited hospitals by level as well.
 
-So the division is: **customer → place (city) → for each team, the territory holding that place (or
-his hospital) → its seat → today's person → their lead → their head.**
+So **a hospital is known by its NHFR facility code** (one hospital, one code, as a doctor is one PRC
+number: never by its name), and its place is the NHFR's: barangay, city, province, region.
 
-## 4. Screens
+## 3. The tree for everything
 
-- **Places**: Region → Province → City, each with its doctors, hospitals and patients, and which
-  territory of each team covers it; "Not covered" per team. On the map (built) and as a list.
-- **Edit territories** (Javed for his, Vanessa for hers; the CEO all): pick regions, provinces,
-  cities (and hospitals) on the map or the list; the base city; the seat. Overlaps inside the team
-  refused with where they are.
-- **Every list and figure** (the Directory, Headquarters, Sales vs target, the master) shows the
-  territory by what it covers, and filters by region, province and city.
+**Philippines → Region → Province (or NCR district) → City / Municipality → Barangay →**
+**the hospital, the clinic, the pharmacy, the patient's home.**
+
+- Every customer gets **one exact place**: its city or municipality (and barangay when known). The
+  province, the region and the Philippines follow by themselves.
+- **A hospital**: its NHFR code and place, its level and beds; the doctors who work there.
+- **A doctor**: his PRC number; the hospitals he works in and his clinic, each with its place.
+- **A patient**: their home's place; their doctor.
+
+## 4. Dividing by geography (as Aryan explained it)
+
+1. **A business gets places.** Javed's (Prescription), Vanessa's (Hospital) are given places: a
+   whole region, or some of its provinces, or some cities. A region given brings **every province
+   and city in it by itself**; a province given to the other business inside that region is carved
+   out of it. **The narrowest wins** (a city over its province, a province over its region).
+   Example: Region VII has Bohol, Cebu and others: Cebu to Javed, Bohol to Vanessa: **every hospital
+   and every doctor in Cebu is Javed's, every one in Bohol Vanessa's.**
+2. **Inside a business, the head divides the same way**: his places into territories (a seat each).
+   A territory is shown by what it covers ("Cebu · Cebu City, Mandaue, Lapu-Lapu…"), with a base
+   city for its name; never a single town's name for a whole area.
+3. **The seat's person today works it**; when people move, the territory stays.
+4. **No place is in two territories of one business**, and none is left without one: the CRM
+   refuses an overlap and lists every place not covered ("Not covered: 14 municipalities in
+   Bohol"), so nothing is ever unclear.
+5. So for any customer: **its place → the business holding that place → the territory → today's
+   person → their lead → their head.** Every screen, list, figure and sale reads it from there.
 
 ## 5. Moving over (the old HQs as the template)
 
-1. Each old HQ becomes a territory with its name as the base city and its typed towns read into
-   places (the CRM's place reader already reads most: "Baguio | Ilocos | La Union"); what it can't
-   read ("Cebu North", "Davao South") is listed for Javed and Vanessa to set on the map.
-2. Javed's hospital HQs get their hospitals (SL NORTH = St. Luke's QC…) and the towns around them,
-   as he decides.
-3. Every customer's typed town read into a place; whatever can't be read waits in "Place to set",
-   never guessed.
-4. Each step a one-time data step, so local and live stay the same; old orders keep their credit.
+1. **Barangays**: bring the PSA's barangay list into the CRM (42,011, each under its city).
+2. **Hospitals**: bring the NHFR's hospitals (code, name, level, beds, place); tie our hospital
+   customers to them by code (a match checked by a person when only the name agrees).
+3. **Places of customers**: read every customer's typed town into its city code with the CRM's
+   place reader; what it can't read waits in "Place to set", never guessed.
+4. **Businesses' places**: Aryan gives Javed and Vanessa their regions or provinces; each old HQ
+   becomes a territory of whole places with its old name as the base city; Javed's hospital-named
+   HQs (SL NORTH, EAST AVE, TAFT…) become the cities their hospitals stand in.
+5. Every step a one-time data step (local and live the same); orders already made keep their credit.
 
-## 6. Questions for Aryan
+## 6. Screens
 
-1. **Javed's doctors: by hospital or by town?** A doctor at St. Luke's BGC: SL SOUTH's because of
-   the hospital (as Javed's HQ names say), or the territory of his clinic's town?
-2. **Is the city small enough?** Or must a big city (Quezon City, Manila) be split by barangay
-   between two people?
+- **Places**: the tree (Philippines → Region → Province → City → Barangay), each with its
+  hospitals, doctors, patients and who holds it in each business; and the map (built).
+- **Give places** (the CEO): which business has which regions, provinces, cities.
+- **Territories** (each head): split their places among their seats; overlaps and gaps shown.
+- **Every list** (the Directory, the master, Headquarters, Sales vs target) filters by region,
+  province, city; each row says its place in full.
+
+## 7. To confirm with Aryan (so the plan is his)
+
+1. **Is it one business per place for doctors and hospitals?** In a province given to Javed,
+   Vanessa has no hospital and no doctor at all (and the other way round)?
+2. **Who is not divided by place?** Subir's drugstores, distributors and chains, the Online desk's
+   patients (MD Telesales), PAP's letters, Bidding's government buyers: they keep their own way?
+
+## Sources
+
+- [PSA: Third Quarter 2025 PSGC Updates](https://psa.gov.ph/classification/psgc/node/1684080966); [PSGC summary](https://psa.gov.ph/classification/psgc/summary)
+- [Administrative divisions of Metro Manila](https://en.wikipedia.org/wiki/Administrative_divisions_of_Metro_Manila); [PSA: NCR](https://psa.gov.ph/classification/psgc/citimuni/1300000000)
+- [Republic Act 12000 (Negros Island Region)](https://lawphil.net/statutes/repacts/ra2024/ra_12000_2024.html); [PSA press release, June 2024](https://psa.gov.ph/system/files/scd/Press-Release-June2024PSGC.pdf)
+- [DOH AO 2012-0012, hospital classification](https://legaldex.com/laws/rules-and-regulations-governing-the-new-classification-of-hospitals-and); [NHFR guidelines](https://legaldex.com/laws/guidelines-on-the-implementation-of-the-national-health-facility-registry); [PhilHealth accredited hospitals](https://www.philhealth.gov.ph/partners/providers/facilities/accredited/HOSP_053125.pdf)
