@@ -11,7 +11,8 @@ import { creditedTo, inForce } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { Me, TargetList } from "../types";
 
-const EVERYONE: readonly Role[] = ["admin", "ceo"];
+// Targets are the business's: the CEO's for everyone (not the Admin's since 1 Dec, docs/PLAN.md 33).
+const EVERYONE: readonly Role[] = ["ceo"];
 const LEADS: readonly Role[] = ["manager", "team_lead"];
 /** Roles that sell and so can have a target. */
 const SELLERS: readonly Role[] = ["medrep", "team_lead", "manager", "online"];
@@ -38,7 +39,7 @@ const inScope = (me: Me) =>
 
 export async function listTargets(db: Database, me: Me, asked?: string): Promise<TargetList> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   const month = monthOf(asked);
   const first = `${month}-01`;
   // A lead's own line (28 Nov, Aryan: "His own line"): what they sold themselves is a row "Own
@@ -139,7 +140,7 @@ export async function setTarget(
   input: { personId: number; month: string; amount: number | null; tlb?: number | null; billed?: number | null },
 ): Promise<void> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const [person] = await rows<{ id: number }>(
@@ -205,7 +206,7 @@ export async function setSeatTarget(
   input: { seatId: number; month: string; amount: number | null },
 ): Promise<void> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const [seat] = await rows<{ id: number }>(
@@ -232,7 +233,7 @@ export async function copyLastTargets(
   month: string,
 ): Promise<{ copied: number }> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const first = `${month}-01`;

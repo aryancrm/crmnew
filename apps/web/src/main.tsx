@@ -13,6 +13,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
+import { ApproversPage } from "./org/approvers";
 import { AdminDataChecks } from "./admin/data-checks";
 import { AdminSlowScreens } from "./admin/slow-screens";
 import { AdminZohoSellers } from "./admin/zoho-sellers";
@@ -358,6 +359,7 @@ createRoot(root).render(
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />
             <Route path="people" element={<OrgPage />} />
+            <Route path="approvers" element={<ApproversPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />

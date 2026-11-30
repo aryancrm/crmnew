@@ -28,7 +28,7 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["helen", "admin", "ryan", "sarla"]) {
+  for (const name of ["helen", "admin", "ryan", "sarla", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -124,14 +124,15 @@ describe("Zoho's salespeople tied to seats", () => {
 describe("targets on seats", () => {
   it("an empty seat keeps its target, the person who takes it carries it, and the company counts it", async () => {
     const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }).slice(0, 7);
-    const list = (await (await get("admin", `/api/targets?month=${month}`)).json()) as {
+    const list = (await (await get("naresh", `/api/targets?month=${month}`)).json()) as {
       emptySeats: { seatId: number; area: string | null; target: number | null }[];
     };
     const cavite = list.emptySeats.find((seat) => seat.area === "Cavite, Laguna");
     expect(cavite).toBeTruthy();
     expect((await post("ryan", "/api/targets/seat", { seatId: cavite?.seatId, month, amount: 50_000_000 })).status).toBe(403);
-    expect((await post("admin", "/api/targets/seat", { seatId: cavite?.seatId, month, amount: 50_000_000 })).status).toBe(200);
-    const after = (await (await get("admin", `/api/targets?month=${month}`)).json()) as typeof list;
+    expect((await post("admin", "/api/targets/seat", { seatId: cavite?.seatId, month, amount: 50_000_000 })).status).toBe(403);
+    expect((await post("naresh", "/api/targets/seat", { seatId: cavite?.seatId, month, amount: 50_000_000 })).status).toBe(200);
+    const after = (await (await get("naresh", `/api/targets?month=${month}`)).json()) as typeof list;
     expect(after.emptySeats.find((seat) => seat.seatId === cavite?.seatId)?.target).toBe(50_000_000);
 
     // A new person takes the seat: the seat's target is theirs from that month.

@@ -622,7 +622,10 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        reportsApp,
+        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        me.role === "admin"
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          : reportsApp,
       ]
     : [];
 
@@ -1744,6 +1747,8 @@ function ownDesk(me: Me): Space {
                   // The CEO's yes or no on a team's ask for people (docs/PLAN.md 33); HR builds it.
                   { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
                   { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+                  // Which Management person approves which Division's orders: the CEO's (1 Dec).
+                  { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
@@ -1829,13 +1834,10 @@ function adminPanel(me: Me): Space {
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: "/", label: "Overview", icon: LayoutDashboard },
           { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
-          // The same tree the CEO has: who is under whom, changed from a box's panel.
-          // The tree to open anyone's screen from: to look, or to act after its own password
-          // again (docs/PLAN.md 33). Building it and moving people in it are HR's.
-          { to: "/company/sales", label: "Company tree", icon: Network },
+          // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
+          // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
+          // which Division and the targets are the CEO's business rules.
           { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/targets", label: "Targets", icon: Target },
           // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
           { to: "/admin/zoho-sellers", label: "Old customers to seats", icon: Link2 },
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:

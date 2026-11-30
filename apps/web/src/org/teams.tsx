@@ -21,11 +21,10 @@ import {
   Users,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { ResetTwoStep } from "../account/two-step";
-import { ApproversTab } from "./approvers";
 import { AreasTab, RequestsTab } from "./areas-requests";
 import { OrgChart } from "./chart";
 import {
@@ -131,11 +130,11 @@ function Org({ tree }: { tree: OrgTree }) {
   const q = params.get("q") ?? "";
   // The chart first (Aryan, 17 Nov: "as a chart"); the teams list stays a tab away.
   const tab =
-    (["teams", "areas", "requests", "approvers"] as const).find((one) => one === params.get("tab")) ??
+    (["teams", "areas", "requests"] as const).find((one) => one === params.get("tab")) ??
     "chart";
   const openAsks = tree.requests.filter((request) => request.status === "open").length;
-  const me = useMe().data;
-  const setsApprovers = me?.role === "ceo" || me?.role === "admin";
+  // Who approves what is its own page, the CEO's (1 Dec); its old tab address leads there.
+  const oldApprovers = params.get("tab") === "approvers";
   const set = (next: Record<string, string | null>) =>
     setParams(
       (now) => {
@@ -182,6 +181,7 @@ function Org({ tree }: { tree: OrgTree }) {
   const people = new Set(seats.flatMap((seat) => (seat.holder ? [seat.holder.personId] : []))).size;
   const vacant = seats.filter((seat) => !seat.holder).length;
   const covering = seats.filter((seat) => seat.acting).length;
+  if (oldApprovers) return <Navigate to="/approvers" replace />;
 
   return (
     <div className="flex flex-col gap-4">
@@ -222,12 +222,8 @@ function Org({ tree }: { tree: OrgTree }) {
             ["teams", "Teams"],
             ["areas", `Areas · ${tree.areas.length}`],
             ["requests", `Asks for people${openAsks ? ` · ${openAsks} waiting` : ""}`],
-            ["approvers", "Who approves what"],
           ] as const
-        )
-          // Who approves what is the CEO's and the Admin's to set.
-          .filter(([key]) => key !== "approvers" || setsApprovers)
-          .map(([key, label]) => (
+        ).map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -334,7 +330,6 @@ function Org({ tree }: { tree: OrgTree }) {
       {tab === "chart" && <OrgChart tree={tree} open={setPop} />}
       {tab === "areas" && <AreasTab tree={tree} />}
       {tab === "requests" && <RequestsTab tree={tree} />}
-      {tab === "approvers" && setsApprovers && <ApproversTab />}
       {tab === "teams" && (
         <DragContext.Provider value={{ on: canDrag, drop: ask }}>
         <div className="grid items-start gap-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">

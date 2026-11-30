@@ -1,13 +1,24 @@
 // Who approves what (the hub's Management (Approval) → Edit access): each Management person
 // approves every division, or only the ones ticked. Their piles and queue then hold only those
-// orders, and approving another division's order is refused. Set by the CEO or the Admin.
+// orders, and approving another division's order is refused. The CEO's (its own page since 1 Dec:
+// a business rule, not the Admin's, and not a tab of the people page).
 
 import type { Approvers } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
-import { Button, CARD, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+
+/** Its own page, in the CEO's Company folder. */
+export function ApproversPage() {
+  return (
+    <div>
+      <PageHead title="Who approves what" sub="Which Management person approves which Division's orders." />
+      <ApproversTab />
+    </div>
+  );
+}
 
 export function ApproversTab() {
   const query = useQuery({

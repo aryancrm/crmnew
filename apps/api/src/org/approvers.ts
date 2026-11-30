@@ -8,7 +8,8 @@ import { allow, Refusal } from "../http";
 import { DIVISIONS, divisionOf } from "../orders/divisions";
 import type { Approvers, Me } from "../types";
 
-const SETTERS = ["ceo", "admin"] as const;
+// Who approves which Division's orders is a business rule: the CEO's (not the Admin's since 1 Dec).
+const SETTERS = ["ceo"] as const;
 
 export async function approvers(db: Database, me: Me): Promise<Approvers> {
   allow(me, [...SETTERS], "see who approves what");
