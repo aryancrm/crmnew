@@ -19,8 +19,9 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { AreaModeState, CustomersOnMap, HospitalCard, SalesOfPlace, SalesOnMap, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Minus, Plus, Search, X } from "lucide-react";
+import polygonClipping, { type Geom } from "polygon-clipping";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -69,8 +70,17 @@ const BUSINESS_COLOURS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed",
 const NOBODY = "#cbd5e1";
 /** A seller's own area, and a place part of which is theirs (a region or province holding it). */
 const MINE = "#2563eb";
-const PARTLY = "#93c5fd";
 type Mode = "regions" | "holders" | "sales";
+/** Each person's part of an area (1 Dec, revamp phase 1): a colour of its own. */
+const PERSON_COLOURS = ["#8b5cf6", "#10b981", "#f97316", "#3b82f6", "#ec4899", "#eab308", "#14b8a6", "#ef4444", "#6366f1", "#84cc16", "#d946ef", "#0ea5e9"];
+/** In the area, but nobody works it yet. */
+const UNSPLIT = "#fbbf24";
+/** Outside the area being looked at: faded. */
+const FADED = "#ffffff";
+const CLEAR = "rgba(0,0,0,0)";
+/** One part of the area: a person's (a seat's) places, or over the country a business's. */
+type Part = { key: string; name: string; sub: string; colour: string; codes: string[]; vacant: boolean };
+type Paint = { fill: string; op?: number };
 /** Sales on the map (30 Nov): light to dark green, less to more, against the most sold at that level. */
 const SALES_GREENS = ["#dcfce7", "#86efac", "#4ade80", "#16a34a", "#14532d"];
 type SalesSpan = "month" | "last" | "days30" | "year";
@@ -159,7 +169,8 @@ export function PhilippinesMapPage() {
     queryFn: () => api<HospitalList>("/api/places/hospitals"),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const [showHospitals, setShowHospitals] = useState(true);
+  // The map opens on the area alone (1 Dec: "only his area marked; then he picks hospitals, patients").
+  const [showHospitals, setShowHospitals] = useState(false);
   /** The key starts folded so it covers no land; one press shows it. */
   const [showKey, setShowKey] = useState(false);
   const joins = useQuery({
@@ -179,7 +190,8 @@ export function PhilippinesMapPage() {
   const onMap = useQuery({
     queryKey: ["places", "customers"],
     queryFn: () => api<CustomersOnMap>("/api/places/customers"),
-    enabled: Boolean(me) && (showDoctors || showPatients),
+    // Always: the area's doctors and patients are counted in "Your area" (1 Dec).
+    enabled: Boolean(me),
     retry: false,
   });
   const [doctorId, setDoctorId] = useState<number | null>(null);
@@ -246,13 +258,7 @@ export function PhilippinesMapPage() {
   /** In the seller's area: the place itself, or its province or region, is theirs. */
   const inMine = (code: string) => chainOf(code).some((one) => myCodes.includes(one));
   /** A region or province holding some of the seller's places. */
-  const partlyMine = (code: string) => myCodes.some((one) => chainOf(one).includes(code));
   const myHq = (code: string) => (mine.data?.seats ?? []).find((one) => one.places.some((place) => chainOf(code).includes(place)))?.hq ?? null;
-  const myBox = useMemo((): Box | null => {
-    const boxes = myCodes.map((code) => byCode.get(code)?.box).filter((one): one is Box => Boolean(one));
-    if (!boxes.length) return null;
-    return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
-  }, [myCodes, byCode]);
   // A seller lands on their own area: the province (or region) all their places are in, so their
   // towns show in their colour with each hospital (once, when the map opens with no place in it).
   const landed = useRef(false);
@@ -260,7 +266,6 @@ export function PhilippinesMapPage() {
     if (landed.current || !seller || !mine.data || byCode.size === 0) return;
     landed.current = true;
     // No places yet: say so first, rather than the whole country's hospitals.
-    if (!myCodes.length) setTab("details");
     if (regionCode || !myCodes.length) return;
     const chains = myCodes.map((code) => chainOf(code).slice().reverse());
     const shared = (chains[0] ?? []).filter((code, at) => chains.every((chain) => chain[at] === code));
@@ -273,8 +278,169 @@ export function PhilippinesMapPage() {
   const salesMap = useQuery({
     queryKey: ["places", "sales", salesPeriod.from, salesPeriod.to],
     queryFn: () => api<SalesOnMap>(`/api/places/sales?from=${salesPeriod.from}&to=${salesPeriod.to}`),
-    enabled: canRead && mode === "sales",
+    // Always: the area's sales are in "Your area" (1 Dec), and the map's colours when asked.
+    enabled: Boolean(me),
   });
+  // ---- the area being looked at (1 Dec, revamp phase 1; Aryan: "Javed's area marked on the map
+  // with a boundary, who works in it, how many hospitals"): a head's business, a lead's or MedRep's
+  // own places; the CEO and the desks look at the whole country or pick a business ----
+  const [lookPicked, setLookPicked] = useState<number | "all" | null>(null);
+  const splitUnits = holders.data?.can.split ?? [];
+  const lookUnit: number | null = seller || !holders.data ? null : lookPicked === "all" ? null : (lookPicked ?? splitUnits[0] ?? null);
+  const lookBusiness = holders.data?.businesses.find((one) => one.id === lookUnit) ?? null;
+  const areaCodes: string[] | null = seller
+    ? myCodes
+    : lookUnit !== null
+      ? (holders.data?.grants ?? []).filter((one) => one.unitId === lookUnit).map((one) => one.code)
+      : null;
+  const areaKey = areaCodes ? areaCodes.join(",") : "all";
+  const areaSet = useMemo(() => (areaCodes ? new Set(areaCodes) : null), [areaKey]);
+  const parts: Part[] = useMemo(() => {
+    if (seller)
+      return (mine.data?.seats ?? []).map((one) => ({ key: `seat-${one.seatId}`, name: me?.name ?? "You", sub: `${one.hq}${one.acting ? " (acting)" : ""}`, colour: MINE, codes: one.places, vacant: false }));
+    if (!holders.data) return [];
+    const data = holders.data;
+    if (lookUnit === null)
+      return data.businesses.map((one) => ({
+        key: `unit-${one.id}`,
+        name: one.name,
+        sub: one.head ?? "No head yet",
+        colour: colourOf.get(one.id) ?? NOBODY,
+        codes: data.grants.filter((grant) => grant.unitId === one.id).map((grant) => grant.code),
+        vacant: false,
+      }));
+    const seats = new Map<number, Part>();
+    for (const one of data.seats) {
+      if (one.unitId !== lookUnit) continue;
+      const part = seats.get(one.seatId) ?? {
+        key: `seat-${one.seatId}`,
+        name: one.holder ?? one.seat,
+        sub: one.holder ? one.hq : "Vacant seat",
+        colour: PERSON_COLOURS[seats.size % PERSON_COLOURS.length] as string,
+        codes: [],
+        vacant: !one.holder,
+      };
+      part.codes.push(one.code);
+      seats.set(one.seatId, part);
+    }
+    return [...seats.values()];
+  }, [seller, mine.data, holders.data, lookUnit, colourOf, me?.name]);
+  const partCodes = useMemo(() => {
+    const found = new Map<string, Part>();
+    for (const part of parts) for (const code of part.codes) if (!found.has(code)) found.set(code, part);
+    return found;
+  }, [parts]);
+  /** In the area: the place itself, its province or its region is (all, over the whole country). */
+  const inArea = (code: string) => !areaSet || chainOf(code).some((one) => areaSet.has(one));
+  /** In the area, or holding some of it. */
+  const touchesArea = (code: string) => !areaSet || inArea(code) || [...areaSet].some((one) => chainOf(one).includes(code));
+  /** Whose part a place is: the narrowest first. */
+  const partOf = (code: string): Part | null => {
+    for (const one of chainOf(code)) {
+      const part = partCodes.get(one);
+      if (part) return part;
+    }
+    return null;
+  };
+  /** The parts with land inside a place, not the whole of it. */
+  const partsInside = (code: string) => parts.filter((part) => part.codes.some((one) => one !== code && chainOf(one).includes(code)));
+  /** A place's colour when the map shows who works where. */
+  const areaFill = (code: string): Paint => {
+    const part = partOf(code);
+    if (part) return { fill: part.colour, op: 0.55 };
+    if (!touchesArea(code)) return { fill: FADED, op: 0.55 };
+    const inside = partsInside(code);
+    if (inside.length) return { fill: inside.length === 1 ? (inside[0] as Part).colour : "#94a3b8", op: 0.28 };
+    return inArea(code) ? { fill: UNSPLIT, op: 0.4 } : { fill: FADED, op: 0.55 };
+  };
+  /** The area shown by its people: a head's, a seller's (over the country the businesses colour it). */
+  const areaView = seller ? Boolean(mine.data) : lookUnit !== null && mode === "holders";
+  // Over the country, the area's provinces are drawn, so each person's part shows without opening.
+  const areaRegions = useMemo(
+    () => [...new Set([...(areaSet ?? [])].map((code) => (byCode.get(code)?.level === "region" ? code : byCode.get(code)?.region)).filter((one): one is string => Boolean(one)))],
+    [areaSet, byCode],
+  );
+  const areaTownFiles = useMemo(
+    () => [...new Set([...(areaSet ?? [])].filter((code) => ["city", "municipality"].includes(byCode.get(code)?.level ?? "")).map((code) => byCode.get(code)?.province as string))],
+    [areaSet, byCode],
+  );
+  const provinceFiles = useQueries({
+    queries: areaRegions.map((code) => ({ queryKey: ["geo", "provinces", code], queryFn: () => fetchJson<Collection>(`/maps/geo/provinces/${code}.json`), staleTime: Number.POSITIVE_INFINITY })),
+  });
+  const townFiles = useQueries({
+    queries: areaTownFiles.map((code) => ({ queryKey: ["geo", "towns", code], queryFn: () => fetchJson<Collection>(`/maps/geo/towns/${code}.json`), staleTime: Number.POSITIVE_INFINITY })),
+  });
+  const provinceFilesKey = provinceFiles.map((one) => one.dataUpdatedAt).join(",");
+  const townFilesKey = townFiles.map((one) => one.dataUpdatedAt).join(",");
+  const countryProvinces = useMemo((): Collection | null => {
+    if (!provinceFiles.length || provinceFiles.some((one) => !one.data)) return null;
+    return { type: "FeatureCollection", features: provinceFiles.flatMap((one) => one.data?.features ?? []) };
+  }, [provinceFilesKey]);
+  /** The area's one outline (its places joined, inner borders gone). */
+  const outline = useMemo((): Collection => {
+    if (!areaSet || !areaSet.size) return EMPTY;
+    const shapes = new Map<string, unknown>();
+    for (const feature of regions.data?.features ?? []) shapes.set(feature.properties.code as string, feature.geometry);
+    for (const file of [...provinceFiles, ...townFiles]) for (const feature of file.data?.features ?? []) shapes.set(feature.properties.code as string, feature.geometry);
+    const pieces = [...areaSet]
+      .filter((code) => !chainOf(code).slice(1).some((above) => areaSet.has(above)))
+      .map((code) => shapes.get(code) as { type: string; coordinates: Geom } | undefined)
+      .filter((one): one is { type: string; coordinates: Geom } => Boolean(one));
+    if (!pieces.length) return EMPTY;
+    try {
+      const [first, ...rest] = pieces.map((one) => one.coordinates);
+      const joined = polygonClipping.union(first as Geom, ...rest);
+      return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "MultiPolygon", coordinates: joined } }] };
+    } catch {
+      return { type: "FeatureCollection", features: pieces.map((one) => ({ type: "Feature", properties: {}, geometry: one })) };
+    }
+  }, [areaSet, regions.data, provinceFilesKey, townFilesKey, byCode]);
+  /** Some places in words: "2 regions · 3 provinces · 5 towns". */
+  const placeWords = (codes: string[]): string => {
+    const n = { region: 0, province: 0, town: 0 };
+    for (const code of codes) {
+      const level = byCode.get(code)?.level;
+      if (level === "region") n.region++;
+      else if (level === "province") n.province++;
+      else if (level) n.town++;
+    }
+    return [n.region && words(n.region, "region", "regions"), n.province && words(n.province, "province", "provinces"), n.town && words(n.town, "town", "towns")].filter(Boolean).join(" · ") || "No places yet";
+  };
+  /** The box around some places. */
+  const boxOf = (codes: string[]): Box | null => {
+    const boxes = codes.map((code) => byCode.get(code)?.box).filter((one): one is Box => Boolean(one));
+    if (!boxes.length) return null;
+    return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+  };
+  /** The area's figures, and each part's: hospitals (the registry's), doctors, patients and sales
+   *  (what this person sees), counted by the town each is in. */
+  const tally = useMemo(() => {
+    type Figures = { hospitals: number; doctors: number; patients: number; sales: number };
+    const blank = (): Figures => ({ hospitals: 0, doctors: 0, patients: 0, sales: 0 });
+    const rows = new Map<string, Figures>();
+    const area = blank();
+    const add = (town: string | null, field: keyof Figures, n: number) => {
+      if (!town || !inArea(town)) return;
+      const key = partOf(town)?.key ?? "nobody";
+      area[field] += n;
+      const row = rows.get(key) ?? blank();
+      row[field] += n;
+      rows.set(key, row);
+    };
+    for (const one of hospitals.data?.hospitals ?? []) add(one.town, "hospitals", 1);
+    for (const one of onMap.data?.doctors ?? []) add(one.town, "doctors", 1);
+    for (const one of onMap.data?.patients ?? []) add(one.town, "patients", one.count);
+    for (const one of salesMap.data?.towns ?? []) add(one.town, "sales", one.net);
+    return { rows, area };
+  }, [hospitals.data, onMap.data, salesMap.data, areaSet, partCodes, byCode]);
+  /** The area's places nobody works yet: provinces in a business's area, regions over the country. */
+  const nobodyYet = useMemo(() => {
+    if (seller || !holders.data) return [];
+    const level = lookUnit === null ? "region" : "province";
+    return (index.data?.places ?? []).filter((one) => one.level === level && inArea(one.code) && !partOf(one.code) && partsInside(one.code).length === 0);
+  }, [seller, holders.data, lookUnit, index.data, areaSet, partCodes]);
+  const partNameRef = useRef((_code: string): string | null => null);
+  partNameRef.current = (code: string) => (seller || mode === "holders" ? (partOf(code)?.name ?? (inArea(code) && touchesArea(code) ? "nobody yet" : null)) : null);
   /** Each region's, province's and town's sales in the period. */
   const salesNet = useMemo(() => {
     const net = new Map<string, number>();
@@ -304,12 +470,13 @@ export function PhilippinesMapPage() {
   salesNetRef.current = (code: string) => salesNet.get(code) ?? 0;
   const salesOnRef = useRef(false);
   salesOnRef.current = canRead && mode === "sales" && Boolean(salesMap.data);
-  const fillOf = (code: string): string | undefined => {
-    if (!seller && canRead && mode === "sales") return salesMap.data ? salesShade(code) : NOBODY;
-    if (seller) return inMine(code) ? MINE : partlyMine(code) ? PARTLY : NOBODY;
+  const fillOf = (code: string): Paint | undefined => {
+    if (!seller && canRead && mode === "sales") return { fill: salesMap.data ? salesShade(code) : NOBODY };
+    if (seller) return mine.data ? areaFill(code) : undefined;
     if (shownMode !== "holders") return undefined;
-    const held = businessOf(code);
-    return held ? (colourOf.get(held.grant.unitId) ?? NOBODY) : NOBODY;
+    // Who works where (1 Dec): each person's part (over the country, each business's), the area's
+    // places nobody works yet, the rest faded.
+    return areaFill(code);
   };
 
   /** Opens a place: its region, province and town in the address (Back goes back up). */
@@ -373,19 +540,29 @@ export function PhilippinesMapPage() {
   openRef.current = open;
   const byCodeRef = useRef(byCode);
   byCodeRef.current = byCode;
-  const [tab, setTab] = useState<"details" | "hospitals" | "places">("hospitals");
+  // "Your area" first (1 Dec): who works where and what is in it.
+  // "Your area" first (1 Dec): who works where and what is in it.
+  const [tab, setTab] = useState<"area" | "details" | "hospitals" | "places">("area");
+  /** The side panel covers the map's right side on a wide screen: the map fits beside it. */
+  const [panelOpen, setPanelOpen] = useState(true);
+  const fitPadding = () => ({ top: 80, bottom: 40, left: 40, right: panelOpen ? 440 : 40 });
+  /** Fits the map to some places (a part pressed in "Your area"). */
+  const fitTo = (codes: string[]) => {
+    const box = boxOf(codes);
+    if (box) mapRef.current?.fitBounds(box as LngLatBoundsLike, { padding: fitPadding(), duration: 600, maxZoom: 11 });
+  };
   const pickHospital = (code: string | null) => {
     setHospitalCode(code);
     if (code) {
       setDoctorId(null);
-      setTab("details");
+      setPanelOpen(true);
     }
   };
   const pickDoctor = (id: number | null) => {
     setDoctorId(id);
     if (id !== null) {
       setHospitalCode(null);
-      setTab("details");
+      setPanelOpen(true);
     }
   };
   const pickDoctorRef = useRef(pickDoctor);
@@ -403,7 +580,6 @@ export function PhilippinesMapPage() {
       maxZoom: 17,
       attributionControl: { compact: true },
     });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.on("load", () => {
       // The street map's own place names wait until one zooms in, so the regions' names show whole
@@ -428,7 +604,14 @@ export function PhilippinesMapPage() {
         source: "regions",
         paint: {
           "fill-color": ["coalesce", ["get", "fill"], regionColour],
-          "fill-opacity": ["case", ["boolean", ["feature-state", "open"], false], 0.06, ["boolean", ["feature-state", "hover"], false], 0.55, 0.35],
+          "fill-opacity": [
+            "case",
+            ["boolean", ["feature-state", "open"], false],
+            0.06,
+            ["boolean", ["feature-state", "hover"], false],
+            ["min", 0.8, ["+", ["coalesce", ["get", "op"], 0.35], 0.2]],
+            ["coalesce", ["get", "op"], 0.35],
+          ],
         },
       });
       map.addLayer({ id: "region-line", type: "line", source: "regions", paint: { "line-color": "#334155", "line-width": ["case", ["boolean", ["feature-state", "open"], false], 2.5, 1] } });
@@ -439,7 +622,14 @@ export function PhilippinesMapPage() {
         source: "provinces",
         paint: {
           "fill-color": ["case", ["boolean", ["feature-state", "open"], false], "#0f172a", ["coalesce", ["get", "fill"], "#38bdf8"]],
-          "fill-opacity": ["case", ["boolean", ["feature-state", "open"], false], 0.04, ["boolean", ["feature-state", "hover"], false], 0.45, 0.18],
+          "fill-opacity": [
+            "case",
+            ["boolean", ["feature-state", "open"], false],
+            0.04,
+            ["boolean", ["feature-state", "hover"], false],
+            ["min", 0.8, ["+", ["coalesce", ["get", "op"], 0.18], 0.22]],
+            ["coalesce", ["get", "op"], 0.18],
+          ],
         },
       });
       map.addLayer({ id: "province-line", type: "line", source: "provinces", paint: { "line-color": "#0369a1", "line-width": ["case", ["boolean", ["feature-state", "open"], false], 2.5, 1.2] } });
@@ -459,10 +649,21 @@ export function PhilippinesMapPage() {
             "#6366f1",
             "#a5b4fc",
           ],
-          "fill-opacity": ["case", ["boolean", ["feature-state", "open"], false], 0.45, ["boolean", ["feature-state", "hover"], false], 0.5, 0.22],
+          "fill-opacity": [
+            "case",
+            ["boolean", ["feature-state", "open"], false],
+            0.45,
+            ["boolean", ["feature-state", "hover"], false],
+            ["min", 0.8, ["+", ["coalesce", ["get", "op"], 0.22], 0.25]],
+            ["coalesce", ["get", "op"], 0.22],
+          ],
         },
       });
       map.addLayer({ id: "town-line", type: "line", source: "towns", paint: { "line-color": "#4338ca", "line-width": ["case", ["boolean", ["feature-state", "open"], false], 2.5, 0.8] } });
+      // The area's one outline (1 Dec): a white edge under a strong blue line, over every border.
+      map.addSource("area-outline", { type: "geojson", data: asData(EMPTY) });
+      map.addLayer({ id: "area-outline-edge", type: "line", source: "area-outline", paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.9 } });
+      map.addLayer({ id: "area-outline", type: "line", source: "area-outline", paint: { "line-color": "#1d4ed8", "line-width": 3.2 } });
       // Names: the region's short name over the country; a province's and a town's when open.
       const label = (id: string, source: string, size: number, field: maplibregl.ExpressionSpecification) =>
         map.addLayer({
@@ -646,7 +847,9 @@ export function PhilippinesMapPage() {
                   code,
                   name: place.level === "region" ? regionWords(place.name).short : place.name,
                   // Its sales in the period, when the map is coloured by them.
-                  level: salesOnRef.current ? `${LEVEL_WORD[place.level]} · ${peso(salesNetRef.current(code))} sold` : LEVEL_WORD[place.level],
+                  level: salesOnRef.current
+                    ? `${LEVEL_WORD[place.level]} · ${peso(salesNetRef.current(code))} sold`
+                    : `${LEVEL_WORD[place.level]}${partNameRef.current(code) ? ` · ${partNameRef.current(code)}` : ""}`,
                   x: event.point.x,
                   y: event.point.y,
                 }
@@ -693,8 +896,10 @@ export function PhilippinesMapPage() {
     const coloured: Collection = {
       ...data,
       features: data.features.map((one) => {
-        const fill = fillOf(one.properties.code as string);
-        return fill ? { ...one, properties: { ...one.properties, fill } } : one;
+        const code = one.properties.code as string;
+        // Over the country the area's provinces are drawn on its regions: those regions stay clear.
+        const paint: Paint | undefined = id === "regions" && areaView && !regionCode && countryProvinces && touchesArea(code) ? { fill: CLEAR, op: 0 } : fillOf(code);
+        return paint ? { ...one, properties: { ...one.properties, fill: paint.fill, ...(paint.op === undefined ? {} : { op: paint.op }) } } : one;
       }),
     };
     (map.getSource(id) as GeoJSONSource).setData(asData(coloured));
@@ -712,17 +917,23 @@ export function PhilippinesMapPage() {
     const map = mapRef.current;
     if (!ready || !map || !regions.data) return;
     show(map, "regions", regions.data, true);
-  }, [ready, regions.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
+  }, [ready, regions.data, shownMode, holders.data, mine.data, mode, salesMap.data, regionCode, areaKey, parts, countryProvinces]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    show(map, "provinces", regionCode && provinces.data ? provinces.data : EMPTY);
-  }, [ready, regionCode, provinces.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
+    show(map, "provinces", regionCode && provinces.data ? provinces.data : !regionCode && areaView && countryProvinces ? countryProvinces : EMPTY);
+  }, [ready, regionCode, provinces.data, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts, countryProvinces, areaView]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     show(map, "towns", provinceCode && towns.data ? towns.data : EMPTY);
-  }, [ready, provinceCode, towns.data, shownMode, holders.data, mine.data, mode, salesMap.data]);
+  }, [ready, provinceCode, towns.data, shownMode, holders.data, mine.data, mode, salesMap.data, areaKey, parts]);
+  // The area's outline (1 Dec): one line round all of it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource("area-outline") as GeoJSONSource | undefined)?.setData(asData(areaView || (seller && mine.data) ? outline : EMPTY));
+  }, [ready, outline, areaView, seller, mine.data]);
 
   /** Each hospital's place: its town, province and region. */
   const hospitalPlace = (one: RegistryHospital) => {
@@ -737,6 +948,8 @@ export function PhilippinesMapPage() {
     const pins: Feature[] = [];
     if (showHospitals)
       for (const one of hospitals.data.hospitals) {
+        // A head's or seller's map counts their own area's hospitals only (1 Dec).
+        if (areaCodes && !inArea(one.town)) continue;
         const at = hospitalPlace(one);
         if (provinceCode) {
           if (at.province === provinceCode)
@@ -767,7 +980,7 @@ export function PhilippinesMapPage() {
           .map(([code, n]) => ({ type: "Feature", properties: { code, count: n }, geometry: { type: "Point", coordinates: points[code] } })),
       }),
     );
-  }, [ready, hospitals.data, byCode, showHospitals, regionCode, provinceCode, oursCodes, colourBefore, joins.data, holders.data]);
+  }, [ready, hospitals.data, byCode, showHospitals, regionCode, provinceCode, oursCodes, colourBefore, joins.data, holders.data, areaKey]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -829,10 +1042,11 @@ export function PhilippinesMapPage() {
     opened.current = now;
     map.setLayoutProperty("region-name", "visibility", regionCode ? "none" : "visible");
     map.setLayoutProperty("province-name", "visibility", provinceCode ? "none" : "visible");
-    // A seller lands on their own area.
-    const box = (town ?? province ?? region)?.box ?? myBox ?? PHILIPPINES;
-    map.fitBounds(box as LngLatBoundsLike, { padding: 40, duration: 700, maxZoom: town ? 13 : 12 });
-  }, [ready, regions.data, provinces.data, towns.data, regionCode, provinceCode, townCode, region, province, town, myBox]);
+    // With nothing open, one lands on the area being looked at (a seller's, a head's, a business
+    // picked), else the whole country; the floating panel kept clear.
+    const box = (town ?? province ?? region)?.box ?? (areaCodes?.length ? boxOf(areaCodes) : null) ?? PHILIPPINES;
+    map.fitBounds(box as LngLatBoundsLike, { padding: fitPadding(), duration: 700, maxZoom: town ? 13 : 12 });
+  }, [ready, regions.data, provinces.data, towns.data, regionCode, provinceCode, townCode, region, province, town, areaKey, byCode]);
 
   // ---- the list beside the map ----
   const children = useMemo(() => {
@@ -871,17 +1085,64 @@ export function PhilippinesMapPage() {
 
   const openPlace = town ?? province ?? region ?? null;
   const placeCount = province ? (province.towns ?? 0) : region ? (region.provinces ?? 0) : 18;
-  const hasDetails = Boolean(openedHospital) || Boolean(openedDoctor) || seller || Boolean(canRead && holders.data && openPlace) || (canRead && mode === "sales");
-  const shownTab = tab === "details" && !hasDetails ? "hospitals" : tab === "hospitals" && !(showHospitals && hospitals.data) ? "places" : tab;
+  const hasDetails = Boolean(canRead && holders.data && openPlace) || (canRead && mode === "sales");
+  const shownTab = tab === "details" && !hasDetails ? "area" : tab === "hospitals" && !(showHospitals && hospitals.data) ? "places" : tab;
+  const areaTitle = seller ? "My area" : lookBusiness ? (splitUnits.includes(lookBusiness.id) ? "Your area" : lookBusiness.name) : "Whole country";
   /** The map and the column beside it fill the screen below the page's head (30 Nov: "give the map
    *  more of the screen; the data beside it without scrolling far"). */
-  const TALL = "lg:h-[calc(100vh-15.75rem)] lg:min-h-[460px]";
+  const TALL = "lg:h-[calc(100vh-11rem)] lg:min-h-[540px]";
   return (
-    <div className="w-full">
-      <div className="mb-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
-        <PageHead
-          actions={
-            areaModeQuery.data && (me?.role === "ceo" || !seller) ? (
+    // The map is the page (1 Dec, as the CEO's Company tree: "its design was very good"): a white bar
+    // on top, the map under it to the page's end, the tools floating on it, and the panel sliding
+    // in at its right side, which hides.
+    <div
+      ref={card}
+      className={
+        full
+          ? "fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#f6f7f9]"
+          : "flex h-[calc(100vh-6.5rem)] min-h-[560px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]"
+      }
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+        <div className="min-w-0">
+          <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">{seller ? "My territory" : "Territory Map"}</h1>
+          {/* The trail: where one is, each step a way back up. */}
+      <nav
+        aria-label="Where on the map"
+        className="mt-0.5 flex flex-wrap items-center gap-0.5 text-[13px]"
+      >
+        <button type="button" onClick={() => open(null)} className={`rounded px-1 py-0.5 font-semibold ${region ? "text-sky-700 hover:bg-sky-50" : "text-slate-900"}`}>
+          Philippines
+        </button>
+        {region && (
+          <>
+            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
+            <button type="button" onClick={() => open(region)} className={`rounded px-1 py-0.5 font-semibold ${province ? "text-sky-700 hover:bg-sky-50" : "text-slate-900"}`}>
+              {regionWords(region.name).short}
+            </button>
+          </>
+        )}
+        {province && (
+          <>
+            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
+            <button type="button" onClick={() => open(province)} className={`rounded px-1 py-0.5 font-semibold ${town ? "text-sky-700 hover:bg-sky-50" : "text-slate-900"}`}>
+              {province.name}
+            </button>
+          </>
+        )}
+        {town && (
+          <>
+            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
+            <span className="rounded px-1 py-0.5 font-semibold text-slate-900">{town.name}</span>
+          </>
+        )}
+        <span className="ml-2 text-[12.5px] text-slate-500">
+          {counts.regions} regions · {counts.provinces} provinces · {count(counts.cities + counts.municipalities)} cities and towns
+          {hospitals.data ? ` · ${count(hospitals.data.hospitals.length)} hospitals` : ""}
+        </span>
+      </nav>
+        </div>
+        {areaModeQuery.data && (me?.role === "ceo" || !seller) ? (
               <div className="flex flex-col items-end gap-0.5">
                 {me?.role === "ceo" ? (
                   <fieldset className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12.5px]">
@@ -915,84 +1176,62 @@ export function PhilippinesMapPage() {
                 ) : null}
                 <Problem message={switchAction.problem?.message} />
               </div>
-            ) : undefined
-          }
-          title={seller ? "My territory" : "Territory Map"}
-          sub={`${counts.regions} regions · ${counts.provinces} provinces · ${count(counts.cities + counts.municipalities)} cities and towns${hospitals.data ? ` · ${count(hospitals.data.hospitals.length)} hospitals` : ""}`}
-        />
-      </div>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_25rem]">
-        <div ref={card} className={full ? "fixed inset-0 z-[70] overflow-hidden bg-white" : `${CARD} relative overflow-hidden`}>
-          <div ref={holder} className={full ? "h-screen w-full" : `h-[65vh] min-h-[420px] w-full ${TALL}`} aria-label="Map of the Philippines" />
+            ) : null}
+      </header>
+      <div className="relative min-h-0 flex-1">
+          <div ref={holder} className="!absolute inset-0" aria-label="Map of the Philippines" />
           {/* Full screen (Aryan, 30 Nov: "an option so the side pane goes and only the map shows"):
               the map fills the screen, the trail and key stay on it, Esc or the button comes back. */}
+          {/* On the map: where one is (top), what the colours and dots mean (bottom). */}
+      {/* The tools on the map, as the Company tree's: zoom, fit, what is shown (each in its own
+          colour, 1 Dec: "where the patients are, where the doctors are"), full screen, the panel. */}
+      <div className={`pointer-events-none absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto ${panelOpen ? "right-[440px]" : "right-4"}`}>
+        <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+        {(
+          [
+            [showHospitals, setShowHospitals, "#be123c", "Hospitals", hospitals.data ? (areaCodes ? tally.area.hospitals : hospitals.data.hospitals.length) : null, true],
+            [showDoctors, setShowDoctors, "#7c3aed", "Doctors", onMap.data ? onMap.data.doctors.length : null, true],
+            [showPatients, setShowPatients, "#0d9488", "Patients", onMap.data ? onMap.data.patients.reduce((sum, one) => sum + one.count, 0) : null, true],
+            [showPeopleToday, setShowPeopleToday, "#0284c7", "People today", peopleNow.data ? peopleNow.data.people.filter((one) => one.place).length : null, canRead],
+          ] as const
+        )
+          .filter((one) => one[5])
+          .map(([on, set, colour, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={on}
+              onClick={() => set(!on)}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] ${on ? "bg-slate-100 font-semibold text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"}`}
+            >
+              <span className="size-2.5 rounded-full border-2" style={{ borderColor: colour, background: on ? colour : "transparent" }} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => void toggleFull()}
+          aria-label={full ? "Exit full screen" : "Full screen"}
+          title={full ? "Exit full screen" : "Full screen"}
+          className="grid size-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+        >
+          {full ? <Minimize2 className="size-4" aria-hidden="true" /> : <Maximize2 className="size-4" aria-hidden="true" />}
+        </button>
+        {!panelOpen && (
           <button
             type="button"
-            onClick={() => void toggleFull()}
-            className="absolute top-2 right-12 z-10 inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-2.5 py-1.5 text-[12.5px] font-semibold text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.18)] hover:bg-white"
+            onClick={() => setPanelOpen(true)}
+            className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
           >
-            {full ? <Minimize2 className="size-3.5" aria-hidden="true" /> : <Maximize2 className="size-3.5" aria-hidden="true" />}
-            {full ? "Exit full screen" : "Full screen"}
+            Show the panel
           </button>
-          {/* In full screen the opened hospital floats on the map. */}
-          {full && openedHospital && (
-            <div className="absolute top-24 right-2 z-20 max-h-[calc(100vh-7rem)] w-[24rem] max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl shadow-xl">
-              <HospitalPanel
-                key={`full-${openedHospital.code}`}
-                hospital={openedHospital}
-                canRead={canRead || (seller && inMine(openedHospital.town))}
-                mineHq={seller ? myHq(openedHospital.town) : null}
-                place={(code) => byCode.get(code)}
-                holders={holders.data}
-                colourOf={colourOf}
-                businessOf={businessOf}
-                territoryOf={territoryOf}
-                onClose={() => pickHospital(null)}
-                hospitalName={(code) => hospitals.data?.hospitals.find((one) => one.code === code)?.name ?? `registry hospital ${code}`}
-              />
-            </div>
-          )}
-          {/* On the map: where one is (top), what the colours and dots mean (bottom). */}
-      {/* The trail: where one is, each step a way back up. */}
-      <nav aria-label="Where on the map" className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-13rem)] flex-wrap items-center gap-1 rounded-lg bg-white/95 p-1 text-[13px] shadow-[0_1px_4px_rgba(15,23,42,0.18)]">
-        <button type="button" onClick={() => open(null)} className={`rounded-md px-2 py-1 font-semibold ${region ? "text-sky-700 hover:bg-sky-50" : "bg-slate-900 text-white"}`}>
-          Philippines
-        </button>
-        {region && (
-          <>
-            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
-            <button type="button" onClick={() => open(region)} className={`rounded-md px-2 py-1 font-semibold ${province ? "text-sky-700 hover:bg-sky-50" : "bg-slate-900 text-white"}`}>
-              {regionWords(region.name).short}
-            </button>
-          </>
         )}
-        {province && (
-          <>
-            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
-            <button type="button" onClick={() => open(province)} className={`rounded-md px-2 py-1 font-semibold ${town ? "text-sky-700 hover:bg-sky-50" : "bg-slate-900 text-white"}`}>
-              {province.name}
-            </button>
-          </>
-        )}
-        {town && (
-          <>
-            <ChevronRight className="size-3.5 text-slate-400" aria-hidden="true" />
-            <span className="rounded-md bg-slate-900 px-2 py-1 font-semibold text-white">{town.name}</span>
-          </>
-        )}
-      </nav>
-      <div className="absolute bottom-8 left-2 z-10 flex max-w-[min(24rem,calc(100%-1rem))] flex-col items-start gap-1 rounded-lg bg-white/95 px-2.5 py-1.5 text-[12px] shadow-[0_1px_4px_rgba(15,23,42,0.18)]">
+      </div>
+      <div className="absolute bottom-4 left-4 z-10 flex max-w-[min(26rem,calc(100%-2rem))] flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12px] shadow-sm">
         <button type="button" onClick={() => setShowKey((now) => !now)} className="self-end text-[11px] font-semibold text-sky-700 hover:underline">
           {showKey ? "Hide the key" : "Show the key"}
         </button>
-        <label className="inline-flex items-center gap-2 text-[13px] text-slate-700">
-          <input type="checkbox" checked={showHospitals} onChange={(event) => setShowHospitals(event.target.checked)} className="size-4 accent-rose-700" />
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-3 rounded-full bg-rose-700" aria-hidden="true" />
-            Hospitals
-            <span className="text-slate-400">{hospitals.data ? `· ${count(hospitals.data.hospitals.length)} in the registry` : hospitals.isError ? "· didn't load" : "· loading"}</span>
-          </span>
-        </label>
         {showKey && showHospitals && (
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-500">
             <span className="inline-flex items-center gap-1">
@@ -1006,42 +1245,12 @@ export function PhilippinesMapPage() {
             {!province && <span className="text-slate-400">· open a province: each hospital</span>}
           </span>
         )}
-        {showKey && (
-          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-700">
-            <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" checked={showDoctors} onChange={(event) => setShowDoctors(event.target.checked)} className="size-3.5 accent-violet-700" />
-              <span className="size-2.5 rounded-full bg-violet-600" aria-hidden="true" />
-              Doctors
-              {showDoctors && onMap.data ? (
-                <span className="text-slate-400">
-                  · {count(onMap.data.doctors.length)} on the map{onMap.data.doctorsUnplaced ? `, ${count(onMap.data.doctorsUnplaced)} with no place yet` : ""}
-                </span>
-              ) : null}
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" checked={showPatients} onChange={(event) => setShowPatients(event.target.checked)} className="size-3.5 accent-teal-700" />
-              <span className="size-2.5 rounded-full bg-teal-600" aria-hidden="true" />
-              Patients, counted per town
-              {showPatients && onMap.data ? (
-                <span className="text-slate-400">
-                  · {count(onMap.data.patients.reduce((sum, one) => sum + one.count, 0))}
-                  {onMap.data.patientsUnplaced ? `, ${count(onMap.data.patientsUnplaced)} with no town yet` : ""}
-                </span>
-              ) : null}
-            </label>
+        {showKey && (showDoctors || showPatients) && onMap.data && (onMap.data.doctorsUnplaced > 0 || onMap.data.patientsUnplaced > 0) && (
+          <span className="text-[11.5px] text-slate-500">
+            Not on the map yet (no place picked): {words(onMap.data.doctorsUnplaced, "doctor", "doctors")}, {words(onMap.data.patientsUnplaced, "patient", "patients")}
           </span>
         )}
-        {showKey && canRead && (
-          <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
-            <input type="checkbox" checked={showPeopleToday} onChange={(event) => setShowPeopleToday(event.target.checked)} className="size-3.5 accent-sky-700" />
-            <span className="size-2.5 rounded-full bg-sky-600" aria-hidden="true" />
-            People today
-            {showPeopleToday && peopleNow.isError ? <span className="text-slate-400">· not yours to see</span> : null}
-            {showPeopleToday && peopleNow.data ? (
-              <span className="text-slate-400">· {count(peopleNow.data.people.filter((one) => one.place).length)} sharing a place now</span>
-            ) : null}
-          </label>
-        )}
+        {showKey && showPeopleToday && peopleNow.isError && <span className="text-[11.5px] text-slate-500">People today: not yours to see</span>}
         {showKey && showHospitals && canRead && (
           <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
             <input type="checkbox" checked={colourBefore} onChange={(event) => setColourBefore(event.target.checked)} className="size-3.5 accent-slate-700" />
@@ -1066,22 +1275,36 @@ export function PhilippinesMapPage() {
             </span>
           </span>
         )}
-      {showKey && seller && (
-        <span className="flex flex-wrap items-center gap-2 text-[11.5px] text-slate-600">
-          <span className="inline-flex items-center gap-1">
-            <span className="size-3 rounded-sm" style={{ background: MINE }} aria-hidden="true" />
-            Your area
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-3 rounded-sm" style={{ background: PARTLY }} aria-hidden="true" />
-            Part of it yours
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-3 rounded-sm" style={{ background: NOBODY }} aria-hidden="true" />
-            Not yours
-          </span>
-        </span>
-      )}
+      {showKey && seller && mine.data && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
+                {areaCodes ? (
+                  <>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-[3px] w-4 rounded bg-blue-700" aria-hidden="true" />
+                      {seller ? "Your area" : lookBusiness ? `${lookBusiness.name}'s area` : "The area"}
+                    </span>
+                    <span>each person in their colour (in the panel)</span>
+                  </>
+                ) : (
+                  parts.map((one) => (
+                    <span key={one.key} className="inline-flex items-center gap-1">
+                      <span className="size-3 rounded-sm" style={{ background: one.colour }} aria-hidden="true" />
+                      {one.name}
+                    </span>
+                  ))
+                )}
+                {!seller && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-3 rounded-sm" style={{ background: UNSPLIT }} aria-hidden="true" />
+                    {areaCodes ? "Nobody works it yet" : "Given to no business"}
+                  </span>
+                )}
+                {areaCodes && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-3 rounded-sm border border-slate-300" style={{ background: FADED }} aria-hidden="true" />
+                    Outside
+                  </span>
+                )}
+              </span>}
       {showKey && canRead && holders.data && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-xs font-semibold text-slate-500">Colour by</span>
@@ -1089,7 +1312,7 @@ export function PhilippinesMapPage() {
             <legend className="sr-only">Colour the map by</legend>
             {(
               [
-                ["holders", "Who holds it"],
+                ["holders", "Who works where"],
                 ["sales", "Sales"],
                 ["regions", "Regions"],
               ] as const
@@ -1141,21 +1364,36 @@ export function PhilippinesMapPage() {
               )}
             </span>
           )}
-          {shownMode === "holders" && (
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
-              {holders.data.businesses.map((one) => (
-                <span key={one.id} className="inline-flex items-center gap-1">
-                  <span className="size-3 rounded-sm" style={{ background: colourOf.get(one.id) }} aria-hidden="true" />
-                  {one.name}
-                  {one.head ? <span className="text-slate-400">· {one.head}</span> : null}
+          {shownMode === "holders" && <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600">
+              {areaCodes ? (
+                <>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-[3px] w-4 rounded bg-blue-700" aria-hidden="true" />
+                    {seller ? "Your area" : lookBusiness ? `${lookBusiness.name}'s area` : "The area"}
+                  </span>
+                  <span>each person in their colour (in the panel)</span>
+                </>
+              ) : (
+                parts.map((one) => (
+                  <span key={one.key} className="inline-flex items-center gap-1">
+                    <span className="size-3 rounded-sm" style={{ background: one.colour }} aria-hidden="true" />
+                    {one.name}
+                  </span>
+                ))
+              )}
+              {!seller && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-3 rounded-sm" style={{ background: UNSPLIT }} aria-hidden="true" />
+                  {areaCodes ? "Nobody works it yet" : "Given to no business"}
                 </span>
-              ))}
-              <span className="inline-flex items-center gap-1">
-                <span className="size-3 rounded-sm" style={{ background: NOBODY }} aria-hidden="true" />
-                Not given yet
-              </span>
-            </span>
-          )}
+              )}
+              {areaCodes && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-3 rounded-sm border border-slate-300" style={{ background: FADED }} aria-hidden="true" />
+                  Outside
+                </span>
+              )}
+            </span>}
         </div>
       )}
       </div>
@@ -1168,14 +1406,17 @@ export function PhilippinesMapPage() {
           {(index.isError || regions.isError) && (
             <div className="absolute inset-x-0 top-0 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">The map's places didn't load. Reload the page.</div>
           )}
-        </div>
-
-        {/* Beside the map: the search, then one view at a time (the opened hospital or place, the
-            hospitals, the places), each scrolling inside itself. */}
-        <aside className={`flex min-h-0 flex-col gap-2 ${TALL}`}>
-          {/* Any place, by name: it opens on the map. */}
-          <div className={`${CARD} p-3`}>
-            <label className="relative block">
+        {/* Beside the map, on its right side (1 Dec: "on the side looks good"), in full screen too:
+            the search; a hospital or doctor pressed; else your area, the place, the hospitals, the
+            places, one at a time, each scrolling inside itself. */}
+        <aside
+          aria-hidden={!panelOpen}
+          className={`absolute top-4 right-4 bottom-4 z-20 flex w-[400px] max-w-[calc(100%-2rem)] flex-col gap-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-xl transition-transform duration-300 ${panelOpen ? "translate-x-0" : "pointer-events-none translate-x-[calc(100%+2rem)]"}`}
+        >
+          {/* Any place, by name: it opens on the map; the panel hides (the Hide stays, 1 Dec). */}
+          <div>
+            <div className="flex items-center gap-2">
+            <label className="relative block flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
               <input
                 value={typed}
@@ -1190,6 +1431,10 @@ export function PhilippinesMapPage() {
                 </button>
               )}
             </label>
+            <button type="button" onClick={() => setPanelOpen(false)} className="h-10 shrink-0 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              Hide
+            </button>
+            </div>
             {found.length > 0 && (
               <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {found.map((one) => (
@@ -1248,10 +1493,32 @@ export function PhilippinesMapPage() {
               <p className="mt-2 text-[12.5px] text-slate-500">No place or hospital by that name.</p>
             )}
           </div>
+          {openedDoctor || openedHospital ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl shadow-lg">
+              {openedDoctor && <DoctorPanel doctor={openedDoctor} townName={(code) => byCode.get(code)?.name ?? null} onClose={() => pickDoctor(null)} />}
+              {openedHospital && (
+                <HospitalPanel
+                  key={openedHospital.code}
+                  hospital={openedHospital}
+                  canRead={canRead || (seller && inMine(openedHospital.town))}
+                  mineHq={seller ? myHq(openedHospital.town) : null}
+                  place={(code) => byCode.get(code)}
+                  holders={holders.data}
+                  colourOf={colourOf}
+                  businessOf={businessOf}
+                  territoryOf={territoryOf}
+                  onClose={() => pickHospital(null)}
+                  hospitalName={(code) => hospitals.data?.hospitals.find((one) => one.code === code)?.name ?? `registry hospital ${code}`}
+                />
+              )}
+            </div>
+          ) : (
+            <>
           <div role="tablist" aria-label="Beside the map" className="flex gap-0.5 rounded-lg bg-slate-100 p-1 text-[12.5px]">
             {(
               [
-                ["details", openedDoctor ? "Doctor" : openedHospital ? "Hospital" : seller && !openPlace ? "My area" : openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "Details", hasDetails],
+                ["area", areaTitle, true],
+                ["details", openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "Details", hasDetails],
                 ["hospitals", "Hospitals", showHospitals && Boolean(hospitals.data)],
                 ["places", province ? "Towns" : region ? (region.code === "1300000000" ? "Districts" : "Provinces") : "Regions", true],
               ] as const
@@ -1271,26 +1538,54 @@ export function PhilippinesMapPage() {
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {shownTab === "area" && (
+              <div className="flex flex-col gap-2">
+                <AreaPanel
+                  title={areaTitle}
+                  sub={seller ? (mine.data?.seats.map((one) => one.hq).join(", ") ?? "") : lookBusiness ? `${lookBusiness.name}${lookBusiness.head ? ` · ${lookBusiness.head}` : ""}` : "Each business's places"}
+                  businesses={!seller && holders.data && (me?.role !== "manager" || splitUnits.length !== 1) ? holders.data.businesses : null}
+                  picked={lookUnit}
+                  onPick={(id) => {
+                    setLookPicked(id ?? "all");
+                    if (id !== null) setMode("holders");
+                    open(null);
+                  }}
+                  figures={tally.area}
+                  people={seller ? 1 : new Set(parts.filter((one) => !one.vacant && lookUnit !== null).map((one) => one.name)).size || (lookUnit === null ? new Set((holders.data?.seats ?? []).map((one) => one.holder).filter(Boolean)).size : 0)}
+                  peopleWord={lookUnit === null && !seller ? "People with places" : "People"}
+                  span={SPAN_WORDS[salesSpan]}
+                  loading={{ hospitals: !hospitals.data, doctors: !onMap.data, sales: !salesMap.data }}
+                  parts={parts.map((one) => ({ ...one, figures: tally.rows.get(one.key) ?? { hospitals: 0, doctors: 0, patients: 0, sales: 0 }, places: placeWords(one.codes) }))}
+                  partWord={lookUnit === null && !seller ? "Each business" : "Who works where"}
+                  nobody={nobodyYet.map((one) => ({ code: one.code, name: one.level === "region" ? regionWords(one.name).short : one.name }))}
+                  nobodyFigures={tally.rows.get("nobody") ?? null}
+                  nobodyWord={lookUnit === null ? (nobodyYet.length === 1 ? "region given to no business" : "regions given to no business") : nobodyYet.length === 1 ? "province nobody works yet" : "provinces nobody works yet"}
+                  onPart={(part) => {
+                    if (lookUnit === null && !seller && part.key.startsWith("unit-")) {
+                      setLookPicked(Number(part.key.slice(5)));
+                      setMode("holders");
+                      open(null);
+                    } else fitTo(part.codes);
+                  }}
+                  onPlace={(code) => {
+                    const one = byCode.get(code);
+                    if (one) open(one);
+                  }}
+                  onHospitals={() => {
+                    setShowHospitals(true);
+                    setTab("hospitals");
+                  }}
+                  onDoctors={() => setShowDoctors(true)}
+                  onPatients={() => setShowPatients(true)}
+                  onSales={canRead ? () => setMode("sales") : undefined}
+                />
+                {seller && <MyAreaPanel mine={mine.data} loading={mine.isLoading} nameOf={(code) => byCode.get(code)} onOpen={open} />}
+              </div>
+            )}
             {shownTab === "details" && (
               <>
           {!openedHospital && !openedDoctor && canRead && mode === "sales" && (
             <SalesPanel code={(town ?? province ?? region)?.code ?? null} name={openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "the Philippines"} period={salesPeriod} span={SPAN_WORDS[salesSpan]} total={salesMap.data} />
-          )}
-          {openedDoctor && <DoctorPanel doctor={openedDoctor} townName={(code) => byCode.get(code)?.name ?? null} onClose={() => pickDoctor(null)} />}
-          {openedHospital && (
-            <HospitalPanel
-              key={openedHospital.code}
-              hospital={openedHospital}
-              canRead={canRead || (seller && inMine(openedHospital.town))}
-              mineHq={seller ? myHq(openedHospital.town) : null}
-              place={(code) => byCode.get(code)}
-              holders={holders.data}
-              colourOf={colourOf}
-              businessOf={businessOf}
-              territoryOf={territoryOf}
-              onClose={() => pickHospital(null)}
-              hospitalName={(code) => hospitals.data?.hospitals.find((one) => one.code === code)?.name ?? `registry hospital ${code}`}
-            />
           )}
           {!openedHospital && !openedDoctor && canRead && holders.data && (town ?? province ?? region) && (
             <PlacePanel
@@ -1305,7 +1600,6 @@ export function PhilippinesMapPage() {
               }}
             />
           )}
-                {!openedHospital && seller && <MyAreaPanel mine={mine.data} loading={mine.isLoading} nameOf={(code) => byCode.get(code)} onOpen={open} />}
               </>
             )}
             {shownTab === "hospitals" && showHospitals && hospitals.data && (
@@ -1379,6 +1673,8 @@ export function PhilippinesMapPage() {
               </div>
             )}
           </div>
+            </>
+          )}
           <p className="truncate px-1 text-[10.5px] text-slate-400" title={`${index.data?.credit ?? ""} ${hospitals.data?.credit ?? ""} Street map: OpenFreeMap, OpenStreetMap.`}>
             Sources: PSA (places, borders), Department of Health (hospitals), OpenStreetMap (streets)
           </p>
@@ -2126,6 +2422,159 @@ function SalesPanel({
           )}
           {data && data.net === 0 && <p className="mt-1 text-[12px] text-slate-500">Nothing sold here in these days.</p>}
         </>
+      )}
+    </div>
+  );
+}
+
+type Figures = { hospitals: number; doctors: number; patients: number; sales: number };
+/** "Your area" (1 Dec, revamp phase 1; Aryan: "who works in that area, how many hospitals"): the
+ *  area's people, hospitals, doctors, patients and sales; who works where, each in their map colour
+ *  (a press shows their part on the map); what nobody works yet. The CEO and the desks pick a
+ *  business here (or the whole country). Every figure is what this person sees in the CRM. */
+function AreaPanel({
+  title,
+  sub,
+  businesses,
+  picked,
+  onPick,
+  figures,
+  people,
+  peopleWord,
+  span,
+  loading,
+  parts,
+  partWord,
+  nobody,
+  nobodyFigures,
+  nobodyWord,
+  onPart,
+  onPlace,
+  onHospitals,
+  onDoctors,
+  onPatients,
+  onSales,
+}: {
+  title: string;
+  sub: string;
+  businesses: { id: number; name: string; head: string | null }[] | null;
+  picked: number | null;
+  onPick: (id: number | null) => void;
+  figures: Figures;
+  people: number;
+  peopleWord: string;
+  span: string;
+  loading: { hospitals: boolean; doctors: boolean; sales: boolean };
+  parts: (Part & { figures: Figures; places: string })[];
+  partWord: string;
+  nobody: { code: string; name: string }[];
+  nobodyFigures: Figures | null;
+  nobodyWord: string;
+  onPart: (part: Part) => void;
+  onPlace: (code: string) => void;
+  onHospitals: () => void;
+  onDoctors: () => void;
+  onPatients: () => void;
+  onSales?: () => void;
+}) {
+  const [allNobody, setAllNobody] = useState(false);
+  const tile = (label: string, value: string, onPress?: () => void) => {
+    const inner = (
+      <>
+        <span className="block text-[11px] text-slate-500">{label}</span>
+        <span className="block text-[19px] leading-tight font-semibold text-slate-900 tabular-nums">{value}</span>
+      </>
+    );
+    return onPress ? (
+      <button type="button" onClick={onPress} className="rounded-lg bg-slate-50 px-2.5 py-2 text-left hover:bg-sky-50">
+        {inner}
+      </button>
+    ) : (
+      <div className="rounded-lg bg-slate-50 px-2.5 py-2">{inner}</div>
+    );
+  };
+  const shownNobody = allNobody ? nobody : nobody.slice(0, 8);
+  return (
+    <div className="px-1 pt-1">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-[20px] font-bold text-slate-900">{title}</h2>
+          <p className="truncate text-[13px] text-slate-500">{sub}</p>
+        </div>
+        {businesses && (
+          <select
+            aria-label="Whose area"
+            value={picked ?? "all"}
+            onChange={(event) => onPick(event.target.value === "all" ? null : Number(event.target.value))}
+            className="h-8 max-w-[11rem] shrink-0 rounded-md border border-slate-200 bg-white px-1.5 text-[12.5px]"
+          >
+            <option value="all">Whole country</option>
+            {businesses.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-1.5">
+        {tile(peopleWord, count(people))}
+        {tile("Hospitals", loading.hospitals ? "…" : count(figures.hospitals), onHospitals)}
+        {tile("Doctors", loading.doctors ? "…" : count(figures.doctors), onDoctors)}
+        {tile("Patients", loading.doctors ? "…" : count(figures.patients), onPatients)}
+        {tile(`Sales · ${span}`, loading.sales ? "…" : peso(figures.sales), onSales)}
+        <span />
+      </div>
+      <p className="mt-3 mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{partWord}</p>
+      {parts.length === 0 ? (
+        <p className="text-[12.5px] text-slate-500">Nobody has places here yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {parts.map((one) => (
+            <li key={one.key}>
+              <button type="button" onClick={() => onPart(one)} className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-2 text-left hover:bg-slate-50">
+                <span className="mt-1 size-3 shrink-0 rounded-full" style={{ background: one.colour }} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <b className={`truncate text-[13px] font-semibold ${one.vacant ? "text-amber-700" : "text-slate-900"}`}>{one.name}</b>
+                    <span className="shrink-0 text-[12px] text-slate-700 tabular-nums">{peso(one.figures.sales)}</span>
+                  </span>
+                  <span className="block truncate text-[11.5px] text-slate-500">
+                    {one.sub} · {one.places}
+                  </span>
+                  <span className="block text-[11.5px] text-slate-500">
+                    {words(one.figures.hospitals, "hospital", "hospitals")} · {words(one.figures.doctors, "doctor", "doctors")} · {words(one.figures.patients, "patient", "patients")}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nobody.length > 0 && (
+        <div className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2">
+          <p className="flex items-center gap-2 text-[12.5px] font-semibold text-amber-900">
+            <span className="size-3 shrink-0 rounded-sm" style={{ background: UNSPLIT }} aria-hidden="true" />
+            {count(nobody.length)} {nobodyWord}
+          </p>
+          {nobodyFigures && (
+            <p className="text-[11.5px] text-amber-800">
+              {words(nobodyFigures.hospitals, "hospital", "hospitals")} · {words(nobodyFigures.doctors, "doctor", "doctors")} there
+            </p>
+          )}
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {shownNobody.map((one) => (
+              <button key={one.code} type="button" onClick={() => onPlace(one.code)} className="rounded-full bg-white px-2 py-0.5 text-[11.5px] text-amber-900 hover:bg-amber-100">
+                {one.name}
+              </button>
+            ))}
+            {nobody.length > shownNobody.length && (
+              <button type="button" onClick={() => setAllNobody(true)} className="px-1 text-[11.5px] font-semibold text-amber-900 hover:underline">
+                +{nobody.length - shownNobody.length} more
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -492,3 +492,23 @@ patients").** `places/customers-on-map.ts`, `GET /api/places/customers`; in the 
 
 **Next**: the Management, Finance and Dispatch screens.
 
+
+## 12. The revamp (Aryan, 1 Dec: "the map is the main thing; think properly how it lines up")
+
+Phases: 1. the map as the page, the area outlined, who works where; 2. giving areas with one clear
+button (CEO to businesses, heads to their people); 3. the map's territories everywhere in place of
+the HQ names (the switch goes, the old HQs kept); 4. People today at the top of the Home; 5. masters
+for hospitals, doctors and patients.
+
+**Phase 1 (1 Dec, in progress).** The page as the Company tree: a white bar (the name, where one is,
+the counts, the area switch), the map under it to the page's end, its tools floating on it (one small
+bar: hospitals, doctors, patients, people today, off at first; full screen), the panel sliding in at
+the right side with Hide (full screen keeps it), the key folded at the bottom left. The area alone at
+first: a head's business's places, a lead's or MedRep's own; one blue outline round all of it (its
+places joined); over the country its provinces drawn so each person's part shows in their colour;
+places nobody works yet amber; the rest under a light veil; a hospital count only inside the area.
+"Your area" in the panel: people, hospitals, doctors, patients, sales (this month), who works where
+(each person: their places, hospitals, doctors, patients, sales; a press fits the map to their part),
+what nobody works yet (a press opens it). The CEO and the desks pick a business, or the whole country
+coloured by business. Aryan's notes while it was built: the side panel, not under the map; keep Hide;
+no blue borders; no +/- buttons; the layer buttons small.
