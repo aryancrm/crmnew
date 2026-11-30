@@ -457,3 +457,22 @@ the targets are set) keeps the HQ names in map mode.
 hospital or clinic, patients counted per town) and phase 4, sales on the map; then the Management,
 Finance and Dispatch screens.
 
+**Phase 3, the rest: doctors and patients on the map (built 30 Nov, night; Aryan: "yes, doctors and
+patients").** `places/customers-on-map.ts`, `GET /api/places/customers`; in the key, "Doctors" and
+"Patients, counted per town":
+- **A doctor where he is**: his pin from a visit, else his hospital (its registry place when joined,
+  else its town), else his own picked town; never a guessed spot. Violet dots, named when zoomed in;
+  pressed: his card (specialty, where he works, whose he is: his HQ or the HQs he sits in, how the
+  map knows where he is, a link to him). A doctor with no pin, hospital or town is counted as "with
+  no place yet".
+- **Patients only counted, never where they live**: per province over the country and a region, per
+  town inside an open province (teal counts beside the hospitals' counts); a press opens the place.
+  No name or address goes to the map. Patients with no town picked yet are counted as such.
+- Each person sees the doctors and patients they see anywhere in the CRM (the customer lists' rule);
+  HR and the other desks without customers see none. Points: `apps/web/scripts/build-points.mjs` →
+  `apps/api/src/places/place-points.json` (every region, province, city and town's middle).
+- Pressed on the copy: the test doctor in the City of Manila (his card with his two HQs), the two
+  test patients counted in Manila and Pasay, Marwin seeing what his customer list shows.
+
+**Next**: phase 4, sales on the map; then the Management, Finance and Dispatch screens.
+

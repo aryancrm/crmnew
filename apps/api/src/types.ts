@@ -9060,6 +9060,28 @@ export type HospitalList = {
   points: Record<string, [number, number]>;
 };
 
+/** Doctors and patients on the Territory Map (30 Nov): each doctor where he is (his pin, his
+ *  hospital, his town: `how`), patients only counted per town (never where they live). */
+export type CustomersOnMap = {
+  doctors: {
+    id: number;
+    name: string;
+    specialty: string | null;
+    hospital: string | null;
+    hq: string | null;
+    holder: string | null;
+    at: [number, number];
+    how: "pin" | "hospital" | "hospital town" | "town";
+    town: string | null;
+  }[];
+  /** Doctors with no pin, no hospital and no town yet: not on the map. */
+  doctorsUnplaced: number;
+  patients: { town: string; province: string | null; count: number }[];
+  /** Patients with no town picked yet: counted, not on the map. */
+  patientsUnplaced: number;
+  /** The map point of each town and province counted. */
+  points: Record<string, [number, number]>;
+};
 /** The HQ switch (30 Nov): areas named and decided by their HQ, or by the Territory Map's places. */
 export type AreaModeState = { mode: "hq" | "map"; by: string | null; at: string | null };
 /** In map mode, each area (by its name) named by its places on the Territory Map. */

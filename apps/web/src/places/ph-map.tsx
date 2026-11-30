@@ -18,7 +18,7 @@
 // its name), how it buys, which business and territory it falls under. Doctors and patients next.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { AreaModeState, HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
+import type { AreaModeState, CustomersOnMap, HospitalCard, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
@@ -156,6 +156,16 @@ export function PhilippinesMapPage() {
   // People today on the map (30 Nov): where each field person is now and their day's places, for
   // those who see where the team is (the leads, the heads, the CEO).
   const [showPeopleToday, setShowPeopleToday] = useState(false);
+  // Doctors (each where he is) and patients (counted per town), 30 Nov: what the person may see.
+  const [showDoctors, setShowDoctors] = useState(false);
+  const [showPatients, setShowPatients] = useState(false);
+  const onMap = useQuery({
+    queryKey: ["places", "customers"],
+    queryFn: () => api<CustomersOnMap>("/api/places/customers"),
+    enabled: Boolean(me) && (showDoctors || showPatients),
+    retry: false,
+  });
+  const [doctorId, setDoctorId] = useState<number | null>(null);
   const peopleNow = useQuery({
     queryKey: ["field", "live"],
     queryFn: () => api<LivePeople>("/api/field/where"),
@@ -311,8 +321,20 @@ export function PhilippinesMapPage() {
   const [tab, setTab] = useState<"details" | "hospitals" | "places">("hospitals");
   const pickHospital = (code: string | null) => {
     setHospitalCode(code);
-    if (code) setTab("details");
+    if (code) {
+      setDoctorId(null);
+      setTab("details");
+    }
   };
+  const pickDoctor = (id: number | null) => {
+    setDoctorId(id);
+    if (id !== null) {
+      setHospitalCode(null);
+      setTab("details");
+    }
+  };
+  const pickDoctorRef = useRef(pickDoctor);
+  pickDoctorRef.current = pickDoctor;
   const pickHospitalRef = useRef(pickHospital);
 
   useEffect(() => {
@@ -457,6 +479,44 @@ export function PhilippinesMapPage() {
         },
         paint: { "text-color": "#881337", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
       });
+      // Doctors (violet, named when close) and patients (teal counts per town or province).
+      map.addSource("doctors", { type: "geojson", data: asData(EMPTY) });
+      map.addSource("patients", { type: "geojson", data: asData(EMPTY) });
+      map.addLayer({
+        id: "patient-dot",
+        type: "circle",
+        source: "patients",
+        paint: {
+          "circle-color": "#0d9488",
+          "circle-opacity": 0.85,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+          "circle-radius": ["interpolate", ["linear"], ["get", "count"], 1, 9, 20, 14, 200, 22],
+          // Beside the place's hospital count, not on it (both stand at the place's middle).
+          "circle-translate": [18, -18],
+        },
+      });
+      map.addLayer({
+        id: "patient-count",
+        type: "symbol",
+        source: "patients",
+        layout: { "text-field": ["to-string", ["get", "count"]], "text-size": 11, "text-font": ["Noto Sans Bold"], "text-allow-overlap": true },
+        paint: { "text-color": "#ffffff", "text-translate": [18, -18] },
+      });
+      map.addLayer({
+        id: "doctor-dot",
+        type: "circle",
+        source: "doctors",
+        paint: { "circle-color": "#7c3aed", "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 4, 13, 7], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 },
+      });
+      map.addLayer({
+        id: "doctor-name",
+        type: "symbol",
+        source: "doctors",
+        minzoom: 12,
+        layout: { "text-field": ["get", "name"], "text-size": 10.5, "text-font": ["Noto Sans Regular"], "text-offset": [0, 1], "text-anchor": "top" },
+        paint: { "text-color": "#5b21b6", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
+      });
       // People today, above the places, below the hospitals' counts.
       addPeopleLayers(map);
       map.addLayer({
@@ -479,6 +539,23 @@ export function PhilippinesMapPage() {
         [point.x + 7, point.y + 7],
       ];
       map.on("mousemove", (event) => {
+        const doctor = map.queryRenderedFeatures(near(event.point), { layers: ["doctor-dot"] })[0];
+        if (doctor) {
+          if (hovered) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
+          hovered = null;
+          setHover({ code: "", name: String(doctor.properties?.name ?? ""), level: "doctor", x: event.point.x, y: event.point.y });
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
+        const counted = map.queryRenderedFeatures(event.point, { layers: ["patient-dot"] })[0];
+        if (counted) {
+          if (hovered) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
+          hovered = null;
+          const n = Number(counted.properties?.count ?? 0);
+          setHover({ code: "", name: `${n} ${n === 1 ? "patient" : "patients"}`, level: byCodeRef.current.get(String(counted.properties?.code))?.name ?? "", x: event.point.x, y: event.point.y });
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
         const pin = map.queryRenderedFeatures(near(event.point), { layers: ["hospital-pin"] })[0];
         if (pin) {
           if (hovered) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
@@ -514,6 +591,17 @@ export function PhilippinesMapPage() {
       });
       map.on("mouseout", () => setHover(null));
       map.on("click", (event) => {
+        const doctor = map.queryRenderedFeatures(near(event.point), { layers: ["doctor-dot"] })[0];
+        if (doctor) {
+          pickDoctorRef.current(Number(doctor.properties?.id));
+          return;
+        }
+        const counted = map.queryRenderedFeatures(event.point, { layers: ["patient-dot"] })[0];
+        if (counted) {
+          const where = byCodeRef.current.get(String(counted.properties?.code));
+          if (where) openRef.current(where);
+          return;
+        }
         const pin = map.queryRenderedFeatures(near(event.point), { layers: ["hospital-pin"] })[0];
         if (pin) {
           pickHospitalRef.current(String(pin.properties?.code));
@@ -628,6 +716,37 @@ export function PhilippinesMapPage() {
       : [];
     showPeople(map, people);
   }, [ready, showPeopleToday, peopleNow.data, peopleDay.data]);
+  // Doctors where they are; patients counted per province, or per town inside an open province.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !map.getSource("doctors")) return;
+    const data = onMap.data;
+    (map.getSource("doctors") as GeoJSONSource).setData(
+      asData({
+        type: "FeatureCollection",
+        features:
+          showDoctors && data
+            ? data.doctors.map((one) => ({ type: "Feature", properties: { id: one.id, name: one.name }, geometry: { type: "Point", coordinates: one.at } }))
+            : [],
+      }),
+    );
+    const counts = new Map<string, number>();
+    if (showPatients && data)
+      for (const one of data.patients) {
+        if (provinceCode && one.province !== provinceCode) continue;
+        const key = provinceCode ? one.town : (one.province ?? one.town);
+        counts.set(key, (counts.get(key) ?? 0) + one.count);
+      }
+    (map.getSource("patients") as GeoJSONSource).setData(
+      asData({
+        type: "FeatureCollection",
+        features: [...counts]
+          .filter(([code]) => data?.points[code])
+          .map(([code, count]) => ({ type: "Feature", properties: { code, count }, geometry: { type: "Point", coordinates: data?.points[code] } })),
+      }),
+    );
+  }, [ready, onMap.data, showDoctors, showPatients, provinceCode]);
+  const openedDoctor = doctorId !== null ? onMap.data?.doctors.find((one) => one.id === doctorId) : undefined;
   const openedHospital = hospitalCode ? hospitals.data?.hospitals.find((one) => one.code === hospitalCode) : undefined;
 
   // What is open is marked, its parents faded, and the map flies to it.
@@ -686,7 +805,7 @@ export function PhilippinesMapPage() {
 
   const openPlace = town ?? province ?? region ?? null;
   const placeCount = province ? (province.towns ?? 0) : region ? (region.provinces ?? 0) : 18;
-  const hasDetails = Boolean(openedHospital) || seller || Boolean(canRead && holders.data && openPlace);
+  const hasDetails = Boolean(openedHospital) || Boolean(openedDoctor) || seller || Boolean(canRead && holders.data && openPlace);
   const shownTab = tab === "details" && !hasDetails ? "hospitals" : tab === "hospitals" && !(showHospitals && hospitals.data) ? "places" : tab;
   /** The map and the column beside it fill the screen below the page's head (30 Nov: "give the map
    *  more of the screen; the data beside it without scrolling far"). */
@@ -819,6 +938,31 @@ export function PhilippinesMapPage() {
               Not ours yet
             </span>
             {!province && <span className="text-slate-400">· open a province: each hospital</span>}
+          </span>
+        )}
+        {showKey && (
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-700">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={showDoctors} onChange={(event) => setShowDoctors(event.target.checked)} className="size-3.5 accent-violet-700" />
+              <span className="size-2.5 rounded-full bg-violet-600" aria-hidden="true" />
+              Doctors
+              {showDoctors && onMap.data ? (
+                <span className="text-slate-400">
+                  · {count(onMap.data.doctors.length)} on the map{onMap.data.doctorsUnplaced ? `, ${count(onMap.data.doctorsUnplaced)} with no place yet` : ""}
+                </span>
+              ) : null}
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={showPatients} onChange={(event) => setShowPatients(event.target.checked)} className="size-3.5 accent-teal-700" />
+              <span className="size-2.5 rounded-full bg-teal-600" aria-hidden="true" />
+              Patients, counted per town
+              {showPatients && onMap.data ? (
+                <span className="text-slate-400">
+                  · {count(onMap.data.patients.reduce((sum, one) => sum + one.count, 0))}
+                  {onMap.data.patientsUnplaced ? `, ${count(onMap.data.patientsUnplaced)} with no town yet` : ""}
+                </span>
+              ) : null}
+            </label>
           </span>
         )}
         {showKey && canRead && (
@@ -1004,7 +1148,7 @@ export function PhilippinesMapPage() {
           <div role="tablist" aria-label="Beside the map" className="flex gap-0.5 rounded-lg bg-slate-100 p-1 text-[12.5px]">
             {(
               [
-                ["details", openedHospital ? "Hospital" : seller && !openPlace ? "My area" : openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "Details", hasDetails],
+                ["details", openedDoctor ? "Doctor" : openedHospital ? "Hospital" : seller && !openPlace ? "My area" : openPlace ? (openPlace.level === "region" ? regionWords(openPlace.name).short : openPlace.name) : "Details", hasDetails],
                 ["hospitals", "Hospitals", showHospitals && Boolean(hospitals.data)],
                 ["places", province ? "Towns" : region ? (region.code === "1300000000" ? "Districts" : "Provinces") : "Regions", true],
               ] as const
@@ -1026,6 +1170,7 @@ export function PhilippinesMapPage() {
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {shownTab === "details" && (
               <>
+          {openedDoctor && <DoctorPanel doctor={openedDoctor} townName={(code) => byCode.get(code)?.name ?? null} onClose={() => pickDoctor(null)} />}
           {openedHospital && (
             <HospitalPanel
               key={openedHospital.code}
@@ -1041,7 +1186,7 @@ export function PhilippinesMapPage() {
               hospitalName={(code) => hospitals.data?.hospitals.find((one) => one.code === code)?.name ?? `registry hospital ${code}`}
             />
           )}
-          {!openedHospital && canRead && holders.data && (town ?? province ?? region) && (
+          {!openedHospital && !openedDoctor && canRead && holders.data && (town ?? province ?? region) && (
             <PlacePanel
               place={(town ?? province ?? region) as Place}
               holders={holders.data}
@@ -1758,6 +1903,59 @@ function MyAreaPanel({
           </div>
         ))
       )}
+    </div>
+  );
+}
+
+/** A doctor pressed on the map: who he is, where he sits and how the map knows it, whose he is. */
+function DoctorPanel({
+  doctor,
+  townName,
+  onClose,
+}: {
+  doctor: CustomersOnMap["doctors"][number];
+  townName: (code: string) => string | null;
+  onClose: () => void;
+}) {
+  const HOW: Record<CustomersOnMap["doctors"][number]["how"], string> = {
+    pin: "at his pin from a visit",
+    hospital: "at his hospital",
+    "hospital town": "in his hospital's town",
+    town: "in his town",
+  };
+  return (
+    <div className={`${CARD} p-3`}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold tracking-wide text-violet-700 uppercase">Doctor{doctor.specialty ? ` · ${doctor.specialty}` : ""}</p>
+          <h2 className="text-base font-semibold text-slate-900">{doctor.name}</h2>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close the doctor" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <X className="size-4" />
+        </button>
+      </div>
+      <dl className="mt-2 space-y-1.5 text-[12.5px]">
+        {doctor.hospital && (
+          <div className="flex items-start gap-2">
+            <dt className="w-20 shrink-0 text-slate-500">Works at</dt>
+            <dd>{doctor.hospital}</dd>
+          </div>
+        )}
+        <div className="flex items-start gap-2">
+          <dt className="w-20 shrink-0 text-slate-500">Whose</dt>
+          <dd>{doctor.hq ? (doctor.holder ? `${doctor.hq} · ${doctor.holder}` : doctor.hq) : "No HQ yet"}</dd>
+        </div>
+        <div className="flex items-start gap-2">
+          <dt className="w-20 shrink-0 text-slate-500">On the map</dt>
+          <dd>
+            {HOW[doctor.how]}
+            {doctor.town && townName(doctor.town) ? ` · ${townName(doctor.town)}` : ""}
+          </dd>
+        </div>
+      </dl>
+      <Link to={`/customers/${doctor.id}`} className="mt-3 inline-block text-[12.5px] font-semibold text-sky-700 hover:underline">
+        Open the doctor →
+      </Link>
     </div>
   );
 }
