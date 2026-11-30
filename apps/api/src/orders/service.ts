@@ -730,7 +730,9 @@ function findingsOf(
   if (customer.review === "to_review")
     found.push({
       kind: "customer",
-      short: "Not checked yet",
+      // Says whose check it is (1 Dec, the order walk: "Prescription · ID · Not checked yet" read
+      // as if the papers were waiting after they were checked).
+      short: "Customer not checked",
       decide: customer.returning
         ? "the customer's details, not checked yet"
         : "a new customer, details not checked yet",

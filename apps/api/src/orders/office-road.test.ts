@@ -3,7 +3,7 @@
 //   desk's other cases' orders are on the desk's own list, never counted as hers.
 // - A card says what the order's page says about its papers ("No Prescription", "No Patient's ID"),
 //   from the very paper list the page reads, at Management and at Finance.
-// - A customer not checked yet reads "Not checked yet"; only one who never bought is called new.
+// - A customer not checked yet reads "Customer not checked"; only one who never bought is called new.
 // - The order page's waits count office hours (Speed's rule): a Sunday doesn't make an order wait.
 // - A card knows whether the order is paid: delivered and paid is complete, delivered alone isn't.
 
@@ -214,16 +214,16 @@ describe("a customer not checked yet", () => {
     const first = await placed(patient, "patient");
     const finding = async (id: number) =>
       (await read<OrderDetail>("sarla", `/api/orders/${id}`)).findings.find((one) => one.kind === "customer");
-    expect(await finding(first)).toMatchObject({ short: "Not checked yet", text: expect.stringContaining("New customer") });
+    expect(await finding(first)).toMatchObject({ short: "Customer not checked", text: expect.stringContaining("New customer") });
     // Their second order: they bought before, so not new, only not checked yet (2MG-500070).
     const second = await placed(patient, "patient");
     expect(await finding(second)).toMatchObject({
-      short: "Not checked yet",
+      short: "Customer not checked",
       text: "Not checked yet: Management hasn't checked this customer's details",
     });
     const board = await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=needs");
     expect(board.cards.find((card) => card.id === second)?.findings.find((one) => one.kind === "customer")?.short).toBe(
-      "Not checked yet",
+      "Customer not checked",
     );
   });
 });

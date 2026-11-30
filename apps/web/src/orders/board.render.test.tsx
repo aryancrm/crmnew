@@ -71,7 +71,7 @@ function card(over: Partial<OrderCard> = {}): OrderCard {
     items: [{ medicineId: 170, name: "Testmed 1mg", qty: 30, priceLabel: "Patient", listPrice: 10563, unitPrice: 10563, free: false, reason: null, cold: false }],
     papersCheckedAt: null,
     papersCheckedBy: null,
-    findings: [{ kind: "customer", short: "Not checked yet", decide: "a new customer, details not checked yet", text: "New customer: Management hasn't checked its details yet" }],
+    findings: [{ kind: "customer", short: "Customer not checked", decide: "a new customer, details not checked yet", text: "New customer: Management hasn't checked its details yet" }],
     sentBackCount: 0,
     sentBackReason: null,
     sentBackBy: null,
@@ -206,7 +206,7 @@ describe("Management's queue: three checks, the customer and their papers one (2
   it("draws three checks on a card, in the order page's words for who the customer is", () => {
     const patient = words(drawCard(management, card()));
     expect(patient).toContain("Management check | 2 of 3 fine");
-    expect(patient).toContain("Customer & papers | Papers to check · Not checked yet");
+    expect(patient).toContain("Customer & papers | Papers to check · Customer not checked");
     expect(patient).toContain("Price | 1 medicine at list price · ₱3,168.90");
     expect(patient).toContain("Stock | In stock");
     expect(patient).not.toMatch(/licence/i);
@@ -224,7 +224,7 @@ describe("Management's queue: three checks, the customer and their papers one (2
 
   it("says each fact once: the bar says what is marked, the next line only the move", () => {
     const patient = words(drawCard(management, card()));
-    expect(times(patient, "Not checked yet")).toBe(1);
+    expect(times(patient, "Customer not checked")).toBe(1);
     expect(times(patient, "Papers to check")).toBe(1);
     expect(patient).toContain("Next action | Look at what is marked, then approve it");
     expect(patient).not.toContain("Look at:");
@@ -273,7 +273,7 @@ describe("Management's queue: three checks, the customer and their papers one (2
     expect(text).not.toContain("Decide: a new customer");
     // Its checks as the card's: the papers to read too.
     expect(text).toContain("Papers to check");
-    expect(text).toContain("Not checked yet");
+    expect(text).toContain("Customer not checked");
     // A letter's order: its way of paying, as its card says it (round 3: "PAP · GL").
     const letter = card({ id: 7003, code: "2MG-509003", orderType: "gl", channel: "PAP", pap: { leadId: 1, code: "ENQ-1", by: "Test PAP", agency: "pcso" } as OrderCard["pap"] });
     const table = words(drawBoard(management, board([letter]), "/?view=table"));

@@ -1208,6 +1208,13 @@ export function OrderNew({
   });
   // What still keeps the order from going (the hub's "Missing: …"): Management changing an
   // order isn't held by it.
+  /** The delivery address is only the customer's town (or its words), no house or street. */
+  const townOnlyAddress = (() => {
+    const typed = address.trim().toLowerCase().replace(/[\s,.]+/g, " ").trim();
+    if (!typed) return false;
+    const town = (picked?.city ?? "").toLowerCase().replace(/[\s,.]+/g, " ").trim();
+    return Boolean(town) && (typed === town || town.startsWith(typed));
+  })();
   const missing: string[] = management
     ? []
     : [
@@ -1223,7 +1230,9 @@ export function OrderNew({
         // A guarantee letter's order: its programme and the letter itself (the hub's PAP rule).
         ...(pap && !program ? ["Programme (DSWD, PCSO…)"] : []),
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
-        ...(address.trim() ? [] : ["Delivery address"]),
+        // Only the town is no address a courier delivers to (1 Dec, the order walk: "City of Tarlac,
+        // Tarlac" went to Dispatch with no street).
+        ...(address.trim() && !townOnlyAddress ? [] : ["Delivery address"]),
         ...(source ? [] : ["Source"]),
         // A referral names its doctor (Aryan, 28 Nov, PLAN 31).
         ...(source === REFERRAL_SOURCE && !doctor ? ["The doctor who sent them"] : []),
@@ -2148,6 +2157,9 @@ export function OrderNew({
               className={`${FIELD} h-auto py-2`}
               placeholder="Filled from the customer: change it if it goes elsewhere"
             />
+            {townOnlyAddress && (
+              <span className="text-[12px] text-amber-800">Only the town: add the house number, street and barangay, so the courier finds them.</span>
+            )}
           </label>
           <label className="flex flex-col gap-1">
             <Label text="Receiver name" />
