@@ -299,8 +299,25 @@ seat sees it too (built). Still to build: each HQ's typed towns offered to its h
 ("from TAFT's towns: Manila, Pasay…"), confirmed by him, never put in by itself; the HQ pages, the
 team pages and the customers' lists read the territory from the map instead of the typed towns;
 a customer's territory from its town. **Answered (Aryan, 30 Nov): only the head splits** (the
-team leads don't). **Still to ask**: whether a customer then belongs to the territory its town is
-in (that changes whose sales are whose beside the doctor-HQ rule); asked again with an example.
+team leads don't). **Answered (Aryan, 30 Nov): "yes, follow the map"** ("we bring the data in
+fresh, don't worry about it").
+
+**Phase C, step 1: doctors and hospitals follow the map (built 30 Nov, night).** A doctor's or
+hospital's town in a territory (the narrowest split, within the business the town is given to, to a
+seat with an HQ) puts it in that seat's HQ (`customer.map_seat_id`, `area_id`; migration 0186):
+when it is added or its town changes, when a head splits or moves a place, when the CEO gives a
+place to another business (its old territories there end). A place taken back leaves its customers
+where they were. A doctor's orders already counted for his HQ; a **hospital's orders now count for
+its territory's seat whoever takes them** (an empty seat: the lead above it), as a doctor's; orders
+already placed keep their seat. Patients, drugstores and distributors don't move (the Online desk
+and B2B keep their own; a patient's sale follows its doctor). Management's hand-picked HQ doesn't
+stand over the map's ("Area (from the map)", greyed); the customer's page says "· by the map".
+Every move is kept (`customer_move`: from, to, the place, why, by whom, when). A one-time data step
+("2026-11-30 follow-the-map") lines up what was split before, the same on every server.
+Pressed on the copy: the test hospital in the City of Tarlac went to NCL (Gienel's list), then
+Javed moved the City of Tarlac to KALAW: it went to Angelica, off Gienel's list.
+Next: the HQ pages and team lists read territories from the map; each HQ's typed towns offered to
+its head as a ready split; the older town pickers keep codes.
 
 **30 Nov, night: the old map off, full screen on.** Aryan: "take the old map off the CEO's page,
 put the new one; and full screen: an option so the side pane goes and only the map shows." The

@@ -19,6 +19,7 @@ import { logEvent, peso } from "../orders/events";
 import { STATUS_LABEL } from "../orders/rules";
 import { caseOrderChecks, placeOrder } from "../orders/service";
 import { barangayByCode } from "../places/barangays";
+import { followMap } from "../places/follow";
 import { describePlace, pickedPlace } from "../places/psgc";
 import { formatPhone } from "../phone";
 import { pointsByPhone, spendOnOrder } from "../points/service";
@@ -2023,6 +2024,8 @@ async function patientOf(
             ${pays === "advance" ? "advance" : "cod"}, 'to_review', ${me.id})
           returning id::int as id`,
       );
+      // A hospital buyer whose town lies in a territory is that territory's (30 Nov, the map).
+      if (made) await followMap(tx, me.id, { customerId: made.id, why: "town", added: true });
       const business = made?.id as number;
       await tx.execute(sql`update customer set code = 'CUS-' || lpad(id::text, 5, '0') where id = ${business}`);
       await tx.execute(sql`update lead set customer_id = ${business} where id = ${id}`);

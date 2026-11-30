@@ -9,6 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import { hqPhase1 } from "../org/hq-phase1";
+import { followMap } from "../places/follow";
 import { type Database, rows } from "./index";
 
 export type DataStep = { name: string; run: (db: Database, say: (line: string) => void) => Promise<unknown> };
@@ -22,6 +23,21 @@ export const DATA_STEPS: DataStep[] = [
     // remove them" on live too). Done on the local copy on 28 Nov: there it finds nothing to do.
     name: "2026-11-28 hq-phase1",
     run: (db, say) => hqPhase1(db, { apply: true, say }),
+  },
+  {
+    // Doctors and hospitals follow the map (Aryan, 30 Nov: "yes, follow the map"; migration 0186):
+    // once, every doctor and hospital whose town lies in a territory split before this goes to that
+    // territory's HQ, as a split from now on moves them; kept in each move's history as the CEO's.
+    name: "2026-11-30 follow-the-map",
+    run: async (db, say) => {
+      const [by] = await rows<{ id: number }>(
+        db,
+        sql`select id::int as id from person where active and role in ('ceo', 'admin') order by role = 'ceo' desc, id limit 1`,
+      );
+      if (!by) return say("Nobody to record the moves as: nothing done.");
+      const moved = await db.transaction((tx) => followMap(tx, by.id));
+      say(`${moved} ${moved === 1 ? "doctor or hospital" : "doctors and hospitals"} moved to their territory's HQ.`);
+    },
   },
 ];
 

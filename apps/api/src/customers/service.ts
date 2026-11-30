@@ -13,6 +13,7 @@ import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { barangayByCode } from "../places/barangays";
+import { followMap } from "../places/follow";
 import { describePlace, pickedPlace, placeByCode, readPlaces } from "../places/psgc";
 import { hqOf } from "../team/hq-name";
 import { wayOfSource } from "../team/headquarters";
@@ -586,7 +587,7 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
-            c.town_code as "townCode", c.barangay_code as "barangayCode",
+            c.town_code as "townCode", c.barangay_code as "barangayCode", c.map_seat_id is not null as "byMap",
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
             c.licence_owner as "licenceOwner", c.lto_type as "ltoType", ${day("c.licence_issued")} as "licenceIssued",
@@ -1066,6 +1067,8 @@ export async function addCustomer(
     await tx.execute(
       sql`update customer set code = 'CUS-' || lpad(id::text, 5, '0') where id = ${id}`,
     );
+    // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map).
+    await followMap(tx, me.id, { customerId: id, why: "town", added: true });
     return id;
   });
 }
@@ -1123,11 +1126,15 @@ export async function saveCustomer(
     if (can.manage) {
       const { terms, days } = termsOf(input);
       await tx.execute(
-        sql`update customer set area_id = ${input.areaId ?? null}, payment_terms = ${terms}, payment_days = ${days},
+        sql`update customer set area_id = case when map_seat_id is null then ${input.areaId ?? null} else area_id end,
+              payment_terms = ${terms}, payment_days = ${days},
               credit_limit = ${input.creditLimit ?? null}
             where id = ${id}`,
       );
     }
+    // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map): the
+    // map's HQ stands over one picked by hand.
+    await followMap(tx, me.id, { customerId: id, why: "town" });
   });
 }
 

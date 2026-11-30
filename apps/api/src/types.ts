@@ -710,6 +710,8 @@ export type CustomerDetail = {
     code: string;
     /** The picked barangay's name (null when none is picked). */
     barangay: string | null;
+    /** Its HQ comes from the map: its town lies in a territory (doctors and hospitals, 30 Nov). */
+    byMap: boolean;
     worksAtId: number | null;
     worksAt: string | null;
     area: string | null;

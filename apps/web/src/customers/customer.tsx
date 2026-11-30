@@ -1272,7 +1272,7 @@ export function Details({ data }: { data: CustomerPage }) {
     [
       "HQ",
       customer.hq
-        ? `${customer.hq}${customer.channel ? ` · ${customer.channel}` : ""}`
+        ? `${customer.hq}${customer.channel ? ` · ${customer.channel}` : ""}${"byMap" in customer && customer.byMap ? " · by the map" : ""}`
         : customer.area
           ? customer.channel
           : "No HQ",

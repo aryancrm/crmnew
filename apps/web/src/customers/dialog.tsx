@@ -678,12 +678,16 @@ export function CustomerDialog(props: {
             <div className="text-xs font-semibold text-slate-600">Set by Management</div>
             <div className="grid gap-3 sm:grid-cols-3">
               {props.detail && (
-                <Field label="Area">
+                <Field label={now?.byMap ? "Area (from the map)" : "Area"}>
                   {(field) => (
                     <select
                       {...field}
                       className={INPUT}
                       value={areaId}
+                      // A doctor's or hospital's HQ follows the map when its town lies in a
+                      // territory (30 Nov): the head moves it there, not here.
+                      disabled={now?.byMap}
+                      title={now?.byMap ? "Its town lies in a territory on the map: the business head moves it there." : undefined}
                       onChange={(event) => setAreaId(event.target.value)}
                     >
                       <option value="">No area</option>

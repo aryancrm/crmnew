@@ -12,6 +12,7 @@ import { hqOf } from "../team/hq-name";
 import { todayManila } from "../inventory/rules";
 import { inForce, ledUnits } from "../org/service";
 import type { Me, MyPlaces, PlaceHistoryRow, PlaceHolders } from "../types";
+import { endStaleSplits, followMap } from "./follow";
 import { placeByCode, placeChain } from "./psgc";
 
 /** Who may read who holds the places: the CEO, the Admin, Management, and the teams' leads and heads. */
@@ -170,6 +171,10 @@ export async function givePlace(db: Database, me: Me, code: string, unitId: numb
     await tx.execute(sql`update place_grant set ended_at = now(), ended_by = ${me.id} where place_code = ${place.code} and ended_at is null`);
     if (unitId !== null)
       await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${place.code}, ${unitId}, ${me.id})`);
+    // A place now another business's: its old territories there end, and its doctors and hospitals
+    // follow the map (30 Nov).
+    await endStaleSplits(tx, me.id);
+    await followMap(tx, me.id);
   });
 }
 
@@ -195,6 +200,8 @@ export async function splitPlace(db: Database, me: Me, code: string, seatId: num
     if ((open?.seat ?? null) === seatId) return;
     await tx.execute(sql`update place_seat set ended_at = now(), ended_by = ${me.id} where place_code = ${place.code} and ended_at is null`);
     if (seatId !== null) await tx.execute(sql`insert into place_seat (place_code, seat_id, by_person) values (${place.code}, ${seatId}, ${me.id})`);
+    // Its doctors and hospitals follow the map (Aryan, 30 Nov: "yes, follow the map").
+    await followMap(tx, me.id);
   });
 }
 
