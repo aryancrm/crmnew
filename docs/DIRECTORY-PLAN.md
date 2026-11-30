@@ -81,3 +81,9 @@ Every bar's figure opens the list it counts (as every figure in Bishnoi One does
   referral with patients, 12 months, how he buys, refill, not paid yet, PAP). The MedRep's own parts
   (visits of his list, To see, Not on my list) are left out of a lead's view. The bar opens the
   doctor's page ("Sits in" his HQs). Next: Patients.
+- **30 Nov, step 2: Patients** (Javed's menu, Look up → Patients; the same list as Doctors & patients
+  on its Patients tab): each patient's row says **Referred by / Dispensed by Dr. X** (the name opens
+  him), **prescription on file** or not, **the refill** as Patients' refills reads it (on time, soon,
+  due now, late, at risk, lost), **what they bought in 12 months**, and **their letter's agency**
+  (DSWD, PCSO…) when they have one; with whom they are under, orders, last order and what they owe.
+  Filter: with prescription / without. Next: Hospitals with Vanessa's team.

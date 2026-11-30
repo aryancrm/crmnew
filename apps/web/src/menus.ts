@@ -64,6 +64,7 @@ import {
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
+  UserRound,
   Target,
   Timer,
   TriangleAlert,
@@ -1433,6 +1434,9 @@ function ownDesk(me: Me): Space {
             // The Directory's Doctors (Aryan, 30 Nov): every doctor of his teams' HQs, one bar each,
             // the HQ with who works it today.
             { to: "/rx/doctors", label: "Doctors", icon: Stethoscope, lookUp: true },
+            // The Directory's Patients (30 Nov): every patient of his teams, each with their doctor,
+            // prescription, refill, 12 months and letter.
+            { to: "/customers?kind=patient", label: "Patients", icon: UserRound, lookUp: true },
             { to: "/customers", label: "Doctors & patients", icon: Users },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the

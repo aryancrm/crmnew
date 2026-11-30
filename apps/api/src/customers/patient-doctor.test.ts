@@ -86,6 +86,11 @@ describe("each patient's doctor on the list (30 Nov)", () => {
         values (${rxOrder?.id}, 'prescription', 'rx.pdf', 'application/pdf', 3, ${Buffer.from("abc")}, ${joy.id})`,
     );
 
+    // A letter order for the Zoho patient: PCSO pays (the Directory's agency, 30 Nov).
+    await db.execute(
+      sql`insert into sales_order (code, customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, source, order_type, submitted_at)
+        values ('2MG-PD-GL', ${zoho}, ${joy.id}, ${joy.id}, ${joy.seat}, 'pending_approval', 'days', 7000, 'PCSO', 'gl', '2026-11-04T10:00:00+08:00')`,
+    );
     const patients = await list("kind=patient&q=pd");
     const row = (id: number) => patients.rows.find((one) => one.id === id);
     expect(row(sent)?.doctor).toEqual({ id: newer, name: "Pd Newer", way: "referral" });
@@ -94,6 +99,13 @@ describe("each patient's doctor on the list (30 Nov)", () => {
     expect(row(zoho)?.rx).toBe(true);
     expect(row(alone)?.doctor).toBeNull();
     expect(row(alone)?.rx).toBe(false);
+    // The Directory's Patients (30 Nov): 12 months' buying (a cancelled order not), the refill as
+    // Patients' refills reads it, the letter's agency.
+    expect(row(sent)?.year).toBe(10000);
+    expect(row(sent)?.refill).toMatch(/^(ok|soon|due|late|at_risk|lost)$/);
+    expect(row(zoho)?.agency).toMatch(/PCSO/);
+    expect(row(sent)?.agency).toBeNull();
+    expect(row(alone)).toMatchObject({ refill: null, year: 0 });
     // A doctor's row carries neither.
     const doctors = await list("kind=doctor&q=pd");
     expect(doctors.rows.find((one) => one.id === older)).not.toHaveProperty("doctor");

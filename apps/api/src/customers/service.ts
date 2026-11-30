@@ -361,6 +361,46 @@ const PATIENT_DOCTOR = sql`(case when c.kind = 'patient' then coalesce(
       from past_order p where p.customer_id = c.id and p.status <> 'void' and nullif(trim(p.doctor), '') is not null
       order by p.ordered_on desc, p.id desc limit 1)) end)`;
 
+/** A page's patients' refill state, 12 months' buying and letter agency (the Directory, 30 Nov). */
+async function patientExtras(
+  db: Database,
+  patientIds: number[],
+  today: string,
+): Promise<{ id: number; refill: CustomerRow["refill"]; year: number; agency: string | null }[]> {
+  if (patientIds.length === 0) return [];
+  const list = sql.join(patientIds.map((id) => sql`${id}`), sql`, `);
+  const yearAgo = addDays(today, -364);
+  // Patients' refills' own rule (reorders.ts reads this file, so it is loaded here, when asked).
+  const { refillCtes } = await import("./reorders");
+  const [states, bought] = await Promise.all([
+    rows<{ id: number; state: string }>(
+      db,
+      sql`with ${refillCtes(sql`select c.id from customer c where c.id in (${list})`, today)} select cid::int as id, state from st`,
+    ),
+    rows<{ id: number; year: number; agency: string | null }>(
+      db,
+      sql`select c.id::int as id,
+          (coalesce((select sum(o.total) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')
+              and (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date >= ${yearAgo}::date), 0)
+            + coalesce((select sum(p.total) from past_order p where p.customer_id = c.id and p.status <> 'void'
+              and p.ordered_on >= ${yearAgo}::date), 0))::float8 as year,
+          coalesce(
+            (select o.source from sales_order o where o.customer_id = c.id and o.order_type = 'gl' and o.status not in ('draft', 'cancelled')
+              order by coalesce(o.submitted_at, o.created_at) desc limit 1),
+            (select p.source from past_order p where p.customer_id = c.id and p.status <> 'void'
+              and p.source in (${sql.join(GL_SOURCES.map((one) => sql`${one}`), sql`, `)}) order by p.ordered_on desc limit 1)) as agency
+        from customer c where c.id in (${list})`,
+    ),
+  ]);
+  const stateOf = new Map(states.map((one) => [one.id, one.state as NonNullable<CustomerRow["refill"]>]));
+  return bought.map((one) => ({
+    id: one.id,
+    refill: stateOf.get(one.id) ?? null,
+    year: one.year,
+    agency: one.agency ? (AGENCY_SHORT[one.agency.toLowerCase()] ?? one.agency) : null,
+  }));
+}
+
 /** PATIENT_DOCTOR's answer as the row says it. */
 function patientDoctor(json: string | null): CustomerRow["doctor"] {
   if (!json) return null;
@@ -503,6 +543,10 @@ export async function listCustomers(
         )
       : [];
 
+  // The Directory's Patients (30 Nov): each patient's refill (Patients' refills' own rule), what
+  // they bought in the 12 months and their letter's agency, for the page's patients only.
+  const patientIds = list.filter((row) => row.kind === "patient").map((row) => row.id);
+  const extras = new Map((await patientExtras(db, patientIds, today)).map((one) => [one.id, one]));
   return {
     can: customerCan(me),
     kinds: CUSTOMER_KINDS,
@@ -517,7 +561,15 @@ export async function listCustomers(
     rows: list.map(({ leadArea: lead, doctorJson, rx, ...row }) => ({
       ...row,
       hq: hqOfCustomer({ ...row, leadArea: lead }),
-      ...(row.kind === "patient" ? { doctor: patientDoctor(doctorJson), rx: Boolean(rx) } : {}),
+      ...(row.kind === "patient"
+        ? {
+            doctor: patientDoctor(doctorJson),
+            rx: Boolean(rx),
+            refill: extras.get(row.id)?.refill ?? null,
+            year: extras.get(row.id)?.year ?? 0,
+            agency: extras.get(row.id)?.agency ?? null,
+          }
+        : {}),
     })),
     byRep: [...byRep, ...pickedRep].filter((row) => !row.none).map(({ none: _none, ...row }) => row),
     unassigned: byRep.find((row) => row.none)?.count ?? 0,

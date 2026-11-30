@@ -620,6 +620,13 @@ export type CustomerRow = {
   doctor?: { id: number | null; name: string; way: "referral" | "dispense" | null } | null;
   /** A patient's prescription on file (their papers, or one attached to any of their orders). */
   rx?: boolean;
+  /** A patient's refill, as Patients' refills reads it (the same rule): on time ("ok"), soon, due,
+   *  late, at risk, lost; none with no order in two years (the Directory's Patients, 30 Nov). */
+  refill?: "ok" | ReorderState | null;
+  /** What a patient bought in the 12 months (their own orders here and in Zoho), centavos. */
+  year?: number;
+  /** A patient's guarantee-letter agency (DSWD, PCSO…) on their latest letter order. */
+  agency?: string | null;
 };
 
 export type CustomerList = {

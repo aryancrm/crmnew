@@ -39,7 +39,7 @@ const DEFAULT_GAP = 28;
  *  The gaps are between the days they bought; the last order is one order (29 Nov, the full check:
  *  "Last order 29 Nov · ₱120" was two ₱60 orders of one day added up): the latest placed, its own
  *  amount and medicines (`lastOrigin`, `lastRef`), and `orders` counts orders, as their page does. */
-const refillCtes = (who: SQL, today: string) => sql`days as (
+export const refillCtes = (who: SQL, today: string) => sql`days as (
       select x.cid, x.day as d, x.at, x.total, x.origin, x.ref from ${countBothOrders(who)} x
     ),
     dd as (select cid, d from days group by cid, d),

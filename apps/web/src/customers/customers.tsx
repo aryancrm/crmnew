@@ -868,9 +868,39 @@ function PatientDoctor({ row, link = false }: { row: CustomerRow; link?: boolean
       >
         {row.rx ? "Prescription on file" : "No prescription yet"}
       </span>
+      {/* The Directory's Patients (30 Nov): the refill as Patients' refills reads it, the 12 months'
+          buying, the letter's agency. */}
+      {row.refill && (
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${REFILL_TONE[row.refill]}`}>
+          Refill {REFILL_WORD[row.refill]}
+        </span>
+      )}
+      {row.agency && (
+        <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
+          {row.agency} letter
+        </span>
+      )}
+      {row.year ? <span className="shrink-0 text-[11px] text-slate-500">{shortPeso(row.year)} in 12 months</span> : null}
     </div>
   );
 }
+
+const REFILL_WORD: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "on time",
+  soon: "soon",
+  due: "due now",
+  late: "late",
+  at_risk: "at risk",
+  lost: "lost",
+};
+const REFILL_TONE: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  soon: "bg-sky-50 text-sky-800 ring-sky-200",
+  due: "bg-amber-50 text-amber-800 ring-amber-200",
+  late: "bg-orange-50 text-orange-800 ring-orange-200",
+  at_risk: "bg-rose-50 text-rose-700 ring-rose-200",
+  lost: "bg-slate-100 text-slate-600 ring-slate-200",
+};
 
 /** A customer kind's pill in a bold colour with white words, as the order cards (27 Nov). */
 const KIND_SOLID: Record<string, string> = {

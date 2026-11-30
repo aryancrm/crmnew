@@ -212,15 +212,16 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
     const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
     // Named as the page and his Home's card name them (29 Nov, the full check).
     // The Directory's Doctors first (30 Nov), then his customers and the refills.
-    expect(lookUp?.items.slice(0, 3).map((one) => [one.label, one.to])).toEqual([
+    expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
       ["Doctors", "/rx/doctors"],
+      ["Patients", "/customers?kind=patient"],
       ["Doctors & patients", "/customers"],
       ["Patients' refills", "/to-call?kind=patient"],
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
-    expect(lookUp?.items[2]?.badge).toBeUndefined();
+    expect(lookUp?.items[3]?.badge).toBeUndefined();
     // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
-    expect(lookUp?.items[3]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
+    expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {
