@@ -13,6 +13,7 @@ import { hqOf } from "../team/hq-name";
 import type { HospitalCard, HospitalChoice, HospitalJoins, Me } from "../types";
 import { businessOfPlace, inMyPlaces } from "./holders";
 import { hospitalByCode } from "./hospitals";
+import { hospitalBefore, hospitalsBefore } from "./hospitals-zoho";
 
 /** Who reads a hospital's card: as for who holds the places. */
 const READERS = ["ceo", "admin", "management", "team_lead", "manager"] as const;
@@ -35,6 +36,7 @@ async function mayJoin(db: Database, me: Me, town: string): Promise<boolean> {
  *  dots: everyone signed in. */
 export async function hospitalJoins(db: Database): Promise<HospitalJoins> {
   return {
+    before: hospitalsBefore(),
     rows: await rows<HospitalJoins["rows"][number]>(
       db,
       sql`select registry_code as code, customer_id::int as "customerId" from hospital_join where ended_at is null`,
@@ -77,6 +79,7 @@ export async function hospitalCard(db: Database, me: Me, code: string): Promise<
     code: hospital.code,
     ours: ours ? (({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.holder) : null }))(ours) : null,
     history,
+    before: hospitalBefore(hospital.code),
     can: { join: await mayJoin(db, me, hospital.town) },
   };
 }

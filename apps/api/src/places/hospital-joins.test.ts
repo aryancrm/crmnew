@@ -105,6 +105,20 @@ describe("a registry hospital and our customer (30 Nov)", () => {
     expect(history[1]).toMatchObject({ by: "Vanessa", endedBy: "Naresh" });
   });
 
+  it("shows who sold a hospital in Zoho before this CRM, and the map's colours (30 Nov)", async () => {
+    // De Los Santos Medical Center: sold by Javed's RX | E. RODRIGUEZ (Eloisa Villanda).
+    const card = await read<HospitalCard>("naresh", "/api/places/hospital/3191");
+    expect(card.before?.sellers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ seller: "RX | E. RODRIGUEZ", business: "Prescription Business", person: "Eloisa Villanda" })]),
+    );
+    expect(card.before?.invoices).toBeGreaterThan(0);
+    // A hospital that never bought there has none.
+    expect((await read<HospitalCard>("naresh", `/api/places/hospital/${PASAY_HOSPITAL}`)).before).toBeNull();
+    const joins = await read<HospitalJoins>("naresh", "/api/places/hospital-joins");
+    expect(joins.before.length).toBeGreaterThan(150);
+    expect(joins.before.every((one) => !("total" in one))).toBe(true);
+  });
+
   it("shows how our customer buys: 12 months' sales without VAT, invoices, the last one, not paid yet", async () => {
     const [rep] = await rows<{ id: number; seat: number }>(
       db,

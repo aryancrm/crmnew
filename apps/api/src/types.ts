@@ -9065,8 +9065,19 @@ export type HospitalList = {
 export type MyPlaces = {
   seats: { seatId: number; hq: string; business: string | null; acting: boolean; places: string[] }[];
 };
-/** The registry hospitals joined to our own customers (open joins only). */
-export type HospitalJoins = { rows: { code: string; customerId: number }[] };
+/** A registry hospital's sales in Zoho, before this CRM (to 16 Nov 2026): who sold, how much. */
+export type HospitalBefore = {
+  names: string[];
+  invoices: number;
+  /** Centavos, as Zoho's invoices total them. */
+  total: number;
+  first: string | null;
+  last: string | null;
+  sellers: { seller: string | null; business: string | null; person: string | null; hq: string | null; total: number }[];
+};
+/** The registry hospitals joined to our own customers (open joins only), and who sold to each in
+ *  Zoho before this CRM (the businesses only, for the map's colours). */
+export type HospitalJoins = { rows: { code: string; customerId: number }[]; before: { code: string; business: string | null }[] };
 /** A city or town found by the picker's search, and what an old typed town reads as. */
 export type PlaceFound = { code: string; name: string; within: string };
 /** One registry hospital opened on the map: whether it is our customer and how it buys. */
@@ -9093,6 +9104,8 @@ export type HospitalCard = {
   } | null;
   /** Each join and its end, newest first. */
   history: { customer: string; by: string; at: string; endedAt: string | null; endedBy: string | null }[];
+  /** Its sales in Zoho before this CRM (30 Nov: "mark which hospitals were Javed's, which MedRep's"). */
+  before: HospitalBefore | null;
   /** The CEO, Management, the Admin, or the head of the business holding its town. */
   can: { join: boolean };
 };

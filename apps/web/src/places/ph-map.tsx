@@ -139,6 +139,11 @@ export function PhilippinesMapPage() {
     enabled: Boolean(me),
   });
   const oursCodes = useMemo(() => new Set((joins.data?.rows ?? []).map((one) => one.code)), [joins.data]);
+  // Who sold each hospital the most in Zoho before this CRM (30 Nov: "mark which were Javed's").
+  const [colourBefore, setColourBefore] = useState(false);
+  const beforeOf = useMemo(() => new Map((joins.data?.before ?? []).map((one) => [one.code, one.business])), [joins.data]);
+  /** A seller no longer on the chart; a hospital that never bought there. */
+  const EARLIER = "#475569";
   /** The hospital opened in the list (from the search or pressed). */
   const [hospitalCode, setHospitalCode] = useState<string | null>(null);
   const shownMode: Mode = canRead && holders.data ? mode : "regions";
@@ -146,6 +151,14 @@ export function PhilippinesMapPage() {
     () => new Map((holders.data?.businesses ?? []).map((one, at) => [one.id, BUSINESS_COLOURS[at % BUSINESS_COLOURS.length] as string])),
     [holders.data],
   );
+  /** A hospital's colour by who sold it the most in Zoho: that business's, an earlier seller's grey,
+   *  white when it never bought there. */
+  const beforeColour = (code: string): string => {
+    if (!beforeOf.has(code)) return "#ffffff";
+    const name = beforeOf.get(code);
+    const business = holders.data?.businesses.find((one) => one.name === name);
+    return business ? (colourOf.get(business.id) ?? EARLIER) : EARLIER;
+  };
   /** A place's code and the codes above it, narrowest first. */
   const chainOf = (code: string): string[] => {
     const place = byCode.get(code);
@@ -387,7 +400,7 @@ export function PhilippinesMapPage() {
         type: "circle",
         source: "hospital-pins",
         paint: {
-          "circle-color": ["case", ["get", "ours"], "#be123c", "#ffffff"],
+          "circle-color": ["coalesce", ["get", "fill"], ["case", ["get", "ours"], "#be123c", "#ffffff"]],
           "circle-stroke-color": "#be123c",
           "circle-stroke-width": 2,
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["+", 3, ["get", "level"]], 13, ["+", 6, ["*", 2, ["get", "level"]]]],
@@ -544,7 +557,14 @@ export function PhilippinesMapPage() {
           if (at.province === provinceCode)
             pins.push({
               type: "Feature",
-              properties: { code: one.code, name: one.name, level: one.level ?? 1, ours: oursCodes.has(one.code) },
+              properties: {
+                code: one.code,
+                name: one.name,
+                level: one.level ?? 1,
+                ours: oursCodes.has(one.code),
+                // Coloured by who sold it the most in Zoho before this CRM, when asked (30 Nov).
+                ...(colourBefore ? { fill: beforeColour(one.code) } : {}),
+              },
               geometry: { type: "Point", coordinates: one.at },
             });
           continue;
@@ -562,7 +582,7 @@ export function PhilippinesMapPage() {
           .map(([code, n]) => ({ type: "Feature", properties: { code, count: n }, geometry: { type: "Point", coordinates: points[code] } })),
       }),
     );
-  }, [ready, hospitals.data, byCode, showHospitals, regionCode, provinceCode, oursCodes]);
+  }, [ready, hospitals.data, byCode, showHospitals, regionCode, provinceCode, oursCodes, colourBefore, joins.data, holders.data]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -722,6 +742,30 @@ export function PhilippinesMapPage() {
               Not ours yet
             </span>
             {!province && <span className="text-slate-400">· open a province: each hospital</span>}
+          </span>
+        )}
+        {showKey && showHospitals && canRead && (
+          <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
+            <input type="checkbox" checked={colourBefore} onChange={(event) => setColourBefore(event.target.checked)} className="size-3.5 accent-slate-700" />
+            Colour hospitals by who sold them before (Zoho, to 16 Nov)
+          </label>
+        )}
+        {showKey && showHospitals && canRead && colourBefore && holders.data && (
+          <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600">
+            {holders.data.businesses.map((one) => (
+              <span key={one.id} className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-full" style={{ background: colourOf.get(one.id) }} aria-hidden="true" />
+                {one.name}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2.5 rounded-full" style={{ background: EARLIER }} aria-hidden="true" />
+              An earlier seller
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2.5 rounded-full border border-slate-400 bg-white" aria-hidden="true" />
+              Never bought
+            </span>
           </span>
         )}
       {showKey && seller && (
@@ -1376,6 +1420,32 @@ function HospitalPanel({
           ) : (
             <p className="font-semibold">Not our customer yet</p>
           )}
+        </div>
+      )}
+      {/* Before this CRM (30 Nov: "mark which hospitals were Javed's, which MedRep's"). */}
+      {canRead && card.data?.before && (
+        <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[12.5px] text-slate-700">
+          <p className="font-semibold text-slate-900">
+            Before this CRM (Zoho): {peso(card.data.before.total)} · {words(card.data.before.invoices, "invoice", "invoices")}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {card.data.before.first && card.data.before.last ? `${dayLabel(card.data.before.first)} to ${dayLabel(card.data.before.last)}` : ""}
+            {card.data.before.names.length ? ` · as “${card.data.before.names.join("”, “")}”` : ""}
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {card.data.before.sellers.map((one) => (
+              <li key={one.seller ?? "none"} className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1">
+                  <b className="font-semibold">{one.person ?? one.seller ?? "No seller named"}</b>
+                  <span className="text-slate-500">
+                    {one.person && one.seller ? ` · ${one.seller}` : ""}
+                    {one.business ? ` · ${one.business}` : one.seller ? " · not on the chart today" : ""}
+                  </span>
+                </span>
+                <span className="shrink-0 tabular-nums">{peso(one.total)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
