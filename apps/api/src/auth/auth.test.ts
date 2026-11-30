@@ -197,7 +197,7 @@ describe("a one-time password", () => {
     ).toEqual([{ change: true, pending: false }]);
   });
 
-  it("is what the Admin gives (docs/PLAN.md 33); HR gives none", async () => {
+  it("is what the Admin gives (docs/PLAN.md 34); HR gives none", async () => {
     const hr = await signIn("helen");
     const admin = await signIn("admin");
     expect((await post(`/api/hr/people/${await idOf("ryan")}/login`, { password: "given-by-hr-1" }, hr)).status).toBe(403);

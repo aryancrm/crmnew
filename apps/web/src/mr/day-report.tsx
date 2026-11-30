@@ -4,7 +4,7 @@
 // reason, then the remark and "Send the day report and stop working". The team lead marks it seen.
 
 import type { DayReport, MissReason } from "@2mg/api/mr";
-import { MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
+import { ENDED_BY_ITSELF, MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -57,8 +57,15 @@ export function MrDayReportPage() {
         <Box title="Attendance">
           <Grid>
             <Item label="Start">{clockOf(s.startedAt)} <PlaceLink place={s.startPlace} /></Item>
-            <Item label="End">{s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}</Item>
-            <Item label="Hours worked">{minutesWords(data.workedMinutes)}{s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}</Item>
+            {/* Not stopped: it ended by itself at midnight, its hours to the last thing done that day
+                (Aryan, 29 Nov: "it simply turns off by itself at midnight"). */}
+            <Item label="End">
+              {s.endedByItself ? ENDED_BY_ITSELF : s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}
+            </Item>
+            <Item label="Hours worked">
+              {minutesWords(data.workedMinutes)}
+              {data.workedTo ? ` (to the last thing done, ${clockOf(data.workedTo)})` : s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}
+            </Item>
             <Item label="Working location">{WORK_WORDS[s.workType]}{s.workNote ? ` (${s.workNote})` : ""}{s.cities.length ? ` · ${s.cities.join(", ")}` : ""}</Item>
             {s.workingWith.length > 0 && <Item label="Working with">{s.workingWith.map((one) => one.name).join(", ")}</Item>}
           </Grid>

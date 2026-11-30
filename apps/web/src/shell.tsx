@@ -38,7 +38,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
@@ -48,6 +48,7 @@ import { ME, onlineDesk, useMe } from "./auth";
 import { SignedOut } from "./account/signed-out";
 import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
+import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
@@ -81,6 +82,8 @@ export function Shell() {
   const navigate = useNavigate();
   // Nothing else is asked for until they have chosen their own password.
   const ready = Boolean(me.data && !me.data.mustChangePassword);
+  // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
+  const namesRead = useAreaNames(ready);
   useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();
@@ -371,7 +374,8 @@ export function Shell() {
           {location.pathname !== "/" && !OWN_BACK.some((test) => test.test(location.pathname)) && (
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
-          <Outlet />
+          {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
+          {namesRead ? <Outlet /> : null}
           <UndoConfirmBar />
           <Toasts />
         </main>
@@ -531,11 +535,43 @@ function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""):
   return best.trail;
 }
 
-/** A small round ‹ (to the page before, else Home) and where the page sits. */
+/** The same words, whatever their spaces and capitals. */
+const sameWords = (one: string, other: string) =>
+  one.replace(/\s+/g, " ").trim().toLowerCase() === other.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The trail as shown: its last part left out when the page's own title says the same. */
+export const trailShown = (trail: string[], title: string | null): string[] => {
+  const last = trail[trail.length - 1];
+  return last !== undefined && title !== null && sameWords(last, title) ? trail.slice(0, -1) : trail;
+};
+
+/** The open page's own title (its first heading), read as the page draws it: it comes after the
+ *  page's data, and changes with the page. */
+function usePageTitle(near: RefObject<HTMLElement | null>): string | null {
+  const [title, setTitle] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const page = near.current?.parentElement;
+    if (!page) return;
+    const read = () => setTitle(page.querySelector("h1")?.textContent ?? null);
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(page, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [near]);
+  return title;
+}
+
+/** A small round ‹ (to the page before, else Home) and where the page sits. The page's own title
+ *  isn't said twice: the trail's last part is left out when the title right under it says the same
+ *  (29 Nov, the office pages' check: "Speed" over Speed, "Calls" over Calls, "Shipments" over
+ *  Shipments). */
 function PageBack({ trail }: { trail: string[] }) {
   const navigate = useNavigate();
+  const self = useRef<HTMLElement>(null);
+  const shown = trailShown(trail, usePageTitle(self));
   return (
     <nav
+      ref={self}
       aria-label="Where you are"
       className="mb-3 flex flex-wrap items-center gap-1 text-xs text-slate-500 print:hidden"
     >
@@ -550,10 +586,10 @@ function PageBack({ trail }: { trail: string[] }) {
       >
         <ChevronLeft className="size-4" />
       </button>
-      {trail.map((part, n) => (
+      {shown.map((part, n) => (
         <span key={part} className="flex items-center gap-1">
           {n > 0 && <ChevronRight className="size-3" />}
-          <span className={n === trail.length - 1 ? "font-semibold text-slate-700" : ""}>
+          <span className={n === shown.length - 1 ? "font-semibold text-slate-700" : ""}>
             {part}
           </span>
         </span>
@@ -1092,7 +1128,7 @@ function Account({ me, role }: { me: Me; role: string }) {
       >
         <span className="relative">
           <Avatar person={me} />
-          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 33). */}
+          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
           {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
             <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
           )}

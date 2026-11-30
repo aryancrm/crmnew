@@ -550,7 +550,7 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
             </Label>
           </div>
         </Section>
-        {/* The login is the Admin's (docs/PLAN.md 33): HR gives the joiner an account the Admin made. */}
+        {/* The login is the Admin's (docs/PLAN.md 34): HR gives the joiner an account the Admin made. */}
         <Section title="Their account">
           <Label text="Account the Admin made *" error={at("accountId")}>
             <select

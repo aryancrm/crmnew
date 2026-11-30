@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Dialog, PageState, useAction } from "../ui";
+import { Dialog, dayLabel, PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
 import { medicineLabel } from "../inventory/names";
 
@@ -202,7 +202,7 @@ export function ComplaintsPage() {
               </span>
               <span className="min-w-0 flex-1 truncate text-sm text-slate-700">{row.description}</span>
               <span className={`text-xs ${row.late ? "font-semibold text-rose-700" : "text-slate-500"}`}>
-                {row.status === "closed" ? "Closed" : `${row.status === "investigating" ? "Looking into it" : "Open"} · due ${row.dueOn}`}
+                {row.status === "closed" ? "Closed" : `${row.status === "investigating" ? "Looking into it" : "Open"} · due ${dayLabel(row.dueOn)}`}
               </span>
             </summary>
             <div className="mt-3 grid gap-1 text-sm text-slate-700 sm:grid-cols-2">

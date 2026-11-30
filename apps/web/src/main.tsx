@@ -56,12 +56,11 @@ import { AboutRoute } from "./portal/about-page";
 import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
 import { MessagesPage } from "./messages/messages";
-import { Payments, Refunds } from "./finance/money";
 import { Moves } from "./inventory/moves";
 import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
-import { CompanyMapPage } from "./company/map";
+import { PhilippinesMapPage } from "./places/ph-map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -79,8 +78,8 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
-import { OwedReport } from "./finance/owed";
-import { CollectPage } from "./finance/collect";
+import { MoneyToCollectPage } from "./finance/collect";
+import { MoneyReceivedPage } from "./finance/received";
 import { DeskPersonPage } from "./desk/person";
 import { DeskReportPage } from "./desk/report";
 import { PayRatesPage, PayrollMonthPage, PayrollPage } from "./hr/payroll";
@@ -96,7 +95,8 @@ import { NewPurchaseOrder, PurchaseOrderPage, PurchaseOrdersPage } from "./buyin
 import { VendorPage as BuyingVendor, VendorsPage as BuyingVendors } from "./buying/vendors";
 import { ChannelsReport, Reports } from "./company/reports";
 import { CustomReportPage } from "./company/custom-report";
-import { Returns } from "./orders/all-returns";
+import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
+import { RefundsAndReturns } from "./finance/refunds";
 import { SalesOrderPage } from "./orders/sales-order";
 import { CustomerPoPage } from "./orders/purchase-order";
 import { SettingsPage } from "./admin/settings";
@@ -207,11 +207,14 @@ createRoot(root).render(
             <Route index element={<BooksIndex />} />
             <Route path="home" element={<BooksHome />} />
             <Route path="finance/checks" element={<InBooks><OrdersToCheck key="books-finance" desk="finance" /></InBooks>} />
-            <Route path="finance/owed" element={<InBooks><OwedReport /></InBooks>} />
+            {/* Finance's own pages inside Books, the same pages as on Finance's menu (29 Nov, Finance
+                rebuilt): Customers Owe is Money to collect by customer, CRM Payments Money received,
+                Refunds Owed and Returns the one Refunds & returns. */}
+            <Route path="finance/owed" element={<InBooks><ByCustomer><MoneyToCollectPage /></ByCustomer></InBooks>} />
             <Route path="finance/invoices" element={<InBooks><Invoices /></InBooks>} />
-            <Route path="finance/payments" element={<InBooks><Payments /></InBooks>} />
-            <Route path="finance/refunds" element={<InBooks><Refunds /></InBooks>} />
-            <Route path="finance/returns" element={<InBooks><Returns /></InBooks>} />
+            <Route path="finance/payments" element={<InBooks><MoneyReceivedPage /></InBooks>} />
+            <Route path="finance/refunds" element={<InBooks><RefundsAndReturns key="books-refunds" start="refunds" /></InBooks>} />
+            <Route path="finance/returns" element={<InBooks><RefundsAndReturns key="books-returns" start="all" /></InBooks>} />
             <Route path="vendors/new" element={<NewVendorPage />} />
             <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
             <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
@@ -297,16 +300,20 @@ createRoot(root).render(
             <Route path="orders/:id/address" element={<AddressSlip />} />
             <Route path="invoices" element={<Invoices />} />
             <Route path="invoices/:id" element={<Invoice />} />
-            <Route path="payments" element={<Payments />} />
-            <Route path="owed" element={<OwedReport />} />
-            <Route path="collect" element={<CollectPage />} />
+            {/* Finance's old addresses (29 Nov, Finance rebuilt): /payments, /owed, /collect,
+                /finance/prepaid and /refunds, each on to its new place with its filter kept
+                (finance/old-addresses.tsx). */}
+            {oldFinanceRoutes()}
+            {/* Money to collect (once Due payments and Customers owe) and Money received (once Payments
+                received and Due payments' Collected), FA's pages. */}
+            <Route path="finance/collect" element={<MoneyToCollectPage />} />
+            <Route path="finance/received" element={<MoneyReceivedPage />} />
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
-            <Route path="finance/prepaid" element={<OrdersToCheck key="prepaid" desk="finance" terms="advance" title="Prepaid orders" />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
-            <Route path="refunds" element={<Refunds />} />
             <Route path="finance/mine" element={<MyConfirmations />} />
-            <Route path="returns" element={<Returns />} />
+            {/* Refunds & returns: the returns by where they stand and the money to give back, one page. */}
+            <Route path="returns" element={<RefundsAndReturns />} />
             <Route path="decisions" element={<DecisionsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="inventory/trace" element={<BatchTracePage />} />
@@ -349,7 +356,9 @@ createRoot(root).render(
             <Route path="team-scores" element={<TeamScoresPage />} />
             <Route path="team" element={<TeamSalesPage />} />
             <Route path="company" element={<OrgChartPage />} />
-            <Route path="company/map" element={<CompanyMapPage />} />
+            {/* The old map of the HQs' typed towns gave way to the Philippines map (30 Nov). */}
+            <Route path="company/map" element={<Navigate to="/places" replace />} />
+            <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />

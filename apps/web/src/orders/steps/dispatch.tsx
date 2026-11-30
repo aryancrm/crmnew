@@ -25,6 +25,9 @@ export function DispatchStep({
   const { order, can } = data;
   const me = useMe().data;
   const left = Boolean(order.packedAt) || ["shipped", "completed"].includes(order.status);
+  // The warehouse is said once, on "Packed … from …": a column of it on every row only when a batch
+  // came from another (it pushed the pieces off a phone, 29 Nov, R6).
+  const otherPlace = data.picks.some((pick) => pick.warehouse !== order.warehouse);
   return (
     <StepPanel
       number={n ?? 4}
@@ -65,17 +68,25 @@ export function DispatchStep({
                 <th>In the box</th>
                 <th>Batch</th>
                 <th>Expires</th>
-                <th>From</th>
+                {otherPlace && <th>From</th>}
                 <th className="num">Pieces</th>
               </tr>
             </thead>
             <tbody>
               {data.picks.map((pick) => (
                 <tr key={pick.id}>
-                  <td className="font-semibold">{pick.medicine}</td>
+                  {/* A free line is named so beside its paid line of the same medicine and batch, as the
+                      Pack window and Dispatch's cards say it, where the phone shows it (29 Nov, R6: two
+                      identical rows "AnnaGet 1mg BT25439B … 130"). */}
+                  <td className="font-semibold">
+                    {pick.medicine}
+                    {data.items.some((item) => item.id === pick.itemId && item.free) && (
+                      <span className="ml-1.5 text-[12px] font-semibold text-emerald-700">free</span>
+                    )}
+                  </td>
                   <td className="font-mono">{pick.batchNo}</td>
                   <td className="whitespace-nowrap">{dayLabel(pick.expiresOn)}</td>
-                  <td className="whitespace-nowrap">{pick.warehouse}</td>
+                  {otherPlace && <td className="whitespace-nowrap">{pick.warehouse}</td>}
                   <td className="num whitespace-nowrap">{count(pick.qty)}</td>
                 </tr>
               ))}

@@ -93,7 +93,7 @@ describe("HR's trail", () => {
 
   it("writes down a login changed by the Admin, leaving and coming back", async () => {
     const marco = ids.marco as number;
-    // Logins are the Admin's (docs/PLAN.md 33): HR's trail still says the login changed.
+    // Logins are the Admin's (docs/PLAN.md 34): HR's trail still says the login changed.
     expect((await send("helen", `/api/hr/people/${marco}/login`, { email: "marco.new@2mginc.com" })).status).toBe(403);
     expect((await send("admin", `/api/admin/accounts/${marco}/email`, { email: "marco.new@2mginc.com" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/left`, { reason: "Resigned" })).status).toBe(200);

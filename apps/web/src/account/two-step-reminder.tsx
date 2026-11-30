@@ -1,4 +1,4 @@
-// The two-step sign-in reminder (docs/PLAN.md 33, 29 Nov: "2FA is not required, it has persistent
+// The two-step sign-in reminder (docs/PLAN.md 34, 29 Nov: "2FA is not required, it has persistent
 // notifs and buttons"). Until a person turns it on, a slim note sits over every page with a button
 // to set it up; "Later" hides it for this browser's day, and it comes back the next day. Not on a
 // desk's shared screen (nobody's own account) nor while looking as someone.

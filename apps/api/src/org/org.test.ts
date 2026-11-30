@@ -86,7 +86,7 @@ describe("the company's tree", () => {
     expect((await me("sarla")).reportsTo?.name).toBe("Naresh");
     // Only the CEO and the Admin change the tree.
     expect((await get("daniel", "/api/org")).status).toBe(403);
-    // HR changes the chart; the Admin and the CEO read it (docs/PLAN.md 33).
+    // HR changes the chart; the Admin and the CEO read it (docs/PLAN.md 34).
     expect((await read<OrgTree>("helen", "/api/org")).can.change).toBe(true);
     expect((await read<OrgTree>("admin", "/api/org")).can.change).toBe(false);
   });
@@ -300,7 +300,7 @@ describe("the company's tree", () => {
     );
     expect(sold?.seatId).toBe(ryanSeat?.id);
 
-    // Nobody marks themselves as left; leavers are HR's (docs/PLAN.md 33), and HR can't remove the CEO.
+    // Nobody marks themselves as left; leavers are HR's (docs/PLAN.md 34), and HR can't remove the CEO.
     const naresh = await me("naresh");
     const helen = await me("helen");
     expect((await send("helen", `/api/org/people/${helen.id}/leave`, {})).status).toBe(400);

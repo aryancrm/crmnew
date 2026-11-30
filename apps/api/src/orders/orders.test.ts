@@ -134,9 +134,9 @@ describe("placing an order", () => {
     expect(detail.stages[0]).toMatchObject({ key: "created" });
     expect(detail.stages[0]?.at).not.toBeNull();
     expect(detail.stages[1]?.at).toBeNull();
-    // The customer pays in advance and no proof is attached yet: Management is told; and it
-    // reads the MedRep's note.
-    expect(detail.findings.map((finding) => finding.kind)).toEqual(["note", "papers"]);
+    // The customer pays in advance and no proof is attached yet: Management is told. The customer
+    // remarks are on the order as written, no finding (29 Nov, R5).
+    expect(detail.findings.map((finding) => finding.kind)).toEqual(["papers"]);
     // Ryan may not approve his own order; Management may.
     expect(detail.can.approve).toBe(false);
     expect((await order("sarla", made.body.id)).can).toMatchObject({
@@ -364,7 +364,7 @@ describe("what Management does with an order", () => {
     detail = await order("sarla", id);
     expect(detail.order.status).toBe("finance_check");
     expect(detail.order.approvedBy).toBe("Sarla");
-    expect(detail.events.some((event) => event.message === "Customer & licence: approved by Sarla.")).toBe(true);
+    expect(detail.events.some((event) => event.message === "Customer & papers: approved by Sarla.")).toBe(true);
     // Gone on: nothing left to approve here.
     expect((await post("sarla", `/api/orders/${id}/checks/price`, {})).status).toBe(409);
     // Undone: back with Management, its checks looked at afresh.

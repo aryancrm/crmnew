@@ -218,8 +218,8 @@ export function mrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
           })
           .nullish(),
         nature: z.enum(NATURES as [string, ...string[]]).nullish(),
-        outcome: z.enum(OUTCOMES as [string, ...string[]], { message: "Say what came of the call." }),
-        productive: z.enum(PRODUCTIVES as [string, ...string[]], { message: "Say whether the call was productive." }),
+        outcome: z.enum(OUTCOMES as [string, ...string[]], { message: "Say what came of the visit." }),
+        productive: z.enum(PRODUCTIVES as [string, ...string[]], { message: "Say whether the visit was productive." }),
         feedback: text(1000),
         notes: text(1000),
         chanceAmount: z.number().int().positive().nullish(),

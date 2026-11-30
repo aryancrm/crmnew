@@ -6,7 +6,9 @@
 import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { type Database, rows } from "../db/index";
+import { glAgencySql, glOrderSql } from "../finance/dues";
 import { vatSplit } from "../finance/rules";
+import { agencyShort, letterWay } from "./divisions";
 import { type Env, idParam } from "../http";
 import { day } from "../inventory/service";
 import { SOURCE_LABEL } from "../online/rules";
@@ -59,6 +61,8 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
     terms: PaymentTerms;
     days: number | null;
     agreed: string | null;
+    /** A guarantee letter's order: its agency's code ("" unnamed). */
+    letter: string | null;
     expectedOn: string | null;
     customerPo: string | null;
     method: "courier" | "rider" | "pickup" | null;
@@ -84,6 +88,7 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
         c.address as "customerAddress", c.city as "customerCity", o.delivery_address as "deliveryAddress", o.receiver,
         ${day("(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')")} as "orderDate", o.payment_terms as terms,
         o.payment_days::int as days, o.payment_term as agreed, ${day("o.expected_on")} as "expectedOn",
+        case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as letter,
         o.customer_po as "customerPo", o.delivery_method as method, o.courier, rep.name as medrep, ch.code as channel,
         o.note, o.division, o.sub_division as "subDivision", o.headquarter, o.invoice_from as "invoiceFrom", doc.name as doctor,
         l.code as "leadCode", l.source as "leadSource", o.delivery_fee::int as "deliveryFee", o.total::int as total,
@@ -158,7 +163,8 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
       customer: o.customer,
       shipTo,
       orderDate: o.orderDate,
-      terms: termsLabel(o.terms, o.days, o.agreed),
+      // A guarantee letter is one way of paying, named so (29 Nov), never "Net 60".
+      terms: o.letter !== null ? letterWay(agencyShort(o.letter)) : termsLabel(o.terms, o.days, o.agreed),
       expectedOn: o.expectedOn,
       ref: o.customerPo,
       deliveryMethod: method,

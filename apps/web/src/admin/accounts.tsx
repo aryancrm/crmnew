@@ -1,4 +1,4 @@
-// Admin panel > Accounts (docs/PLAN.md 33, 29 Nov; the table, its ⋯ menu and its pages 30 Nov): the
+// Admin panel > Accounts (docs/PLAN.md 34, 29 Nov; the table, its ⋯ menu and its pages 30 Nov): the
 // Admin makes each account as an empty shell (a login and its one-time password); HR gives it to a
 // person with their record and seat. Here the Admin also changes a login, gives a new password,
 // signs an account out everywhere, resets its two-step sign-in, and opens its screen (to look, or to

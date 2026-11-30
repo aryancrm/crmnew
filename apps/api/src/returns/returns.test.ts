@@ -10,6 +10,7 @@ import { seedDemo } from "../seed";
 import { attachReceipt } from "../testing/receipt";
 import type {
   Catalogue,
+  OrderDashboard,
   OrderDetail,
   OrderReturns,
   RefundList,
@@ -169,6 +170,13 @@ describe("returns", () => {
     });
     expect(asked.status).toBe(200);
     const returnId = ((await asked.json()) as { id: number }).id;
+    // The menus count what their pages list (29 Nov, R5: Dispatch's "Returns to check" showed no
+    // count while one waited): Management's "Returns to approve" what waits for its word.
+    const menu = async (who: string) => (await read<OrderDashboard>(who, "/api/orders/dashboard")).attention;
+    const listed = async () => (await read<ReturnList>("sarla", "/api/returns")).counts;
+    expect((await menu("sarla")).returnsToApprove).toBeGreaterThan(0);
+    expect((await menu("sarla")).returnsToApprove).toBe((await listed()).requested);
+    expect((await menu("ryan")).returnsToApprove).toBe(0);
     // Only what is left can be asked again.
     expect(
       (await read<{ left: { left: number }[] }>("ryan", `/api/orders/${orderId}/returns`)).left[0]
@@ -186,8 +194,14 @@ describe("returns", () => {
     expect((await post("sarla", `/api/returns/${returnId}/decide`, { approve: true })).status).toBe(
       200,
     );
+    // Dispatch's "Returns to check" counts the goods coming back, as its page's "Goods to check" lists them.
+    const toCheck = (await menu("marco")).returnsToCheck;
+    expect(toCheck).toBeGreaterThan(0);
+    expect(toCheck).toBe((await listed()).approved);
+    expect((await menu("ryan")).returnsToCheck).toBe(0);
     const received = await post("marco", `/api/returns/${returnId}/receive`, take);
     expect(received.status).toBe(200);
+    expect((await menu("marco")).returnsToCheck).toBe(toCheck - 1);
     expect(((await received.json()) as { credit: number }).credit).toBe(5 * medicine.price);
     // Checked, back on the shelf; the bill waits for Management's credit (the hub's Refund press).
     expect(await onShelf()).toBe(shelf + 5);

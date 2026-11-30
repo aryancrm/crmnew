@@ -9,6 +9,7 @@ import { allow } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
 import type { DispatchBoard, DispatchCard, Me, PaperKind } from "../types";
+import { glAgencySql, glOrderSql } from "../finance/dues";
 import { DISPATCH_READ_ROLES, DISPATCH_ROLES } from "./rules";
 
 const LANE_SIZE = 100;
@@ -32,7 +33,9 @@ export async function dispatchBoard(db: Database, me: Me): Promise<DispatchBoard
       and i.total > i.paid limit 1) as collect,
     -- How it is paid (Aryan, 19 Nov: Dispatch sees which are COD, prepaid or on terms): the invoice as it stands.
     (select json_build_object('terms', i.terms, 'days', o.payment_days, 'payBy', to_char(o.pay_by, 'YYYY-MM-DD'),
-        'total', i.total, 'balance', i.total - i.paid, 'paid', i.status = 'paid', 'dueOn', to_char(i.due_on, 'YYYY-MM-DD'))
+        'total', i.total, 'balance', i.total - i.paid, 'paid', i.status = 'paid', 'dueOn', to_char(i.due_on, 'YYYY-MM-DD'),
+        -- A guarantee letter: one way of paying (29 Nov), its agency's code ("" unnamed), never late.
+        'letter', case when ${glOrderSql} then coalesce(${glAgencySql}, '') end)
       from invoice i where i.order_id = o.id and i.status <> 'cancelled' order by i.id desc limit 1) as pay,
     -- The cash on delivery Dispatch noted: how much and who has it.
     case when o.cod_collected is not null then json_build_object('amount', o.cod_collected, 'by', o.cod_collected_by,

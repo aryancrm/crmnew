@@ -1,5 +1,6 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
 import { companyKey, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
@@ -76,6 +77,7 @@ import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
 import { rxRoutes } from "./rx/routes";
+import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
 import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
@@ -207,6 +209,12 @@ export function createApp(db: Database, options: AppOptions) {
   app.get("/api/health", (c) => c.json({ ok: true, commit }));
   // Management's and Finance's waiting orders, each given to one of the desk's people: after
   // anything that may have moved an order, the new ones are shared out; the team on the screen.
+  // Areas named by their map places in map mode (the HQ switch, 30 Nov): this company's names in
+  // memory before the request names any area.
+  app.use("/api/*", async (_c, next) => {
+    await keepAreaNames(db).catch((error) => console.error("[area names]", error));
+    await next();
+  });
   app.use("/api/*", async (c, next) => {
     await next();
     const me = c.get("me");
@@ -723,7 +731,7 @@ export function createApp(db: Database, options: AppOptions) {
     return c.json({ me: looking });
   });
 
-  // ---- Acting through an account (docs/PLAN.md 33, 29 Nov): the Admin, looking as an account, types
+  // ---- Acting through an account (docs/PLAN.md 34, 29 Nov): the Admin, looking as an account, types
   // its own password again (and its two-step code when it has one on) and may then change things
   // through it, for a day at most, ended by 15 minutes without a press, a key or a scroll, by going
   // back or by signing out. The account's own password is never asked. Every change is written in
@@ -852,6 +860,7 @@ export function createApp(db: Database, options: AppOptions) {
   kpiRoutes(app, db, signedIn);
   sellerRoutes(app, db, signedIn);
   rxRoutes(app, db, signedIn);
+  placeRoutes(app, db, signedIn);
   b2cRoutes(app, db, signedIn);
   b2bRoutes(app, db, signedIn);
   clidpRoutes(app, db, signedIn);

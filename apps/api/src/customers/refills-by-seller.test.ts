@@ -8,6 +8,7 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
+import { whoIs } from "../auth/sessions";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
@@ -16,6 +17,7 @@ import { addPerson, projectOrg } from "../org/service";
 import { seedRxTeam } from "../rx/seed";
 import { seedDemo } from "../seed";
 import type { Me, NextRefills, Reorders } from "../types";
+import { nextRefills } from "./reorders";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -230,6 +232,62 @@ describe("the Sales Coach over the Online desk (29 Nov)", () => {
     const plain = await read<Reorders>("lara", "/api/my/reorders?state=due");
     expect(plain.rows.some((one) => one.kind === "patient")).toBe(false);
     expect(plain.scope.detail).toBe("My team's doctors and businesses, every seat under me");
+  });
+});
+
+describe("an Online desk agent's own list (Aryan, 29 Nov: each seller her own list)", () => {
+  it("says it is her own patients, not the desk's; her coach's heading as before", async () => {
+    const own = await read<Reorders>("odette", "/api/my/reorders?state=due");
+    expect(own.scope).toEqual({ label: "Online desk", detail: "My patients · Online desk" });
+    expect((await read<Reorders>("lara", "/api/my/reorders?state=due&kind=patient")).scope.detail).toBe(
+      "My team's patients, every seat under me",
+    );
+  });
+});
+
+describe("a head's own line opens its list (29 Nov: the Own line row opened none)", () => {
+  /** A line's customers in every state, counted as its By seller row counts them. */
+  const total = (one: Pick<Reorders["areas"][number], "ok" | "soon" | "due" | "late" | "atRisk" | "lost">) =>
+    one.ok + (one.soon ?? 0) + one.due + one.late + one.atRisk + one.lost;
+
+  it("opens by its seller: exactly the customers its row counts, the other lines left out", async () => {
+    const head = await read<Reorders>("rosa", "/api/my/reorders?state=due&kind=patient");
+    const own = head.areas.find((one) => one.sellerId === ids.rosa && one.areaId === null);
+    expect(own).toMatchObject({ area: "Own line", seller: "Rosa" });
+    if (!own) return;
+    const opened = await read<Reorders>("rosa", `/api/my/reorders?state=due&kind=patient&seller=${ids.rosa}`);
+    expect(opened.rows.map((one) => one.customerId)).toEqual([p.headOwn]);
+    expect(opened.rows[0]).toMatchObject({ seller: "Rosa", area: "Own line" });
+    // Its tabs count what the row counts, and its one line is the row.
+    expect(opened.counts.reduce((sum, one) => sum + one.customers, 0)).toBe(total(own));
+    expect(opened.areas).toEqual([own]);
+    expect(opened.handSet).toBe(own.handSet);
+  });
+
+  it("an HQ's row opened with its seller too is the same list as by its HQ", async () => {
+    for (const seller of ["kim", "odette"]) {
+      const byHq = await read<Reorders>("rosa", `/api/my/reorders?state=due&kind=patient&area=${areas[seller]}`);
+      const byLine = await read<Reorders>("rosa", `/api/my/reorders?state=due&kind=patient&area=${areas[seller]}&seller=${ids[seller]}`);
+      expect(byLine.rows.map((one) => one.customerId).sort(), seller).toEqual(byHq.rows.map((one) => one.customerId).sort());
+      expect(byLine.counts, seller).toEqual(byHq.counts);
+    }
+  });
+
+  it("its Next refills: the own line's days set by hand alone", async () => {
+    await db.execute(
+      sql`update customer set next_refill_on = ${addDays(todayManila(), 4)}::date, refill_set_by = ${ids.rosa}, refill_set_at = now()
+        where id = ${p.headOwn}`,
+    );
+    const token = decodeURIComponent((cookies.rosa as string).split("=").slice(1).join("="));
+    const rosa = (await whoIs(db, token)) as Me;
+    const line = await nextRefills(db, rosa, { kind: "patient", seller: ids.rosa });
+    expect(line.rows.map((one) => one.customerId)).toEqual([p.headOwn]);
+    // The whole list still has the others' too.
+    const all = await nextRefills(db, rosa, { kind: "patient" });
+    expect(all.rows.map((one) => one.customerId)).toEqual(expect.arrayContaining([p.headOwn, p.deskNext, p.kimNext]));
+    // And the row's Next refills count is that list.
+    const opened = await read<Reorders>("rosa", `/api/my/reorders?state=due&kind=patient&seller=${ids.rosa}`);
+    expect(opened.handSet).toBe(line.rows.length);
   });
 });
 

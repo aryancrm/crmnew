@@ -62,7 +62,7 @@ export function signedInWith(
     const me = token ? await whoIs(db, token) : null;
     if (!token || !me) throw new Refusal(401, "signed_out", "Sign in first.");
     // Looking as someone else is reading only: nothing is changed in their name, unless the Admin
-    // typed its own password again to act through the account (docs/PLAN.md 33).
+    // typed its own password again to act through the account (docs/PLAN.md 34).
     const reading = c.req.method === "GET" || c.req.method === "HEAD";
     const leaving = ["/api/auth/view/back", "/api/auth/logout"].includes(c.req.path);
     const acting = c.req.path.startsWith("/api/auth/act");
@@ -115,7 +115,7 @@ export const onlineDesk = (me: Me) => me.role === "online" || officeMedrep(me);
 export const may = (me: Me, roles: readonly Role[]) =>
   roles.includes(me.role) || (roles.includes("online") && officeMedrep(me));
 
-/** Looking as someone else, and not acting through their account (docs/PLAN.md 33): nothing is
+/** Looking as someone else, and not acting through their account (docs/PLAN.md 34): nothing is
  *  changed. The Admin acting after its own password again changes things as the account. */
 export const lookingOnly = (me: Me): boolean => Boolean(me.viewedBy) && !me.acting;
 

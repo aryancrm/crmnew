@@ -38,7 +38,7 @@ import type {
   SeatRequestInput,
 } from "../types";
 
-/** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 33, 29 Nov: "HR holds
+/** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 34, 29 Nov: "HR holds
  *  people and employee IDs"); the Admin does it by acting through HR's account, logged. */
 export const ORG_CHANGE_ROLES: Role[] = ["hr"];
 /** Who reads the whole chart: HR, the CEO (sees the business) and the Admin (opens anyone's screen
@@ -46,10 +46,10 @@ export const ORG_CHANGE_ROLES: Role[] = ["hr"];
 export const ORG_READ_ROLES: Role[] = ["hr", "ceo", "admin"];
 /** Who says yes or no to an ask for people: the CEO, and HR who builds it. */
 export const ORG_DECIDE_ROLES: Role[] = ["ceo", "hr"];
-/** A seed, a script or an accepted sign-up builds the chart as HR would (docs/PLAN.md 33): the name
+/** A seed, a script or an accepted sign-up builds the chart as HR would (docs/PLAN.md 34): the name
  *  on every line stays its own. */
 export const asHr = (me: Me): Me => (ORG_CHANGE_ROLES.includes(me.role) ? me : { ...me, role: "hr" });
-/** Accounts, logins and passwords: the Admin alone (docs/PLAN.md 33). */
+/** Accounts, logins and passwords: the Admin alone (docs/PLAN.md 34). */
 export const ACCOUNT_ROLES: Role[] = ["admin"];
 /** Office or field in words (docs/PLAN.md 29). */
 export const WORKS_WORDS: Record<SeatWorks, string> = { office: "From the office", field: "In the field" };
@@ -1602,6 +1602,9 @@ export async function menuUnits(
           union all
           select u.id, u.parent_id, s.level + 1, u.sort, u.name, s.top_id from org_unit u join shown s on u.parent_id = s.id
           where u.active and s.level < 8
+            -- The Patient Assistance Program is no team (Aryan, 30 Nov): how a guarantee-letter
+            -- order is processed; its person stays in the business's whole.
+            and not exists (select 1 from channel pc where pc.id = u.channel_id and pc.code = 'PAP')
         )
       select s.id::int as id, s.name, s.level::int as level, s.top_id::int as "topId", s.parent_id::int as "parentId",
         (select p.name from seat st join seat_holder h on h.seat_id = st.id and h.kind = 'holder' and ${inForce("h", today)}

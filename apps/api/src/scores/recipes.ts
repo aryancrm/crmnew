@@ -365,18 +365,35 @@ export const BIDDING: Recipe = {
   ],
 };
 
+// PAP brings orders by a guarantee letter; the orders are credited to the seller who sent the patient
+// (the MedRep or the Online desk), so sales, invoices and cancellations never measure PAP's own work
+// (Aryan, 29 Nov: "Fhaye's score needs another measure: how many"). Her card counts her own work, each
+// of her cases' steps this month, on equal interim weights until HR publishes PAP's card.
 export const PAP: Recipe = {
   key: "pap",
   label: "PAP",
   source: INTERIM,
   kpis: [
     {
-      key: "pap", label: "Guarantee letters received", how: "Guarantee letters received this month on my PAP cases", weight: 40, unit: "count", better: "high",
-      bands: countBands(40, [10, 6, 3, 1]),
+      key: "cases", label: "Cases worked", how: "My PAP cases I worked on this month: a note or a step of mine (applied, the letter, the order, the claim, the money marked)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [20, 12, 6, 2]),
     },
-    ist(30),
-    ocr(15),
-    nzsd(15),
+    {
+      key: "pap", label: "Guarantee letters received", how: "Guarantee letters received this month on my PAP cases", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "orders", label: "Letter orders placed", how: "Orders placed this month from my PAP cases (not cancelled)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "claims", label: "Claims sent", how: "Claims sent to the agency this month on my PAP cases", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "paid", label: "Claims paid", how: "My PAP cases whose agency paid this month (its money recorded by Finance)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
   ],
 };
 

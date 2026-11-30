@@ -11,7 +11,7 @@ import { creditedTo, inForce } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { Me, TargetList } from "../types";
 
-// Targets are the business's: the CEO's for everyone (not the Admin's since 1 Dec, docs/PLAN.md 33).
+// Targets are the business's: the CEO's for everyone (not the Admin's since 1 Dec, docs/PLAN.md 34).
 const EVERYONE: readonly Role[] = ["ceo"];
 const LEADS: readonly Role[] = ["manager", "team_lead"];
 /** Roles that sell and so can have a target. */

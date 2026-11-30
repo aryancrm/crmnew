@@ -39,6 +39,10 @@ export function listTitle(me: Me | null | undefined, list: { mine?: boolean; kin
   return list.kindPlural ?? customersMenuName(me) ?? (fieldSeller ? "All my customers" : "Customers");
 }
 
+/** Management's check of the customers a seller added (?review=1), in its menu's words (Aryan, 29
+ *  Nov: "the page says the menu's words"; "New customers" is a first order invoiced, decision 7). */
+export const CHECK_TITLE = "Customers to check";
+
 /** The pattern of the tiles' lines (heights in %): low ticks with a few tall lines, as the wave. */
 const TILE_WAVE = [22, 22, 30, 22, 55, 30, 22, 22, 70, 40, 22, 30, 22, 85, 45, 22, 22, 35, 60, 22, 22, 30, 22, 22];
 
@@ -79,6 +83,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const owes = params.get("owes") ?? "";
+  const rx = params.get("rx") === "yes" || params.get("rx") === "no" ? (params.get("rx") as string) : "";
   // The customers a tile counted (28 Nov, Aryan's "Yes, start"): "Ordered this month" and "No order
   // yet" open the very customers they count.
   // "quiet": who hasn't ordered in 60 days, as the Home's count says (29 Nov; its link says ?quiet=60).
@@ -88,10 +93,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       ? "quiet"
       : "";
   const query = useQuery({
-    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes, ordered],
+    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes, ordered, rx],
     queryFn: () =>
       api<CustomerList>(
-        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}${ordered ? `&ordered=${ordered}` : ""}`,
+        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}${ordered ? `&ordered=${ordered}` : ""}${rx ? `&rx=${rx}` : ""}`,
       ),
     placeholderData: (previous) => previous,
   });
@@ -129,8 +134,11 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   // their counts (28 Nov, Aryan's "Yes, start"); the other kinds stay in the box. The same ?kind= as
   // ever, so a link from Whole business's customers by kind lands on its tab. A MedRep's own area
   // keeps its coloured tiles and the box.
-  const teamKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) > 0);
-  const otherKinds = data.kinds.filter((entry) => (data.counts[entry.key] ?? 0) === 0);
+  // On Customers to check they count the customers to check, the list shown (29 Nov, the office
+  // pages' check: "All 39" over a list of 12).
+  const kindCounts = review && data.checkCounts ? data.checkCounts : data.counts;
+  const teamKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) > 0);
+  const otherKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) === 0);
   const kindTabs = !kind && !mine && teamKinds.length > 0;
   const label = (key: CustomerKind) => data.kinds.find((entry) => entry.key === key)?.label ?? key;
   const plural = (kindLabel?.plural ?? "Customers").toLowerCase();
@@ -154,11 +162,13 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
             <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-ink">
-              {review && !mine ? "New customers to check" : title}
+              {review && !mine ? CHECK_TITLE : title}
             </h1>
             {review ? (
               <p className="mt-0.5 max-w-2xl text-[13px] text-slate-500">
-                Hospitals, doctors and patients a MedRep added. Their orders go through; check each one's details and mark it checked.
+                {/* One true sentence (29 Nov, the office pages' check): every kind a seller adds waits
+                    here, and their orders go through meanwhile. */}
+                Customers a seller added, of every kind. Their orders go through meanwhile; check each one's details and mark it checked.
               </p>
             ) : mine && area.data?.area ? (
               // The area under the title (Aryan, 27 Nov): its name with a short line, then the
@@ -224,9 +234,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 ? !review && !q && !medrep && data.byRep.length
                   ? `looked after by ${count(data.byRep.length)}`
                   : undefined
-                : data.kinds
+                : // Every kind it counts, so they add up to it (29 Nov, the office pages' check: "39 = 2
+                  // hospitals · 11 doctors · 25 patients" left out 1 drugstore).
+                  data.kinds
                     .filter((entry) => data.counts[entry.key])
-                    .slice(0, 3)
                     .map((entry) => {
                       // "1 hospital · 4 patients" (28 Nov, the walk: it said "1 hospitals").
                       const n = data.counts[entry.key] ?? 0;
@@ -340,8 +351,8 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
             className="flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 text-[13px] [scrollbar-width:none]"
           >
             {[
-              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (data.counts[entry.key] ?? 0), 0) },
-              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: data.counts[entry.key] ?? 0 })),
+              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (kindCounts[entry.key] ?? 0), 0) },
+              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: kindCounts[entry.key] ?? 0 })),
             ].map((tab) => {
               const on = (picked ?? "") === tab.key;
               return (
@@ -376,6 +387,19 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           <option value="any">Owe us money</option>
           <option value="overdue">Past due</option>
         </select>
+        {(picked === "patient" || !picked) && (data.counts.patient ?? 0) > 0 && (
+          // The hub's "With prescription" (30 Nov): patients with one on file, or still without.
+          <select
+            aria-label="Prescription"
+            className="select-arrow h-10 w-48 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+            value={rx}
+            onChange={(event) => set({ rx: event.target.value, page: "" })}
+          >
+            <option value="">Any prescription</option>
+            <option value="yes">Patients with prescription</option>
+            <option value="no">Patients without one yet</option>
+          </select>
+        )}
         <select
           aria-label="Order by"
           className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
@@ -417,7 +441,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
               {data.kinds.map((entry) => (
                 <option key={entry.key} value={entry.key}>
                   {entry.plural}
-                  {data.counts[entry.key] ? ` (${count(data.counts[entry.key] as number)})` : ""}
+                  {kindCounts[entry.key] ? ` (${count(kindCounts[entry.key] as number)})` : ""}
                 </option>
               ))}
             </select>
@@ -475,16 +499,16 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       {data.rows.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
           {review && !q && !medrep ? (
-            <EmptyState title="Nothing to check: every customer a MedRep added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
-              The next customer a MedRep adds shows here.
+            <EmptyState title="Nothing to check: every customer a seller added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
+              The next customer a seller adds shows here.
             </EmptyState>
           ) : medrep && !q && !review && !owes ? (
             // One person picked who has none of this kind: said by name (28 Nov, the walk: Mary
             // Jane with Doctors picked read "No customer matches").
-            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this MedRep"}.`}>
-              Pick Every MedRep to see everyone's.
+            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this seller"}.`}>
+              Pick Every seller to see everyone's.
             </NoResults>
-          ) : q || review || picked || medrep || ordered ? (
+          ) : q || review || picked || medrep || ordered || rx || owes ? (
             <NoResults title="No customer matches.">Try other words, or clear the filters.</NoResults>
           ) : (
             <EmptyState title="No customers yet.">Customers show here once one is added.</EmptyState>
@@ -548,6 +572,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                         <div className="truncate text-[11px] text-slate-500">
                           {[row.code, row.prc && `PRC ${row.prc}`, row.specialty, row.worksAt].filter(Boolean).join(" · ")}
                         </div>
+                        {row.kind === "patient" && <PatientDoctor row={row} link />}
                       </div>
                     </div>
                   </td>
@@ -733,6 +758,7 @@ function CustomerCard({
         {row.worksAt && (
           <p className="mt-1.5 truncate text-[12.5px] text-slate-600">Works at {row.worksAt}</p>
         )}
+        {row.kind === "patient" && <PatientDoctor row={row} />}
       </div>
       <div className="mt-3 flex items-end justify-between gap-2 border-t border-slate-100 pt-2.5 text-[12.5px]">
         {!mine ? (
@@ -768,7 +794,9 @@ function CustomerCard({
           </div>
           {row.sent ? (
             <div className="text-[11.5px] text-slate-500 tabular-nums">
-              +{count(row.sent)} by {row.sent === 1 ? "a patient" : "patients"} he sent
+              {/* Plain words (29 Nov, the office pages' check: "+1 by a patient he sent"): what it counts is
+                  orders, of the patients he sent. */}
+              +{count(row.sent)} {row.sent === 1 ? "order" : "orders"} from patients he sent
             </div>
           ) : null}
           <div
@@ -809,6 +837,70 @@ function CustomerCard({
     </Link>
   );
 }
+
+/** A patient's doctor in words: who sent them or dispensed to them (their latest order through a
+ *  doctor), or "No doctor yet" (Aryan, 30 Nov: the hub's one list of every patient; ours says each
+ *  one's doctor). */
+export function doctorLine(doctor: CustomerRow["doctor"]): string {
+  if (!doctor) return "No doctor yet";
+  const who = /^dr\.?\s/i.test(doctor.name) ? doctor.name : `Dr. ${doctor.name}`;
+  return doctor.way === "referral" ? `Referred by ${who}` : doctor.way === "dispense" ? `Dispensed by ${who}` : who;
+}
+
+/** A patient's doctor and prescription, under their name on the card and the table. */
+function PatientDoctor({ row, link = false }: { row: CustomerRow; link?: boolean }) {
+  const words = doctorLine(row.doctor ?? null);
+  return (
+    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px]">
+      {link && row.doctor?.id ? (
+        <Link
+          to={`/customers/${row.doctor.id}`}
+          onClick={(event) => event.stopPropagation()}
+          className="truncate font-medium text-indigo-700 hover:underline"
+        >
+          {words}
+        </Link>
+      ) : (
+        <span className={`truncate ${row.doctor ? "font-medium text-indigo-700" : "text-slate-400"}`}>{words}</span>
+      )}
+      <span
+        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.rx ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"}`}
+      >
+        {row.rx ? "Prescription on file" : "No prescription yet"}
+      </span>
+      {/* The Directory's Patients (30 Nov): the refill as Patients' refills reads it, the 12 months'
+          buying, the letter's agency. */}
+      {row.refill && (
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${REFILL_TONE[row.refill]}`}>
+          Refill {REFILL_WORD[row.refill]}
+        </span>
+      )}
+      {row.agency && (
+        <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
+          {row.agency} letter
+        </span>
+      )}
+      {row.year ? <span className="shrink-0 text-[11px] text-slate-500">{shortPeso(row.year)} in 12 months</span> : null}
+    </div>
+  );
+}
+
+const REFILL_WORD: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "on time",
+  soon: "soon",
+  due: "due now",
+  late: "late",
+  at_risk: "at risk",
+  lost: "lost",
+};
+const REFILL_TONE: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  soon: "bg-sky-50 text-sky-800 ring-sky-200",
+  due: "bg-amber-50 text-amber-800 ring-amber-200",
+  late: "bg-orange-50 text-orange-800 ring-orange-200",
+  at_risk: "bg-rose-50 text-rose-700 ring-rose-200",
+  lost: "bg-slate-100 text-slate-600 ring-slate-200",
+};
 
 /** A customer kind's pill in a bold colour with white words, as the order cards (27 Nov). */
 const KIND_SOLID: Record<string, string> = {

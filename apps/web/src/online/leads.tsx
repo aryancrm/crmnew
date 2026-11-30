@@ -74,15 +74,18 @@ const ONLY: Record<string, string> = {
   gl_applied: "Guarantee letters: waiting for the letter",
   gl_letter: "Guarantee letters: letter in, to order",
   gl_ordered: "Guarantee letters: ordered",
+  // The CEO's "PAP cases apart": PAP's own cases, not the enquiries the Online desk handed over
+  // (those count with the desk's enquiries, 29 Nov).
+  apart: "PAP's own cases (the Online desk's enquiries count with the desk)",
 };
 
 export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const pap = desk === "pap";
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
-  // A head reads his people's guarantee-letter cases (Aryan, 29 Nov), opened from his Home's card:
-  // the list says whose they are, and has its way back.
-  const head = pap && me?.role === "manager";
+  // A head or a team lead reads their people's guarantee-letter cases (Aryan, 29 Nov), opened from
+  // their Home's card: the list says whose they are, and has its way back.
+  const head = pap && (me?.role === "manager" || me?.role === "team_lead");
   const cameFrom = (useLocation().state as { from?: string } | null)?.from ?? null;
   const queue = (params.get("queue") ?? HOME) as LeadQueue;
   const step = params.get("at") ?? "";
@@ -505,7 +508,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                       className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}
                     >
                       {cards.map((card) => (
-                        <LeadCardItem key={card.id} card={card} />
+                        <LeadCardItem key={card.id} card={card} pap={pap} />
                       ))}
                     </div>
                   </section>
@@ -534,7 +537,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
 }
 
 /** One enquiry, as the old desk's card. */
-function LeadCardItem({ card }: { card: LeadCard }) {
+function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
   const { lost, finished } = card;
   const unopened = card.unopened && !lost && !finished;
   const track = ROAD_TRACK[card.road];
@@ -657,10 +660,11 @@ function LeadCardItem({ card }: { card: LeadCard }) {
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${roadStyle.bg} ${roadStyle.text} ${roadStyle.border}`}
           >
+            {/* A guarantee letter is one way to pay, named as the others: "Guarantee letter · PCSO" (29 Nov). */}
             {card.road === "gl" ? (
               <>
-                <span>GL</span>
-                {agency && <span className="font-bold">({agency})</span>}
+                <span>Guarantee letter</span>
+                {agency && <span className="font-bold">· {agency}</span>}
               </>
             ) : (
               roadStyle.label
@@ -695,6 +699,12 @@ function LeadCardItem({ card }: { card: LeadCard }) {
             <UserRound className="size-3 shrink-0 text-slate-400" />
             <span className="truncate">{card.owner || "Unassigned"}</span>
           </span>
+          {/* On the Online desk's list, an enquiry it handed to PAP: still the desk's, PAP works it (29 Nov). */}
+          {!pap && card.desk === "pap" && (
+            <span className="inline-flex items-center rounded bg-purple-50 px-1.5 py-0.5 font-semibold text-purple-800" title="Handed to PAP: PAP works the case, it stays the desk's enquiry">
+              With PAP
+            </span>
+          )}
           {card.cameFrom && (
             <span className="inline-flex min-w-0 items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="Who the case came from: the sale counts there">
               <span className="truncate">From {card.cameFrom}</span>

@@ -168,7 +168,7 @@ export function accountRoutes(
     return c.json({ ok: true });
   });
 
-  // ---- The Admin's accounts (docs/PLAN.md 33): empty shells HR gives to people, logins, passwords,
+  // ---- The Admin's accounts (docs/PLAN.md 34): empty shells HR gives to people, logins, passwords,
   // sessions. The two-step reset is above; a new password is /api/org/people/:id/password. ----
   app.get("/api/admin/dashboard", signedIn, async (c) => c.json(await adminDashboard(db, c.get("me"))));
   app.get("/api/admin/accounts", signedIn, async (c) =>

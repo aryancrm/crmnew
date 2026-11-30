@@ -45,7 +45,7 @@ import type {
   PersonStage,
 } from "../types";
 
-/** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 33). The Admin, the system's
+/** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 34). The Admin, the system's
  *  keeper, reads them only by acting through HR's account, logged. */
 export const HR_ROLES: Role[] = ["hr", "ceo"];
 /** Who does HR's work (joiners, records, moves, leaving, pay): HR alone; the Admin by acting
@@ -374,7 +374,7 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     career,
     can: {
       edit: works,
-      // Logins and passwords are the Admin's (its Accounts page), not HR's (docs/PLAN.md 33).
+      // Logins and passwords are the Admin's (its Accounts page), not HR's (docs/PLAN.md 34).
       login: false,
       leave: works && one.active && me.id !== one.personId && one.role !== "ceo",
       // Marked as left by mistake, or back after leaving (the hub couldn't reactivate anyone).
@@ -404,7 +404,7 @@ export async function joinerForm(db: Database, me: Me): Promise<JoinerForm> {
   return { today, seats, accounts: await openAccounts(db) };
 }
 
-/** An account the Admin made that nobody holds yet (docs/PLAN.md 33): a login, no HR record, no
+/** An account the Admin made that nobody holds yet (docs/PLAN.md 34): a login, no HR record, no
  *  seat. HR gives it to a joiner. */
 // (HR's and the CEO's accounts the Admin starts are theirs from the first day, never a shell, 1 Dec)
 const OPEN_ACCOUNT = sql`p.active and p.role not in ('ceo', 'admin', 'hr')
@@ -475,7 +475,7 @@ function checkPassword(password: string | null | undefined): string {
   return typed;
 }
 
-/** HR adds a new joiner into a vacant seat, on an account the Admin made (docs/PLAN.md 33): HR gives
+/** HR adds a new joiner into a vacant seat, on an account the Admin made (docs/PLAN.md 34): HR gives
  *  the person, their employee ID and their place; the login and its password are the Admin's. */
 export async function addJoiner(
   db: Database,

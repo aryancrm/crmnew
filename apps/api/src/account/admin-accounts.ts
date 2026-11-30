@@ -1,4 +1,4 @@
-// The Admin's accounts (docs/PLAN.md 33, 29 Nov: "Admin creates the account of the users, like an open
+// The Admin's accounts (docs/PLAN.md 34, 29 Nov: "Admin creates the account of the users, like an open
 // shell, just an account, with security, 2FA and such inside, paired with the informations HR will
 // be giving"). The Admin makes the login and its one-time password; HR gives it to a person (their
 // record, employee ID and seat, hr/people.ts addJoiner). The Admin also changes a login, gives a new

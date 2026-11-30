@@ -81,7 +81,7 @@ export function OrgPage() {
   return <Org tree={query.data} />;
 }
 
-/** What is being dragged on HR's org chart (docs/PLAN.md 33): a seat (with its person, customers and
+/** What is being dragged on HR's org chart (docs/PLAN.md 34): a seat (with its person, customers and
  *  orders) or a whole team onto a team, or a person onto a vacant seat. */
 type Dragged =
   | { kind: "seat"; id: number; label: string; from: number }
@@ -349,7 +349,7 @@ function Org({ tree }: { tree: OrgTree }) {
                 onDropItem={canDrag ? (item, to) => ask({ item, to }) : undefined}
               />
             )}
-            {/* The one place the chart is changed: HR's (docs/PLAN.md 33, 29 Nov: "it's easier,
+            {/* The one place the chart is changed: HR's (docs/PLAN.md 34, 29 Nov: "it's easier,
                 UX"); every other screen reads it. */}
             <p className="px-2 pt-2 text-[11px] text-slate-500">
               {canDrag
@@ -1008,7 +1008,7 @@ export function SeatRow({
             ...(holder
               ? [
                   // Logins and passwords are the Admin's, and so is opening an account's screen
-                  // (docs/PLAN.md 33); HR's chart shows neither.
+                  // (docs/PLAN.md 34); HR's chart shows neither.
                   ...(admin
                     ? [
                         {

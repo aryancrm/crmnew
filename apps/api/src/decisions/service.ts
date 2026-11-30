@@ -21,6 +21,13 @@ import { teamSamples } from "../samples/service";
 import { COMPLAINT_ROLES } from "../complaints/service";
 import type { Decisions, DecisionLine, Me, Role } from "../types";
 
+/** A month ("2026-12") in plain words: "December 2026" (29 Nov, the office pages' check: "tour plan
+ *  for 2026-12"). */
+export const monthWords = (month: string) => {
+  const [year = 2000, number = 1] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 /** A desk's list the person may not open counts as nothing waiting there. */
 async function ifAllowed<T>(work: () => Promise<T>): Promise<T | null> {
   try {
@@ -35,7 +42,7 @@ async function ifAllowed<T>(work: () => Promise<T>): Promise<T | null> {
 const ORDER_LINES: { key: string; label: string; to: string; roles: Role[] }[] = [
   { key: "awaiting", label: "Orders to approve", to: "/orders/check", roles: ["management", "admin"] },
   { key: "flagged", label: "Orders on hold", to: "/on-hold", roles: ["management", "admin"] },
-  { key: "customers", label: "New customers to check", to: "/customers?review=1", roles: ["management", "admin"] },
+  { key: "customers", label: "Customers to check", to: "/customers?review=1", roles: ["management", "admin"] },
   { key: "toConfirm", label: "Payments to confirm", to: "/finance", roles: ["finance", "admin"] },
   { key: "toInvoice", label: "Orders to invoice", to: "/finance", roles: ["finance", "admin"] },
   { key: "refunds", label: "Money owed back", to: "/refunds", roles: ["finance", "admin"] },
@@ -80,7 +87,7 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
         order by v.month, p.name`,
     );
     for (const plan of plans)
-      forMe.push({ key: `plan:${plan.personId}:${plan.month}`, label: `${plan.name}'s tour plan for ${plan.month}`, count: 1, to: `/field/plan?person=${plan.personId}&month=${plan.month}`, kind: "people" });
+      forMe.push({ key: `plan:${plan.personId}:${plan.month}`, label: `${plan.name}'s tour plan for ${monthWords(plan.month)}`, count: 1, to: `/field/plan?person=${plan.personId}&month=${plan.month}`, kind: "people" });
   }
 
   // The field's day (docs/PLAN.md 22), from the lead's own pages: day reports to see, calls left
@@ -89,7 +96,7 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
     const queue = await ifAllowed(() => leadQueue(db, me));
     if (queue) {
       add(forMe, { key: "field:reports", label: "Day reports to see", count: queue.reports.length, to: "/field/reports?view=day-reports", kind: "people" });
-      add(forMe, { key: "field:judge", label: "Calls to judge (productive or not)", count: queue.judge.length, to: "/field/reports?view=judge", kind: "people" });
+      add(forMe, { key: "field:judge", label: "Visits to judge (productive or not)", count: queue.judge.length, to: "/field/reports?view=judge", kind: "people" });
     }
     const changes = await ifAllowed(() => deviationList(db, me, {}));
     if (changes) add(forMe, { key: "field:deviations", label: "Tour plan changes to approve", count: changes.length, to: "/field/plan?view=deviations", kind: "people" });

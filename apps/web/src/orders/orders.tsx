@@ -19,17 +19,10 @@ export function Orders() {
   const mine = me?.role === "medrep";
   const team = me?.role === "team_lead" || me?.role === "manager";
   const places = placesOrders(me);
-  // Stuck over two days at any desk (the CEO's and Management's link): the list, filtered.
-  if (!mine && !team && params.get("stuck") === "1")
-    return (
-      <div className="mx-auto max-w-screen-2xl">
-        <h1 className="text-[28px] font-semibold tracking-tight text-ink">Stuck over 2 days</h1>
-        <p className="mt-1 mb-4 text-sm text-ink-2">
-          Orders that haven't moved from the step they are at for more than 48 hours, at any desk.
-        </p>
-        <OrdersTable title="Stuck orders" />
-      </div>
-    );
+  // Stuck over two days at any desk (the CEO's and Management's link): All orders on its tab, in
+  // All orders' look and words (29 Nov, the review: it was the old list, "0 total" beside "Total
+  // orders: 0", its statuses in other words).
+  if (!mine && !team && params.get("stuck") === "1") return <OrdersToCheck key="stuck" all defaultTab="stuck" />;
   // Management, Finance, Dispatch, the CEO: every order, drawn as Orders to check (Cards, Table, Board).
   if (!mine && !team) return <OrdersToCheck key="all" all />;
   return (

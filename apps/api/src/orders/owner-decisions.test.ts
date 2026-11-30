@@ -100,6 +100,37 @@ describe("decision 1: Customer & licence checks the new customer", () => {
     // Their other waiting order no longer asks for it.
     expect((await order("sarla", second.body.id)).findings.map((one) => one.kind)).not.toContain("customer");
   });
+
+  it("is one check with the papers, Customer & papers: one press approves both, decision 1 included (29 Nov)", async () => {
+    const patient = await addCustomer("ryan", { kind: "patient", name: "Customer Papers Patient", city: "Pasay", phone: "0917 611 0029" });
+    const made = await place("ryan", {
+      customerId: patient,
+      type: "patient",
+      source: "Emergency purchase",
+      items: [{ medicineId: medicine.id, qty: 2, priceKind: "patient" }],
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const id = made.body.id;
+    expect((await order("sarla", id)).findings.map((one) => one.kind)).toContain("customer");
+    // The page's one Approve on "Customer & papers" is the papers' key: both are approved.
+    const approved = await post("sarla", `/api/orders/${id}/checks/papers`);
+    expect(approved.status, await approved.clone().text()).toBe(200);
+    const detail = await order("sarla", id);
+    expect(detail.checksApproved.map((one) => one.key).sort()).toEqual(["customer", "papers"]);
+    expect(detail.order.papersCheckedBy).toBe("Sarla");
+    // The new customer is checked (decision 1), and the order no longer asks for it.
+    const [after] = await rows<{ review: string }>(db, sql`select review from customer where id = ${patient}`);
+    expect(after?.review).toBe("ok");
+    expect(detail.findings.map((one) => one.kind)).not.toContain("customer");
+    // One line on the timeline, in the page's words: never "licence" for a patient.
+    const lines = detail.events.filter((event) => event.kind === "check").map((event) => event.message);
+    expect(lines).toEqual(["Customer & papers: approved by Sarla. The customer is marked checked."]);
+    expect(lines.join(" ")).not.toMatch(/licence/i);
+    // Sent back from it, the check's name goes first, as for the older names.
+    const back = await post("sarla", `/api/orders/${id}/send_back`, { reason: "Attach a clearer ID, please.Customer & papers:" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect((await order("sarla", id)).order.sentBackReason).toBe("Customer & papers: Attach a clearer ID, please.");
+  });
 });
 
 describe("decision 11: a patient's order is the patient's price, or Other price with its reason", () => {
@@ -173,15 +204,27 @@ describe("decision 12: only PAP writes a guarantee letter's number and amount", 
     const wrote = await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0099", amount: 2_000_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
     expect((await order("ryan", id)).order).toMatchObject({ glNumber: "DSWD-2026-0099", glAmount: 2_000_00, glSetBy: "Admin" });
-    // PAP's own: Paula writes the letter on hers.
+    // PAP's own: Paula writes the letter on hers. She places it from its PAP case, never as a plain
+    // order (29 Nov, Aryan's answers: "PAP brings orders by a guarantee letter"); here it is raised as
+    // her case's order is.
     const patient = await addCustomer("paula", { kind: "patient", name: "Decision Twelve Patient", city: "Manila", phone: "0917 612 0012" });
-    const hers = await place("paula", {
+    const plain = await place("paula", {
       customerId: patient,
       items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
       type: "gl",
       source: "PCSO",
     });
+    expect(plain.status).toBe(403);
+    expect(plain.body.error?.message).toBe("PAP brings orders by a guarantee letter: start a PAP case.");
+    const hers = await place("admin", {
+      customerId: patient,
+      items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
+      type: "gl",
+      source: "PCSO",
+      medrepId: ids.ryan,
+    });
     expect(hers.status, JSON.stringify(hers.body)).toBe(200);
+    await db.execute(sql`update sales_order set raised_by = ${ids.paula} where id = ${hers.body.id}`);
     expect((await order("paula", hers.body.id)).can.glLetter).toBe(true);
     expect((await post("paula", `/api/orders/${hers.body.id}/gl`, { number: "PCSO-2026-7", amount: 500_00 })).status).toBe(200);
   });

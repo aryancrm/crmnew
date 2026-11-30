@@ -31,8 +31,11 @@ export type DeskReport = {
     hours: number;
     given: number;
     took: number;
-    /** Approved (Management) or let go to Dispatch (Finance). */
+    /** Approved (Management) or let go to Dispatch (Finance); Dispatch's packed and shipped together. */
     done: number;
+    /** Dispatch's two steps apart: orders packed, orders shipped (each order once in each). */
+    packed: number;
+    shipped: number;
     sentBack: number;
     held: number;
     rejected: number;
@@ -51,13 +54,14 @@ export type DeskPerson = {
   person: { id: number; name: string; title: string | null; startedAt: string | null };
   figures: DeskReport["people"][number];
   open: { id: number; code: string; customer: string; total: number; status: string; since: string }[];
-  /** Each order they moved on: approved / checked (done), sent back, held, rejected. */
+  /** Each order they moved on: approved / checked (done), packed or shipped (Dispatch), sent back,
+   *  held, rejected. */
   done: {
     id: number;
     code: string;
     customer: string;
     total: number;
-    outcome: "done" | "sent_back" | "held" | "rejected" | "moved";
+    outcome: "done" | "packed" | "shipped" | "sent_back" | "held" | "rejected" | "moved";
     at: string;
     minutes: number;
   }[];
@@ -110,7 +114,7 @@ export type Me = {
   works?: SeatWorks | null;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
-  /** The Admin acting through this account after typing its own password again (docs/PLAN.md 33):
+  /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):
    *  when it ends, at the latest (a day), and how long idle ends it. */
   acting?: { since: string; endsBy: string; idleMinutes: number } | null;
   /** The session, for the activity log (the server's own; never a secret). */
@@ -290,6 +294,9 @@ export type MedicineDetail = {
   warehouses: Warehouse[];
   buyerTypes: { key: BuyerType; label: string }[];
   medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number };
+  /** The low-stock level that counts (1 Dec): the one typed (medicine.reorderLevel), else worked out
+   *  from its sales, 45 days of the last 90 days' deliveries; 0 when neither. */
+  levelNow?: number;
   status: StockStatus;
   total: number;
   /** On placed orders not packed yet, and what is left free to sell (never under zero). */
@@ -615,6 +622,19 @@ export type CustomerRow = {
   /** Of it, past its due day. */
   overdue: number;
   creditLimit: number | null;
+  /** A patient's doctor (Aryan, 30 Nov: the hub's Clients Directory had every patient in one list;
+   *  ours says on each patient who sent or dispensed to them): the doctor of their latest order
+   *  through a doctor, here or in Zoho's history, and the way it came. None for other kinds. */
+  doctor?: { id: number | null; name: string; way: "referral" | "dispense" | null } | null;
+  /** A patient's prescription on file (their papers, or one attached to any of their orders). */
+  rx?: boolean;
+  /** A patient's refill, as Patients' refills reads it (the same rule): on time ("ok"), soon, due,
+   *  late, at risk, lost; none with no order in two years (the Directory's Patients, 30 Nov). */
+  refill?: "ok" | ReorderState | null;
+  /** What a patient bought in the 12 months (their own orders here and in Zoho), centavos. */
+  year?: number;
+  /** A patient's guarantee-letter agency (DSWD, PCSO…) on their latest letter order. */
+  agency?: string | null;
 };
 
 export type CustomerList = {
@@ -622,6 +642,9 @@ export type CustomerList = {
   kinds: { key: CustomerKind; label: string; plural: string }[];
   /** How many customers of each kind this person can see. */
   counts: Partial<Record<CustomerKind, number>>;
+  /** On Customers to check (?review=1): those still to check, of each kind, for the list's kind
+   *  tabs (29 Nov: they counted every customer, "All 39" over a list of 12). */
+  checkCounts?: Partial<Record<CustomerKind, number>>;
   total: number;
   page: number;
   pageSize: number;
@@ -641,6 +664,10 @@ export type CustomerInput = {
   email?: string | null;
   address?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (PSGC codes, 30 Nov, places phase B); when a
+   *  town is picked, `city` is its name. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   specialty?: string | null;
   worksAt?: number | null;
   licenceNo?: string | null;
@@ -689,6 +716,10 @@ export type CustomerDetail = {
   customer: Required<Omit<CustomerInput, "worksAt">> & {
     id: number;
     code: string;
+    /** The picked barangay's name (null when none is picked). */
+    barangay: string | null;
+    /** Its HQ comes from the map: its town lies in a territory (doctors and hospitals, 30 Nov). */
+    byMap: boolean;
     worksAtId: number | null;
     worksAt: string | null;
     area: string | null;
@@ -710,6 +741,10 @@ export type CustomerDetail = {
     overdue: number;
     /** Days the oldest past-due invoice is late (0 when none). */
     overdueDays: number;
+    /** A guarantee-letter patient's way of paying in words, "Guarantee letter · PCSO" (the agency
+     *  left out when not known), shown where "Cash on delivery" names another's (Aryan, 29 Nov: a
+     *  letter is one payment way among the others); null for everyone else. */
+    letter?: string | null;
   };
   /** A hospital's doctors. */
   doctors: { id: number; name: string; specialty: string | null }[];
@@ -965,7 +1000,10 @@ export type BoardTab =
   | "road"
   | "came_back"
   /** What the desk passed on today: Management's approvals, Finance's checks (19 Nov). */
-  | "passed";
+  | "passed"
+  /** All orders' "Stuck over 2 days": not moved from their step for 48 office hours, at any desk
+   *  (29 Nov, the review: it was a list of its own in another look). */
+  | "stuck";
 
 /** A medicine on a card: what it lists at for this buyer and what it was offered at. */
 export type CardItem = {
@@ -1052,6 +1090,15 @@ export type OrderCard = OrderRow & {
    *  list the order's page reads, while it waits for Management or Finance (or is stopped before
    *  Dispatch); empty after. The slip and the delivery receipt left out (29 Nov). */
   missingPapers: string[];
+  /** What "Customer & papers" says on Management's card, in the order page's words (29 Nov): the
+   *  customer's licence (a doctor's PRC, a business's licence and its end), their BIR 2303 on file,
+   *  what they owed before this order, and the papers the order needs. Optional: cards made
+   *  elsewhere leave them out. */
+  licenceNo?: string | null;
+  licenceExpires?: string | null;
+  birOnFile?: boolean;
+  owedBefore?: number;
+  neededPapers?: { kind: PaperKind; label: string }[];
   /** Its invoice is paid: delivered and paid is complete, delivered alone isn't (29 Nov). */
   paid: boolean;
   /** Where it stood when it was put on hold, and which desk holds it. */
@@ -1086,6 +1133,14 @@ export type OrderBoard = {
   /** Who the shown orders are from (the tab or step picked, every filter but the MedRep). */
   byRep: BoardRep[];
   can: { place: boolean; manage: boolean; finance: boolean; dispatch: boolean };
+  /** Finance's board: the advance payments waiting for its money check (its Home's Needs you). */
+  advance?: AdvanceToCheck | null;
+  /** Of the list shown (the tab or step picked, every filter), how many are paid in advance: the
+   *  count on Finance's "Paid in advance" chip, which narrows the list to them (29 Nov: Prepaid
+   *  orders became this filter). */
+  prepaid?: number;
+  /** The money of the list shown, its orders' totals (centavos): the queue's summary line. */
+  sum?: number;
 };
 
 export type BoardRep = {
@@ -1136,7 +1191,7 @@ export type OrderRow = {
   via?: { code: string; source: string } | null;
   /** A guarantee letter's order: PAP's (Aryan, 26 Nov: "write everywhere that it is PAP's"), with
    *  its case and who works it; null on every other order. */
-  pap?: { code: string | null; leadId: number | null; by: string | null } | null;
+  pap?: { code: string | null; leadId: number | null; by: string | null; agency?: string | null } | null;
 };
 
 export type OrderList = {
@@ -1175,6 +1230,13 @@ export type OrderDashboard = {
     onTheWay: number;
     /** On hold by Dispatch itself. */
     heldByDispatch: number;
+    /** Returns whose goods come back, waiting for Dispatch's check (its menu's "Returns to check"). */
+    returnsToCheck: number;
+    /** Returns waiting for Management's word (its menu's "Returns to approve"). */
+    returnsToApprove: number;
+    /** Returns whose goods Dispatch has checked, for Management to credit (its menu's "Returns to
+     *  credit", the page's "Checked: to credit"). */
+    returnsToCredit: number;
   };
   tiles: {
     today: number;
@@ -1231,6 +1293,10 @@ export type OrderInput = {
   invoiceFrom?: InvoiceFrom;
   /** The doctor behind the order, if any (a doctor customer). */
   doctorId?: number | null;
+  /** Where the doctor saw the patient (one of his HQs) when he sits in more than one: the order
+   *  counts for that HQ's person (Aryan, 30 Nov). Left out: the placer's HQ when it is one of his,
+   *  else his own. */
+  doctorAreaId?: number | null;
   /** The switch at the top of the order form: send it to Management and to Finance before
    *  Dispatch. Left out: both (as before). Management checks it anyway when the system finds
    *  something wrong on it. */
@@ -1328,6 +1394,9 @@ export type OrderUsual = {
     doctor: { id: number; name: string } | null;
   } | null;
   myTerms: string[];
+  /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
+   *  PCSO"); his own plain order starts on cash on delivery, not on those terms (29 Nov). null otherwise. */
+  letter: string | null;
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */
@@ -1466,6 +1535,8 @@ export type OrderDetail = {
     invoiceFromLabel: string;
     doctorId: number | null;
     doctor: string | null;
+    /** The doctor's HQ the order counts for (30 Nov): where he saw the patient. */
+    doctorAreaId: number | null;
     warehouseId: number | null;
     warehouse: string | null;
     heldFrom: OrderStatus | null;
@@ -1800,6 +1871,14 @@ export type InvoiceRow = {
   balance: number;
   status: "open" | "paid" | "cancelled";
   state: InvoiceState;
+  /** A guarantee letter's: one way of paying (29 Nov), its agency's short name ("PCSO"; "" when the
+   *  order names none); null on every other invoice. */
+  letter: string | null;
+  /** Cash the rider collected at the door that Finance hasn't recorded yet (0 when none). */
+  riderCash: number;
+  /** Of what is paid, a guarantee letter's rest the company let go (centavos; 0 when none): the
+   *  invoice is then settled, never "Paid" (Aryan, 29 Nov: "Paid" only when paid in full). */
+  letGo?: number;
 };
 
 export type InvoiceList = {
@@ -1810,7 +1889,8 @@ export type InvoiceList = {
   page: number;
   pageSize: number;
   /** The amounts of every invoice in the tab and filters, not only this page. */
-  sums: { total: number; balance: number };
+  /** Billed, still owed (dues.ts's rule), and advance pay waiting for Finance's check (not owed till then). */
+  sums: { total: number; balance: number; checking?: number };
   /** The customer the list is narrowed to, if any. */
   customer: { id: number; name: string } | null;
 };
@@ -1852,6 +1932,12 @@ export type PaymentList = {
   byDay: { day: string; amount: number }[];
   month: string;
   monthLabel: string;
+  /** Days picked in place of a month, read as the CEO's Home reads them ("Nov 23 – Nov 29"); null for
+   *  a month. */
+  range?: { from: string; to: string; label: string } | null;
+  /** Asked for the money in only (the CEO's Collected card): what settled bills without money in the
+   *  same days (a customer's credit, a letter's rest let go, tax withheld, points), apart. */
+  without?: { n: number; amount: number };
   methods: { key: PaymentMethod; label: string }[];
 };
 
@@ -1866,6 +1952,9 @@ export type RefundRow = {
   note: string | null;
   by: string;
   at: string;
+  /** Kept as the customer's credit (method "credit", no money out): the invoices it was used on
+   *  since, "2MG-SI-000059" (null: not used yet, or money given back). */
+  usedOn?: string | null;
 };
 
 export type InvoiceDetail = {
@@ -1967,6 +2056,9 @@ export type RefundOwed = {
   customer: string;
   received: number;
   refunded: number;
+  /** Of `refunded`, what Finance kept as the customer's credit (no money out), said apart from what
+   *  was given back (29 Nov, R6). */
+  kept?: number;
   owed: number;
   reason: string | null;
   cancelledAt: string | null;
@@ -2000,6 +2092,9 @@ export type PaymentInput = {
   amount: number;
   /** A guarantee letter's order: the agency paid it (the default), or the patient paid the rest. */
   payer?: "agency" | "patient" | null;
+  /** Less than still owed, a part payment: the rest stays owed (the default), or a guarantee
+   *  letter's rest is let go by the company (the agency paid less), only when Finance chose it. */
+  rest?: "owed" | "let_go" | null;
   method: PaymentMethod;
   reference?: string | null;
   paidOn: string;
@@ -2066,6 +2161,8 @@ export type PackPlan = {
     medicine: string;
     qty: number;
     packSize: number;
+    /** The free pieces' line (its paid line is the same medicine): named "free" in the Pack window. */
+    free: boolean;
     batches: { batchId: number; batchNo: string; expiresOn: string; onShelf: number }[];
     suggested: { batchId: number; qty: number }[];
     /** Pieces the warehouse can't give, even taking every batch. */
@@ -2085,6 +2182,19 @@ export type ShipInput = {
    *  delivery): nothing goes out unchecked. */
   addressChecked?: boolean;
   note?: string | null;
+  /** Where it goes, as the Ship window has it (filled from the order, else the customer's last
+   *  address on file; Dispatch may change it): saved on the order when changed, with a timeline line. */
+  address?: string | null;
+};
+
+/** The delivery address the Ship window starts from (29 Nov): the order's own, else the customer's
+ *  last address on file (an earlier order's delivery address, else their own address). */
+export type ShipAddress = {
+  /** The order's own delivery address (null when it has none). */
+  onOrder: string | null;
+  /** What the window is filled with. */
+  address: string | null;
+  from: "order" | "last_order" | "customer" | null;
 };
 export type DeliverInput = {
   receivedBy: string;
@@ -2436,7 +2546,8 @@ export type LeadCard = {
   sourceLabel: string;
   caseType: CaseType;
   road: LeadRoad;
-  /** Who a PAP case came from, with the channel its sale counts in ("Ryan · HOSP"); null otherwise. */
+  /** Who a PAP case came from, by what they are, with the channel its sale counts in ("MedRep Ryan ·
+   *  HOSP"); null otherwise. */
   cameFrom?: string | null;
   /** The doctor who sent the patient (a guarantee letter handed to PAP), named on the case's card
    *  (29 Nov: "My patients with PAP" cards didn't say which doctor). */
@@ -2448,6 +2559,9 @@ export type LeadCard = {
   /** The medicines asked for, in one line. */
   interest: string | null;
   owner: string | null;
+  /** Which desk works it now: on the Online desk's list, "pap" is an enquiry it handed to PAP
+   *  (still the desk's enquiry, 29 Nov; PAP works it). */
+  desk?: "online" | "pap";
   step: RoadStepWords;
   stepIndex: number;
   steps: RoadStepWords[];
@@ -2516,6 +2630,10 @@ export type LeadCase = {
     phone: string | null;
     email: string | null;
     city: string | null;
+    townCode: string | null;
+    barangayCode: string | null;
+    /** The picked barangay's name. */
+    barangay: string | null;
     address: string | null;
     customerId: number | null;
     assignedTo: number | null;
@@ -2544,8 +2662,9 @@ export type LeadCase = {
     canvass: { vendor: string; amount: number }[];
     /** online: the Online desk's; pap: a PAP MedRep's patient-assistance case. */
     desk: "online" | "pap";
-    /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in. */
-    cameFrom: { id: number; name: string; channel: string | null } | null;
+    /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in.
+     *  `desk`: they are on the Online desk (else a MedRep), so the case names them so (29 Nov, R6). */
+    cameFrom: { id: number; name: string; channel: string | null; desk?: boolean } | null;
     /** The doctor who sent the patient (a guarantee letter an Rx CHC handed over): the order names them. */
     doctor: string | null;
     state: "open" | "lost";
@@ -2673,6 +2792,10 @@ export type LeadInput = {
   phone?: string | null;
   email?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (30 Nov, places phase B); a picked town names
+   *  `city`. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   address?: string | null;
   road?: LeadRoad;
   agency?: GlAgency | null;
@@ -3012,6 +3135,9 @@ export type CaseHistory = {
     leadId: number | null;
     medicines: string | null;
     invoiceBalance: number | null;
+    /** Of its invoice, a guarantee letter's rest the company let go (centavos): nothing owed reads
+     *  "Settled", not "Paid" (29 Nov). */
+    invoiceLetGo?: number | null;
     /** Who sold it (the order's MedRep). */
     seller?: string | null;
     /** False: the reader may not open it (another seller's order): listed, not linked. */
@@ -3164,7 +3290,10 @@ export type CustomerPage = CustomerDetail & {
     zohoOverdue: number;
     /** How late Zoho's oldest unpaid amount is (an opening balance counts as a year). */
     zohoDays: number;
+    /** Paid on their bills (money, points, credit, tax withheld), less what was given back; a
+     *  guarantee letter's rest the company let go is not paid: `letGo`, apart (29 Nov). */
     paid: number;
+    letGo?: number;
     firstOrderAt: string | null;
     lastOrderAt: string | null;
   };
@@ -3180,6 +3309,9 @@ export type CustomerPage = CustomerDetail & {
     medicines: string | null;
     leadId: number | null;
     invoice: { id: number; code: string; balance: number; state: InvoiceState } | null;
+    /** How it is paid, in words: "Cash on delivery", "In advance", "60 days", "Guarantee letter ·
+     *  PCSO" (29 Nov: each row names its way, a letter one of them). */
+    way?: string;
   }[];
   medicines: {
     id: number;
@@ -3206,6 +3338,13 @@ export type CustomerPage = CustomerDetail & {
     paid: number;
     balance: number;
     state: InvoiceState;
+    /** How it is paid, in words, as an order's row says it (29 Nov). */
+    way?: string;
+    /** No fixed day to pay by: a guarantee letter's the agency hasn't paid yet (it pays when it
+     *  pays; finance/dues.ts `gl_waiting`), so no due day is shown and it is never late. */
+    noDueDay?: boolean;
+    /** A guarantee letter's rest the company let go (centavos): settled, not paid in full. */
+    letGo?: number;
   }[];
   payments: {
     id: number;
@@ -3217,6 +3356,23 @@ export type CustomerPage = CustomerDetail & {
     invoiceId: number;
     invoiceCode: string;
     by: string;
+  }[];
+  /** What went back to them, listed with the payments (29 Nov, R6: it was only in Activity): money
+   *  given back (bank, cash…), or kept as their credit (no money out; `usedOn`, the invoices it was
+   *  used on since). The payments less these are the page's "Paid". */
+  refunds?: {
+    id: number;
+    amount: number;
+    method: PaymentMethod;
+    /** Kept as the customer's credit, not given back as money. */
+    kept: boolean;
+    methodLabel: string;
+    reference: string | null;
+    refundedOn: string;
+    invoiceId: number;
+    invoiceCode: string;
+    by: string;
+    usedOn: string | null;
   }[];
   /** Their enquiries at the Online desk (on their number too); null for those who can't see the desk. */
   cases:
@@ -3267,45 +3423,129 @@ export type CustomerPage = CustomerDetail & {
   /** A patient's doctor, the one who sent them: named on their latest order, else their latest
    *  guarantee-letter case (29 Nov). */
   sentBy?: { id: number; name: string } | null;
-  /** A doctor's patients: the referral orders naming him as the doctor who sent the patient (29
-   *  Nov, decision 8), read from rx/doctors.ts doctorOrders by his record, the very orders My
-   *  prescriptions' and Headquarters' "Doctor referral" rows count (a name typed on a Zoho order is
-   *  never matched to him). The figures are those rows' windows: this month, and the last 12
-   *  months to the day; `orders` lists those 12 months, newest first. Null for anyone not a doctor. */
-  sent?: CustomerSent | null;
+  /** A doctor's master (29 Nov, the doctor master Aryan saw): his buying both ways, his orders, the
+   *  patients he sent, his guarantee-letter cases and his visits, read from the very rows
+   *  Headquarters and My prescriptions count, over the HQs the one looking may read. Null for anyone
+   *  not a doctor. */
+  doctor?: CustomerDoctor | null;
 };
 
-/** The patients a doctor sent (CustomerPage["sent"]). Money is whole centavos. */
-export type CustomerSent = {
-  /** The running month ("2026-11") and the day the 12 months start from. */
+/** How a doctor buys in a month: his clinic buys (dispense), patients he sent buy (referral), both,
+ *  or none (29 Nov, the doctor master). */
+export type DoctorBuyWay = "dispense" | "referral" | "both" | "none";
+
+/** A doctor's figures by the two ways (Headquarters' rows), centavos. */
+export type DoctorWays = {
+  dispense: { orders: number; value: number };
+  referral: { orders: number; value: number; patients: number };
+};
+
+/** One order through a doctor on his master: his clinic's (dispense), a patient's he sent
+ *  (referral, a guarantee letter's among them), or another Source's. */
+export type DoctorOrderRow = {
+  /** This CRM's order (null for Zoho's history). */
+  orderId: number | null;
+  code: string;
+  day: string;
+  way: "dispense" | "referral" | "other";
+  /** The order's Source as it says it (for an order of another way). */
+  source: string | null;
+  /** Who bought it when not he: the patient he sent. */
+  patientId: number | null;
+  patient: string | null;
+  /** What was bought, a free line said with it ("AnnaGet 1mg ×1 +1 free"). */
+  medicines: string | null;
+  value: number;
+  /** Where it stands, in words, and this CRM's step ("on_hold"…; null for Zoho's). */
+  step: string;
+  status: OrderStatus | null;
+  /** Not paid yet on it (Headquarters' reading), and whether it is invoiced. */
+  pending: number;
+  invoiced: boolean;
+  /** Paid in advance, the money waiting for Finance's check: not "not paid". */
+  withFinance: boolean;
+  /** A guarantee letter's order, its agency in short ("PCSO"), and its invoice's due day. */
+  letter: boolean;
+  agency: string | null;
+  dueOn: string | null;
+  /** The HQ it came through, and who works it now. */
+  hq: string | null;
+  person: string | null;
+};
+
+/** A doctor's master (CustomerPage["doctor"], 29 Nov). Money is whole centavos; days are Manila's. */
+export type CustomerDoctor = {
+  /** The running month ("2026-11"), and the first day of the 12 months: Headquarters' 12 months to
+   *  the day, as My doctors' list counts them (the chart's bars are its calendar months). */
   month: string;
   since: string;
-  thisMonth: { orders: number; value: number };
-  year: { orders: number; value: number; patients: number };
-  /** Invoiced and not paid yet, of the 12 months' orders (as the rows' "not paid yet"). */
-  pending: number;
-  /** Placed and not invoiced yet (waiting for Management's approval). */
-  waiting: number;
-  /** By the HQ each came through (its seller's seat), most first. */
-  hqs: { seatId: number | null; hq: string | null; person: string | null; orders: number; value: number; thisMonth: number }[];
-  orders: {
-    /** This CRM's order (null for Zoho's history). */
-    orderId: number | null;
-    code: string;
-    day: string;
-    patientId: number | null;
-    patient: string | null;
-    hq: string | null;
-    person: string | null;
-    value: number;
-    status: string;
-    pending: number;
-    invoiced: boolean;
-    /** A guarantee letter's order (DSWD, PCSO…), the agency pays. */
-    letter: boolean;
-  }[];
-  /** Those before the 12 months: in no figure above. */
+  /** His first order with us through any HQ (null: none yet); New when it came this month and he
+   *  ordered through these HQs this month (as My doctors' list says it). */
+  firstOn: string | null;
+  isNew: boolean;
+  /** How he buys: this month's way against last month's (rx/doctor-months.ts howHeBuys). */
+  buys: { now: DoctorBuyWay; before: DoctorBuyWay };
+  /** The 12 months, oldest first, his clinic's and his patients' apart (rx/doctor-months.ts). */
+  months: { month: string; dispense: number; referral: number; dispenseOrders: number; referralOrders: number }[];
+  /** This month (the 1st to today) and the 12 months, by way: Headquarters' figures for these HQs. */
+  thisMonth: DoctorWays;
+  year: DoctorWays;
+  /** What is not paid yet on the 12 months' orders of his two ways (Headquarters' "pending"), what is
+   *  with Finance apart: `notPaid` is the agencies' (guarantee letters), the patients' and his clinic's. */
+  money: { notPaid: number; agencies: number; letters: number; patients: number; clinic: number; withFinance: number };
+  /** The 12 months' orders, newest first, each once. */
+  orders: DoctorOrderRow[];
+  /** This CRM's cancelled orders through him in the 12 months: listed apart, in no figure. */
+  cancelled: { orderId: number; code: string; day: string; value: number; way: DoctorOrderRow["way"]; patient: string | null }[];
+  /** Orders before the 12 months: in no figure above. */
   older: { orders: number; value: number };
+  /** The 12 months by the HQ each order came through, most first. */
+  hqs: { seatId: number | null; hq: string | null; person: string | null; orders: number; value: number }[];
+  /** The guarantee-letter cases naming him as the doctor who sent the patient (lead.doctor_id), as My
+   *  doctors' list counts his PAP patients: in the 12 months, not closed as lost, their order (once
+   *  placed) on the HQs in view; with what the agency still owes on each one's invoice. `opens`: the
+   *  one looking may open the case. */
+  pap: {
+    id: number;
+    code: string | null;
+    patientId: number | null;
+    patient: string;
+    agency: string | null;
+    state: "open" | "lost";
+    appliedOn: string | null;
+    letterOn: string | null;
+    orderId: number | null;
+    orderCode: string | null;
+    owed: number;
+    dueOn: string | null;
+    opens: boolean;
+  }[];
+  /** His visits and the samples given him: for those who work or read the field (null for others). */
+  visits: {
+    /** The one looking keeps a doctor list (an Rx CHC): sets his visits a month on it. */
+    canSet: boolean;
+    /** The lists holding him, the one looking's own first: visits a month (tier 1 = 4, 2 = 2, 3 = 1),
+     *  the HQ and who holds it, and that person's visits closed this month. */
+    lists: { seatId: number; tier: 1 | 2 | 3; visits: number; hq: string | null; personId: number | null; person: string | null; done: number; mine: boolean }[];
+    /** Visits closed this month, by anyone, newest first. */
+    month: { id: number; day: string; personId: number; person: string }[];
+    next: { id: number; day: string; personId: number; person: string } | null;
+    last: string | null;
+    /** The latest visits, planned ones ahead too, newest first. */
+    rows: {
+      id: number;
+      day: string;
+      status: string;
+      personId: number;
+      person: string;
+      objectives: string[];
+      meeting: string | null;
+      outcome: string | null;
+      note: string | null;
+      orders: { id: number; code: string }[];
+    }[];
+    samples: { day: string; kind: "samples" | "gifts"; medicine: string; qty: number; person: string; visitId: number | null }[];
+  } | null;
 };
 
 export type MyKpisPeriod = "today" | "yesterday" | "day" | "month";
@@ -3566,6 +3806,8 @@ export type DispatchCard = {
     balance: number;
     paid: boolean;
     dueOn: string | null;
+    /** A guarantee letter's: its agency's code ("pcso"; "" unnamed); null on every other. */
+    letter?: string | null;
   } | null;
   /** The cash on delivery Dispatch noted: how much, who has it, the day noted. */
   cod: { amount: number; by: string; on: string } | null;
@@ -3619,8 +3861,34 @@ export type FinanceOrderCard = {
   /** The newest proof of payment on the order. */
   proofId: number | null;
   proofMime: string | null;
-  /** A guarantee letter's order: the agency pays it on its claim, not the patient (29 Nov). */
+  /** A guarantee letter's order: one way of paying, named as the others are (29 Nov). */
   gl?: boolean;
+  /** Its agency's short name ("PCSO"), when a letter's order names one. */
+  agency?: string | null;
+};
+
+/** The advance payments waiting for Finance's money check (29 Nov, Aryan: "a reminder for advance
+ *  money waiting for Finance's check: yes"): how many, the money, the oldest's wait in office hours
+ *  (minutes), and each order, the oldest first (at most 50). Only the orders at Finance's check, the
+ *  ones its Home's Needs you lists; those on hold apart (`held`). */
+export type AdvanceToCheck = {
+  count: number;
+  amount: number;
+  oldestMinutes: number;
+  /** Advance payments not checked yet whose order is on hold (Finance's On hold tab): not in
+   *  `count`, so the Home can say "1 more is on hold". */
+  held: number;
+  orders: {
+    id: number;
+    code: string;
+    customer: string;
+    amount: number;
+    status: OrderStatus;
+    /** When it came to Finance (Management's approval). */
+    since: string;
+    /** Office-hours minutes since then. */
+    minutes: number;
+  }[];
 };
 
 /** An open invoice to collect. */
@@ -3636,13 +3904,17 @@ export type FinanceCollect = {
   total: number;
   balance: number;
   dueOn: string;
-  /** Days past its due day (0 or less: not late). */
+  /** Days past its due day (0 or less: not late; 0 for what is never late on a fixed day). */
   daysLate: number;
   delivered: boolean;
   deliveryMethod: DeliveryMethod | null;
   courier: string | null;
   rider: string | null;
   lastPaidOn: string | null;
+  /** A guarantee letter's: its agency's short name ("PCSO"; "" unnamed); null on every other. */
+  letter?: string | null;
+  /** Cash the rider collected at the door that Finance hasn't recorded yet (0 when none). */
+  riderCash?: number;
 };
 
 export type FinanceBoard = {
@@ -4286,6 +4558,9 @@ export type Statement = {
   lines: {
     day: string;
     kind: "invoice" | "payment" | "refund";
+    /** What the line is, said as it is (29 Nov, R6: a credit kept read "Refund · Credit"): Invoice,
+     *  Payment, Credit used, Let go (letter paid short), Given back, Kept as credit… */
+    what?: string;
     ref: string;
     note: string | null;
     /** Billed (raises the balance). */
@@ -4299,9 +4574,69 @@ export type Statement = {
   aging: { current: number; d30: number; d60: number; older: number };
 };
 
+/** How an invoice is paid, as Due payments lists and filters it (29 Nov): cash on delivery, credit
+ *  (any days, or by a date), a guarantee letter (its agency), in advance, or an invoice from before
+ *  the switch (Zoho's). */
+export type PayWay = "cod" | "credit" | "gl" | "advance" | "before";
+
+/** Money received (29 Nov, Finance rebuilt): every payment recorded in a month, newest first, with
+ *  the order it went on, how that order was due, how the money came and who recorded it; a part
+ *  payment named. Its money in is what the board and the CEO call collected; what settled invoices
+ *  without money (points, tax withheld, a customer's credit, deductions) is counted apart. Every
+ *  payment of the month is Payments received's. */
+export type MoneyReceived = {
+  month: string;
+  /** "November 2026". */
+  monthLabel: string;
+  /** Days picked in place of a month (the CEO's Collected card opens its days here, 29 Nov, R6), read
+   *  as the CEO's Home reads them: "Nov 23 – Nov 29"; null for a month. `month` is then the month of
+   *  the last day. */
+  range?: { from: string; to: string; label: string } | null;
+  today: string;
+  rows: {
+    id: number;
+    paidOn: string;
+    /** When it was recorded. */
+    at: string;
+    amount: number;
+    method: PaymentMethod;
+    methodLabel: string;
+    /** Money in (cash, bank, check, e-wallet, other); false for points, tax withheld, a customer's
+     *  credit or a deduction. */
+    money: boolean;
+    reference: string | null;
+    /** Who recorded it. */
+    by: string;
+    /** A guarantee letter's: the agency paid it, or the patient (the rest of a short letter). */
+    payer: "customer" | "agency" | null;
+    deductionKind: DeductionKind | "retention" | null;
+    invoiceId: number;
+    orderId: number;
+    orderCode: string;
+    customerId: number;
+    customer: string;
+    seller: string;
+    team: string | null;
+    /** How the order was due, as Money to collect names it. */
+    way: PayWay;
+    wayWords: string;
+    /** A part payment: what was still owed right after it, and what is owed now (0: paid since);
+     *  null when it settled the invoice. `letGo`: what of a guarantee letter's rest the company let
+     *  go since (settled, not paid in full; 29 Nov). */
+    part: { leftThen: number; leftNow: number; letGo?: number } | null;
+    /** Its invoice was cancelled after (its money is on Refunds owed). */
+    cancelled: boolean;
+  }[];
+  /** The month's money in, what settled without money, and how many payments in all. */
+  money: number;
+  notMoney: number;
+  payments: number;
+};
+
 /** Every unpaid invoice, one line each: whose (customer, MedRep, team), when it was made and the day
  *  it was due, how late, what is left. Cash on delivery not delivered yet is kept apart. */
-/** Later payments that came in (cash on delivery, credit): Finance's "Collected" list. */
+/** The money that came in over some days, one row per order: Due payments' "Collected" (29 Nov:
+ *  every payment recorded in those days, of every way, so its total is Payments received's). */
 export type CollectedLater = {
   rows: {
     invoiceId: number;
@@ -4316,7 +4651,35 @@ export type CollectedLater = {
     paidOn: string;
     by: string;
     delivered: boolean;
+    customerId: number;
+    /** The seller's team. */
+    team: string | null;
+    /** How it was due: its way, as Due lists it ("Cash on delivery", "Credit · 30 days",
+     *  "Guarantee letter · PCSO", "In advance"). */
+    way: PayWay;
+    wayWords: string;
+    /** A guarantee letter's agency ("PCSO"; "" unnamed); null on every other. */
+    agency: string | null;
+    /** How it was paid, as recorded ("Cash", "Bank transfer"…), each once. */
+    methods: string[];
+    /** What came in on it in those days (centavos), in how many payments. */
+    amount: number;
+    payments: number;
+    /** Still to pay on it now (0 once paid in full). */
+    balance: number;
+    /** Its invoice was cancelled after the money came in (a refund is Finance's Refunds owed). */
+    cancelled: boolean;
   }[];
+  /** The month asked ("2026-11", with its words "November 2026"), else the last days counted. */
+  month: string | null;
+  monthLabel: string | null;
+  from: string;
+  to: string;
+  /** Every payment in those days: how many and how much, as Payments received counts them; of it,
+   *  what was settled without money (credit, deducted, tax withheld, points). */
+  payments: number;
+  sum: number;
+  notMoney: number;
 };
 
 export type OwedInvoices = {
@@ -4345,14 +4708,28 @@ export type OwedInvoices = {
     /** late: past its day; due: not yet; on_delivery: cash on delivery, goods not delivered yet;
      *  checking: paid in advance, the money not checked by Finance yet (only in `checking`). */
     state: "late" | "due" | "on_delivery" | "checking";
+    /** Where it stands, as Money to collect's tabs (29 Nov, R5): late (past its day); due (its day
+     *  today, or owed now with no day of its own: a guarantee letter's, cash on delivery delivered);
+     *  not_due (credit within its days, "To pay by 29 Dec"; Zoho's before their day); rider (the
+     *  cash the rider holds for Finance to record); not_delivered (cash on delivery, credit or a
+     *  letter whose goods aren't delivered yet: credit's days start then, cash on delivery isn't owed
+     *  till then). Each row is in one. */
+    stand: "late" | "due" | "not_due" | "rider" | "not_delivered";
     daysLate: number;
     /** Cash on delivery Dispatch noted as collected: how much, who has it, the day noted. Finance
      *  records the payment once it is in the bank. */
     codCash: { amount: number; by: string; on: string } | null;
-    /** A guarantee letter's money the agency hasn't paid yet (finance/dues.ts `gl_waiting`): the
-     *  agency that pays it ("PCSO"; "" when the order doesn't name it), never the patient's own
-     *  debt; null on every other invoice (29 Nov). */
+    /** Of it, the cash the rider collected at the door that Finance hasn't recorded yet: never late,
+     *  "Cash with the rider: Finance records it" (0 when none). */
+    riderCash: number;
+    /** A guarantee letter's order: its agency ("PCSO"; "" when the order doesn't name it), its way
+     *  named in `terms` as any other ("Guarantee letter · PCSO"), never late; null on every other
+     *  invoice (29 Nov). */
     agency: string | null;
+    /** How it is paid, a key and in words, as Due payments lists and filters it ("Cash on delivery",
+     *  "Credit · 30 days" with the order's own days, "Guarantee letter · PCSO", "From before"). */
+    way: PayWay;
+    wayWords: string;
   }[];
   /** Paid in advance, the money not checked by Finance yet: not owed till then (finance/dues.ts),
    *  so not in `rows` or the totals' owed; said apart, named for what it is (29 Nov). */
@@ -4363,8 +4740,6 @@ export type OwedInvoices = {
     onDelivery: number;
     invoices: number;
     customers: number;
-    /** Of `owed`, what the agencies pay on guarantee letters (still the company's to collect). */
-    agency: number;
     /** Paid in advance, waiting for Finance's money check (the `checking` rows): not in `owed`. */
     checking: number;
   };
@@ -4948,7 +5323,7 @@ export type HrRecordInput = Partial<{
 export type JoinerForm = {
   today: string;
   seats: { id: number; title: string; team: string; channel: string | null; area: string | null }[];
-  /** The accounts the Admin made and nobody holds yet (docs/PLAN.md 33): HR pairs one with the joiner. */
+  /** The accounts the Admin made and nobody holds yet (docs/PLAN.md 34): HR pairs one with the joiner. */
   accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
@@ -4964,7 +5339,7 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  /** The Admin's account the joiner is given (docs/PLAN.md 33): its login and password are the Admin's. */
+  /** The Admin's account the joiner is given (docs/PLAN.md 34): its login and password are the Admin's. */
   accountId: number;
 };
 
@@ -6359,6 +6734,9 @@ export type RxDay = {
     thisMonth: boolean;
     /** Red: refill within 48 hours or late; yellow: missing from last month; green: the rest. */
     light: "red" | "yellow" | "green";
+    /** His usual days between orders, when his own orders give one (the doctor master, 29 Nov:
+     *  "every 7 days"); null when it is the 28 days taken for a doctor with one order day. */
+    usualGap?: number | null;
   }[];
   /** To chase (29 Nov): the doctors who ordered last month and not yet this month through the seat,
    *  both ways, last month's value the most first: Javed's Doctors card's list for this HQ. */
@@ -6406,6 +6784,103 @@ export type RxChase = {
   lastOn: string;
   value: number;
   orders: number;
+};
+
+/** My doctors' parts of the list (the doctor master, 29 Nov): every doctor, those behind on visits
+ *  (to see), refill due (the route's red), buying dropped (To chase's query), not paid yet, new
+ *  (first order with us this month), not on my list. */
+export type RxDoctorChip = "all" | "toSee" | "refillDue" | "dropped" | "notPaid" | "new" | "notListed";
+/** How a doctor buys: his clinic's own orders (dispense), the patients he sent (referral), both. */
+export type RxBuyWay = "dispense" | "referral" | "both";
+
+/** My doctors, the list (the doctor master, Aryan 29 Nov: "a separate section for doctors, with the
+ *  list of all doctors and the relevant info on each one's bar"): one bar per doctor on the seat's
+ *  list or bought through the seats in view (a MedRep's own HQ; a head's team) in the last 12
+ *  months. Money is whole centavos; each doctor's figures are Headquarters' rows for those seats
+ *  (team/headquarters.ts doctorOrdersWithPending, by the doctor's key). */
+export type RxDoctorList = {
+  today: string;
+  /** This month ("2026-11"). */
+  month: string;
+  /** Whether the one reading keeps the list (sets a doctor's visits a month); a lead or head
+   *  reads his own day only. */
+  keepsList: boolean;
+  summary: {
+    doctors: number;
+    /** On my list (with visits a month). */
+    listed: number;
+    /** The listed doctors' visits this month: done (each at most his visits a month) of due, and
+     *  how many doctors at 4, 2 and 1 a month. */
+    visits: { done: number; due: number; four: number; two: number; one: number };
+    dispense: { value: number; orders: number; doctors: number };
+    /** The patients sent this month (each once), and the part a guarantee letter pays. */
+    referral: { value: number; orders: number; patients: number; byLetter: number };
+    /** Not paid yet over the 12 months (money paid in advance and being checked by Finance apart),
+     *  the doctors it is on, and the agencies' part (guarantee letters). */
+    notPaid: { value: number; doctors: number; agencies: number };
+  };
+  /** Each part's count: the very bars whose `in` names it. */
+  counts: Record<RxDoctorChip, number>;
+  /** The doctors by how they bought in the 12 months. */
+  ways: Record<RxBuyWay, number>;
+  /** The bars, the one needing him most first (the route's order: refill due, buying dropped, behind
+   *  on visits; then the most bought in 12 months). */
+  doctors: RxDoctorBar[];
+};
+
+export type RxDoctorBar = {
+  /** The doctor's key (rx/doctors.ts doctorKey: "cus:<id>"; a name typed on a Zoho order as written). */
+  key: string;
+  /** His record; null for a name typed on a Zoho order (no page: his orders open instead). */
+  customerId: number | null;
+  name: string;
+  prc: string | null;
+  /** The hospital he works at, when on file. */
+  hospital: string | null;
+  city: string | null;
+  phone: string | null;
+  /** On the seat's list: the tier as kept (1, 2, 3) and its visits a month (4, 2, 1); null when not. */
+  tier: 1 | 2 | 3 | null;
+  perMonth: number | null;
+  /** His visits this month by the one reading, the last visit (anyone's) and the next planned. */
+  visits: number;
+  lastVisit: string | null;
+  nextVisit: string | null;
+  /** This month through the seats: his clinic's orders, and the patients he sent (each once). */
+  month: { dispense: { value: number; orders: number }; referral: { value: number; orders: number; patients: number } };
+  /** The 12 months to the day, both ways together (Headquarters' two lists added). */
+  year: number;
+  /** The last six months, his clinic's and his patients', oldest first. */
+  months: { month: string; dispense: number; referral: number }[];
+  /** How he buys now: this month's way against last month's (doctor-months.ts howHeBuys); `last`,
+   *  the way of his latest month with orders when none came this month. */
+  buys: { now: RxBuyWay | "none"; before: RxBuyWay | "none"; last: RxBuyWay | null };
+  /** How he bought in the 12 months (the Way filter); null with no order. */
+  ways: RxBuyWay | null;
+  /** His refill (the route's rule): the day, set by hand or by his usual gap, and its light. */
+  refillOn: string | null;
+  refillSet: boolean;
+  usualGap: number | null;
+  light: "red" | "yellow" | "green";
+  /** Buying dropped: ordered last month, not yet this month through the seats (To chase's query),
+   *  last month's value and orders. */
+  dropped: { value: number; orders: number } | null;
+  /** Still owed on his orders of the 12 months: not paid yet, and money paid in advance that Finance
+   *  is checking (not "not paid"); the agencies' part of the not paid. */
+  notPaid: number;
+  withFinance: number;
+  agencies: number;
+  /** His guarantee-letter patients: the PAP cases naming him in the 12 months, not closed as lost. */
+  pap: number;
+  /** His HQs (the Directory, Aryan 30 Nov: the HQ stays, its people change): each with who works it
+   *  today ("TAFT · today Marwin Dy"); his own first. Empty for a name typed on a Zoho order. */
+  hqs: { hq: string; holder: string | null; own: boolean }[];
+  /** The patients he sent in the 12 months, each once. */
+  yearPatients: number;
+  /** His first order with us (anywhere) came this month, through the seats. */
+  isNew: boolean;
+  /** The parts of the list he is in. */
+  in: RxDoctorChip[];
 };
 
 /** Patient Care Groups: enrolled by the Rx CHC, first contact by MD Telesales within 15 minutes. */
@@ -6784,6 +7259,59 @@ export type SeatCustomers = {
 /** What one seat's customers owe, customer by customer (28 Nov, the flow): the invoices the team
  *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
  *  Centavos; the oldest unpaid invoice's day. */
+/** One of a doctor's HQs (Aryan, 30 Nov: the HQ is the base): his own, or another he sits in. */
+export type DoctorHq = {
+  areaId: number;
+  area: string;
+  /** The HQ as people say it: "TAFT". */
+  hq: string;
+  own: boolean;
+  /** Who holds its seat today; none when it is vacant. */
+  holder: string | null;
+  holderId: number | null;
+};
+
+/** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity" on the
+ *  team lead's page; ours told only the first lead above the seller): each order's own timeline
+ *  lines that move it (placed, approved, sent back, on hold, invoiced, packed, shipped, delivered,
+ *  paid), newest first, never the notes and papers. */
+export type TeamActivity = {
+  rows: {
+    id: number;
+    orderId: number;
+    code: string;
+    customer: string;
+    /** Whose order it is (the MedRep), and their HQ. */
+    seller: string;
+    hq: string | null;
+    stage: OrderStage | null;
+    message: string;
+    by: string;
+    at: string;
+  }[];
+};
+
+/** The invoices a seat's "Sold" counts in the days shown (Aryan, 30 Nov: each figure opens what it
+ *  counts; the hub could not): this CRM's and Zoho's history, without VAT, adding up to Sold. */
+export type SeatSold = {
+  from: string;
+  to: string;
+  rows: {
+    source: "crm" | "zoho";
+    /** The invoice's number (this CRM's, or Zoho's). */
+    invoice: string;
+    /** This CRM's order, to open; none for Zoho's history. */
+    orderId: number | null;
+    orderCode: string | null;
+    customerId: number | null;
+    customer: string;
+    day: string;
+    /** Without VAT, centavos, as Sold counts it. */
+    sales: number;
+  }[];
+  total: number;
+};
+
 export type SeatOwed = {
   rows: {
     customerId: number;
@@ -7791,6 +8319,9 @@ export type BookList = {
   page: number;
   perPage: number;
   total: number;
+  /** Bills only: what the bills listed still have to be paid, in pesos (a bill in another currency at
+   *  its rate), as the CEO's "Supplier bills unpaid" adds it up. */
+  owed?: number;
   rows: BookRow[];
 };
 
@@ -8462,7 +8993,7 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
 
-/** The Admin's accounts page (docs/PLAN.md 33): each login, who holds it, its security. */
+/** The Admin's accounts page (docs/PLAN.md 34): each login, who holds it, its security. */
 export type AdminAccount = {
   id: number;
   name: string;
@@ -8509,4 +9040,177 @@ export type AdminDashboard = {
   /** The last sign-ins, refusals and acting. */
   recent: { id: number; at: string; kind: string; what: string; who: string | null; through: string | null; ip: string | null }[];
   system: { signUpsWaiting: number; slowAnswers: number; slowestPath: string | null };
+};
+
+/** Who holds each place (30 Nov, PLACES-PLAN.md phase 2): the CEO gives places (by PSGC code) to the
+ *  businesses; a business's head splits them among its seats. The narrowest wins. */
+export type PlaceHolders = {
+  businesses: { id: number; name: string; head: string | null }[];
+  grants: { code: string; unitId: number; by: string; at: string }[];
+  seats: { code: string; seatId: number; unitId: number | null; seat: string; hq: string; holder: string | null; by: string; at: string }[];
+  can: {
+    /** The CEO gives places to the businesses. */
+    give: boolean;
+    /** The businesses whose places this person splits among their seats. */
+    split: number[];
+  };
+  /** The seats one may split a place to, for each business one splits. */
+  seatChoices: { unitId: number; seatId: number; label: string }[];
+  /** Every seat (a person's territory) of the businesses one reads (1 Dec, the map's people): its
+   *  business, its team, its HQ and who holds it today; a seat with no places yet too. */
+  people: { seatId: number; unitId: number; team: string | null; hq: string; holder: string | null }[];
+  /** The seats under the units one leads (a team lead's team, a head's business); none for the CEO,
+   *  the Admin and Management. */
+  under: number[];
+};
+
+/** A hospital as the Department of Health's registry lists it (30 Nov, PLACES-PLAN.md phase 3). */
+export type RegistryHospital = {
+  /** The registry's facility code (short): one hospital, one code. */
+  code: string;
+  name: string;
+  /** Names it had before. */
+  old: string[];
+  /** Level 1, 2 or 3 (3 the biggest); null when the registry gives none. */
+  level: 1 | 2 | 3 | null;
+  beds: number | null;
+  owner: "Government" | "Private";
+  /** Local government unit, Department of Health, corporation… */
+  ownerKind: string | null;
+  /** Its city or municipality, by PSGC code (the map's). */
+  town: string;
+  barangay: string | null;
+  street: string | null;
+  phone: string | null;
+  licensed: boolean;
+  licenceTo: string | null;
+  /** Where it stands on the map, [longitude, latitude]: the middle of its barangay (a ring around it
+   *  when several share one); the registry has no exact spot. */
+  at: [number, number];
+  spot: "barangay";
+};
+export type HospitalList = {
+  about: string;
+  credit: string;
+  /** The day the registry was read. */
+  read: string;
+  hospitals: RegistryHospital[];
+  /** A map point [longitude, latitude] for each town and province with hospitals. */
+  points: Record<string, [number, number]>;
+};
+
+/** Sales on the Territory Map (30 Nov): what was sold in each town over a period, without VAT, in
+ *  centavos; a customer with no town picked yet counted apart. */
+export type SalesOnMap = {
+  from: string;
+  to: string;
+  towns: { town: string; province: string | null; region: string | null; net: number; invoices: number; customers: number }[];
+  unplaced: { net: number; invoices: number; customers: number };
+  total: number;
+};
+/** One place's sales over a period: its best customers (patients summed, never named). */
+export type SalesOfPlace = {
+  code: string;
+  from: string;
+  to: string;
+  net: number;
+  invoices: number;
+  customers: number;
+  top: { id: number; name: string; kind: string; net: number; invoices: number }[];
+  patients: { count: number; net: number };
+};
+/** Doctors and patients on the Territory Map (30 Nov): each doctor where he is (his pin, his
+ *  hospital, his town: `how`), patients only counted per town (never where they live). */
+export type CustomersOnMap = {
+  doctors: {
+    id: number;
+    name: string;
+    specialty: string | null;
+    hospital: string | null;
+    hq: string | null;
+    holder: string | null;
+    at: [number, number];
+    how: "pin" | "hospital" | "hospital town" | "town";
+    town: string | null;
+  }[];
+  /** Doctors with no pin, no hospital and no town yet: not on the map. */
+  doctorsUnplaced: number;
+  /** Each patient a dot round their town's middle (never where they live); a press opens their
+   *  history (1 Dec). */
+  patients: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
+  /** Patients with no town picked yet: counted, not on the map. */
+  patientsUnplaced: number;
+  /** Our hospitals not matched to the registry yet, each round its town's middle. */
+  hospitals: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
+};
+/** The HQ switch (30 Nov): areas named and decided by their HQ, or by the Territory Map's places. */
+export type AreaModeState = { mode: "hq" | "map"; by: string | null; at: string | null };
+/** In map mode, each area (by its name) named by its places on the Territory Map. */
+export type AreaNames = { mode: "hq" | "map"; names: Record<string, string> };
+/** The places the signed-in person works (30 Nov, map phase A): each seat they hold or act in, with
+ *  the places its business's head split to it on the map. */
+export type MyPlaces = {
+  seats: {
+    seatId: number;
+    hq: string;
+    business: string | null;
+    acting: boolean;
+    places: string[];
+    /** Who gave the seat its places (its business's head), the latest, and when. */
+    given: { by: string; at: string } | null;
+  }[];
+};
+/** A registry hospital's sales in Zoho, before this CRM (to 16 Nov 2026): who sold, how much. */
+export type HospitalBefore = {
+  names: string[];
+  invoices: number;
+  /** Centavos, as Zoho's invoices total them. */
+  total: number;
+  first: string | null;
+  last: string | null;
+  sellers: { seller: string | null; business: string | null; person: string | null; hq: string | null; total: number }[];
+};
+/** The registry hospitals joined to our own customers (open joins only), and who sold to each in
+ *  Zoho before this CRM (the businesses only, for the map's colours). */
+export type HospitalJoins = { rows: { code: string; customerId: number }[]; before: { code: string; business: string | null }[] };
+/** A city or town found by the picker's search, and what an old typed town reads as. */
+export type PlaceFound = { code: string; name: string; within: string };
+/** One registry hospital opened on the map: whether it is our customer and how it buys. */
+export type HospitalCard = {
+  code: string;
+  ours: {
+    customerId: number;
+    name: string;
+    customerCode: string | null;
+    city: string | null;
+    /** The HQ our customer sits in and who holds it today. */
+    hq: string | null;
+    holder: string | null;
+    /** Sold in the last 12 months, without VAT, centavos; invoices then; the last invoice's day. */
+    sold12: number;
+    invoices12: number;
+    lastInvoice: string | null;
+    /** Not paid yet, centavos. */
+    owed: number;
+    /** Doctors in our CRM who work there. */
+    doctors: number;
+    joinedBy: string;
+    joinedAt: string;
+  } | null;
+  /** Each join and its end, newest first. */
+  history: { customer: string; by: string; at: string; endedAt: string | null; endedBy: string | null }[];
+  /** Its sales in Zoho before this CRM (30 Nov: "mark which hospitals were Javed's, which MedRep's"). */
+  before: HospitalBefore | null;
+  /** The CEO, Management, the Admin, or the head of the business holding its town. */
+  can: { join: boolean };
+};
+export type HospitalChoice = { id: number; name: string; code: string | null; city: string | null; joinedTo: string | null };
+
+export type PlaceHistoryRow = {
+  what: "business" | "territory";
+  to: string;
+  by: string;
+  at: string;
+  endedAt: string | null;
+  endedBy: string | null;
 };

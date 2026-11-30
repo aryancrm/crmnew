@@ -55,7 +55,7 @@ export const session = pgTable("session", {
   expiresAt: at("expires_at").notNull(),
   /** The CEO or Admin looking as this person (read only), on such a session. */
   viewedBy: ref("viewed_by"),
-  /** The Admin acting through this account (docs/PLAN.md 33): since when, and its last press. */
+  /** The Admin acting through this account (docs/PLAN.md 34): since when, and its last press. */
   actingSince: at("acting_since"),
   actingSeen: at("acting_seen"),
   /** A shared desk screen of before migration 0142: such a session no longer signs anyone in. */

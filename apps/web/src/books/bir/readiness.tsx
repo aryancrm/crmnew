@@ -102,7 +102,7 @@ export function BirReadinessPage() {
           <BirCard title="Readiness Alerts & Upstream Blockers">
             {query.data.alerts.length === 0 ? (
               <div className="flex items-center gap-2 text-[13px] text-emerald-700">
-                <CheckCircle2 size={16} /> No missing TINs, untagged company docs, or legacy purchase alerts in this period.
+                <CheckCircle2 size={16} /> No missing TINs, no untagged company documents and no purchases from the first purchase pages in these days.
               </div>
             ) : (
               <ul className="space-y-2.5">

@@ -223,7 +223,7 @@ export function LeadPage() {
       key: "pay",
       number: "4",
       label: gl ? "Claim & payment" : "Payment & follow-up",
-      who: gl ? "The claim · the agency pays (PAP marks it, Finance confirms)" : "Money in · the refill reminder",
+      who: gl ? "The claim · PAP marks the money in, Finance confirms" : "Money in · the refill reminder",
     },
   ];
   const roadLock = orderLive
@@ -374,9 +374,14 @@ export function LeadPage() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                 <span className="shrink-0 text-slate-400">Intake {intakeAt}</span>
+                {/* Each person by what they are (29 Nov, R6: the PAP person read "MedRep" beside the
+                    MedRep who sent the patient): the seller who sent the patient, PAP who has the case. */}
                 {lead.cameFrom && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="The sale counts where the patient came from">
-                    From {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
+                  <span
+                    className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800"
+                    title={`The ${lead.cameFrom.desk ? "Online desk agent" : "MedRep"} who sent the patient: the sale counts there`}
+                  >
+                    From {lead.cameFrom.desk ? "Online desk agent" : "MedRep"} {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
                   </span>
                 )}
                 {/* The doctor who sent the patient: the order PAP places names them (28 Nov). */}
@@ -387,9 +392,9 @@ export function LeadPage() {
                 )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
-                  {/* A seller reading his patient's case sees who at PAP has it (29 Nov: "MedRep
-                      Fhaye Norella" read as a second MedRep beside him). */}
-                  <span className="text-slate-400">{lead.desk === "pap" ? (watching ? "With PAP" : "MedRep") : "Owner"}</span>
+                  {/* Who at PAP has the case, in the same words for everyone, PAP's own person too (29 Nov:
+                      "MedRep Fhaye Norella" read as a second MedRep beside the one who sent the patient). */}
+                  <span className="text-slate-400">{lead.desk === "pap" ? "With PAP" : "Owner"}</span>
                   {data.can.work && data.agents.length > 0 && lead.desk !== "pap" ? (
                     <select
                       aria-label="Case owner"
@@ -465,11 +470,11 @@ export function LeadPage() {
                     </button>
                   )
                 )}
-                {(lead.address || lead.city) && (
+                {(lead.address || lead.barangay || lead.city) && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <MapPin className="size-3.5 shrink-0 text-slate-400" />
                     <span className="truncate">
-                      {[lead.address, lead.city].filter(Boolean).join(", ")}
+                      {[lead.address, lead.barangay, lead.city].filter(Boolean).join(", ")}
                     </span>
                   </span>
                 )}
@@ -2178,12 +2183,16 @@ function PlacedOrder({
   const gl = data.lead.road === "gl";
   const { trail } = order;
   const check = trail.check;
+  // A guarantee letter is one way to pay, named as the others (Aryan, 29 Nov: "Guarantee letter ·
+  // PCSO", no sentences of its own).
   const pays =
     order.terms === "cod"
       ? "Cash on delivery"
       : order.terms === "advance"
         ? "Paid in advance"
-        : "Billed to the agency";
+        : gl
+          ? `Guarantee letter${data.lead.agency ? ` · ${AGENCIES.find((one) => one.key === data.lead.agency)?.short ?? data.lead.agency.toUpperCase()}` : ""}`
+          : "On the customer's terms";
   const delivered = order.status === "completed";
   const stopped = check.state === "held" || check.state === "sent_back";
   const paidAhead =
@@ -2287,7 +2296,9 @@ function PlacedOrder({
                   : "checks the payment"
                 : order.terms === "cod"
                   ? "cash on delivery: checks what they owe"
-                  : "checks the agency's bill"
+                  : gl
+                    ? "guarantee letter: checks what is billed"
+                    : "checks what they owe"
             }
           />
         ) : trail.finance.state === "held" ? (
@@ -2447,7 +2458,7 @@ function CaseRoute({
   const steps = [
     "Management approves",
     gl
-      ? "Finance checks the agency's bill"
+      ? "Finance checks what is billed"
       : pay === "advance"
         ? "Finance checks the payment"
         : pay === "cod" || pay === "terms"
@@ -2539,7 +2550,7 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
                 </li>
               )}
               <li className="mt-1 flex justify-between border-t border-slate-200 pt-1.5 font-bold">
-                <span>{gl ? "Billed to the agency" : "To pay"}</span>
+                <span>{gl ? "Total" : "To pay"}</span>
                 <span className="tabular-nums">
                   {peso(data.quote.total + fee - (gl ? 0 : data.points.toUse * 100))}
                 </span>
@@ -2690,7 +2701,9 @@ function ClaimSteps({ data }: { data: LeadCase }) {
           <div className="font-semibold text-slate-800">4.3 {agency} pays</div>
           <div className="text-slate-600">
             {data.step.value === "done"
-              ? "Paid."
+              ? letGoOf(data) > 0
+                ? `Settled: ${peso(letGoOf(data))} let go (the agency paid less).`
+                : "Paid."
               : data.can.pay
                 ? "Record the agency's money below when it comes."
                 : "Often months after the claim. When it comes, mark it under GL money (with its proof): Finance confirms it against the bank. If the agency paid less, the patient pays the rest, or Finance lets it go."}
@@ -2705,6 +2718,11 @@ function ClaimSteps({ data }: { data: LeadCase }) {
     </div>
   );
 }
+
+/** What of a guarantee letter's rest the company let go on the case's order (its "Let go" payments):
+ *  the case is then settled, never "Paid" (29 Nov, R5). */
+const letGoOf = (data: LeadCase) =>
+  (data.order?.trail.payments ?? []).filter((payment) => payment.who === "Let go").reduce((sum, payment) => sum + payment.amount, 0);
 
 function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
   const write = useCaseWrite(data.lead.id);
@@ -2773,7 +2791,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
             <dd
               className={`font-semibold tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}
             >
-              {invoice.balance > 0 ? peso(invoice.balance) : "Paid in full"}
+              {/* A letter whose rest the company let go is settled, never paid in full (29 Nov, R5). */}
+              {invoice.balance > 0 ? peso(invoice.balance) : letGoOf(data) > 0 ? invoice.state.word : "Paid in full"}
             </dd>
           </div>
         </dl>
@@ -2785,7 +2804,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
                 <span>
-                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who ? `${payment.who} · ` : ""}
+                  {/* The let-go row names itself ("Guarantee letter shortfall let go"). */}
+                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who && payment.who !== "Let go" ? `${payment.who} · ` : ""}
                   {payment.methodLabel}
                   {payment.reference ? ` · ${payment.reference}` : ""}
                 </span>
@@ -2986,6 +3006,8 @@ const FIELDS = [
   "phone",
   "email",
   "city",
+  "townCode",
+  "barangayCode",
   "address",
   "road",
   "agency",
@@ -3014,6 +3036,8 @@ function EditDialog({
     phone: lead.phone,
     email: lead.email,
     city: lead.city,
+    townCode: lead.townCode,
+    barangayCode: lead.barangayCode,
     address: lead.address,
     road: lead.road,
     agency: lead.agency,

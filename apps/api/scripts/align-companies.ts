@@ -250,7 +250,7 @@ if (!getmeds) {
 const adminOf = async (db: Database): Promise<Me> => {
   const [one] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where role = 'admin' and active order by id limit 1`);
   if (!one) throw new Error("A company has no System admin working.");
-  // The sheet's people and their places are HR's (docs/PLAN.md 33): the Admin's name, HR's hands.
+  // The sheet's people and their places are HR's (docs/PLAN.md 34): the Admin's name, HR's hands.
   return asHr({ id: one.id, name: one.name, role: "admin", roleLabel: "Admin", email: null, title: null, mustChangePassword: false, channel: null, area: null, reportsTo: null } as Me);
 };
 

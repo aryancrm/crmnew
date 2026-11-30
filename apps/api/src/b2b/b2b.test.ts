@@ -153,7 +153,7 @@ describe("B2B, office or field (docs/PLAN.md 29)", () => {
     const seat = tree.units.flatMap((unit) => unit.seats).find((one) => one.holder?.name === "Flor");
     const made = await app.request(`/api/org/seats/${seat?.id}`, {
       method: "PATCH",
-      // The chart is HR's (docs/PLAN.md 33).
+      // The chart is HR's (docs/PLAN.md 34).
       headers: { "content-type": "application/json", cookie: cookies.helen as string },
       body: JSON.stringify({ works: "field" }),
     });

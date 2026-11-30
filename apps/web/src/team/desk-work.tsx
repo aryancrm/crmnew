@@ -49,7 +49,9 @@ export function DeskWork({ personIds }: { personIds: number[] }) {
     <section aria-label="Desk work" className="space-y-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          ["Orders moved on", String(orders), "by this team, in these days"],
+          // Each person's own orders added up, as Speed counts them (29 Nov): an order two of them
+          // moved on counts for each.
+          ["Orders moved on", String(orders), "each person's own, added up"],
           ["Average time", orders ? took(average) : "—", "an order waited with them"],
           ["Late", String(late), late ? "past the step's limit" : "none past the limit"],
           ["People at a desk", String(people.length), "who moved an order on"],

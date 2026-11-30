@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 // Inventory's fixed lists and small rules, with no database in them.
 
 import type { Role } from "../people/roles";
@@ -79,6 +80,17 @@ export function addDays(day: string, days: number): string {
 }
 
 /** Out at zero sellable pieces; low at or under the reorder level (when one is set). */
+/** The stock level a medicine is reordered at (1 Dec, Aryan: "medicine stock can be automated"):
+ *  the level typed on the medicine, else worked out from how fast it goes, 45 days of what was
+ *  delivered over the last 90 (only 4 of 248 medicines had a level typed, so "Low on stock" and
+ *  the purchase board's "to reorder" never spoke). A medicine nobody bought lately has none: its
+ *  "out of stock" still shows. `m` is the medicine's alias. Pieces, as the shelf counts them. */
+export const AUTO_COVER_DAYS = 45;
+export const AUTO_SALES_DAYS = 90;
+export const levelSql = sql`(case when m.reorder_level > 0 then m.reorder_level
+    else ceil(coalesce((select sum(-sm.qty) from stock_move sm where sm.medicine_id = m.id and sm.kind = 'deliver'
+      and sm.at >= now() - (${AUTO_SALES_DAYS}::int * interval '1 day')), 0) * ${AUTO_COVER_DAYS}::float8 / ${AUTO_SALES_DAYS}::float8) end)::int`;
+
 export function stockStatus(sellable: number, reorderLevel: number): StockStatus {
   if (sellable <= 0) return "out";
   if (reorderLevel > 0 && sellable <= reorderLevel) return "low";

@@ -1,4 +1,4 @@
-// HR's people (docs/PLAN.md 33): the Admin makes an account (a login and a one-time password); HR
+// HR's people (docs/PLAN.md 34): the Admin makes an account (a login and a one-time password); HR
 // gives it to a joiner with their record and seat (nothing is sent), keeps records, and marks
 // people as left with the record kept. Logins and passwords are the Admin's. Pay is HR's, the
 // CEO's and the person's own.

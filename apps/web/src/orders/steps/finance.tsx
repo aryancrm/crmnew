@@ -7,7 +7,9 @@ import type { OrderDetail, PaperKind } from "@2mg/api/types";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "../../finance/no-proof";
+import { agencyOf } from "../order-head";
 import { UseCreditDialog, type useMoney } from "../../finance/parts";
 import { dayLabel, peso } from "../../ui";
 import { Fact, Facts, NextButton, short, StepPanel } from "./frame";
@@ -96,7 +98,7 @@ function CreditFacts({ data }: { data: OrderDetail }) {
           [
             "How they pay",
             order.type === "gl"
-              ? "The agency pays on its guarantee letter, after the delivery"
+              ? letterWay(agencyOf(order))
               : order.paymentTerms === "days"
               ? `On credit, ${order.paymentDays ?? 30} days after delivery`
               : order.paymentTerms === "cod"
@@ -196,7 +198,7 @@ export function FinanceStep({
             <Fact shape="now">
               <b>
                 {order.type === "gl"
-                  ? "The agency pays on its guarantee letter, after the delivery"
+                  ? letterWay(agencyOf(order))
                   : order.paymentTerms === "days"
                   ? `On credit: pays ${order.paymentDays ?? 30} days after delivery`
                   : `Cash on delivery: ${peso(order.total)} at the door`}
@@ -208,10 +210,10 @@ export function FinanceStep({
               <b>After Management's approval</b>
             </Fact>
           )}
-          {/* A guarantee letter's order: the agency pays what its letter approves (19 Nov). */}
+          {/* A guarantee letter's order: what its letter approves (19 Nov), under its way's name. */}
           {order.type === "gl" && (
             <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-950">
-              <b>Paid by the agency's guarantee letter{order.source ? ` (${order.source})` : ""}:</b>{" "}
+              <b>{letterWay(agencyOf(order))}:</b>{" "}
               {order.glAmount != null
                 ? `${peso(order.glAmount)} approved${order.glNumber ? `, letter ${order.glNumber}` : ""}${
                     order.total !== order.glAmount
@@ -263,20 +265,12 @@ export function FinanceStep({
               ))}
             </ul>
           )}
+          {/* The invoice opens from the page's head, once (29 Nov, R5: "Open the invoice" was there
+              and here again): here when it was made and when it is due. */}
           {invoice && (
             <Facts
               rows={[
-                [
-                  "Invoice",
-                  <Link
-                    key="i"
-                    to={`/invoices/${invoice.id}`}
-                    className="font-semibold text-emerald-700 hover:underline"
-                  >
-                    {invoice.code}
-                  </Link>,
-                ],
-                ["Made", `${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
+                ["Invoice", `Made ${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
                 ["Due", invoice.terms === "cod" ? "Collected on delivery" : dayLabel(invoice.dueOn)],
               ]}
             />
@@ -328,8 +322,8 @@ export function financeChecks(
       : order.paymentTerms === "cod"
         ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(order.total)} at the door` }
         : order.type === "gl"
-          ? // The agency pays a letter's order, not the patient (29 Nov, the full check).
-            { key: "payment", label: label.payment, tone: "ok", note: "The agency pays on its guarantee letter, after the delivery" }
+          ? // A letter is one way of paying, named as the others are (29 Nov).
+            { key: "payment", label: label.payment, tone: "ok", note: letterWay(agencyOf(order)) }
           : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
     missing.length
       ? { key: "papers", label: label.papers, tone: "warn", note: `No ${missing.map((row) => row.label).join(", ")}` }

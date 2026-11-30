@@ -377,7 +377,7 @@ describe("the timekeeping import", () => {
       expect((await upload(who, "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(403);
       expect((await get(who, `/api/hr/timekeeping/imports/${first}/file`)).status).toBe(403);
     }
-    // The Admin reaches it only by acting through HR's account (docs/PLAN.md 33).
+    // The Admin reaches it only by acting through HR's account (docs/PLAN.md 34).
     expect((await upload("admin", "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(403);
     expect((await get("admin", "/api/hr/timekeeping")).status).toBe(403);
   });

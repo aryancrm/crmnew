@@ -1,6 +1,6 @@
-// The activity log (docs/PLAN.md 33, 29 Nov: "Logs is very important, time date, who interacts, what
+// The activity log (docs/PLAN.md 34, 29 Nov: "Logs is very important, time date, who interacts, what
 // they did"): every change made in the CRM and every sign-in, with who really did it and through
-// which account (the Admin acting through HR's, say). Written once, never changed (migration 0177).
+// which account (the Admin acting through HR's, say). Written once, never changed (migration 0187).
 // The orders', money's and stock's own logs say what happened in words; this says who was at the
 // keyboard, through whose account, from where, in which session.
 

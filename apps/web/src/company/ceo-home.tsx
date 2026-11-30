@@ -4,6 +4,8 @@
 // company as eight summaries, each opening its app; the channels against their targets; and
 // what needs the CEO now. One read, `/api/ceo/home`.
 
+import type { PlaceHolders } from "@2mg/api/types";
+import { PeopleTodayCard } from "../field/people-today-card";
 import { took } from "../desk/speed";
 import type { CeoAlert, CeoHome as Data, MoneySummary, OwedGlance, PaceTone } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -71,7 +73,7 @@ function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"
             {
               label: `Supplier bills unpaid (${num(money.billsOpen)})`,
               value: money.billsValue,
-              to: "/books/bills",
+              to: "/purchases/bills?view=open",
             },
             // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
             // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.
@@ -368,6 +370,8 @@ const ALERT_ICONS: Record<CeoAlert["kind"], Icon> = {
 
 export function CeoHomePage() {
   const me = useMe().data;
+  // The businesses, for People today's tabs (the CEO reads who holds the places).
+  const holders = useQuery({ queryKey: ["places", "holders"], queryFn: () => api<PlaceHolders>("/api/places/holders") });
   const [params] = useSearchParams();
   const asked = params.get("month") ?? "";
   // Any days picked (Today, This week, from–to); none picked = this month.
@@ -455,7 +459,8 @@ export function CeoHomePage() {
           }
         />
         <CollectedCard
-          all
+          // The days picked rule the whole card, its head and its list alike (29 Nov, R6).
+          days={{ month: data.month, range: data.range ?? null }}
           head={
             <>
               <div
@@ -472,7 +477,7 @@ export function CeoHomePage() {
             </>
           }
         />
-        <OwedCard apart={{ awaitingCheck: money.awaitingCheck, agency: money.agency }} />
+        <OwedCard apart={{ awaitingCheck: money.awaitingCheck }} />
         <OrdersBox
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",
@@ -505,6 +510,10 @@ export function CeoHomePage() {
       {/* The company at a glance: the month's sales by day and channel, the top sellers, customers
           and medicines, enquiries, orders by step, stock, customers (Aryan, 19 Nov). */}
       <CompanyGlance part="business" />
+
+      {/* People today (Aryan, 30 Nov: "Vanessa's, Subir's, Javed's people, each a screen of its
+          own"): each business's field people on the map, their visits today and what is done. */}
+      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
 
       {/* 4. The day's work and who sells, open: the cards of My team and Speed */}
       <AtAGlance money={money} stock={stock} />

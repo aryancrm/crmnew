@@ -18,8 +18,9 @@ import { useMe } from "../auth";
 import { manilaToday } from "../team/range";
 import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
-import { routeOf } from "../sellers/rx-route";
+import { perMonthWords, routeOf } from "../sellers/rx-route";
 import { Button, CARD, Dialog, dayLabel, manilaDay, PageState, Problem, useAction } from "../ui";
+import { NewDoctorForm } from "./new-doctor";
 import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
 import { TownPicker } from "./towns";
 import { EmptyState, NoInvoicesArt } from "../no-results";
@@ -81,7 +82,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         sub={`${mine ? "" : `${named(data.person.id, data.person.name)} · `}${status ? `${PLAN_WORDS[status]}${data.plan.revision ? ` · revision ${data.plan.revision}` : ""}` : "Not made yet"}`}
         actions={
           <span className="flex items-center gap-1">
-            {/* The same plan seen by customer: how many visits each one's tier or class asks for, and "Make my plan". */}
+            {/* The same plan seen by customer: how many visits each one's visits a month (on My doctors' list) or class asks for, and "Make my plan". */}
             <Link
               to={`/field/plan?${new URLSearchParams({ view: "customers", ...(person ? { person } : {}), month: data.month.slice(0, 7) })}`}
               className="rounded-lg px-2 py-1 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50"
@@ -369,11 +370,12 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
 
 const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospital: "Hospitals", firm: "Drugstores, distributors (KBLs)" };
 
-/** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says the month's
- *  visits against due and his refill (or that he hasn't bought yet), and the town; one not on the
- *  list says so. Anyone else: what they are, the town, the month's visits, and whose they are when
- *  not one's own. The code is no longer shown; the search still finds it. */
-function pickLine(one: ClientList["rows"][number], doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
+/** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says his visits a
+ *  month and this month's done ("2 a month · 0 done", the doctor master: never "Tier") and his
+ *  refill (or that he hasn't bought yet), and the town; one not on the list says so. Anyone else:
+ *  what they are, the town, the month's visits, and whose they are when not one's own. The code is
+ *  no longer shown; the search still finds it. */
+export function pickLine(one: Pick<ClientList["rows"][number], "city" | "specialty" | "detail" | "visitsThisMonth" | "assignedTo">, doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
   if (doctor !== undefined) {
     if (!doctor?.tier) return ["Not on my list", one.city].filter(Boolean).join(" · ");
     const bought = doctor.refillOn
@@ -381,7 +383,7 @@ function pickLine(one: ClientList["rows"][number], doctor: RxDay["doctors"][numb
       : doctor.lastOrder
         ? `last order ${dayLabel(doctor.lastOrder, today)}`
         : "hasn't bought yet";
-    return [`${doctor.visits}/${doctor.due} visits`, bought, one.city].filter(Boolean).join(" · ");
+    return [`${perMonthWords(doctor.due)} · ${doctor.visits} done`, bought, one.city].filter(Boolean).join(" · ");
   }
   return [
     one.specialty ?? one.detail,
@@ -392,11 +394,56 @@ function pickLine(one: ClientList["rows"][number], doctor: RxDay["doctors"][numb
     .filter(Boolean)
     .join(" · ");
 }
-const WHYS = ["They called me", "I was nearby", "Urgent order", "My team lead asked", "Follow-up due"];
+const WHYS = ["They called me", "I was nearby", "Urgent order", "My team lead asked", "Follow-up due", "A new doctor"];
+
+/** The doctors' list of the picker came up empty: what to do next. A doctor not on file is added
+ *  right here (Aryan, 29 Nov: "new doctors are visited all the time"; the visit could go no further),
+ *  with an empty list too; a town picked may only be narrowing him out. */
+export function PickNone({
+  q,
+  cities,
+  kind,
+  onAnyTown,
+  onNewDoctor,
+}: {
+  q: string;
+  cities: string[];
+  kind: ClientKind;
+  onAnyTown: () => void;
+  onNewDoctor: () => void;
+}) {
+  const typed = q.trim();
+  return (
+    <li className="flex flex-col items-center gap-2 px-3 py-4 text-center text-xs text-slate-500">
+      <span>{typed ? `No one of yours named "${typed}" here.` : cities.length ? `None of yours in ${cities.join(", ")}.` : "None of yours here yet."}</span>
+      {cities.length > 0 && (
+        <button type="button" className="font-semibold text-sky-700" onClick={onAnyTown}>
+          Look in any town
+        </button>
+      )}
+      {kind === "doctor" && <NewDoctorButton typed={typed} onPress={onNewDoctor} />}
+    </li>
+  );
+}
+
+/** "Add new doctor «typed name»" (or "Add a new doctor" when nothing is typed). */
+export function NewDoctorButton({ typed, onPress }: { typed: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-sky-700"
+    >
+      <Plus size={15} className="shrink-0" />
+      <span className="min-w-0 break-words">{typed ? `Add new doctor «${typed}»` : "Add a new doctor"}</span>
+    </button>
+  );
+}
 
 /** Add a visit, asked in order (Aryan, 23 Nov): when, whom (search by name; the town only narrows
  *  the list), and why when the day has started or the month's plan is approved. From My day it is
- *  today's, and the visit opens straight after (`thenOpen`); from the tour plan the day is fixed. */
+ *  today's, and the visit opens straight after (`thenOpen`); from the tour plan the day is fixed.
+ *  A doctor who isn't on the list is added right here, by the short form, and ticked (29 Nov). */
 export function AddVisitsDialog({
   day: asked,
   kind: firstKind,
@@ -420,7 +467,7 @@ export function AddVisitsDialog({
   /** The tour plan's day: the day isn't asked. */
   fixedDay?: boolean;
   thenOpen?: boolean;
-  /** The list stays on screen with the preset ticked (the Home's "Log the call": whom it is shows). */
+  /** The list stays on screen with the preset ticked (the route's "Visit": whom it is shows). */
   keepPicker?: boolean;
   onClose: () => void;
 }) {
@@ -436,13 +483,15 @@ export function AddVisitsDialog({
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<number[]>(preset ?? []);
   const [why, setWhy] = useState("");
+  // The new doctor's short form in place of the list, started with what was typed (null: the list).
+  const [newDoctor, setNewDoctor] = useState<string | null>(null);
   const home = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home") });
   // Once today's field day is closed (the day report sent), a visit goes on another day: "Today"
   // is not offered and the day moves to tomorrow (29 Nov, the walk: a visit went on a closed day,
   // which could not be started).
   const closedToday = Boolean(home.data?.day?.endedAt);
   const day = closedToday && pickedDay === today ? tomorrow : pickedDay;
-  // An Rx CHC's doctors: each line says his tier, the month's visits against due and his refill,
+  // An Rx CHC's doctors: each line says his visits a month, the month's visits done and his refill,
   // the route's doctors first (29 Nov, the design; the line said "CUS-92105 · Manila · Marwin Dy").
   const me = useMe().data;
   const rxRep = me?.role === "medrep" && me.channel?.code === "RX";
@@ -457,7 +506,7 @@ export function AddVisitsDialog({
     placeholderData: (previous) => previous,
   });
   const allCities = useQuery({ queryKey: ["mr", "cities"], queryFn: () => api<{ cities: string[] }>("/api/mr/cities"), staleTime: 5 * 60_000 });
-  // The route's doctors first (in the route's order), then the rest of his list by tier, then the
+  // The route's doctors first (in the route's order), then the rest of his list (4 a month first), then the
   // others, as the server sent them.
   const rank = (id: number) => routeAt.get(id) ?? (doctorOf.get(id)?.tier ? 100 + (doctorOf.get(id)?.tier ?? 0) : 1000);
   const pickRows = rxRep ? [...(list.data ?? [])].sort((a, b) => rank(a.id) - rank(b.id)) : (list.data ?? []);
@@ -467,6 +516,10 @@ export function AddVisitsDialog({
   const needWhy = Boolean(approved) || (day === today && Boolean(home.data?.day)) || Boolean(action.at("why"));
   const towns = [...new Set([...(dayCities ?? []), ...(allCities.data?.cities ?? [])])];
   const n = { whom: dayAsked ? 2 : 1, why: (dayAsked ? 2 : 1) + (presetOnly ? 0 : 1) };
+  // The new doctor's town to start with: the one town the list is narrowed to, else today's one town.
+  const workTowns = home.data?.day?.cities ?? [];
+  const newTown = cities.length === 1 ? cities[0] : workTowns.length === 1 ? workTowns[0] : "";
+  const typed = q.trim();
   return (
     <Dialog
       title={forToday ? "Whom are you going to see?" : "Add a visit"}
@@ -503,10 +556,28 @@ export function AddVisitsDialog({
             <Problem message={action.at("day")} />
           </Ask>
         )}
-        {!presetOnly && (
+        {!presetOnly && newDoctor !== null && (
+          <Ask n={n.whom} text="Whom will you visit?" done={false}>
+            <NewDoctorForm
+              typed={newDoctor}
+              town={newTown}
+              towns={[...new Set([...workTowns, ...towns])]}
+              onAdded={(doctor) => {
+                // Ticked at once, and shown in the list (any town, his name searched).
+                setPicked((all) => (all.includes(doctor.id) ? all : [...all, doctor.id]));
+                setKind("doctor");
+                setCities([]);
+                setQ(doctor.name);
+                setNewDoctor(null);
+              }}
+              onBack={() => setNewDoctor(null)}
+            />
+          </Ask>
+        )}
+        {!presetOnly && newDoctor === null && (
           <Ask n={n.whom} text="Whom will you visit?" done={picked.length > 0}>
             <Choices options={(["doctor", "hospital", "firm"] as ClientKind[]).map((key) => ({ key, label: KIND_ASK[key] }))} value={[kind]} onChange={(next) => setKind(next[0] ?? "doctor")} />
-            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name or code" aria-label="Search by name or code" />
+            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name, code or PRC" aria-label="Search by name, code or PRC" />
             {towns.length > 1 && (
               <div className="flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
                 <span className="font-semibold text-slate-500">Only in:</span>
@@ -529,28 +600,29 @@ export function AddVisitsDialog({
                       <input type="checkbox" className="size-4 shrink-0" checked={picked.includes(one.id)} onChange={(event) => setPicked((all) => (event.target.checked ? [...all, one.id] : all.filter((id) => id !== one.id)))} />
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{one.name}</span>
-                        <span className="block text-xs leading-snug text-slate-500">
-                          {doctor?.tier ? (
-                            <span className="mr-1.5 inline-block rounded bg-sky-100 px-1.5 text-[10.5px] font-bold text-sky-800">Tier {doctor.tier}</span>
-                          ) : null}
-                          {pickLine(one, doctor, me?.id ?? 0, today)}
-                        </span>
+                        <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
                       </span>
                     </label>
                   </li>
                 );
               })}
-              {list.data?.length === 0 && (
-                <li className="px-3 py-4 text-center text-xs text-slate-500">
-                  {q ? `No one of yours named "${q}" here.` : cities.length ? `None of yours in ${cities.join(", ")}.` : "None of yours here yet."}{" "}
-                  {cities.length > 0 && <button type="button" className="font-semibold text-sky-700" onClick={() => setCities([])}>Look in any town</button>}
+              {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
+              {list.data?.length === 0 && !list.isPlaceholderData && (
+                <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
+              )}
+              {/* A name typed with some found: the doctor meant may still be a new one. */}
+              {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
+                <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
+                  <span>Not on the list?</span>
+                  <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
                 </li>
               )}
             </ul>
             <Problem message={action.at("customerIds")} />
           </Ask>
         )}
-        {needWhy && (
+        {/* While the new doctor's form is open, its own button is the one to press. */}
+        {newDoctor === null && needWhy && (
           <Ask n={n.why} text="Why isn't it in the plan?" done={why.trim() !== ""}>
             <Choices options={WHYS.map((one) => ({ key: one, label: one }))} value={WHYS.includes(why) ? [why] : []} onChange={(next) => setWhy(next[0] ?? "")} />
             <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} placeholder="Or say it in your words" aria-label="Why isn't it in the plan" />
@@ -559,21 +631,23 @@ export function AddVisitsDialog({
         )}
         {/* The day's own refusal shows here when the day isn't asked (a closed day, 29 Nov). */}
         <Problem message={action.general(dayAsked ? ["day", "why", "customerIds"] : ["why", "customerIds"])} />
-        <Button
-          variant="primary"
-          disabled={action.busy || picked.length === 0}
-          onClick={() =>
-            action.run(async () => {
-              const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why || null } });
-              await queries.invalidateQueries({ queryKey: ["mr"] });
-              onClose();
-              // From My day: the one just picked opens, so the next question (the call's objective, I'm here) follows.
-              if (thenOpen && made.ids.length === 1) navigate(`/visits/${made.ids[0]}`);
-            })
-          }
-        >
-          {picked.length === 0 ? "Pick whom to visit" : `Add ${picked.length} visit${picked.length === 1 ? "" : "s"} · ${day === today ? "today" : dayWords(day)}`}
-        </Button>
+        {newDoctor === null && (
+          <Button
+            variant="primary"
+            disabled={action.busy || picked.length === 0}
+            onClick={() =>
+              action.run(async () => {
+                const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why || null } });
+                await queries.invalidateQueries({ queryKey: ["mr"] });
+                onClose();
+                // From My day: the one just picked opens, so the next question (the call's objective, I'm here) follows.
+                if (thenOpen && made.ids.length === 1) navigate(`/visits/${made.ids[0]}`);
+              })
+            }
+          >
+            {picked.length === 0 ? "Pick whom to visit" : `Add ${picked.length} visit${picked.length === 1 ? "" : "s"} · ${day === today ? "today" : dayWords(day)}`}
+          </Button>
+        )}
       </div>
     </Dialog>
   );

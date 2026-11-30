@@ -170,7 +170,7 @@ function WorkTheCall({ data }: { data: VisitPage }) {
     });
   return (
     <>
-      <Step n={1} title="What is this call for? (call objective)" done={saved}>
+      <Step n={1} title="What is this visit for? (call objective)" done={saved}>
         <div className="flex flex-col gap-3">
           <Choices
             options={OBJECTIVES.map((key) => ({ key, label: OBJECTIVE_WORDS[key] }))}
@@ -178,8 +178,8 @@ function WorkTheCall({ data }: { data: VisitPage }) {
             onChange={(next) => setObjectives(next)}
             many
           />
-          <Label text="Call objective remark">
-            <input className={FIELD} value={objectiveNote} onChange={(event) => setObjectiveNote(event.target.value)} placeholder="What you want from this call" />
+          <Label text="Visit objective remark">
+            <input className={FIELD} value={objectiveNote} onChange={(event) => setObjectiveNote(event.target.value)} placeholder="What you want from this visit" />
           </Label>
           {/* Working with and the priority under one line, opened with a press (29 Nov, the flow: on
               a phone I'M HERE sat two screens down after 29 choices). */}
@@ -399,11 +399,11 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
     ...(meeting ? [] : ["did you meet them"]),
     ...(isMet && !nature ? ["visit nature"] : []),
     ...(outcome ? [] : ["what came of it"]),
-    ...(productive ? [] : ["was the call productive"]),
+    ...(productive ? [] : ["was the visit productive"]),
   ];
   return (
     <>
-      <Step n={3} title="What happened? (the call)">
+      <Step n={3} title="What happened at the visit?">
         <div className="flex flex-col gap-4">
           <Label text="Did you meet them? *" error={action.at("meeting")}>
             <Choices options={MEETINGS.map((key) => ({ key, label: MEETING_WORDS[key] }))} value={meeting ? [meeting] : []} onChange={(next) => setMeeting(next[0] ?? null)} />
@@ -411,7 +411,7 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
           {isMet && (
             <>
               <div>
-                <div className="mb-1 text-xs font-semibold text-slate-600">{kind === "firm" ? "Products: stock and demand" : "Drugs promoted during this call"}</div>
+                <div className="mb-1 text-xs font-semibold text-slate-600">{kind === "firm" ? "Products: stock and demand" : "Drugs promoted during this visit"}</div>
                 <input className={FIELD} value={find} onChange={(event) => setFind(event.target.value)} placeholder="Find a medicine to add" />
                 {found.length > 0 && (
                   <ul className="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200">
@@ -570,14 +570,14 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
               <Label text="Expected by" error={action.at("chanceOn")}><input type="date" className={FIELD} value={chanceOn} onChange={(event) => setChanceOn(event.target.value)} /></Label>
             </div>
           )}
-          <Label text="Was the call productive? *" error={action.at("productive")}>
+          <Label text="Was the visit productive? *" error={action.at("productive")}>
             <Choices options={PRODUCTIVES.map((key) => ({ key, label: PRODUCTIVE_WORDS[key] }))} value={productive ? [productive] : []} onChange={(next) => setProductive(next[0] ?? null)} />
             <span className="text-[11px] text-slate-500">A meeting without an order can be productive. "Not sure yet" goes to your team lead.</span>
           </Label>
         </div>
       </Step>
 
-      <Step n={5} title="Close the call">
+      <Step n={5} title="Close the visit">
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <Label text={`Follow-up date${outcome === "follow_up" ? " *" : ""}`} error={action.at("followUp")}>
@@ -597,13 +597,13 @@ function CallForm({ data, objectives, objectiveNote }: { data: VisitPage; object
           <Label text="Plan the next visit on (optional)" error={action.at("nextDay")}>
             <input type="date" className={FIELD} value={nextDay} onChange={(event) => setNextDay(event.target.value)} />
           </Label>
-          <Label text="Remarks (post-call information)">
+          <Label text="Remarks (after the visit)">
             <textarea className={`${FIELD} h-20 py-2`} value={notes} onChange={(event) => setNotes(event.target.value)} />
           </Label>
           <Photos data={data} />
           <Problem message={action.general(["meeting", "nature", "outcome", "productive", "chanceAmount", "chanceOn", "followUp", "nextDay"])} />
           <Button variant="primary" className="w-full" disabled={action.busy || stillToAnswer.length > 0} onClick={close}>
-            <Check size={16} /> {action.busy ? "Closing…" : "Close the call"}
+            <Check size={16} /> {action.busy ? "Closing…" : "Close the visit"}
           </Button>
           {/* What keeps it grey, said (28 Nov: it stayed grey without a word). */}
           {stillToAnswer.length > 0 && !action.busy && (
@@ -707,7 +707,7 @@ function ClosedCall({ data }: { data: VisitPage }) {
   const spent = v.checkedInAt && v.doneAt ? Math.round((Date.parse(v.doneAt) - Date.parse(v.checkedInAt)) / 60_000) : null;
   return (
     <section className={`${CARD} grid gap-3 p-4 text-[13px] sm:grid-cols-2`}>
-      <Fact label="Call objective">{v.objectives.length ? objectiveWords(v.objectives) : "—"}{v.objectiveNote ? ` · ${v.objectiveNote}` : ""}</Fact>
+      <Fact label="Visit objective">{v.objectives.length ? objectiveWords(v.objectives) : "—"}{v.objectiveNote ? ` · ${v.objectiveNote}` : ""}</Fact>
       <Fact label="Working with">{v.workingWith.map((one) => one.name).join(", ") || "—"}</Fact>
       <Fact label="Check-in time">
         {v.checkedInAt ? clockOf(v.checkedInAt) : "—"} {v.checkInPlace && <PlaceLink place={v.checkInPlace} />}
@@ -715,7 +715,7 @@ function ClosedCall({ data }: { data: VisitPage }) {
       </Fact>
       <Fact label="Check-out time">
         {v.doneAt ? clockOf(v.doneAt) : "—"} {v.closedPlace && <PlaceLink place={v.closedPlace} />}
-        {spent !== null && <span className={`ml-1 ${spent < 3 ? "font-semibold text-rose-700" : "text-slate-500"}`}>({spent} min at the call)</span>}
+        {spent !== null && <span className={`ml-1 ${spent < 3 ? "font-semibold text-rose-700" : "text-slate-500"}`}>({spent} min at the visit)</span>}
       </Fact>
       {v.status === "done" && (
         <>
@@ -801,7 +801,7 @@ function LeadTools({ data }: { data: VisitPage }) {
       <h2 className="text-sm font-bold text-slate-900">Team lead</h2>
       {data.can.judge && (
         <div className="flex flex-col gap-2">
-          <span className="text-sm text-slate-700">{named(v.person.id, v.person.name)} wasn't sure this call was productive. Your call:</span>
+          <span className="text-sm text-slate-700">{named(v.person.id, v.person.name)} wasn't sure this visit was productive. You decide:</span>
           <input className={FIELD} value={note} onChange={(event) => setNote(event.target.value)} placeholder="A word (optional)" />
           <div className="flex gap-2">
             <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/visits/${v.id}/judge`, { body: { productive: "yes", note: note || null } }); await refresh(); })}>Productive</Button>
@@ -814,7 +814,7 @@ function LeadTools({ data }: { data: VisitPage }) {
           <div className="flex flex-col gap-2">
             <input className={FIELD} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What needs correcting? *" />
             <div className="flex gap-2">
-              <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/visits/${v.id}/reopen`, { body: { note } }); setReopening(false); await refresh(); })}>Reopen the call</Button>
+              <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/visits/${v.id}/reopen`, { body: { note } }); setReopening(false); await refresh(); })}>Reopen the visit</Button>
               <Button small variant="quiet" onClick={() => setReopening(false)}>Cancel</Button>
             </div>
           </div>
@@ -847,7 +847,7 @@ function History({ data }: { data: VisitPage }) {
               <div className="text-slate-600">
                 Check-in {one.checkedInAt ? clockOf(one.checkedInAt) : "—"} · Check-out {one.doneAt ? clockOf(one.doneAt) : "—"}
               </div>
-              <div>Call objective: {objectiveWords(one.objectives) || "—"}{one.objectiveNote ? ` · ${one.objectiveNote}` : ""}</div>
+              <div>Visit objective: {objectiveWords(one.objectives) || "—"}{one.objectiveNote ? ` · ${one.objectiveNote}` : ""}</div>
               {one.meeting && <div>{MEETING_WORDS[one.meeting]}{one.outcome ? ` · ${OUTCOME_WORDS[one.outcome]}` : ""}</div>}
               <div className="text-slate-600">Customer's feedback: {one.feedback || "—"}</div>
               {one.status !== "done" && <div className="text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}

@@ -80,7 +80,7 @@ export function refuseOffice(me: Me): void {
 }
 
 function mustVisit(me: Me) {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Visits are made by MedReps and their team leads.");
   refuseOffice(me);
 }
@@ -318,7 +318,7 @@ export async function reportVisit(
     if (visit.status !== "planned")
       throw new Refusal(409, "invalid", "That visit is already closed.");
     if (!visit.checkedInAt)
-      throw new Refusal(400, "invalid", "Check in at the doctor first, then report the call.");
+      throw new Refusal(400, "invalid", "Check in at the doctor first, then report the visit.");
     if (ids.size) {
       const found = await rows<{ id: number }>(
         tx,

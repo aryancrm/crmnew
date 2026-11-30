@@ -3,6 +3,8 @@
 // The Divisions are the sales tracker's channels (Aryan, 19 Nov); the payment terms and the
 // Sub-division rules are the hub's own (getmeds-frontend src/constants and OrderForm.jsx).
 
+import { AGENCY_SHORT } from "../online/journey";
+
 /** The Divisions: the sales tracker's eight channels, in its order (Aryan, 19 Nov: "we have 7 or 8
  *  channels, why so many Divisions?"; the tracker is God). Javed's RX Business and MD Telesales,
  *  Subir's B2B, BID and CLIDP, Vanessa's TeleSales and HOSP, Mhalou's MT. */
@@ -236,6 +238,35 @@ export function termsOfLabel(label: string): {
   return { terms: "days", days: 60 };
 }
 
+/** A guarantee letter as a way of paying, said where and as "Cash on delivery" or "Paid in advance"
+ *  are (Aryan, 29 Nov: "why do you treat the guarantee letter so separately? It is just one way"):
+ *  "Guarantee letter · PCSO", the agency's short name when the order names one. */
+export const letterWay = (agency?: string | null): string => `Guarantee letter${agency ? ` · ${agency}` : ""}`;
+
+/** The names of Management's checks a send-back reason starts with, as its order page names them
+ *  (since 29 Nov "Customer & papers"; the older names stay for reasons written before). */
+const CHECK_NAMES = ["Customer & papers", "RX & documents", "Documents", "Medicines & price", "Stock & warehouse", "Customer & licence"];
+
+/** A send-back reason with its check's name first (29 Nov, the re-check: the reason window opened
+ *  with "RX & documents: " and the words typed went before it, so 2MG-500074's page read
+ *  "…send it again unchanged.RX & documents:"): a name left bare at the end goes to the front. */
+export function tidyReason(reason: string): string {
+  const text = reason.trim();
+  for (const name of CHECK_NAMES) {
+    const tail = `${name}:`;
+    if (text.length > tail.length && text.endsWith(tail)) {
+      const said = text.slice(0, -tail.length).trim();
+      if (said) return `${tail} ${said}`;
+    }
+  }
+  return text;
+}
+
+/** An agency's code ("pcso") in its short name ("PCSO"); a name typed on an order ("Office of the
+ *  President") as it is, as the customer's page and Collections name it. */
+export const agencyShort = (code?: string | null): string | null =>
+  code ? (AGENCY_SHORT[code.toLowerCase()] ?? code) : null;
+
 /** Where an order came from: the hub's Source list, asked on every order the field places. */
 /** A doctor's referral: a patient the doctor sent. Its doctor is named, always (Aryan, 28 Nov: "on a
  *  referral order the doctor's name must be put"), so it counts on the HQ's doctor list. */
@@ -273,7 +304,7 @@ export const ORDER_TYPE_LABEL: Record<OrderTypeKey, string> = {
 export const ORDER_TYPE_HINT: Record<OrderTypeKey, string> = {
   patient: "Prescription and the patient's ID",
   senior_pwd: "Prescription, ID and their senior or PWD ID: 20% off, no VAT",
-  gl: "Prescription, ID and the guarantee letter: the agency pays",
+  gl: "Prescription, ID and the guarantee letter",
   po: "Their purchase order: its number and the paper",
   no_po: "A business buying without a PO",
 };

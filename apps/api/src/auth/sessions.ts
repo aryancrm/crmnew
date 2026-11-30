@@ -102,7 +102,7 @@ export async function otherSessionCount(db: Database, personId: number, keep: st
 }
 
 /** The Admin's acting through an account, while it lasts: a day at most, and 15 minutes without
- *  a press, a key or a scroll end it (docs/PLAN.md 33). Only the Admin acts; others look. */
+ *  a press, a key or a scroll end it (docs/PLAN.md 34). Only the Admin acts; others look. */
 function actingOf(row: {
   viewerId: number | null;
   viewerRole: string | null;

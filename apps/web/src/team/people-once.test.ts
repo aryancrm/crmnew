@@ -1,6 +1,6 @@
 import type { TeamSeatCard } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { agencyWords } from "./glance";
+import { letterWay } from "./glance";
 import { agoWords, oncePerPerson } from "./my-team";
 
 // 29 Nov, the full check: Whole business said "15 people" beside Team performance's "Everyone (16)"
@@ -70,9 +70,11 @@ describe("words", () => {
     expect(agoWords(new Date(Date.now() - 40 * 60_000).toISOString())).toBe("40m ago");
   });
 
-  it("says whose a guarantee letter's money is, as Collections does", () => {
-    expect(agencyWords({ amount: 21600, agency: "PCSO" }, 21600)).toBe("The agency pays: PCSO's guarantee letter");
-    expect(agencyWords({ amount: 21600, agency: "PCSO" }, 27600)).toBe("₱216 of it the agency pays: PCSO's guarantee letter");
-    expect(agencyWords({ amount: 100, agency: null }, 100)).toBe("The agency pays: a guarantee letter");
+  it("says a guarantee letter as one way of paying, like the others (Aryan, 29 Nov)", () => {
+    expect(letterWay("PCSO")).toBe("Guarantee letter · PCSO");
+    expect(letterWay("pcso")).toBe("Guarantee letter · PCSO");
+    expect(letterWay("dswd")).toBe("Guarantee letter · DSWD");
+    expect(letterWay(null)).toBe("Guarantee letter");
+    expect(letterWay(" ")).toBe("Guarantee letter");
   });
 });

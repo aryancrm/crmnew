@@ -71,7 +71,7 @@ export const TRAIL = sql`(
       concat_ws(' · ', a.operation, a.transaction_type, a.customer_name, a.description)
     from book_activity a where a.at is not null
   union all
-  -- The activity log (docs/PLAN.md 33): sign-ins, looking and acting through an account, and every
+  -- The activity log (docs/PLAN.md 34): sign-ins, looking and acting through an account, and every
   -- change made through someone else's account, with both names. One's own changes are in the
   -- logs above, in words.
   select a.at, coalesce(d.name, 'Someone unknown') || coalesce(' through ' || t.name, ''), 'security', a.ip, null,

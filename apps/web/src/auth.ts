@@ -6,7 +6,7 @@ import { ApiFailure, api } from "./api";
 
 export const ME = ["me"] as const;
 
-/** Looking as someone, and not acting through their account (docs/PLAN.md 33): nothing to change. */
+/** Looking as someone, and not acting through their account (docs/PLAN.md 34): nothing to change. */
 export const lookingOnly = (me: Pick<Me, "viewedBy" | "acting"> | null | undefined): boolean =>
   Boolean(me?.viewedBy) && !me?.acting;
 

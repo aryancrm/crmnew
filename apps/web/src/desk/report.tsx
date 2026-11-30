@@ -1,6 +1,8 @@
-// Each of Management's (or Finance's) people over some days (Aryan, 18 Nov: "every person's data,
-// all of it"): hours started on the common screen, orders given and taken over, what they did with
-// the ones they moved on, how long each took them from when it was theirs, late, open now.
+// Each of Management's (or Finance's, or Dispatch's) people over some days (Aryan, 18 Nov: "every
+// person's data, all of it"): hours taking orders on the common screen, orders given and taken over,
+// what they did with the ones they moved on, how long each took them from when it was theirs, late,
+// open now. Titled as the menu names it (29 Nov, the office pages' check): the desk's own people's
+// "Team figures"; the CEO's and the Admin's "Management team figures" and the like.
 
 import type { DeskReport } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -19,6 +21,31 @@ const took = (minutes: number | null) => {
   const m = Math.round(minutes);
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : ""}`.trim() : `${m}m`;
 };
+
+type Desk = DeskReport["desk"];
+type Done = Pick<DeskReport["people"][number], "done" | "packed" | "shipped">;
+const DESK_WORDS: Record<Desk, string> = { management: "Management", finance: "Finance", dispatch: "Dispatch" };
+/** An order each desk moves on twice, in two of its columns. */
+const MOVED_TWICE: Record<Desk, string> = {
+  management: "an order held, then approved, is in Held and in Approved",
+  finance: "an order held, then let go, is in Held and in Let go to Dispatch",
+  dispatch: "an order packed, then shipped, is in Packed and in Shipped",
+};
+
+/** The page's title, as the person's menu names it: their own desk's "Team figures"; another
+ *  desk's (the CEO, the Admin) "Management team figures". */
+export const figuresTitle = (desk: Desk, own: boolean) => (own ? "Team figures" : `${DESK_WORDS[desk]} team figures`);
+
+/** What the desk's people do with an order, each its own column: Management approves, Finance lets
+ *  it go to Dispatch, Dispatch packs it and then ships it (two steps, each order once in each: 29
+ *  Nov, "Packed or shipped 66" was 33 orders counted twice). */
+export const doneColumns = (desk: Desk): { word: string; of: (one: Done) => number }[] =>
+  desk === "dispatch"
+    ? [
+        { word: "Packed", of: (one) => one.packed },
+        { word: "Shipped", of: (one) => one.shipped },
+      ]
+    : [{ word: desk === "management" ? "Approved" : "Let go to Dispatch", of: (one) => one.done }];
 
 export function DeskReportPage() {
   const me = useMe().data;
@@ -45,27 +72,31 @@ export function DeskReportPage() {
     placeholderData: keepPreviousData,
   });
   const data = query.data;
-  const doneWord = desk === "management" ? "Approved" : desk === "finance" ? "Let go to Dispatch" : "Packed or shipped";
+  const columns = doneColumns(desk);
   const totals = data?.people.reduce(
     (sum, one) => ({
       hours: sum.hours + one.hours,
       given: sum.given + one.given,
       took: sum.took + one.took,
       done: sum.done + one.done,
+      packed: sum.packed + one.packed,
+      shipped: sum.shipped + one.shipped,
       sentBack: sum.sentBack + one.sentBack,
       held: sum.held + one.held,
       rejected: sum.rejected + one.rejected,
       late: sum.late + one.late,
       open: sum.open + one.open,
     }),
-    { hours: 0, given: 0, took: 0, done: 0, sentBack: 0, held: 0, rejected: 0, late: 0, open: 0 },
+    { hours: 0, given: 0, took: 0, done: 0, packed: 0, shipped: 0, sentBack: 0, held: 0, rejected: 0, late: 0, open: 0 },
   );
 
   return (
     <div>
       <PageHead
-        title={desk === "management" ? "Management team" : desk === "finance" ? "Finance team" : "Dispatch team"}
-        sub={`Each person: hours started, orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}.`}
+        title={figuresTitle(desk, own !== null)}
+        // What they did counts each time, so an order moved on twice is in two columns; Speed counts
+        // each person's orders once (29 Nov, R6: "43 let go to Dispatch, 7 held" read as Speed's 44).
+        sub={`Each person: hours taking orders, orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}. What they did counts each time: ${MOVED_TWICE[desk]}.`}
         actions={
           <span className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-semibold">
             {ranges.map((one) => (
@@ -89,10 +120,14 @@ export function DeskReportPage() {
             <thead className="bg-head text-[11px] text-slate-500 uppercase">
               <tr>
                 <th className="px-4 py-2.5 text-left font-semibold">Person</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Hours started</th>
+                <th className="px-3 py-2.5 text-right font-semibold">Hours taking orders</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Given</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Took over</th>
-                <th className="px-3 py-2.5 text-right font-semibold">{doneWord}</th>
+                {columns.map((column) => (
+                  <th key={column.word} className="px-3 py-2.5 text-right font-semibold">
+                    {column.word}
+                  </th>
+                ))}
                 {desk === "management" && <th className="px-3 py-2.5 text-right font-semibold">Sent back</th>}
                 <th className="px-3 py-2.5 text-right font-semibold">Held</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Cancelled</th>
@@ -112,7 +147,11 @@ export function DeskReportPage() {
                   <td className="px-3 py-2.5 text-right">{one.hours ? one.hours.toFixed(1) : "—"}</td>
                   <td className="px-3 py-2.5 text-right">{one.given}</td>
                   <td className="px-3 py-2.5 text-right">{one.took}</td>
-                  <td className="px-3 py-2.5 text-right font-semibold text-emerald-700">{one.done}</td>
+                  {columns.map((column) => (
+                    <td key={column.word} className="px-3 py-2.5 text-right font-semibold text-emerald-700">
+                      {column.of(one)}
+                    </td>
+                  ))}
                   {desk === "management" && <td className="px-3 py-2.5 text-right">{one.sentBack}</td>}
                   <td className="px-3 py-2.5 text-right">{one.held}</td>
                   <td className="px-3 py-2.5 text-right">{one.rejected}</td>
@@ -126,7 +165,11 @@ export function DeskReportPage() {
                 <td className="px-3 py-2.5 text-right">{totals.hours ? totals.hours.toFixed(1) : "—"}</td>
                 <td className="px-3 py-2.5 text-right">{totals.given}</td>
                 <td className="px-3 py-2.5 text-right">{totals.took}</td>
-                <td className="px-3 py-2.5 text-right text-emerald-700">{totals.done}</td>
+                {columns.map((column) => (
+                  <td key={column.word} className="px-3 py-2.5 text-right text-emerald-700">
+                    {column.of(totals)}
+                  </td>
+                ))}
                 {desk === "management" && <td className="px-3 py-2.5 text-right">{totals.sentBack}</td>}
                 <td className="px-3 py-2.5 text-right">{totals.held}</td>
                 <td className="px-3 py-2.5 text-right">{totals.rejected}</td>

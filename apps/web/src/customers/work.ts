@@ -28,7 +28,7 @@ export type ActionKey = "order" | "visit" | "call" | "directions";
 export const ACTION_WORDS: Record<ActionKey, string> = {
   order: "New order",
   visit: "Add visit",
-  call: "Log a call",
+  call: "Log a phone call",
   directions: "Directions",
 };
 

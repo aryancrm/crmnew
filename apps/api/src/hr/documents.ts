@@ -166,7 +166,7 @@ const rowOf = (doc: DocRecord): HrDocRow => {
 
 /** The desks of a clearance this person may sign now. */
 function desksFor(me: Me, doc: DocRecord): ClearanceDesk[] {
-  if (doc.kind !== "clearance" || doc.voidedAt || me.viewedBy) return [];
+  if (doc.kind !== "clearance" || doc.voidedAt || lookingOnly(me)) return [];
   const waiting = waitingDesks(doc);
   return waiting.filter((desk) => {
     if (desk === "hr" && waiting.length > 1) return false;

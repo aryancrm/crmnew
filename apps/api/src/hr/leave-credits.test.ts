@@ -96,7 +96,7 @@ describe("credits HR adjusts", () => {
     expect(
       (await send("helen", path, { year, kind: "vl", days: 2.5, reason: "Carried from the old tracker" })).status,
     ).toBe(200);
-    // HR's alone now (docs/PLAN.md 33): the Admin only by acting through HR's account.
+    // HR's alone now (docs/PLAN.md 34): the Admin only by acting through HR's account.
     expect((await send("admin", path, { year, kind: "sl", days: -1, reason: "Used before the CRM" })).status).toBe(403);
     expect((await send("helen", path, { year, kind: "sl", days: -1, reason: "Used before the CRM" })).status).toBe(200);
     const credits = await read<LeaveCredits>("naresh", `${path}?year=${year}`);

@@ -1,4 +1,4 @@
-// Acting through an account (docs/PLAN.md 33, 29 Nov): the Admin looks as HR, types its own password
+// Acting through an account (docs/PLAN.md 34, 29 Nov): the Admin looks as HR, types its own password
 // again, changes something through HR's account, and every line of it is written with both names.
 // The CEO looks only. The activity log is never changed.
 

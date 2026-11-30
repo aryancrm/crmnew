@@ -1,5 +1,8 @@
 // All medicines: one row per medicine with everything known about it: what it is, who makes
 // it, every price, the running promo, what is in stock and (for those who may see it) its cost.
+// Dispatch's own view of the same page is what the warehouse needs (29 Nov, the office pages'
+// check: it had seven price columns): each medicine's batches on the shelf, their expiry and the
+// warehouse they are in, as the stock report lists them.
 
 import type { Catalogue, CatalogueRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -7,7 +10,9 @@ import { MessageSquarePlus, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { MedicineDialog } from "./dialogs";
+import { StockReportPage } from "./stock-report";
 import { MedicineRequestDialog, MyRequests } from "./requests";
 import {
   Button,
@@ -59,6 +64,19 @@ function Wrap({ width, text }: { width: string; text: string | null | undefined 
 }
 
 export function Medicines() {
+  const me = useMe().data;
+  if (me?.role === "dispatch")
+    return (
+      <StockReportPage
+        title="Medicines & stock"
+        sub="What is on the shelf, batch by batch: each batch's expiry and the warehouse it is in"
+      />
+    );
+  return <AllMedicines />;
+}
+
+/** Every medicine with its prices, promos, stock and what it is (all but Dispatch). */
+function AllMedicines() {
   const query = useQuery({
     queryKey: ["inventory", "catalogue"],
     queryFn: () => api<Catalogue>("/api/inventory/medicines"),

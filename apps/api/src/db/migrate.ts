@@ -22,6 +22,9 @@ export const RENAMED: Record<string, string> = {
   // tender finder's two moved after it.
   "0149_tender_find_ask.sql": "0157_tender_find_ask.sql",
   "0150_tender_find_ask_portal.sql": "0158_tender_find_ask_portal.sql",
+  // 1 Dec 2026: main and hr had both used 0177; main's (the test items deleted) came first, so the
+  // acting and activity log moved after main's 0186.
+  "0177_acting_and_activity_log.sql": "0187_acting_and_activity_log.sql",
 };
 
 export async function migrate(db: Database, dir = DIR): Promise<string[]> {

@@ -89,7 +89,7 @@ export async function addExpense(
   input: ExpenseInput,
   receipt: Receipt | null,
 ): Promise<{ id: number }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Field expenses are added by the person who spent.");
   checkReceipt(receipt);
   checkInput(input, Boolean(receipt));

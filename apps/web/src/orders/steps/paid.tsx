@@ -4,7 +4,8 @@
 import type { OrderDetail } from "@2mg/api/types";
 import { useState } from "react";
 import { useMe } from "../../auth";
-import { InvoiceStatus, RecordPaymentDialog, UseCreditDialog, useMoney } from "../../finance/parts";
+import { NOT_MONEY, wentBack } from "../../finance/money";
+import { besideBalance, InvoiceStatus, RecordPaymentDialog, UseCreditDialog, useMoney } from "../../finance/parts";
 import { Button, dayLabel, INPUT, peso, Problem } from "../../ui";
 import { Fact, StepPanel } from "./frame";
 
@@ -12,6 +13,7 @@ export function PaidStep({
   data,
   n,
   tiles = true,
+  withInvoice = false,
 }: {
   /** Its number at the side, for a desk that sees only its own steps. */
   n?: number;
@@ -19,6 +21,9 @@ export function PaidStep({
   /** The Total, Received and Still owed boxes: left out where the order's Money card beside the
    *  step says them already (29 Nov, the walk: the money showed three times on one page). */
   tiles?: boolean;
+  /** The invoice is drawn under the step, in place (29 Nov): its payments received, what was given
+   *  back and its Record payment are said there, once, not here. */
+  withInvoice?: boolean;
 }) {
   const { order, can } = data;
   const [paying, setPaying] = useState(false);
@@ -36,19 +41,15 @@ export function PaidStep({
   const byAgency = sumOf((payment) => payment.method !== "deduction" && payment.payer === "agency");
   const letGo = sumOf((payment) => payment.method === "deduction" && payment.deductionKind === "gl_waived");
   const byPatient = sumOf((payment) => payment.method !== "deduction" && payment.payer !== "agency");
-  const notCash = sumOf((payment) => ["points", "withholding", "credit", "deduction"].includes(payment.method));
+  const notCash = sumOf((payment) => NOT_MONEY.has(payment.method));
+  // The let-go row names itself ("Guarantee letter shortfall let go"): no "Let go ·" before it.
   const whoOf = (payment: (typeof live)[number]) =>
-    !gl
-      ? ""
-      : payment.method === "deduction"
-        ? payment.deductionKind === "gl_waived"
-          ? "Let go · "
-          : ""
-        : payment.payer === "agency"
-          ? "The agency · "
-          : "The patient · ";
+    !gl || payment.method === "deduction" ? "" : payment.payer === "agency" ? "The agency · " : "The patient · ";
+  // A letter whose rest the company let go is settled, never "Paid" (29 Nov, R5); the road's last
+  // stop and this step say so alike.
+  const settled = invoice?.status === "paid" && letGo > 0;
   return (
-    <StepPanel number={n ?? 6} title="Paid">
+    <StepPanel number={n ?? 6} title={settled ? "Settled" : "Paid"}>
       {!invoice ? (
         <Fact shape="later">
           <b>No invoice yet</b> · it is made when Management approves
@@ -57,14 +58,16 @@ export function PaidStep({
         <>
           {invoice.status === "paid" ? (
             <Fact shape="done">
-              <b>Paid in full</b> · {invoice.code}
+              <b>{settled ? invoice.state.word : "Paid in full"}</b>
             </Fact>
           ) : (
             <Fact
               shape={can.recordPayment ? "now" : "later"}
-              note={<InvoiceStatus state={invoice.state} />}
+              // The amount once (29 Nov, R6, 2MG-500081: "₱2,422 still owed on the invoice", then "Part
+              // paid · ₱2,422 left · Due in 30 days"): beside it the state reads "Part paid · Due in 30 days".
+              note={<InvoiceStatus state={besideBalance(invoice.state)} />}
             >
-              <b>{peso(invoice.balance)} still owed</b> on {invoice.code}
+              <b>{peso(invoice.balance)} still owed</b> on the invoice
             </Fact>
           )}
           {gl && (
@@ -97,7 +100,7 @@ export function PaidStep({
               (let go, tax withheld, deducted, or paid from credit or points).
             </p>
           )}
-          {data.money.payments.length > 0 && (
+          {!withInvoice && data.money.payments.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
               {data.money.payments.map((payment) => (
                 <li
@@ -120,17 +123,19 @@ export function PaidStep({
               ))}
             </ul>
           )}
-          {data.money.refunds.length > 0 && (
-            <div className="text-sm text-ink-2">
-              Given back:{" "}
-              {data.money.refunds
-                .map((refund) => `${peso(refund.amount)} on ${dayLabel(refund.refundedOn)}`)
-                .join(", ")}
-            </div>
+          {!withInvoice && data.money.refunds.length > 0 && (
+            // Each as it is: given back as money, or kept as their credit (29 Nov, R6).
+            <ul className="text-sm text-ink-2">
+              {data.money.refunds.map((refund) => (
+                <li key={refund.id}>
+                  {wentBack(refund)}: <b className="tabular-nums">{peso(refund.amount)}</b> on {dayLabel(refund.refundedOn)}
+                </li>
+              ))}
+            </ul>
           )}
-          {(can.recordPayment || (finance && invoice.balance > 0 && data.dues.credit > 0)) && (
+          {((can.recordPayment && !withInvoice) || (finance && invoice.balance > 0 && data.dues.credit > 0)) && (
             <div className="flex flex-wrap gap-2">
-              {can.recordPayment && (
+              {can.recordPayment && !withInvoice && (
                 <Button variant="primary" onClick={() => setPaying(true)}>
                   Record payment received
                 </Button>

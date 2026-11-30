@@ -28,6 +28,7 @@ import {
 import { onFieldList } from "../field/visits";
 import { cardColumns, cardFrom, type CardSql, toCard } from "./cards";
 import { myKindCounts } from "./clients";
+import { DAY_END, DAY_ENDED_BY_ITSELF } from "./day-end";
 
 /** The customers (alias c) of the field's kinds a person looks after, on the field's lists (one rule
  *  with the Field work card and the Visits report, field/visits.ts onFieldList). */
@@ -185,7 +186,8 @@ export async function dayState(db: Runner, personId: number, day: string): Promi
         to_json(d.cities) as cities,
         coalesce((select json_agg(json_build_object('id', p.id::int, 'name', p.name) order by p.name)
           from person p where p.id = any (d.working_with)), '[]'::json) as "workingWith",
-        ${iso("d.started_at")} as "startedAt", d.start_place as "startPlace", ${iso("d.ended_at")} as "endedAt",
+        ${iso("d.started_at")} as "startedAt", d.start_place as "startPlace", ${iso(DAY_END)} as "endedAt",
+        ${DAY_ENDED_BY_ITSELF} as "endedByItself",
         d.end_place as "endPlace", d.report_status as "reportStatus", d.report_note as "reportNote",
         ${iso("d.sent_at")} as "sentAt", s.name as "seenBy", ${iso("d.seen_at")} as "seenAt", d.seen_note as "seenNote"
       from field_day d left join person s on s.id = d.seen_by where d.person_id = ${personId} and d.day = ${day}::date`,
@@ -302,6 +304,39 @@ export async function mrHome(db: Database, me: Me): Promise<MrHome> {
   };
 }
 
+/** The last thing done in the field on a day (a change of place, a break, a call checked in or
+ *  closed), never before its start nor after its end: where a day that ended by itself stops
+ *  counting hours. */
+function lastDone(state: DayState, visits: { checkedInAt: string | null; doneAt: string | null }[]): number {
+  const start = Date.parse(state.startedAt);
+  const stop = state.endedAt ? Date.parse(state.endedAt) : Number.POSITIVE_INFINITY;
+  const moments = [
+    ...state.events.filter((one) => one.kind !== "stop").map((one) => one.at),
+    ...visits.flatMap((one) => [one.checkedInAt, one.doneAt]),
+  ]
+    .filter((one): one is string => Boolean(one))
+    .map((one) => Date.parse(one))
+    .filter((at) => at <= stop);
+  return Math.max(start, ...moments);
+}
+
+/** The minutes worked from the day's start to `until`, less the breaks taken before then. */
+function workedUntil(state: DayState, until: number): number {
+  let breaks = 0;
+  let since: number | null = null;
+  for (const one of state.events) {
+    const at = Date.parse(one.at);
+    if (at > until) break;
+    if (one.kind === "break") since = at;
+    if (one.kind === "resume" && since !== null) {
+      breaks += at - since;
+      since = null;
+    }
+  }
+  if (since !== null) breaks += Math.max(0, until - since);
+  return Math.max(0, Math.round((until - Date.parse(state.startedAt) - breaks) / 60_000));
+}
+
 /** The day report: hours, visits, business and expenses of a person's day. */
 export async function dayReport(
   db: Database,
@@ -347,13 +382,24 @@ export async function dayReport(
   const count = (test: (one: (typeof all)[number]) => boolean) => all.filter(test).length;
   const closed = all.filter((one) => one.status === "done");
   const end = state?.endedAt ? Date.parse(state.endedAt) : day === today ? Date.now() : null;
-  const workedMinutes = state && end ? Math.max(0, Math.round((end - Date.parse(state.startedAt)) / 60_000) - state.breakMinutes) : 0;
+  // A day nobody stopped ended by itself at midnight (29 Nov): its hours run to the last thing done
+  // in the field that day, as HR ends a day nobody ended at the last thing they did, never to the
+  // midnight (hours nobody worked).
+  const workedTo = state?.endedByItself ? lastDone(state, all) : null;
+  const workedMinutes =
+    state && workedTo !== null
+      ? workedUntil(state, workedTo)
+      : state && end
+        ? Math.max(0, Math.round((end - Date.parse(state.startedAt)) / 60_000) - state.breakMinutes)
+        : 0;
   const mine = personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   return {
     day,
     today,
     person,
     state,
+    // Written as every moment the API gives ("…T02:30:00Z").
+    workedTo: workedTo !== null ? new Date(workedTo).toISOString().replace(/\.\d{3}Z$/, "Z") : null,
     workedMinutes,
     visits: {
       planned: count((one) => !one.unplanned),
@@ -405,7 +451,7 @@ export async function sendDayReport(
         where person_id = ${me.id} and day = ${today}::date and status = 'planned' for update`,
     );
     if (open.some((one) => one.checkedIn))
-      throw new Refusal(409, "invalid", "Close the call you are at before you stop working.", "missed");
+      throw new Refusal(409, "invalid", "Close the visit you are at before you stop working.", "missed");
     const given = new Map((input.missed ?? []).map((one) => [one.visitId, one]));
     if (open.some((one) => !given.has(one.id)))
       throw new Refusal(400, "invalid", "Give the reason for each visit not done today.", "missed");

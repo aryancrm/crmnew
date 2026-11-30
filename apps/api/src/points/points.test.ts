@@ -186,7 +186,7 @@ describe("earning", () => {
     expect(
       (await post("naresh", `/api/points/${id}/adjust`, { points: 10, reason: "Goodwill" })).status,
     ).toBe(403);
-    // The points programme is the system's set-up, the Admin's (docs/PLAN.md 33); the CEO reads.
+    // The points programme is the system's set-up, the Admin's (docs/PLAN.md 34); the CEO reads.
     expect(
       (await post("admin", `/api/points/${id}/adjust`, { points: 10, reason: "Goodwill" })).status,
     ).toBe(200);

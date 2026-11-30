@@ -75,7 +75,7 @@ export const DETAILS: Record<string, { who: string; points: string[] }> = {
   },
   management: {
     who: "The people who approve every order",
-    points: ["Orders to check: approve, send back or hold", "Orders stuck over two days", "Returns to approve", "New customers to check", "Hospitals, doctors and patients"],
+    points: ["Orders to check: approve, send back or hold", "Orders stuck over two days", "Returns to approve", "Customers to check", "Hospitals, doctors and patients"],
   },
   finance: {
     who: "Payments, invoices and the books",

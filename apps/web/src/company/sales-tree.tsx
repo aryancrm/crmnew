@@ -183,7 +183,7 @@ export function SalesTreePage({
   // under whom, and the whole software uses it"): the CEO and the Admin change it from a box's
   // panel, with the same windows as the Admin's Teams & people; every other screen reads it.
   const me = useMe().data;
-  // The chart is changed in one place, HR's Org chart (docs/PLAN.md 33); here the CEO and the Admin
+  // The chart is changed in one place, HR's Org chart (docs/PLAN.md 34); here the CEO and the Admin
   // read it, and the Admin opens anyone's screen from a box.
   const canChange = !embedded && me?.role === "hr";
   const org = useQuery({ queryKey: ["org"], queryFn: () => api<OrgTree>("/api/org"), enabled: canChange });

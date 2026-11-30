@@ -56,6 +56,13 @@ function statusOf(day: AttendanceDay): { word: string; tone: string } {
     return { word: "Holiday", tone: "bg-slate-50 text-slate-600 ring-slate-200" };
   if (day.kind === "rest")
     return { word: "Rest day", tone: "bg-slate-50 text-slate-600 ring-slate-200" };
+  // Approved work from home or official business: working, not "Not in yet" nor absent (Aryan,
+  // 29 Nov: "someone working from home isn't absent").
+  if (day.form)
+    return {
+      word: day.form === "ob" ? "Official business" : "Work from home",
+      tone: "bg-sky-50 text-sky-800 ring-sky-200",
+    };
   if (day.absent) return { word: "Absent", tone: "bg-rose-50 text-rose-700 ring-rose-200" };
   return { word: "Not in yet", tone: "bg-amber-50 text-amber-800 ring-amber-200" };
 }
@@ -98,9 +105,13 @@ export function AttendancePage() {
       return false;
     if (filter === "working") return one.today.working;
     if (filter === "done") return one.today.timeIn && !one.today.working;
+    // As the API counts it: not one on approved work from home or official business (29 Nov).
     if (filter === "notIn")
       return (
-        !one.today.timeIn && one.today.kind === "work" && (!one.today.leave || one.today.halfDay)
+        !one.today.timeIn &&
+        one.today.kind === "work" &&
+        (!one.today.leave || one.today.halfDay) &&
+        !one.today.form
       );
     if (filter === "late") return one.today.lateMinutes > 0;
     if (filter === "leave") return Boolean(one.today.leave);

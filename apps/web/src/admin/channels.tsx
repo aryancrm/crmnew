@@ -1,4 +1,4 @@
-// HR's Channels (moved from the Admin panel, 30 Nov: building the company is HR's, docs/PLAN.md 33): how many sales channels the company has, a new one added in one
+// HR's Channels (moved from the Admin panel, 30 Nov: building the company is HR's, docs/PLAN.md 34): how many sales channels the company has, a new one added in one
 // step (its code, name and Division; its box at the top of the company is made with it), and each
 // channel opened as its structure: who heads it, its teams with their team leads, the MedReps
 // under them (shown only: who is under whom is changed on the Company tree, 22 Nov), and its areas. Everything that reads channels (orders, sales, targets, the CEO's

@@ -72,7 +72,7 @@ export const DEPARTMENTS: Record<string, DepartmentInfo> = {
       "Orders to check: approve, send back or hold",
       "Orders stuck past their time",
       "Returns to approve",
-      "New customers to check",
+      "Customers to check",
     ],
   },
   finance: {

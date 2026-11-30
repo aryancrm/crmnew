@@ -227,13 +227,15 @@ export async function orderPrices(db: Database, me: Me, id: number): Promise<Ord
         from sales_order where customer_id = ${customerId} and id < ${id} and status not in ('draft', 'cancelled')`,
     ),
     // What they owe now, wherever it was billed (this CRM, Zoho's invoices, Zoho's opening balance).
+    // A guarantee letter's order is owed like any other, in the one figure (Aryan, 29 Nov: "it is
+    // just one way"), but never past due on a fixed day while the agency hasn't paid (dues.ts).
     rows<{ owed: number; overdue: number; days: number; zoho: number }>(
       db,
       sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting), 0)::float8 as owed,
-          coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0), 0)::float8 as overdue,
-          coalesce(max(dd.late) filter (where not dd.on_delivery and dd.late > 0), 0)::int as days,
+          coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue,
+          coalesce(max(dd.late) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::int as days,
           coalesce(sum(dd.balance) filter (where dd.source <> 'crm'), 0)::float8 as zoho
-        from ${duesSql(today)} dd where dd.customer_id = ${customerId} and not dd.gl_waiting`,
+        from ${duesSql(today)} dd where dd.customer_id = ${customerId}`,
     ),
   ]);
   const medicines = byMedicine(lines);

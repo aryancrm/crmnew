@@ -82,15 +82,20 @@ export function ToCallPage() {
   const state: ReorderState = tab === "next" ? "due" : tab;
   const area = params.get("area");
   const kind = params.get("kind");
+  // One seller's line, as a By seller row opens it: with its HQ, or alone for a head's own line
+  // (29 Nov: the "Own line" row opened nothing).
+  const seller = params.get("seller");
+  const line = { ...(area ? { area } : {}), ...(seller ? { seller } : {}), ...(kind ? { kind } : {}) };
+  // The same keys as the Homes' refills reads (["reorders", state, area, kind]), the seller after them
+  // only when a line is opened by its seller.
+  const bySeller = seller ? [seller] : [];
   const query = useQuery({
-    queryKey: ["reorders", state, area, kind],
-    queryFn: () =>
-      api<Reorders>(`/api/my/reorders?${new URLSearchParams({ state, ...(area ? { area } : {}), ...(kind ? { kind } : {}) })}`),
+    queryKey: ["reorders", state, area, kind, ...bySeller],
+    queryFn: () => api<Reorders>(`/api/my/reorders?${new URLSearchParams({ state, ...line })}`),
   });
   const next = useQuery({
-    queryKey: ["reorders", "next", area, kind],
-    queryFn: () =>
-      api<NextRefills>(`/api/my/next-refills?${new URLSearchParams({ ...(area ? { area } : {}), ...(kind ? { kind } : {}) })}`),
+    queryKey: ["reorders", "next", area, kind, ...bySeller],
+    queryFn: () => api<NextRefills>(`/api/my/next-refills?${new URLSearchParams(line)}`),
     enabled: tab === "next",
   });
   const data = query.data;
@@ -101,8 +106,20 @@ export function ToCallPage() {
     else copy.delete(key);
     setParams(copy, { replace: true });
   };
+  /** Opens a By seller line (its HQ and its seller), or with nothing goes back to every line. */
+  const openLine = (row: { areaId: number | null; sellerId?: number | null } | null) => {
+    const copy = new URLSearchParams(params);
+    copy.delete("area");
+    copy.delete("seller");
+    if (row?.areaId) copy.set("area", String(row.areaId));
+    if (row?.sellerId) copy.set("seller", String(row.sellerId));
+    setParams(copy, { replace: true });
+  };
   const of = (key: ReorderState | "ok") => data.counts.find((one) => one.state === key);
-  const picked = area ? data.areas.find((one) => String(one.areaId) === area) : null;
+  const picked =
+    area || seller
+      ? data.areas.find((one) => (area ? String(one.areaId) === area : one.areaId === null) && (!seller || String(one.sellerId) === seller))
+      : null;
   // The line opened, by its HQ and its seller ("ON SITE · Rachelle Upao": two Online desk seats are
   // both ON SITE).
   const areaName = picked ? withHq(hqOf(picked.area, picked.seller), picked.seller ?? "Empty seat") : null;
@@ -118,8 +135,8 @@ export function ToCallPage() {
         }
         sub={`${data.scope.detail.replace("My customers", kind === "patient" ? "My patients" : rxField ? "My doctors and patients" : words.myCustomers)} · ${count(of("ok")?.customers ?? 0)} ordering on time · each against their own usual gap between orders`}
         actions={
-          area ? (
-            <button type="button" className="text-[13px] font-semibold text-emerald-700 hover:underline" onClick={() => set("area", null)}>
+          area || seller ? (
+            <button type="button" className="text-[13px] font-semibold text-emerald-700 hover:underline" onClick={() => openLine(null)}>
               All areas
             </button>
           ) : undefined
@@ -234,7 +251,7 @@ export function ToCallPage() {
         </table>
       </div>
       )}
-      {data.areas.length > 0 && !area && (
+      {data.areas.length > 0 && !area && !seller && (
         // A line for each seller's list (decision 9: whoever sold the customer's last order), its HQ
         // pressed opens that list; a lead's own line apart (29 Nov, the full check: the lines were
         // the customers' HQs, so a patient the Online desk sold counted on Marwin's).
@@ -257,22 +274,25 @@ export function ToCallPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data.areas.map((row) => (
-                // The whole line opens its list, wherever it is pressed (a lead's own line has no HQ
-                // to open: its customers are in the list above).
+              {data.areas.map((row) => {
+                // The whole line opens its list, wherever it is pressed: its HQ and its seller, so it
+                // opens exactly what it counts; a lead's or head's own line (no HQ) by its seller (29
+                // Nov: the "Own line" row opened nothing). Only old customers on no seat have no list.
+                const opens = Boolean(row.areaId || row.sellerId);
+                return (
                 <tr
                   key={`${row.areaId ?? "none"}-${row.sellerId ?? row.seller ?? ""}`}
-                  className={`hover:bg-slate-50/60 ${row.areaId ? "cursor-pointer" : ""}`}
-                  onClick={row.areaId ? () => set("area", String(row.areaId)) : undefined}
+                  className={`hover:bg-slate-50/60 ${opens ? "cursor-pointer" : ""}`}
+                  onClick={opens ? () => openLine(row) : undefined}
                 >
                   <td className="px-4 py-2">
-                    {row.areaId ? (
+                    {opens ? (
                       <button
                         type="button"
                         className="font-semibold text-slate-900 hover:underline"
                         onClick={(event) => {
                           event.stopPropagation();
-                          set("area", String(row.areaId));
+                          openLine(row);
                         }}
                       >
                         {hqOf(row.area, row.seller)}
@@ -290,7 +310,8 @@ export function ToCallPage() {
                   <td className="px-3 py-2 text-right text-red-700 tabular-nums">{count(row.atRisk)}</td>
                   <td className="px-4 py-2 text-right text-slate-500 tabular-nums">{count(row.lost)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </section>

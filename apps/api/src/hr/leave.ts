@@ -191,7 +191,7 @@ type Deciders = { personId: number; approverId: number | null; secondApproverId:
 /** Whom it waits for decides it (the first approver or the second, whoever is first), never the
  *  person themselves, never while looking as someone; HR and the Admin decide any. */
 function mayDecide(me: Me, line: Deciders & { status: string }) {
-  if (line.status !== "asked" || me.viewedBy || me.id === line.personId) return false;
+  if (line.status !== "asked" || lookingOnly(me) || me.id === line.personId) return false;
   return (
     line.approverId === me.id ||
     line.secondApproverId === me.id ||
@@ -217,7 +217,7 @@ function mayRevoke(
   line: { personId: number; status: string; from: string },
   today: string,
 ) {
-  if (me.viewedBy || line.status !== "approved") return false;
+  if (lookingOnly(me) || line.status !== "approved") return false;
   return ATTENDANCE_WRITE_ROLES.includes(me.role) || (me.id === line.personId && line.from > today);
 }
 

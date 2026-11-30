@@ -1,4 +1,4 @@
-// The bar over the screens while someone looks as another account (docs/PLAN.md 33, 29 Nov). The
+// The bar over the screens while someone looks as another account (docs/PLAN.md 34, 29 Nov). The
 // CEO and the leads look only. Reading is free; when the Admin saves, adds or removes something, a
 // dialog asks for its own password (1 Dec: no password box on the bar), and the change goes on by
 // itself once it is right: then everything it does is written under its own name, through the account, and

@@ -26,6 +26,7 @@ import {
   myConfirmations,
   orderOfInvoice,
   collectedLater,
+  moneyReceived,
   owedGlance,
   owedInvoices,
   recordPayment,
@@ -52,6 +53,9 @@ const paymentInput = z.object({
   amount: z.number({ error: "Type the amount." }).int("Type the amount in pesos and centavos.").min(0, "Type the amount.").max(2_147_483_647, "That amount is too large."),
   // A guarantee letter's order: who paid this, the agency or the patient (the rest of a short letter).
   payer: z.enum(["agency", "patient"]).nullish(),
+  // Less than still owed (a part payment): the rest stays owed, or a guarantee letter's is let go
+  // (the agency paid less), as Finance chose it in the window (29 Nov).
+  rest: z.enum(["owed", "let_go"]).nullish(),
   method,
   reference: optional(80),
   paidOn: day,
@@ -184,8 +188,25 @@ export function financeRoutes(
   app.get("/api/finance/refunds", async (c) => c.json(await refundsOwed(db, c.get("me"))));
   app.get("/api/finance/owed/invoices", async (c) => c.json(await owedInvoices(db, c.get("me"))));
   app.get("/api/finance/owed/glance", async (c) => c.json(await owedGlance(db, c.get("me"))));
+  // Money received: every payment of a month ("?month=2026-11", this month unless asked).
+  app.get("/api/finance/received", async (c) =>
+    c.json(
+      await moneyReceived(db, c.get("me"), {
+        month: c.req.query("month") ?? null,
+        // Days picked (the CEO's Collected card's), as its Home reads them.
+        from: c.req.query("from") ?? null,
+        to: c.req.query("to") ?? null,
+      }),
+    ),
+  );
+  // A month ("?month=2026-11", as Payments received reads it), else the last days (30 unless asked).
   app.get("/api/finance/collected", async (c) =>
-    c.json(await collectedLater(db, c.get("me"), Number(c.req.query("days") ?? 30) || 30)),
+    c.json(
+      await collectedLater(db, c.get("me"), {
+        month: c.req.query("month") ?? null,
+        days: Number(c.req.query("days") ?? 30) || 30,
+      }),
+    ),
   );
   app.get("/api/finance/statement/:id", async (c) =>
     c.json(
@@ -265,9 +286,14 @@ export function financeRoutes(
     return c.json(
       await listPayments(db, c.get("me"), {
         month: query.month,
+        // Days picked, and the money in only, every one (the CEO's Collected card, 29 Nov, R6).
+        from: query.from,
+        to: query.to,
         method: query.method,
         q: query.q,
         page: Number(query.page) || 1,
+        money: query.money === "1",
+        all: query.all === "1",
       }),
     );
   });

@@ -58,7 +58,7 @@ beforeAll(async () => {
     db,
     sql`select id::int as id from person where email = 'naresh@2mg.test'`,
   );
-  // The chart is built as HR builds it (docs/PLAN.md 33), in the CEO's name.
+  // The chart is built as HR builds it (docs/PLAN.md 34), in the CEO's name.
   const ceo = { id: naresh?.id, name: "Naresh", role: "hr" } as Me;
   const unitOf = async (name: string) =>
     (

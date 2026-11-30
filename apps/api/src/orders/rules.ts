@@ -6,6 +6,7 @@ import { ownCompanyName } from "../companies/context";
 import { DISPATCH_ROLES } from "../dispatch/rules";
 import { poExpected, RX_DIVISIONS } from "./divisions";
 import { FINANCE_ROLES } from "../finance/rules";
+import { isPapRep } from "../online/rules";
 import type { Role } from "../people/roles";
 import type {
   CustomerPaperKind,
@@ -27,9 +28,14 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   pending_approval: "Pending Management Approval",
   finance_check: "With Finance",
   ready_for_invoice: "Finance Check",
-  ready_for_dispatch: "Ready For Dispatch",
+  // One name for the step everywhere (29 Nov, the review: "Ready For Dispatch" on the cards and
+  // Finance's confirmations, "To pack" on the tables and at Dispatch); "With Dispatch" is the group
+  // of to pack, packed and on the road.
+  ready_for_dispatch: "To pack",
   packing: "Packed",
-  shipped: "In Transit",
+  // The road's step, one name everywhere (29 Nov, round 3: "In Transit" here, "On the way" on the
+  // queue's line and the cards).
+  shipped: "On the way",
   // The hub calls a delivered order "completed"; it is only complete once its invoice is paid,
   // which the road shows apart (docs/PLAN.md 4.5), so the word here is what happened: delivered.
   completed: "Delivered",
@@ -84,7 +90,8 @@ export const ORDER_ALL_ROLES: readonly Role[] = [
 ];
 
 export const orderCan = (me: Me) => ({
-  place: ORDER_PLACE_ROLES.includes(me.role),
+  // PAP brings orders by a guarantee letter, from its case: never a plain order (29 Nov).
+  place: ORDER_PLACE_ROLES.includes(me.role) && !isPapRep(me),
   manage: ORDER_MANAGE_ROLES.includes(me.role),
   finance: FINANCE_ROLES.includes(me.role),
   dispatch: DISPATCH_ROLES.includes(me.role),
@@ -262,11 +269,15 @@ export const DESK_TABS: Record<Desk, Partial<Record<BoardTab, OrderStatus[]>>> =
     dispatch: ["ready_for_dispatch", "packing", "shipped"],
     hold: ["on_hold", "exception"],
     cancelled: ["cancelled"],
+    // All orders' "Delivered": every delivered order (29 Nov, the review: "Delivered today" left
+    // the older ones in no tab).
     done: ["completed"],
     // Sent back to the MedRep (a draft once sent back): waiting for their fix and answer.
     sent: ["draft"],
     // Approved today, wherever they are now (read by the approval's day).
     passed: [],
+    // Not moved from their step for 48 office hours, at any desk (its own rule on the board).
+    stuck: [],
   },
   finance: {
     needs: ["finance_check", "ready_for_invoice"],
@@ -446,9 +457,11 @@ export function paperList(
     customer.terms === "advance",
     customer.terms === "advance"
       ? "Pays in advance: Finance checks this"
-      : customer.terms === "cod"
-        ? "Not needed · pays on delivery"
-        : `Not needed · pays in ${customer.days} days`,
+      : customer.type === "gl"
+        ? "Not needed · Guarantee letter"
+        : customer.terms === "cod"
+          ? "Not needed · pays on delivery"
+          : `Not needed · pays in ${customer.days} days`,
   );
   const dr = row(
     "dr",
@@ -491,7 +504,7 @@ export function paperList(
         "gl",
         customer.type === "gl",
         customer.type === "gl"
-          ? "The agency's guarantee letter (PCSO, DSWD…): it pays"
+          ? "The agency's guarantee letter (PCSO, DSWD…)"
           : "When a government guarantee letter pays (PCSO, DSWD…)",
       ),
       row("med_cert", false, "When the agency asks for it with the letter"),
