@@ -17,7 +17,6 @@ import {
   Landmark,
   ListTree,
   Lock,
-  Link2,
   Banknote,
   BarChart3,
   BellRing,
@@ -1838,8 +1837,6 @@ function adminPanel(me: Me): Space {
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.
           { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
-          { to: "/admin/zoho-sellers", label: "Old customers to seats", icon: Link2 },
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its

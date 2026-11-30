@@ -16,7 +16,6 @@ import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
 import { ApproversPage } from "./org/approvers";
 import { AdminDataChecks } from "./admin/data-checks";
 import { AdminSlowScreens } from "./admin/slow-screens";
-import { AdminZohoSellers } from "./admin/zoho-sellers";
 import { AttendanceMonthPage, AttendancePage } from "./hr/attendance";
 import { AttendanceReportPage } from "./hr/attendance-report";
 import { ChangePassword } from "./account/change-password";
@@ -408,7 +407,6 @@ createRoot(root).render(
             <Route path="admin/channels/*" element={<Navigate to="/hr/channels" replace />} />
             <Route path="admin/data-checks" element={<AdminDataChecks />} />
             <Route path="admin/slow-screens" element={<AdminSlowScreens />} />
-            <Route path="admin/zoho-sellers" element={<AdminZohoSellers />} />
             <Route path="my-team" element={<MyTeamPage />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="speed" element={<SpeedPage />} />
