@@ -400,11 +400,13 @@ createRoot(root).render(
             <Route path="field/live" element={<FieldLivePage />} />
             <Route path="field/report" element={<FieldReportPage />} />
             <Route path="hr/attendance/:id" element={<AttendanceMonthPage key="month" />} />
-            <Route path="admin/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels/:id" element={<AdminChannelPage />} />
+            {/* Its old address (the Admin panel's, until 30 Nov). */}
+            <Route path="admin/channels/*" element={<Navigate to="/hr/channels" replace />} />
             <Route path="admin/data-checks" element={<AdminDataChecks />} />
             <Route path="admin/slow-screens" element={<AdminSlowScreens />} />
             <Route path="admin/zoho-sellers" element={<AdminZohoSellers />} />
-            <Route path="admin/channels/:id" element={<AdminChannelPage />} />
             <Route path="my-team" element={<MyTeamPage />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="speed" element={<SpeedPage />} />

@@ -1658,6 +1658,8 @@ function ownDesk(me: Me): Space {
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
           // The org chart is HR's (docs/PLAN.md 33): its teams and seats, who sits where, moves.
           { to: "/people", label: "Org chart", icon: Network },
+          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+          { to: "/hr/channels", label: "Channels", icon: Radio },
           { to: "/people?tab=areas", label: "Areas", icon: MapPin },
           { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
@@ -1736,8 +1738,8 @@ function ownDesk(me: Me): Space {
                   // Who heads and manages what is said in one place, the Company tree above (Aryan,
                   // 22 Nov: "the same thing is repeated in many places; it must be in one"): the
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
-                  // has the same chart ("Org chart") and every team ("Every team"); Channels stays
-                  // the Admin's page.
+                  // has the same chart ("Org chart") and every team ("Every team"); Channels is
+                  // HR's page (30 Nov).
                   { to: "/company/map", label: "Map", icon: MapPin },
                   // The CEO's yes or no on a team's ask for people (docs/PLAN.md 33); HR builds it.
                   { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
@@ -1824,13 +1826,11 @@ function adminPanel(me: Me): Space {
     groups: [
       {
         items: [
-          { to: "/", label: "Channels", icon: Network },
+          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
           // The same tree the CEO has: who is under whom, changed from a box's panel.
           // The tree to open anyone's screen from: to look, or to act after its own password
           // again (docs/PLAN.md 33). Building it and moving people in it are HR's.
           { to: "/company/sales", label: "Company tree", icon: Network },
-          // The accounts: empty shells HR gives to people, logins, passwords, sessions, two-step.
-          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
           { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/targets", label: "Targets", icon: Target },

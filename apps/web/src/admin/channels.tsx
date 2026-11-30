@@ -1,4 +1,4 @@
-// The Admin panel's Channels: how many sales channels the company has, a new one added in one
+// HR's Channels (moved from the Admin panel, 30 Nov: building the company is HR's, docs/PLAN.md 33): how many sales channels the company has, a new one added in one
 // step (its code, name and Division; its box at the top of the company is made with it), and each
 // channel opened as its structure: who heads it, its teams with their team leads, the MedReps
 // under them (shown only: who is under whom is changed on the Company tree, 22 Nov), and its areas. Everything that reads channels (orders, sales, targets, the CEO's
@@ -209,7 +209,7 @@ function ChannelCard({ channel, shape }: { channel: Channel; shape: ReturnType<t
   const teams = shape.teams;
   return (
     <Link
-      to={`/admin/channels/${channel.id}`}
+      to={`/hr/channels/${channel.id}`}
       className={`${CARD} flex flex-col gap-3 p-4 transition-colors hover:border-emerald-300`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -368,7 +368,7 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
     await queries.invalidateQueries({ queryKey: ["org"] });
     onClose();
     const added = made as { channelId: number } | null;
-    if (added) navigate(`/admin/channels/${added.channelId}`);
+    if (added) navigate(`/hr/channels/${added.channelId}`);
   }
   return (
     <Dialog
@@ -455,7 +455,7 @@ export function AdminChannelPage() {
   if (!channel)
     return (
       <div className={`${CARD} p-6 text-sm text-slate-600`}>
-        No such channel. <Link to="/">Back to Channels</Link>
+        No such channel. <Link to="/hr/channels">Back to Channels</Link>
       </div>
     );
   return <ChannelPage tree={query.data} channel={channel} />;
@@ -495,13 +495,13 @@ function ChannelPage({ tree, channel }: { tree: OrgTree; channel: Channel }) {
       <nav aria-label="Where you are" className="flex items-center gap-1.5 text-xs text-slate-500">
         <button
           type="button"
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/hr/channels"))}
           aria-label="Back"
           className="mr-1 grid size-6 place-items-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm hover:border-emerald-300 hover:text-emerald-700"
         >
           <ChevronLeft className="size-3.5" />
         </button>
-        <Link to="/" className="hover:text-slate-800">
+        <Link to="/hr/channels" className="hover:text-slate-800">
           Channels
         </Link>
         <span aria-hidden="true" className="text-slate-300">
