@@ -141,8 +141,12 @@ const PAGE = "relative flex h-[calc(100dvh-8.5rem)] min-h-[520px] flex-col overf
 
 export function SalesTreePage({
   embedded = false,
+  inOrg = false,
   range,
 }: {
+  /** Inside HR's Org chart page (1 Dec: its chart is this tree): changed from here with "Edit
+   *  positions", every seat shown, no title or close of its own. */
+  inOrg?: boolean;
   /** On a lead's or head's Home (Aryan, 27 Nov: "the team's tree right here, who is in which area,
    *  who the MedReps are, zooming in and out as the CEO's chart"): their own boxes in a card, the
    *  Org chart look first; nothing to change from here. */
@@ -151,7 +155,7 @@ export function SalesTreePage({
   range?: { from: string; to: string };
 } = {}) {
   const [params, setParams] = useSearchParams();
-  const unit = embedded ? null : params.get("unit");
+  const unit = embedded || inOrg ? null : params.get("unit");
   const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">("chart");
   const look = embedded ? embeddedLook : params.get("look") === "chart" ? "chart" : "tree";
   const { from, to } = range ?? reportRange(params);
@@ -170,7 +174,7 @@ export function SalesTreePage({
   const [seeAll, setSeeAll] = useState<{ open: Set<string> | "all" | null; headsOnly: boolean } | null>(null);
   // The seats that don't sell (Finance, Dispatch, HR, IT…) are on the same tree: shown when asked,
   // and always while positions are edited, so everyone's place is set here (Aryan, 23 Nov).
-  const [everyone, setEveryone] = useState(!embedded && params.get("all") === "1");
+  const [everyone, setEveryone] = useState(inOrg || (!embedded && params.get("all") === "1"));
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -280,12 +284,12 @@ export function SalesTreePage({
   };
 
   return (
-    <div className={embedded ? FRAME : PAGE}>
+    <div className={embedded || inOrg ? FRAME : PAGE}>
       {/* The bar on top: what it is, find, open all, heads only, the zoom (in the canvas), the look. */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
           {/* On a Home the section above names it. */}
-          {!embedded && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
+          {!embedded && !inOrg && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
           <p className="text-[13px] text-slate-500">
             Who is under whom{editing ? ": press a box to change it, every screen follows" : ""} · {month} ·{" "}
             {pace < 1 ? `day ${dayOf} of ${data.days}` : "the whole month"} ·{" "}

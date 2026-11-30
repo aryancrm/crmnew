@@ -26,7 +26,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { ResetTwoStep } from "../account/two-step";
 import { AreasTab, RequestsTab } from "./areas-requests";
-import { OrgChart } from "./chart";
+import { SalesTreePage } from "../company/sales-tree";
 import {
   AddPersonDialog,
   CoverDialog,
@@ -327,7 +327,8 @@ function Org({ tree }: { tree: OrgTree }) {
           </Button>
         </div>
       )}
-      {tab === "chart" && <OrgChart tree={tree} open={setPop} />}
+      {/* The Company tree's design (1 Dec): tree or org chart, zoom, fit; "Edit positions" changes it. */}
+      {tab === "chart" && <SalesTreePage inOrg />}
       {tab === "areas" && <AreasTab tree={tree} />}
       {tab === "requests" && <RequestsTab tree={tree} />}
       {tab === "teams" && (
