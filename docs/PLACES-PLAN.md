@@ -107,7 +107,8 @@ number: never by its name), and its place is the NHFR's: barangay, city, provinc
 1. **Is it one business per place for doctors and hospitals?** In a province given to Javed,
    Vanessa has no hospital and no doctor at all (and the other way round)?
 2. **Who is not divided by place?** Subir's drugstores, distributors and chains, the Online desk's
-   patients (MD Telesales), PAP's letters, Bidding's government buyers: they keep their own way?
+   patients (MD Telesales), Bidding's government buyers: they keep their own way? (A guarantee letter
+   is only how an order is paid and processed, not a business: Aryan, 30 Nov.)
 
 ## Sources
 
@@ -137,7 +138,8 @@ Old customers are read into places; what can't be read waits in "Place to set".
   hospital or clinic where he practises.
 - **Business** (Subir: B2B, CLIDP), **MT**, **Bidding**: by account (a chain buys centrally); the
   place is only for reports.
-- **Online desk** and **PAP**: by enquiry and letter, not by place.
+- **Online desk**: by enquiry, not by place. (A guarantee letter is how an order is paid and
+  processed, never a business of its own: Aryan, 30 Nov.)
 So the same province can have a Hospital territory and an Rx territory: no clash, because each
 covers its own customers and its own sales. A big hospital becomes one **account** with two people
 on it (Vanessa's CHC for the hospital, Javed's for its doctors), each seeing the other's work.
@@ -180,10 +182,24 @@ the whole business."
    address keeps where one is (Back works, a place can be sent as a link). Files built by
    `apps/web/scripts/build-ph-geo.mjs` from the PSA's boundaries (regions light, provinces and towns
    sharp), loaded a level at a time.
-2. **Who holds each place**: the CEO gives regions, provinces or cities to Javed and Vanessa (the
-   narrowest wins); each head splits his into territories (seats); the map colours each place by
-   its holder, overlaps refused, gaps shown.
+2. **Who holds each place** (built 30 Nov; Aryan: "how would you give the places yourself? it must
+   be in someone's control" → "CEO only"): nothing is given by the CRM itself. On the map, the
+   **CEO** opens a region, province or city and gives it to a business (Hospital Division,
+   Prescription Business, Sales & Marketing, Modern Trade; never the Patient Assistance Program,
+   which is how guarantee-letter orders are processed, not a business) or takes it back; everything inside
+   comes with it, except a place given on its own (the narrowest wins). A business's **head** splits
+   only his own business's places among his seats (Javed: CEBU NORTH, TAFT…). The map colours each
+   place by its business (grey: not given yet), with a legend; the opened place says who holds it,
+   whether given on its own or through its province or region, its territory, and its history (who
+   gave or split it, when, when it ended). Nothing is deleted (`place_grant`, `place_seat`, migration
+   0182). Readable by the CEO, Admin, Management and the leads and heads.
 3. **Every customer on the map**: each hospital, doctor and patient geocoded (its address to a point,
    checked against its town); dots by kind (hospitals, doctors by referral and dispense, patients),
-   zoom to see each; press a dot for the customer.
+   zoom to see each; press a dot for the customer. Drugstores and Subir's other accounts
+   (distributors, chains, clinics) get their own colour too. **Patients are counted, not dotted**
+   (Aryan, 30 Nov: "won't patients be too many? keep it light"): each town shows its number of
+   patients and is shaded by it; a patient's dot shows only once one town is open. On/off switches
+   per kind. **Kept light**: the map asks the server only for what is on screen at that zoom
+   (counts per town from the server, dots only for the open area, close dots grouped into one
+   number), so thousands of customers never load at once.
 4. **Sales on the map**: who bought where, by period; each head's map of his areas and figures.

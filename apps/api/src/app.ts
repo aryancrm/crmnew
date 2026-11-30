@@ -75,6 +75,7 @@ import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
 import { rxRoutes } from "./rx/routes";
+import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
 import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
@@ -742,6 +743,7 @@ export function createApp(db: Database, options: AppOptions) {
   kpiRoutes(app, db, signedIn);
   sellerRoutes(app, db, signedIn);
   rxRoutes(app, db, signedIn);
+  placeRoutes(app, db, signedIn);
   b2cRoutes(app, db, signedIn);
   b2bRoutes(app, db, signedIn);
   clidpRoutes(app, db, signedIn);

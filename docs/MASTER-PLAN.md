@@ -29,7 +29,6 @@ chains, clinics, government. Each row says **who covers it, line by line**:
 | Online | MD Telesales (Javed) | patients who came by an enquiry (website, Messenger) |
 | Hospital | Hospital Division (Vanessa) | hospitals, by the Hospital HQ of their town; and the doctors working in them, for her CHC's visits |
 | Business | Sales & Marketing (Subir) | drugstores, distributors, chains, clinics: by account |
-| Letters | PAP | patients on a guarantee letter, for the letter's case |
 | Government | Bidding | government buyers, by tender |
 
 A customer can be covered by **more than one line** at once (a hospital doctor: Rx for his
@@ -45,7 +44,8 @@ team → their head**. Nothing else decides it.
    when he sits in two (31.1). **If he works in a hospital**, Vanessa's CHC of that hospital covers
    him too (sees him under the hospital, visits him), without his Rx sales.
 3. **Patient** → the doctor's Rx HQ when a doctor sent or dispensed to them; the Online desk when
-   they came by an enquiry; PAP for a letter's case; otherwise see question 3.
+   they came by an enquiry; otherwise see question 3. A guarantee letter changes how the order is
+   paid and processed, never whose customer or sale it is (Aryan, 30 Nov: PAP is not a business).
 4. **Drugstore, distributor, chain, clinic** → Subir's team: the account's seller.
 5. **Government buyer** → Bidding.
 
@@ -56,7 +56,7 @@ team → their head**. Nothing else decides it.
 | A doctor's clinic buys (dispense) | the doctor's Rx HQ (31.1) |
 | A patient a doctor sent (referral) | the doctor's Rx HQ, the HQ he sat in (31.1); see question 1 |
 | A sale the Online desk makes | the Online desk (Aryan, 30 Nov) |
-| A guarantee letter's order | PAP's case, as today |
+| A guarantee letter's order | whoever it came through (the letter is how it is paid and processed) |
 | A business buys | the account's seller |
 
 **Converting a hospital's doctors to Rx** (Aryan's point): Vanessa's CHC meets the doctors on her

@@ -8992,3 +8992,28 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 /** `link` only when the email didn't go, for the Admin to pass on. */
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
+
+/** Who holds each place (30 Nov, PLACES-PLAN.md phase 2): the CEO gives places (by PSGC code) to the
+ *  businesses; a business's head splits them among its seats. The narrowest wins. */
+export type PlaceHolders = {
+  businesses: { id: number; name: string; head: string | null }[];
+  grants: { code: string; unitId: number; by: string; at: string }[];
+  seats: { code: string; seatId: number; unitId: number | null; seat: string; hq: string; holder: string | null; by: string; at: string }[];
+  can: {
+    /** The CEO gives places to the businesses. */
+    give: boolean;
+    /** The businesses whose places this person splits among their seats. */
+    split: number[];
+  };
+  /** The seats one may split a place to, for each business one splits. */
+  seatChoices: { unitId: number; seatId: number; label: string }[];
+};
+
+export type PlaceHistoryRow = {
+  what: "business" | "territory";
+  to: string;
+  by: string;
+  at: string;
+  endedAt: string | null;
+  endedBy: string | null;
+};
