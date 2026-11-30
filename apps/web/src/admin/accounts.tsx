@@ -172,7 +172,7 @@ export function AdminAccountsPage() {
                         <>
                           <div className="text-slate-900">{one.roleLabel}</div>
                           <div className="text-xs text-slate-500">
-                            {[one.seat, one.employeeCode].filter(Boolean).join(" · ") || "No position"}
+                            {[one.seat, one.employeeCode].filter(Boolean).join(" · ") || "Not on the org chart yet"}
                           </div>
                         </>
                       )}
@@ -417,11 +417,12 @@ function Pager({
 function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: { id: number; email: string; password: string }) => void }) {
   const [email, setEmail] = useState("");
   const [label, setLabel] = useState("");
+  const [role, setRole] = useState<"" | "hr" | "ceo">("");
   const action = useAction();
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
-      onMade(await api<{ id: number; email: string; password: string }>("/api/admin/accounts", { body: { email, label: label || null } }));
+      onMade(await api<{ id: number; email: string; password: string }>("/api/admin/accounts", { body: { email, label: label || null, role: role || null } }));
     });
   }
   return (
@@ -446,11 +447,41 @@ function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: {
             />
           )}
         </Field>
-        <Field label="Note for HR (optional)">
+        <Field label={role ? "Name" : "Note for HR (optional)"}>
           {(props) => (
-            <input {...props} value={label} onChange={(event) => setLabel(event.target.value)} className="field" placeholder="For the new Pasay MedRep" />
+            <input
+              {...props}
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              className="field"
+              placeholder={role ? "Their full name" : "For the new Pasay MedRep"}
+            />
           )}
         </Field>
+        {/* A new company has only the Admin: its first HR (who gives every other role and seat) and
+            its CEO start here (1 Dec). */}
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1.5 text-sm font-semibold text-slate-700">Starting role</legend>
+          {(
+            [
+              ["", "None: HR assigns it", "Most accounts. HR gives it to an employee with a position and a seat."],
+              ["hr", "HR", "For the company's HR when there is none yet. They sign in as HR at once and build the org chart."],
+              ["ceo", "CEO", "For the owner. They sign in as the CEO at once."],
+            ] as const
+          ).map(([key, title, hint]) => (
+            <label
+              key={key}
+              className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm ${role === key ? "border-sky-400 bg-sky-50/60" : "border-slate-200 hover:bg-slate-50"}`}
+            >
+              <input type="radio" name="starting-role" checked={role === key} onChange={() => setRole(key)} className="mt-0.5" />
+              <span>
+                <span className="block font-semibold text-slate-900">{title}</span>
+                <span className="block text-xs text-slate-500">{hint}</span>
+              </span>
+            </label>
+          ))}
+          {role && <p className="text-xs text-amber-700">This gives full {role === "hr" ? "HR" : "CEO"} access from the first sign-in. It is recorded in the Audit under your name.</p>}
+        </fieldset>
         <Problem message={action.general(["loginEmail"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>

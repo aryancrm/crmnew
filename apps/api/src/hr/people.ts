@@ -406,7 +406,8 @@ export async function joinerForm(db: Database, me: Me): Promise<JoinerForm> {
 
 /** An account the Admin made that nobody holds yet (docs/PLAN.md 33): a login, no HR record, no
  *  seat. HR gives it to a joiner. */
-const OPEN_ACCOUNT = sql`p.active and p.role not in ('ceo', 'admin')
+// (HR's and the CEO's accounts the Admin starts are theirs from the first day, never a shell, 1 Dec)
+const OPEN_ACCOUNT = sql`p.active and p.role not in ('ceo', 'admin', 'hr')
   and not exists (select 1 from employee e where e.person_id = p.id)
   and not exists (select 1 from seat_holder h where h.person_id = p.id)`;
 

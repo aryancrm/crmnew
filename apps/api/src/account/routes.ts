@@ -13,7 +13,7 @@ import type { Database } from "../db/index";
 import { person } from "../db/schema";
 import { allow, type Env, idParam, readBody, Refusal } from "../http";
 import type { ApiError } from "../types";
-import { endAccountSessions, listAccounts, makeAccount } from "./admin-accounts";
+import { endAccountSessions, listAccounts, makeAccount, STARTING_ROLES } from "./admin-accounts";
 import { adminDashboard } from "./admin-dashboard";
 import { accountEvent } from "./events";
 import { setLogin } from "../hr/people";
@@ -177,7 +177,7 @@ export function accountRoutes(
   app.post("/api/admin/accounts", signedIn, async (c) => {
     const input = await readBody(
       c,
-      z.object({ email: z.string().max(200), label: z.string().max(120).nullish() }),
+      z.object({ email: z.string().max(200), label: z.string().max(120).nullish(), role: z.enum(STARTING_ROLES).nullish() }),
     );
     return c.json(await makeAccount(db, c.get("me"), input));
   });

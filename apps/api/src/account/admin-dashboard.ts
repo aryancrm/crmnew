@@ -23,7 +23,7 @@ export async function adminDashboard(db: Database, me: Me): Promise<AdminDashboa
   const [people] = await rows<AdminDashboard["people"]>(
     db,
     sql`with p as (
-        select p.*, (p.active and p.role not in ('ceo', 'admin')
+        select p.*, (p.active and p.role not in ('ceo', 'admin', 'hr')
           and not exists (select 1 from employee e where e.person_id = p.id)
           and not exists (select 1 from seat_holder h where h.person_id = p.id)) as open
         from person p)

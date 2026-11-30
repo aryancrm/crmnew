@@ -21,7 +21,7 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
   const found = await rows<Omit<AdminAccount, "roleLabel">>(
     db,
     sql`select p.id::int as id, p.name, p.email, p.role, p.active,
-        (p.active and p.role not in ('ceo', 'admin') and not exists (select 1 from employee e where e.person_id = p.id)
+        (p.active and p.role not in ('ceo', 'admin', 'hr') and not exists (select 1 from employee e where e.person_id = p.id)
           and not exists (select 1 from seat_holder h where h.person_id = p.id)) as open,
         (select s.title from seat_holder h join seat s on s.id = h.seat_id and s.active
           where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
@@ -46,14 +46,21 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
   };
 }
 
+/** The roles the Admin may start an account with (1 Dec): a new company has only the Admin, and
+ *  HR, who gives every other role and seat, has to come from somewhere. Every other account is an
+ *  empty shell HR gives to a person. */
+export const STARTING_ROLES = ["hr", "ceo"] as const;
+export type StartingRole = (typeof STARTING_ROLES)[number];
+
 /** A new account, an empty shell: its login and a one-time password, shown once. HR gives it to a
  *  person; until then it opens nothing but choosing a password. */
 export async function makeAccount(
   db: Database,
   me: Me,
-  input: { email: string; label?: string | null },
+  input: { email: string; label?: string | null; role?: StartingRole | null },
 ): Promise<{ id: number; email: string; password: string }> {
   allow(me, ACCOUNT_ROLES, "make accounts");
+  const role = input.role ?? "staff";
   const password = freshPassword();
   const hash = await hashPassword(password);
   return db.transaction(async (tx) => {
@@ -62,10 +69,16 @@ export async function makeAccount(
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into person (name, email, role, password_hash, must_change_password)
-        values (${label}, ${email}, 'staff', ${hash}, true) returning id::int as id`,
+        values (${label}, ${email}, ${role}, ${hash}, true) returning id::int as id`,
     );
     const id = made?.id as number;
-    await accountEvent(tx, id, me.id, "password_given", "Account made by the Admin");
+    await accountEvent(
+      tx,
+      id,
+      me.id,
+      "password_given",
+      input.role ? `Account made by the Admin with the starting role ${ROLE_LABEL[input.role]}` : "Account made by the Admin",
+    );
     return { id, email, password };
   });
 }

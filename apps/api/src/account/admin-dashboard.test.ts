@@ -6,7 +6,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { AdminDashboard } from "../types";
+import type { AdminAccounts, AdminDashboard, JoinerForm, Me } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -58,5 +58,30 @@ describe("the Admin's Home", () => {
   it("is the Admin's alone", async () => {
     expect((await send(cookies.helen as string, "/api/admin/dashboard")).status).toBe(403);
     expect((await send(cookies.naresh as string, "/api/admin/dashboard")).status).toBe(403);
+  });
+});
+
+describe("a new company's first HR and CEO", () => {
+  it("the Admin starts an account as HR or the CEO; every other role is HR's to give", async () => {
+    const made = await send(cookies.admin as string, "/api/admin/accounts", "POST", { email: "first.hr@2mginc.com", label: "First HR", role: "hr" });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const hr = (await made.json()) as { id: number; email: string; password: string };
+    // Any other role is refused, and HR makes no accounts.
+    expect((await send(cookies.admin as string, "/api/admin/accounts", "POST", { email: "a.medrep@2mginc.com", role: "medrep" })).status).toBe(400);
+    expect((await send(cookies.helen as string, "/api/admin/accounts", "POST", { email: "x@2mginc.com", role: "hr" })).status).toBe(403);
+
+    // They sign in as HR at once.
+    const signedIn = await send("", "/api/auth/login", "POST", { email: "first.hr@2mginc.com", password: hr.password });
+    expect(signedIn.status).toBe(200);
+    expect(((await signedIn.json()) as { me: Me }).me.role).toBe("hr");
+
+    // Never an empty shell: not offered to HR's joiners, not counted as waiting for HR.
+    const form = (await (await send(cookies.helen as string, "/api/hr/joiners/form")).json()) as JoinerForm;
+    expect(form.accounts.some((one) => one.id === hr.id)).toBe(false);
+    const list = (await (await send(cookies.admin as string, "/api/admin/accounts")).json()) as AdminAccounts;
+    expect(list.accounts.find((one) => one.id === hr.id)).toMatchObject({ role: "hr", open: false, seat: null });
+
+    const ceo = await send(cookies.admin as string, "/api/admin/accounts", "POST", { email: "owner@2mginc.com", role: "ceo" });
+    expect(ceo.status).toBe(200);
   });
 });
