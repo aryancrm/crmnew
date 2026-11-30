@@ -8,13 +8,16 @@
 // the same map, and the address keeps where one is (?region=&province=&town=), so Back works and a
 // place can be sent as a link. The places come from public/maps/geo (scripts/build-ph-geo.mjs).
 //
-// Next steps (docs/PLACES-PLAN.md): who holds each place (Javed's, Vanessa's), then the dots: every
-// hospital, doctor and patient at its place.
+// Step 2: who holds each place (the CEO gives, a business's head splits). Step 3 (30 Nov): every
+// hospital in the Department of Health's registry, counted on the map at its province (at its town once
+// a province is open), listed beside the map for the place one is in, and found by the search. The
+// registry gives a hospital's town, not its exact spot, so a hospital is never drawn as its own pin.
+// Doctors and patients follow once they are in the CRM.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { PlaceHistoryRow, PlaceHolders } from "@2mg/api/types";
+import type { HospitalList, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, MapPin, Search, X } from "lucide-react";
+import { Building2, ChevronRight, MapPin, Search, X } from "lucide-react";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -115,6 +118,15 @@ export function PhilippinesMapPage() {
     enabled: canRead,
   });
   const [mode, setMode] = useState<Mode>("holders");
+  // ---- every hospital in the registry (phase 3) ----
+  const hospitals = useQuery({
+    queryKey: ["places", "hospitals"],
+    queryFn: () => api<HospitalList>("/api/places/hospitals"),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const [showHospitals, setShowHospitals] = useState(true);
+  /** The hospital opened in the list (from the search or pressed). */
+  const [hospitalCode, setHospitalCode] = useState<string | null>(null);
   const shownMode: Mode = canRead && holders.data ? mode : "regions";
   const colourOf = useMemo(
     () => new Map((holders.data?.businesses ?? []).map((one, at) => [one.id, BUSINESS_COLOURS[at % BUSINESS_COLOURS.length] as string])),
@@ -269,6 +281,28 @@ export function PhilippinesMapPage() {
       label("region-name", "regions-names", 12, ["get", "name"]);
       label("province-name", "provinces-names", 11.5, ["get", "name"]);
       label("town-name", "towns-names", 11, ["get", "name"]);
+      // Hospitals: one circle per province (per town once a province is open), its size and number
+      // the hospitals there.
+      map.addSource("hospitals", { type: "geojson", data: asData(EMPTY) });
+      map.addLayer({
+        id: "hospital-dot",
+        type: "circle",
+        source: "hospitals",
+        paint: {
+          "circle-color": "#be123c",
+          "circle-opacity": 0.85,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+          "circle-radius": ["interpolate", ["linear"], ["get", "count"], 1, 8, 10, 12, 40, 17, 120, 23],
+        },
+      });
+      map.addLayer({
+        id: "hospital-count",
+        type: "symbol",
+        source: "hospitals",
+        layout: { "text-field": ["to-string", ["get", "count"]], "text-size": 11, "text-font": ["Noto Sans Bold"], "text-allow-overlap": true },
+        paint: { "text-color": "#ffffff" },
+      });
 
       const layers: [string, string][] = [
         ["town-fill", "towns"],
@@ -277,6 +311,16 @@ export function PhilippinesMapPage() {
       ];
       let hovered: { source: string; id: string } | null = null;
       map.on("mousemove", (event) => {
+        const dot = map.queryRenderedFeatures(event.point, { layers: ["hospital-dot"] })[0];
+        if (dot) {
+          if (hovered) map.setFeatureState({ source: hovered.source, id: hovered.id }, { hover: false });
+          hovered = null;
+          const place = byCodeRef.current.get(dot.properties?.code as string);
+          const n = Number(dot.properties?.count ?? 0);
+          setHover({ code: place?.code ?? "", name: `${n} ${n === 1 ? "hospital" : "hospitals"}`, level: place?.name ?? "", x: event.point.x, y: event.point.y });
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
         const hit = map.queryRenderedFeatures(event.point, { layers: layers.map(([layer]) => layer) })[0];
         const source = hit?.source ?? null;
         const code = (hit?.properties?.code as string | undefined) ?? null;
@@ -294,7 +338,8 @@ export function PhilippinesMapPage() {
       });
       map.on("mouseout", () => setHover(null));
       map.on("click", (event) => {
-        const hit = map.queryRenderedFeatures(event.point, { layers: layers.map(([layer]) => layer) })[0];
+        const dot = map.queryRenderedFeatures(event.point, { layers: ["hospital-dot"] })[0];
+        const hit = dot ?? map.queryRenderedFeatures(event.point, { layers: layers.map(([layer]) => layer) })[0];
         const code = hit?.properties?.code as string | undefined;
         const place = code ? byCodeRef.current.get(code) : undefined;
         if (place) openRef.current(place);
@@ -344,6 +389,34 @@ export function PhilippinesMapPage() {
     show(map, "towns", provinceCode && towns.data ? towns.data : EMPTY);
   }, [ready, provinceCode, towns.data, shownMode, holders.data]);
 
+  /** Each hospital's place: its town, province and region. */
+  const hospitalPlace = (one: RegistryHospital) => {
+    const where = byCode.get(one.town);
+    return { town: one.town, province: where?.province ?? "", region: where?.region ?? "" };
+  };
+  // The circles: per province over the country and a region, per town inside an open province.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !hospitals.data || byCode.size === 0) return;
+    const counts = new Map<string, number>();
+    if (showHospitals)
+      for (const one of hospitals.data.hospitals) {
+        const at = hospitalPlace(one);
+        if (provinceCode ? at.province !== provinceCode : regionCode ? at.region !== regionCode : false) continue;
+        const key = provinceCode ? at.town : at.province;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    const points = hospitals.data.points;
+    (map.getSource("hospitals") as GeoJSONSource).setData(
+      asData({
+        type: "FeatureCollection",
+        features: [...counts]
+          .filter(([code]) => points[code])
+          .map(([code, n]) => ({ type: "Feature", properties: { code, count: n }, geometry: { type: "Point", coordinates: points[code] } })),
+      }),
+    );
+  }, [ready, hospitals.data, byCode, showHospitals, regionCode, provinceCode]);
+
   // What is open is marked, its parents faded, and the map flies to it.
   const opened = useRef<{ source: string; id: string }[]>([]);
   useEffect(() => {
@@ -379,6 +452,13 @@ export function PhilippinesMapPage() {
       .sort((a, b) => Number(!a.name.toLowerCase().startsWith(needle)) - Number(!b.name.toLowerCase().startsWith(needle)) || a.name.localeCompare(b.name))
       .slice(0, 12);
   }, [typed, index.data]);
+  const foundHospitals = useMemo(() => {
+    const needle = typed.trim().toLowerCase();
+    if (needle.length < 3) return [];
+    return (hospitals.data?.hospitals ?? [])
+      .filter((one) => one.code === needle || one.name.toLowerCase().includes(needle) || one.old.some((name) => name.toLowerCase().includes(needle)))
+      .slice(0, 8);
+  }, [typed, hospitals.data]);
   const parentWords = (one: Place) =>
     [one.province ? byCode.get(one.province)?.name : null, one.region ? regionWords(byCode.get(one.region)?.name ?? "").short : null].filter(Boolean).join(", ");
 
@@ -425,8 +505,17 @@ export function PhilippinesMapPage() {
         )}
       </nav>
 
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="inline-flex items-center gap-2 text-[13px] text-slate-700">
+          <input type="checkbox" checked={showHospitals} onChange={(event) => setShowHospitals(event.target.checked)} className="size-4 accent-rose-700" />
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-3 rounded-full bg-rose-700" aria-hidden="true" />
+            Hospitals
+            <span className="text-slate-400">{hospitals.data ? `· ${count(hospitals.data.hospitals.length)} in the registry` : hospitals.isError ? "· didn't load" : "· loading"}</span>
+          </span>
+        </label>
       {canRead && holders.data && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-500">Colour by</span>
           <fieldset className="inline-flex gap-0.5 rounded-lg bg-slate-100 p-1 text-[13px]">
             <legend className="sr-only">Colour the map by</legend>
@@ -464,6 +553,7 @@ export function PhilippinesMapPage() {
           )}
         </div>
       )}
+      </div>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className={`${CARD} relative overflow-hidden`}>
           <div ref={holder} className="h-[70vh] min-h-[420px] w-full" aria-label="Map of the Philippines" />
@@ -498,8 +588,8 @@ export function PhilippinesMapPage() {
               <input
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
-                placeholder="Find a region, province, city or town"
-                aria-label="Find a place"
+                placeholder="Find a place or a hospital"
+                aria-label="Find a place or a hospital"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-8 pl-9 text-sm"
               />
               {typed && (
@@ -533,9 +623,54 @@ export function PhilippinesMapPage() {
                 ))}
               </ul>
             )}
-            {typed.trim().length >= 2 && found.length === 0 && <p className="mt-2 text-[12.5px] text-slate-500">No place by that name.</p>}
+            {foundHospitals.length > 0 && (
+              <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label="Hospitals found">
+                {foundHospitals.map((one) => {
+                  const where = byCode.get(one.town);
+                  return (
+                    <li key={one.code}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (where) open(where);
+                          setHospitalCode(one.code);
+                          setShowHospitals(true);
+                          setTyped("");
+                        }}
+                        className="flex w-full items-start gap-2 px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                      >
+                        <Building2 className="mt-0.5 size-3.5 shrink-0 text-rose-700" aria-hidden="true" />
+                        <span className="min-w-0">
+                          <b className="font-semibold text-slate-900">{one.name}</b>
+                          <span className="block truncate text-[11.5px] text-slate-500">
+                            Hospital{one.level ? ` · Level ${one.level}` : ""} · {where ? `${where.name}, ${byCode.get(where.province as string)?.name ?? ""}` : ""}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {typed.trim().length >= 2 && found.length === 0 && foundHospitals.length === 0 && (
+              <p className="mt-2 text-[12.5px] text-slate-500">No place or hospital by that name.</p>
+            )}
           </div>
 
+          {showHospitals && hospitals.data && (
+            <HospitalsCard
+              key={(town ?? province ?? region)?.code ?? "ph"}
+              place={town ?? province ?? region ?? null}
+              hospitals={hospitals.data.hospitals.filter((one) => {
+                const at = hospitalPlace(one);
+                return town ? at.town === town.code : province ? at.province === province.code : region ? at.region === region.code : true;
+              })}
+              townName={(code) => byCode.get(code)?.name ?? ""}
+              provinceName={(code) => byCode.get(byCode.get(code)?.province ?? "")?.name ?? ""}
+              opened={hospitalCode}
+              onOpen={setHospitalCode}
+            />
+          )}
           {/* What the map shows now, each a press away. */}
           <div className={`${CARD} min-h-0 flex-1 overflow-hidden`}>
             <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
@@ -593,7 +728,9 @@ export function PhilippinesMapPage() {
                   )}
             </div>
           </div>
-          <p className="px-1 text-[11px] leading-snug text-slate-400">{index.data?.credit} Street map: OpenFreeMap, OpenStreetMap.</p>
+          <p className="px-1 text-[11px] leading-snug text-slate-400">
+            {index.data?.credit} {hospitals.data?.credit} Street map: OpenFreeMap, OpenStreetMap.
+          </p>
         </aside>
       </div>
     </div>
@@ -742,6 +879,137 @@ function PlacePanel({
                 {one.endedAt ? ` · ended ${when(one.endedAt)}${one.endedBy ? ` by ${one.endedBy}` : ""}` : " · now"}
               </li>
             ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const LEVEL_FIRST = (a: RegistryHospital, b: RegistryHospital) => (b.level ?? 0) - (a.level ?? 0) || (b.beds ?? 0) - (a.beds ?? 0) || a.name.localeCompare(b.name);
+/** How many the list shows before "Show all". */
+const FIRST = 40;
+
+/** The hospitals in the place one is in (the whole country when none): how many at each level and
+ *  owner, then each one, the biggest first; a row pressed anywhere opens its details. */
+function HospitalsCard({
+  place,
+  hospitals,
+  townName,
+  provinceName,
+  opened,
+  onOpen,
+}: {
+  place: Place | null;
+  hospitals: RegistryHospital[];
+  townName: (code: string) => string;
+  provinceName: (code: string) => string;
+  opened: string | null;
+  onOpen: (code: string | null) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const sorted = useMemo(() => hospitals.slice().sort(LEVEL_FIRST), [hospitals]);
+  const openedAt = opened ? sorted.findIndex((one) => one.code === opened) : -1;
+  const shown = all || openedAt >= FIRST ? sorted : sorted.slice(0, FIRST);
+  const by = (test: (one: RegistryHospital) => boolean) => hospitals.filter(test).length;
+  const where = place ? (place.level === "region" ? regionWords(place.name).short : place.name) : "the Philippines";
+  const inTown = place?.level === "city" || place?.level === "municipality";
+  return (
+    <div className={`${CARD} min-h-0 overflow-hidden`}>
+      <div className="border-b border-slate-100 px-4 py-2.5">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+          <Building2 className="size-4 text-rose-700" aria-hidden="true" />
+          {words(hospitals.length, "hospital", "hospitals")} in {where}
+        </h2>
+        {hospitals.length > 0 && (
+          <p className="mt-0.5 text-[11.5px] text-slate-500">
+            Level 3: {by((one) => one.level === 3)} · Level 2: {by((one) => one.level === 2)} · Level 1: {by((one) => one.level === 1)}
+            {by((one) => one.level === null) ? ` · no level: ${by((one) => one.level === null)}` : ""} · Government {by((one) => one.owner === "Government")}, private{" "}
+            {by((one) => one.owner === "Private")}
+          </p>
+        )}
+      </div>
+      {hospitals.length === 0 ? (
+        <p className="px-4 py-3 text-[12.5px] text-slate-500">The Department of Health's registry has no hospital here.</p>
+      ) : (
+        <ul className="max-h-[40vh] divide-y divide-slate-100 overflow-y-auto">
+          {shown.map((one) => {
+            const isOpen = one.code === opened;
+            return (
+              <li key={one.code} className={isOpen ? "bg-rose-50/60" : ""}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => onOpen(isOpen ? null : one.code)}
+                  className="flex w-full items-start gap-2 px-4 py-2 text-left text-[12.5px] hover:bg-slate-50"
+                  ref={(node) => {
+                    if (node && isOpen) node.scrollIntoView({ block: "nearest" });
+                  }}
+                >
+                  <span
+                    className={`mt-0.5 w-6 shrink-0 rounded text-center text-[10.5px] font-bold ${one.level === 3 ? "bg-rose-700 text-white" : one.level === 2 ? "bg-rose-200 text-rose-900" : "bg-slate-100 text-slate-600"}`}
+                    title={one.level ? `Level ${one.level}` : "No level in the registry"}
+                  >
+                    {one.level ? `L${one.level}` : "–"}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <b className="font-semibold text-slate-900">{one.name}</b>
+                    <span className="block text-[11.5px] text-slate-500">
+                      {one.beds ? `${count(one.beds)} beds · ` : ""}
+                      {one.owner}
+                      {inTown ? (one.barangay ? ` · ${one.barangay}` : "") : ` · ${townName(one.town)}${place?.level === "province" ? "" : `, ${provinceName(one.town)}`}`}
+                      {one.licensed ? "" : " · without licence"}
+                    </span>
+                  </span>
+                </button>
+                {isOpen && (
+                  <dl className="space-y-0.5 px-4 pb-2.5 pl-12 text-[11.5px] text-slate-600">
+                    <div>
+                      <dt className="inline text-slate-400">Address: </dt>
+                      <dd className="inline">{[one.street, one.barangay, townName(one.town), provinceName(one.town)].filter(Boolean).join(", ")}</dd>
+                    </div>
+                    {one.ownerKind && (
+                      <div>
+                        <dt className="inline text-slate-400">Owner: </dt>
+                        <dd className="inline">
+                          {one.owner} · {one.ownerKind}
+                        </dd>
+                      </div>
+                    )}
+                    {one.phone && (
+                      <div>
+                        <dt className="inline text-slate-400">Phone: </dt>
+                        <dd className="inline">
+                          <a href={`tel:${one.phone.replace(/[^+\d]/g, "")}`} className="text-sky-700 hover:underline">
+                            {one.phone}
+                          </a>
+                        </dd>
+                      </div>
+                    )}
+                    {one.old.length > 0 && (
+                      <div>
+                        <dt className="inline text-slate-400">Before: </dt>
+                        <dd className="inline">{one.old.join("; ")}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt className="inline text-slate-400">Registry code: </dt>
+                      <dd className="inline">
+                        {one.code}
+                        {one.licensed ? (one.licenceTo ? ` · licence to ${dayLabel(one.licenceTo)}` : "") : " · without licence"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </li>
+            );
+          })}
+          {shown.length < sorted.length && (
+            <li>
+              <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-2 text-left text-[12.5px] font-semibold text-sky-700 hover:bg-slate-50">
+                Show all {count(sorted.length)}
+              </button>
+            </li>
           )}
         </ul>
       )}

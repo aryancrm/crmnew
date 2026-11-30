@@ -203,3 +203,26 @@ the whole business."
    (counts per town from the server, dots only for the open area, close dots grouped into one
    number), so thousands of customers never load at once.
 4. **Sales on the map**: who bought where, by period; each head's map of his areas and figures.
+
+**Phase 3, step 1: every hospital (built 30 Nov, evening).** Aryan: "the ministry's data won't have
+every hospital, and our old Zoho data has hospitals; see what is best, plan it and tell me first."
+The plan he approved: the **Department of Health's registry is the base list** (every licensed
+hospital, by its registry code, whether or not it buys from us); **our own hospitals** (the field
+app's 2,059, Zoho's buying ones) come in on the switch day and are **joined to it one by one by a
+person** (the screen suggests one in the same town, a person confirms; never by name alone); one
+of ours not in the registry stays our own entry with its town; a new hospital is picked from the
+registry or added. Built:
+- The registry read on 30 Nov (nhfr.doh.gov.ph opens only from the Philippines: read through
+  Aryan's Philippine connection): **1,363 hospitals** (Level 3: 125, Level 2: 431, Level 1: 785,
+  no level: 22; Government 473, private 890), in 522 towns and 86 provinces. Kept: code, name,
+  old names, level, beds, owner, town (PSGC), barangay, street, phone, licence. Manila's districts
+  (Sampaloc, Tondo…) are the City of Manila; Sulu's towns are read in Region IX.
+  `apps/api/scripts/build-hospitals.mjs` → `apps/api/src/places/hospitals-nhfr.json` (the same on
+  this computer and live); `GET /api/places/hospitals` for everyone signed in (public data).
+- **The registry gives a town, not an exact spot**, so hospitals are **counted, not pinned**: a
+  circle per province over the country and a region, per town once a province is open (pressed: it
+  opens); beside the map, the place's hospitals (levels and owners counted, biggest first; a row
+  opens its address, phone, old names, code); the search finds a hospital by name, old name or
+  code and opens its town; a "Hospitals" switch.
+- Next: our own hospitals joined to the registry (switch day); doctors at their hospital; patients
+  counted per town.

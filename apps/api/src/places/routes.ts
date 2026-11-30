@@ -1,14 +1,21 @@
-// Who holds each place: read, given by the CEO, split by a business's head, and each place's history.
+// Who holds each place: read, given by the CEO, split by a business's head, and each place's history;
+// and every hospital in the Department of Health's registry.
 
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
 import { givePlace, placeHistory, placeHolders, splitPlace } from "./holders";
+import { hospitalList } from "./hospitals";
 
 export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/places/*", signedIn);
   app.get("/api/places/holders", async (c) => c.json(await placeHolders(db, c.get("me"))));
+  // Every hospital in the registry: public government data, for everyone signed in.
+  app.get("/api/places/hospitals", (c) => {
+    c.header("cache-control", "private, max-age=3600");
+    return c.json(hospitalList());
+  });
   app.get("/api/places/history", async (c) => c.json({ rows: await placeHistory(db, c.get("me"), c.req.query("code") ?? "") }));
   app.post("/api/places/give", async (c) => {
     const body = await readBody(c, z.object({ code: z.string().regex(/^\d{10}$/), unitId: z.number().int().positive().nullable() }));

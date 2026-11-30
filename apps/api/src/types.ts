@@ -9009,6 +9009,37 @@ export type PlaceHolders = {
   seatChoices: { unitId: number; seatId: number; label: string }[];
 };
 
+/** A hospital as the Department of Health's registry lists it (30 Nov, PLACES-PLAN.md phase 3). */
+export type RegistryHospital = {
+  /** The registry's facility code (short): one hospital, one code. */
+  code: string;
+  name: string;
+  /** Names it had before. */
+  old: string[];
+  /** Level 1, 2 or 3 (3 the biggest); null when the registry gives none. */
+  level: 1 | 2 | 3 | null;
+  beds: number | null;
+  owner: "Government" | "Private";
+  /** Local government unit, Department of Health, corporation… */
+  ownerKind: string | null;
+  /** Its city or municipality, by PSGC code (the map's). */
+  town: string;
+  barangay: string | null;
+  street: string | null;
+  phone: string | null;
+  licensed: boolean;
+  licenceTo: string | null;
+};
+export type HospitalList = {
+  about: string;
+  credit: string;
+  /** The day the registry was read. */
+  read: string;
+  hospitals: RegistryHospital[];
+  /** A map point [longitude, latitude] for each town and province with hospitals. */
+  points: Record<string, [number, number]>;
+};
+
 export type PlaceHistoryRow = {
   what: "business" | "territory";
   to: string;
