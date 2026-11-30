@@ -31,9 +31,9 @@ const onThisComputer = (c: Context<Env>) => {
 export function localOpenRoutes(app: Hono<Env>, db: Database) {
   app.get("/api/local/people", async (c) => {
     onThisComputer(c);
-    const people = await rows<{ id: number; name: string; role: string; title: string | null; login: string | null }>(
+    const people = await rows<{ id: number; name: string; email: string | null; role: string; title: string | null; login: string | null }>(
       db,
-      sql`select p.id::int as id, p.name, p.role, coalesce(s.title, p.title) as title, s.login
+      sql`select p.id::int as id, p.name, p.email, p.role, coalesce(s.title, p.title) as title, s.login
         from person p
         left join lateral (
           select s.title, s.login from seat_holder h join seat s on s.id = h.seat_id and s.active

@@ -1,10 +1,10 @@
-// Development only: picks one of the demo company's people (SEED_DEMO=1) and fills in the sign-in.
-// It opens nothing by itself: Sign in checks the password as for anyone. It shows only under Vite's
-// dev server on this computer (login.tsx renders it behind import.meta.hot, which no build has), and
-// only with the demo password (the API's SEED_PASSWORD) in apps/web/.env.development.local, which
-// git ignores:
-//
-//   VITE_DEV_LOGIN=<the demo password>
+// Development only: the accounts of this computer's database, picked to open one (1 Dec: every
+// account, the ones the Admin added too, read from the API's local route, auth/local-open.ts, which
+// only a developer's own computer has; a pick opens it with no password, as that route does). Where
+// that route isn't on, the demo company's people (SEED_DEMO=1) fill in the sign-in with the demo
+// password from apps/web/.env.development.local (VITE_DEV_LOGIN=<the demo password>, git ignores
+// it). It shows only under Vite's dev server on this computer (login.tsx renders it behind
+// import.meta.hot, which no build has).
 
 import type { Me } from "@2mg/api/types";
 import { Check, Search, UserRoundCog } from "lucide-react";
@@ -64,14 +64,19 @@ const PEOPLE: [Role, string, string][] = [
 const emailOf = (name: string) => `${name.toLowerCase()}@2mg.test`;
 const THIS_COMPUTER = ["localhost", "127.0.0.1", "[::1]"];
 
+type LocalPerson = { id: number; name: string; email: string | null; role: Role; title: string | null; login: string | null };
+
 export function DevUserPicker({
   workspace,
   current,
   onPick,
+  onOpened,
 }: {
   workspace: Workspace;
   current: string;
   onPick: (email: string, password: string) => void;
+  /** Opened with no password (this computer's local route): signed in as them. */
+  onOpened: (me: Me) => void;
 }) {
   const demo = import.meta.env.VITE_DEV_LOGIN as string | undefined;
   const navigate = useNavigate();
@@ -79,6 +84,18 @@ export function DevUserPicker({
   const [shown, setShown] = useState(false);
   const [find, setFind] = useState("");
   const [empty, setEmpty] = useState(false);
+  // Every account in this computer's database; null where the local route isn't on.
+  const [live, setLive] = useState<LocalPerson[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let here = true;
+    api<{ people: LocalPerson[] }>("/api/local/people")
+      .then((answer) => here && setLive(answer.people))
+      .catch(() => undefined);
+    return () => {
+      here = false;
+    };
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -87,6 +104,11 @@ export function DevUserPicker({
     if (!shown) return;
     let here = true;
     setFind("");
+    setProblem(null);
+    // Read again each time it opens: an account just added shows.
+    api<{ people: LocalPerson[] }>("/api/local/people")
+      .then((answer) => here && setLive(answer.people))
+      .catch(() => undefined);
     // An empty database refuses every one of them: say so instead of letting the sign-in fail.
     api<{ stats: { value: number }[] }>("/api/portal/departments/admin")
       .then((answer) => here && setEmpty(answer.stats[0]?.value === 0))
@@ -101,10 +123,21 @@ export function DevUserPicker({
     };
   }, [shown]);
 
-  if (!demo || !THIS_COMPUTER.includes(window.location.hostname)) return null;
+  if ((!demo && !live) || !THIS_COMPUTER.includes(window.location.hostname)) return null;
 
   const words = find.trim().toLowerCase();
-  const matching = PEOPLE.map(([role, name, title]) => ({ name, title, role, home: workspaceOf({ role }) })).filter(
+  const everyone: { key: string; id: number | null; name: string; title: string; role: Role; email: string; home: Workspace }[] = live
+    ? live.map((one) => ({
+        key: `p${one.id}`,
+        id: one.id,
+        name: one.name,
+        title: [one.title ?? (one.role === "staff" && !one.login ? "Not given to anyone yet" : null), one.email ?? one.login].filter(Boolean).join(" · "),
+        role: one.role,
+        email: one.email ?? one.login ?? "",
+        home: workspaceOf({ role: one.role }),
+      }))
+    : PEOPLE.map(([role, name, title]) => ({ key: name, id: null, name, title, role, email: emailOf(name), home: workspaceOf({ role }) }));
+  const matching = everyone.filter(
     (one) => !words || `${one.name} ${one.title} ${one.home.label}`.toLowerCase().includes(words),
   );
   // This department's people first, then everyone else under their own department.
@@ -116,7 +149,19 @@ export function DevUserPicker({
     })),
   ].filter((group) => group.people.length);
 
-  const pick = (one: (typeof matching)[number]) => {
+  const pick = async (one: (typeof matching)[number]) => {
+    if (one.id !== null) {
+      setProblem(null);
+      try {
+        const answer = await api<{ me: Me }>(`/api/local/open/${one.id}`, { body: { workspace: one.home.key } });
+        setShown(false);
+        onOpened(answer.me);
+      } catch (error) {
+        setProblem(error instanceof Error ? error.message : "Couldn't open it. Try again.");
+      }
+      return;
+    }
+    if (!demo) return;
     setShown(false);
     // Someone of another department signs in on their own department's page.
     if (!workspace.roles.includes(one.role))
@@ -171,7 +216,7 @@ export function DevUserPicker({
                 const first = groups[0]?.people[0];
                 if (event.key !== "Enter" || empty || !first) return;
                 event.preventDefault();
-                pick(first);
+                void pick(first);
               }}
               placeholder="Search name or department"
               aria-label="Search demo users"
@@ -193,21 +238,22 @@ export function DevUserPicker({
                   <h2 className="px-2 pt-2 pb-1 text-[11px] font-semibold text-[#6b7380] uppercase">{group.label}</h2>
                   {group.people.map((one) => (
                     <button
-                      key={one.name}
+                      key={one.key}
                       type="button"
-                      onClick={() => pick(one)}
+                      onClick={() => void pick(one)}
                       className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#f6f7f9] focus-visible:bg-[#f6f7f9] focus-visible:outline-2 focus-visible:outline-[#f36b21]"
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block text-[14px] font-medium text-[#1f2733]">{one.name}</span>
                         <span className="block truncate text-[12px] text-[#6b7380]">{one.title}</span>
                       </span>
-                      {current === emailOf(one.name) && <Check className="size-4 text-[#1f9d55]" aria-label="Picked" />}
+                      {current === one.email && <Check className="size-4 text-[#1f9d55]" aria-label="Picked" />}
                     </button>
                   ))}
                 </section>
               ))}
-              {!groups.length && <p className="p-2 text-[13px] text-[#6b7380]">No demo user by that name.</p>}
+              {!groups.length && <p className="p-2 text-[13px] text-[#6b7380]">No account by that name.</p>}
+              {problem && <p role="alert" className="p-2 text-[13px] font-medium text-rose-700">{problem}</p>}
             </div>
           )}
         </div>

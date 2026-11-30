@@ -276,6 +276,7 @@ export function SignIn({
           <DevUserPicker
             workspace={picked}
             current={email}
+            onOpened={signedInAs}
             onPick={(id, secret) => {
               setEmail(id);
               setPassword(secret);
