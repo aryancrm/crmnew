@@ -2827,6 +2827,52 @@ Business MedReps; press every button and make each screen follow it.
 | How the business comes | the doctor buys from us (Doctor dispense) or the doctor refers the patient (Doctor referral) | from an online enquiry |
 | Not theirs | the online enquiries | towns, field visits, tour plans, doctors' ways |
 
+## 33. The order walk and the desks' audit (1 Dec 2026, night, Aryan asleep)
+
+**Live first.** The map work (sections 9–12 of PLACES-PLAN.md) went live at 3976daa2: backup first (Coolify, 20:11 UTC,
+43 MB), then the API (migrations 0180–0186 on both companies; data step "places-given": 2MG's 18 regions to the
+Hospital Division and its 12 places to the Prescription Business, as on the local CRM; GetMeds untouched), then the
+screens.
+
+**One order, MedRep to delivered, on the copy, every desk pressed.** Gienel placed a patient's referral order (doctor
+Test Dr. Tarlac Uno); Management checked the papers and approved (price and stock checked by themselves, invoice made
+on approval, the new customer checked with it); Finance confirmed the bank transfer; Dispatch packed (the batch that
+expires first, picked by itself), shipped with LBC and marked it delivered with the signed receipt; then a return
+(10 expired tablets): approved as Management asked it, goods checked by Dispatch, credited by Management, money given
+back by Finance. **The figures go up right at every step**: Gienel's own figures, Honey's and Javed's boards, the
+Territory Map's sales of the City of Tarlac and the doctor's master all read ₱25,870.80, then ₱23,714.90 after the
+credit.
+
+**Found and fixed:**
+1. A delivery address that is only the customer's town ("City of Tarlac, Tarlac") went to Dispatch: the new order
+   now asks for the house, street and barangay.
+2. The Ship window asked to match the phone and showed none: it shows the receiver's phone, else the customer's,
+   and says when there is none.
+3. "Customer & papers · Not checked yet" read as if the papers were waiting after Management checked them: it says
+   "Customer not checked" (the customer's details are the part left).
+4. A return for expired or damaged goods opened Dispatch's check on "Good: back on the shelf": it opens on "Damaged:
+   write off" (Dispatch still picks).
+5. Management's own return said "Ask Management" though it is approved as made: it says "Approve the return".
+6. Dispatch's menu had Shipments beside the Home's On the road and Delivered (the same lists): the link left that
+   menu; the page stays (the CEO's look at Dispatch opens it).
+7. **Stock, automated** (Aryan's example): only 4 of 248 medicines had a low-stock level typed, so "Low on stock" and
+   the purchase board's "to reorder" never spoke. Now a medicine with none typed reorders at 45 days of what was
+   delivered over the last 90 (one rule, inventory/rules.ts `levelSql`, used by the inventory list, the medicine's
+   page, stock news, the purchase board and the CEO Home). A level typed still wins. Zoho's past sales are not
+   counted (their units may be packs or pieces): the level grows as the CRM delivers.
+
+**Checked and right as it is:** price and stock checks are automatic; the invoice is made on approval; the money
+account is remembered per way of paying; Management approving the papers checks a new customer too; a desk's
+screen signs out after 15 minutes idle (the sign-in resets it).
+
+**Left for Aryan (not changed):**
+- Payment terms list 30 choices, several the same ("NET 30" and "30 days", "60 Day" and "NET 60", "Advanced
+  Payment" and "Pays in advance"): Zoho's list; merging them changes what an order says. Keep, merge, or shorten?
+- The medicine picker shows every buyer kind's offers on a patient's order (the price book whole): keep or show
+  only the order's own kind?
+- The order journey draws the Guarantee letter and Senior/PWD lanes on every order: keep or show only the order's
+  own lane?
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -4677,4 +4723,5 @@ Business MedReps; press every button and make each screen follow it.
 - 1 Dec (339), Aryan: "you didn't build it the way I was thinking … the map is the main thing." **Revamp phase 1, in progress** (PLACES-PLAN.md section 12): the Territory Map is the page, as the Company tree (a white bar on top, the map to the page's end, the panel sliding in at the right with Hide, full screen keeps it); it opens on the area alone (a head's business, a seller's places) with one blue outline round it, each person's part in their colour, places nobody works yet in amber, the rest lightly veiled; "Your area" in the panel: people, hospitals, doctors, patients, sales, who works where (a press shows their part), what nobody works yet; the CEO picks a business or the whole country; hospitals, doctors, patients and people today are turned on from one small bar (off at first); the zoom buttons are gone (scroll or pinch).
 - 1 Dec (340), Aryan: "the same map for everyone, only the person changes; the CEO has a switcher, everyone else sees their own work lit apart; press hospitals, doctors, patients and they come up as pins; press one, its history; press a municipality, who gets it, its sales, its doctors; town names as I zoom; the colours must make the map stand out." **Built** (PLACES-PLAN.md section 12, second round): whose map by role and the CEO's "See the map as"; who gave each area; giving places from the map with Undo; the narrowest place wins on the map; a card for any place pressed; provinces and towns drawn as one zooms; lollipop pins growing in; histories in the panel; brighter colours.
 - 1 Dec (341), Aryan: "put a switch so I show the boss both designs, today's and the new one from my photo; the one he likes becomes final." **Built**: "Design: Today's / Classic" on the Territory Map (PLACES-PLAN.md section 12); Classic colours each place by its person against target, as the old CEO map did, with streets on zoom, a border on hover and the old hover card; no separate Metro Manila box. Also the four colour changes: a lighter wash outside the area, a closer opening, a thin navy outline, two-column figures.
+- 1 Dec (342), night, Aryan going to sleep: "finish it yourself and put it live carefully; answer the questions yourself; Management, Finance, Dispatch, the whole order flow; what is extra, what repeats, what can be automated (e.g. medicine stock); make the flow easy and fast." **Done** (section 33).
 
