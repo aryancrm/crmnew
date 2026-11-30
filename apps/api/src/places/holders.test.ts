@@ -8,7 +8,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { PlaceHistoryRow, PlaceHolders } from "../types";
+import type { MyPlaces, PlaceHistoryRow, PlaceHolders } from "../types";
 import { chainOf } from "./holders";
 
 const PASSWORD = "test-password-1";
@@ -99,6 +99,12 @@ describe("who holds each place (30 Nov)", () => {
     expect((await call("naresh", "/api/places/split", { code: "0100000000", seatId: ryanSeat?.id })).status).toBe(400);
     const after = await read<PlaceHolders>("vanessa", "/api/places/holders");
     expect(after.seats).toEqual([expect.objectContaining({ code: CEBU_CITY, seatId: ryanSeat?.id, unitId: hers.id })]);
+    // Ryan sees his own places (30 Nov, map phase A), and the hospitals inside them, not others.
+    const mine = await read<MyPlaces>("ryan", "/api/places/mine");
+    expect(mine.seats).toEqual([expect.objectContaining({ seatId: ryanSeat?.id, places: [CEBU_CITY], acting: false })]);
+    expect((await call("ryan", "/api/places/hospital/1689")).status).toBe(200);
+    expect((await call("ryan", "/api/places/hospital/6034")).status).toBe(403);
+    expect((await call("ryan", "/api/places/hospital-joins")).status).toBe(200);
 
     // Taken back and given again: both stay in the history, newest first, never deleted.
     expect((await call("naresh", "/api/places/give", { code: BOHOL, unitId: null })).status).toBe(200);

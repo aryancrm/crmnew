@@ -9029,6 +9029,10 @@ export type RegistryHospital = {
   phone: string | null;
   licensed: boolean;
   licenceTo: string | null;
+  /** Where it stands on the map, [longitude, latitude]: the middle of its barangay (a ring around it
+   *  when several share one); the registry has no exact spot. */
+  at: [number, number];
+  spot: "barangay";
 };
 export type HospitalList = {
   about: string;
@@ -9039,6 +9043,42 @@ export type HospitalList = {
   /** A map point [longitude, latitude] for each town and province with hospitals. */
   points: Record<string, [number, number]>;
 };
+
+/** The places the signed-in person works (30 Nov, map phase A): each seat they hold or act in, with
+ *  the places its business's head split to it on the map. */
+export type MyPlaces = {
+  seats: { seatId: number; hq: string; business: string | null; acting: boolean; places: string[] }[];
+};
+/** The registry hospitals joined to our own customers (open joins only). */
+export type HospitalJoins = { rows: { code: string; customerId: number }[] };
+/** One registry hospital opened on the map: whether it is our customer and how it buys. */
+export type HospitalCard = {
+  code: string;
+  ours: {
+    customerId: number;
+    name: string;
+    customerCode: string | null;
+    city: string | null;
+    /** The HQ our customer sits in and who holds it today. */
+    hq: string | null;
+    holder: string | null;
+    /** Sold in the last 12 months, without VAT, centavos; invoices then; the last invoice's day. */
+    sold12: number;
+    invoices12: number;
+    lastInvoice: string | null;
+    /** Not paid yet, centavos. */
+    owed: number;
+    /** Doctors in our CRM who work there. */
+    doctors: number;
+    joinedBy: string;
+    joinedAt: string;
+  } | null;
+  /** Each join and its end, newest first. */
+  history: { customer: string; by: string; at: string; endedAt: string | null; endedBy: string | null }[];
+  /** The CEO, Management, the Admin, or the head of the business holding its town. */
+  can: { join: boolean };
+};
+export type HospitalChoice = { id: number; name: string; code: string | null; city: string | null; joinedTo: string | null };
 
 export type PlaceHistoryRow = {
   what: "business" | "territory";

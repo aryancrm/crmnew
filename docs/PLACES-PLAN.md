@@ -226,3 +226,68 @@ registry or added. Built:
   code and opens its town; a "Hospitals" switch.
 - Next: our own hospitals joined to the registry (switch day); doctors at their hospital; patients
   counted per town.
+
+**Phase 3, step 2: each hospital its own dot, and ours or not (built 30 Nov, night).** Aryan: "press a
+hospital and see whether it is ours, whose it is, all of that; and zoomed in, eight hospitals stay
+one circle '8', not marked on their own streets."
+- **Each hospital at its barangay**: the registry gives a barangay (1,362 of 1,363 match the PSA's
+  barangay borders; the last is Sulu's code change), so each hospital stands at its barangay's
+  middle, several in one barangay in a ring about 120 m wide. Over the country and a region:
+  counted per province; inside an open province: one dot per hospital, bigger by level, filled when
+  ours, its name once zoomed in. The registry has no exact street spot; an exact spot set by a
+  person on the map is a later step if wanted.
+- **A dot or a row pressed opens the hospital**: ours or not first (our customer, its HQ and who
+  holds it, 12 months' sales without VAT, invoices, the last one, not paid yet, its doctors in our
+  CRM, who joined it and when); then the business and territory its town falls under (from the
+  CEO's places and the head's split); address, phone, owner, old names, registry code, licence.
+- **Joining ours to the registry** (`hospital_join`, migration 0183): the CEO, Management, the
+  Admin, or the head of the business holding the hospital's town finds our hospital customer by the
+  name or code he types and presses Join; one registry hospital per customer and one customer per
+  hospital; "Not this customer: take it off"; every join and its end kept in the History. A seller
+  reads no card.
+- Pressed on the copy (as the CEO and as Javed, with test hospitals): dots per hospital in Tarlac,
+  a dot pressed, the CEO giving Tarlac to the Prescription Business, the CEO joining, Javed joining
+  in his own province and refused in Pasay, a customer already joined shown greyed, take off and
+  join again with both in the history, the customer link, close.
+
+
+**Phase A: the map for everyone, bigger and tidier (built 30 Nov, night).** Aryan: "the map looks
+small, give it more screen; the data beside it should show properly, one scrolls far to see it; open
+it for the CEO and the MedReps, how their areas show; then use these places everywhere, since people
+type them themselves; and who decides each MedRep's area, from where: make a good system, in phases."
+- The map and the column beside it fill the screen under the title (nothing scrolls on a 1280×800
+  screen); the trail and the key sit on the map (the key starts folded); beside it the search and
+  one view at a time: the opened hospital or place, the hospitals, the regions/provinces/towns.
+- In the menus: the CEO's Company folder (beside the old Map, which colours by target: kept until
+  Aryan says, see below), Management's, the leads' and heads' Look up, and every MedRep in the
+  field ("My area on the map", those with the field visits folder; not the office, telesales or
+  Online desk sellers).
+- A MedRep sees **his own area**: the places his head split to his seat (or a seat he acts in),
+  in blue, part-his regions and provinces light blue, the rest grey; he lands on the province that
+  holds his places, with each hospital; "My area" lists his places (a press opens each). Inside his
+  area a hospital's card shows ours or not and its figures; outside it, only the registry's facts
+  ("Not your area"). `GET /api/places/mine`.
+- The old CEO Map (Company → Map: provinces coloured by each seat against its target, from the
+  HQs' typed towns) is the start of phase 4 (sales on the map). To ask Aryan: fold it into this map
+  as a "Colour by: against target" and take the old one off.
+
+**Phase B (next): places picked, never typed.** Every place people type today is picked from the
+PSA's list (region, province, city or town, barangay) with the same search as the map, and kept as
+its code; what was typed before stays shown beside it and is read into a code only where the CRM's
+one reading rule is certain, else left for a person to pick:
+1. A customer's town and barangay (add and edit; the street stays typed): the hospital picks its
+   registry hospital instead, which carries its town and barangay.
+2. An online enquiry's (lead's) town and address.
+3. A MedRep's day plan and field day towns.
+4. The local holidays' province and town.
+5. An employee's home town (HR), the street typed.
+
+**Phase C (after B): who decides each area, from where.** One chain, on the map, every change kept:
+the **CEO** gives places to a business (built); the business's **head** splits them to his
+territories, each a seat (built); the **MedRep** holding the seat works it, and whoever acts in the
+seat sees it too (built). Still to build: each HQ's typed towns offered to its head as a ready split
+("from TAFT's towns: Manila, Pasay…"), confirmed by him, never put in by itself; the HQ pages, the
+team pages and the customers' lists read the territory from the map instead of the typed towns;
+a customer's territory from its town. **To ask Aryan before switching**: whether a customer then
+belongs to the territory its town is in (that changes whose sales are whose beside the doctor-HQ
+rule), and whether a head may let his team leads split their own team's places.

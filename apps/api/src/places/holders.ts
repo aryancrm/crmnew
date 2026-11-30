@@ -8,9 +8,10 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { iso } from "../inventory/service";
-import { ledUnits } from "../org/service";
 import { hqOf } from "../team/hq-name";
-import type { Me, PlaceHistoryRow, PlaceHolders } from "../types";
+import { todayManila } from "../inventory/rules";
+import { inForce, ledUnits } from "../org/service";
+import type { Me, MyPlaces, PlaceHistoryRow, PlaceHolders } from "../types";
 import { placeByCode, placeChain } from "./psgc";
 
 /** Who may read who holds the places: the CEO, the Admin, Management, and the teams' leads and heads. */
@@ -93,8 +94,46 @@ export async function placeHolders(db: Database, me: Me): Promise<PlaceHolders> 
   };
 }
 
+/** The places the signed-in person works: each seat they hold or act in today, with the places
+ *  split to it. Everyone signed in reads their own. */
+export async function myPlaces(db: Database, me: Me): Promise<MyPlaces> {
+  const today = todayManila();
+  const seats = await rows<{ seatId: number; area: string | null; title: string; holder: string | null; business: string | null; acting: boolean }>(
+    db,
+    sql`${BUSINESS_OF}
+      select distinct on (s.id) s.id::int as "seatId", a.name as area, s.title, p.name as holder, bu.name as business, h.kind = 'acting' as acting
+      from seat_holder h join seat s on s.id = h.seat_id and s.active join person p on p.id = h.person_id
+        left join area a on a.id = s.area_id left join business_of b on b.unit = s.unit_id left join org_unit bu on bu.id = b.business
+      where h.person_id = ${me.id} and ${inForce("h", today)}
+      order by s.id, h.kind = 'acting'`,
+  );
+  if (!seats.length) return { seats: [] };
+  const places = await rows<{ seat: number; code: string }>(
+    db,
+    sql`select seat_id::int as seat, place_code as code from place_seat where ended_at is null
+      and seat_id in (${sql.join(seats.map((one) => sql`${one.seatId}`), sql`, `)}) order by place_code`,
+  );
+  return {
+    seats: seats.map((one) => ({
+      seatId: one.seatId,
+      hq: one.area ? hqOf(one.area, one.holder) : one.title,
+      business: one.business,
+      acting: one.acting,
+      places: places.filter((row) => row.seat === one.seatId).map((row) => row.code),
+    })),
+  };
+}
+
+/** Whether a place (a town) lies in the places split to the person's seats: its own, its
+ *  province's or its region's. */
+export async function inMyPlaces(db: Database, me: Me, code: string): Promise<boolean> {
+  const chain = chainOf(code);
+  const mine = (await myPlaces(db, me)).seats.flatMap((one) => one.places);
+  return chain.some((one) => mine.includes(one));
+}
+
 /** The business a place falls in now: its own grant, else its province's, else its region's. */
-async function businessOfPlace(db: Database, code: string): Promise<number | null> {
+export async function businessOfPlace(db: Database, code: string): Promise<number | null> {
   const chain = chainOf(code);
   const found = await rows<{ code: string; unit: number }>(
     db,

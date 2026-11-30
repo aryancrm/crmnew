@@ -645,6 +645,12 @@ export const appsFor = (me: Me): Space[] =>
 
 /** How long each desk keeps an order, and who is late: for the desks, team leads and the CEO. */
 const speedLink: MenuItem = { to: "/speed", label: "Speed", icon: Timer };
+/** The Philippines map (30 Nov, map phase A: "open it for the CEO and the MedReps too"). */
+const placesLink: MenuItem = { to: "/places", label: "Philippines map", icon: MapIcon };
+/** Who looks the map up: the desks that read who holds the places, the leads and heads, and the
+ *  MedReps in the field (those with the field visits folder), who see their own area on it. Not the
+ *  office, telesales or Online desk sellers: they have no towns. */
+const MAP_ROLES: Role[] = ["management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
 /** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
 const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
@@ -727,7 +733,11 @@ function deskFor(me: Me): Space {
   const work = sorted ? sorted.work : seller ? numbersTogether(own) : own;
   const found = [...(sorted ? sorted.lookUp : []), ...deskLookUp];
   const team = looseTogether(sorted?.team ?? []);
-  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...figures, ...speed];
+  const map =
+    MAP_ROLES.includes(me.role) && !listed.some((item) => item.to === placesLink.to) && (me.role !== "medrep" || listed.some(isFieldFolder))
+      ? [me.role === "medrep" ? { ...placesLink, label: "My area on the map" } : placesLink]
+      : [];
+  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...map, ...figures, ...speed];
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
@@ -1770,6 +1780,9 @@ function ownDesk(me: Me): Space {
                   // has the same chart ("Org chart") and every team ("Every team"); Channels stays
                   // the Admin's page.
                   { to: "/company/map", label: "Map", icon: MapPin },
+                  // The Philippines map, the business's base (30 Nov, map phase A): the CEO gives
+                  // places to the businesses there, and sees every hospital.
+                  placesLink,
                   // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
                   // "let the CEO or the Admin mark the month's holidays on a calendar").
                   { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },

@@ -22,6 +22,9 @@ describe("the registry's hospitals", () => {
       expect(list.points[one.town], `${one.name}'s town point`).toHaveLength(2);
       expect(list.points[town?.province as string], `${one.name}'s province point`).toHaveLength(2);
       expect([1, 2, 3, null]).toContain(one.level);
+      // At its barangay, inside its town.
+      expect(one.spot).toBe("barangay");
+      expect(one.at).toHaveLength(2);
     }
   });
 
