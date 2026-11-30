@@ -645,12 +645,13 @@ export const appsFor = (me: Me): Space[] =>
 
 /** How long each desk keeps an order, and who is late: for the desks, team leads and the CEO. */
 const speedLink: MenuItem = { to: "/speed", label: "Speed", icon: Timer };
-/** The Philippines map (30 Nov, map phase A: "open it for the CEO and the MedReps too"). */
-const placesLink: MenuItem = { to: "/places", label: "Philippines map", icon: MapIcon };
+/** The Territory Map (30 Nov: "open it for the CEO and the MedReps too"; renamed and put right
+ *  after Home: "most things will be managed from here"). */
+const placesLink: MenuItem = { to: "/places", label: "Territory Map", icon: MapIcon };
 /** Who looks the map up: the desks that read who holds the places, the leads and heads, and the
  *  MedReps in the field (those with the field visits folder), who see their own area on it. Not the
  *  office, telesales or Online desk sellers: they have no towns. */
-const MAP_ROLES: Role[] = ["management", "team_lead", "manager", "medrep"];
+const MAP_ROLES: Role[] = ["ceo", "admin", "management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
 /** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
 const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
@@ -735,9 +736,12 @@ function deskFor(me: Me): Space {
   const team = looseTogether(sorted?.team ?? []);
   const map =
     MAP_ROLES.includes(me.role) && !listed.some((item) => item.to === placesLink.to) && (me.role !== "medrep" || listed.some(isFieldFolder))
-      ? [me.role === "medrep" ? { ...placesLink, label: "My area on the map" } : placesLink]
+      ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
       : [];
-  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...map, ...figures, ...speed];
+  // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
+  const homeAt = work.findIndex((item) => item.to === "/");
+  const workWithMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
+  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...figures, ...speed];
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
@@ -747,9 +751,10 @@ function deskFor(me: Me): Space {
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
-    ...(sorted ? { tabs: first.items } : {}),
+    // The phone's bottom bar keeps its links (the map sits in the menu, not the four tabs).
+    ...(sorted ? { tabs: first.items } : map.length ? { tabs: work } : {}),
     groups: [
-      { ...first, items: onTop ? [...work, ...personal] : work },
+      { ...first, items: onTop ? [...workWithMap, ...personal] : workWithMap },
       ...(team.length ? [{ title: "Team", items: team }] : []),
       ...(lookUpItems.length ? [{ title: "Look up", ...(lookUp ?? {}), items: lookUpItems }] : []),
       ...others,
@@ -1443,8 +1448,6 @@ function ownDesk(me: Me): Space {
             ),
             // The Directory's Doctors (Aryan, 30 Nov): every doctor of his teams' HQs, one bar each,
             // the HQ with who works it today.
-            // The Philippines map (30 Nov, step 1 of the map that is the business's base).
-            { to: "/places", label: "Philippines map", icon: MapIcon, lookUp: true },
             { to: "/rx/doctors", label: "Doctors", icon: Stethoscope, lookUp: true },
             // The Directory's Patients (30 Nov): every patient of his teams, each with their doctor,
             // prescription, refill, 12 months and letter.
@@ -1779,10 +1782,6 @@ function ownDesk(me: Me): Space {
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
                   // has the same chart ("Org chart") and every team ("Every team"); Channels stays
                   // the Admin's page.
-                  // The Philippines map, the business's base (30 Nov, map phase A): the CEO gives
-                  // places to the businesses there, and sees every hospital. It replaces the old
-                  // Map of the HQs' typed towns (Aryan, 30 Nov: "take the old map off").
-                  placesLink,
                   // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
                   // "let the CEO or the Admin mark the month's holidays on a calendar").
                   { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },

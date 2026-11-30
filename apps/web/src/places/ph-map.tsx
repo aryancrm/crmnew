@@ -635,7 +635,7 @@ export function PhilippinesMapPage() {
     <div className="w-full">
       <div className="mb-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
         <PageHead
-          title={seller ? "My area on the map" : "Philippines map"}
+          title={seller ? "My territory" : "Territory Map"}
           sub={`${counts.regions} regions · ${counts.provinces} provinces · ${count(counts.cities + counts.municipalities)} cities and towns${hospitals.data ? ` · ${count(hospitals.data.hospitals.length)} hospitals` : ""}`}
         />
       </div>

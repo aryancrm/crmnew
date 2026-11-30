@@ -112,7 +112,8 @@ describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
   });
 
   it("names his doctor visits visits, and his patients with PAP have a line of their own after his refills", () => {
-    expect(items.map((one) => one.label)).toEqual(["Home", "My orders", "Doctors", "Visits", "Refills due", "My patients with PAP", "My numbers"]);
+    // The Territory Map right after Home (30 Nov: "most things are managed from here").
+    expect(items.map((one) => one.label)).toEqual(["Home", "My territory", "My orders", "Doctors", "Visits", "Refills due", "My patients with PAP", "My numbers"]);
     const visits = items.find((one) => one.label === "Visits");
     expect(visits?.children?.find((one) => one.to === "/visits")?.label).toBe("My visits");
     expect(allItems(items).some((one) => /call/i.test(one.label) && one.to !== "/calls")).toBe(false);
@@ -212,17 +213,18 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
     const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
     // Named as the page and his Home's card name them (29 Nov, the full check).
     // The Directory's Doctors first (30 Nov), then his customers and the refills.
-    expect(lookUp?.items.slice(1, 5).map((one) => [one.label, one.to])).toEqual([
+    expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
       ["Doctors", "/rx/doctors"],
       ["Patients", "/customers?kind=patient"],
       ["Doctors & patients", "/customers"],
       ["Patients' refills", "/to-call?kind=patient"],
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
-    expect(lookUp?.items[0]).toMatchObject({ label: "Philippines map", to: "/places" });
-    expect(lookUp?.items[4]?.badge).toBeUndefined();
+    // The Territory Map right after Home (30 Nov), not under Look up.
+    expect(spaceFor(mentor, "/").groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
+    expect(lookUp?.items[3]?.badge).toBeUndefined();
     // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
-    expect(lookUp?.items[5]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
+    expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {
