@@ -13,6 +13,7 @@ import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { hqOf } from "../team/hq-name";
+import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
 import { bytesOf, keepFile } from "../files/store";
 import { formatPhone } from "../phone";
@@ -343,6 +344,31 @@ const NEVER_ORDERED = sql`(c.id not in (select o.customer_id from sales_order o 
             and c.id not in (select o.doctor_id from sales_order o where o.doctor_id is not null and o.status not in ('draft', 'cancelled'))
             and c.id not in (select p.customer_id from past_order p where p.customer_id is not null and p.status <> 'void'))`;
 
+/** A patient (alias `c`) has a prescription on file: among their own papers, or attached to one of
+ *  their orders. */
+const RX_ON_FILE = sql`(exists (select 1 from customer_file f where f.customer_id = c.id and f.active and f.kind = 'prescription')
+  or exists (select 1 from order_file f join sales_order o on o.id = f.order_id
+    where o.customer_id = c.id and f.active and f.kind = 'prescription'))`;
+
+/** A patient's (alias `c`) doctor: of their latest order through a doctor here, else of Zoho's
+ *  history (the name as Zoho kept it), with the order's Source (the way: referral or dispense). */
+const PATIENT_DOCTOR = sql`(case when c.kind = 'patient' then coalesce(
+    (select json_build_object('id', o.doctor_id, 'name', d.name, 'source', o.source)::text
+      from sales_order o join customer d on d.id = o.doctor_id
+      where o.customer_id = c.id and o.doctor_id <> c.id and o.status not in ('draft', 'cancelled')
+      order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1),
+    (select json_build_object('id', null, 'name', trim(p.doctor), 'source', p.source)::text
+      from past_order p where p.customer_id = c.id and p.status <> 'void' and nullif(trim(p.doctor), '') is not null
+      order by p.ordered_on desc, p.id desc limit 1)) end)`;
+
+/** PATIENT_DOCTOR's answer as the row says it. */
+function patientDoctor(json: string | null): CustomerRow["doctor"] {
+  if (!json) return null;
+  const found = JSON.parse(json) as { id: number | null; name: string | null; source: string | null };
+  if (!found.name) return null;
+  return { id: found.id === null ? null : Number(found.id), name: found.name, way: wayOfSource(found.source) };
+}
+
 export async function listCustomers(
   db: Database,
   me: Me,
@@ -359,6 +385,9 @@ export async function listCustomers(
     /** Only those the tiles count (28 Nov): who ordered this month, or who never ordered; or who
      *  hasn't ordered in 60 days (the Home's count, 29 Nov). */
     ordered?: "month" | "never" | "quiet";
+    /** Patients with a prescription on file ("yes"), or without one yet ("no"): the hub's "With
+     *  prescription" (30 Nov). */
+    rx?: "yes" | "no";
   },
 ): Promise<CustomerList> {
   const today = todayManila();
@@ -375,6 +404,8 @@ export async function listCustomers(
   if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
   if (filter.ordered === "never") conditions.push(NEVER_ORDERED);
   if (filter.ordered === "quiet") conditions.push(QUIET_60);
+  if (filter.rx === "yes") conditions.push(sql`c.kind = 'patient' and ${RX_ON_FILE}`);
+  if (filter.rx === "no") conditions.push(sql`c.kind = 'patient' and not ${RX_ON_FILE}`);
   // One seat's customers: those of its area (a lead's person page, an empty seat's too).
   if (filter.seat)
     conditions.push(sql`c.area_id = (select s.area_id from seat s where s.id = ${filter.seat})`);
@@ -399,7 +430,7 @@ export async function listCustomers(
     ? sql`c.active and ${seen(me)} and c.kind = ${filter.kind}`
     : sql`c.active and ${seen(me)}`;
   const [list, counted, byKind, byRep, summary] = await Promise.all([
-    rows<Omit<CustomerRow, "hq"> & { leadArea: boolean }>(
+    rows<Omit<CustomerRow, "hq" | "doctor"> & { leadArea: boolean; doctorJson: string | null }>(
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.city, a.name as area, ${holder} as medrep,
@@ -413,7 +444,8 @@ export async function listCustomers(
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
             ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
-            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit"
+            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit",
+            ${PATIENT_DOCTOR} as "doctorJson", case when c.kind = 'patient' then ${RX_ON_FILE} end as rx
           from customer c
           left join area a on a.id = c.area_id
           left join customer h on h.id = c.works_at
@@ -482,7 +514,11 @@ export async function listCustomers(
     total: counted[0]?.count ?? 0,
     page,
     pageSize: PAGE_SIZE,
-    rows: list.map(({ leadArea: lead, ...row }) => ({ ...row, hq: hqOfCustomer({ ...row, leadArea: lead }) })),
+    rows: list.map(({ leadArea: lead, doctorJson, rx, ...row }) => ({
+      ...row,
+      hq: hqOfCustomer({ ...row, leadArea: lead }),
+      ...(row.kind === "patient" ? { doctor: patientDoctor(doctorJson), rx: Boolean(rx) } : {}),
+    })),
     byRep: [...byRep, ...pickedRep].filter((row) => !row.none).map(({ none: _none, ...row }) => row),
     unassigned: byRep.find((row) => row.none)?.count ?? 0,
     summary: summary[0] ?? { all: 0, toCheck: 0, orderedThisMonth: 0, neverOrdered: 0 },

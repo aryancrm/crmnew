@@ -102,6 +102,7 @@ export function customerRoutes(
         medrep: Number(query.medrep) || undefined,
         sort: query.sort,
         owes: query.owes === "any" || query.owes === "overdue" ? query.owes : undefined,
+        rx: query.rx === "yes" || query.rx === "no" ? query.rx : undefined,
         seat: Number(query.seat) || undefined,
         // ?quiet=60: the Home's "N haven't ordered in 60 days" (B's link, 29 Nov), as ?ordered=quiet.
         ordered:

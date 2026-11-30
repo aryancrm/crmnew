@@ -614,6 +614,12 @@ export type CustomerRow = {
   /** Of it, past its due day. */
   overdue: number;
   creditLimit: number | null;
+  /** A patient's doctor (Aryan, 30 Nov: the hub's Clients Directory had every patient in one list;
+   *  ours says on each patient who sent or dispensed to them): the doctor of their latest order
+   *  through a doctor, here or in Zoho's history, and the way it came. None for other kinds. */
+  doctor?: { id: number | null; name: string; way: "referral" | "dispense" | null } | null;
+  /** A patient's prescription on file (their papers, or one attached to any of their orders). */
+  rx?: boolean;
 };
 
 export type CustomerList = {
