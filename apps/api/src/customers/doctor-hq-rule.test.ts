@@ -11,7 +11,7 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemoTeam } from "../orders/seed-team";
 import { seedDemo } from "../seed";
-import type { Catalogue, DoctorHq } from "../types";
+import type { Catalogue, DoctorHq, RxDoctorList } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -53,7 +53,7 @@ beforeAll(async () => {
   await seedDemoTeam(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["joy", "ryan", "admin", "sarla", "jane"]) {
+  for (const name of ["joy", "ryan", "admin", "sarla", "jane", "daniel"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -157,5 +157,35 @@ describe("the doctor's HQ counts every order through him (30 Nov)", () => {
         returning id::int as id`,
     );
     expect((await seatOf(online?.id as number))?.seat).not.toBe(joy.seat);
+  });
+
+  it("gives a lead the Directory's Doctors: every doctor of his teams' HQs, with who works each today (30 Nov)", async () => {
+    const ryan = await repOf("ryan@2mg.test");
+    const [joy] = await rows<{ id: number; area: number }>(
+      db,
+      sql`select p.id::int as id, s.area_id::int as area from person p join seat_holder h on h.person_id = p.id and h.kind = 'holder'
+        join seat s on s.id = h.seat_id where p.email = 'joy@2mg.test' and s.area_id is not null order by h.starts_on desc limit 1`,
+    );
+    if (!joy) throw new Error("no Joy");
+    const [mine] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, area_id, added_by, licence_no) values ('Dr. Directory Ryan', 'doctor', 'Pasay', ${ryan.area}, ${ryan.id}, '5550001')
+        returning id::int as id`,
+    );
+    const [theirs] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, area_id, added_by, licence_no) values ('Dr. Directory Joy', 'doctor', 'Cebu City', ${joy.area}, ${joy.id}, '5550002')
+        returning id::int as id`,
+    );
+    const list = await ok<RxDoctorList>("daniel", "/api/rx/doctors/list");
+    const bar = list.doctors.find((one) => one.customerId === mine?.id);
+    // No order yet, still on his Directory, with his HQ and who works it today.
+    expect(bar?.hqs).toEqual([{ hq: expect.any(String), holder: "Ryan", own: true }]);
+    expect(bar?.yearPatients).toBe(0);
+    expect(list.keepsList).toBe(false);
+    // Another team's doctor is not his ("only their own").
+    expect(list.doctors.some((one) => one.customerId === theirs?.id)).toBe(false);
+    // A Hospital MedRep's own list is still the Rx CHCs' only.
+    expect((await call("ryan", "/api/rx/doctors/list")).status).toBe(403);
   });
 });

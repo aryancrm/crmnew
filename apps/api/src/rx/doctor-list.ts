@@ -18,6 +18,7 @@ import { awaitingPaymentSql, glOrderSql } from "../finance/dues";
 import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { stoppedDoctors } from "../team/health";
+import { hqOf } from "../team/hq-name";
 import { type DoctorOrder, doctorOrdersWithPending, seatsInView, wayOfSource } from "../team/headquarters";
 import type { Me, RxBuyWay, RxDay, RxDoctorBar, RxDoctorChip, RxDoctorList } from "../types";
 import { byMonthAndWay, howHeBuys, monthsUpTo, type WayMonth } from "./doctor-months";
@@ -45,7 +46,10 @@ const wayOfMonth = (row: WayMonth | undefined): RxBuyWay | null =>
 
 export async function rxDoctorList(db: Database, me: Me): Promise<RxDoctorList> {
   // As his day (/api/rx/day): the prescription business's people, each his own.
-  if (me.channel?.code !== "RX") throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
+  // The Rx CHCs' own list, and the Directory's Doctors for a lead or a head (Aryan, 30 Nov): the
+  // doctors of their teams' HQs only ("only their own").
+  const lead = me.role === "team_lead" || me.role === "manager";
+  if (me.channel?.code !== "RX" && !lead) throw new Refusal(403, "not_allowed", "My doctors is the Rx CHC's list.");
   const today = todayManila();
   const month = today.slice(0, 7);
   const first = `${month}-01`;
@@ -66,8 +70,22 @@ export async function rxDoctorList(db: Database, me: Me): Promise<RxDoctorList> 
   const records = [...new Set(orders.map((one) => recordOfKey(one.dkey)).filter((id): id is number => id !== null))];
   const crmRefs = [...new Set(orders.filter((one) => one.origin === "crm").map((one) => one.ref))];
   const keys = [...new Set(orders.map((one) => one.dkey))];
+  // A lead's or a head's Directory: every doctor whose HQ (his own or another he sits in) is one of
+  // the seats in view, ordered or not.
+  const hqDoctors =
+    lead && seatIds.length
+      ? (
+          await rows<{ id: number }>(
+            db,
+            sql`select c.id::int as id from customer c where c.active and c.kind = 'doctor' and (
+                c.area_id in (select s.area_id from seat s where s.id in (${seats}) and s.area_id is not null)
+                or c.id in (select q.customer_id from customer_hq q where q.active
+                  and q.area_id in (select s.area_id from seat s where s.id in (${seats}) and s.area_id is not null)))`,
+          )
+        ).map((one) => one.id)
+      : [];
   const [day, stopped, finance, letters, firsts] = await Promise.all([
-    dayDoctors(db, me, seat, today, records),
+    dayDoctors(db, me, seat, today, [...new Set([...records, ...hqDoctors])]),
     // Buying dropped: To chase's own query (ordered last month, not yet this month), for these seats.
     stoppedDoctors(db, seatIds, today, null),
     // Money paid in advance that Finance hasn't checked yet (finance/dues.ts): with Finance, not owed.
@@ -92,7 +110,7 @@ export async function rxDoctorList(db: Database, me: Me): Promise<RxDoctorList> 
       : Promise.resolve([] as { key: string; since: string }[]),
   ]);
   const onFile = [...new Set([...day.map((one) => one.customerId), ...records])];
-  const [hospitals, cases] = await Promise.all([
+  const [hospitals, cases, hqRows] = await Promise.all([
     onFile.length
       ? rows<{ id: number; hospital: string }>(
           db,
@@ -111,7 +129,28 @@ export async function rxDoctorList(db: Database, me: Me): Promise<RxDoctorList> 
             group by l.doctor_id`,
         )
       : Promise.resolve([] as { id: number; n: number }[]),
+    // Each doctor's HQs and who works each today (the Directory, 30 Nov).
+    onFile.length
+      ? rows<{ id: number; area: string; holder: string | null; own: boolean }>(
+          db,
+          sql`select x.cid::int as id, a.name as area, x.own, hp.name as holder
+            from (
+              select c.id as cid, c.area_id, true as own, 0::bigint as n from customer c where c.id in (${ids(onFile)}) and c.area_id is not null
+              union all
+              select q.customer_id, q.area_id, false, q.id from customer_hq q join customer c on c.id = q.customer_id
+                where q.customer_id in (${ids(onFile)}) and q.active and q.area_id is distinct from c.area_id
+            ) x join area a on a.id = x.area_id
+            left join lateral (select p.name from seat s join seat_holder h on h.seat_id = s.id and h.kind = 'holder'
+                and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date)
+              join person p on p.id = h.person_id and p.active
+              where s.area_id = x.area_id and s.active order by h.starts_on desc, h.id desc limit 1) hp on true
+            order by x.cid, x.own desc, x.n`,
+        )
+      : Promise.resolve([] as { id: number; area: string; holder: string | null; own: boolean }[]),
   ]);
+  const hqsOf = new Map<number, RxDoctorBar["hqs"]>();
+  for (const row of hqRows)
+    hqsOf.set(row.id, [...(hqsOf.get(row.id) ?? []), { hq: hqOf(row.area, row.holder), holder: row.holder, own: row.own }]);
 
   const ordersOf = new Map<string, Order[]>();
   for (const order of orders) {
@@ -200,6 +239,12 @@ export async function rxDoctorList(db: Database, me: Me): Promise<RxDoctorList> 
       withFinance: finance,
       agencies,
       pap: customerId !== null ? (papOf.get(customerId) ?? 0) : 0,
+      hqs: customerId !== null ? (hqsOf.get(customerId) ?? []) : [],
+      yearPatients: new Set(
+        counted
+          .filter((one) => wayOfSource(one.way) === "referral")
+          .map((one) => (one.buyer !== null ? `b:${one.buyer}` : `${one.origin}:${one.ref}`)),
+      ).size,
       // New: his first order with us came this month, and through these seats.
       isNew: Boolean(since && since >= first && mine.some((one) => one.day >= first)),
       in: [],

@@ -523,9 +523,21 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
         {doctor.name}
       </button>
     );
+  // His HQs and who works each today (the Directory, Aryan 30 Nov: the HQ stays, its people change).
+  const hqLine = (doctor: RxDoctorBar) =>
+    doctor.hqs.length > 0 && (
+      <span className="mr-1.5 inline-flex flex-wrap gap-1 align-middle">
+        {doctor.hqs.map((one) => (
+          <span key={one.hq} className="rounded-full bg-indigo-50 px-1.5 py-px text-[11px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+            {one.hq} · {one.holder ? `today ${one.holder}` : "vacant"}
+          </span>
+        ))}
+      </span>
+    );
   // PRC, hospital, town; "add hospital" where it is missing, a press away.
   const place = (doctor: RxDoctorBar) => (
     <>
+      {!data.keepsList && hqLine(doctor)}
       {[doctor.prc ? `PRC ${doctor.prc}` : null, doctor.hospital, doctor.city].filter(Boolean).join(" · ")}
       {doctor.customerId !== null && !doctor.hospital && (
         <>
@@ -545,8 +557,10 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
           {doctor.visits} of {doctor.perMonth}
         </b>
       </>
-    ) : (
+    ) : data.keepsList ? (
       <span>Not on my list</span>
+    ) : (
+      <span>{doctor.lastVisit ? `last visit ${dayLabel(doctor.lastVisit, today)}` : "not visited yet"}</span>
     );
   const monthShort = shortMonth(month);
   const money = (part: { value: number }, words: string) => (
@@ -565,10 +579,11 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead
-        title="My doctors"
+        title={data.keepsList ? "My doctors" : "Doctors"}
         sub={
           <>
-            {plural(s.doctors, "doctor")} · {s.listed} on my list · {longMonth(month)} so far
+            {plural(s.doctors, "doctor")}
+            {data.keepsList ? ` · ${s.listed} on my list` : " in your teams' HQs"} · {longMonth(month)} so far
             {data.keepsList && <span className="hidden sm:inline"> · the list stays with the seat</span>}
           </>
         }
@@ -593,6 +608,8 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
       {/* The month at a glance (the tier tiles' place): visits of his visits a month, the two ways,
           and on a computer what is not paid yet. */}
       <section aria-label={`${longMonth(month)} so far`} className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
+        {/* A seat's own visits; a lead's or head's Directory has no list of its own (30 Nov). */}
+        {data.keepsList && (
         <div className={`${CARD} min-w-0 px-3 py-2.5 sm:px-4 sm:py-3`}>
           <p className="text-[11.5px] text-slate-500">
             Visits <span className="hidden sm:inline">this month</span>
@@ -604,6 +621,7 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
             4 a month {s.visits.four} · 2 a month {s.visits.two} · once {s.visits.one}
           </p>
         </div>
+        )}
         <div className={`${CARD} min-w-0 px-3 py-2.5 sm:px-4 sm:py-3`}>
           <p className="flex items-center gap-1 text-[11.5px] text-slate-500">
             <Dot tone={DISPENSE_DOT} /> Dispense <span className="hidden sm:inline">· {monthShort}</span>
@@ -655,7 +673,7 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
           />
         </label>
         <div role="tablist" aria-label="Parts of the list" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
-          {CHIPS.map((one) => {
+          {CHIPS.filter((one) => data.keepsList || (one !== "toSee" && one !== "notListed")).map((one) => {
             const on = chip === one;
             return (
               <button
@@ -745,6 +763,7 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
                 </span>
                 <span className="shrink-0 text-[12px] text-slate-500" title={exactPeso(doctor.year)}>
                   12 mo {doctor.year ? shortPeso(doctor.year) : "—"}
+                  {doctor.yearPatients ? ` · ${plural(doctor.yearPatients, "patient")} sent` : ""}
                 </span>
               </p>
               <Flags doctor={doctor} today={today} month={month} />
@@ -807,6 +826,9 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
                     <b className="font-semibold text-slate-900 tabular-nums" title={exactPeso(doctor.year)}>
                       {doctor.year ? shortPeso(doctor.year) : "—"}
                     </b>
+                    {doctor.yearPatients ? (
+                      <span className="block text-[11px] text-slate-500">{plural(doctor.yearPatients, "patient")} sent</span>
+                    ) : null}
                     <SixMonths months={doctor.months} />
                   </td>
                   <td className="px-3 py-2.5">

@@ -6865,6 +6865,11 @@ export type RxDoctorBar = {
   agencies: number;
   /** His guarantee-letter patients: the PAP cases naming him in the 12 months, not closed as lost. */
   pap: number;
+  /** His HQs (the Directory, Aryan 30 Nov: the HQ stays, its people change): each with who works it
+   *  today ("TAFT · today Marwin Dy"); his own first. Empty for a name typed on a Zoho order. */
+  hqs: { hq: string; holder: string | null; own: boolean }[];
+  /** The patients he sent in the 12 months, each once. */
+  yearPatients: number;
   /** His first order with us (anywhere) came this month, through the seats. */
   isNew: boolean;
   /** The parts of the list he is in. */
