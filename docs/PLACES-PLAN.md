@@ -327,3 +327,55 @@ it. On the map, "Full screen": the map covers the whole window (the menu and the
 go; the browser's own full screen too where it allows), the trail and key stay, a hospital pressed
 floats its card on the map; Esc or "Exit full screen" comes back. A dot takes a press a few pixels
 around it (it was easy to miss and open the town instead).
+
+## 10. The map is the master (Aryan, 30 Nov, night)
+
+"Don't call it Philippines map, something better, and right after Home: most things are managed
+from here. Many things will repeat in the side panel: press each one and see. The map is the
+master, so much changes: check the divisions and the rules already there. Give Javed and Vanessa
+areas as you understand them; match old Zoho's hospitals to the new ones and mark which were
+Javed's, which MedRep's." Then: **end the HQ system completely**, but "save it first; if my boss
+doesn't like it we bring it back, or a switch between the two if it isn't too complicated."
+
+**Done:**
+- Renamed **Territory Map** ("My territory" for a MedRep), right after Home in every menu.
+- **Places given** (this computer's CRM and the copy, as the CEO; not live): the 18 regions to the
+  Hospital Division; to the Prescription Business the cities where its HQs work (Manila, Quezon
+  City, Pasig, Taguig, Makati, Mandaluyong, San Juan; Cebu City, Mandaue, Lapu-Lapu; Davao City)
+  and Tarlac. Nothing split to HQs (the heads decide that).
+- **Zoho's hospitals marked**: 169 of the 216 that bought (invoices to 16 Nov) matched the registry
+  for certain; each card shows who sold it (person, seller name, business), how much, invoices,
+  first and last; the map colours hospitals by who sold them the most. Hospital Division sold 140
+  of them, Sales & Marketing (bidding) 37, the Prescription Business 13; 76 an earlier seller not
+  on today's chart. The 45 not matched: docs/ZOHO-HOSPITALS-UNMATCHED.md, for a person.
+
+**The side panel, pressed (CEO, Javed, Vanessa, a MedRep on the copy): what repeats the map**
+1. Javed's **Headquarters** (each HQ, who works it, "Edit HQs") and the HQ towns edit: the map's
+   territories do this once HQs end.
+2. **Where the team is**, **Today's places** (Team on the map) and Team today's **Everyone on the
+   map**: three views of where people are today; one "People today" layer on the Territory Map.
+3. Hospital lists: Vanessa's **Hospitals** board (accreditation, formulary: keep), **Hospitals &
+   doctors**, **Team's customers / KOLs, hospitals, KBLs**, the CEO's **Hospitals**: several lists
+   of the same customers.
+4. **Whole business → Ask for Person / Region / Area**: the Region and Area come from the map.
+
+**The rules, checked against the map as master**
+- A doctor's sales go to his HQ (0180) and a hospital's now to its territory (0186): keep; once HQs
+  end, "his HQ" is the territory his hospital's town is in.
+- A doctor in two HQs (`customer_hq`, "where he saw the patient"): becomes his hospitals in two
+  territories.
+- A new customer joins the HQ of whoever adds it (PLAN 258): still so for patients; doctors and
+  hospitals follow the map (0186).
+- The Online desk keeps its own; PAP is how guarantee-letter orders are processed: unchanged.
+- **Found against a rule**: Divisions and the Hospital Division's team list show "Patient Assistance
+  Program" as a division/team; PAP is no business (Aryan, 30 Nov): to be left out of those lists.
+- Targets and Sales vs target count by seat: unchanged (only the seat's name changes).
+
+**The HQ plan (to approve), with the switch**
+- **Saved first**: a save point of this version, and a copy of the database, before anything.
+- **Nothing deleted**: the HQs, their names and towns stay in the CRM.
+- **A switch for the CEO, "Areas by: HQs / Map territories"**: one helper names every seat's area
+  on 32 screens; on "Map territories" it names it by its places ("Marwin · Manila, Pasay"), the
+  Headquarters page and "Edit HQs" give way to the Territory Map, the typed HQ towns are no longer
+  read; on "HQs" everything is as today. One press back.
+
