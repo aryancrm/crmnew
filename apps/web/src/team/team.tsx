@@ -22,7 +22,7 @@ import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
 import { OrdersByPerson, OrderWaysCard } from "./ways-card";
 import { channelsIn, useTeamTree } from "./hierarchy";
-import { hqOfSeat, withHq } from "./hq-name";
+import { hqName, hqOfSeat, withHq } from "./hq-name";
 import { toneOf } from "./pace";
 import { HeadRisks } from "./mentor";
 import { homeAddress, RxHeadHome } from "./head-home";
@@ -338,7 +338,8 @@ export function TeamSalesPage() {
                     <span className="block truncate text-[11px] text-slate-500">
                       {[
                         person.title ?? person.roleLabel,
-                        person.area,
+                        // The HQ in a word (never "HOS | GENSAN"), by its map places in map mode.
+                        person.area ? hqName(person.area, person.name) : null,
                         whole ? person.channel : null,
                       ]
                         .filter(Boolean)

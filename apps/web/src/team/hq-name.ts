@@ -17,10 +17,12 @@ export const ON_SITE = "ON SITE";
 let mapped: AreaNames | null = null;
 const NO_PLACES = "no places yet";
 
-/** Reads the area names once for the whole CRM, again after the switch is pressed. */
-export function useAreaNames(enabled: boolean): void {
+/** Reads the area names once for the whole CRM (the switch reloads the CRM); true once they are
+ *  read (or couldn't be: HQ names then), so no page draws an area before them. */
+export function useAreaNames(enabled: boolean): boolean {
   const query = useQuery({ queryKey: ["places", "area-names"], queryFn: () => api<AreaNames>("/api/places/area-names"), enabled, staleTime: 60_000 });
   mapped = query.data ?? mapped;
+  return !enabled || query.isSuccess || query.isError;
 }
 
 /** Whether areas are named and decided by the Territory Map now (the CEO's switch). */

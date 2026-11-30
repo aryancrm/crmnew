@@ -438,3 +438,22 @@ People today, the data a little below").** `field/people-today-card.tsx`:
   Home after his business. Pressed on the copy with a test day (Angelica: day started, a visit to
   the test hospital, checked in and pinned): CEO's tabs, Javed's Home, Vanessa's Home.
 
+**The HQ switch, phase 4: every HQ screen checked in both modes (30 Nov, night; Aryan: "you forgot
+phases 2, 3, 4?").** On the copy with test splits, as Javed (32 pages: Home, Headquarters, Team
+today, People today, Today's places, Whole business, Sales vs target, Scorecards, Targets, Sales
+performance, Speed, Doctors to call, Doctors & patients, Who's working, Leave, Visits report, Visit
+reports, Tour plans, Visits, Expenses, Team's customers, Calls, Doctors, Orders, Collections, a
+customer, Samples, Attendance report, Company tree, Vacant seats), as the CEO (Company tree, a
+business's and a division's Whole business, Divisions, By person, Scorecards, Team today, the map,
+Hospitals, the Customers and Sales by channel reports, People) and as a MedRep (Home, My score, Tour
+plan, My day, customers, Doctors, My territory). Found and fixed: By person printed the area's whole
+name ("HOS | GENSAN") past the helper; a page drawn before the area names were read kept the HQ name
+(a MedRep's Home showed NCL): the CRM now reads them before drawing a page, and the switch reloads
+the CRM. Back in HQ mode every page names the HQs again.
+**Left as it is, to ask Aryan**: the **Target sheet** (the company's own sheet, its HQ column is where
+the targets are set) keeps the HQ names in map mode.
+
+**The map's own phases still to do**: phase 3's doctors and patients on the map (doctors at their
+hospital or clinic, patients counted per town) and phase 4, sales on the map; then the Management,
+Finance and Dispatch screens.
+

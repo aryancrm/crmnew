@@ -81,7 +81,7 @@ export function Shell() {
   // Nothing else is asked for until they have chosen their own password.
   const ready = Boolean(me.data && !me.data.mustChangePassword);
   // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
-  useAreaNames(ready);
+  const namesRead = useAreaNames(ready);
   useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();
@@ -377,7 +377,8 @@ export function Shell() {
           {location.pathname !== "/" && !OWN_BACK.some((test) => test.test(location.pathname)) && (
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
-          <Outlet />
+          {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
+          {namesRead ? <Outlet /> : null}
           <UndoConfirmBar />
           <Toasts />
         </main>

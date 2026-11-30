@@ -132,8 +132,9 @@ export function PhilippinesMapPage() {
   const switchAreas = (next: "hq" | "map") =>
     void switchAction.run(async () => {
       await api("/api/places/area-mode", { body: { mode: next } });
-      // Every screen that names an area reads it again.
+      // Every screen names its areas again: the CRM opens afresh.
       await queriesForSwitch.invalidateQueries();
+      window.location.reload();
     });
   // ---- every hospital in the registry (phase 3) ----
   const hospitals = useQuery({
