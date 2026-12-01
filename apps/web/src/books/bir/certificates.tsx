@@ -77,30 +77,30 @@ export function BirCertificatesPage() {
         onCompanyChange={setCompany}
         right={
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <label className="flex flex-col gap-0.5 text-[11px] text-[#6c718a]">
+            <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
               Year
-              <select value={year} onChange={(e) => update({ year: e.target.value })} className="h-8 rounded border border-[#d7d5e2] bg-white px-2 text-[13px] text-[#212529]">
+              <select value={year} onChange={(e) => update({ year: e.target.value })} className="h-8 rounded border border-slate-300 bg-white px-2 text-[13px] text-slate-900">
                 {[2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </label>
-            <label className="flex flex-col gap-0.5 text-[11px] text-[#6c718a]">
+            <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
               Quarter
-              <select value={q} onChange={(e) => update({ q: e.target.value }, true)} className="h-8 rounded border border-[#d7d5e2] bg-white px-2 text-[13px] text-[#212529]">
+              <select value={q} onChange={(e) => update({ q: e.target.value }, true)} className="h-8 rounded border border-slate-300 bg-white px-2 text-[13px] text-slate-900">
                 {[1, 2, 3, 4].map((n) => <option key={n} value={n}>Q{n}</option>)}
               </select>
             </label>
-            <label className="flex flex-col gap-0.5 text-[11px] text-[#6c718a]">
+            <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
               Month (optional)
-              <select value={month ?? ""} onChange={(e) => update({ month: e.target.value || null })} className="h-8 rounded border border-[#d7d5e2] bg-white px-2 text-[13px] text-[#212529]">
+              <select value={month ?? ""} onChange={(e) => update({ month: e.target.value || null })} className="h-8 rounded border border-slate-300 bg-white px-2 text-[13px] text-slate-900">
                 <option value="">Full quarter</option>
                 {qMonths.map((m) => (
                   <option key={m} value={m}>{MONTH_NAMES[m - 1]}</option>
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-0.5 text-[11px] text-[#6c718a]">
+            <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
               Supplier
-              <select value={selectedSupplier} onChange={(e) => update({ supplierId: e.target.value })} className="h-8 max-w-[240px] rounded border border-[#d7d5e2] bg-white px-2 text-[13px] text-[#212529]">
+              <select value={selectedSupplier} onChange={(e) => update({ supplierId: e.target.value })} className="h-8 max-w-[240px] rounded border border-slate-300 bg-white px-2 text-[13px] text-slate-900">
                 {(suppliersQuery.data?.suppliers ?? []).map((s) => (
                   <option key={s.id} value={s.id}>{s.name} ({zMoney(s.taxCentavos)})</option>
                 ))}
@@ -114,7 +114,7 @@ export function BirCertificatesPage() {
 
       {!selectedSupplier && !suppliersQuery.isPending && (
         <BirCard title="No EWT Certificates in Period">
-          <p className="text-[13px] text-[#6c718a]">No supplier bills or expenses with EWT were found for this company and quarter.</p>
+          <p className="text-[13px] text-slate-500">No supplier bills or expenses with EWT were found for this company and quarter.</p>
         </BirCard>
       )}
 
@@ -122,18 +122,18 @@ export function BirCertificatesPage() {
         <BirCard
           title={`${certQuery.data.certificate.payee.name ?? "Supplier"} — ${certQuery.data.period.label}`}
           right={
-            <button type="button" onClick={() => void downloadPdf()} className="inline-flex h-8 items-center gap-1.5 rounded bg-[#408dfb] px-3 text-[12px] font-medium text-white hover:bg-[#2f7ef0]">
+            <button type="button" onClick={() => void downloadPdf()} className="inline-flex h-8 items-center gap-1.5 rounded bg-brand px-3 text-[12px] font-medium text-white hover:bg-brand-dark">
               <FileText size={14} /> Download 2307 Official PDF
             </button>
           }
         >
-          <div className="mb-3 text-[12px] text-[#6c718a]">
+          <div className="mb-3 text-[12px] text-slate-500">
             TIN: {certQuery.data.certificate.payee.tin || "Missing"} · Address: {certQuery.data.certificate.payee.address || "Missing"}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-[#ebeaf2] text-left text-[11px] font-semibold text-[#6c718a] uppercase">
+                <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-slate-500 uppercase">
                   <th className="py-2 pr-3">ATC</th>
                   <th className="py-2 pr-3">Nature</th>
                   {certQuery.data.certificate.monthLabels.map((lbl) => (
@@ -145,9 +145,9 @@ export function BirCertificatesPage() {
               </thead>
               <tbody>
                 {certQuery.data.certificate.rows.map((r) => (
-                  <tr key={r.atc} className="border-t border-[#f2f1f7]">
+                  <tr key={r.atc} className="border-t border-slate-100">
                     <td className="py-1.5 pr-3 font-medium">{r.atc}</td>
-                    <td className="py-1.5 pr-3 text-[#555b70]">{r.nature}</td>
+                    <td className="py-1.5 pr-3 text-slate-700">{r.nature}</td>
                     {r.months.map((m, idx) => (
                       <td key={idx} className="py-1.5 pr-3 text-right tabular-nums">{zMoney(m)}</td>
                     ))}
@@ -155,7 +155,7 @@ export function BirCertificatesPage() {
                     <td className="py-1.5 text-right font-medium tabular-nums">{zMoney(r.taxCentavos)}</td>
                   </tr>
                 ))}
-                <tr className="border-t-2 border-[#21263c] font-semibold">
+                <tr className="border-t-2 border-slate-900 font-semibold">
                   <td colSpan={5} className="py-2 pr-3">Totals</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{zMoney(certQuery.data.certificate.totals.baseCentavos)}</td>
                   <td className="py-2 text-right tabular-nums">{zMoney(certQuery.data.certificate.totals.taxCentavos)}</td>

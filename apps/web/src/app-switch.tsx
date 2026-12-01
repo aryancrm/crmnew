@@ -6,20 +6,17 @@
 
 import type { Me } from "@2mg/api/types";
 import { useIsFetching } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, BookOpen, type LucideIcon } from "lucide-react";
+import { ArrowRight, ArrowUpRight, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useMe } from "./auth";
-import { LEDGER_ROLES } from "./books/kinds";
 import { spaceFor } from "./menus";
 
 type App = { key: string; label: string; icon: LucideIcon };
 
-/** The app an address opens for this person: Books' frame, else the menu that shows there. */
+/** The app an address opens for this person: the menu that shows there (/books/* now lives inside CRM). */
 function appOf(me: Me, to: string): App {
   const path = to.split(/[?#]/)[0] ?? "/";
-  if (path === "/books" || path.startsWith("/books/"))
-    return { key: "books", label: LEDGER_ROLES.includes(me.role) ? "Books" : "Inventory books", icon: BookOpen };
   const space = spaceFor(me, path);
   // The CEO's desk and the Admin panel share a key: the name tells them apart.
   return { key: `${space.key}:${space.label}`, label: space.label, icon: space.icon };

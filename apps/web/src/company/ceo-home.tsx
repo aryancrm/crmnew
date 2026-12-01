@@ -73,7 +73,7 @@ function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"
             {
               label: `Supplier bills unpaid (${num(money.billsOpen)})`,
               value: money.billsValue,
-              to: "/purchases/bills?view=open",
+              to: "/books/bills?view=unpaid",
             },
             // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
             // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.

@@ -25,6 +25,9 @@ export const RENAMED: Record<string, string> = {
   // 1 Dec 2026: main and hr had both used 0177; main's (the test items deleted) came first, so the
   // acting and activity log moved after main's 0186.
   "0177_acting_and_activity_log.sql": "0187_acting_and_activity_log.sql",
+  // 1 Dec 2026: main used 0180-0188 while feat/finance-unify used 0180-0181; move finance-unify after main.
+  "0180_bigint_money.sql": "0189_bigint_money.sql",
+  "0181_finance_automations.sql": "0190_finance_automations.sql",
 };
 
 export async function migrate(db: Database, dir = DIR): Promise<string[]> {

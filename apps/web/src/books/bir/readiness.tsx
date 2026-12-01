@@ -80,15 +80,15 @@ export function BirReadinessPage() {
         onCompanyChange={setCompany}
         right={
           <div className="flex items-center gap-2 text-[12px]">
-            <input type="date" value={from} max={to} onChange={(e) => e.target.value && setRange({ from: e.target.value })} className="h-8 rounded border border-[#d7d5e2] px-2" aria-label="From date" />
-            <span className="text-[#6c718a]">to</span>
-            <input type="date" value={to} min={from} onChange={(e) => e.target.value && setRange({ to: e.target.value })} className="h-8 rounded border border-[#d7d5e2] px-2" aria-label="To date" />
+            <input type="date" value={from} max={to} onChange={(e) => e.target.value && setRange({ from: e.target.value })} className="h-8 rounded border border-slate-300 px-2" aria-label="From date" />
+            <span className="text-slate-500">to</span>
+            <input type="date" value={to} min={from} onChange={(e) => e.target.value && setRange({ to: e.target.value })} className="h-8 rounded border border-slate-300 px-2" aria-label="To date" />
           </div>
         }
       />
 
-      {query.isPending && <p className="text-[13px] text-[#6c718a]">Checking BIR readiness…</p>}
-      {query.isError && <p className="text-[13px] text-[#d9534f]">{(query.error as Error).message}</p>}
+      {query.isPending && <p className="text-[13px] text-slate-500">Checking BIR readiness…</p>}
+      {query.isError && <p className="text-[13px] text-bad">{(query.error as Error).message}</p>}
 
       {query.data && (
         <div className="space-y-5">
@@ -110,16 +110,16 @@ export function BirReadinessPage() {
                   <li key={a.key} className={`flex items-start gap-2.5 rounded-md border p-3 text-[13px] ${a.severity === "warn" ? "border-amber-200 bg-amber-50/70" : "border-sky-200 bg-sky-50/70"}`}>
                     {a.severity === "warn" ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" /> : <Info size={16} className="mt-0.5 shrink-0 text-sky-600" />}
                     <div>
-                      <div className="font-medium text-[#212529]">
+                      <div className="font-medium text-slate-900">
                         {a.title} {a.count > 0 && <span className="ml-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold">{a.count}</span>}
                       </div>
-                      <div className="mt-0.5 text-[12px] text-[#555b70]">{a.detail}</div>
+                      <div className="mt-0.5 text-[12px] text-slate-700">{a.detail}</div>
                       {a.key === "empty_chart" && (
                         <button
                           type="button"
                           onClick={() => seedCoa.mutate()}
                           disabled={seedCoa.isPending}
-                          className="mt-2 rounded bg-[#408dfb] px-3 py-1 text-[12px] font-medium text-white hover:bg-[#2f7ef0]"
+                          className="mt-2 rounded bg-brand px-3 py-1 text-[12px] font-medium text-white hover:bg-brand-dark"
                         >
                           {seedCoa.isPending ? "Seeding…" : "Seed Starter Chart of Accounts"}
                         </button>
@@ -129,7 +129,7 @@ export function BirReadinessPage() {
                           type="button"
                           onClick={() => tagCompany.mutate()}
                           disabled={tagCompany.isPending}
-                          className="mt-2 rounded bg-[#408dfb] px-3 py-1 text-[12px] font-medium text-white hover:bg-[#2f7ef0]"
+                          className="mt-2 rounded bg-brand px-3 py-1 text-[12px] font-medium text-white hover:bg-brand-dark"
                         >
                           {tagCompany.isPending ? "Tagging…" : "Tag Untagged Documents"}
                         </button>
@@ -149,14 +149,14 @@ export function BirReadinessPage() {
               </span>
             }
           >
-            <p className="mb-3 text-[12px] text-[#6c718a]">{query.data.tampAudit.note}</p>
+            <p className="mb-3 text-[12px] text-slate-500">{query.data.tampAudit.note}</p>
             {query.data.tampAudit.suppliers.length === 0 ? (
               <p className="text-[13px] text-emerald-700">All local suppliers with recorded purchases in this period have EWT recorded.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
                   <thead>
-                    <tr className="border-b border-[#ebeaf2] text-left text-[11px] font-semibold text-[#6c718a] uppercase">
+                    <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-slate-500 uppercase">
                       <th className="py-2 pr-3">Supplier</th>
                       <th className="py-2 pr-3">TIN</th>
                       <th className="py-2 pr-3">Origin</th>
@@ -167,10 +167,10 @@ export function BirReadinessPage() {
                   </thead>
                   <tbody>
                     {query.data.tampAudit.suppliers.map((s) => (
-                      <tr key={s.supplierId} className="border-t border-[#f2f1f7]">
-                        <td className="py-2 pr-3 font-medium text-[#212529]">{s.name}</td>
-                        <td className="py-2 pr-3 text-[#6c718a]">{s.tin || "Missing"}</td>
-                        <td className="py-2 pr-3 capitalize text-[#6c718a]">{s.origin}</td>
+                      <tr key={s.supplierId} className="border-t border-slate-100">
+                        <td className="py-2 pr-3 font-medium text-slate-900">{s.name}</td>
+                        <td className="py-2 pr-3 text-slate-500">{s.tin || "Missing"}</td>
+                        <td className="py-2 pr-3 capitalize text-slate-500">{s.origin}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{s.purchases}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{zMoney(s.netCentavos)}</td>
                         <td className="py-2 text-right tabular-nums text-amber-700">{zMoney(s.ewtCentavos)}</td>
@@ -187,7 +187,7 @@ export function BirReadinessPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
                   <thead>
-                    <tr className="border-b border-[#ebeaf2] text-left text-[11px] font-semibold text-[#6c718a] uppercase">
+                    <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-slate-500 uppercase">
                       <th className="py-2 pr-3">Date</th>
                       <th className="py-2 pr-3">Kind</th>
                       <th className="py-2 pr-3">Number</th>
@@ -196,11 +196,11 @@ export function BirReadinessPage() {
                   </thead>
                   <tbody>
                     {query.data.untaggedDocs.slice(0, 15).map((d) => (
-                      <tr key={d.id} className="border-t border-[#f2f1f7]">
-                        <td className="py-1.5 pr-3 text-[#6c718a]">{d.date}</td>
+                      <tr key={d.id} className="border-t border-slate-100">
+                        <td className="py-1.5 pr-3 text-slate-500">{d.date}</td>
                         <td className="py-1.5 pr-3 capitalize">{d.kind.replaceAll("_", " ")}</td>
                         <td className="py-1.5 pr-3">
-                          <Link to={`/books/${d.kind.replaceAll("_", "")}s/${d.id}`} className="text-[#1c5bd9] hover:underline">
+                          <Link to={`/books/${d.kind.replaceAll("_", "")}s/${d.id}`} className="text-brand-dark hover:underline">
                             {d.number}
                           </Link>
                         </td>
@@ -220,9 +220,9 @@ export function BirReadinessPage() {
 
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-[#ebeaf2] bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-      <div className="text-[12px] text-[#6c718a]">{label}</div>
-      <div className="mt-1 text-[19px] font-medium text-[#212529] tabular-nums">{value}</div>
+    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-card">
+      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="mt-1 text-[19px] font-medium text-slate-900 tabular-nums">{value}</div>
     </div>
   );
 }

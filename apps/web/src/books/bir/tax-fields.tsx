@@ -44,7 +44,17 @@ export type BirTaxDraft = {
   importVat: string;
 };
 
-export function useBirTaxDraft(defaultPurchaseType: "other_goods" | "services" = "other_goods", partyName?: string | null) {
+export type VendorBirDefaults = {
+  defaultAtc?: string | null;
+  defaultPurchaseType?: string | null;
+  defaultVatKind?: string | null;
+};
+
+export function useBirTaxDraft(
+  defaultPurchaseType: "other_goods" | "services" = "other_goods",
+  partyName?: string | null,
+  vendorDefaults?: VendorBirDefaults | null,
+) {
   const [draft, setDraft] = useState<BirTaxDraft>({
     supplierOrigin: "local",
     originTouched: false,
@@ -62,14 +72,31 @@ export function useBirTaxDraft(defaultPurchaseType: "other_goods" | "services" =
   });
 
   useEffect(() => {
-    if (draft.originTouched || !partyName) return;
+    if (!partyName) return;
     const inferred = /\b(ltd|limited)\b/i.test(partyName) ? "foreign" : "local";
-    setDraft((prev) => ({
-      ...prev,
-      supplierOrigin: inferred,
-      atcCode: inferred === "foreign" ? "" : prev.atcCode,
-    }));
-  }, [partyName, draft.originTouched]);
+    setDraft((prev) => {
+      const origin = prev.originTouched ? prev.supplierOrigin : inferred;
+      const canSuggest = origin === "local" && !prev.atcCode && !prev.noWithholdingReason;
+      return {
+        ...prev,
+        supplierOrigin: origin,
+        atcCode:
+          origin === "foreign"
+            ? ""
+            : canSuggest && vendorDefaults?.defaultAtc
+              ? vendorDefaults.defaultAtc
+              : prev.atcCode,
+        purchaseType:
+          canSuggest && vendorDefaults?.defaultPurchaseType
+            ? (vendorDefaults.defaultPurchaseType as BirTaxDraft["purchaseType"])
+            : prev.purchaseType,
+        vatKind:
+          !prev.vatKind && vendorDefaults?.defaultVatKind
+            ? (vendorDefaults.defaultVatKind as BirTaxDraft["vatKind"])
+            : prev.vatKind,
+      };
+    });
+  }, [partyName, vendorDefaults?.defaultAtc, vendorDefaults?.defaultPurchaseType, vendorDefaults?.defaultVatKind]);
 
   function toPayload(netSubTotalCentavos: number, grossTotalCentavos: number): BirTaxInput | null {
     const manualVatCentavos = pesosToCents(draft.manualVat);
@@ -106,7 +133,7 @@ export function useBirTaxDraft(defaultPurchaseType: "other_goods" | "services" =
   return { draft, setDraft, toPayload };
 }
 
-const INPUT_CLS = "h-[34px] w-full rounded-[5px] border border-[#d7d5e2] bg-white px-2.5 text-[13px] text-[#212529] outline-none focus:border-[#408dfb]";
+const INPUT_CLS = "h-[34px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] text-slate-900 outline-none focus:border-brand";
 
 export function BirBillTaxSection({
   draft,
@@ -132,11 +159,11 @@ export function BirBillTaxSection({
   const effectiveEwt = draft.supplierOrigin === "local" && activeAtc ? (pesosToCents(draft.ewtOverride) ?? autoEwt) : 0;
 
   return (
-    <div className="mx-5 my-3 rounded-md border border-[#ebeaf2] bg-[#fbfbfe] p-4">
+    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-[13px] font-semibold text-[#212529]">BIR Tax, EWT (Form 2307) & SLP / SLI Classification</div>
-          <div className="text-[11.5px] text-[#6c718a]">
+          <div className="text-[13px] font-semibold text-slate-900">BIR Tax, EWT (Form 2307) & SLP / SLI Classification</div>
+          <div className="text-[11.5px] text-slate-500">
             Click an ATC to auto-compute Expanded Withholding Tax net of VAT, or enter an exact VAT override for partial-VAT bills (e.g. Meralco).
           </div>
         </div>
@@ -148,7 +175,7 @@ export function BirBillTaxSection({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+        <label className="flex flex-col gap-1 text-[12px] text-slate-700">
           Supplier Origin
           <select
             className={INPUT_CLS}
@@ -163,7 +190,7 @@ export function BirBillTaxSection({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+        <label className="flex flex-col gap-1 text-[12px] text-slate-700">
           Purchase Type (SLP / SLI)
           <select
             className={INPUT_CLS}
@@ -177,7 +204,7 @@ export function BirBillTaxSection({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+        <label className="flex flex-col gap-1 text-[12px] text-slate-700">
           VAT Classification
           <select
             className={INPUT_CLS}
@@ -192,7 +219,7 @@ export function BirBillTaxSection({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+        <label className="flex flex-col gap-1 text-[12px] text-slate-700">
           Manual Input VAT Override (₱, optional)
           <input
             className={INPUT_CLS}
@@ -205,9 +232,15 @@ export function BirBillTaxSection({
       </div>
 
       {draft.supplierOrigin === "local" ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
-            Withholding Tax Code (ATC — Form 2307)
+        <div className="mt-3 space-y-2">
+          {!draft.atcCode && !draft.noWithholdingReason && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+              <b>Required (Top Withholding Agent rule):</b> Pick a withholding ATC code (e.g. WC158 / WC160) or select a valid no-withholding reason before saving.
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-600">
+            Withholding Tax Code (ATC — Form 2307) *
             <select
               className={INPUT_CLS}
               value={draft.atcCode}
@@ -231,8 +264,8 @@ export function BirBillTaxSection({
                   key={code}
                   type="button"
                   onClick={() => setDraft({ ...draft, atcCode: draft.atcCode === code ? "" : (code as string), ewtOverride: "" })}
-                  className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
-                    draft.atcCode === code ? "border-[#408dfb] bg-[#408dfb] text-white" : "border-[#d7d5e2] bg-white text-[#4b4f63] hover:bg-[#f1f1fa]"
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                    draft.atcCode === code ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >
                   {code} · {short}
@@ -242,7 +275,7 @@ export function BirBillTaxSection({
           </label>
 
           {draft.atcCode ? (
-            <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+            <label className="flex flex-col gap-1 text-[12px] text-slate-600">
               EWT Amount (₱, auto: {(autoEwt / 100).toFixed(2)} on {zMoney(ewtBase)} net)
               <input
                 className={INPUT_CLS}
@@ -254,14 +287,14 @@ export function BirBillTaxSection({
             </label>
           ) : (
             <>
-              <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
-                Reason if No EWT Withheld (TAMP Audit)
+              <label className="flex flex-col gap-1 text-[12px] text-slate-600">
+                Reason if No EWT Withheld (Required if no ATC) *
                 <select
-                  className={INPUT_CLS}
+                  className={`${INPUT_CLS} ${!draft.noWithholdingReason ? "border-amber-400 bg-amber-50/40" : ""}`}
                   value={draft.noWithholdingReason}
                   onChange={(e) => setDraft({ ...draft, noWithholdingReason: e.target.value as BirTaxDraft["noWithholdingReason"] })}
                 >
-                  <option value="">Leave unset / withhold on payment</option>
+                  <option value="">Select reason (required without ATC)…</option>
                   <option value="not_covered">Payee not covered or tax-exempt</option>
                   <option value="government">Government / statutory agency</option>
                   <option value="exempt_charge">Reimbursement / exempt pass-through</option>
@@ -269,7 +302,7 @@ export function BirBillTaxSection({
                 </select>
               </label>
               {draft.noWithholdingReason === "other" && (
-                <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+                <label className="flex flex-col gap-1 text-[12px] text-slate-700">
                   Exemption Note
                   <input
                     className={INPUT_CLS}
@@ -281,28 +314,29 @@ export function BirBillTaxSection({
               )}
             </>
           )}
+          </div>
         </div>
       ) : (
-        <p className="mt-2 text-[12px] text-[#6c718a]">
+        <p className="mt-2 text-[12px] text-slate-500">
           Foreign supplier selected — excluded from local TAMP EWT withholding checks automatically.
         </p>
       )}
 
       {draft.purchaseType === "importation" && (
-        <div className="mt-3 grid gap-3 border-t border-[#ebeaf2] pt-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+        <div className="mt-3 grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-700">
             BOC Import Entry / IEIRD #
             <input className={INPUT_CLS} value={draft.importIeirdNo} onChange={(e) => setDraft({ ...draft, importIeirdNo: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-700">
             BOC Assessment Date
             <input type="date" className={INPUT_CLS} value={draft.importAssessmentDate} onChange={(e) => setDraft({ ...draft, importAssessmentDate: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-700">
             Dutiable Value (₱)
             <input className={INPUT_CLS} inputMode="decimal" placeholder="0.00" value={draft.importDutiable} onChange={(e) => setDraft({ ...draft, importDutiable: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1 text-[12px] text-[#4b4f63]">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-700">
             BOC Import VAT Paid (₱)
             <input className={INPUT_CLS} inputMode="decimal" placeholder="0.00" value={draft.importVat} onChange={(e) => setDraft({ ...draft, importVat: e.target.value })} />
           </label>

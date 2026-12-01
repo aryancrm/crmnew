@@ -159,7 +159,20 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
     rows<LedgerChoices["taxes"][number]>(db, sql`select id::int as id, name, pct::float8 as pct, kind from book_tax where active order by kind, pct, name`),
     rows<{ field: string; value: string }>(db, sql`select field, value from book_option where active order by field, sort, value`),
     rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where active order by lower(name)`),
-    rows<{ id: number; name: string }>(db, sql`select id::int as id, name from supplier where active order by lower(name)`),
+    rows<LedgerChoices["vendors"][number]>(
+      db,
+      sql`select s.id::int as id, s.name,
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by lower(s.name)`,
+    ),
     nextPlain(db, "expense", "EXP-"),
     nextPlain(db, "journal", "EN-", "entry"),
     nextNumber(db, "transfer_fund", "TRF-", 4),
@@ -192,7 +205,10 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
  *  employee (Employee Reimbursements), with Zoho's own fields. Its tax goes to Tax Payable. */
 export async function createExpense(db: Database, me: Me, input: BookExpenseInput): Promise<{ id: number }> {
   allow(me, LEDGER_WRITE_ROLES, "record an expense");
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => insertExpenseTx(tx, me, input));
+}
+
+export async function insertExpenseTx(tx: Runner, me: Me, input: BookExpenseInput): Promise<{ id: number }> {
     const date = day(input.date, "date") as string;
     await assertOpen(tx, "expense", date);
     if (!input.lines?.length) throw new Refusal(400, "invalid", "Add the expense account and amount.", "lines");
@@ -254,7 +270,6 @@ export async function createExpense(db: Database, me: Me, input: BookExpenseInpu
       await plainLine(tx, id, n + 1, { account: line.account, description: line.description, amount: line.amount, taxName: line.tax?.name, taxPct: line.tax?.pct, taxAmount: line.taxAmount });
     await saveDocBirTaxMeta(tx, me, id, { kind: "expense", totalCentavos: total, subTotalCentavos: subTotal, fxRate: 1, partyName: supplier?.name ?? null }, input.birTax);
     return { id };
-  });
 }
 
 // ------------------------------------------------------------------ manual journal
@@ -263,7 +278,10 @@ export async function createExpense(db: Database, me: Me, input: BookExpenseInpu
  *  nothing until it is published; a reverse date makes the opposite journal on that day. */
 export async function createJournal(db: Database, me: Me, input: JournalInput): Promise<{ id: number }> {
   allow(me, LEDGER_WRITE_ROLES, "make a journal");
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => insertJournalTx(tx, me, input));
+}
+
+export async function insertJournalTx(tx: Runner, me: Me, input: JournalInput): Promise<{ id: number }> {
     const date = day(input.date, "date") as string;
     await assertOpen(tx, "journal", date);
     const reverseOn = day(input.reverseOn, "reverseOn", false);
@@ -316,7 +334,6 @@ export async function createJournal(db: Database, me: Me, input: JournalInput): 
       });
     if (input.publish && reverseOn) await reverseJournal(tx, me, id, reverseOn);
     return { id };
-  });
 }
 
 /** The opposite of a journal, on its reverse date, pointing back at it. */

@@ -24,7 +24,7 @@ import { LeadsDesk } from "../online/leads";
 import { MedrepHome } from "../sellers/medrep-home";
 import { MyKpis } from "../kpis/my-kpis";
 import { FieldDayCard } from "../mr/home";
-import { OrdersToCheck } from "../orders/board";
+import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
 
 export function greeting(): string {
@@ -55,9 +55,9 @@ export function Home() {
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;
-  // A desk's Home is its work board itself, nothing stacked above it.
-  // Finance's common screen, like Management's: the orders to check (its people in the left menu).
-  if (me.role === "finance") return <OrdersToCheck desk="finance" />;
+  // Finance's Home is the customizable Living Overview dashboard (1 lead card + up to 5 widgets);
+  // Orders to check lives inside Sales & Collections at /finance.
+  if (me.role === "finance") return <FinanceHome />;
   if (me.role === "dispatch") return <DispatchHome />;
   // The PAP officer's day is their patients' cases (the guarantee letter's road): Home is that list.
   if (me.role === "medrep" && me.channel?.code === "PAP")

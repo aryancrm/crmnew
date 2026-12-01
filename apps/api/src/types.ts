@@ -8375,7 +8375,7 @@ export type VendorItems = {
 
 export type BookChoices = {
   today: string;
-  vendors: { id: number; name: string; currency: string; paymentTerms: string | null }[];
+  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
   warehouses: { id: number; name: string }[];
   medicines: { id: number; name: string; sku: string | null; unit: string | null }[];
   accounts: string[];
@@ -8634,7 +8634,7 @@ export type LedgerChoices = {
   taxes: { id: number; name: string; pct: number; kind: "vat" | "withholding" | "other" }[];
   options: Record<string, string[]>;
   people: { id: number; name: string }[];
-  vendors: { id: number; name: string }[];
+  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
   next: { expense: string; journal: string; transfer: string; deposit: string; creditNote: string; refund: string };
   locks: { module: LockModule; lockDate: string }[];
 };
@@ -8725,6 +8725,7 @@ export type BankLineRow = {
   docKind: BookKind | null;
   reconciled: boolean;
   suggestions?: BankEntry[];
+  ruleMatch?: { id: number; name: string; pattern: string; direction: "out" | "in"; accountName: string } | null;
 };
 export type BankStatement = { account: string; view: string; counts: Record<string, number>; booksBalance: number; lines: BankLineRow[] };
 export type BankReconcileView = {
@@ -8936,6 +8937,68 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 /** `link` only when the email didn't go, for the Admin to pass on. */
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
+
+// ---- Smart OCR & AI Vision auto-fill (apps/api/src/ocr/)
+
+export type OcrDocKind =
+  | "bill"
+  | "expense"
+  | "payment_slip"
+  | "form_2307"
+  | "gl"
+  | "vendor_credit"
+  | "credit_note"
+  | "bank_statement";
+
+export type OcrProviderKind = "local_pdf" | "local_tesseract" | "local_text" | "gemini" | "openai";
+
+export type OcrResult = {
+  kind: OcrDocKind;
+  provider: OcrProviderKind;
+  aiConfigured: boolean;
+  confidence: "high" | "medium" | "low";
+  rawText: string;
+  party: {
+    id: number | null;
+    name: string | null;
+    tin: string | null;
+    matchBy: "tin" | "name" | "none";
+    defaultAtc: string | null;
+    defaultPurchaseType: string | null;
+    defaultVatKind: string | null;
+    currency: string | null;
+    paymentTerms: string | null;
+    suggestedMatches?: { id: number; name: string; tin: string | null; reason: string }[];
+  };
+  docNumber: string | null;
+  reference: string | null;
+  docDate: string | null;
+  dueDate: string | null;
+  subTotalCentavos: number | null;
+  vatCentavos: number | null;
+  ewtCentavos: number | null;
+  totalCentavos: number | null;
+  isPartialVat: boolean;
+  vatKind: "vat" | "zero" | "exempt" | "none" | null;
+  purchaseType: "other_goods" | "services" | "capital_goods" | "importation" | null;
+  atcCode: string | null;
+  supplierOrigin: "local" | "foreign";
+  paymentMethod: "bank" | "cash" | "check" | "ewallet" | "other" | null;
+  moneyAccountGuess: string | null;
+  glAgency: "pcso" | "dswd" | "ovp" | "op" | null;
+  patientName: string | null;
+  lines: {
+    description: string;
+    qty: number;
+    rateCentavos: number;
+    taxPct: number;
+    amountCentavos: number;
+    accountGuess: string | null;
+  }[];
+  bankRows: { date: string; description: string; reference: string | null; amount: number }[];
+  duplicate: { docId: number; kind: string; number: string; date: string } | null;
+  warnings: string[];
+};
 
 /** The Admin's accounts page (docs/PLAN.md 34): each login, who holds it, its security. */
 export type AdminAccount = {

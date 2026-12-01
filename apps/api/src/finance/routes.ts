@@ -10,6 +10,7 @@ import { tellCustomer } from "../online/tell";
 import type { ConfirmPaymentInput, PaymentInput, PaymentMethod, RefundInput } from "../types";
 import { financeBoard } from "./board";
 import { confirmGlMark, glMoneyList, markGlMoney, refuseGlMark } from "./gl";
+import { payReimbursements, payrollGlList, postPayrollGl, reimbursementsList } from "./automations";
 import { readCustomerCredit, useCredit } from "./credit";
 import { STAFF_METHODS } from "./rules";
 import {
@@ -44,13 +45,13 @@ const amount = z
   .number({ error: "Type the amount." })
   .int("Type the amount in pesos and centavos.")
   .positive("Type the amount.")
-  // What the amount columns hold (about 21.4 million pesos): beyond it a plain "too large".
-  .max(2_147_483_647, "That amount is too large.");
+  // Cap at 100 billion pesos (stored as centavos in bigint).
+  .max(100_000_000_000_00, "That amount is too large.");
 const method = z.enum(STAFF_METHODS as [string, ...string[]], { error: "Pick how it was paid." });
 
 const paymentInput = z.object({
   // Nothing in cash is allowed when tax was withheld or something deducted (a letter's shortfall let go).
-  amount: z.number({ error: "Type the amount." }).int("Type the amount in pesos and centavos.").min(0, "Type the amount.").max(2_147_483_647, "That amount is too large."),
+  amount: z.number({ error: "Type the amount." }).int("Type the amount in pesos and centavos.").min(0, "Type the amount.").max(100_000_000_000_00, "That amount is too large."),
   // A guarantee letter's order: who paid this, the agency or the patient (the rest of a short letter).
   payer: z.enum(["agency", "patient"]).nullish(),
   // Less than still owed (a part payment): the rest stays owed, or a guarantee letter's is let go
@@ -147,7 +148,7 @@ export function financeRoutes(
       c,
       z.object({
         payer: z.enum(["agency", "patient"], { error: "Say who paid it." }),
-        amount: z.number({ error: "Type the amount that came in." }).int().positive("Type the amount that came in.").max(2_147_483_647),
+        amount: z.number({ error: "Type the amount that came in." }).int().positive("Type the amount that came in.").max(100_000_000_000_00),
         paidOn: day,
         reference: optional(80),
         note: optional(300),
@@ -301,5 +302,39 @@ export function financeRoutes(
     const input = await readBody(c, z.object({ reason: optional(300) }));
     await removePayment(db, c.get("me"), idParam(c), input.reason ?? null);
     return c.json({ ok: true });
+  });
+
+  // Phase 2 automations: MedRep reimbursements payout + HR Payroll -> Books GL
+  app.get("/api/finance/reimbursements", async (c) => {
+    const view = c.req.query("view") === "paid" ? "paid" : "open";
+    return c.json(await reimbursementsList(db, c.get("me"), view));
+  });
+  app.post("/api/finance/reimbursements/pay", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        ids: z.array(z.number().int().positive()).min(1).max(200),
+        paidThrough: z.string().trim().min(1).max(120),
+        accountName: z.string().trim().min(1).max(120),
+        paidOn: day.optional(),
+        reference: optional(80),
+        note: optional(300),
+      }),
+    );
+    return c.json(await payReimbursements(db, c.get("me"), input));
+  });
+  app.get("/api/finance/payroll-gl", async (c) => c.json(await payrollGlList(db, c.get("me"))));
+  app.post("/api/finance/payroll-gl/:month/post", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        expenseAccount: z.string().trim().min(1).max(120),
+        payableAccount: z.string().trim().min(1).max(120),
+        taxAccount: z.string().trim().min(1).max(120),
+        contribAccount: z.string().trim().min(1).max(120),
+        date: day.optional(),
+      }),
+    );
+    return c.json(await postPayrollGl(db, c.get("me"), c.req.param("month"), input));
   });
 }

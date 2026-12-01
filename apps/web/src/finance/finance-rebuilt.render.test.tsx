@@ -10,11 +10,13 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { useLeavesTo } from "../app-switch";
 import { ME } from "../auth";
 import { DocListPage } from "../buying/docs";
 import { allItems, appsFor, type MenuItem, spaceFor } from "../menus";
 import { OrdersToCheck } from "../orders/board";
 import { GlMoneyPage } from "./gl";
+import { cleanPicks, DEFAULT_PICKS, FinanceHome, MAX_WIDGETS, placeWidgets } from "./home";
 import { FinanceLanes } from "./lanes";
 import { MyConfirmations } from "./my-confirmations";
 import { ByCustomer, movedTo, OLD_FINANCE_ADDRESSES, oldFinanceRoutes } from "./old-addresses";
@@ -62,55 +64,123 @@ const draw = (at: string, me: Me, data: [readonly unknown[], unknown][], page: R
 const OLD = ["/collect", "/owed", "/payments", "/finance/prepaid", "/refunds"];
 const line = (items: MenuItem[]) => items.map((one) => [one.label, one.to, one.badge ?? null]);
 
-describe("Finance's menu, the agreed shape (29 Nov)", () => {
-  it("is Finance's work top to bottom, each page once, no Money folder, Books and BIR & Tax after", () => {
+describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
+  it("starts on Dashboard and clusters Finance + Books + BIR into 5 workflow dropdowns", () => {
     const space = spaceFor(finance, "/");
-    expect(line(space.groups[0]?.items ?? [])).toEqual([
-      ["Orders to check", "/", "finance"],
+    expect(space.groups[0]?.items.map((one) => one.label)).toEqual([
+      "Dashboard",
+      "Sales & Collections",
+      "Purchases & Suppliers",
+      "Expenses & Payroll",
+      "Banking & Cash",
+      "Accounting & BIR",
+      "Team figures",
+    ]);
+    expect(space.groups[0]?.items[0]?.to).toBe("/");
+    expect(line(space.groups[0]?.items[1]?.children ?? [])).toEqual([
+      ["Orders to check", "/finance", "finance"],
       ["Money to collect", "/finance/collect", "latePayments"],
       ["Money received", "/finance/received", null],
       ["Invoices", "/invoices", null],
+      ["Credit notes", "/books/creditnotes", null],
       ["Guarantee letters", "/finance/gl", null],
       ["Refunds & returns", "/returns", "refunds"],
-      ["Bills to pay", "/purchases/bills?view=open", null],
-      ["Team figures", "/desk/team", null],
-      ["Books", "/books/home", null],
-      ["BIR & Tax", "/books/bir/readiness", null],
+      ["Customers", "/customers", null],
     ]);
-    // What it looks up stays as it was.
+    expect(space.groups[0]?.items[2]?.children?.map((one) => one.label)).toEqual([
+      "Purchase orders",
+      "Bills & EWT",
+      "Payments made",
+      "Vendor credits",
+      "Vendors",
+      "Items",
+    ]);
+    expect(space.groups[0]?.items[3]?.children?.map((one) => one.label)).toEqual([
+      "Operating expenses",
+      "MedRep reimbursements",
+      "Payroll to Books",
+    ]);
+    expect(space.groups[0]?.items[4]?.children?.map((one) => one.label)).toEqual([
+      "Banking overview",
+      "Bank statements & rules",
+      "Reconcile",
+      "Transfers",
+      "Deposits",
+    ]);
+    expect(space.groups[0]?.items[5]?.children?.map((one) => one.label)).toEqual([
+      "BIR readiness & TAMP",
+      "BIR returns & DAT",
+      "Form 2307 & SAWT",
+      "BIR tax settings",
+      "Chart of accounts",
+      "Manual journals",
+      "Financial reports",
+      "Transaction locking",
+    ]);
     expect(space.groups.find((group) => group.title === "Look up")?.items.map((one) => one.label)).toEqual(
-      expect.arrayContaining(["All orders", "Confirmations by this login", "Inventory", "Customers"]),
+      expect.arrayContaining(["All orders", "Confirmations by this login", "Inventory"]),
     );
     const every = allItems(space.groups.flatMap((group) => group.items));
     for (const old of OLD) expect(every.some((one) => one.to.split("?")[0] === old), old).toBe(false);
     expect(every.some((one) => /Prepaid|Due payments|Customers owe|Payments received|Refunds owed/.test(one.label))).toBe(false);
-    // The phone's bar: its first five, in short words.
-    expect((space.tabs ?? space.groups[0]?.items ?? []).slice(0, 5).map((one) => one.short ?? one.label)).toEqual([
+    // The phone's bar: five core shortcuts.
+    expect((space.tabs ?? []).slice(0, 5).map((one) => one.short ?? one.label)).toEqual([
+      "Home",
       "To check",
       "To collect",
-      "Received",
-      "Invoices",
-      "Letters",
+      "Bills",
+      "BIR",
     ]);
   });
 
-  it("is the same in the CEO's and the Admin's Finance app, its queue at /finance", () => {
+  it("shares the same domain-clustered folders in the CEO's and Admin's Finance app", () => {
     for (const me of [ceo, admin]) {
       const app = appsFor(me).find((one) => one.key === "finance");
-      expect(line(app?.groups[0]?.items ?? []), me.role).toEqual([
-        ["Orders to check", "/finance", "finance"],
-        ["Money to collect", "/finance/collect", null],
-        ["Money received", "/finance/received", null],
-        ["Invoices", "/invoices", null],
-        ["Guarantee letters", "/finance/gl", null],
-        ["Refunds & returns", "/returns", "refunds"],
-        ["Bills to pay", "/purchases/bills?view=open", null],
-        ["Finance team figures", "/desk/team?desk=finance", null],
+      expect(app?.groups[0]?.items.map((one) => one.label), me.role).toEqual([
+        "Dashboard",
+        "Sales & Collections",
+        "Purchases & Suppliers",
+        "Expenses & Payroll",
+        "Banking & Cash",
+        "Accounting & BIR",
+        "Finance team figures",
       ]);
-      expect(app?.groups[1]?.title).toBe("Books");
+      expect(app?.groups[0]?.items[0]?.to).toBe("/finance/overview");
       const every = allItems(spaceFor(me, "/").groups.flatMap((group) => group.items));
       for (const old of OLD) expect(every.some((one) => one.to.split("?")[0] === old), `${me.role} ${old}`).toBe(false);
     }
+  });
+});
+
+describe("Finance Living Overview dashboard (NABHI_FINANCE pattern, max 5 widgets)", () => {
+  it("caps customizable widgets to 5 and keeps a zero-gap 4-column Bento grid for every count 0..5", () => {
+    expect(MAX_WIDGETS).toBe(5);
+    expect(DEFAULT_PICKS).toHaveLength(5);
+    expect(cleanPicks(["ar", "ap", "cash", "banks", "bir_ready", "bir_dl", "bogus"])).toEqual([
+      "ar",
+      "ap",
+      "cash",
+      "banks",
+      "bir_ready",
+    ]);
+    const cols = { c1: 1, c2: 2, c4: 4 } as const;
+    for (let n = 0; n <= MAX_WIDGETS; n++) {
+      const placed = placeWidgets(DEFAULT_PICKS.slice(0, n));
+      const totalCols = cols[placed.lead] + placed.items.reduce((s, it) => s + cols[it.span], 0);
+      expect(totalCols % 4, `count=${n}`).toBe(0);
+    }
+  });
+
+  it("renders the Finance Living Overview with Edit my overview button, area tabs, and 5 default widgets", () => {
+    const html = draw("/", finance, [], <FinanceHome />);
+    const text = words(html);
+    expect(text).toContain("Edit my overview");
+    expect(text).toContain("Needs attention today");
+    expect(text).toContain("5/5 widgets");
+    expect(text).toContain("Owed by customers (AR)");
+    expect(text).toContain("Owed to suppliers (AP)");
+    expect(text).toContain("Bank & cash balances");
+    expect(text).toContain("BIR readiness & TAMP");
   });
 });
 
@@ -578,5 +648,27 @@ describe("pages named as Finance's menu names them", () => {
     const text = words(draw("/finance/mine", finance, [], <MyConfirmations />));
     expect(text).toMatch(/^Confirmations by this login \|/);
     expect(text).not.toContain("My confirmations");
+  });
+
+  it("shows no redirect (LeavesArrow) icon on /books/* links for Finance, CEO, or Admin", () => {
+    function Probe({ who }: { who: Me }) {
+      const leavesTo = useLeavesTo();
+      const space = who.role === "admin" ? appsFor(who).find((one) => one.key === "finance")! : spaceFor(who, "/");
+      const items = allItems(space.groups.flatMap((g) => g.items));
+      const booksTargets = items.filter((one) => one.to.startsWith("/books/"));
+      return <>{booksTargets.map((one) => `${one.to}:${leavesTo(one.to) ?? "same"}`).join("|")}</>;
+    }
+    for (const who of [finance, ceo, admin]) {
+      const out = draw("/", who, [], <Probe who={who} />);
+      expect(out, who.role).toContain("/books/bills?view=unpaid:same");
+      expect(out, who.role).not.toMatch(/\/books\/[^:]+:(?!same)/);
+    }
+  });
+
+  it("keeps Finance in its own sidebar even if a /purchases/* URL is opened", () => {
+    const sp = spaceFor(finance, "/purchases/orders");
+    expect(sp.key).toBe("desk");
+    expect(sp.label).toBe("Finance");
+    expect(allItems(sp.groups.flatMap((g) => g.items)).some((one) => one.to === "/transfers")).toBe(false);
   });
 });
