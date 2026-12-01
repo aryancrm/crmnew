@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { Customers } from "./customers";
+import { Customers, doctorLine } from "./customers";
 
 const person = (over: Partial<Me>): Me =>
   ({ id: 9, name: "Test Person", email: null, title: "", role: "medrep", roleLabel: "", channel: null, business: null, divisions: [], reportsTo: null, ...over }) as unknown as Me;
@@ -72,7 +72,7 @@ const words = (html: string) =>
 const draw = (me: Me, data: CustomerList) => {
   const queries = new QueryClient();
   queries.setQueryData(ME, me);
-  queries.setQueryData(["customers", "list", "", "", 1, false, "", "", "", ""], data);
+  queries.setQueryData(["customers", "list", "", "", 1, false, "", "", "", "", ""], data);
   return renderToString(
     <QueryClientProvider client={queries}>
       <MemoryRouter initialEntries={["/customers"]}>
@@ -134,7 +134,7 @@ describe("Management's customers (29 Nov, the office pages' check)", () => {
     const queries = new QueryClient();
     queries.setQueryData(ME, management);
     queries.setQueryData(
-      ["customers", "list", "", "", 1, true, "", "", "", ""],
+      ["customers", "list", "", "", 1, true, "", "", "", "", ""],
       officeList({ checkCounts: { hospital: 2, doctor: 3, patient: 6, drugstore: 1 }, total: 12 }),
     );
     const text = words(
@@ -150,5 +150,14 @@ describe("Management's customers (29 Nov, the office pages' check)", () => {
     expect(text).toContain("Customers a seller added, of every kind. Their orders go through meanwhile");
     // The box over the list still counts every customer, apart.
     expect(text).toContain("Customers | 39 |");
+  });
+});
+
+describe("a patient's doctor in words (30 Nov)", () => {
+  it("says who sent or dispensed to them, Dr. once, or that there is no doctor yet", () => {
+    expect(doctorLine({ id: 4, name: "Dr. Ana Cruz", way: "referral" })).toBe("Referred by Dr. Ana Cruz");
+    expect(doctorLine({ id: null, name: "Ana Zoho", way: "dispense" })).toBe("Dispensed by Dr. Ana Zoho");
+    expect(doctorLine({ id: 5, name: "Ben Uy", way: null })).toBe("Dr. Ben Uy");
+    expect(doctorLine(null)).toBe("No doctor yet");
   });
 });

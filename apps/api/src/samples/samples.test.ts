@@ -85,9 +85,10 @@ describe("samples and gifts", () => {
     expect((await post("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 0 }] })).status).toBe(400);
     const asked = (await ok("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 30 }], note: "For the oncology launch" })) as { id: number; code: string };
     expect(asked.code).toMatch(/^SRQ-/);
-    // Only the rep's lead (or the CEO, the Admin) decides; the stock desk can't issue before.
+    // Only the rep's lead (or Management, standing in) decides; the CEO looks and the Admin acts only
+    // through an account (PLAN 35); the stock desk can't issue before.
     expect((await post("ryan", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
-    expect((await post("sarla", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
+    expect((await post("naresh", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
     expect((await post("marco", `/api/samples/requests/${asked.id}/issue`)).status).toBe(409);
     expect((await post("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: false })).status).toBe(400);
     await ok("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: true });

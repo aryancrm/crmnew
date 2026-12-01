@@ -10,7 +10,7 @@ import { peopleUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
 import { seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -80,7 +80,7 @@ export function refuseOffice(me: Me): void {
 }
 
 function mustVisit(me: Me) {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Visits are made by MedReps and their team leads.");
   refuseOffice(me);
 }
@@ -148,7 +148,7 @@ export async function fieldDay(
       done: visits.filter((one) => one.status === "done").length,
       skipped: visits.filter((one) => one.status === "skipped").length,
     },
-    can: { work: person.id === me.id && FIELD_ROLES.includes(me.role) && !me.viewedBy },
+    can: { work: person.id === me.id && FIELD_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 

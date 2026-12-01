@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 export async function seedB2cTeam(db: Database, password: string): Promise<boolean> {
@@ -21,7 +21,7 @@ export async function seedB2cTeam(db: Database, password: string): Promise<boole
     sql`insert into org_unit (name, kind, parent_id, channel_id, sort)
       values ('B2C Sales Coaching', 'team', ${telesales.id}, (select id from channel where code = 'ONLINE'), 1) returning id::int as id`,
   );
-  const added = await addPerson(db, ceo, {
+  const added = await addPerson(db, asHr(ceo), {
     name: "Mae",
     email: "mae@2mg.test",
     password,

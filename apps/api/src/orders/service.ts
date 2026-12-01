@@ -26,6 +26,7 @@ import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inv
 import { notify } from "../notify/service";
 import { PAP_CHANNEL, reliefPrice, SOURCE_LABEL } from "../online/rules";
 import { creditedTo, inForce, loginDomain } from "../org/service";
+import { doctorHqs, orderDoctorHq } from "../customers/doctor-hqs";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { releaseOrderPoints } from "../points/service";
 import { releaseReservationOf } from "../points/website";
@@ -729,7 +730,9 @@ function findingsOf(
   if (customer.review === "to_review")
     found.push({
       kind: "customer",
-      short: "Not checked yet",
+      // Says whose check it is (1 Dec, the order walk: "Prescription · ID · Not checked yet" read
+      // as if the papers were waiting after they were checked).
+      short: "Customer not checked",
       decide: customer.returning
         ? "the customer's details, not checked yet"
         : "a new customer, details not checked yet",
@@ -1723,7 +1726,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         ${SHOWN_CHANNEL} as channel, a.name as area,
         o.payment_terms as "paymentTerms", o.payment_days::int as "paymentDays",
         o.delivery_address as "deliveryAddress", o.receiver, o.receiver_phone as "receiverPhone", o.note,
-        o.customer_po as "customerPo", o.invoice_from as "invoiceFrom", o.doctor_id::int as "doctorId", doc.name as doctor,
+        o.customer_po as "customerPo", o.invoice_from as "invoiceFrom", o.doctor_id::int as "doctorId", doc.name as doctor, o.doctor_area_id::int as "doctorAreaId",
         ${day("o.expected_on")} as "expectedOn", o.warehouse_id::int as "warehouseId", w.name as warehouse,
         o.held_from as "heldFrom", ${iso("o.submitted_at")} as "submittedAt", ${iso("o.approved_at")} as "approvedAt",
         approver.name as "approvedBy", c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
@@ -2586,20 +2589,41 @@ export async function placeOrder(
       : letterPatient
         ? { terms: "cod" as PaymentTerms, days: null }
         : { terms: customer.paymentTerms, days: customer.paymentDays });
-  const [placer] = await rows<{
-    name: string;
-    division: string | null;
-    channelCode: string | null;
-    area: string | null;
-    title: string | null;
-    seatDivisions: string[] | null;
-  }>(
-    db,
-    // The division and area are the MedRep's whose order it is (a team lead ordering for Ryan
-    // books it under Ryan's channel and area), else the placer's own.
-    sql`select p.name, ch.division, ch.code as "channelCode", a.name as area, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
-      from person p left join channel ch on ch.id = p.channel_id left join area a on a.id = p.area_id where p.id = ${holder?.id ?? me.id}`,
-  );
+  const personOf = async (personId: number) =>
+    (
+      await rows<{
+        name: string;
+        division: string | null;
+        channelCode: string | null;
+        channelId: number | null;
+        area: string | null;
+        areaId: number | null;
+        role: string;
+        title: string | null;
+        seatDivisions: string[] | null;
+      }>(
+        db,
+        // The division and area are the MedRep's whose order it is (a team lead ordering for Ryan
+        // books it under Ryan's channel and area), else the placer's own.
+        sql`select p.name, ch.division, ch.code as "channelCode", p.channel_id::int as "channelId", a.name as area,
+            p.area_id::int as "areaId", p.role, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
+          from person p left join channel ch on ch.id = p.channel_id left join area a on a.id = p.area_id where p.id = ${personId}`,
+      )
+    )[0];
+  const taker = await personOf(holder?.id ?? me.id);
+  // The doctor's HQ (Aryan, 30 Nov: the HQ is the base): an order through a doctor counts for the
+  // person who holds the HQ he sat in (one of his; the placer's when it is one of his, else his own),
+  // whichever MedRep takes it; the Online desk keeps its own sales. The database's order_seat() gives
+  // the order that HQ's seat.
+  const doctorFor = input.doctorId ?? (customer.kind === "doctor" ? customer.id : null);
+  const doctorArea =
+    doctorFor && taker?.role !== "online" ? await orderDoctorHq(db, doctorFor, input.doctorAreaId, taker?.areaId ?? null) : null;
+  const doctorHq = doctorArea && doctorFor ? ((await doctorHqs(db, doctorFor)).find((one) => one.areaId === doctorArea) ?? null) : null;
+  // The order is the HQ person's (whose order it is); whoever took it stays as who placed it. An HQ
+  // nobody holds keeps the taker, and the sale goes to the lead above the seat (order_seat()).
+  const whoseId = doctorHq?.holderId ?? holder?.id ?? me.id;
+  const placer = whoseId === (holder?.id ?? me.id) ? taker : await personOf(whoseId);
+  const whoseChannel = doctorHq?.holderId ? (placer?.channelId ?? null) : (holder?.channelId ?? own?.channelId ?? null);
   // The order's Division starts as its person's own and may be any (Aryan, 19 Nov, evening: "the
   // MedRep's screen universal, as the hub's: a hospital MedRep who gets a prescription order
   // picks that Division and its fields follow"). Whatever its Division, the order counts for its
@@ -2611,14 +2635,16 @@ export async function placeOrder(
   // or a lead for one of their people, orders in that account's Divisions; another Division's order
   // is placed from an account of that Division (Add another account, then switch). Management, the
   // Admin and the CEO still pick any.
-  if (division && ownDivisions.length && !["management", "admin", "ceo"].includes(me.role) && !ownDivisions.includes(division))
+  // An order through a doctor is his HQ person's, in their Division (30 Nov), whatever account took it.
+  const hqPerson = Boolean(doctorHq?.holderId) && whoseId !== (holder?.id ?? me.id);
+  if (!hqPerson && division && ownDivisions.length && !["management", "admin", "ceo"].includes(me.role) && !ownDivisions.includes(division))
     throw new Refusal(
       400,
       "invalid",
       `This account's orders count for ${ownDivisions.join(" or ")}. For ${division}, switch to an account of that Division.`,
       "division",
     );
-  const orderDivision = division ?? ownDivisions[0] ?? null;
+  const orderDivision = hqPerson ? (ownDivisions[0] ?? division ?? null) : (division ?? ownDivisions[0] ?? null);
   // The Sub-division and Headquarter as the form sent them (the hub's rule, 19 Nov), else: their
   // own Division's from where they sit, as before; another Division's by the hub's rule (never the
   // person's own place on another Division's order, the hub's slip).
@@ -2629,7 +2655,7 @@ export async function placeOrder(
   // its first; a guarantee letter's fixed one. A place-less account's pick, and Management's, the
   // Admin's and the CEO's, stay as sent.
   const seller = !["management", "admin", "ceo"].includes(me.role) && orderDivision !== null && ownDivisions.includes(orderDivision);
-  const mine = seller ? (await assignmentsOf(db, holder?.id ?? me.id, today)).filter((one) => one.division === orderDivision) : [];
+  const mine = seller ? (await assignmentsOf(db, whoseId, today)).filter((one) => one.division === orderDivision) : [];
   const asked = clean(input.subDivision);
   const accountSub = !seller
     ? ""
@@ -2650,7 +2676,12 @@ export async function placeOrder(
           ? subDivisionOfArea(orderDivision, placer?.area, placer?.title)
           : (rule?.sub ?? null)));
   const ownHq = rule?.ownHq && placer?.area && orderDivision !== null && ownDivisions.includes(orderDivision);
-  const headquarter = ownHq && placer?.area ? hqOf(placer.area, placer.name) : (clean(input.headquarter) ?? (rule?.hq || null));
+  // An order through a doctor names his HQ, whose person it counts for (30 Nov).
+  const headquarter = doctorHq
+    ? hqOf(doctorHq.area, doctorHq.holder)
+    : ownHq && placer?.area
+      ? hqOf(placer.area, placer.name)
+      : (clean(input.headquarter) ?? (rule?.hq || null));
   const status: OrderStatus = manages ? afterApproval(terms.terms) : "pending_approval";
 
   return db.transaction(async (tx) => {
@@ -2660,8 +2691,8 @@ export async function placeOrder(
           delivery_address, receiver, receiver_phone, note, expected_on, customer_po, invoice_from, doctor_id, total, submitted_at,
           approved_at, approved_by, warehouse_id, lead_id, delivery_fee, division, sub_division, payment_term,
           no_proof_reason, no_proof_note, patient_order, patient_name, relief_kind, relief_id_no, relief_name,
-          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at)
-        values (${customer.id}, ${holder?.id ?? me.id}, ${me.id}, ${holder?.channelId ?? own?.channelId ?? null}, ${status},
+          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at, doctor_area_id)
+        values (${customer.id}, ${whoseId}, ${me.id}, ${whoseChannel}, ${status},
           ${terms.terms}, ${terms.days}, ${("payBy" in terms ? terms.payBy : null) ?? null},
           ${clean(input.deliveryAddress) ?? withCity(customer.address, customer.city)},
           ${clean(input.receiver)}, ${clean(input.receiverPhone)}, ${clean(input.note)}, ${input.expectedOn || null}, ${clean(input.customerPo)}, ${OWN}, ${input.doctorId ?? null}, ${total}, now(),
@@ -2672,7 +2703,8 @@ export async function placeOrder(
           ${relief?.kind ?? null}, ${relief?.idNo ?? null}, ${relief?.name ?? null},
           ${input.source ?? null}, ${clean(input.stockReason)}, ${type}, ${headquarter}, ${clean(input.noRxReason)},
           ${clean(input.glNumber)}, ${input.glAmount ?? null},
-          ${clean(input.glNumber) || input.glAmount != null ? me.id : null}, ${clean(input.glNumber) || input.glAmount != null ? sql`now()` : null})
+          ${clean(input.glNumber) || input.glAmount != null ? me.id : null}, ${clean(input.glNumber) || input.glAmount != null ? sql`now()` : null},
+          ${doctorArea})
         returning id::int as id`,
     );
     const id = made?.id as number;
@@ -3417,6 +3449,30 @@ export async function reviseOrder(
           updated_at = now()
         where id = ${id}`,
     );
+    // Fixed and placed again with its doctor (or where he sat) changed: it counts for the HQ he sat
+    // in, as a new order does (30 Nov, the HQ is the base); the Online desk keeps its own sales.
+    if (by === "medrep") {
+      const [placed] = await rows<{ doctor: number | null; role: string; areaId: number | null }>(
+        tx,
+        sql`select coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end)::int as doctor, p.role, p.area_id::int as "areaId"
+          from sales_order o join customer c on c.id = o.customer_id join person p on p.id = o.medrep_id where o.id = ${id}`,
+      );
+      const area =
+        placed?.doctor && placed.role !== "online" ? await orderDoctorHq(tx, placed.doctor, input.doctorAreaId, placed.areaId) : null;
+      if (area && placed?.doctor) {
+        const hq = (await doctorHqs(tx, placed.doctor)).find((one) => one.areaId === area);
+        await tx.execute(
+          sql`update sales_order set doctor_area_id = ${area},
+              seat_id = coalesce((select s.id from seat s where s.area_id = ${area} and s.active order by s.id limit 1), seat_id),
+              medrep_id = coalesce(${hq?.holderId ?? null}::bigint, medrep_id),
+              channel_id = coalesce((select p.channel_id from person p where p.id = ${hq?.holderId ?? null}::bigint), channel_id),
+              covered = ${!hq?.holderId},
+              cover_lead_id = case when ${!hq?.holderId} then (select s.boss_id from seat s where s.area_id = ${area} and s.active order by s.id limit 1) end,
+              headquarter = coalesce(${hq ? hqOf(hq.area, hq.holder) : null}, headquarter)
+            where id = ${id}`,
+        );
+      }
+    }
     if (by === "management") {
       if (!changes.length) throw new Refusal(400, "invalid", "Nothing was changed.", "answer");
       await saveVersion(tx, id, "changed", me, answer);
@@ -3726,9 +3782,9 @@ export async function approveCheck(db: Database, me: Me, orderId: number, key: s
 }
 
 /** Who writes a guarantee letter's number and the amount it grants: PAP, whose work the letter is
- *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"), and the
- *  Admin. The order page shows its Change to them only. */
-const writesGl = (me: Me) => me.role === "admin" || me.channel?.code === PAP_CHANNEL;
+ *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"); the Admin
+ *  only by acting through a PAP account (PLAN 35). The order page shows its Change to them only. */
+const writesGl = (me: Me) => me.channel?.code === PAP_CHANNEL;
 
 /** A guarantee letter's number and the amount the agency approves for our quotation (Aryan, 19 Nov:
  *  "we don't know it before; at the end we write what we got"). Written by PAP once the letter is in

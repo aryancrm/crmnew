@@ -25,7 +25,7 @@ import type {
   Me,
   TransferInput,
 } from "../types";
-import { accountNamed, LEDGER_ROLES } from "./accounts";
+import { accountNamed, LEDGER_ROLES, LEDGER_WRITE_ROLES } from "./accounts";
 import { saveDocBirTaxMeta } from "../bir/doc-tax";
 import { ownCompanyCode, ownCompanyName } from "../companies/context";
 import { day, insertLines, link, linesOf, nextNumber } from "./actions";
@@ -204,7 +204,7 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
 /** An expense (Zoho's Record Expense): one or more accounts, paid through a bank, cash, card or an
  *  employee (Employee Reimbursements), with Zoho's own fields. Its tax goes to Tax Payable. */
 export async function createExpense(db: Database, me: Me, input: BookExpenseInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "record an expense");
+  allow(me, LEDGER_WRITE_ROLES, "record an expense");
   return db.transaction((tx) => insertExpenseTx(tx, me, input));
 }
 
@@ -277,7 +277,7 @@ export async function insertExpenseTx(tx: Runner, me: Me, input: BookExpenseInpu
 /** A manual journal: debits equal credits, every line on an account of the chart; a draft posts
  *  nothing until it is published; a reverse date makes the opposite journal on that day. */
 export async function createJournal(db: Database, me: Me, input: JournalInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "make a journal");
+  allow(me, LEDGER_WRITE_ROLES, "make a journal");
   return db.transaction((tx) => insertJournalTx(tx, me, input));
 }
 
@@ -364,7 +364,7 @@ async function reverseJournal(tx: Runner, me: Me, id: number, on: string): Promi
 
 /** A draft journal published: from now it counts (and its reversal is made, if it has a day). */
 export async function publishJournal(db: Database, me: Me, id: number): Promise<void> {
-  allow(me, LEDGER_ROLES, "publish a journal");
+  allow(me, LEDGER_WRITE_ROLES, "publish a journal");
   await db.transaction(async (tx) => {
     const [doc] = await rows<{ status: string; date: string; reverseOn: string | null }>(
       tx,
@@ -382,7 +382,7 @@ export async function publishJournal(db: Database, me: Me, id: number): Promise<
 
 /** Money moved from one bank, cash or card account to another. */
 export async function createTransfer(db: Database, me: Me, input: TransferInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "move money between accounts");
+  allow(me, LEDGER_WRITE_ROLES, "move money between accounts");
   return db.transaction(async (tx) => {
     const date = day(input.date, "date") as string;
     await assertOpen(tx, "transfer_fund", date);
@@ -409,7 +409,7 @@ export async function createTransfer(db: Database, me: Me, input: TransferInput)
 /** Money into a bank from somewhere that is not a customer: other income, interest, the owner's
  *  contribution (an income or equity account). */
 export async function createDeposit(db: Database, me: Me, input: DepositInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "record a deposit");
+  allow(me, LEDGER_WRITE_ROLES, "record a deposit");
   return db.transaction(async (tx) => {
     const date = day(input.date, "date") as string;
     await assertOpen(tx, "deposit", date);
@@ -440,7 +440,7 @@ export async function createDeposit(db: Database, me: Me, input: DepositInput): 
  *  they no longer owe. It is put on their invoices, used on a CRM invoice as their credit, or
  *  refunded. */
 export async function createCreditNote(db: Database, me: Me, input: CreditNoteInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "make a credit note");
+  allow(me, LEDGER_WRITE_ROLES, "make a credit note");
   return db.transaction(async (tx) => {
     const date = day(input.date, "date") as string;
     await assertOpen(tx, "credit_note", date);
@@ -480,7 +480,7 @@ export async function createCreditNote(db: Database, me: Me, input: CreditNoteIn
 
 /** Money given back to a customer from a credit note's (or a payment's) unused amount, out of a bank. */
 export async function refundCredit(db: Database, me: Me, id: number, input: CreditRefundInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "refund a customer");
+  allow(me, LEDGER_WRITE_ROLES, "refund a customer");
   return db.transaction(async (tx) => {
     const [credit] = await rows<{ id: number; kind: string; number: string; customerId: number; party: string; balance: number; status: string }>(
       tx,
@@ -532,7 +532,7 @@ const ACCOUNT_TYPES = [
 ];
 
 export async function createAccount(db: Database, me: Me, input: AccountInput): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "add an account");
+  allow(me, LEDGER_WRITE_ROLES, "add an account");
   const name = clean(input.name);
   if (!name) throw new Refusal(400, "invalid", "Type the account's name.", "name");
   if (!ACCOUNT_TYPES.includes(input.type)) throw new Refusal(400, "invalid", "Pick the account type.", "type");
@@ -557,7 +557,7 @@ export async function createAccount(db: Database, me: Me, input: AccountInput): 
 /** Changes an account: code, description and parent any time; the name only while nothing is on
  *  it (documents name their accounts); inactive keeps its history but takes it out of the forms. */
 export async function updateAccount(db: Database, me: Me, id: number, input: Partial<AccountInput> & { active?: boolean }): Promise<void> {
-  allow(me, LEDGER_ROLES, "change an account");
+  allow(me, LEDGER_WRITE_ROLES, "change an account");
   await db.transaction(async (tx) => {
     const [account] = await rows<{ name: string; type: string }>(tx, sql`select name, type from book_account where id = ${id} for update`);
     if (!account) throw new Refusal(404, "not_found", "That account is not in the chart.");
@@ -599,7 +599,7 @@ export async function bookLocks(db: Database, me: Me): Promise<BookLocks> {
 }
 
 export async function setLock(db: Database, me: Me, module: string, input: { lockDate: string; reason?: string | null }): Promise<void> {
-  allow(me, LEDGER_ROLES, "lock the books");
+  allow(me, LEDGER_WRITE_ROLES, "lock the books");
   if (!LOCK_MODULES.includes(module as LockModule)) throw new Refusal(404, "not_found", "No such module.");
   const date = day(input.lockDate, "lockDate") as string;
   if (date > todayManila()) throw new Refusal(400, "invalid", "Lock up to today at most.", "lockDate");
@@ -613,7 +613,7 @@ export async function setLock(db: Database, me: Me, module: string, input: { loc
 }
 
 export async function unlock(db: Database, me: Me, module: string, input: { reason: string }): Promise<void> {
-  allow(me, LEDGER_ROLES, "unlock the books");
+  allow(me, LEDGER_WRITE_ROLES, "unlock the books");
   const reason = clean(input.reason);
   if (!reason) throw new Refusal(400, "invalid", "Say why it is unlocked.", "reason");
   await db.transaction(async (tx) => {

@@ -118,7 +118,7 @@ describe("the town list and whose holiday it is", () => {
 });
 
 describe("HR's holidays", () => {
-  it("adds a town's and a province's holiday; the CEO reads and changes too; nobody else", async () => {
+  it("adds a town's and a province's holiday; the CEO reads; only HR changes (1 Dec)", async () => {
     const cebu = { day: D[0], name: "Cebu City Charter Day", kind: "special", province: "Cebu", town: "Cebu City" };
     expect((await send("ryan", "/api/hr/holidays", cebu)).status).toBe(403);
     expect((await send("daniel", "/api/hr/holidays", cebu)).status).toBe(403);
@@ -128,7 +128,9 @@ describe("HR's holidays", () => {
     expect((await send("helen", "/api/hr/holidays", cebu)).status).toBe(200);
     expect((await send("helen", "/api/hr/holidays", cebu)).status).toBe(409);
     const metro = { day: D[1], name: "Metro day", kind: "special", province: "Metro Manila" };
-    expect((await send("admin", "/api/hr/holidays", metro)).status).toBe(200);
+    // The Admin adds none as itself (docs/PLAN.md 34): only by acting through HR's account.
+    expect((await send("admin", "/api/hr/holidays", metro)).status).toBe(403);
+    expect((await send("helen", "/api/hr/holidays", metro)).status).toBe(200);
     // A national day is one a day: a local one can't sit on it.
     const [national] = await rows<{ day: string }>(
       db,
@@ -141,7 +143,8 @@ describe("HR's holidays", () => {
     const year = (D[0] as string).slice(0, 4);
     expect((await get("ryan", `/api/hr/holidays?year=${year}`)).status).toBe(403);
     const all = await read<HolidayYear>("naresh", `/api/hr/holidays?year=${year}`);
-    expect(all.can.change).toBe(true);
+    expect(all.can.change).toBe(false);
+    expect((await send("naresh", "/api/hr/holidays", { ...metro, day: D[2] })).status).toBe(403);
     expect((await get("daniel", `/api/hr/holidays?year=${year}`)).status).toBe(403);
     expect(all.holidays.some((one) => one.scope === "national")).toBe(true);
     const town = await read<HolidayYear>(
@@ -266,11 +269,11 @@ describe("the CEO and the Admin mark the month's holidays (Aryan, 29 Nov)", () =
     expect(await ryanDay()).toMatchObject({ kind: "work", absent: true });
     expect(await calendar()).not.toContain(day);
 
-    // The CEO presses the day on the month's calendar and names it: the company's (national) holiday.
-    const marked = await send("naresh", "/api/hr/holidays", { day, name: "Company day off", kind: "special", province: null, town: null });
+    // HR presses the day on the month's calendar and names it: the company's (national) holiday.
+    const marked = await send("helen", "/api/hr/holidays", { day, name: "Company day off", kind: "special", province: null, town: null });
     expect(marked.status).toBe(200);
     const { id } = (await marked.json()) as { id: number };
-    const year = await read<HolidayYear>("naresh", `/api/hr/holidays?year=${day.slice(0, 4)}`);
+    const year = await read<HolidayYear>("helen", `/api/hr/holidays?year=${day.slice(0, 4)}`);
     expect(year.holidays.find((one) => one.id === id && one.scope === "national")).toMatchObject({ day, name: "Company day off" });
     // Not a working day anywhere: the person's attendance (a holiday, never absent), the desks'
     // clock (no office minute that day, in SQL and on every screen's clock), the scorecards.
@@ -279,12 +282,14 @@ describe("the CEO and the Admin mark the month's holidays (Aryan, 29 Nov)", () =
     expect(await calendar()).toContain(day);
     expect((await holidaysIn(db, day, day)).has(day)).toBe(true);
     // Marked once: a second press on the same day says so.
-    expect((await send("admin", "/api/hr/holidays", { day, name: "Again", kind: "special" })).status).toBe(409);
-    // Nobody else marks or unmarks.
+    expect((await send("helen", "/api/hr/holidays", { day, name: "Again", kind: "special" })).status).toBe(409);
+    // Nobody else marks or unmarks: not a MedRep, and not the Admin or the CEO as themselves (1 Dec).
     expect((await send("ryan", `/api/hr/holidays/national/${id}/archive`, {})).status).toBe(403);
+    expect((await send("admin", `/api/hr/holidays/national/${id}/archive`, {})).status).toBe(403);
+    expect((await send("naresh", `/api/hr/holidays/national/${id}/archive`, {})).status).toBe(403);
 
-    // The Admin unmarks it (archived, kept): the day counts again everywhere.
-    expect((await send("admin", `/api/hr/holidays/national/${id}/archive`, { note: "Not a day off after all" })).status).toBe(200);
+    // HR unmarks it (archived, kept): the day counts again everywhere.
+    expect((await send("helen", `/api/hr/holidays/national/${id}/archive`, { note: "Not a day off after all" })).status).toBe(200);
     expect(await clockMinutes()).toBe(working);
     expect(await calendar()).not.toContain(day);
     expect(await ryanDay()).toMatchObject({ kind: "work", absent: true });
@@ -292,7 +297,7 @@ describe("the CEO and the Admin mark the month's holidays (Aryan, 29 Nov)", () =
     const [kept] = await rows<{ n: number }>(db, sql`select count(*)::int as n from holiday where id = ${id} and not active`);
     expect(kept?.n).toBe(1);
     // And it can be marked again.
-    expect((await send("naresh", "/api/hr/holidays", { day, name: "Company day off", kind: "regular" })).status).toBe(200);
+    expect((await send("helen", "/api/hr/holidays", { day, name: "Company day off", kind: "regular" })).status).toBe(200);
     expect(await clockMinutes()).toBe(0);
   });
 });

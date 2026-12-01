@@ -57,6 +57,19 @@ beforeAll(async () => {
 });
 
 describe("more than one account on one browser", () => {
+  it("adds another department's account from the page in use: it opens in its own department (1 Dec)", async () => {
+    const one = browser();
+    expect((await one.post("/api/auth/login", { email: "naresh@2mg.test", password: PASSWORD, workspace: "ceo" })).status).toBe(200);
+    // The CEO adds HR's login on the CEO's page: added, not refused as "no access to CEO".
+    const added = await one.post("/api/auth/login", { email: "helen@2mg.test", password: PASSWORD, workspace: "ceo", add: true });
+    expect(added.status).toBe(200);
+    expect((await meOf(one)).role).toBe("hr");
+    expect((await accountsOf(one)).accounts.map((a) => a.name).sort()).toEqual(["Helen", "Naresh"]);
+    // A plain sign-in on the wrong department's page is still refused.
+    const other = browser();
+    expect((await other.post("/api/auth/login", { email: "helen@2mg.test", password: PASSWORD, workspace: "ceo" })).status).toBe(403);
+  });
+
   it("adds an account with its own login, keeps the one in use, and switches without a password", async () => {
     const one = browser();
     expect((await signIn(one, "ryan")).status).toBe(200);

@@ -114,6 +114,11 @@ export type Me = {
   works?: SeatWorks | null;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
+  /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):
+   *  when it ends, at the latest (a day), and how long idle ends it. */
+  acting?: { since: string; endsBy: string; idleMinutes: number } | null;
+  /** The session, for the activity log (the server's own; never a secret). */
+  sessionId?: number;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
   /** A desk's shared screen (Management, Finance or Dispatch), opened with the desks' common
@@ -289,6 +294,9 @@ export type MedicineDetail = {
   warehouses: Warehouse[];
   buyerTypes: { key: BuyerType; label: string }[];
   medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number };
+  /** The low-stock level that counts (1 Dec): the one typed (medicine.reorderLevel), else worked out
+   *  from its sales, 45 days of the last 90 days' deliveries; 0 when neither. */
+  levelNow?: number;
   status: StockStatus;
   total: number;
   /** On placed orders not packed yet, and what is left free to sell (never under zero). */
@@ -614,6 +622,19 @@ export type CustomerRow = {
   /** Of it, past its due day. */
   overdue: number;
   creditLimit: number | null;
+  /** A patient's doctor (Aryan, 30 Nov: the hub's Clients Directory had every patient in one list;
+   *  ours says on each patient who sent or dispensed to them): the doctor of their latest order
+   *  through a doctor, here or in Zoho's history, and the way it came. None for other kinds. */
+  doctor?: { id: number | null; name: string; way: "referral" | "dispense" | null } | null;
+  /** A patient's prescription on file (their papers, or one attached to any of their orders). */
+  rx?: boolean;
+  /** A patient's refill, as Patients' refills reads it (the same rule): on time ("ok"), soon, due,
+   *  late, at risk, lost; none with no order in two years (the Directory's Patients, 30 Nov). */
+  refill?: "ok" | ReorderState | null;
+  /** What a patient bought in the 12 months (their own orders here and in Zoho), centavos. */
+  year?: number;
+  /** A patient's guarantee-letter agency (DSWD, PCSO…) on their latest letter order. */
+  agency?: string | null;
 };
 
 export type CustomerList = {
@@ -643,6 +664,10 @@ export type CustomerInput = {
   email?: string | null;
   address?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (PSGC codes, 30 Nov, places phase B); when a
+   *  town is picked, `city` is its name. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   specialty?: string | null;
   worksAt?: number | null;
   licenceNo?: string | null;
@@ -691,6 +716,10 @@ export type CustomerDetail = {
   customer: Required<Omit<CustomerInput, "worksAt">> & {
     id: number;
     code: string;
+    /** The picked barangay's name (null when none is picked). */
+    barangay: string | null;
+    /** Its HQ comes from the map: its town lies in a territory (doctors and hospitals, 30 Nov). */
+    byMap: boolean;
     worksAtId: number | null;
     worksAt: string | null;
     area: string | null;
@@ -920,6 +949,8 @@ export type OrderFinding = {
 export type Approvers = {
   people: { id: number; name: string; title: string | null; unit: string | null; approves: string[] | null }[];
   divisions: string[];
+  /** HR sets it; the CEO reads it (docs/PLAN.md 35). */
+  can: { change: boolean };
 };
 
 /** Management asking up on an order (a Team Lead or the Business Mentor), and the answer. */
@@ -1264,6 +1295,10 @@ export type OrderInput = {
   invoiceFrom?: InvoiceFrom;
   /** The doctor behind the order, if any (a doctor customer). */
   doctorId?: number | null;
+  /** Where the doctor saw the patient (one of his HQs) when he sits in more than one: the order
+   *  counts for that HQ's person (Aryan, 30 Nov). Left out: the placer's HQ when it is one of his,
+   *  else his own. */
+  doctorAreaId?: number | null;
   /** The switch at the top of the order form: send it to Management and to Finance before
    *  Dispatch. Left out: both (as before). Management checks it anyway when the system finds
    *  something wrong on it. */
@@ -1502,6 +1537,8 @@ export type OrderDetail = {
     invoiceFromLabel: string;
     doctorId: number | null;
     doctor: string | null;
+    /** The doctor's HQ the order counts for (30 Nov): where he saw the patient. */
+    doctorAreaId: number | null;
     warehouseId: number | null;
     warehouse: string | null;
     heldFrom: OrderStatus | null;
@@ -2595,6 +2632,10 @@ export type LeadCase = {
     phone: string | null;
     email: string | null;
     city: string | null;
+    townCode: string | null;
+    barangayCode: string | null;
+    /** The picked barangay's name. */
+    barangay: string | null;
     address: string | null;
     customerId: number | null;
     assignedTo: number | null;
@@ -2753,6 +2794,10 @@ export type LeadInput = {
   phone?: string | null;
   email?: string | null;
   city?: string | null;
+  /** The town and barangay picked from the PSA's list (30 Nov, places phase B); a picked town names
+   *  `city`. Left out: the place stays as it was. */
+  townCode?: string | null;
+  barangayCode?: string | null;
   address?: string | null;
   road?: LeadRoad;
   agency?: GlAgency | null;
@@ -3982,8 +4027,6 @@ export type OrgTree = {
     /** Customers in it. */
     customers: number;
   }[];
-  /** Team leads' asks for a new person or seat, open ones first. */
-  requests: SeatRequest[];
   modules: { value: Role; label: string }[];
   can: { change: boolean };
 };
@@ -4341,64 +4384,6 @@ export type MessageInput = {
   announcement?: boolean;
   title?: string | null;
   body: string;
-};
-
-/** A team lead's ask for a new person (or an empty seat) in their team. */
-export type SeatRequest = {
-  id: number;
-  /** A new person (or empty seat), a new region (a team under the lead's), or a new area. */
-  kind: "seat" | "region" | "area";
-  unitId: number;
-  unit: string;
-  /** The seat's work (a person's ask only). */
-  module: Role | null;
-  /** The seat's title, or the new region's or area's name. */
-  title: string;
-  /** Who leads the new region (one of the team, keeping their seat). */
-  leadPerson: string | null;
-  /** Which seat gets the new area ("Ryan (MedRep · NCR 1)"). */
-  forSeat: string | null;
-  area: string | null;
-  newArea: { name: string; cities: string[] } | null;
-  personName: string | null;
-  personPhone: string | null;
-  reason: string | null;
-  status: "open" | "approved" | "declined";
-  askedBy: string;
-  askedAt: string;
-  decidedBy: string | null;
-  decidedAt: string | null;
-  answer: string | null;
-};
-
-export type SeatRequestInput = {
-  kind?: "seat" | "region" | "area";
-  unitId: number;
-  /** A person's ask: their work. */
-  module?: "medrep" | "team_lead";
-  /** A new region's name. */
-  name?: string | null;
-  /** A new region: who of the team leads it. */
-  leadPersonId?: number | null;
-  /** A new area: the seat (with no area yet) that gets it. */
-  forSeatId?: number | null;
-  title?: string | null;
-  areaId?: number | null;
-  newArea?: { name: string; cities: string[] } | null;
-  personName?: string | null;
-  personPhone?: string | null;
-  reason?: string | null;
-};
-
-/** What a team lead may ask for: their teams, and the free areas of their channels. */
-export type SeatRequestForm = {
-  units: { id: number; name: string; channel: string | null }[];
-  areas: { id: number; name: string; channelId: number; cities: string[] }[];
-  /** The people of the lead's teams (who may lead a new region). */
-  people: { id: number; name: string; title: string; unit: string }[];
-  /** The seats of the lead's teams with no area yet (which may get a new one). */
-  seats: { id: number; title: string; unit: string; unitId: number; holder: string | null }[];
-  mine: SeatRequest[];
 };
 
 // ---- Speed: how long each desk keeps an order, and who is slow ----
@@ -5280,6 +5265,8 @@ export type HrRecordInput = Partial<{
 export type JoinerForm = {
   today: string;
   seats: { id: number; title: string; team: string; channel: string | null; area: string | null }[];
+  /** The accounts the Admin made and nobody holds yet (docs/PLAN.md 34): HR pairs one with the joiner. */
+  accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
 /** A new joiner. HR types the login email and password they hand over; nothing is sent. */
@@ -5294,8 +5281,8 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  loginEmail: string;
-  password: string;
+  /** The Admin's account the joiner is given (docs/PLAN.md 34): its login and password are the Admin's. */
+  accountId: number;
 };
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
@@ -6108,6 +6095,8 @@ export type PayrollMonth = PayPeriod & {
   /** adjust: add or take off lines; release: freeze the payslips (with why not, when not). */
   can: { adjust: boolean; release: boolean };
   whyNotRelease: string | null;
+  /** Sent to the CEO, waiting for the yes that releases it (1 Dec). */
+  withCeo: { id: number; askedBy: string; askedAt: string } | null;
   before: string;
   after: string | null;
 };
@@ -6305,32 +6294,6 @@ export type DataCheck = {
 export type DataChecks = { at: string; ok: boolean; checks: DataCheck[] };
 
 /** Zoho's salespeople, each with the customers they last sold to, and the seats they can be tied to. */
-/** A person's place in this CRM's org: their seat, team, channel and whom they report to. */
-export type ZohoSellerPlace = { person: string; seat: string; team: string; channel: string | null; reportsTo: string | null };
-
-export type ZohoSellers = {
-  sellers: {
-    /** As Zoho writes it ("HOS | PASAY"). */
-    name: string;
-    /** Customers whose latest Zoho order names them; of those, the ones who ordered in the last 18 months. */
-    customers: number;
-    recent: number;
-    lastOn: string | null;
-    /** The seat it is tied to, and the seat that looks like it. */
-    seatId: number | null;
-    suggested: number | null;
-    /** Zoho's invoices under this name this year, in centavos. */
-    year: number;
-    /** Who the old hub's Sep 2026 sheet put on this name, and under whom. */
-    hub: { channel: string; head: string | null; manager: string; person: string; hq: string | null; vacant: boolean } | null;
-    /** Where this CRM has it: the tied seat's holder, or the person the hub's name looks like. */
-    ours: ZohoSellerPlace | null;
-    looksLike: ZohoSellerPlace | null;
-  }[];
-  /** Seats with an area (only those can hold customers). */
-  seats: { id: number; title: string; unit: string; channel: string | null; area: string | null; holder: string | null }[];
-};
-
 /** A month's scorecard (Phase 2): the playbook card it is scored on and each KPI's figures. */
 export type ScoreCard = {
   month: string;
@@ -6853,6 +6816,11 @@ export type RxDoctorBar = {
   agencies: number;
   /** His guarantee-letter patients: the PAP cases naming him in the 12 months, not closed as lost. */
   pap: number;
+  /** His HQs (the Directory, Aryan 30 Nov: the HQ stays, its people change): each with who works it
+   *  today ("TAFT · today Marwin Dy"); his own first. Empty for a name typed on a Zoho order. */
+  hqs: { hq: string; holder: string | null; own: boolean }[];
+  /** The patients he sent in the 12 months, each once. */
+  yearPatients: number;
   /** His first order with us (anywhere) came this month, through the seats. */
   isNew: boolean;
   /** The parts of the list he is in. */
@@ -7235,6 +7203,59 @@ export type SeatCustomers = {
 /** What one seat's customers owe, customer by customer (28 Nov, the flow): the invoices the team
  *  board counts on the seat ("They owe" on a person's page), so the rows add up to its figure.
  *  Centavos; the oldest unpaid invoice's day. */
+/** One of a doctor's HQs (Aryan, 30 Nov: the HQ is the base): his own, or another he sits in. */
+export type DoctorHq = {
+  areaId: number;
+  area: string;
+  /** The HQ as people say it: "TAFT". */
+  hq: string;
+  own: boolean;
+  /** Who holds its seat today; none when it is vacant. */
+  holder: string | null;
+  holderId: number | null;
+};
+
+/** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity" on the
+ *  team lead's page; ours told only the first lead above the seller): each order's own timeline
+ *  lines that move it (placed, approved, sent back, on hold, invoiced, packed, shipped, delivered,
+ *  paid), newest first, never the notes and papers. */
+export type TeamActivity = {
+  rows: {
+    id: number;
+    orderId: number;
+    code: string;
+    customer: string;
+    /** Whose order it is (the MedRep), and their HQ. */
+    seller: string;
+    hq: string | null;
+    stage: OrderStage | null;
+    message: string;
+    by: string;
+    at: string;
+  }[];
+};
+
+/** The invoices a seat's "Sold" counts in the days shown (Aryan, 30 Nov: each figure opens what it
+ *  counts; the hub could not): this CRM's and Zoho's history, without VAT, adding up to Sold. */
+export type SeatSold = {
+  from: string;
+  to: string;
+  rows: {
+    source: "crm" | "zoho";
+    /** The invoice's number (this CRM's, or Zoho's). */
+    invoice: string;
+    /** This CRM's order, to open; none for Zoho's history. */
+    orderId: number | null;
+    orderCode: string | null;
+    customerId: number | null;
+    customer: string;
+    day: string;
+    /** Without VAT, centavos, as Sold counts it. */
+    sales: number;
+  }[];
+  total: number;
+};
+
 export type SeatOwed = {
   rows: {
     customerId: number;
@@ -8977,4 +8998,282 @@ export type OcrResult = {
   bankRows: { date: string; description: string; reference: string | null; amount: number }[];
   duplicate: { docId: number; kind: string; number: string; date: string } | null;
   warnings: string[];
+};
+
+/** The Admin's accounts page (docs/PLAN.md 34): each login, who holds it, its security. */
+export type AdminAccount = {
+  id: number;
+  name: string;
+  email: string | null;
+  role: Role;
+  roleLabel: string;
+  active: boolean;
+  /** Nobody holds it yet: HR gives it to a joiner. */
+  open: boolean;
+  seat: string | null;
+  employeeCode: string | null;
+  twoStep: boolean;
+  lastSignInAt: string | null;
+  madeAt: string;
+  /** A one-time password waits to be changed at the first sign-in. */
+  mustChangePassword: boolean;
+  lockedUntil: string | null;
+  sessions: number;
+};
+
+export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };
+
+/** The Admin's Home (account/admin-dashboard.ts, 30 Nov). */
+export type AdminDashboard = {
+  people: {
+    active: number;
+    assigned: number;
+    unassigned: number;
+    deactivated: number;
+    twoStepOn: number;
+    temporaryPassword: number;
+    locked: number;
+    neverSignedIn: number;
+  };
+  online: { now: number; today: number; week: number; month: number; sessions: number; acting: number; failedToday: number };
+  onlineMinutes: number;
+  roles: { role: string; label: string; count: number }[];
+  /** The last 30 days, oldest first (Manila days). */
+  days: { day: string; signIns: number; failed: number; changes: number; people: number }[];
+  /** The activity log's first line: the days before it have no figures. */
+  logSince: string | null;
+  /** Most changes in the last 7 days, by account. */
+  busiest: { id: number; name: string; role: string; roleLabel: string; changes: number }[];
+  /** The last sign-ins, refusals and acting. */
+  recent: { id: number; at: string; kind: string; what: string; who: string | null; through: string | null; ip: string | null }[];
+  system: { signUpsWaiting: number; slowAnswers: number; slowestPath: string | null };
+};
+
+/** Who holds each place (30 Nov, PLACES-PLAN.md phase 2): the CEO gives places (by PSGC code) to the
+ *  businesses; a business's head splits them among its seats. The narrowest wins. */
+export type PlaceHolders = {
+  businesses: { id: number; name: string; head: string | null }[];
+  grants: { code: string; unitId: number; by: string; at: string }[];
+  seats: { code: string; seatId: number; unitId: number | null; seat: string; hq: string; holder: string | null; by: string; at: string }[];
+  can: {
+    /** The CEO gives places to the businesses. */
+    give: boolean;
+    /** The businesses whose places this person splits among their seats. */
+    split: number[];
+  };
+  /** The seats one may split a place to, for each business one splits. */
+  seatChoices: { unitId: number; seatId: number; label: string }[];
+  /** Every seat (a person's territory) of the businesses one reads (1 Dec, the map's people): its
+   *  business, its team, its HQ and who holds it today; a seat with no places yet too. */
+  people: { seatId: number; unitId: number; team: string | null; hq: string; holder: string | null }[];
+  /** The seats under the units one leads (a team lead's team, a head's business); none for the CEO,
+   *  the Admin and Management. */
+  under: number[];
+};
+
+/** A hospital as the Department of Health's registry lists it (30 Nov, PLACES-PLAN.md phase 3). */
+export type RegistryHospital = {
+  /** The registry's facility code (short): one hospital, one code. */
+  code: string;
+  name: string;
+  /** Names it had before. */
+  old: string[];
+  /** Level 1, 2 or 3 (3 the biggest); null when the registry gives none. */
+  level: 1 | 2 | 3 | null;
+  beds: number | null;
+  owner: "Government" | "Private";
+  /** Local government unit, Department of Health, corporation… */
+  ownerKind: string | null;
+  /** Its city or municipality, by PSGC code (the map's). */
+  town: string;
+  barangay: string | null;
+  street: string | null;
+  phone: string | null;
+  licensed: boolean;
+  licenceTo: string | null;
+  /** Where it stands on the map, [longitude, latitude]: the middle of its barangay (a ring around it
+   *  when several share one); the registry has no exact spot. */
+  at: [number, number];
+  spot: "barangay";
+};
+export type HospitalList = {
+  about: string;
+  credit: string;
+  /** The day the registry was read. */
+  read: string;
+  hospitals: RegistryHospital[];
+  /** A map point [longitude, latitude] for each town and province with hospitals. */
+  points: Record<string, [number, number]>;
+};
+
+/** Sales on the Territory Map (30 Nov): what was sold in each town over a period, without VAT, in
+ *  centavos; a customer with no town picked yet counted apart. */
+export type SalesOnMap = {
+  from: string;
+  to: string;
+  towns: { town: string; province: string | null; region: string | null; net: number; invoices: number; customers: number }[];
+  unplaced: { net: number; invoices: number; customers: number };
+  total: number;
+};
+/** One place's sales over a period: its best customers (patients summed, never named). */
+export type SalesOfPlace = {
+  code: string;
+  from: string;
+  to: string;
+  net: number;
+  invoices: number;
+  customers: number;
+  top: { id: number; name: string; kind: string; net: number; invoices: number }[];
+  patients: { count: number; net: number };
+};
+/** Doctors and patients on the Territory Map (30 Nov): each doctor where he is (his pin, his
+ *  hospital, his town: `how`), patients only counted per town (never where they live). */
+export type CustomersOnMap = {
+  doctors: {
+    id: number;
+    name: string;
+    specialty: string | null;
+    hospital: string | null;
+    hq: string | null;
+    holder: string | null;
+    at: [number, number];
+    how: "pin" | "hospital" | "hospital town" | "town";
+    town: string | null;
+  }[];
+  /** Doctors with no pin, no hospital and no town yet: not on the map. */
+  doctorsUnplaced: number;
+  /** Each patient a dot round their town's middle (never where they live); a press opens their
+   *  history (1 Dec). */
+  patients: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
+  /** Patients with no town picked yet: counted, not on the map. */
+  patientsUnplaced: number;
+  /** Our hospitals not matched to the registry yet, each round its town's middle. */
+  hospitals: { id: number; name: string; town: string; province: string | null; at: [number, number] }[];
+};
+/** The HQ switch (30 Nov): areas named and decided by their HQ, or by the Territory Map's places. */
+export type AreaModeState = { mode: "hq" | "map"; by: string | null; at: string | null };
+/** In map mode, each area (by its name) named by its places on the Territory Map. */
+export type AreaNames = { mode: "hq" | "map"; names: Record<string, string> };
+/** The places the signed-in person works (30 Nov, map phase A): each seat they hold or act in, with
+ *  the places its business's head split to it on the map. */
+export type MyPlaces = {
+  seats: {
+    seatId: number;
+    hq: string;
+    business: string | null;
+    acting: boolean;
+    places: string[];
+    /** Who gave the seat its places (its business's head), the latest, and when. */
+    given: { by: string; at: string } | null;
+  }[];
+};
+/** A registry hospital's sales in Zoho, before this CRM (to 16 Nov 2026): who sold, how much. */
+export type HospitalBefore = {
+  names: string[];
+  invoices: number;
+  /** Centavos, as Zoho's invoices total them. */
+  total: number;
+  first: string | null;
+  last: string | null;
+  sellers: { seller: string | null; business: string | null; person: string | null; hq: string | null; total: number }[];
+};
+/** The registry hospitals joined to our own customers (open joins only), and who sold to each in
+ *  Zoho before this CRM (the businesses only, for the map's colours). */
+export type HospitalJoins = { rows: { code: string; customerId: number }[]; before: { code: string; business: string | null }[] };
+/** A city or town found by the picker's search, and what an old typed town reads as. */
+export type PlaceFound = { code: string; name: string; within: string };
+/** One registry hospital opened on the map: whether it is our customer and how it buys. */
+export type HospitalCard = {
+  code: string;
+  ours: {
+    customerId: number;
+    name: string;
+    customerCode: string | null;
+    city: string | null;
+    /** The HQ our customer sits in and who holds it today. */
+    hq: string | null;
+    holder: string | null;
+    /** Sold in the last 12 months, without VAT, centavos; invoices then; the last invoice's day. */
+    sold12: number;
+    invoices12: number;
+    lastInvoice: string | null;
+    /** Not paid yet, centavos. */
+    owed: number;
+    /** Doctors in our CRM who work there. */
+    doctors: number;
+    joinedBy: string;
+    joinedAt: string;
+  } | null;
+  /** Each join and its end, newest first. */
+  history: { customer: string; by: string; at: string; endedAt: string | null; endedBy: string | null }[];
+  /** Its sales in Zoho before this CRM (30 Nov: "mark which hospitals were Javed's, which MedRep's"). */
+  before: HospitalBefore | null;
+  /** The CEO, Management, the Admin, or the head of the business holding its town. */
+  can: { join: boolean };
+};
+export type HospitalChoice = { id: number; name: string; code: string | null; city: string | null; joinedTo: string | null };
+
+export type PlaceHistoryRow = {
+  what: "business" | "territory";
+  to: string;
+  by: string;
+  at: string;
+  endedAt: string | null;
+  endedBy: string | null;
+};
+
+/** The CEO's approvals where money moves (hr/approvals.ts, 1 Dec): salary changes and payroll
+ *  releases HR sent, waiting first, then the last 60 days' answers. Amounts in centavos. */
+export type PayApprovalStatus = "waiting" | "approved" | "sent_back" | "withdrawn";
+export type PayApprovals = {
+  changes: {
+    id: number;
+    personId: number;
+    name: string;
+    position: string | null;
+    employeeCode: string | null;
+    changesSalary: boolean;
+    changesAllowance: boolean;
+    salaryFrom: number | null;
+    salaryTo: number | null;
+    allowanceFrom: number | null;
+    allowanceTo: number | null;
+    why: string | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  releases: {
+    id: number;
+    month: string;
+    /** As HR sent it. */
+    people: number;
+    net: number;
+    /** What it would release now (days put right since); null once answered. */
+    nowPeople: number | null;
+    nowNet: number | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  can: { decide: boolean; withdraw: boolean };
+};
+
+/** The CEO's People overview (hr/overview.ts, 1 Dec): read only; the CEO and the Admin not counted. */
+export type PeopleOverview = {
+  headcount: number;
+  vacant: number;
+  payChangesWaiting: number;
+  payrollWaiting: number;
+  today: { in: number; onLeave: number };
+  month: { joiners: number; leavers: number; overtimeForms: number };
+  byBusiness: { name: string; people: number }[];
+  /** The last two released payrolls, newest first; net in centavos. */
+  payroll: { month: string; people: number; net: number }[];
 };

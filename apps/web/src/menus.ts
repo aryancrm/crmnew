@@ -8,6 +8,7 @@ import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
   ArrowLeftRight,
+  BadgeCheck,
   BookOpen,
   Briefcase,
   LayoutDashboard,
@@ -17,7 +18,6 @@ import {
   Landmark,
   ListTree,
   Lock,
-  Link2,
   Banknote,
   BarChart3,
   BellRing,
@@ -50,6 +50,7 @@ import {
   Megaphone,
   MessagesSquare,
   NotebookPen,
+  KeyRound,
   Network,
   PackageCheck,
   PackageX,
@@ -64,6 +65,7 @@ import {
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
+  UserRound,
   Target,
   Timer,
   TriangleAlert,
@@ -99,7 +101,6 @@ export type Badge =
   | "refunds"
   | "dispatch"
   | "inbox"
-  | "orgRequests"
   | "important"
   | "updates"
   | "leave"
@@ -107,6 +108,8 @@ export type Badge =
   | "refills"
   | "latePayments"
   | "signUps"
+  // The CEO's approvals where money moves (1 Dec).
+  | "payApprovals"
   // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5); and
   // the checked ones for Management to credit (29 Nov, R6).
   | "returnsToCheck"
@@ -256,13 +259,15 @@ const teamFieldItems = (calendar = false): MenuItem[] => [
   { to: "/visits?person=all", label: "Team visits", icon: CalendarCheck },
   { to: "/field/plan?view=team", label: "Approve tour plans", icon: CalendarRange },
   { to: "/visits/expenses?waiting=1", label: "Expenses to approve", icon: Receipt },
-  { to: "/field/clients?scope=team", label: "Team's customers", icon: Stethoscope },
+  // The team's customers open from Team today's "Customers" (30 Nov: the hospital lists repeated:
+  // Hospitals, Hospitals & doctors, Team's customers; the page stays).
   // The field's are visits; a call is a phone call (Aryan, 29 Nov).
   { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
   { to: "/field/report", label: "Visits report", icon: BarChart3 },
   ...(calendar ? [{ to: "/visits/calendar", label: "Team calendar", icon: CalendarDays }] : []),
-  { to: "/field/live", label: "Where the team is", icon: MapPin },
-  { to: "/field/map", label: "Today's places", icon: MapIcon },
+  // People today: where each one is and the day's places, on a map and listed (30 Nov: one page,
+  // "Today's places" no longer listed beside it; its page stays for one person's day).
+  { to: "/field/live", label: "People today", icon: MapPin },
   { to: "/field/samples", label: "Team samples & gifts", icon: Gift },
   { to: "/field", label: "My own day", icon: Smartphone },
 ];
@@ -652,13 +657,13 @@ const fieldApp: Space = {
         { to: "/visits", label: "Visits", icon: CalendarCheck },
         { to: "/field/plan?view=team", label: "Tour plans", icon: CalendarRange },
         { to: "/visits/expenses?waiting=1", label: "Expenses waiting", icon: Receipt },
-        { to: "/field/clients", label: "KOLs, hospitals, KBLs", icon: Stethoscope },
+        // KOLs, hospitals, KBLs open from Team today's "Customers" (30 Nov: a repeat of the
+        // customer lists; the page stays).
         // The field's are visits; a call is a phone call (Aryan, 29 Nov).
         { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
         { to: "/field/report", label: "Visits report", icon: CalendarCheck },
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
-        { to: "/field/live", label: "Where the team is", icon: MapPin },
-        { to: "/field/map", label: "Today's places", icon: MapIcon },
+        { to: "/field/live", label: "People today", icon: MapPin },
         { to: "/field/samples", label: "Samples & gifts", icon: Gift },
       ],
     },
@@ -678,12 +683,22 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        reportsApp,
+        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        me.role === "admin"
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          : reportsApp,
       ]
     : [];
 
 /** How long each desk keeps an order, and who is late: for the desks, team leads and the CEO. */
 const speedLink: MenuItem = { to: "/speed", label: "Speed", icon: Timer };
+/** The Territory Map (30 Nov: "open it for the CEO and the MedReps too"; renamed and put right
+ *  after Home: "most things will be managed from here"). */
+const placesLink: MenuItem = { to: "/places", label: "Territory Map", icon: MapIcon };
+/** Who looks the map up: the desks that read who holds the places, the leads and heads, and the
+ *  MedReps in the field (those with the field visits folder), who see their own area on it. Not the
+ *  office, telesales or Online desk sellers: they have no towns. */
+const MAP_ROLES: Role[] = ["ceo", "admin", "management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
 /** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
 const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
@@ -766,6 +781,13 @@ function deskFor(me: Me): Space {
   const work = sorted ? sorted.work : seller ? numbersTogether(own) : own;
   const found = [...(sorted ? sorted.lookUp : []), ...deskLookUp];
   const team = looseTogether(sorted?.team ?? []);
+  const map =
+    MAP_ROLES.includes(me.role) && !listed.some((item) => item.to === placesLink.to) && (me.role !== "medrep" || listed.some(isFieldFolder))
+      ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
+      : [];
+  // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
+  const homeAt = work.findIndex((item) => item.to === "/");
+  const workWithMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
   const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...figures, ...speed];
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
@@ -776,9 +798,10 @@ function deskFor(me: Me): Space {
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
-    ...(sorted ? { tabs: first.items } : {}),
+    // The phone's bottom bar keeps its links (the map sits in the menu, not the four tabs).
+    ...(sorted ? { tabs: first.items } : map.length ? { tabs: work } : {}),
     groups: [
-      { ...first, items: onTop ? [...work, ...personal] : work },
+      { ...first, items: onTop ? [...workWithMap, ...personal] : workWithMap },
       ...(team.length ? [{ title: "Team", items: team }] : []),
       ...(lookUpItems.length ? [{ title: "Look up", ...(lookUp ?? {}), items: lookUpItems }] : []),
       ...others,
@@ -1470,6 +1493,12 @@ function ownDesk(me: Me): Space {
               ],
               "Attendance",
             ),
+            // The Directory's Doctors (Aryan, 30 Nov): every doctor of his teams' HQs, one bar each,
+            // the HQ with who works it today.
+            { to: "/rx/doctors", label: "Doctors", icon: Stethoscope, lookUp: true },
+            // The Directory's Patients (30 Nov): every patient of his teams, each with their doctor,
+            // prescription, refill, 12 months and letter.
+            { to: "/customers?kind=patient", label: "Patients", icon: UserRound, lookUp: true },
             { to: "/customers", label: "Doctors & patients", icon: Users },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the
@@ -1700,7 +1729,8 @@ function ownDesk(me: Me): Space {
             title: "Look up",
             items: [
               { to: "/orders", label: "All orders", icon: ClipboardList },
-              { to: "/shipments", label: "Shipments", icon: Truck },
+              // Shipments left Dispatch's menu (1 Dec, the order walk): its On the road and Delivered
+              // are the Home's own tabs; the page stays for the CEO's look at Dispatch.
               stockLink,
               { to: "/customers", label: "Customers", icon: Users },
             ],
@@ -1713,12 +1743,23 @@ function ownDesk(me: Me): Space {
         ...desk([
           { ...home, label: "People", icon: Users },
           { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
           { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
           { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
+          // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
+          { to: "/people", label: "Org chart", icon: Network },
+          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+          { to: "/hr/channels", label: "Channels", icon: Radio },
+          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1795,12 +1836,15 @@ function ownDesk(me: Me): Space {
                   // Who heads and manages what is said in one place, the Company tree above (Aryan,
                   // 22 Nov: "the same thing is repeated in many places; it must be in one"): the
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
-                  // has the same chart ("Org chart") and every team ("Every team"); Channels stays
-                  // the Admin's page.
+                  // has the same chart ("Org chart") and every team ("Every team"); Channels is
+                  // HR's page (30 Nov).
                   { to: "/company/map", label: "Map", icon: MapPin },
-                  // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
-                  // "let the CEO or the Admin mark the month's holidays on a calendar").
-                  { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+                  { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+                  // The people at a glance, and the CEO's yes where money moves (1 Dec): HR prepares.
+                  { to: "/people-overview", label: "People", icon: Users },
+                  { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
+                  // Which Management person approves which Division's orders: the CEO's (1 Dec).
+                  { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
@@ -1883,23 +1927,12 @@ function adminPanel(me: Me): Space {
     groups: [
       {
         items: [
-          { to: "/", label: "Channels", icon: Network },
-          // The same tree the CEO has: who is under whom, changed from a box's panel.
-          { to: "/company/sales", label: "Company tree", icon: Network },
-          { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/people", label: "Teams & people", icon: Users },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          {
-            to: "/people?tab=requests",
-            label: "Asks for people",
-            icon: UserPlus,
-            badge: "orgRequests",
-          },
-          { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/targets", label: "Targets", icon: Target },
-          // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
-          { to: "/admin/zoho-sellers", label: "Old customers to seats", icon: Link2 },
+          // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
+          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
+          // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
+          // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
+          // which Division and the targets are the CEO's business rules.
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
@@ -1910,8 +1943,6 @@ function adminPanel(me: Me): Space {
         title: "Company",
         items: [
           { to: "/settings", label: "Company details", icon: Building2 },
-          // The month's calendar: the Admin marks the company's holidays (Aryan, 29 Nov).
-          { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
@@ -1923,7 +1954,6 @@ function adminPanel(me: Me): Space {
     ],
   };
 }
-const ADMIN_PANEL_PATHS = ["/people"];
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
@@ -1931,10 +1961,8 @@ export function spaceFor(me: Me, pathname: string): Space {
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
-  if (me.role === "ceo")
-    return under(pathname, ADMIN_PANEL_PATHS)
-      ? { ...adminPanel(me), back: { to: "/", label: `Back to ${me.roleLabel}` } }
-      : desk;
+  // The CEO sees the business (docs/PLAN.md 34): its own sidebar everywhere, the chart read only.
+  if (me.role === "ceo") return desk;
   // A page the person's own sidebar lists (Management's "Medicines & stock", say) keeps that
   // sidebar: following one's own link never swaps the menu for another app's.
   const listed = desk.groups.some((group) =>

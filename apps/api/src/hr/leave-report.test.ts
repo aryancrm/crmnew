@@ -92,8 +92,7 @@ describe("HR's work and the CEO's report", () => {
       seatId: 1,
       startsOn: todayManila(),
       classification: "regular",
-      loginEmail: "not.allowed@2mginc.com",
-      password: "long-enough-1",
+      accountId: 1,
     };
     expect((await send("naresh", "/api/hr/joiners", joiner)).status).toBe(403);
     expect((await read<HrPeople>("naresh", "/api/hr/people")).can.add).toBe(false);

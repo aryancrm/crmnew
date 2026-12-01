@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 export async function seedClidp(db: Database, password: string): Promise<boolean> {
@@ -25,7 +25,7 @@ export async function seedClidp(db: Database, password: string): Promise<boolean
     sql`insert into org_unit (name, kind, parent_id, channel_id, sort)
       values ('CLIDP', 'line', ${business.id}, (select id from channel where code = 'B2B'), 0) returning id::int as id`,
   );
-  const added = await addPerson(db, ceo, {
+  const added = await addPerson(db, asHr(ceo), {
     name: "Annie",
     email: "annie@2mg.test",
     password,

@@ -45,7 +45,7 @@ import type { CustomerList } from "@2mg/api/types";
 import { medicineLabel } from "../inventory/names";
 import { api } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
-import { placesOrders, useMe } from "../auth";
+import { placesOrders, useMe, lookingOnly } from "../auth";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { PAPER_ACCEPT } from "../photo";
@@ -368,7 +368,7 @@ export function Customer() {
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <MapPin className="size-3.5 shrink-0 text-slate-400" />
                   <span className="truncate">
-                    {[customer.address, customer.city].filter(Boolean).join(", ")}
+                    {[customer.address, customer.barangay, customer.city].filter(Boolean).join(", ")}
                   </span>
                   {work.directionsHref && (
                     <a
@@ -397,7 +397,7 @@ export function Customer() {
                 // Where a doctor works, a press away (29 Nov: "Hospital not known" on every doctor).
                 customer.kind === "doctor" &&
                 can.add &&
-                !me?.viewedBy && (
+                !lookingOnly(me) && (
                   <button type="button" onClick={() => setEditing(true)} className="font-medium text-emerald-800 hover:underline">
                     Works at: add his hospital
                   </button>
@@ -542,7 +542,7 @@ export function Customer() {
           ))}
         </div>
         <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
-          {doctorsFirst && <Doctors data={data} canAdd={can.add && !me?.viewedBy} />}
+          {doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
           {/* Statement of account sits once, under ⋯ More at the top (29 Nov, the walk: it was there
               and here); this card stays for a patient's credit left and Finance's terms. */}
           {((patient && customer.creditLimit) || can.credit) && (
@@ -578,8 +578,8 @@ export function Customer() {
               <LicencePapers data={data} />
             </div>
           )}
-          {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} canAdd={can.add && !me?.viewedBy} />}
-          <FilesPanel customerId={customer.id} kind={customer.kind} canAdd={can.add && !me?.viewedBy} />
+          {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
+          <FilesPanel customerId={customer.id} kind={customer.kind} canAdd={can.add && !lookingOnly(me)} />
           <Activity data={data} />
         </div>
       </div>
@@ -1267,11 +1267,12 @@ export function Details({ data }: { data: CustomerPage }) {
     ["Email", customer.email],
     ["Address", customer.address],
     ["City", customer.city],
+    ["Barangay", customer.barangay],
     // Its HQ, never the territory's whole name (28 Nov).
     [
       "HQ",
       customer.hq
-        ? `${customer.hq}${customer.channel ? ` · ${customer.channel}` : ""}`
+        ? `${customer.hq}${customer.channel ? ` · ${customer.channel}` : ""}${"byMap" in customer && customer.byMap ? " · by the map" : ""}`
         : customer.area
           ? customer.channel
           : "No HQ",

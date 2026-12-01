@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 const PEOPLE = [
@@ -46,7 +46,7 @@ export async function seedOfficeStaff(db: Database, password: string): Promise<b
   }
   const today = todayManila();
   for (const [unit, name, login, title] of PEOPLE) {
-    const added = await addPerson(db, ceo, {
+    const added = await addPerson(db, asHr(ceo), {
       name,
       email: `${login}@2mg.test`,
       password,

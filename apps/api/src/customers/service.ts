@@ -5,14 +5,18 @@
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { duesSql } from "../finance/dues";
-import { allow, may, onlineDesk, Refusal } from "../http";
+import { allow, may, onlineDesk, Refusal, lookingOnly } from "../http";
 import { addDays, EXPIRING_DAYS, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
 import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
+import { barangayByCode } from "../places/barangays";
+import { followMap } from "../places/follow";
+import { describePlace, pickedPlace, placeByCode, readPlaces } from "../places/psgc";
 import { hqOf } from "../team/hq-name";
+import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
 import { bytesOf, keepFile } from "../files/store";
 import { formatPhone } from "../phone";
@@ -96,10 +100,10 @@ export const CUSTOMER_ADD_ROLES: readonly Role[] = [
   "admin",
 ];
 /** Who sets the area, the payment terms and the credit limit, and reviews new customers. */
-export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management"];
 
 /** Who sets a customer's payment terms and credit limit: Management, and Finance who collects. */
-export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance", "admin"];
+export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance"];
 
 export const customerCan = (me: Me): CustomerCan => ({
   add: CUSTOMER_ADD_ROLES.includes(me.role),
@@ -343,6 +347,71 @@ const NEVER_ORDERED = sql`(c.id not in (select o.customer_id from sales_order o 
             and c.id not in (select o.doctor_id from sales_order o where o.doctor_id is not null and o.status not in ('draft', 'cancelled'))
             and c.id not in (select p.customer_id from past_order p where p.customer_id is not null and p.status <> 'void'))`;
 
+/** A patient (alias `c`) has a prescription on file: among their own papers, or attached to one of
+ *  their orders. */
+const RX_ON_FILE = sql`(exists (select 1 from customer_file f where f.customer_id = c.id and f.active and f.kind = 'prescription')
+  or exists (select 1 from order_file f join sales_order o on o.id = f.order_id
+    where o.customer_id = c.id and f.active and f.kind = 'prescription'))`;
+
+/** A patient's (alias `c`) doctor: of their latest order through a doctor here, else of Zoho's
+ *  history (the name as Zoho kept it), with the order's Source (the way: referral or dispense). */
+const PATIENT_DOCTOR = sql`(case when c.kind = 'patient' then coalesce(
+    (select json_build_object('id', o.doctor_id, 'name', d.name, 'source', o.source)::text
+      from sales_order o join customer d on d.id = o.doctor_id
+      where o.customer_id = c.id and o.doctor_id <> c.id and o.status not in ('draft', 'cancelled')
+      order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1),
+    (select json_build_object('id', null, 'name', trim(p.doctor), 'source', p.source)::text
+      from past_order p where p.customer_id = c.id and p.status <> 'void' and nullif(trim(p.doctor), '') is not null
+      order by p.ordered_on desc, p.id desc limit 1)) end)`;
+
+/** A page's patients' refill state, 12 months' buying and letter agency (the Directory, 30 Nov). */
+async function patientExtras(
+  db: Database,
+  patientIds: number[],
+  today: string,
+): Promise<{ id: number; refill: CustomerRow["refill"]; year: number; agency: string | null }[]> {
+  if (patientIds.length === 0) return [];
+  const list = sql.join(patientIds.map((id) => sql`${id}`), sql`, `);
+  const yearAgo = addDays(today, -364);
+  // Patients' refills' own rule (reorders.ts reads this file, so it is loaded here, when asked).
+  const { refillCtes } = await import("./reorders");
+  const [states, bought] = await Promise.all([
+    rows<{ id: number; state: string }>(
+      db,
+      sql`with ${refillCtes(sql`select c.id from customer c where c.id in (${list})`, today)} select cid::int as id, state from st`,
+    ),
+    rows<{ id: number; year: number; agency: string | null }>(
+      db,
+      sql`select c.id::int as id,
+          (coalesce((select sum(o.total) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')
+              and (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date >= ${yearAgo}::date), 0)
+            + coalesce((select sum(p.total) from past_order p where p.customer_id = c.id and p.status <> 'void'
+              and p.ordered_on >= ${yearAgo}::date), 0))::float8 as year,
+          coalesce(
+            (select o.source from sales_order o where o.customer_id = c.id and o.order_type = 'gl' and o.status not in ('draft', 'cancelled')
+              order by coalesce(o.submitted_at, o.created_at) desc limit 1),
+            (select p.source from past_order p where p.customer_id = c.id and p.status <> 'void'
+              and p.source in (${sql.join(GL_SOURCES.map((one) => sql`${one}`), sql`, `)}) order by p.ordered_on desc limit 1)) as agency
+        from customer c where c.id in (${list})`,
+    ),
+  ]);
+  const stateOf = new Map(states.map((one) => [one.id, one.state as NonNullable<CustomerRow["refill"]>]));
+  return bought.map((one) => ({
+    id: one.id,
+    refill: stateOf.get(one.id) ?? null,
+    year: one.year,
+    agency: one.agency ? (AGENCY_SHORT[one.agency.toLowerCase()] ?? one.agency) : null,
+  }));
+}
+
+/** PATIENT_DOCTOR's answer as the row says it. */
+function patientDoctor(json: string | null): CustomerRow["doctor"] {
+  if (!json) return null;
+  const found = JSON.parse(json) as { id: number | null; name: string | null; source: string | null };
+  if (!found.name) return null;
+  return { id: found.id === null ? null : Number(found.id), name: found.name, way: wayOfSource(found.source) };
+}
+
 export async function listCustomers(
   db: Database,
   me: Me,
@@ -359,6 +428,9 @@ export async function listCustomers(
     /** Only those the tiles count (28 Nov): who ordered this month, or who never ordered; or who
      *  hasn't ordered in 60 days (the Home's count, 29 Nov). */
     ordered?: "month" | "never" | "quiet";
+    /** Patients with a prescription on file ("yes"), or without one yet ("no"): the hub's "With
+     *  prescription" (30 Nov). */
+    rx?: "yes" | "no";
   },
 ): Promise<CustomerList> {
   const today = todayManila();
@@ -375,6 +447,8 @@ export async function listCustomers(
   if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
   if (filter.ordered === "never") conditions.push(NEVER_ORDERED);
   if (filter.ordered === "quiet") conditions.push(QUIET_60);
+  if (filter.rx === "yes") conditions.push(sql`c.kind = 'patient' and ${RX_ON_FILE}`);
+  if (filter.rx === "no") conditions.push(sql`c.kind = 'patient' and not ${RX_ON_FILE}`);
   // One seat's customers: those of its area (a lead's person page, an empty seat's too).
   if (filter.seat)
     conditions.push(sql`c.area_id = (select s.area_id from seat s where s.id = ${filter.seat})`);
@@ -399,7 +473,7 @@ export async function listCustomers(
     ? sql`c.active and ${seen(me)} and c.kind = ${filter.kind}`
     : sql`c.active and ${seen(me)}`;
   const [list, counted, byKind, byRep, summary] = await Promise.all([
-    rows<Omit<CustomerRow, "hq"> & { leadArea: boolean }>(
+    rows<Omit<CustomerRow, "hq" | "doctor"> & { leadArea: boolean; doctorJson: string | null }>(
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.city, a.name as area, ${holder} as medrep,
@@ -413,7 +487,8 @@ export async function listCustomers(
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
             ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
-            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit"
+            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit",
+            ${PATIENT_DOCTOR} as "doctorJson", case when c.kind = 'patient' then ${RX_ON_FILE} end as rx
           from customer c
           left join area a on a.id = c.area_id
           left join customer h on h.id = c.works_at
@@ -471,6 +546,10 @@ export async function listCustomers(
         )
       : [];
 
+  // The Directory's Patients (30 Nov): each patient's refill (Patients' refills' own rule), what
+  // they bought in the 12 months and their letter's agency, for the page's patients only.
+  const patientIds = list.filter((row) => row.kind === "patient").map((row) => row.id);
+  const extras = new Map((await patientExtras(db, patientIds, today)).map((one) => [one.id, one]));
   return {
     can: customerCan(me),
     kinds: CUSTOMER_KINDS,
@@ -482,7 +561,19 @@ export async function listCustomers(
     total: counted[0]?.count ?? 0,
     page,
     pageSize: PAGE_SIZE,
-    rows: list.map(({ leadArea: lead, ...row }) => ({ ...row, hq: hqOfCustomer({ ...row, leadArea: lead }) })),
+    rows: list.map(({ leadArea: lead, doctorJson, rx, ...row }) => ({
+      ...row,
+      hq: hqOfCustomer({ ...row, leadArea: lead }),
+      ...(row.kind === "patient"
+        ? {
+            doctor: patientDoctor(doctorJson),
+            rx: Boolean(rx),
+            refill: extras.get(row.id)?.refill ?? null,
+            year: extras.get(row.id)?.year ?? 0,
+            agency: extras.get(row.id)?.agency ?? null,
+          }
+        : {}),
+    })),
     byRep: [...byRep, ...pickedRep].filter((row) => !row.none).map(({ none: _none, ...row }) => row),
     unassigned: byRep.find((row) => row.none)?.count ?? 0,
     summary: summary[0] ?? { all: 0, toCheck: 0, orderedThisMonth: 0, neverOrdered: 0 },
@@ -492,10 +583,11 @@ export async function listCustomers(
 export async function customerDetail(db: Database, me: Me, id: number): Promise<CustomerDetail> {
   const today = todayManila();
   const [found, doctors, areas, papers] = await Promise.all([
-    rows<Omit<CustomerDetail["customer"], "hq" | "letter"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
+    rows<Omit<CustomerDetail["customer"], "hq" | "letter" | "barangay"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
       db,
       sql`${team(me)}
           select c.id::int as id, c.code, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
+            c.town_code as "townCode", c.barangay_code as "barangayCode", c.map_seat_id is not null as "byMap",
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
             c.licence_owner as "licenceOwner", c.lto_type as "ltoType", ${day("c.licence_issued")} as "licenceIssued",
@@ -562,6 +654,7 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
     // The HQ it belongs to, shown in place of the territory's whole name (28 Nov).
     customer: {
       ...customer,
+      barangay: barangayByCode(customer.barangayCode)?.name ?? null,
       licenceState,
       hq: hqOfCustomer({ ...customer, leadArea: lead }),
       letter: letterAgency === null ? null : letterWay(letterAgency),
@@ -775,14 +868,32 @@ async function hospitalOrNull(
 }
 
 /** The area a new customer falls in: the adder's own, else the one area that names its city. */
-export async function areaFor(tx: Runner, me: Me, city: string | null): Promise<number | null> {
+export async function areaFor(tx: Runner, me: Me, city: string | null, townCode: string | null = null): Promise<number | null> {
   // A new customer joins the HQ of whoever adds it (Aryan, 27 Nov, PLAN 258): a MedRep's, and the
   // online desk's (its people's HQ is ON SITE).
   if ((me.role === "medrep" || me.role === "online") && me.area) return me.area.id;
   // A lead's or a head's own customer stays theirs (their own line, Aryan, 28 Nov: "His own line"),
   // not the HQ of whichever team names its town (Javed's hospital fell in the Hospital team's).
   if (me.role === "team_lead" || me.role === "manager") return null;
+  // A picked town: the one HQ whose towns, read as places, hold it (the town itself first, then
+  // its province); else the typed words as before.
+  if (townCode) return (await areaOfTown(tx, townCode)) ?? areaOfCity(tx, city);
   return areaOfCity(tx, city);
+}
+
+/** The one area whose towns (read by the CRM's one reading rule) name this town, else the one
+ *  naming its province; none when none or several do. */
+export async function areaOfTown(tx: Runner, townCode: string): Promise<number | null> {
+  const areas = await rows<{ id: number; cities: string[] }>(tx, sql`select id::int as id, cities from area where cardinality(cities) > 0`);
+  const read = areas.map((one) => ({ id: one.id, codes: readPlaces(one.cities).places.map((place) => place.code) }));
+  const town = placeByCode(townCode);
+  for (const code of [townCode, town?.province ?? null]) {
+    if (!code) continue;
+    const hits = read.filter((one) => one.codes.includes(code));
+    if (hits.length === 1) return hits[0]?.id ?? null;
+    if (hits.length > 1) return null;
+  }
+  return null;
 }
 
 /** The one area whose towns name this city (none when no area or several do). */
@@ -882,7 +993,8 @@ export async function addCustomer(
 ): Promise<number> {
   const can = customerCan(me);
   const name = input.name.trim();
-  const city = clean(input.city);
+  const picked = pickedPlace(input.townCode, input.barangayCode);
+  const city = picked ? describePlace(picked.town) : clean(input.city);
   return db.transaction(async (tx) => {
     await samePhoneRefused(tx, input.kind, phoneKey(input.phone), null);
     if (input.kind === "doctor") {
@@ -935,16 +1047,16 @@ export async function addCustomer(
     }
     const worksAt = input.kind === "doctor" ? await hospitalOrNull(tx, input.worksAt) : null;
     const areaId =
-      can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city);
+      can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city, picked?.town.code ?? null);
     const { terms, days } = can.manage ? termsOf(input) : { terms: "advance", days: null };
 
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into customer (kind, name, phone, phone_key, email, address, city, area_id, specialty, works_at,
+      sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, specialty, works_at,
             licence_no, licence_expires, tin, licence_owner, lto_type, licence_issued,
             payment_terms, payment_days, credit_limit, note, review, added_by)
           values (${input.kind}, ${name}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)}, ${clean(input.email)},
-            ${clean(input.address)}, ${city}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
+            ${clean(input.address)}, ${city}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
             ${clean(input.licenceNo)}, ${clean(input.licenceExpires)}::date, ${clean(input.tin)},
             ${clean(input.licenceOwner)}, ${clean(input.ltoType)}, ${clean(input.licenceIssued)}::date,
             ${terms}, ${days}, ${can.manage ? (input.creditLimit ?? null) : null}, ${clean(input.note)},
@@ -955,6 +1067,8 @@ export async function addCustomer(
     await tx.execute(
       sql`update customer set code = 'CUS-' || lpad(id::text, 5, '0') where id = ${id}`,
     );
+    // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map).
+    await followMap(tx, me.id, { customerId: id, why: "town", added: true });
     return id;
   });
 }
@@ -968,7 +1082,8 @@ export async function saveCustomer(
 ): Promise<void> {
   const can = customerCan(me);
   const name = input.name.trim();
-  const city = clean(input.city);
+  const picked = pickedPlace(input.townCode, input.barangayCode);
+  const city = picked ? describePlace(picked.town) : clean(input.city);
   await db.transaction(async (tx) => {
     const [now] = await rows<{ kind: CustomerKind }>(
       tx,
@@ -1003,14 +1118,23 @@ export async function saveCustomer(
             licence_issued = ${clean(input.licenceIssued)}::date
           where id = ${id}`,
     );
+    // The town and barangay, when the form sends them (a picked town, or taken off with null).
+    if (input.townCode !== undefined)
+      await tx.execute(
+        sql`update customer set town_code = ${picked?.town.code ?? null}, barangay_code = ${picked?.barangay?.code ?? null} where id = ${id}`,
+      );
     if (can.manage) {
       const { terms, days } = termsOf(input);
       await tx.execute(
-        sql`update customer set area_id = ${input.areaId ?? null}, payment_terms = ${terms}, payment_days = ${days},
+        sql`update customer set area_id = case when map_seat_id is null then ${input.areaId ?? null} else area_id end,
+              payment_terms = ${terms}, payment_days = ${days},
               credit_limit = ${input.creditLimit ?? null}
             where id = ${id}`,
       );
     }
+    // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map): the
+    // map's HQ stands over one picked by hand.
+    await followMap(tx, me.id, { customerId: id, why: "town" });
   });
 }
 
@@ -1021,7 +1145,7 @@ export async function saveCustomer(
  *  area may work at a big hospital elsewhere), as the edit window's "Works at" allows. */
 export async function setWorksAt(db: Database, me: Me, doctorId: number, hospitalId: number | null): Promise<void> {
   allow(me, CUSTOMER_ADD_ROLES, "say where a doctor works");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   await db.transaction(async (tx) => {
     const [doctor] = await rows<{ kind: CustomerKind }>(
       tx,

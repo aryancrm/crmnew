@@ -13,9 +13,11 @@ import { Analytics } from "@vercel/analytics/react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
+import { ApproversPage } from "./org/approvers";
+import { ApprovalsPage } from "./hr/approvals";
+import { PeopleOverviewPage } from "./hr/overview";
 import { AdminDataChecks } from "./admin/data-checks";
 import { AdminSlowScreens } from "./admin/slow-screens";
-import { AdminZohoSellers } from "./admin/zoho-sellers";
 import { AttendanceMonthPage, AttendancePage } from "./hr/attendance";
 import { AttendanceReportPage } from "./hr/attendance-report";
 import { ChangePassword } from "./account/change-password";
@@ -23,6 +25,7 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
+import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
 import { Customers } from "./customers/customers";
@@ -59,7 +62,7 @@ import { Moves } from "./inventory/moves";
 import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
-import { CompanyMapPage } from "./company/map";
+import { PhilippinesMapPage } from "./places/ph-map";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -254,7 +257,9 @@ createRoot(root).render(
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
-            <Route path="admin/sign-ups" element={<AdminSignUps />} />
+            <Route path="hr/sign-ups" element={<AdminSignUps />} />
+            <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
+            <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />
@@ -357,7 +362,9 @@ createRoot(root).render(
             <Route path="team-scores" element={<TeamScoresPage />} />
             <Route path="team" element={<TeamSalesPage />} />
             <Route path="company" element={<OrgChartPage />} />
-            <Route path="company/map" element={<CompanyMapPage />} />
+            {/* The old map of the HQs' typed towns gave way to the Philippines map (30 Nov). */}
+            <Route path="company/map" element={<Navigate to="/places" replace />} />
+            <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />
@@ -366,6 +373,9 @@ createRoot(root).render(
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />
             <Route path="people" element={<OrgPage />} />
+            <Route path="approvers" element={<ApproversPage />} />
+            <Route path="approvals" element={<ApprovalsPage />} />
+            <Route path="people-overview" element={<PeopleOverviewPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />
@@ -408,11 +418,12 @@ createRoot(root).render(
             <Route path="field/live" element={<FieldLivePage />} />
             <Route path="field/report" element={<FieldReportPage />} />
             <Route path="hr/attendance/:id" element={<AttendanceMonthPage key="month" />} />
-            <Route path="admin/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels/:id" element={<AdminChannelPage />} />
+            {/* Its old address (the Admin panel's, until 30 Nov). */}
+            <Route path="admin/channels/*" element={<Navigate to="/hr/channels" replace />} />
             <Route path="admin/data-checks" element={<AdminDataChecks />} />
             <Route path="admin/slow-screens" element={<AdminSlowScreens />} />
-            <Route path="admin/zoho-sellers" element={<AdminZohoSellers />} />
-            <Route path="admin/channels/:id" element={<AdminChannelPage />} />
             <Route path="my-team" element={<MyTeamPage />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="speed" element={<SpeedPage />} />

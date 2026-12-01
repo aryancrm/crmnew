@@ -12,7 +12,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { DocView } from "./doc";
 import { useMay } from "./forms";
-import { useMayLedger } from "./ledger";
+import { useMayWriteLedger } from "./ledger";
 import { type Column, type KindInfo, kindByPath, statusClass, statusText, viewLabel, zDate, zMoney, zQty } from "./kinds";
 
 /** Why "+ New" is not offered on a list. */
@@ -367,7 +367,7 @@ export function BookListPage() {
     }
     setParams(next);
   };
-  const mayLedger = useMayLedger();
+  const mayLedger = useMayWriteLedger();
   const columns = COLUMNS[info.kind] ?? [];
   const newTo =
     info.kind === "sales_order"

@@ -42,11 +42,10 @@ export const ENVELOPE = [
 ];
 
 /** Who approves a bid price: whoever leads a Government Bidding box on the Company tree (the target
- *  sheet's BID manager: Subir; Aryan, 20 Nov: "the sheet is the master, the tree decides"), and the
- *  Admin. It was the seat's work and channel (a team lead in BID), which a seat leading nobody could
+ *  sheet's BID manager: Subir; Aryan, 20 Nov: "the sheet is the master, the tree decides"); the Admin
+ *  only by acting through that account (PLAN 35). It was the seat's work and channel (a team lead in BID), which a seat leading nobody could
  *  carry. */
 async function approvesBids(db: Database, me: Me): Promise<boolean> {
-  if (me.role === "admin") return true;
   const [found] = await rows<{ ok: boolean }>(
     db,
     sql`select exists (select 1 from seat_holder h join seat s on s.id = h.seat_id and s.active and s.lead

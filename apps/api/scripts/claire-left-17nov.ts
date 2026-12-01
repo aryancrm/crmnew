@@ -8,7 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { rows } from "../src/db/index";
-import { closeSeat, personLeaves } from "../src/org/service";
+import { closeSeat, personLeaves, asHr } from "../src/org/service";
 import type { Me } from "../src/types";
 import { openTarget } from "./zoho-files";
 
@@ -43,7 +43,7 @@ else if (!claire.active) console.log("Claire Gallana: already marked as left.");
 else {
   console.log("Claire Gallana: marked as left on 16 Nov (not on the 2026 chart).");
   if (apply)
-    await personLeaves(db, me, claire.id, {
+    await personLeaves(db, asHr(me), claire.id, {
       lastDay: "2026-11-16",
       reason: "Not on the 2026 chart (Aryan, 17 Nov)",
     });
@@ -62,7 +62,7 @@ for (const seat of seats) {
     continue;
   }
   console.log(`Seat "${seat.title}" (${seat.id}): closed.`);
-  if (apply) await closeSeat(db, me, seat.id);
+  if (apply) await closeSeat(db, asHr(me), seat.id);
 }
 if (!seats.length) console.log('Seat "B2B District Sales Coach – Mindanao": already closed.');
 process.exit(0);

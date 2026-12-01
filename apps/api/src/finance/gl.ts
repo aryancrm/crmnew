@@ -99,12 +99,12 @@ export async function glMoneyList(db: Database, me: Me): Promise<GlMoneyList> {
     counts[row.stage] += 1;
     if (row.marks.some((mark) => mark.state === "waiting")) counts.confirm += 1;
   }
-  return { rows: all, counts, can: { confirm: may(me, FINANCE_ROLES), mark: isPapRep(me) || may(me, ["admin"]) } };
+  return { rows: all, counts, can: { confirm: may(me, FINANCE_ROLES), mark: isPapRep(me) } };
 }
 
 /** The guarantee letter's order the PAP person may mark: one of her own cases'. */
 async function markable(db: Database, me: Me, orderId: number): Promise<GlMoneyRow> {
-  if (!isPapRep(me) && me.role !== "admin")
+  if (!isPapRep(me))
     throw new Refusal(403, "forbidden", "Only the PAP person marks a guarantee letter's money; Finance records it.");
   const [row] = await glRows(db, me, orderId);
   if (!row) throw new Refusal(404, "not_found", "That isn't one of your guarantee letters.");

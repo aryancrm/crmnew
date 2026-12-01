@@ -45,13 +45,14 @@ export function ChooseSystem() {
   // The systems once inside the company: signed in as its ID, or after signing out of a system.
   const grid = Boolean(me.data) || inside === true;
 
-  // Out of the company altogether: the next person starts at "Sign in to your company".
+  // Out of the company altogether: the home page, where the next person starts (1 Dec: with one
+  // company on the server this page kept showing the systems, as if still inside).
   async function leaveCompany() {
     await api("/api/auth/leave-company", { method: "POST" }).catch(() => undefined);
     await queries.cancelQueries();
     queries.setQueryData(ME, null);
     await queries.invalidateQueries({ queryKey: ["company"] });
-    navigate("/signin", { replace: true });
+    navigate("/login", { replace: true });
   }
 
   // A system pressed: the company's ID signs out first, then that system's own sign-in opens.

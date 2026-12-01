@@ -11,7 +11,7 @@ import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { holidayNamesOf, holidaysOf } from "../hr/holidays";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -86,7 +86,7 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
       rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
       mayDecideFor(db, me, personId),
     ]);
-  const own = personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy;
+  const own = personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   const status = plan[0]?.status ?? null;
   const holidays = new Set(ownHolidays.keys());
   const days: PlanMonth["days"] = [];

@@ -44,6 +44,8 @@ const months = (oct: [number, number], nov: [number, number]) =>
   }));
 const bar = (over: Partial<RxDoctorBar> & Pick<RxDoctorBar, "customerId" | "name" | "prc" | "in">): RxDoctorBar => ({
   key: `cus:${over.customerId}`,
+  hqs: [],
+  yearPatients: 0,
   hospital: null,
   city: "Manila",
   phone: null,

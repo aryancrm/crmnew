@@ -29,7 +29,7 @@ export function withUnit(path: string, unit: string | null): string {
 export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { wholeLabel?: string; field?: boolean; drop?: string[] }) {
   const query = useQuery({
     queryKey: ["org", "menu"],
-    queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number; whole?: boolean }>("/api/org/menu"),
+    queryFn: () => api<{ units: OrgMenuUnit[]; whole?: boolean }>("/api/org/menu"),
     staleTime: 5 * 60_000,
   });
   // Each box's people as the team board counts them when it is picked, someone in two seats once,

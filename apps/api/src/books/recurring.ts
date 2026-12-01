@@ -12,7 +12,7 @@ import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Me } from "../types";
-import { LEDGER_ROLES } from "./accounts";
+import { LEDGER_ROLES, LEDGER_WRITE_ROLES } from "./accounts";
 import { day, link } from "./actions";
 import { assertOpen } from "./write";
 
@@ -127,7 +127,7 @@ export async function makeDueRecurring(db: Database, today = todayManila()): Pro
 /** Finance takes a profile over from Zoho: from this day its documents are made here (stop the
  *  profile in Zoho on the same day). */
 export async function takeOverRecurring(db: Database, me: Me, id: number, input: { from: string }): Promise<{ made: number }> {
-  allow(me, LEDGER_ROLES, "run a recurring profile");
+  allow(me, LEDGER_WRITE_ROLES, "run a recurring profile");
   const from = day(input.from, "from") as string;
   const [profile] = await profiles(db, id);
   if (!profile) throw new Refusal(404, "not_found", "That recurring profile is not in the books.");
@@ -138,7 +138,7 @@ export async function takeOverRecurring(db: Database, me: Me, id: number, input:
 
 /** Stops (or starts again) a profile; what it made stays. */
 export async function setRecurringStatus(db: Database, me: Me, id: number, input: { active: boolean }): Promise<void> {
-  allow(me, LEDGER_ROLES, "stop a recurring profile");
+  allow(me, LEDGER_WRITE_ROLES, "stop a recurring profile");
   const [profile] = await profiles(db, id);
   if (!profile) throw new Refusal(404, "not_found", "That recurring profile is not in the books.");
   await db.execute(sql`update book_doc set status = ${input.active ? "Active" : "Stopped"} where id = ${id}`);

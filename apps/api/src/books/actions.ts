@@ -16,15 +16,16 @@ import { todayManila } from "../inventory/rules";
 import type { Role } from "../people/roles";
 import type { BirTaxInput, BookChoices, Me } from "../types";
 import { saveDocBirTaxMeta } from "../bir/doc-tax";
-import { accountNamed, LEDGER_ROLES, MONEY_LIKE, MONEY_TYPES } from "./accounts";
+import { accountNamed, LEDGER_WRITE_ROLES, MONEY_LIKE, MONEY_TYPES } from "./accounts";
 import { keepFile } from "../files/store";
 import { landedCosts } from "../purchases/landed";
 import { assertOpen } from "./write";
 import { freeStatementLine, guardReconciled } from "./bank";
 
-const PO_ROLES: Role[] = ["inventory", "admin"];
-const BILL_ROLES: Role[] = ["inventory", "finance", "admin"];
-const PAY_ROLES: Role[] = ["finance", "admin"];
+// Who writes (docs/PLAN.md 35): the desks whose work it is; the Admin only by acting through one.
+const PO_ROLES: Role[] = ["inventory"];
+const BILL_ROLES: Role[] = ["inventory", "finance"];
+const PAY_ROLES: Role[] = ["finance"];
 const READ_ROLES: Role[] = ["inventory", "management", "finance", "ceo", "admin"];
 
 const clean = (text?: string | null) => text?.trim() || null;
@@ -984,7 +985,7 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
     const ledgerKinds = ["expense", "journal", "transfer_fund", "deposit", "refund"];
     if (!doc || ![...["bill", "vendor_payment", "vendor_credit", "customer_payment", "credit_note"], ...ledgerKinds].includes(doc.kind))
       throw new Refusal(404, "not_found", "That document is not voided here.");
-    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_ROLES : PAY_ROLES, "void it");
+    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_WRITE_ROLES : PAY_ROLES, "void it");
     if (doc.status === "void") throw new Refusal(409, "void", "It is already void.");
     await assertOpen(tx, doc.kind, doc.date);
     await guardReconciled(tx, id);

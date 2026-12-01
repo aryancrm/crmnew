@@ -332,7 +332,7 @@ describe("a head's own line", () => {
     );
     const { updateArea } = await import("../org/service");
     const [cities] = await rows<{ cities: string[] }>(db, sql`select cities from area where id = ${makati?.id}`);
-    await updateArea(db, { id: 0, role: "admin", name: "Admin" } as Me, makati?.id as number, { cities: [...(cities?.cities ?? []), "Pasig"] });
+    await updateArea(db, { id: 0, role: "hr", name: "HR" } as Me, makati?.id as number, { cities: [...(cities?.cities ?? []), "Pasig"] });
     expect(await areaOf(own?.id as number)).toBeNull();
     expect(await areaOf(daniel)).toBeNull();
     expect(await areaOf(stray?.id as number)).toBe(makati?.id);

@@ -15,7 +15,7 @@
 import { sql } from "drizzle-orm";
 import type { CompanyCode } from "../companies";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -166,7 +166,7 @@ const rowOf = (doc: DocRecord): HrDocRow => {
 
 /** The desks of a clearance this person may sign now. */
 function desksFor(me: Me, doc: DocRecord): ClearanceDesk[] {
-  if (doc.kind !== "clearance" || doc.voidedAt || me.viewedBy) return [];
+  if (doc.kind !== "clearance" || doc.voidedAt || lookingOnly(me)) return [];
   const waiting = waitingDesks(doc);
   return waiting.filter((desk) => {
     if (desk === "hr" && waiting.length > 1) return false;
@@ -259,8 +259,8 @@ export async function documentPage(db: Database, me: Me, id: number): Promise<Hr
       at: one.signedAt,
     }));
   }
-  const canWrite = HR_WRITE_ROLES.includes(me.role) && !me.viewedBy;
-  const own = doc.personId === me.id && !me.viewedBy && !doc.voidedAt;
+  const canWrite = HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me);
+  const own = doc.personId === me.id && !lookingOnly(me) && !doc.voidedAt;
   return {
     id: doc.id,
     code: doc.code,
@@ -326,7 +326,7 @@ export async function documentList(
     rows: found.map(rowOf),
     person: person ?? null,
     kinds: DOC_KINDS.map((key) => ({ key, label: DOC_TITLES[key] })),
-    can: { issue: HR_WRITE_ROLES.includes(me.role) && !me.viewedBy },
+    can: { issue: HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 
@@ -347,7 +347,7 @@ export async function myDocuments(db: Database, me: Me): Promise<MyDocuments> {
 /** HR issues a paper. */
 export async function issueDocument(db: Database, me: Me, input: HrDocInput): Promise<{ id: number; code: string }> {
   allow(me, HR_WRITE_ROLES, "issue HR documents");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (!DOC_KINDS.includes(input.kind)) throw new Refusal(400, "invalid", "Pick the kind of document.", "kind");
   const subject = clean(input.subject);
   const body = clean(input.body);
@@ -435,7 +435,7 @@ export async function issueDocument(db: Database, me: Me, input: HrDocInput): Pr
 /** HR voids a wrong paper, saying why (it stays, marked void). */
 export async function voidDocument(db: Database, me: Me, id: number, reason: string | null | undefined): Promise<void> {
   allow(me, HR_WRITE_ROLES, "void HR documents");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const why = clean(reason);
   if (!why) throw new Refusal(400, "invalid", "Say why it is void.", "reason");
   if (why.length > 300) throw new Refusal(400, "invalid", "Keep it under 300 characters.", "reason");
@@ -452,7 +452,7 @@ export async function voidDocument(db: Database, me: Me, id: number, reason: str
 
 /** The person acknowledges a memo or a notice (and may answer the notice in the same step). */
 export async function acknowledgeDocument(db: Database, me: Me, id: number, answer?: string | null): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const doc = await load(db, id);
   if (doc.personId !== me.id) throw new Refusal(403, "not_allowed", "Only the person it is for acknowledges it.");
   if (doc.voidedAt) throw new Refusal(409, "invalid", "That document is void.");

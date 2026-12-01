@@ -10,7 +10,8 @@ import { type CompanyCode, OWN } from "../companies";
 import { deskPasswordState } from "../auth/desk-password";
 import type { CaseMailSettings, CompanyInfo, DeskPasswordState, Letterhead, Me, PointsProgram } from "../types";
 
-export const SETTING_ROLES = ["admin", "ceo"] as const;
+/** The company's settings: the Admin's, the system's keeper (docs/PLAN.md 34). */
+export const SETTING_ROLES = ["admin"] as const;
 
 const COMPANY_DEFAULT: CompanyInfo = {
   name: "2MG Inc.",

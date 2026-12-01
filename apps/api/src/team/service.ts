@@ -24,6 +24,8 @@ import type {
   OrgUnitKind,
   SeatCustomers,
   SeatOwed,
+  SeatSold,
+  TeamActivity,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -34,7 +36,9 @@ import { AGENCY_SHORT } from "../online/journey";
 import { agencyOfOrderSql, agencyOwedSql, awaitingCheckSql, notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
-const WHOLE: Role[] = ["ceo", "admin"];
+// HR builds the chart, so it reads the whole company's tree too (1 Dec: its Org chart is the
+// Company tree, changed with "Edit positions").
+const WHOLE: Role[] = ["ceo", "admin", "hr"];
 
 const OPEN = sql`o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped')`;
 
@@ -218,6 +222,56 @@ export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Pr
  *  so the rows add up to its figure: this CRM's open invoices of the seat's orders, cash on delivery
  *  once delivered, past due by the due day (credit from delivery); and Zoho's unpaid invoices of the
  *  customers of the seat's HQ. */
+/** The team's orders' latest moves (TeamActivity), for the seats the viewer reads (the same seats as
+ *  the board, a team picked or all of theirs): 30 lines, newest first. */
+export async function teamActivity(db: Database, me: Me, unitId: number | null): Promise<TeamActivity> {
+  const { seatIds } = await viewOf(db, me, unitId);
+  if (seatIds.length === 0) return { rows: [] };
+  const found = await rows<TeamActivity["rows"][number] & { area: string | null }>(
+    db,
+    sql`select e.id::int as id, o.id::int as "orderId", coalesce(o.code, '') as code, c.name as customer,
+        rep.name as seller, a.name as area, e.stage, e.message, p.name as by, ${iso("e.at")} as at
+      from order_event e
+        join sales_order o on o.id = e.order_id
+        join customer c on c.id = o.customer_id
+        join person rep on rep.id = o.medrep_id
+        join person p on p.id = e.by_person
+        left join seat s on s.id = o.seat_id left join area a on a.id = s.area_id
+      where o.seat_id in (${ids(seatIds)}) and o.status <> 'draft'
+        and (e.stage is not null or e.kind in ('status', 'payment', 'dispatch'))
+      order by e.at desc, e.id desc limit 30`,
+  );
+  return { rows: found.map(({ area, ...row }) => ({ ...row, hq: area ? hqOf(area, row.seller) : null })) };
+}
+
+/** The invoices behind a seat's "Sold" in the days asked (Aryan, 30 Nov): the very rows the board
+ *  adds up for it (sale_invoice by the seat, not cancelled, issued in the days), each with its number,
+ *  customer, day and value without VAT, so the list's total is the tile's figure. */
+export async function seatSold(db: Database, me: Me, seatId: number, asked: { from?: string; to?: string }): Promise<SeatSold> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const today = todayManila();
+  const isDay = (value?: string) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
+  const from = isDay(asked.from) ? (asked.from as string) : `${today.slice(0, 7)}-01`;
+  const to = isDay(asked.to) ? (asked.to as string) : today;
+  if (from > to) throw new Refusal(400, "bad_days", "The first day is after the last.");
+  const found = await rows<SeatSold["rows"][number]>(
+    db,
+    sql`select i.source, coalesce(ci.code, d.number, '') as invoice,
+        case when i.source = 'crm' then i.order_id::int end as "orderId", o.code as "orderCode",
+        i.customer_id::int as "customerId", coalesce(c.name, d.party_name, '') as customer,
+        to_char(i.issued_on, 'YYYY-MM-DD') as day, i.net::float8 as sales
+      from sale_invoice i
+        left join invoice ci on i.source = 'crm' and ci.id = i.id
+        left join book_doc d on i.source = 'zoho' and d.id = i.id
+        left join sales_order o on i.source = 'crm' and o.id = i.order_id
+        left join customer c on c.id = i.customer_id
+      where i.seat_id = ${seatId} and i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
+      order by i.issued_on desc, i.net desc, invoice`,
+  );
+  return { from, to, rows: found, total: found.reduce((sum, one) => sum + one.sales, 0) };
+}
+
 export async function seatOwed(db: Database, me: Me, seatId: number): Promise<SeatOwed> {
   const { seatIds } = await viewOf(db, me, null);
   if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");

@@ -351,7 +351,7 @@ export function Order() {
   // money, Dispatch the packing and the handover. Everyone else, the order's whole road.
   // Whoever approves this order (Management, or a PAP order's head) sees the checks.
   const desk =
-    me?.role === "management" || me?.role === "admin" || can.approve
+    me?.role === "management" || can.approve
       ? "management"
       : me?.role === "finance"
         ? "finance"

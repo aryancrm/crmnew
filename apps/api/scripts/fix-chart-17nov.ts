@@ -9,7 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import { rows } from "../src/db/index";
-import { addUnit, updateSeat, updateUnit } from "../src/org/service";
+import { addUnit, updateSeat, updateUnit, asHr } from "../src/org/service";
 import type { Me } from "../src/types";
 import { openTarget } from "./zoho-files";
 
@@ -61,7 +61,7 @@ if (onco) {
     const have = await unit([name], "Onco-Hema Division");
     if (have) return have.id;
     say(`add ${name} inside the Onco-Hema Division`);
-    return apply ? (await addUnit(db, me, { name, kind: "line", parentId: onco.id })).unitId : -1;
+    return apply ? (await addUnit(db, asHr(me), { name, kind: "line", parentId: onco.id })).unitId : -1;
   };
   const uro = await lineIn("Uro & Onco Care");
   const blood = await lineIn("Blood & Bone Care");

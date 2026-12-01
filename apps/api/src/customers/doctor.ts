@@ -14,7 +14,7 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { may } from "../http";
+import { may, lookingOnly } from "../http";
 import { awaitingPaymentSql, glOrderSql } from "../finance/dues";
 import { addDays, medicineLabel } from "../inventory/rules";
 import { accessOf } from "../mr/access";
@@ -332,7 +332,7 @@ async function visitsOf(db: Database, me: Me, id: number, today: string, first: 
   ]);
   return {
     // As setTier allows it: only the Rx CHC keeps the list, in their own login.
-    canSet: me.role === "medrep" && me.channel?.code === "RX" && !me.viewedBy,
+    canSet: me.role === "medrep" && me.channel?.code === "RX" && !lookingOnly(me),
     lists: lists.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.person) : null, visits: TIER_VISITS[one.tier] })),
     month,
     next: next[0] ?? null,

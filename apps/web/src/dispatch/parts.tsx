@@ -44,7 +44,13 @@ export function DeliverTo({
         <div className="text-ink-2">{order.customer}</div>
       )}
       {!hideAddress && <div>{order.deliveryAddress ?? "No delivery address on the order"}</div>}
-      {order.receiverPhone && <div className="tabular-nums">{order.receiverPhone}</div>}
+      {/* The phone the slip is checked against (1 Dec, the order walk: the Ship window asked to match the
+          phone and showed none): the receiver's, else the customer's on file; said when there is none. */}
+      {order.receiverPhone || order.customerPhone ? (
+        <div className="tabular-nums">{order.receiverPhone || order.customerPhone}</div>
+      ) : (
+        <div className="text-amber-800">No phone on the order or the customer's file: call the MedRep for one.</div>
+      )}
       {cold && (
         <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">
           <Snowflake size={12} aria-hidden="true" /> Keep cold: styro box with ice packs

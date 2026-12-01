@@ -4,12 +4,12 @@
 // are stopped now. The team lead's and manager's Home; for the CEO and the Admin, every seller
 // in the company ("Sales by person").
 
+import { PeopleTodayCard } from "../field/people-today-card";
 import type { TeamBoard, TeamSales } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CirclePause, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { MyKpis } from "../kpis/my-kpis";
-import { FieldTodayCard } from "../mr/team";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
@@ -22,7 +22,7 @@ import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
 import { OrdersByPerson, OrderWaysCard } from "./ways-card";
 import { channelsIn, useTeamTree } from "./hierarchy";
-import { hqOfSeat, withHq } from "./hq-name";
+import { hqName, hqOfSeat, withHq } from "./hq-name";
 import { toneOf } from "./pace";
 import { HeadRisks } from "./mentor";
 import { homeAddress, RxHeadHome } from "./head-home";
@@ -214,6 +214,8 @@ export function TeamSalesPage() {
           me={me}
           stopped={stoppedCard}
         />
+        {/* People today (30 Nov): his field people on the map, their visits and what is done. */}
+        <PeopleTodayCard />
       </div>
     );
 
@@ -232,7 +234,9 @@ export function TeamSalesPage() {
 
       {/* The hub's My KPIs: their own and their team's (Aryan, 20 Nov; PLAN 23). */}
       {/* What the MedReps are doing in the field today, and what of it waits for this lead. */}
-      {!whole && <FieldTodayCard />}
+      {/* People today (30 Nov: "I liked it: on the Home"): the team on the map, each one's visits and
+          what is done, and what waits for this lead; it took "The field today"'s place. */}
+      {!whole && <PeopleTodayCard />}
       {!whole && <MyKpis />}
 
       {/* The month's four figures on the company's view only: a lead's or head's My Team KPI above
@@ -334,7 +338,8 @@ export function TeamSalesPage() {
                     <span className="block truncate text-[11px] text-slate-500">
                       {[
                         person.title ?? person.roleLabel,
-                        person.area,
+                        // The HQ in a word (never "HOS | GENSAN"), by its map places in map mode.
+                        person.area ? hqName(person.area, person.name) : null,
                         whole ? person.channel : null,
                       ]
                         .filter(Boolean)

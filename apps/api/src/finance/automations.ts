@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { LEDGER_ROLES, accountNamed } from "../books/accounts";
+import { LEDGER_ROLES, LEDGER_WRITE_ROLES, accountNamed } from "../books/accounts";
 import { insertExpenseTx, insertJournalTx } from "../books/write";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
@@ -127,7 +127,7 @@ export async function payReimbursements(
     note?: string | null;
   },
 ): Promise<{ docId: number; count: number; total: number }> {
-  allow(me, LEDGER_ROLES, "pay reimbursements");
+  allow(me, LEDGER_WRITE_ROLES, "pay reimbursements");
   const ids = [...new Set(input.ids.filter((id) => Number.isInteger(id) && id > 0))];
   if (!ids.length) throw new Refusal(400, "invalid", "Pick at least one approved expense to pay.", "ids");
   const paidOn = clean(input.paidOn) ?? todayManila();
@@ -303,7 +303,7 @@ export async function postPayrollGl(
     date?: string | null;
   },
 ): Promise<{ docId: number }> {
-  allow(me, LEDGER_ROLES, "post payroll to Books");
+  allow(me, LEDGER_WRITE_ROLES, "post payroll to Books");
   if (!/^\d{4}-\d{2}$/.test(month)) throw new Refusal(400, "invalid", "Pick a valid payroll month (YYYY-MM).");
 
   return db.transaction(async (tx) => {

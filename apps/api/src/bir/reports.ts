@@ -4,7 +4,7 @@
 // Never modifies CRM order workflows or reads legacy `past_invoice` / `past_payment` tables.
 
 import { sql } from "drizzle-orm";
-import { mayReadLedger } from "../books/accounts";
+import { mayReadLedger, mayWriteLedger } from "../books/accounts";
 import { COMPANY_CODES, type CompanyCode } from "../companies";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
@@ -114,7 +114,7 @@ export async function saveTaxpayerProfile(
   },
 ): Promise<TaxpayerProfile> {
   assertBirEnabled();
-  mayReadLedger(me);
+  mayWriteLedger(me);
   const tinDigits = (input.tin ?? "").replace(/\D/g, "");
   if (tinDigits && tinDigits.length !== 9) {
     throw new Refusal(400, "invalid", "TIN must have 9 main digits (the 5-digit branch goes separately).", "tin");
@@ -152,7 +152,7 @@ export async function saveAccountMap(
   entries: { roleKey: string; accountName: string }[],
 ): Promise<void> {
   assertBirEnabled();
-  mayReadLedger(me);
+  mayWriteLedger(me);
   await db.transaction(async (tx) => {
     for (const one of entries) {
       const roleKey = one.roleKey.trim();
@@ -202,7 +202,7 @@ const STARTER_2MG_ACCOUNTS: { code: string; name: string; type: string; descript
 /** Opt-in starter 2MG Chart of Accounts seeder: inserts missing core accounts without overwriting existing rows. */
 export async function seedStarterChart(db: Database, me: Me): Promise<{ added: number; totalActive: number; totalInactive: number }> {
   assertBirEnabled();
-  mayReadLedger(me);
+  mayWriteLedger(me);
   let added = 0;
   await db.transaction(async (tx) => {
     for (const acc of STARTER_2MG_ACCOUNTS) {
@@ -247,7 +247,7 @@ export async function seedStarterChart(db: Database, me: Me): Promise<{ added: n
 /** Tags untagged Books documents in this company's database with OWN ('2mg'). */
 export async function tagUntaggedDocs(db: Database, me: Me, company: CompanyCode = "2mg"): Promise<{ tagged: number }> {
   assertBirEnabled();
-  mayReadLedger(me);
+  mayWriteLedger(me);
   const updated = await rows<{ id: number }>(
     db,
     sql`update book_doc set company = ${company} where company is null returning id::int as id`,

@@ -67,7 +67,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
+  for (const name of ["admin", "ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,7 +76,7 @@ beforeAll(async () => {
     cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
   }
   await ok(
-    await post("naresh", "/api/channels/email", {
+    await post("admin", "/api/channels/email", {
       address: "info@2mg.test",
       password: "app-password",
       imapHost: "imap.gmail.com",
@@ -314,10 +314,12 @@ describe("a patient's case", () => {
         name: "Maria Santos",
         phone: "0917 555 1234",
         email: "maria@example.test",
-        city: "Pasay",
+        // Picked from the PSA's list (30 Nov, places phase B): the case and the customer keep it.
+        townCode: "1381100000",
       }),
     );
     const id = ((await made.json()) as { id: number }).id;
+    expect((await read<LeadCase>("jane", `/api/leads/${id}`)).lead).toMatchObject({ townCode: "1381100000", city: "Pasay City" });
     await ok(
       await post("jane", `/api/leads/${id}/quote`, {
         lines: [{ medicineId: patientMedicine, qty: 2 }],
@@ -340,6 +342,11 @@ describe("a patient's case", () => {
     );
     const placed = await ok(await post("jane", `/api/leads/${id}/order`, { pay: "cod" }));
     const orderId = ((await placed.json()) as { id: number }).id;
+    const [buyer] = await rows<{ town: string | null; city: string | null }>(
+      db,
+      sql`select c.town_code as town, c.city from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+    );
+    expect(buyer).toEqual({ town: "1381100000", city: "Pasay City" });
     // Confirmed as soon as Management approves it (18 Nov), with how they pay; Finance's check
     // after it sends nothing twice.
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`))).status).toBe(200);

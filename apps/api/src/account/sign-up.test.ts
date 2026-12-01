@@ -1,5 +1,5 @@
-// Sign up, the Admin confirms, the email lets them in. What must hold: asking grants and tells
-// nothing, only the Admin lets someone in, the seat decides the role, only the inbox's owner sets
+// Sign up, HR confirms (PLAN 35), the email lets them in. What must hold: asking grants and tells
+// nothing, only HR lets someone in, the seat decides the role, only the inbox's owner sets
 // the password, and a link works once.
 
 import { sql } from "drizzle-orm";
@@ -86,7 +86,7 @@ async function mailbox() {
 /** Asked and accepted: the link's token, from the email (or from the answer, when none went). */
 async function accepted(more: object = {}) {
   expect((await ask()).status).toBe(200);
-  const response = await post(`/api/sign-ups/${await idAsked()}/accept`, { ...(await job()), ...more }, await signIn("admin"));
+  const response = await post(`/api/sign-ups/${await idAsked()}/accept`, { ...(await job()), ...more }, await signIn("helen"));
   expect(response.status).toBe(200);
   const sent = (await response.json()) as SignUpSent;
   const link = sent.link ?? /\S+\/welcome#\S+/.exec(outbox.at(-1)?.text ?? "")?.[0] ?? "";
@@ -174,7 +174,7 @@ describe("asking", () => {
     await accepted();
     await ask({ email: "break@example.com", firstName: "Liza\r\nBcc", lastName: "Two\nLines" });
     const id = await idAsked("break@example.com");
-    expect((await post(`/api/sign-ups/${id}/accept`, await job(), await signIn("admin"))).status).toBe(200);
+    expect((await post(`/api/sign-ups/${id}/accept`, await job(), await signIn("helen"))).status).toBe(200);
     expect(await one(sql`select first_name, last_name from sign_up where id = ${id}`)).toEqual({ first_name: "Liza Bcc", last_name: "Two Lines" });
     expect(outbox.at(-1)?.to).toBe("break@example.com");
     expect(outbox.at(-1)?.text.split("\n")[0]).toBe("Hi Liza Bcc,");
@@ -201,24 +201,24 @@ describe("asking", () => {
     expect((await ask({ firstName: "a".repeat(20_000) })).status).toBe(413);
   });
 
-  it("tells the Admin once an hour, never in the stranger's words", async () => {
+  it("tells HR once an hour, never in the stranger's words", async () => {
     await ask({ firstName: "Urgent", lastName: "Payroll" });
     await ask({ email: "second@example.com" });
     const told = await rows<{ title: string; body: string }>(
       db,
-      sql`select n.title, n.body from notification n join person p on p.id = n.person_id where p.role = 'admin' and n.link = '/admin/sign-ups'`,
+      sql`select n.title, n.body from notification n join person p on p.id = n.person_id where p.role = 'hr' and n.link = '/hr/sign-ups'`,
     );
     expect(told).toHaveLength(1);
     expect(JSON.stringify(told)).not.toMatch(/Urgent|Payroll/);
   });
 });
 
-describe("only the Admin confirms", () => {
+describe("only HR confirms (PLAN 35)", () => {
   it("nobody else reads, accepts, declines or sends again", async () => {
     await ask();
     const id = await idAsked();
     const body = await job();
-    for (const who of ["naresh", "helen", "sarla", "fiona", "marco", "irene", "vanessa", "daniel", "ryan", "jane"]) {
+    for (const who of ["naresh", "admin", "sarla", "fiona", "marco", "irene", "vanessa", "daniel", "ryan", "jane"]) {
       const cookie = await signIn(who);
       expect((await get("/api/sign-ups", cookie)).status, who).toBe(403);
       expect((await get("/api/sign-ups/count", cookie)).status, who).toBe(403);
@@ -231,18 +231,21 @@ describe("only the Admin confirms", () => {
     expect(await person(EMAIL)).toBeUndefined();
   });
 
-  it("not while the CEO looks as the Admin", async () => {
-    const admin = await one<{ id: number }>(sql`select id::int as id from person where email = 'admin@2mg.test'`);
-    const looking = cookiesOf(await post(`/api/auth/view/${admin.id}`, {}, await signIn("naresh")));
-    expect((await get("/api/sign-ups", looking)).status).toBe(403);
+  it("not while the Admin only looks as HR", async () => {
+    await ask();
+    const id = await idAsked();
+    const hr = await one<{ id: number }>(sql`select id::int as id from person where email = 'helen@2mg.test'`);
+    const looking = cookiesOf(await post(`/api/auth/view/${hr.id}`, {}, await signIn("admin")));
+    expect((await post(`/api/sign-ups/${id}/accept`, await job(), looking)).status).toBe(403);
+    expect(await person(EMAIL)).toBeUndefined();
   });
 
   it("needs the confirmation", async () => {
     await ask();
     const id = await idAsked();
-    const admin = await signIn("admin");
+    const hr = await signIn("helen");
     for (const confirmed of [false, undefined, "true"])
-      expect((await post(`/api/sign-ups/${id}/accept`, { ...(await job()), confirmed }, admin)).status).toBe(400);
+      expect((await post(`/api/sign-ups/${id}/accept`, { ...(await job()), confirmed }, hr)).status).toBe(400);
     expect(await person(EMAIL)).toBeUndefined();
   });
 
@@ -250,14 +253,14 @@ describe("only the Admin confirms", () => {
     await ask({ email: "ryan@2mg.test" });
     await db.execute(sql`update person set name = 'Liza Reyes' where email = 'fiona@2mg.test'`);
     await ask();
-    const list = (await (await get("/api/sign-ups", await signIn("admin"))).json()) as SignUpList;
+    const list = (await (await get("/api/sign-ups", await signIn("helen"))).json()) as SignUpList;
     expect(list.rows.find((row) => row.email === "ryan@2mg.test")?.knownAs).toBe("Ryan");
     expect(list.rows.find((row) => row.email === EMAIL)?.sameName).toBe("Liza Reyes");
   });
 
   it("can't accept onto someone's account", async () => {
     await ask({ email: "naresh@2mg.test" });
-    const response = await post(`/api/sign-ups/${await idAsked("naresh@2mg.test")}/accept`, await job(), await signIn("admin"));
+    const response = await post(`/api/sign-ups/${await idAsked("naresh@2mg.test")}/accept`, await job(), await signIn("helen"));
     expect(response.status).toBe(409);
     expect(await person("naresh@2mg.test")).toMatchObject({ role: "ceo", pending: false, name: "Naresh" });
     expect((await login("naresh@2mg.test")).status).toBe(200);
@@ -266,10 +269,10 @@ describe("only the Admin confirms", () => {
   it("never gives CEO or Admin, and undoes it all", async () => {
     await ask();
     const id = await idAsked();
-    const admin = await signIn("admin");
+    const hr = await signIn("helen");
     const seats = await count(sql`select count(*)::int as n from seat`);
     for (const module of ["admin", "ceo"])
-      expect((await post(`/api/sign-ups/${id}/accept`, await job(module), admin)).status, module).toBe(400);
+      expect((await post(`/api/sign-ups/${id}/accept`, await job(module), hr)).status, module).toBe(400);
     expect(await person(EMAIL)).toBeUndefined();
     expect(await count(sql`select count(*)::int as n from seat`)).toBe(seats);
     expect(await one(sql`select status from sign_up`)).toEqual({ status: "pending" });
@@ -279,12 +282,12 @@ describe("only the Admin confirms", () => {
     const seat = await one<{ login: string }>(sql`select login from seat where active and login is not null limit 1`);
     const email = `${seat.login}@2mginc.com`.toLowerCase();
     await ask({ email });
-    expect((await post(`/api/sign-ups/${await idAsked(email)}/accept`, await job(), await signIn("admin"))).status).toBe(409);
+    expect((await post(`/api/sign-ups/${await idAsked(email)}/accept`, await job(), await signIn("helen"))).status).toBe(409);
   });
 
   it("the role is the seat's, not what was asked", async () => {
     await ask({ department: "management" });
-    expect((await post(`/api/sign-ups/${await idAsked()}/accept`, await job(), await signIn("admin"))).status).toBe(200);
+    expect((await post(`/api/sign-ups/${await idAsked()}/accept`, await job(), await signIn("helen"))).status).toBe(200);
     expect(await person(EMAIL)).toMatchObject({ role: "finance", name: "Liza M. Reyes", pending: true });
   });
 
@@ -292,8 +295,8 @@ describe("only the Admin confirms", () => {
     await ask();
     const id = await idAsked();
     const body = await job();
-    const admin = await signIn("admin");
-    const answers = await Promise.all([1, 2, 3, 4].map(() => post(`/api/sign-ups/${id}/accept`, body, admin)));
+    const hr = await signIn("helen");
+    const answers = await Promise.all([1, 2, 3, 4].map(() => post(`/api/sign-ups/${id}/accept`, body, hr)));
     expect(answers.filter((response) => response.status === 200)).toHaveLength(1);
     expect(await count(sql`select count(*)::int as n from person where email = ${EMAIL}`)).toBe(1);
   });
@@ -302,9 +305,9 @@ describe("only the Admin confirms", () => {
     await mailbox();
     await ask();
     const id = await idAsked();
-    const admin = await signIn("admin");
-    expect((await post(`/api/sign-ups/${id}/decline`, { reason: "Not staff" }, admin)).status).toBe(200);
-    expect((await post(`/api/sign-ups/${id}/accept`, await job(), admin)).status).toBe(409);
+    const hr = await signIn("helen");
+    expect((await post(`/api/sign-ups/${id}/decline`, { reason: "Not staff" }, hr)).status).toBe(200);
+    expect((await post(`/api/sign-ups/${id}/accept`, await job(), hr)).status).toBe(409);
     expect(await person(EMAIL)).toBeUndefined();
     expect(outbox).toEqual([]);
     expect((await ask()).status).toBe(200);
@@ -327,7 +330,7 @@ describe("the email", () => {
   it("isn't built from the request's host", async () => {
     await mailbox();
     await ask();
-    const response = await post(`/api/sign-ups/${await idAsked()}/accept`, await job(), await signIn("admin"), {
+    const response = await post(`/api/sign-ups/${await idAsked()}/accept`, await job(), await signIn("helen"), {
       host: "evil.test",
       origin: "https://evil.test",
       "x-forwarded-host": "evil.test",
@@ -351,7 +354,7 @@ describe("the email", () => {
     expect(sent.emailed).toBe(false);
     expect(sent.problem).toMatch(/didn't go/);
     failing = false;
-    const again = await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("admin"));
+    const again = await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("helen"));
     expect(await again.json()).toMatchObject({ emailed: true, link: null });
     expect((await setPassword(token)).status).toBe(409);
     const fresh = /welcome#(\S+)/.exec(outbox[0]?.text ?? "")?.[1] as string;
@@ -426,7 +429,7 @@ describe("the link", () => {
     const { token } = await accepted();
     await db.execute(sql`update person set email = 'the.right@example.com' where email = ${EMAIL}`);
     expect((await setPassword(token)).status).toBe(409);
-    expect((await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("admin"))).status).toBe(409);
+    expect((await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("helen"))).status).toBe(409);
   });
 
   it("a made-up one opens nothing", async () => {
@@ -438,7 +441,7 @@ describe("the link", () => {
   it("isn't sent again once used", async () => {
     const { token } = await accepted();
     await setPassword(token);
-    expect((await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("admin"))).status).toBe(409);
+    expect((await post(`/api/sign-ups/${await idAsked()}/resend`, {}, await signIn("helen"))).status).toBe(409);
   });
 
   it("leaves the data checks green", async () => {

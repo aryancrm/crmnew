@@ -486,7 +486,7 @@ async function moneyAccountOf(tx: Runner, name?: string | null): Promise<string 
 
 /** The accounts money can go into or out of, for the payment and refund forms. */
 export async function moneyAccounts(db: Database, me: Me): Promise<MoneyAccounts> {
-  allow(me, [...FINANCE_ROLES, ...CASE_AGENT_ROLES, "ceo"], "see the money accounts");
+  allow(me, [...FINANCE_ROLES, ...CASE_AGENT_ROLES, "ceo", "admin"], "see the money accounts");
   const accounts = await rows<MoneyAccounts["accounts"][number]>(
     db,
     sql`select name, type from book_account where active and type in (${sql.join(MONEY_TYPES.map((type) => sql`${type}`), sql`, `)})

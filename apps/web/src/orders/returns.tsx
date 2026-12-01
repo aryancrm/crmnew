@@ -15,6 +15,7 @@ import { Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, count, Dialog, Field, INPUT, Problem, peso, timeLabel, useAction } from "../ui";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
@@ -296,7 +297,11 @@ const OUTCOMES: { value: ReturnOutcome; label: string }[] = [
 
 function ReceiveDialog({ row, onClose }: { row: ReturnRow; onClose: () => void }) {
   const [outcomes, setOutcomes] = useState<Record<number, ReturnOutcome>>(() =>
-    Object.fromEntries(row.lines.map((line) => [line.id, "restocked" as ReturnOutcome])),
+    // Expired or damaged goods don't start as "back on the shelf" (1 Dec, the order walk: an expired
+    // return started there, a press from going back to the sellable shelf); Dispatch still picks.
+    Object.fromEntries(
+      row.lines.map((line) => [line.id, (row.reason === "expired" || row.reason === "damaged" ? "damaged" : "restocked") as ReturnOutcome]),
+    ),
   );
   // A line that came back in parts (20 good, 10 crushed): how many of each, typed.
   const [parts, setParts] = useState<Record<number, Record<ReturnOutcome, string>>>({});
@@ -503,6 +508,7 @@ function AskDialog({
   data: OrderReturns;
   onClose: () => void;
 }) {
+  const manages = useMe().data?.role === "management";
   const [qty, setQty] = useState<Record<number, string>>({});
   const [goods, setGoods] = useState<ReturnGoods>(data.can.goods[0] ?? "coming_back");
   const whole = goods === "not_shipped";
@@ -619,7 +625,8 @@ function AskDialog({
             Close
           </Button>
           <Button variant="primary" onClick={save} disabled={action.busy || !reason}>
-            {action.busy ? "Sending…" : "Ask Management"}
+            {/* Management's own return is approved as it is made (returns/service.ts): it says so. */}
+            {action.busy ? "Sending…" : manages ? "Approve the return" : "Ask Management"}
           </Button>
         </div>
       </div>

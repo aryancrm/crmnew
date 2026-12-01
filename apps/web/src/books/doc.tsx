@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, FileText, Paperclip, Printer, X } from "luci
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApplyToBills, Plain, useMay, VoidBox } from "./forms";
-import { PublishButton, RecurringPanel, RefundBox, useMayLedger } from "./ledger";
+import { PublishButton, RecurringPanel, RefundBox, useMayWriteLedger } from "./ledger";
 import { api } from "../api";
 import { smaller } from "../photo";
 import { useAction } from "../ui";
@@ -565,7 +565,7 @@ const TOOL = "flex items-center gap-1.5 rounded px-2.5 py-1 hover:bg-white";
 
 /** The toolbar's buttons for what can be done next with this document, by who may do it. */
 function Actions({ doc, may, onBox, go }: { doc: BookDoc; may: ReturnType<typeof useMay>; onBox: (box: "apply" | "void" | "cancel" | "refund") => void; go: (to: string) => void }) {
-  const mayLedger = useMayLedger();
+  const mayLedger = useMayWriteLedger();
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
   const left = (what: "received" | "billed") => doc.lines.some((line) => (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone[what] ?? 0) > 0);

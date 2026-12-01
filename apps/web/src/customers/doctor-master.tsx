@@ -10,7 +10,7 @@
 
 import type { ClientPage, FieldProfile } from "@2mg/api/mr";
 import { DAY_WORDS, DAYS, MEETING_WORDS, OBJECTIVE_WORDS, PHONE_OUTCOME_WORDS } from "@2mg/api/mr";
-import type { CustomerDoctor, CustomerPage, DoctorOrderRow, Me } from "@2mg/api/types";
+import type { CustomerDoctor, CustomerPage, DoctorHq, DoctorOrderRow, Me } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -33,7 +33,7 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { shortPeso } from "../ceo";
 import { Choices, FIELD, Label } from "../mr/parts";
 import { Crumbs, StatePill } from "../record";
@@ -173,7 +173,7 @@ export function DoctorMaster({
   const action = useAction();
   const master = data.doctor as CustomerDoctor;
   const { customer, can, totals } = data;
-  const looking = Boolean(me?.viewedBy);
+  const looking = lookingOnly(me);
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [profile, setProfile] = useState(false);
@@ -505,9 +505,73 @@ function Head({
             {customer.reviewedBy ? `, checked by ${customer.reviewedBy}` : ""}
           </span>
         </p>
+        <DoctorHqsLine doctorId={customer.id} />
       </div>
       <VisitsAMonth data={data} />
     </header>
+  );
+}
+
+/** The HQs he sits in (Aryan, 30 Nov: the HQ is the base): every order through him counts for the
+ *  person of the HQ he sat in, whoever takes it. Management and the Admin give him another HQ or take
+ *  one off. */
+function DoctorHqsLine({ doctorId }: { doctorId: number }) {
+  const queries = useQueryClient();
+  const hqs = useQuery({
+    queryKey: ["customers", doctorId, "hqs"],
+    queryFn: () => api<{ hqs: DoctorHq[]; choices: { areaId: number; hq: string }[] }>(`/api/customers/${doctorId}/hqs`),
+  });
+  const action = useAction();
+  const [adding, setAdding] = useState("");
+  const data = hqs.data;
+  if (!data || (data.hqs.length === 0 && data.choices.length === 0)) return null;
+  const manage = data.choices.length > 0;
+  const set = (areaId: number, on: boolean) =>
+    void action.run(async () => {
+      await api(`/api/customers/${doctorId}/hqs`, { body: { areaId, on } });
+      setAdding("");
+      await queries.invalidateQueries({ queryKey: ["customers", doctorId, "hqs"] });
+    });
+  const taken = new Set(data.hqs.map((one) => one.areaId));
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px] md:text-[12.5px]">
+      <span className="text-slate-500">Sits in</span>
+      {data.hqs.length === 0 && <span className="text-slate-400">no HQ yet</span>}
+      {data.hqs.map((one) => (
+        <span key={one.areaId} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800 ring-1 ring-indigo-200">
+          {one.hq} · {one.holder ?? "vacant"}
+          {one.own ? <span className="font-normal text-indigo-500">(his own)</span> : null}
+          {manage && !one.own && (
+            <button type="button" aria-label={`Take ${one.hq} off`} onClick={() => set(one.areaId, false)} className="text-indigo-400 hover:text-rose-600">
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+      <span className="text-slate-400">· his orders count for the HQ he sat in</span>
+      {manage && (
+        <select
+          aria-label="Give him another HQ"
+          value={adding}
+          disabled={action.busy}
+          onChange={(event) => {
+            setAdding(event.target.value);
+            if (event.target.value) set(Number(event.target.value), true);
+          }}
+          className="select-arrow h-7 rounded-lg border border-slate-200 bg-white pr-7 pl-2 text-[11.5px] font-semibold text-slate-700"
+        >
+          <option value="">+ Another HQ</option>
+          {data.choices
+            .filter((one) => !taken.has(one.areaId))
+            .map((one) => (
+              <option key={one.areaId} value={one.areaId}>
+                {one.hq}
+              </option>
+            ))}
+        </select>
+      )}
+      <Problem message={action.problem?.message} />
+    </div>
   );
 }
 
@@ -1371,7 +1435,7 @@ function DetailsFold({ data, field }: { data: CustomerPage; field: ClientPage | 
               ))}
           </dl>
         )}
-        <FilesPanel customerId={data.customer.id} kind={data.customer.kind} canAdd={data.can.add && !me?.viewedBy} />
+        <FilesPanel customerId={data.customer.id} kind={data.customer.kind} canAdd={data.can.add && !lookingOnly(me)} />
       </div>
     </Fold>
   );

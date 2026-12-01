@@ -56,6 +56,8 @@ const leadInput = z.object({
     .nullish()
     .or(z.literal("").transform(() => null)),
   city: optional(80),
+  townCode: z.string().regex(/^\d{10}$/, "Pick a city or town from the list.").nullish(),
+  barangayCode: z.string().regex(/^\d{10}$/, "Pick a barangay from the list.").nullish(),
   address: optional(300),
   road: z.enum(["regular", "senior", "pwd", "gl"]).optional(),
   agency: z.enum(["dswd", "pcso", "ovp", "op"]).nullish(),

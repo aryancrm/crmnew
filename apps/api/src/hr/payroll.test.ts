@@ -2,6 +2,7 @@
 // releases an ended month; released payslips are frozen; each person reads only their own; the CEO
 // reads the register and changes nothing; nobody else sees anyone's pay.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { readXlsxBytes } from "../reports/xlsx-read";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -103,6 +104,8 @@ beforeAll(async () => {
     expect(
       (await send("helen", `/api/hr/people/${ids[name]}`, { salary, allowance }, "PATCH")).status,
     ).toBe(200);
+  // The CEO says yes to the new pay (1 Dec): until then the records keep none.
+  expect(await approveAllPay(app, cookies.naresh as string)).toBe(2);
   const pastDays = await workDaysOf(payMonthByKey(past) as PayMonth);
   await workAll(
     ids.ryan as number,
@@ -192,8 +195,11 @@ describe("payroll", () => {
     expect((await send("helen", `/api/hr/payroll/${now}/release`)).status).toBe(409);
     expect((await send("naresh", `/api/hr/payroll/${past}/release`)).status).toBe(403);
     const draft = slipOf(await read<PayrollMonth>("helen", `/api/hr/payroll/${past}`), "Ryan");
-    const released = await send("helen", `/api/hr/payroll/${past}/release`);
-    expect(released.status).toBe(200);
+    // HR sends it to the CEO; sent twice, it is with the CEO already; the CEO's yes releases it.
+    const asked = await send("helen", `/api/hr/payroll/${past}/release`);
+    expect(asked.status, await asked.clone().text()).toBe(200);
+    expect((await send("helen", `/api/hr/payroll/${past}/release`)).status).toBe(409);
+    expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
     expect((await send("helen", `/api/hr/payroll/${past}/release`)).status).toBe(409);
     expect(
       (

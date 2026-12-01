@@ -3,7 +3,7 @@
 // person's own name ("RX | TAFT" → TAFT), ON SITE when there is none. Never the territory's whole
 // name ("RX | TAFT" is the Zoho-era name: "we are ending Zoho").
 
-import type { TeamHqs } from "@2mg/api/types";
+import type { AreaNames, TeamHqs } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "../api";
@@ -12,7 +12,33 @@ const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu,
 
 export const ON_SITE = "ON SITE";
 
+/** In map mode (the HQ switch, 30 Nov): each area by its places on the Territory Map, as the server
+ *  names them; read once when the CRM opens (useAreaNames in the page frame). */
+let mapped: AreaNames | null = null;
+const NO_PLACES = "no places yet";
+
+/** Reads the area names once for the whole CRM (the switch reloads the CRM); true once they are
+ *  read (or couldn't be: HQ names then), so no page draws an area before them. */
+export function useAreaNames(enabled: boolean): boolean {
+  const query = useQuery({ queryKey: ["places", "area-names"], queryFn: () => api<AreaNames>("/api/places/area-names"), enabled, staleTime: 60_000 });
+  mapped = query.data ?? mapped;
+  return !enabled || query.isSuccess || query.isError;
+}
+
+/** Whether areas are named and decided by the Territory Map now (the CEO's switch). */
+export function useAreasByMap(): boolean {
+  const query = useQuery({ queryKey: ["places", "area-names"], queryFn: () => api<AreaNames>("/api/places/area-names"), staleTime: 60_000 });
+  return query.data?.mode === "map";
+}
+
 export function hqName(area: string | null, person: string | null): string {
+  const byPlaces = mapped?.mode === "map" && area ? (mapped.names[area] ?? NO_PLACES) : undefined;
+  if (byPlaces !== undefined && !(byPlaces === NO_PLACES && hqByName(area, person) === ON_SITE)) return byPlaces;
+  return hqByName(area, person);
+}
+
+/** The HQ in a word by its name alone (HQ mode). */
+function hqByName(area: string | null, person: string | null): string {
   const own = person ? plain(person) : null;
   const parts = (area ?? "")
     .split("|")

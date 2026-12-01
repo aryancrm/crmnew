@@ -65,7 +65,7 @@ function detail(over: Over = {}): OrderDetail {
     askUp: null,
     versions: [],
     findings: [
-      { kind: "customer", short: "Not checked yet", decide: "a new customer, details not checked yet", text: "New customer: Management hasn't checked its details yet" },
+      { kind: "customer", short: "Customer not checked", decide: "a new customer, details not checked yet", text: "New customer: Management hasn't checked its details yet" },
     ],
     stages: [
       { key: "created", label: "Created", at: "2026-11-29T01:18:35Z" },
@@ -288,8 +288,8 @@ describe("the order page, one place for each thing (29 Nov)", () => {
   it("opens the part of the stop where the order stands, for whoever follows it and for a desk with nothing to do", () => {
     // A seller on an order waiting for Management: Management's check, each check said for him.
     const waiting = words(draw(seller, detail()));
-    expect(waiting).toContain("2 | Management check | Customer & papers | On file: Management reads them · Not checked yet");
-    expect(waiting).toContain("Management looks at | the papers · not checked yet | , then approves.");
+    expect(waiting).toContain("2 | Management check | Customer & papers | On file: Management reads them · Customer not checked");
+    expect(waiting).toContain("Management looks at | the papers · customer not checked | , then approves.");
     // Management on an order Finance holds: Finance's check, where it stands.
     expect(words(draw(management, heldByFinance()))).toContain("3 | Finance check | Held by Test Finance");
   });
@@ -364,7 +364,7 @@ describe("the order page, one place for each thing (29 Nov)", () => {
     expect(list).not.toContain("Documents");
     expect(list).not.toContain("Customer & licence");
     // A new patient whose papers are on file, not read yet: both halves to look at, no licence.
-    expect(list).toContain("Customer & papers | Papers to check · Not checked yet");
+    expect(list).toContain("Customer & papers | Papers to check · Customer not checked");
     expect(list).not.toMatch(/licence/i);
     // Its part (an old link's "customer" opens it): the customer, then the papers.
     const part = words(draw(management, detail({ can: { approve: true, send_back: true } }), "/orders/7001?step=management&check=customer"));
@@ -458,12 +458,12 @@ describe("Customer & papers says what is checked for who the customer is (29 Nov
     const read = detail({ findings: [], order: { customerReview: "ok", papersCheckedAt: "2026-11-29T02:00:00Z", papersCheckedBy: "Test Manager" } });
     expect(checkStates(read).papers).toEqual({ ok: true, note: "Prescription · ID · owes nothing" });
     // Waiting: what needs a look takes its half's place.
-    expect(note(detail())).toBe("Papers to check · Not checked yet");
+    expect(note(detail())).toBe("Papers to check · Customer not checked");
     const noRx = detail({
       papers: [],
       paperList: detail().paperList.map((row) => (row.kind === "prescription" ? { ...row, onFile: false } : row)),
     });
-    expect(note(noRx)).toBe("No Prescription · Not checked yet");
+    expect(note(noRx)).toBe("No Prescription · Customer not checked");
     for (const one of [read, detail(), noRx]) expect(note(one)).not.toMatch(/licence/i);
     // Owing, nothing late: said with the papers.
     expect(note(detail({ findings: [], dues: { owed: 150000, overdue: 0, days: 0, zoho: 0, creditLimit: null, credit: 0 }, order: { customerReview: "ok", papersCheckedAt: "2026-11-29T02:00:00Z" } }))).toBe(

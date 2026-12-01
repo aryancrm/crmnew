@@ -14,6 +14,7 @@ import type {
   MyOrders,
   SeatCustomers,
   SeatOwed,
+  SeatSold,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
@@ -43,7 +44,7 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { hqOfSeat } from "./hq-name";
+import { hqOfSeat, useAreasByMap } from "./hq-name";
 import { TeamSwitch } from "./switch";
 import { placesOrders, useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
@@ -52,7 +53,6 @@ import { counted, exactPeso, shortPeso } from "../ceo";
 import { took } from "../desk/speed";
 import { dayHeading, PRIMARY_SM } from "../look";
 import { span, waited } from "../orders/parts";
-import { AskForPersonDialog } from "../org/areas-requests";
 import { lookAs } from "../shell";
 import { Bars, DayBars, Donut, Ring, Spark } from "./charts";
 import { DeskWork } from "./desk-work";
@@ -647,6 +647,8 @@ function PerformanceTable({
 export function MyTeamPage() {
   const [params, setParams] = useSearchParams();
   const unit = params.get("unit");
+  // In map mode a new area is a split on the Territory Map, not an "Area" request (30 Nov).
+  const areasByMap = useAreasByMap();
   const query = useBoard(unit, params.get("from"), params.get("to"));
   // Team performance shows everyone, or only the low scores (?people=low), which were a list of
   // their own (29 Nov); in the address, so a way back keeps it.
@@ -668,12 +670,6 @@ export function MyTeamPage() {
   const [allHqs, setAllHqs] = useState<{ before: boolean | null } | null>(null);
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
-  // "Your asks for people" (To decide) opens the ask box, which lists what was asked and where it
-  // stands; it opened the company's teams page, which a lead may not see (28 Nov).
-  const askedFor = params.get("ask");
-  const [asking, setAsking] = useState<"seat" | "region" | "area" | null>(
-    askedFor === "seat" || askedFor === "region" || askedFor === "area" ? askedFor : null,
-  );
   // The chart: boxes of teams (a big view), or every person (a team's own view).
   const [chartAll, setChartAll] = useState<boolean | null>(null);
   const navigate = useNavigate();
@@ -871,36 +867,13 @@ export function MyTeamPage() {
               <UserPlus className="size-4" /> Change its people
             </Link>
           )}
-          {(me?.role === "team_lead" || me?.role === "manager") && (
-            <div className="inline-flex h-9 overflow-hidden rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm">
-              <span className="flex items-center gap-1.5 border-r border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-500">
-                <Plus className="size-3.5" /> Ask for
-              </span>
-              {(
-                [
-                  ["seat", "Person", UserPlus],
-                  ["region", "Region", Network],
-                  ["area", "Area", MapPin],
-                ] as const
-              ).map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setAsking(key)}
-                  className="flex items-center gap-1.5 border-r border-slate-100 px-2.5 last:border-r-0 hover:bg-emerald-50 hover:text-emerald-800"
-                >
-                  <Icon className="size-4" /> {label}
-                </button>
-              ))}
-            </div>
-          )}
           <Link
             to="/targets"
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
           >
             Targets
           </Link>
-          {/* The same people as a tree and on the map (the old reports, live), for this box. */}
+          {/* The same people as a tree, and the Philippines map (30 Nov: it replaced the old map). */}
           <Link
             to={`/company/sales${unit ? `?unit=${unit}` : ""}`}
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
@@ -908,7 +881,7 @@ export function MyTeamPage() {
             Tree
           </Link>
           <Link
-            to={`/company/map${unit ? `?unit=${unit}` : ""}`}
+            to="/places"
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
           >
             Map
@@ -938,7 +911,6 @@ export function MyTeamPage() {
           ) : null}
         </p>
       )}
-      {asking && <AskForPersonDialog kind={asking} onClose={() => setAsking(null)} />}
       <RangePicker />
 
       {/* A team that moves orders (Management, Finance, Dispatch, Inventory) by its desk work; an
@@ -1378,8 +1350,15 @@ export function TeamSeatPage() {
       api<MyOrders>(
         `/api/orders/mine?seat=${id}&stage=${stage}&page=${page}${placedIn ? `&from=${placedIn.from}&to=${placedIn.to}&statuses=${PLACED}` : ""}`,
       ),
-    enabled: tab === "orders" && (params.get("counted") !== "placed" || Boolean(placedIn)),
+    enabled: tab === "orders" && params.get("counted") !== "sold" && (params.get("counted") !== "placed" || Boolean(placedIn)),
     placeholderData: (previous) => previous,
+  });
+  // "Sold" pressed (Aryan, 30 Nov): the invoices it counted in the days shown, adding up to it.
+  const soldShown = tab === "orders" && params.get("counted") === "sold";
+  const sold = useQuery({
+    queryKey: ["team", "seat", id, "sold", board.data?.from ?? "", board.data?.to ?? ""],
+    queryFn: () => api<SeatSold>(`/api/team/seat/${id}/sold?from=${board.data?.from}&to=${board.data?.to}`),
+    enabled: soldShown && Boolean(board.data),
   });
   // The tabs, where a pressed tile brings the page.
   const tabsAt = useRef<HTMLDivElement>(null);
@@ -1642,6 +1621,7 @@ export function TeamSeatPage() {
           label="Sold"
           value={shortPeso(seat.sold)}
           note={seat.target ? `of ${shortPeso(seat.target)} target` : "No target"}
+          onPress={() => openTab({ tab: null, stage: null, counted: "sold" })}
         />
         <Tile
           icon={<HandCoins className="size-5" />}
@@ -1708,7 +1688,61 @@ export function TeamSeatPage() {
         ))}
       </div>
 
-      {tab === "orders" ? (
+      {soldShown ? (
+        !sold.data ? (
+          <PageState query={sold} what="the invoices they sold" />
+        ) : (
+          <div className="space-y-4">
+            {/* What "Sold" counted, with the way back to all their orders (30 Nov). */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+              <span>
+                Sold · {sold.data.from === sold.data.to ? short(sold.data.from) : `${short(sold.data.from)} – ${short(sold.data.to)}`} ·{" "}
+                {counted(sold.data.rows.length, "invoice")} · <span title={exactPeso(sold.data.total)}>{shortPeso(sold.data.total)}</span> without VAT
+              </span>
+              <button type="button" onClick={() => set({ counted: null, page: null })} className="font-semibold underline underline-offset-2">
+                Show all their orders
+              </button>
+            </div>
+            <section className={`${CARD} overflow-hidden`}>
+              {sold.data.rows.length === 0 ? (
+                <EmptyState title="Nothing sold in these days.">Their invoices in the days picked show here, each with its value without VAT.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {sold.data.rows.map((row) => {
+                    const inside = (
+                      <>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-slate-900">{row.customer || "—"}</span>
+                          <span className="block truncate text-xs text-slate-500">
+                            {row.invoice}
+                            {row.orderCode ? ` · order ${row.orderCode}` : ""} · {short(row.day)}
+                            {row.source === "zoho" ? " · Zoho's history" : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums" title={exactPeso(row.sales)}>
+                          {shortPeso(row.sales)}
+                        </span>
+                      </>
+                    );
+                    const link = row.orderId ? `/orders/${row.orderId}` : row.customerId ? `/customers/${row.customerId}` : null;
+                    return (
+                      <li key={`${row.source}-${row.invoice}-${row.day}`}>
+                        {link ? (
+                          <Link to={link} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50">
+                            {inside}
+                          </Link>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">{inside}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+        )
+      ) : tab === "orders" ? (
         !data ? (
           <PageState query={orders} what="the seat's orders" />
         ) : (

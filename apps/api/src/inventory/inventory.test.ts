@@ -134,7 +134,7 @@ describe("receiving stock", () => {
     const refused = await post("ryan", "/api/inventory/receive", input);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error.message).toBe(
-      "Only Inventory, Dispatch, Admin can receive stock.",
+      "Only Inventory, Dispatch can receive stock.",
     );
 
     const noBatch = await post("marco", "/api/inventory/receive", { ...input, batchNo: "" });

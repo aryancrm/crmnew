@@ -10,14 +10,11 @@ import { giveCover, takeCoverBack, vacantSeats } from "./vacancies";
 import {
   addArea,
   addChannel,
-  addPerson,
   addSeat,
   addUnit,
-  askForSeat,
   closeSeat,
   closeUnit,
   coverSeat,
-  decideSeatRequest,
   endHolding,
   fillSeat,
   menuUnits,
@@ -25,7 +22,6 @@ import {
   personHistory,
   personLeaves,
   resetPassword,
-  seatRequestForm,
   updateArea,
   updateChannel,
   updateSeat,
@@ -51,24 +47,6 @@ const seatFields = {
   areaId: id("Pick the area.").nullable().optional(),
   newArea,
 };
-
-const personBody = z.object({
-  name: text(80).min(1, "Type their name."),
-  email: text(120).nullable().optional(),
-  phone: text(40).nullable().optional(),
-  password: text(200).nullable().optional(),
-  seatId: id("Pick the seat.").nullable().optional(),
-  unitId: id("Pick the team.").nullable().optional(),
-  title: text(80).nullable().optional(),
-  module: seatModule.nullable().optional(),
-  works: z.enum(["office", "field"], { error: "Pick office or field." }).nullable().optional(),
-  lead: z.boolean().optional(),
-  reportsToSeatId: id("Pick the seat they report to.").nullable().optional(),
-  areaId: id("Pick the area.").nullable().optional(),
-  newArea,
-  startsOn: dayText.nullable().optional(),
-  employeeCode: text(40).nullable().optional(),
-});
 
 export function orgRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/org", signedIn);
@@ -105,9 +83,8 @@ export function orgRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHand
     return c.json({ ok: true });
   });
 
-  app.post("/api/org/people", async (c) =>
-    c.json(await addPerson(db, c.get("me"), await readBody(c, personBody)), 201),
-  );
+  // No "add a person with a login" here (docs/PLAN.md 35): the Admin makes every account and HR pairs
+  // a joiner with one on its New joiner form (/api/hr/joiners).
   app.get("/api/org/people/:id", async (c) =>
     c.json(await personHistory(db, c.get("me"), idParam(c))),
   );
@@ -241,41 +218,5 @@ export function orgRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHand
     );
     await updateArea(db, c.get("me"), idParam(c), body);
     return c.json({ ok: true });
-  });
-
-  app.get("/api/org/requests/form", async (c) => c.json(await seatRequestForm(db, c.get("me"))));
-  app.post("/api/org/requests", async (c) => {
-    const body = await readBody(
-      c,
-      z.object({
-        kind: z.enum(["seat", "region", "area"]).optional(),
-        unitId: id("Pick the team."),
-        module: z.enum(["medrep", "team_lead"], { error: "Pick the work." }).optional(),
-        name: text(80).nullable().optional(),
-        leadPersonId: id("Pick who leads it.").nullable().optional(),
-        forSeatId: id("Pick the seat.").nullable().optional(),
-        title: text(80).nullable().optional(),
-        areaId: id("Pick the area.").nullable().optional(),
-        newArea: z
-          .object({ name: text(80), cities })
-          .nullable()
-          .optional(),
-        personName: text(80).nullable().optional(),
-        personPhone: text(40).nullable().optional(),
-        reason: text(400).nullable().optional(),
-      }),
-    );
-    return c.json(await askForSeat(db, c.get("me"), body), 201);
-  });
-  app.post("/api/org/requests/:id/decide", async (c) => {
-    const body = await readBody(
-      c,
-      z.object({
-        approve: z.boolean(),
-        answer: text(400).nullable().optional(),
-        password: text(200).nullable().optional(),
-      }),
-    );
-    return c.json(await decideSeatRequest(db, c.get("me"), idParam(c), body));
   });
 }

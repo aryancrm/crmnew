@@ -192,8 +192,10 @@ describe("a case typed by hand and left at New waits for the desk's answer", () 
     const coachBefore = await read<B2cTeam>("lara", "/api/b2c/team");
     const ceoBefore = await read<CompanyGlance>("naresh", "/api/ceo/company");
     const typed = await made(await post("mae", "/api/leads", { source: "walk_in", name: "Typed New Patient", request: "AmloGet 10 mg × 30" }));
-    // One typed by the Admin, nobody's yet: it waits for the desk too (hers or nobody's).
-    const nobodys = await made(await post("admin", "/api/leads", { source: "phone", name: "Typed Nobody Patient" }));
+    // One typed for nobody yet: it waits for the desk too (hers or nobody's). The Admin types none as
+    // itself (PLAN 35): the desk's lead leaves it unassigned.
+    expect((await post("admin", "/api/leads", { source: "phone", name: "Typed By Admin" })).status).toBe(403);
+    const nobodys = await made(await post("jane", "/api/leads", { source: "phone", name: "Typed Nobody Patient", assignedTo: null }));
 
     const day = await read<B2cDay>("mae", "/api/b2c/day");
     const waiting = day.pulse.find((one) => one.key === "waiting");

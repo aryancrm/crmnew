@@ -16,7 +16,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { bytesOf, keepFile } from "../files/store";
-import { allow, Refusal } from "../http";
+import { allow, lookingOnly, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { readXlsxBytes } from "../reports/xlsx-read";
@@ -109,7 +109,7 @@ async function peopleAtWork(db: Runner): Promise<Person[]> {
     db,
     sql`select p.id::int as id, p.name, e.employee_code as "employeeCode"
       from person p join employee e on e.person_id = p.id
-      where p.active and p.role <> 'admin' order by p.name`,
+      where p.active and p.role not in ('admin', 'ceo') order by p.name`,
   );
 }
 
@@ -320,7 +320,7 @@ export async function setDevice(
   const [person] = await rows<{ id: number; name: string }>(
     db,
     sql`select p.id::int as id, p.name from person p join employee e on e.person_id = p.id
-      where p.id = ${input.personId} and p.role <> 'admin'`,
+      where p.id = ${input.personId} and p.role not in ('admin', 'ceo')`,
   );
   if (!person) throw new Refusal(404, "not_found", "No such person.", "personId");
   const nameOnSheet = clean(input.nameOnSheet)?.slice(0, 120) ?? null;
@@ -460,11 +460,9 @@ function toBiometric(row: DayRow, crm: AttendanceDay | undefined, today: string)
   };
 }
 
-/** Whether someone reads the biometric days: HR, the CEO and the Admin, never while someone else
- *  looks as them (bar the CEO and the Admin, who read them anyway). */
-export const seesBiometric = (me: Me) =>
-  HR_ROLES.includes(me.role) &&
-  (!me.viewedBy || me.viewedBy.role === "ceo" || me.viewedBy.role === "admin");
+/** Whether someone reads the biometric days: HR and the CEO, never while someone only looks as them
+ *  (PLAN 35); the Admin acting through HR's account does. */
+export const seesBiometric = (me: Me) => HR_ROLES.includes(me.role) && !lookingOnly(me);
 
 /** A person's month of biometric days beside their CRM days (their attendance month). */
 export async function biometricMonth(

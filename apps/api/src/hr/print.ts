@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 import { letterheadOf } from "../settings/service";
 import { bytesOf, keepFile } from "../files/store";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { iso, type Runner } from "../inventory/service";
 import type {
   EodActivity,
@@ -61,7 +61,7 @@ export async function saveSignature(
   me: Me,
   file: { name: string; mime: string; bytes: Uint8Array } | null,
 ): Promise<{ id: number }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (!file || file.mime !== "image/png" || file.bytes.byteLength < 25)
     throw new Refusal(400, "invalid", "Draw your signature first.", "file");
   if (file.bytes[0] !== 0x89 || file.bytes[1] !== 0x50 || file.bytes[2] !== 0x4e || file.bytes[3] !== 0x47)

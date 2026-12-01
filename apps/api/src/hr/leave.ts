@@ -13,7 +13,7 @@
 import { bytesOf, type KeptFile, keepFile } from "../files/store";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -191,7 +191,7 @@ type Deciders = { personId: number; approverId: number | null; secondApproverId:
 /** Whom it waits for decides it (the first approver or the second, whoever is first), never the
  *  person themselves, never while looking as someone; HR and the Admin decide any. */
 function mayDecide(me: Me, line: Deciders & { status: string }) {
-  if (line.status !== "asked" || me.viewedBy || me.id === line.personId) return false;
+  if (line.status !== "asked" || lookingOnly(me) || me.id === line.personId) return false;
   return (
     line.approverId === me.id ||
     line.secondApproverId === me.id ||
@@ -203,7 +203,7 @@ function mayCancel(
   line: { personId: number; status: string; from: string },
   today: string,
 ) {
-  if (me.viewedBy) return false;
+  if (lookingOnly(me)) return false;
   if (ATTENDANCE_WRITE_ROLES.includes(me.role))
     return line.status === "asked" || line.status === "approved";
   return (
@@ -217,7 +217,7 @@ function mayRevoke(
   line: { personId: number; status: string; from: string },
   today: string,
 ) {
-  if (me.viewedBy || line.status !== "approved") return false;
+  if (lookingOnly(me) || line.status !== "approved") return false;
   return ATTENDANCE_WRITE_ROLES.includes(me.role) || (me.id === line.personId && line.from > today);
 }
 
@@ -388,7 +388,7 @@ export async function requestLeave(
   input: { kind: LeaveKind; from: string; to: string; halfDay?: boolean; reason?: string | null },
   incoming: LeaveFile | LeaveFile[] | null,
 ): Promise<{ id: number }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (me.role === "ceo" || me.role === "admin")
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's leave is recorded by HR.");
   if (!KINDS.includes(input.kind))
@@ -587,7 +587,7 @@ export async function revokeLeave(
   leaveId: number,
   input: { reason?: string | null },
 ): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const reason = clean(input.reason) ?? null;
   await db.transaction(async (tx) => {
     const [line] = await rows<
@@ -715,7 +715,7 @@ export async function leaveFile(db: Database, me: Me, leaveId: number): Promise<
       where l.id = ${leaveId}`,
   );
   if (!line || (!line.data && !line.key)) throw new Refusal(404, "not_found", "No paper with this leave.");
-  if (!(await mayReadLeave(db, me, line)) && me.role !== "management")
+  if (!(await mayReadLeave(db, me, line)))
     throw new Refusal(403, "not_allowed", "That paper isn't yours to see.");
   return { name: line.name, mime: line.mime, bytes: await bytesOf(line) };
 }
@@ -735,7 +735,7 @@ export async function leaveProof(
       from leave_file f join person_leave l on l.id = f.leave_id where f.id = ${fileId} and f.leave_id = ${leaveId}`,
   );
   if (!line) throw new Refusal(404, "not_found", "No such file with this leave.");
-  if (!(await mayReadLeave(db, me, line)) && me.role !== "management")
+  if (!(await mayReadLeave(db, me, line)))
     throw new Refusal(403, "not_allowed", "That paper isn't yours to see.");
   return { name: line.name, mime: line.mime, bytes: await bytesOf(line) };
 }

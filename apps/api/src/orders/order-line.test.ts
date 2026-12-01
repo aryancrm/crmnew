@@ -129,12 +129,14 @@ describe("who checks an order", () => {
     expect(await invoiceOf(order.id)).not.toBeNull();
   });
 
-  it("the Admin's own order waits for Management (22 Nov); its switch only says whether Finance checks", async () => {
-    const placed = await post("admin", "/api/orders", {
+  it("a seller's order waits for Management whatever its switch says; the Admin places none (PLAN 35)", async () => {
+    const body = {
       customerId: hospital,
       items: [{ medicineId: medicine.id, qty: 5, priceKind: "hospital" }],
       checks: { management: false, finance: true },
-    });
+    };
+    expect((await post("admin", "/api/orders", body)).status).toBe(403);
+    const placed = await post("ryan", "/api/orders", body);
     expect(placed.status, await placed.clone().text()).toBe(200);
     const id = ((await placed.json()) as { id: number }).id;
     expect((await read<OrderDetail>("sarla", `/api/orders/${id}`)).order.status).toBe("pending_approval");

@@ -20,6 +20,7 @@ import type {
   MyKpis,
   MyOrderStage,
   MyOrders,
+  TeamActivity,
   Reorders,
   StockNews,
 } from "@2mg/api/types";
@@ -882,6 +883,37 @@ function OrderParcel() {
 }
 
 /** A MedRep's (or a team lead's) orders as cards, by where they stand. */
+/** "Placed from … to …": two day boxes (30 Nov). A day after today, or a first day after the last,
+ *  is not taken. */
+function PlacedDays({ from, to, onChange }: { from: string | null; to: string | null; onChange: (from: string | null, to: string | null) => void }) {
+  const today = manilaDay(new Date().toISOString());
+  const box = "h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:border-slate-300";
+  return (
+    <fieldset className="flex items-center gap-1.5">
+      <legend className="sr-only">Placed between</legend>
+      <span className="text-xs font-semibold text-slate-500">Placed</span>
+      <input
+        type="date"
+        aria-label="Placed from"
+        className={box}
+        value={from ?? ""}
+        max={to ?? today}
+        onChange={(event) => onChange(event.target.value || null, to)}
+      />
+      <span className="text-xs text-slate-400">to</span>
+      <input
+        type="date"
+        aria-label="Placed to"
+        className={box}
+        value={to ?? ""}
+        min={from ?? undefined}
+        max={today}
+        onChange={(event) => onChange(from, event.target.value || null)}
+      />
+    </fieldset>
+  );
+}
+
 export function MyOrdersPage() {
   const me = useMe().data;
   const pap = me?.role === "medrep" && me.channel?.code === "PAP";
@@ -1046,6 +1078,20 @@ export function MyOrdersPage() {
                   </select>
                 </label>
               )}
+              {/* The days they were placed (Aryan, 30 Nov: the hub's orders table had from–to dates):
+                  the same ?from= and ?to= a Home's figure opens it with; the banner above says them,
+                  with Show all to clear. */}
+              <PlacedDays
+                from={picked.from}
+                to={picked.to}
+                onChange={(from, to) => {
+                  const next = new URLSearchParams(params);
+                  for (const [key, value] of [["from", from], ["to", to]] as const)
+                    value ? next.set(key, value) : next.delete(key);
+                  next.delete("page");
+                  setParams(next, { replace: true });
+                }}
+              />
               {/* Every seller's own way in, as the hub's "+ New Order" on My Orders; on one person's
                   orders it starts as theirs, as on their page (28 Nov). */}
               {/* PAP brings orders by a guarantee letter only: its way in is a PAP case (Aryan, 29 Nov). */}
@@ -1201,7 +1247,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page <= 1}
-              onClick={() => setParams({ stage, page: String(data.page - 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
+              onClick={() => setParams(pageParams(params, data.page - 1), { replace: true })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Previous
@@ -1209,7 +1255,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page >= pages}
-              onClick={() => setParams({ stage, page: String(data.page + 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
+              onClick={() => setParams(pageParams(params, data.page + 1), { replace: true })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Next
@@ -1217,9 +1263,60 @@ export function MyOrdersPage() {
           </div>
         )}
       </div>
+      {team && <TeamActivityBox unit={unit} />}
     </div>
   );
 }
+
+/** Another page of the list, everything picked kept: the stage, the team, the Division, the person,
+ *  and the days and statuses (30 Nov: Next dropped the days picked). */
+function pageParams(params: URLSearchParams, page: number): URLSearchParams {
+  const next = new URLSearchParams(params);
+  next.set("page", String(page));
+  return next;
+}
+
+/** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity"), each
+ *  line opening its order. */
+function TeamActivityBox({ unit }: { unit: string | null }) {
+  const activity = useQuery({
+    queryKey: ["team", "activity", unit],
+    queryFn: () => api<TeamActivity>(withUnit("/api/team/activity", unit)),
+    refetchInterval: 60_000,
+  });
+  const lines = activity.data?.rows ?? [];
+  return (
+    <section className={`${CARD} mt-6 overflow-hidden`}>
+      <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-900">Recent activity</h2>
+      {!activity.data ? (
+        <div className="px-4 py-3 text-sm text-slate-500">Loading what happened…</div>
+      ) : lines.length === 0 ? (
+        <div className="px-4 py-3 text-sm text-slate-500">Nothing yet: what happens to the team's orders shows here.</div>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {lines.map((line) => (
+            <li key={line.id}>
+              <Link to={`/orders/${line.orderId}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-slate-50">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] text-slate-900">{line.message}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {line.code} · {line.customer} · {line.hq ? `${line.hq} · ` : ""}
+                    {line.seller} · by {line.by}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs text-slate-400">{whenWords(line.at)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** "30 Nov, 2:30 PM" in Manila. */
+const whenWords = (iso: string) =>
+  new Date(iso).toLocaleString("en-PH", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 
 function TargetBar({ sales }: { sales: MyOrders["sales"] }) {
   const target = sales.target ?? 1;

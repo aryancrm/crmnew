@@ -112,7 +112,8 @@ describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
   });
 
   it("names his doctor visits visits, and his patients with PAP have a line of their own after his refills", () => {
-    expect(items.map((one) => one.label)).toEqual(["Home", "My orders", "Doctors", "Visits", "Refills due", "My patients with PAP", "My numbers"]);
+    // The Territory Map right after Home (30 Nov: "most things are managed from here").
+    expect(items.map((one) => one.label)).toEqual(["Home", "My territory", "My orders", "Doctors", "Visits", "Refills due", "My patients with PAP", "My numbers"]);
     const visits = items.find((one) => one.label === "Visits");
     expect(visits?.children?.find((one) => one.to === "/visits")?.label).toBe("My visits");
     expect(allItems(items).some((one) => /call/i.test(one.label) && one.to !== "/calls")).toBe(false);
@@ -211,14 +212,19 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
   it("has his team's patients' refills beside his customers, with no count of another list", () => {
     const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
     // Named as the page and his Home's card name them (29 Nov, the full check).
-    expect(lookUp?.items.slice(0, 2).map((one) => [one.label, one.to])).toEqual([
+    // The Directory's Doctors first (30 Nov), then his customers and the refills.
+    expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
+      ["Doctors", "/rx/doctors"],
+      ["Patients", "/customers?kind=patient"],
       ["Doctors & patients", "/customers"],
       ["Patients' refills", "/to-call?kind=patient"],
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
-    expect(lookUp?.items[1]?.badge).toBeUndefined();
+    // The Territory Map right after Home (30 Nov), not under Look up.
+    expect(spaceFor(mentor, "/").groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
+    expect(lookUp?.items[3]?.badge).toBeUndefined();
     // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
-    expect(lookUp?.items[2]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
+    expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {
@@ -277,13 +283,13 @@ describe("PAP's menu (Aryan, 29 Nov: PAP only brings orders by a guarantee lette
     }
   });
 
-  it("leaves the CEO's and the Admin's Holidays a press away (29 Nov: they mark the month's holidays)", () => {
-    for (const role of ["ceo", "admin"] as const) {
-      const space = spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/");
-      const links = allItems(space.groups.flatMap((group) => group.items)).filter((one) => one.to === "/hr/holidays");
-      // Once: the CEO's HR app folder doesn't say it again.
-      expect(links.map((one) => one.label), role).toEqual(["Holidays"]);
-    }
+  it("keeps Holidays HR's to mark (1 Dec: HR only; the Admin acts through HR's account)", () => {
+    const linksOf = (role: "ceo" | "admin" | "hr") =>
+      allItems(spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/").groups.flatMap((group) => group.items))
+        .filter((one) => one.to === "/hr/holidays")
+        .map((one) => one.label);
+    expect(linksOf("hr")).toEqual(["Holidays"]);
+    expect(linksOf("admin")).toEqual([]);
   });
 
   it("leaves every other MedRep's Create New Order where it was", () => {
