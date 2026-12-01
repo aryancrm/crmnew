@@ -353,7 +353,8 @@ export function HrPeoplePage() {
 
 // ------------------------------------------------------------------ New joiner
 
-function NewJoinerDialog({ onClose }: { onClose: () => void }) {
+/** HR's New joiner form; from the Teams page it opens on the seat just picked or made. */
+export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seatId?: number }) {
   const queries = useQueryClient();
   const navigate = useNavigate();
   const action = useAction();
@@ -366,7 +367,7 @@ function NewJoinerDialog({ onClose }: { onClose: () => void }) {
     mobile: "",
     company: "2mg" as Company,
     employeeCode: "",
-    seatId: "",
+    seatId: seatId ? String(seatId) : "",
     startsOn: manilaToday(),
     classification: "probationary" as Classification,
     position: "",

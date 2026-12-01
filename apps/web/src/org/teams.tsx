@@ -41,6 +41,7 @@ import {
 import { lookAs } from "../shell";
 import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { NoResults } from "../no-results";
+import { NewJoinerDialog } from "../hr/people";
 
 const KIND_WORD: Record<OrgUnit["kind"], string> = {
   company: "Company",
@@ -66,7 +67,8 @@ export type Pop =
   | { kind: "leave"; holder: OrgHolder }
   | { kind: "unit"; parent?: OrgUnit; unit?: OrgUnit; team?: boolean }
   | { kind: "twoStep"; holder: { personId: number; name: string } }
-  | { kind: "login"; name: string; login: OrgLogin };
+  | { kind: "login"; name: string; login: OrgLogin }
+  | { kind: "joiner"; seatId: number };
 
 const fmtDay = (day: string) =>
   new Date(`${day}T00:00:00`).toLocaleDateString("en-PH", {
@@ -437,9 +439,10 @@ export function OrgPops({
           title={pop.title}
           reportsTo={pop.reportsTo}
           onClose={() => setPop(null)}
-          onLogin={(name, login) => setPop({ kind: "login", name, login })}
+          onJoiner={(seatId) => setPop({ kind: "joiner", seatId })}
         />
       )}
+      {pop?.kind === "joiner" && <NewJoinerDialog seatId={pop.seatId} onClose={() => setPop(null)} />}
       {pop?.kind === "seat" && (
         <SeatDialog
           tree={tree}

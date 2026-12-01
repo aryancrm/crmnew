@@ -4,14 +4,18 @@
 // channel's own Division, the CEO's channel figures. A channel goes out of use only once nobody
 // works in it, and then leaves the CEO's lists.
 
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/index";
+import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
 import type { Catalogue, CeoHome, Me, OrderDetail, OrgLogin, OrgTree } from "../types";
 import type { OrgMenuUnit } from "../types";
+import { Refusal } from "../http";
+import { addPerson } from "./service";
+import type { OrgPersonInput } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -50,6 +54,19 @@ beforeAll(async () => {
   for (const name of ["helen", "naresh", "admin", "daniel", "sarla"])
     await signIn(name, `${name}@2mg.test`, PASSWORD);
 });
+
+
+/** A person with a login, the setup scripts' way: HR no longer makes logins on the API (PLAN 35). */
+const addByScript = async (body: Record<string, unknown>): Promise<Response> => {
+  const [hr] = await rows<{ id: number }>(db, sql`select id::int as id from person where role = 'hr' and active order by id limit 1`);
+  try {
+    const made = await addPerson(db, { id: hr?.id, role: "hr" } as Me, body as OrgPersonInput);
+    return new Response(JSON.stringify(made), { status: 201 });
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return new Response(JSON.stringify({ error: { code: error.code, message: error.message, field: error.field } }), { status: error.status });
+  }
+};
 
 describe("the Admin panel's channels", () => {
   it("knows each channel's Division", async () => {
@@ -125,7 +142,7 @@ describe("the Admin panel's channels", () => {
     expect(now.units.find((unit) => unit.id === box?.parentId)?.kind).toBe("company");
 
     // Its head, a team under it, and the team's MedRep with a new area.
-    const head = await send("helen", "/api/org/people", {
+    const head = await addByScript({
       name: "Rosa Lim",
       email: "rosa@2mg.test",
       unitId,
@@ -141,7 +158,7 @@ describe("the Admin panel's channels", () => {
     });
     expect(team.status).toBe(201);
     const teamId = ((await team.json()) as { unitId: number }).unitId;
-    const rep = await send("helen", "/api/org/people", {
+    const rep = await addByScript({
       name: "Paolo Reyes",
       email: "paolo@2mg.test",
       unitId: teamId,

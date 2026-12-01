@@ -6,7 +6,7 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import { projectOrg } from "./service";
+import { addPerson, projectOrg } from "./service";
 import type {
   CustomerList,
   Me,
@@ -17,6 +17,8 @@ import type {
   TargetList,
   TeamSales,
 } from "../types";
+import { Refusal } from "../http";
+import type { OrgPersonInput } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -67,6 +69,19 @@ beforeAll(async () => {
     await signIn(name, `${name}@2mg.test`, PASSWORD);
 });
 
+
+/** A person with a login, the setup scripts' way: HR no longer makes logins on the API (PLAN 35). */
+const addByScript = async (body: Record<string, unknown>): Promise<Response> => {
+  const [hr] = await rows<{ id: number }>(db, sql`select id::int as id from person where role = 'hr' and active order by id limit 1`);
+  try {
+    const made = await addPerson(db, { id: hr?.id, role: "hr" } as Me, body as OrgPersonInput);
+    return new Response(JSON.stringify(made), { status: 201 });
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return new Response(JSON.stringify({ error: { code: error.code, message: error.message, field: error.field } }), { status: error.status });
+  }
+};
+
 describe("the company's tree", () => {
   it("is drawn from units and seats, and writes each person's boss and channel", async () => {
     const org = await tree();
@@ -93,7 +108,7 @@ describe("the company's tree", () => {
 
   it("adds a MedRep with a login, an area and a boss in one step", async () => {
     const ncr1 = await unitNamed("NCR 1");
-    const response = await send("helen", "/api/org/people", {
+    const response = await addByScript({
       name: "Lito Cruz",
       email: "Lito@2mg.test",
       phone: "0917 555 0101",
@@ -122,7 +137,7 @@ describe("the company's tree", () => {
         .response.status,
     ).toBe(200);
     // The same email can't sign in twice.
-    const twice = await send("helen", "/api/org/people", {
+    const twice = await addByScript({
       name: "Someone",
       email: "lito@2mg.test",
       unitId: ncr1?.id,
@@ -161,7 +176,7 @@ describe("the company's tree", () => {
   it("adds someone under a person from the chart, with their employee ID, and moves them to another team", async () => {
     const ncr1 = await unitNamed("NCR 1");
     const ryanSeat = ncr1?.seats.find((seat) => seat.holder?.name === "Ryan");
-    const response = await send("helen", "/api/org/people", {
+    const response = await addByScript({
       name: "Chart Person",
       unitId: ncr1?.id,
       title: "MedRep",
@@ -176,7 +191,7 @@ describe("the company's tree", () => {
     const [code] = await rows<{ code: string }>(db, sql`select e.employee_code as code from employee e join person p on p.id = e.person_id where p.name = 'Chart Person'`);
     expect(code?.code).toBe("2MG-0907");
     // The same employee ID can't be given twice.
-    const twice = await send("helen", "/api/org/people", { name: "Other", unitId: ncr1?.id, title: "MedRep", module: "medrep", employeeCode: "2MG-0907" });
+    const twice = await addByScript({ name: "Other", unitId: ncr1?.id, title: "MedRep", module: "medrep", employeeCode: "2MG-0907" });
     expect(twice.status).toBe(409);
     expect(await fieldOf(twice)).toBe("employeeCode");
     // Moved across: to another team, under that team's lead.
@@ -190,7 +205,7 @@ describe("the company's tree", () => {
   it("puts the people of a team under whoever fills its empty lead seat", async () => {
     const mindanao = await unitNamed("Mindanao");
     const rep = (await (
-      await send("helen", "/api/org/people", {
+      await addByScript({
         name: "Ana Reyes",
         email: "ana@2mg.test",
         password: "ana-password-1",
@@ -205,7 +220,7 @@ describe("the company's tree", () => {
     // The team lead's seat is empty: she reports to the division's head meanwhile.
     expect((await me("ana")).reportsTo?.name).toBe("Vanessa");
     const leadSeat = mindanao?.seats.find((seat) => seat.lead);
-    const filled = await send("helen", "/api/org/people", {
+    const filled = await addByScript({
       name: "Bea Santos",
       email: "bea@2mg.test",
       password: "bea-password-1",
@@ -220,7 +235,7 @@ describe("the company's tree", () => {
     const board = await read<OrderBoard>("bea", "/api/orders/board?desk=all");
     expect(board).toBeTruthy();
     // A filled seat can't be filled again.
-    const again = await send("helen", "/api/org/people", {
+    const again = await addByScript({
       name: "X",
       email: "x@2mg.test",
       seatId: leadSeat?.id,
@@ -232,7 +247,7 @@ describe("the company's tree", () => {
     const rx = await unitNamed("Prescription Business");
     const lines = (await tree()).units.filter((unit) => unit.parentId === rx?.id);
     const dispensing = lines.find((unit) => unit.name === "Doctor dispensing");
-    await send("helen", "/api/org/people", {
+    await addByScript({
       name: "Joy Lim",
       email: "joylim@2mg.test",
       password: "joy-password-1",
@@ -322,7 +337,7 @@ describe("the company's tree", () => {
     expect(seen.rows.map((row) => row.name)).toContain("Pasay General Hospital");
 
     // The next MedRep takes the same seat and finds the area's customers and its orders.
-    await send("helen", "/api/org/people", {
+    await addByScript({
       name: "Mika Tan",
       email: "mika@2mg.test",
       password: "mika-password-1",
@@ -424,8 +439,43 @@ describe("the company's tree", () => {
         })
       ).status,
     ).toBe(403);
-    expect(
-      (await send("vanessa", "/api/org/people", { name: "X", email: "y@2mg.test" })).status,
-    ).toBe(403);
+    // Nobody makes a login here any more, HR neither (PLAN 35): the Admin makes accounts.
+    for (const who of ["vanessa", "helen"])
+      expect((await send(who, "/api/org/people", { name: "X", email: "y@2mg.test" })).status).toBe(404);
+  });
+
+  it("never makes anyone the CEO or an Admin: only an account the Admin started as one (PLAN 35)", async () => {
+    const ncr1 = await unitNamed("NCR 1");
+    const repSeat = (await tree()).units.flatMap((unit) => unit.seats).find((seat) => seat.module === "medrep" && seat.holder);
+    const repId = repSeat?.holder?.personId;
+    expect(repId).toBeTruthy();
+    const helenId = (await me("helen")).id;
+    // HR may make an empty CEO or Admin seat (to fill with the Admin's account)...
+    for (const module of ["ceo", "admin"] as const) {
+      const made = await send("helen", "/api/org/seats", { unitId: ncr1?.id, title: `Top ${module}`, module });
+      expect(made.status).toBe(201);
+      const { seatId } = (await made.json()) as { seatId: number };
+      // ...but can't put anyone else in it, HR itself neither.
+      for (const personId of [repId, helenId]) {
+        const filled = await send("helen", `/api/org/seats/${seatId}/fill`, { personId });
+        expect(filled.status).toBe(403);
+      }
+    }
+    // A filled seat doesn't turn into one.
+    for (const module of ["ceo", "admin"]) {
+      const turned = await send("helen", `/api/org/seats/${repSeat?.id}`, { module }, "PATCH");
+      expect(turned.status).toBe(403);
+      expect(await fieldOf(turned)).toBe("module");
+    }
+    const [still] = await rows<{ role: string }>(db, sql`select role from person where id = ${repId}`);
+    expect(still?.role).toBe("medrep");
+    expect((await me("helen")).role).toBe("hr");
+    // The CEO's own seat doesn't stop being the CEO's while he sits in it.
+    const ceoSeat = (await tree()).units.flatMap((unit) => unit.seats).find((seat) => seat.holder?.name === "Naresh");
+    if (ceoSeat?.module === "ceo") {
+      const down = await send("helen", `/api/org/seats/${ceoSeat.id}`, { module: "medrep" }, "PATCH");
+      expect(down.status).toBe(403);
+    }
+    expect((await me("naresh")).role).toBe("ceo");
   });
 });

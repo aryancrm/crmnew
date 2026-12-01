@@ -46,6 +46,21 @@ export const ORG_DECIDE_ROLES: Role[] = ["ceo", "hr"];
 /** A seed, a script or an accepted sign-up builds the chart as HR would (docs/PLAN.md 34): the name
  *  on every line stays its own. */
 export const asHr = (me: Me): Me => (ORG_CHANGE_ROLES.includes(me.role) ? me : { ...me, role: "hr" });
+/** The CEO's and the Admin's work (docs/PLAN.md 35, 1 Dec: "HR must not be Admin or CEO"): only an
+ *  account the Admin started as one holds it, and it keeps that role whatever seat it sits in. HR
+ *  may make such a seat; it can't put anyone else in it or turn a filled seat into one. */
+export const TOP_ROLES: readonly Role[] = ["ceo", "admin"];
+const isTop = (role: string): boolean => (TOP_ROLES as readonly string[]).includes(role);
+const TOP_WORDS: Record<string, string> = { ceo: "the CEO", admin: "an Admin" };
+function refuseTopSeat(seatModule: string, person: { name: string; role: string }): void {
+  if (isTop(seatModule) && person.role !== seatModule)
+    throw new Refusal(
+      403,
+      "not_allowed",
+      `This seat is ${TOP_WORDS[seatModule]}'s: only an account the Admin started as ${TOP_WORDS[seatModule]} sits in it, not ${person.name}.`,
+      "personId",
+    );
+}
 /** Accounts, logins and passwords: the Admin alone (docs/PLAN.md 34). */
 export const ACCOUNT_ROLES: Role[] = ["admin"];
 /** Office or field in words (docs/PLAN.md 29). */
@@ -270,7 +285,8 @@ export async function projectOrg(db: Runner, today = todayManila()): Promise<voi
     const seat = firstSeatOf.get(person.id);
     if (!seat) continue;
     const want = {
-      role: seat.module,
+      // A seat never makes anyone the CEO or an Admin, nor takes it away (PLAN 35): only the Admin does.
+      role: isTop(seat.module) || isTop(person.role) ? person.role : seat.module,
       title: seat.title,
       channelId: channelOf(seat.unitId),
       areaId: seat.areaId,
@@ -833,6 +849,14 @@ export async function updateSeat(
     if (!isRole(module))
       throw new Refusal(400, "invalid", "Pick the work this seat does.", "module");
     const lead = input.lead ?? seat.lead;
+    // A filled seat doesn't become the CEO's or an Admin's, nor stop being one (PLAN 35).
+    if (seat.holderId && module !== seat.module && (isTop(module) || isTop(seat.module)))
+      throw new Refusal(
+        403,
+        "not_allowed",
+        `${seat.holder} sits in "${seat.title}": a filled seat doesn't become ${TOP_WORDS[module] ?? "other work"} or stop being ${TOP_WORDS[seat.module] ?? "its work"}. Make a new seat and move them, or ask the Admin.`,
+        "module",
+      );
     // Checked when the work or the lead is what changes (a move alone leaves an older seat as it is).
     if (input.module !== undefined || input.lead !== undefined) checkLeadWork(module, lead);
     if (lead && (!seat.lead || unitId !== seat.unitId)) {
@@ -1005,6 +1029,7 @@ export async function fillSeatIn(tx: Runner, me: Me, seatId: number, input: Fill
     );
   await refuseIfPromised(tx, seat.id, today);
   const person = await activePerson(tx, input.personId);
+  refuseTopSeat(seat.module, person);
   // HR's move may be planned for a later day (up to three months, as a joiner's first day); the
   // tree switches by itself that morning.
   const starts = input.moveKind ? moveDay(input.startsOn, today) : startDay(input.startsOn, today);
