@@ -47,7 +47,9 @@ export function localOpenRoutes(app: Hono<Env>, db: Database, openAs: OpenAs) {
     return c.json({ people });
   });
 
-  app.post("/api/local/open/:id", async (c) => {
+  // Under /api/auth, where the browser sends the other accounts kept on it (MORE_COOKIE): adding a
+  // third account kept only the last one before (1 Dec).
+  app.post("/api/auth/local/open/:id", async (c) => {
     onThisComputer(c);
     const input = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS).optional(), add: z.boolean().optional() }));
     const [found] = await rows<{ id: number; role: string }>(
