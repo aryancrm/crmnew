@@ -299,21 +299,29 @@ export function extractVendorHeaderName(text: string): string | null {
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter((l) => l.length >= 3 && l.length <= 80);
 
-  // Corporate / business header lines (e.g., "DHL EXPRESS (PHILIPPINES) CORP.", "Casaroma Garden Restaurant")
+  // Corporate / business header lines (tolerate minor thermal OCR slips like "Reslaurans")
   for (const ln of lines.slice(0, 22)) {
     if (SKIP_VENDOR_HEADER.test(ln) || ADDRESS_PREFIX.test(ln)) continue;
     if (/\b(?:2MG|BISHNOI)\b/i.test(ln)) continue;
-    if (/\b(?:CORP\.?|CORPORATION|INC\.?|INCORPORATED|PHARMACY|DRUGSTORE|DRUG|TRADING|ENTERPRISES|EXPRESS|POWER|WATER|TELECOM|RESTAURANT|CAFE|EATERY|BAKERY|BISTRO|HOTEL|STORE|SUPERMARKET|MART|HARDWARE|SHOP)\b/i.test(ln)) {
+    if (/\b(?:CORP\.?|CORPORATION|INC\.?|INCORPORATED|PHARMACY|DRUGSTORE|DRUG|TRADING|ENTERPRISES|EXPRESS|POWER|WATER|TELECOM|RES[TL]AUR\w*|CAFE|EATERY|BAKERY|BISTRO|HOTEL|STORE|SUPERMARKET|MART|HARDWARE|SHOP)\b/i.test(ln)) {
       return ln.replace(/[^\w\s().&/-]/g, "").trim();
     }
   }
 
-  // Receipt store title or Petty Cash Voucher Payee ("To: ABBY A.")
-  for (const ln of lines.slice(0, 10)) {
+  // Receipt Employee / Store / Payee line (e.g., "Employee: Casaroma Garden -d", "To: ABBY A.")
+  const emp = /^\s*Employee\s*:\s*([A-Za-z][A-Za-z0-9\s.&'-]{3,45})/im.exec(text)?.[1]
+    ?.replace(/\s+-[A-Za-z]$/, "")
+    .trim();
+  if (emp && !/\b(?:2MG|BISHNOI)\b/i.test(emp)) return emp;
+
+  // Clean multi-word or long store title (avoid short circular-logo noise like "Vo NER")
+  for (const ln of lines.slice(0, 12)) {
     if (SKIP_VENDOR_HEADER.test(ln) || ADDRESS_PREFIX.test(ln)) continue;
     if (/\b(?:2MG|BISHNOI)\b/i.test(ln)) continue;
     if (/^\d|[:=]|@|\.(?:com|ph)/i.test(ln)) continue;
-    if (/^[A-Za-z][A-Za-z0-9\s.&'()-]{2,45}$/.test(ln)) {
+    const words = ln.split(/\s+/).filter((w) => /^[A-Za-z][A-Za-z.&'-]{2,}$/.test(w));
+    const hasLongWords = words.filter((w) => w.length >= 4).length >= 2 || (words.length === 1 && words[0]!.length >= 6);
+    if (hasLongWords && /^[A-Za-z][A-Za-z0-9\s.&'()-]{4,45}$/.test(ln)) {
       return ln;
     }
   }
@@ -324,9 +332,14 @@ export function extractVendorHeaderName(text: string): string | null {
 
 const SKIP_ITEM_LINE = /\b(SUB[\s-]?TOTAL|TOTAL|VATABLE|VAT\s*AMT|VAT\s*AMOUNT|OUTPUT\s*VAT|INPUT\s*VAT|VAT\s*EXEMPT|ZERO\s*RATED|AMOUNT\s*DUE|NET\s*PAYABLE|GRAND\s*TOTAL|CASH\b|CHANGE\b|BALANCE\b|EWT\b|WITHHOLDING|TAX\s*WITHHELD|TIN\b|MIN\b|ACCN|PTU|ATP|SERIAL|VALID\s*UNTIL|OR\s*NO|SI\s*NO|INVOICE\s*NO|VOUCHER\s*NO|DATE\b|APPROVED|RECEIVED|EXCHANGE|POS\b|TERMINAL|REGISTER|CASHIER|CLERK|SERVER|STAFF|EMPLOYEE|TABLE\b|PAX\b|GUEST|STATION|BRANCH|QUEUE|COUNTER|SHIFT|ORDER\b)\b/i;
 
-// Matches currency prefixes including common Tesseract misreads of ₱ (P, B, E, F, R, €, £, ?, #) separated by whitespace
-const CUR_OPT = "(?:PHP|PhP|[^\\d\\sA-Za-z.,]{1,3}|[PpBbEeFfRr])?";
-const QTY_RATE_LINE = new RegExp(`^(\\d+(?:\\.\\d{1,2})?)\\s*[xX×*]\\s*${CUR_OPT}\\s*((?:\\d{1,3}(?:,\\d{3})+|\\d+)[.,]\\d{2})`);
+// Matches currency prefixes including common Tesseract misreads of ₱ (P, B, E, F, R, €, £, ?, #)
+const CUR_SYM = "(?:PHP|PhP|[^\\d\\sA-Za-z.,]{1,2}|[PpBbEeFfRr])";
+const CUR_OPT = `${CUR_SYM}?`;
+// Decimal (46.00 or 46,00) OR currency-prefixed missed-dot cents (#12500 -> 125.00, P2300 -> 23.00)
+const NUM_DEC = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)[.,]\\d{2}";
+const QTY_RATE_LINE = new RegExp(
+  `^[|\\s]*(\\d+(?:\\.\\d{1,2})?)\\s*[xX×*]\\s*(?:${CUR_OPT}\\s*(${NUM_DEC})|${CUR_SYM}\\s*(\\d{1,5}00)\\b)`,
+);
 
 export function extractLineItemsFromText(
   text: string,
@@ -337,43 +350,54 @@ export function extractLineItemsFromText(
   const out: OcrResult["lines"] = [];
   const defaultTaxPct = vatKind === "vat" && !isPartialVat ? 12 : 0;
   const rawLines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim());
-  const decRx = new RegExp(`^[-*•\\s]*([A-Za-z][A-Za-z0-9\\s/+&.,'()-]{1,80}?)\\s+${CUR_OPT}\\s*((?:\\d{1,3}(?:,\\d{3})+|\\d+)[.,]\\d{2})\\s*[VvNnZzEe]?$`);
+  // Allow trailing thermal-paper bleed noise after the price (e.g. "RICE £46.00 [54752", "TURON £25.00 ||00")
+  const decRx = new RegExp(`^[-*•|\\s]*([A-Za-z][A-Za-z0-9\\s/+&.,'()-]{1,80}?)\\s+${CUR_OPT}\\s*(${NUM_DEC})(?:\\s.*|$)$`);
+  const nodotRx = new RegExp(`^[-*•|\\s]*([A-Za-z][A-Za-z0-9\\s/+&.,'()-]{1,80}?)\\s+${CUR_SYM}\\s*(\\d{1,5}00)(?:\\s.*|$)$`);
   const intRx = /^[-*•\s]*([A-Za-z][A-Za-z\s/+&.,'()-]{2,60}?)(?:\s*[-–:]\s*|\s{1,})(?:PHP|₱|P)?\s*(\d{1,6})\.?$/;
 
   const toNormCentavos = (rawNum: string) => parseCentavos(rawNum.replace(/,(\d{2})$/, ".$1"));
 
+  const readQtyRate = (line: string): { qty: number; rate: number } | null => {
+    const qm = QTY_RATE_LINE.exec(line);
+    if (!qm) return null;
+    const qty = Number(qm[1]);
+    const rate = qm[2] ? toNormCentavos(qm[2]) : qm[3] ? Number(qm[3]) : null;
+    if (!qty || qty <= 0 || !rate || rate <= 0) return null;
+    return { qty, rate };
+  };
+
   for (let i = 0; i < rawLines.length; i++) {
     const ln = rawLines[i]!;
-    if (ln.length < 2 || SKIP_ITEM_LINE.test(ln) || QTY_RATE_LINE.test(ln)) continue;
+    if (ln.length < 2 || SKIP_ITEM_LINE.test(ln) || readQtyRate(ln)) continue;
 
     const decMatch = decRx.exec(ln);
-    const intMatch = !decMatch ? intRx.exec(ln) : null;
-    const picked = decMatch ?? intMatch;
+    const nodotMatch = !decMatch ? nodotRx.exec(ln) : null;
+    const intMatch = !decMatch && !nodotMatch ? intRx.exec(ln) : null;
 
-    if (picked) {
-      const desc = picked[1]!.replace(/[-:\s]+$/, "").trim();
+    if (decMatch || nodotMatch || intMatch) {
+      const desc = (decMatch?.[1] ?? nodotMatch?.[1] ?? intMatch?.[1] ?? "").replace(/[-:\s]+$/, "").trim();
       if (!desc || desc.length < 2 || /^\d+$/.test(desc)) continue;
       if (/^(?:QTY|ITEM|UNIT|PAGE|REF|NO|DATE|TEL|ZIP|BRGY)\b/i.test(desc)) continue;
-      const amt = toNormCentavos(picked[2]!);
+      const amt = decMatch
+        ? toNormCentavos(decMatch[2]!)
+        : nodotMatch
+          ? Number(nodotMatch[2]!)
+          : parseCentavos(intMatch![2]!);
       if (!amt || amt > 50_000_000_00) continue;
-      if (!decMatch && amt >= 2020_00 && amt <= 2035_00 && amt % 100 === 0) continue;
+      if (intMatch && amt >= 2020_00 && amt <= 2035_00 && amt % 100 === 0) continue;
 
+      const isTaxablePrice = Boolean(decMatch || nodotMatch);
       let qty = 1;
-      let netCentavos = vatKind === "vat" && !isPartialVat && decMatch ? Math.round(amt / 1.12) : amt;
+      let netCentavos = vatKind === "vat" && !isPartialVat && isTaxablePrice ? Math.round(amt / 1.12) : amt;
       let rateCentavos = netCentavos;
 
-      // Check next line for Loyverse / POS "2 x ₱23.00" breakdown
-      const next = rawLines[i + 1] ?? "";
-      const qm = QTY_RATE_LINE.exec(next);
-      if (qm) {
-        const q = Number(qm[1]);
-        const r = toNormCentavos(qm[2]!);
-        if (q > 0 && r && Math.abs(q * r - amt) <= 200) {
-          qty = q;
-          rateCentavos = vatKind === "vat" && !isPartialVat && decMatch ? Math.round(r / 1.12) : r;
-          netCentavos = Math.round(qty * rateCentavos);
-          i += 1;
-        }
+      // Check next line for Loyverse / POS "2x P23.00" or "2x P2300" breakdown
+      const qr = readQtyRate(rawLines[i + 1] ?? "");
+      if (qr && Math.abs(qr.qty * qr.rate - amt) <= 200) {
+        qty = qr.qty;
+        rateCentavos = vatKind === "vat" && !isPartialVat && isTaxablePrice ? Math.round(qr.rate / 1.12) : qr.rate;
+        netCentavos = Math.round(qty * rateCentavos);
+        i += 1;
       }
 
       out.push({
@@ -388,25 +412,20 @@ export function extractLineItemsFromText(
     }
 
     // Two-line fallback: item name on line i (when right-hand total was missed), "qty x ₱rate" on line i+1
-    const next = rawLines[i + 1] ?? "";
-    const qm = QTY_RATE_LINE.exec(next);
-    if (qm && /^[A-Za-z][A-Za-z0-9\s/+&.,'()-]{2,60}$/.test(ln) && !/[:=]/.test(ln)) {
-      const q = Number(qm[1]);
-      const r = toNormCentavos(qm[2]!);
-      if (q > 0 && r) {
-        const gross = Math.round(q * r);
-        const rateCentavos = vatKind === "vat" && !isPartialVat ? Math.round(r / 1.12) : r;
-        const netCentavos = vatKind === "vat" && !isPartialVat ? Math.round(gross / 1.12) : gross;
-        out.push({
-          description: ln,
-          qty: q,
-          rateCentavos,
-          taxPct: defaultTaxPct,
-          amountCentavos: netCentavos,
-          accountGuess: guessAccount(ln, allAccountNames),
-        });
-        i += 1;
-      }
+    const qr = readQtyRate(rawLines[i + 1] ?? "");
+    if (qr && /^[A-Za-z][A-Za-z0-9\s/+&.,'()-]{2,60}$/.test(ln) && !/[:=]/.test(ln)) {
+      const gross = Math.round(qr.qty * qr.rate);
+      const rateCentavos = vatKind === "vat" && !isPartialVat ? Math.round(qr.rate / 1.12) : qr.rate;
+      const netCentavos = vatKind === "vat" && !isPartialVat ? Math.round(gross / 1.12) : gross;
+      out.push({
+        description: ln,
+        qty: qr.qty,
+        rateCentavos,
+        taxPct: defaultTaxPct,
+        amountCentavos: netCentavos,
+        accountGuess: guessAccount(ln, allAccountNames),
+      });
+      i += 1;
     }
   }
   return out;

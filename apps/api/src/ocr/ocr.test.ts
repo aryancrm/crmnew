@@ -240,4 +240,38 @@ describe("Smart OCR extraction and PH BIR/CRM grounding", () => {
     ]);
     expect(out.lines.every((l) => l.accountGuess === "Meals and Entertainment")).toBe(true);
   });
+
+  it("handles noisy real Tesseract thermal output with logo artifacts, missed decimals, and trailing paper bleed", async () => {
+    const noisyThermal = `
+      Vo NER
+      d hee =, 0,
+      .CASAROMA
+      : GARDEN.
+      Casaroma Garden Reslaurans
+      Employee: Casaroma Garden -d
+      POS POS 2
+      AE se KFPHESS #12500
+      | 1 x15 010 105f
+      RICE £46.00 [54752
+      2x P2300
+      TURON £25.00 ||00
+      1 x #2500
+      LUMPIANG TOGUE £20.00
+      1x #20.00 ENS
+      Total #216.00 ...
+      Cash #500.00 I
+      Change QE BEOAT
+    `;
+    const res = await postJson("fiona", "/api/ocr/extract", { kind: "bill", text: noisyThermal });
+    expect(res.status).toBe(200);
+    const out = (await res.json()) as OcrResult;
+    expect(out.party.name).toBe("Casaroma Garden Reslaurans");
+    expect(out.totalCentavos).toBe(216_00);
+    expect(out.lines.map((l) => ({ desc: l.description, qty: l.qty, rate: l.rateCentavos, amt: l.amountCentavos }))).toEqual([
+      { desc: "AE se KFPHESS", qty: 1, rate: 125_00, amt: 125_00 },
+      { desc: "RICE", qty: 2, rate: 23_00, amt: 46_00 },
+      { desc: "TURON", qty: 1, rate: 25_00, amt: 25_00 },
+      { desc: "LUMPIANG TOGUE", qty: 1, rate: 20_00, amt: 20_00 },
+    ]);
+  });
 });
