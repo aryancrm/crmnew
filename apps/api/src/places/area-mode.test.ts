@@ -59,8 +59,8 @@ describe("areas are the map's, always (2 Dec, the revamp's phase 3: the switch w
     expect(await hqOfRyan()).toBe("Pasay");
     expect((await call("naresh", "/api/places/give", { code: "1300000000", unitId: hers?.id })).status).toBe(200);
     expect((await call("vanessa", "/api/places/split", { code: "1380200000", seatId: ryan?.seat })).status).toBe(200);
-    expect(await hqOfRyan()).toBe("City of Las Piñas");
+    expect(await hqOfRyan()).toBe("Las Piñas");
     const names = (await (await call("vanessa", "/api/places/area-names")).json()) as AreaNames;
-    expect(names).toMatchObject({ mode: "map", names: { "HOS | Pasay": "City of Las Piñas" } });
+    expect(names).toMatchObject({ mode: "map", names: { "HOS | Pasay": "Las Piñas" } });
   });
 });

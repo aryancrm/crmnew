@@ -24,7 +24,8 @@ function placeWord(code: string): string | null {
   const place = placeByCode(code);
   if (!place) return null;
   if (place.level === "region") return /^Region [IVX]+(?:-[AB])? \((.+)\)$/.exec(place.name)?.[1] ?? place.name.replace(/ \((NCR|CAR|NIR|BARMM)\)$/, "");
-  return place.name;
+  // "City of Muntinlupa" → "Muntinlupa" (2 Dec: the names ran long in every list).
+  return place.name.replace(/^City of /, "");
 }
 
 /** Each area's places, by its name: "Manila, Pasay"; three named, the rest counted ("+2"). */
