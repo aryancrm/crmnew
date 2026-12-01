@@ -209,4 +209,35 @@ describe("Smart OCR extraction and PH BIR/CRM grounding", () => {
     const hits = (await checkRes.json()) as { id: number; name: string; reason: string }[];
     expect(hits.some((h) => h.name === "DHL Express Philippines")).toBe(true);
   });
+
+  it("itemizes Loyverse/POS thermal receipts (ignores POS metadata, reads ₱ glyphs & qty×rate lines)", async () => {
+    const posReceipt = `
+      Casaroma Garden Restaurant
+      Employee: Casaroma Garden
+      POS: POS 2
+      BICOL EXPRESS   P125.00
+      1 x P125.00
+      RICE            ?46.00
+      2 x ?23.00
+      TURON
+      1 x B25.00
+      LUMPIANG TOGUE  €20.00
+      1 x €20.00
+      Total           P216.00
+      Cash            P500.00
+      Change          P284.00
+    `;
+    const res = await postJson("fiona", "/api/ocr/extract", { kind: "bill", text: posReceipt });
+    expect(res.status).toBe(200);
+    const out = (await res.json()) as OcrResult;
+    expect(out.party.name).toBe("Casaroma Garden Restaurant");
+    expect(out.totalCentavos).toBe(216_00);
+    expect(out.lines.map((l) => ({ desc: l.description, qty: l.qty, rate: l.rateCentavos, amt: l.amountCentavos }))).toEqual([
+      { desc: "BICOL EXPRESS", qty: 1, rate: 125_00, amt: 125_00 },
+      { desc: "RICE", qty: 2, rate: 23_00, amt: 46_00 },
+      { desc: "TURON", qty: 1, rate: 25_00, amt: 25_00 },
+      { desc: "LUMPIANG TOGUE", qty: 1, rate: 20_00, amt: 20_00 },
+    ]);
+    expect(out.lines.every((l) => l.accountGuess === "Meals and Entertainment")).toBe(true);
+  });
 });
