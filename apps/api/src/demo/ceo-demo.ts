@@ -92,11 +92,14 @@ const STORE = ["Botika ng Bayan", "HealthPlus Pharmacy", "MedCare Drugstore", "F
 const DISTRIBUTOR = ["Northstar Medical Supply", "Island Pharma Distribution", "Metro Health Trading", "Pacific Medline Corp.", "Golden Cross Distributors"];
 const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (c) => c.charCodeAt(0));
 
-export async function ceoDemo(db: Database, say: (line: string) => void): Promise<void> {
+export async function ceoDemo(db: Database, say: (line: string) => void, options: { besideOrders?: boolean } = {}): Promise<void> {
   const [company] = await rows<{ name: string | null }>(db, sql`select value->>'name' as name from setting where key = 'company'`);
   if (!/^2MG/i.test(company?.name ?? "")) return say("Not the 2MG company: nothing made.");
+  const [made] = await rows<{ n: number }>(db, sql`select count(*)::int as n from customer where note = ${DEMO_MARK}`);
+  if ((made?.n ?? 0) > 0) return say("The demo is here already: nothing made.");
   const [orders] = await rows<{ n: number }>(db, sql`select count(*)::int as n from sales_order`);
-  if ((orders?.n ?? 0) > 0) return say("This company has orders already: no demo made.");
+  // Live had a few try-out orders of its own (1 Dec): there the demo goes beside them.
+  if ((orders?.n ?? 0) > 0 && !options.besideOrders) return say("This company has orders already: no demo made.");
   const [admin] = await rows<{ id: number }>(db, sql`select id::int as id from person where active and role = 'admin' order by id limit 1`);
   if (!admin) return say("No Admin here: nothing made.");
   const today = todayManila();

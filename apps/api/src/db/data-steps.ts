@@ -79,6 +79,12 @@ export const DATA_STEPS: DataStep[] = [
     name: "2026-12-01 december-person-targets",
     run: (db, say) => carryPersonTargets(db, say),
   },
+  {
+    // Live's 2MG had a few try-out orders, so the demo step above made nothing there: the demo
+    // beside them (Aryan, 1 Dec: "put it live"), only where no demo is yet (local has it already).
+    name: "2026-12-01 demo-for-the-ceo beside orders",
+    run: (db, say) => ceoDemo(db, say, { besideOrders: true }),
+  },
 ];
 
 /** Runs every step this database hasn't done; says what each did. */
