@@ -1172,7 +1172,7 @@ function Account({ me, role }: { me: Me; role: string }) {
                     if (others.length) setShowOthers((now) => !now);
                     else {
                       setOpen(false);
-                      navigate("/login?add=1");
+                      navigate(`/login/${workspaceOf(me).key}?add=1`);
                     }
                   }}
                   title={others.length ? "Switch to another account" : "Add an account to switch to"}
@@ -1305,8 +1305,9 @@ function Account({ me, role }: { me: Me; role: string }) {
                   role="menuitem"
                   onClick={() => {
                     setOpen(false);
-                    // The departments first: the account added may be another department's (1 Dec).
-                    navigate("/login?add=1");
+                    // A sign-in form at once (the front page opened before, 1 Dec); any account may be
+                    // added there: it opens in its own department.
+                    navigate(`/login/${workspaceOf(me).key}?add=1`);
                   }}
                   className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${showOthers && others.length ? "border-t border-line-soft" : ""}`}
                 >
