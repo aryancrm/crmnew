@@ -610,7 +610,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
   const bill = kind === "bill";
   const list = bill ? "bills" : "vendorcredits";
   const pickedVendor = choices?.vendors.find((v) => v.id === vendorId);
-  const birTax = useBirTaxDraft("services", pickedVendor?.name ?? null);
+  const birTax = useBirTaxDraft("services", pickedVendor?.name ?? null, pickedVendor);
   if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const vendor = pickedVendor;
   const currency = vendor?.currency ?? "PHP";

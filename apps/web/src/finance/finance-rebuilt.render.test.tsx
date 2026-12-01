@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { useLeavesTo } from "../app-switch";
 import { ME } from "../auth";
 import { DocListPage } from "../buying/docs";
 import { allItems, appsFor, type MenuItem, spaceFor } from "../menus";
@@ -648,5 +649,20 @@ describe("pages named as Finance's menu names them", () => {
     const text = words(draw("/finance/mine", finance, [], <MyConfirmations />));
     expect(text).toMatch(/^Confirmations by this login \|/);
     expect(text).not.toContain("My confirmations");
+  });
+
+  it("shows no redirect (LeavesArrow) icon on /books/* links for Finance, CEO, or Admin", () => {
+    function Probe({ who }: { who: Me }) {
+      const leavesTo = useLeavesTo();
+      const space = who.role === "admin" ? appsFor(who).find((one) => one.key === "finance")! : spaceFor(who, "/");
+      const items = allItems(space.groups.flatMap((g) => g.items));
+      const booksTargets = items.filter((one) => one.to.startsWith("/books/"));
+      return <>{booksTargets.map((one) => `${one.to}:${leavesTo(one.to) ?? "same"}`).join("|")}</>;
+    }
+    for (const who of [finance, ceo, admin]) {
+      const out = draw("/", who, [], <Probe who={who} />);
+      expect(out, who.role).toContain("/books/bills:same");
+      expect(out, who.role).not.toMatch(/\/books\/[^:]+:(?!same)/);
+    }
   });
 });

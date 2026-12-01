@@ -14,6 +14,7 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, FileText } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { sayNext } from "../toast";
@@ -587,6 +588,12 @@ export function RecordPaymentDialog({
     queryFn: () => api<InvoiceDetail>(`/api/invoices/${invoiceId}`),
   });
   const inv = invDetail.data?.invoice;
+  const customerCredit = useQuery({
+    queryKey: ["finance", "credit", inv?.customerId],
+    enabled: Boolean(inv?.customerId),
+    queryFn: () => api<CustomerCredit>(`/api/customers/${inv!.customerId}/credit`),
+  });
+  const availableCredit = customerCredit.data?.total ?? 0;
   const deliveryNet = inv ? inv.deliveryFee - Math.round((inv.deliveryFee * 12) / 112) : 0;
   const goodsNetBase = inv ? Math.max(0, inv.total - inv.vat - deliveryNet) : Math.round(balance / 1.12);
   const serviceNetBase = inv ? Math.max(0, inv.total - inv.vat) : Math.round(balance / 1.12);
@@ -702,6 +709,20 @@ export function RecordPaymentDialog({
           onChange={setAmount}
           error={money.at("amount")}
         />
+        {availableCredit > 0 && (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-tint/50 px-3.5 py-2 text-[12.5px] text-slate-800">
+            <span>
+              <b>Customer credit available:</b> {peso(availableCredit)} unused on file.
+            </span>
+            <Link
+              to={`/invoices/${invoiceId}`}
+              onClick={onClose}
+              className="font-semibold text-brand-dark hover:underline"
+            >
+              Open invoice to apply credit →
+            </Link>
+          </div>
+        )}
         {/* More than still owed: said with how much more, and nothing is saved (the server refuses
             it too). */}
         {said.kind === "over" && (

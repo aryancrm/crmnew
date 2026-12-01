@@ -8354,7 +8354,7 @@ export type VendorItems = {
 
 export type BookChoices = {
   today: string;
-  vendors: { id: number; name: string; currency: string; paymentTerms: string | null }[];
+  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
   warehouses: { id: number; name: string }[];
   medicines: { id: number; name: string; sku: string | null; unit: string | null }[];
   accounts: string[];
@@ -8613,7 +8613,7 @@ export type LedgerChoices = {
   taxes: { id: number; name: string; pct: number; kind: "vat" | "withholding" | "other" }[];
   options: Record<string, string[]>;
   people: { id: number; name: string }[];
-  vendors: { id: number; name: string }[];
+  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
   next: { expense: string; journal: string; transfer: string; deposit: string; creditNote: string; refund: string };
   locks: { module: LockModule; lockDate: string }[];
 };

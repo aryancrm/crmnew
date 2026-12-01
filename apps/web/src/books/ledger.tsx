@@ -98,7 +98,7 @@ export function NewExpensePage() {
     supplierId: "",
   });
   const pickedSupplier = choices?.vendors.find((v) => String(v.id) === form.supplierId);
-  const birTax = useBirTaxDraft("services", pickedSupplier?.name ?? null);
+  const birTax = useBirTaxDraft("services", pickedSupplier?.name ?? null, pickedSupplier);
   if (!choices) return <Loading />;
   const shown = itemize ? rows : rows.slice(0, 1);
   const subTotal = shown.reduce((sum, row) => {

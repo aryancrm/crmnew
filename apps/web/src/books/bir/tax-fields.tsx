@@ -44,7 +44,17 @@ export type BirTaxDraft = {
   importVat: string;
 };
 
-export function useBirTaxDraft(defaultPurchaseType: "other_goods" | "services" = "other_goods", partyName?: string | null) {
+export type VendorBirDefaults = {
+  defaultAtc?: string | null;
+  defaultPurchaseType?: string | null;
+  defaultVatKind?: string | null;
+};
+
+export function useBirTaxDraft(
+  defaultPurchaseType: "other_goods" | "services" = "other_goods",
+  partyName?: string | null,
+  vendorDefaults?: VendorBirDefaults | null,
+) {
   const [draft, setDraft] = useState<BirTaxDraft>({
     supplierOrigin: "local",
     originTouched: false,
@@ -62,14 +72,31 @@ export function useBirTaxDraft(defaultPurchaseType: "other_goods" | "services" =
   });
 
   useEffect(() => {
-    if (draft.originTouched || !partyName) return;
+    if (!partyName) return;
     const inferred = /\b(ltd|limited)\b/i.test(partyName) ? "foreign" : "local";
-    setDraft((prev) => ({
-      ...prev,
-      supplierOrigin: inferred,
-      atcCode: inferred === "foreign" ? "" : prev.atcCode,
-    }));
-  }, [partyName, draft.originTouched]);
+    setDraft((prev) => {
+      const origin = prev.originTouched ? prev.supplierOrigin : inferred;
+      const canSuggest = origin === "local" && !prev.atcCode && !prev.noWithholdingReason;
+      return {
+        ...prev,
+        supplierOrigin: origin,
+        atcCode:
+          origin === "foreign"
+            ? ""
+            : canSuggest && vendorDefaults?.defaultAtc
+              ? vendorDefaults.defaultAtc
+              : prev.atcCode,
+        purchaseType:
+          canSuggest && vendorDefaults?.defaultPurchaseType
+            ? (vendorDefaults.defaultPurchaseType as BirTaxDraft["purchaseType"])
+            : prev.purchaseType,
+        vatKind:
+          !prev.vatKind && vendorDefaults?.defaultVatKind
+            ? (vendorDefaults.defaultVatKind as BirTaxDraft["vatKind"])
+            : prev.vatKind,
+      };
+    });
+  }, [partyName, vendorDefaults?.defaultAtc, vendorDefaults?.defaultPurchaseType, vendorDefaults?.defaultVatKind]);
 
   function toPayload(netSubTotalCentavos: number, grossTotalCentavos: number): BirTaxInput | null {
     const manualVatCentavos = pesosToCents(draft.manualVat);

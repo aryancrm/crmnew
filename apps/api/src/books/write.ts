@@ -159,7 +159,20 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
     rows<LedgerChoices["taxes"][number]>(db, sql`select id::int as id, name, pct::float8 as pct, kind from book_tax where active order by kind, pct, name`),
     rows<{ field: string; value: string }>(db, sql`select field, value from book_option where active order by field, sort, value`),
     rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where active order by lower(name)`),
-    rows<{ id: number; name: string }>(db, sql`select id::int as id, name from supplier where active order by lower(name)`),
+    rows<LedgerChoices["vendors"][number]>(
+      db,
+      sql`select s.id::int as id, s.name,
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by lower(s.name)`,
+    ),
     nextPlain(db, "expense", "EXP-"),
     nextPlain(db, "journal", "EN-", "entry"),
     nextNumber(db, "transfer_fund", "TRF-", 4),

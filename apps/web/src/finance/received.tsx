@@ -6,14 +6,14 @@
 // then a row a payment: the day, the order it went on (one number), the customer, the seller, how it
 // was due, how it came, its reference, who recorded it and when, the amount, a part payment named.
 
-import type { MoneyReceived, PaymentMethod, PayWay } from "@2mg/api/types";
+import type { BookList, MoneyReceived, PaymentMethod, PayWay } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState, NoResults } from "../no-results";
-import { Card, count, dayLabel, PageHead, PageState, peso, useOpenOnPress } from "../ui";
+import { Button, Card, count, dayLabel, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 import { recordedAt } from "./money";
 import { MoneyChip, MoneyTabs } from "./money-look";
 
@@ -110,9 +110,11 @@ const howItCame = (row: Row) =>
 
 export function MoneyReceivedPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const open = useOpenOnPress();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
+  const source = params.get("source") === "zoho" ? "zoho" : "crm";
   const asked = params.get("month") ?? "";
   const month = /^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth();
   // Days picked (from the CEO's Collected card): read as its Home reads them, a whole month as that month.
@@ -122,6 +124,19 @@ export function MoneyReceivedPage() {
   const query = useQuery({
     queryKey: read.key,
     queryFn: () => api<MoneyReceived>(read.api),
+    enabled: source === "crm",
+    placeholderData: (previous) => previous,
+  });
+  const zohoPage = Math.max(1, Number(params.get("zpage") ?? 1) || 1);
+  const zohoQuery = useQuery({
+    queryKey: ["books", "customer_payment", "inline", q.trim(), zohoPage],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (q.trim()) qs.set("q", q.trim());
+      if (zohoPage > 1) qs.set("page", String(zohoPage));
+      return api<BookList>(`/api/books/customer_payment?${qs}`);
+    },
+    enabled: source === "zoho",
     placeholderData: (previous) => previous,
   });
   // "?method=cash" of Payments received lands on its tab.
@@ -138,6 +153,111 @@ export function MoneyReceivedPage() {
     }
     setParams(next, { replace: true });
   };
+  const sourceToggle = (
+    <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+      <button
+        type="button"
+        onClick={() => change({ source: null, zpage: null })}
+        className={`rounded-lg px-3 py-1.5 ${source === "crm" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+      >
+        CRM
+      </button>
+      <button
+        type="button"
+        onClick={() => change({ source: "zoho" })}
+        className={`rounded-lg px-3 py-1.5 ${source === "zoho" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+      >
+        Historical (Zoho)
+      </button>
+    </div>
+  );
+  const recordBtn = (
+    <Link
+      to="/books/paymentsreceived/new"
+      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-3.5 text-[13px] font-semibold text-white hover:bg-brand-dark"
+    >
+      <Plus size={15} aria-hidden="true" />
+      Record receipt / advance
+    </Link>
+  );
+
+  if (source === "zoho") {
+    const zData = zohoQuery.data;
+    if (!zData) return <PageState query={zohoQuery} what="historical payments received" />;
+    const zPages = Math.max(1, Math.ceil(zData.total / zData.perPage));
+    return (
+      <div className="mx-auto max-w-[88rem]">
+        <PageHead
+          title="Money received"
+          sub="Historical customer payments & advances brought over from Zoho Books."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {sourceToggle}
+              {recordBtn}
+            </div>
+          }
+        />
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-400" />
+              <input
+                type="search"
+                aria-label="Search historical payments received"
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                placeholder="Payment #, customer or reference"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pr-3 pl-9 text-sm focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 focus:outline-none"
+              />
+            </div>
+            <div className="text-[13px] text-ink-2">{count(zData.total)} historical payments</div>
+          </div>
+          {zData.rows.length === 0 ? (
+            <NoResults title="No historical payment matches.">Clear the search to see all.</NoResults>
+          ) : (
+            <table className="t">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Payment #</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th className="num">Amount</th>
+                  <th className="num">Unused</th>
+                </tr>
+              </thead>
+              <tbody>
+                {zData.rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => navigate(`/books/paymentsreceived/${row.id}`)}
+                    className="cursor-pointer hover:bg-slate-50"
+                  >
+                    <td className="whitespace-nowrap">{dayLabel(row.date)}</td>
+                    <td className="font-semibold text-brand-dark">{row.number}</td>
+                    <td>{row.party ?? "—"}</td>
+                    <td className="text-xs uppercase text-slate-600">{row.status}</td>
+                    <td className="num tabular-nums">{peso(row.total)}</td>
+                    <td className="num font-semibold tabular-nums">{peso(row.balance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {zPages > 1 && (
+            <div className="flex items-center justify-between border-t border-line-soft px-4 py-3 text-xs text-slate-600">
+              <span>Page {zData.page} of {zPages}</span>
+              <div className="flex gap-2">
+                <Button disabled={zData.page <= 1} onClick={() => change({ zpage: String(zData.page - 1) })}>Previous</Button>
+                <Button disabled={zData.page >= zPages} onClick={() => change({ zpage: String(zData.page + 1) })}>Next</Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
   const data = query.data;
   if (!data) return <PageState query={query} what="the money received" />;
 
@@ -160,7 +280,10 @@ export function MoneyReceivedPage() {
         title="Money received"
         sub="Every payment in, by month: how it came, how the order was due, who recorded it."
         actions={
-          data.range ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {sourceToggle}
+            {recordBtn}
+            {data.range ? (
             // The days picked on the CEO's Home, said as it says them; one press shows their whole month.
             <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
               <span className="min-w-32 px-2 text-center text-sm font-semibold">{data.range.label}</span>
@@ -195,7 +318,8 @@ export function MoneyReceivedPage() {
                 <ChevronRight size={16} aria-hidden="true" />
               </button>
             </div>
-          )
+          )}
+          </div>
         }
       >
         <MoneyTabs

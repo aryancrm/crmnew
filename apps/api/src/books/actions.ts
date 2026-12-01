@@ -44,7 +44,20 @@ export async function nextNumber(tx: Runner, kind: string, prefix: string, width
 export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
   allow(me, READ_ROLES, "see the purchases");
   const [vendors, warehouses, medicines, accounts, modes, paidThrough, po, receive, payment, credit, receivedOrders] = await Promise.all([
-    rows<BookChoices["vendors"][number]>(db, sql`select id::int as id, name, currency, payment_terms as "paymentTerms" from supplier where active order by lower(name)`),
+    rows<BookChoices["vendors"][number]>(
+      db,
+      sql`select s.id::int as id, s.name, s.currency, s.payment_terms as "paymentTerms",
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by lower(s.name)`,
+    ),
     rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
     rows<BookChoices["medicines"][number]>(
       db,
