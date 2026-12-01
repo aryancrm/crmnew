@@ -442,6 +442,12 @@ export function BookListPage() {
     <div className="flex h-full flex-col">
       {header}
       {info.kind === "bill" && <Payables />}
+      {info.kind === "bill" && data && data.owed !== undefined && data.total > 0 && ["unpaid", "overdue", "partially_paid"].includes(data.view) && (
+        <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-2 text-[13px] text-slate-600">
+          <span className="font-semibold text-bad tabular-nums">{zMoney(data.owed)}</span> still to pay on {data.total}{" "}
+          {data.total === 1 ? "bill" : "bills"}
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-white">

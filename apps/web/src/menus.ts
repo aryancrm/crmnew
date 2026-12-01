@@ -454,8 +454,7 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
     ShoppingCart,
     [
       { to: "/books/purchaseorders", label: "Purchase orders", icon: ShoppingCart },
-      { to: "/books/bills", label: "Bills & EWT", icon: Receipt, short: "Bills" },
-      { to: "/purchases/bills?view=open", label: "Bills to pay", icon: Receipt },
+      { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
       { to: "/books/paymentsmade", label: "Payments made", icon: CreditCard },
       { to: "/books/vendorcredits", label: "Vendor credits", icon: Undo2 },
       { to: "/books/vendors", label: "Vendors", icon: Factory },
@@ -1651,7 +1650,7 @@ function ownDesk(me: Me): Space {
           { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
           { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
-          { to: "/books/bills", label: "Bills & EWT", icon: Receipt, short: "Bills" },
+          { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
           { to: "/books/bir/readiness", label: "BIR readiness & TAMP", icon: ShieldCheck, short: "BIR" },
         ],
         groups: [

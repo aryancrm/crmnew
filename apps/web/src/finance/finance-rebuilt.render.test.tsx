@@ -90,7 +90,6 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
     expect(space.groups[0]?.items[2]?.children?.map((one) => one.label)).toEqual([
       "Purchase orders",
       "Bills & EWT",
-      "Bills to pay",
       "Payments made",
       "Vendor credits",
       "Vendors",
@@ -661,7 +660,7 @@ describe("pages named as Finance's menu names them", () => {
     }
     for (const who of [finance, ceo, admin]) {
       const out = draw("/", who, [], <Probe who={who} />);
-      expect(out, who.role).toContain("/books/bills:same");
+      expect(out, who.role).toContain("/books/bills?view=unpaid:same");
       expect(out, who.role).not.toMatch(/\/books\/[^:]+:(?!same)/);
     }
   });
