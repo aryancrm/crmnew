@@ -3013,82 +3013,20 @@ setting who works at which desk, then the common password gone; (5) "Me" for eve
 menus, Who approves what on HR's; (7) the 130-person test checks every role's changes against this section, and this plan
 kept current.
 
-## 36. Accounts and users: one account per person, with several roles (plan, 1 Dec 2026, on the `hr` branch)
+## 36. Accounts, users and roles (plan, 1 Dec 2026, on the `hr` branch)
 
-The backend developer, 1 Dec: "the accounts must be one only… we could just add roles right?" and "first we need to fix
-the accounts… create a planning for creating the accounts and users table". Nothing is built yet; this is the plan to
-agree on first. The live database changes only on Aryan's word, after a backup.
+The backend developer, 1 Dec: "the accounts must be one only… we could just add roles right?" The full design, with
+the tables in SQL, the keys and rules the database enforces, where each column moves, the fill from today's data and
+the way back at each step, is **[docs/ACCOUNTS-DESIGN.md](ACCOUNTS-DESIGN.md)**. In short:
 
-**What is wrong today**
-- One table, `person`, is three things at once: **who the person is** (name, email, phone), **their login** (password,
-  lock-out, must change, last sign-in, active) and **their job** (role, title, business, area, boss).
-- **One role only** (`person.role`). Nobody can be HR and the Admin, or a team lead and HR, on one login. A second job
-  means a second account, which the rule "one account per person" forbids.
-- **The seat overwrites the role**: whenever the org chart changes, the system copies the seat's role onto the person
-  (`projectOrg`). The Admin's choice of role can be undone by HR's chart without anyone seeing it.
-- **The login ID lives on the seat** (`seat.login`, e.g. `hos1`), not on the person: moving to another seat changes the
-  login ID, and an account with no seat signs in by email only.
-
-**The design: users, accounts, roles**
-
-```
-users   = the `person` table, kept         account   (new, 1 to 1)                 account_role   (new, 1 to many)
-──────────────────────────────────        ──────────────────────────────        ──────────────────────────────────
-id, name, email, phone, photo        ◄──  person_id (one account only)    ◄──  account_id, role
-title, business, area, boss (job)         login_id (own, fixed, unique)         from: 'seat' or 'admin'
-employee (HR record) hangs off it         password, must change, pending        seat_id (when from a seat)
-seat_holder (org chart) too               failed tries, locked until            given_by, given_at
-                                          status: active, blocked, closed       ended_by, ended_at (kept, never
-                                          last sign-in, made by, made at        deleted)
-                                          two-step (person_two_step, as is)
-session: + role (the role this sign-in works as, one of the account's roles)
-```
-
-1. **Users stay the `person` table.** 255 links in the database point to `person.id` (orders, visits, leave, pay…);
-   a new users table would move every one of them for no gain. In the screens and this plan it is called "user".
-2. **`account`, new: the login, one per person.** The password and lock-out move here from `person`. `person_id` is
-   unique, so a person can never have two accounts.
-3. **The login ID becomes the account's own**: each account keeps the login ID it uses today (its seat's, e.g. `hos1`,
-   or its email when it has no seat), so nobody learns a new one. It no longer changes when the person changes seat.
-   A new account gets one from the seat's pattern when placed, or the Admin types one.
-4. **`account_role`, new: the roles an account holds.**
-   - A seat gives its role by itself (from 'seat'), and takes it back when the person leaves the seat.
-   - The Admin adds or removes the others (from 'admin'): Admin, CEO, HR, or a second desk.
-   - A seat still never gives or takes the CEO or Admin role (PLAN 35); only the Admin does.
-   - Nothing is deleted: a removed role is ended (who, when), so the history stays.
-5. **The session picks one role.** Signing in on a department's page (`auth/workspaces.ts`) already names the role:
-   the sign-in works as that role and `session.role` keeps it. Everything else reads the person's role as today (367
-   checks in the server read `me.role`); they are not touched, so nothing about who may do what changes by accident.
-6. **Switching roles needs no second account**: the department button at the top right lists only the account's own
-   roles; picking one changes the session's role (no password again; same person, same login). The account switcher
-   stays for different people on one computer.
-
-**The order of work (each step tested on its own, nothing live until the end)**
-1. **Agree this plan** (the decisions below).
-2. **New tables**: `account` and `account_role`, and `session.role`. Filled from today's data: every person gets one
-   account (same password, same lock-out), the login ID from their seat (else email), and their present role as
-   their first role. `person` keeps its old columns for now, so nothing breaks.
-3. **Sign-in reads `account`**: by login ID or email; refused when blocked or closed; the department picked must be
-   one of the account's roles; `session.role` set.
-4. **"Me" reads the session's role**, and lists the account's roles for the department button.
-5. **The seat gives and takes roles** through `account_role` instead of overwriting `person.role`.
-6. **The Admin's Accounts page**: login ID (change it), roles (add or remove, with the reason), block and unblock,
-   one row per person.
-7. **Checks and tests**: data checks (`checks/integrity.ts`: every active person has exactly one account and at least
-   one role; no two accounts share a login ID), the 130-person test, the whole API and web test runs.
-8. **Old columns dropped** from `person` (password, role…), once nothing reads them.
-9. **Live**: a backup, Aryan's word, a try-out on a copy of the live data first (every person signs in with the same
-   login ID and password as before, and sees the same screens), then live.
-
-**Decisions to make (recommended answers first)**
-1. **Users table**: keep `person` as the users table (recommended), or make a new `users` table and move every link.
-2. **Login ID**: each person keeps today's login ID for good (recommended), or new IDs for everyone (for example the
-   employee ID).
-3. **Who gives roles**: seats give their role by themselves and the Admin gives the rest (recommended); or the Admin
-   gives every role by hand.
-4. **Switching roles**: from the department button, no password (recommended); or a password each switch.
-5. **The CEO and the Admin**: may they also hold another role on the same account (for example the Admin who is also
-   HR)? Recommended: yes, the Admin's choice, logged.
+- **`person` stays the users table** (who the person is, and their job from the seat and HR).
+- **`account`, new**: the login, at most one per person (unique `person_id`): own login ID that stays when the person
+  changes seat, password, lock-out, status active, blocked or closed.
+- **`role`, new**: the list of roles kept once (it replaces four copies of a check constraint); `seat.module` points at it.
+- **`account_role`, new**: the roles an account holds, granted by a seat or by the Admin, ended rather than deleted; the
+  database refuses a seat granting CEO or Admin.
+- **`session.role`**: each sign-in works as one of the account's roles, so the server's role checks stay as they are.
+- Nothing built yet; four decisions are open (section 9 of the design).
 
 ## 13. Questions waiting for Aryan
 
@@ -4958,4 +4896,4 @@ session: + role (the role this sign-in works as, one of the account's roles)
 - 1 Dec (357), section 35 step 1 built (the holes): **HR never makes anyone the CEO or an Admin** (a seat gives or takes neither role; only an account the Admin started as one sits in such a seat; a filled seat can't turn into one) and **makes no logins** (the Teams page makes the seat and opens HR's New joiner form with an account the Admin made). **The Admin and the CEO are off every business change** in the server and on the screens: only Finance writes the books (and BIR's settings), Inventory buys and answers medicine requests, Management approves orders, returns, customers and doctors' HQs, Dispatch packs, PAP writes guarantee letters, the Online desk works cases; the Admin does any of it by acting through the account, logged. **Sign-ups are HR's** (the alert too), **Who approves what is HR's** (the CEO reads it), **the desks' password is the Admin's alone**. **Looking never opens pay or personal records** (only the Admin acting does); **Management no longer opens leave papers**. Chosen while building (say if wrong): a customer's points are added and adjusted by the Online desk (was the Admin); Management decides samples when the rep's lead can't (was the CEO and the Admin); re-locking a past scores month stays the Admin's (a data lock). Not changed yet, waiting for a word: the CEO still gives places to the businesses on the Territory Map (Aryan's 30 Nov rule). Also: **Add another account** opens the departments first and an added account opens in its own department (the CEO adding HR's login was refused as "no access to CEO"); the developer's one-press list keeps the account in use when adding, so switching works.
 - 1 Dec (358), **no more opening without a password on a developer's computer** (the backend developer, 1 Dec: "this button is for autofill, not auto login... remove it completely"; it reverses change log 249, Aryan's 27 Nov "let me straight in"). The sign-in page's developer list only fills the login ID; the password is typed and Sign in signs in (or adds the account). The account menu: **Switch** on top (the other accounts to open; none yet: Add another account), **Sign out** under Add another account (one account), or **Sign out of all accounts** (several), asked first in a box with a tick box for each account.
 - 1 Dec (359), **the Admin sees everything it views** (the backend developer, 1 Dec: "I'm admin, so why? I'm able to see it all"): viewing as HR (or anyone), the Admin opens People, pay, payroll and HR records read-only, without typing its password; any change still asks for the password first. Everyone else only looking (the CEO, team heads) still doesn't open pay or personal records. This reverses the section 35 line "looking never opens pay or personal records, for anyone".
-- 1 Dec (360), **accounts and users, planned** (section 36; the backend developer: "the accounts must be one only… we could just add roles right?"): users stay the `person` table; a new `account` table holds the one login per person (own fixed login ID, password, lock-out, active or blocked); a new `account_role` table holds several roles per account (a seat gives its own, the Admin the rest, never the CEO or Admin from a seat); each sign-in works as one of them (`session.role`), so the server's role checks stay as they are. Five decisions open; nothing built.
+- 1 Dec (360), **accounts and users, planned** (section 36, design in docs/ACCOUNTS-DESIGN.md; the backend developer: "the accounts must be one only… we could just add roles right?"): users stay the `person` table; a new `account` table holds the one login per person (own fixed login ID, password, lock-out, active or blocked); a new `account_role` table holds several roles per account (a seat gives its own, the Admin the rest, never the CEO or Admin from a seat); each sign-in works as one of them (`session.role`), so the server's role checks stay as they are. Five decisions open; nothing built.
