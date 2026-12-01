@@ -63,6 +63,7 @@ import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
 import { PhilippinesMapPage } from "./places/ph-map";
+import { HospitalMasterPage } from "./places/hospital-master";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -264,6 +265,7 @@ createRoot(root).render(
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />
             <Route path="hospitals" element={<Customers key="hospital" kind="hospital" />} />
+            <Route path="hospitals/country" element={<HospitalMasterPage />} />
             <Route path="doctors" element={<Customers key="doctor" kind="doctor" />} />
             <Route path="patients" element={<Customers key="patient" kind="patient" />} />
             <Route path="customers" element={<Customers key="all" />} />
