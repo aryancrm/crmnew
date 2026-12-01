@@ -413,6 +413,11 @@ export function CeoHomePage() {
         </div>
       </header>
 
+      {/* People today, at the top (Aryan, 1 Dec, the map revamp's phase 4; 30 Nov: "Vanessa's,
+          Subir's, Javed's people, each a screen of its own"): each business's field people on the
+          map, their visits today and what is done. */}
+      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
+
       {/* 2. The four boxes, open: each holds what clicking it used to lead to. The business comes
           first (Aryan, 19 Nov: sales, collected, customers owe, orders now, profit, medicines,
           customers on top; the people below). */}
@@ -510,10 +515,6 @@ export function CeoHomePage() {
       {/* The company at a glance: the month's sales by day and channel, the top sellers, customers
           and medicines, enquiries, orders by step, stock, customers (Aryan, 19 Nov). */}
       <CompanyGlance part="business" />
-
-      {/* People today (Aryan, 30 Nov: "Vanessa's, Subir's, Javed's people, each a screen of its
-          own"): each business's field people on the map, their visits today and what is done. */}
-      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
 
       {/* 4. The day's work and who sells, open: the cards of My team and Speed */}
       <AtAGlance money={money} stock={stock} />

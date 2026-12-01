@@ -204,6 +204,9 @@ export function TeamSalesPage() {
         className={`mx-auto w-full max-w-6xl space-y-5 md:space-y-6 ${query.isPlaceholderData ? "opacity-60" : ""}`}
       >
         {head}
+        {/* People today, at the top (1 Dec, the map revamp's phase 4): his field people on the map,
+            their visits and what is done. */}
+        <PeopleTodayCard />
         <RxHeadHome
           data={data}
           board={board.data}
@@ -214,8 +217,6 @@ export function TeamSalesPage() {
           me={me}
           stopped={stoppedCard}
         />
-        {/* People today (30 Nov): his field people on the map, their visits and what is done. */}
-        <PeopleTodayCard />
       </div>
     );
 
@@ -224,6 +225,10 @@ export function TeamSalesPage() {
       className={`mx-auto w-full max-w-6xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       {head}
+
+      {/* People today, at the top (1 Dec, the map revamp's phase 4; 30 Nov: "I liked it: on the
+          Home"): the team on the map, each one's visits and what is done, and what waits for this lead. */}
+      {!whole && <PeopleTodayCard />}
 
       {/* How the month's orders came (doctor referral, doctor dispense, guarantee letters, others),
           then the team's tree (each HQ and who works it; the channels' tiles a press away). */}
@@ -234,9 +239,6 @@ export function TeamSalesPage() {
 
       {/* The hub's My KPIs: their own and their team's (Aryan, 20 Nov; PLAN 23). */}
       {/* What the MedReps are doing in the field today, and what of it waits for this lead. */}
-      {/* People today (30 Nov: "I liked it: on the Home"): the team on the map, each one's visits and
-          what is done, and what waits for this lead; it took "The field today"'s place. */}
-      {!whole && <PeopleTodayCard />}
       {!whole && <MyKpis />}
 
       {/* The month's four figures on the company's view only: a lead's or head's My Team KPI above
