@@ -8,6 +8,7 @@
 // again at the next start, after the cause is put right); a failed step never stops the server.
 
 import { sql } from "drizzle-orm";
+import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
 import { type Database, rows } from "./index";
@@ -65,6 +66,18 @@ export const DATA_STEPS: DataStep[] = [
       });
       say(`${regions.length} regions given to the Hospital Division, ${rxPlaces.length} places to the Prescription Business.`);
     },
+  },
+  {
+    // Demo data for the boss's walkthrough (Aryan, 1 Dec: "fill dummy data so it looks full … then
+    // put it live"): the 2MG company only, only while it has no orders (demo/ceo-demo.ts).
+    name: "2026-12-01 demo-for-the-ceo",
+    run: (db, say) => ceoDemo(db, say),
+  },
+  {
+    // The people's own December targets too (My KPIs said "No target set"): November's where none
+    // is set, as the seats' were in the step above.
+    name: "2026-12-01 december-person-targets",
+    run: (db, say) => carryPersonTargets(db, say),
   },
 ];
 

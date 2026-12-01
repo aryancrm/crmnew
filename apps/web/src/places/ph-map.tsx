@@ -90,7 +90,7 @@ const CLASSIC: Record<Tone | "empty", string> = {
   behind: "#f2c15b",
   far: "#ef8a8a",
   vacant: "#f6e3a3",
-  empty: "#d9dde3",
+  empty: "#c5ccd6",
 };
 const CLASSIC_WORD: Record<Tone | "empty", string> = {
   on: "On pace to target",

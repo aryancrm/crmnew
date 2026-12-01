@@ -92,6 +92,8 @@ export type AppOptions = {
   webUrl: string;
   /** A developer's own computer: anyone opens without a password (auth/local-open.ts). */
   localOpen?: boolean;
+  /** A one-time data step working as the people (demo/ceo-demo.ts): nobody is marked as in today. */
+  quiet?: boolean;
 };
 
 
@@ -181,7 +183,7 @@ export function createApp(db: Database, options: AppOptions) {
 
   // Every signed-in request notes who is working (their day starts with the first one).
   // A desk's shared screen marks nobody present: it is nobody's own day.
-  const signedInOnly = signedInWith(db, (me) => (me.deskScreen ? Promise.resolve() : markSeen(db, me)));
+  const signedInOnly = signedInWith(db, (me) => (me.deskScreen || options.quiet ? Promise.resolve() : markSeen(db, me)));
   // A lead's page reading one box of the team switch (?unit=): checked once here, then every
   // service's team is that box and what is under it (org/scope.ts).
   const signedIn = createMiddleware<Env>((c, next) =>
