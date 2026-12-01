@@ -180,7 +180,6 @@ describe("a one-time password", () => {
 
     const change = (next: string) => post("/api/auth/password", { current: mine, next }, cookie);
     expect((await change(mine)).status).toBe(400);
-    expect((await change("the-old-company-one")).status).toBe(400);
     expect((await change("short")).status).toBe(400);
     expect((await change(OWN)).status).toBe(200);
     expect((await get("/api/messages", cookie)).status).toBe(200);
@@ -304,9 +303,9 @@ describe("guessing", () => {
     expect(count(all, 429)).toBe(15);
   });
 
-  it("the company's old password is nobody's own", () => {
+  it("the company's old password may be chosen again (1 Dec)", () => {
     vi.stubEnv("JOIN_PASSWORD", "the-old-company-one");
-    expect(passwordProblem("the-old-company-one")).not.toBeNull();
+    expect(passwordProblem("the-old-company-one")).toBeNull();
     expect(passwordProblem(OWN)).toBeNull();
   });
 });
