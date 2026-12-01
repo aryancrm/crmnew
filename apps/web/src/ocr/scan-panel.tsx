@@ -101,6 +101,7 @@ export function OcrScanBar({
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
 
+  const scanFile = scan.scanFile;
   useEffect(() => {
     if (!enablePaste) return;
     const onPaste = (e: ClipboardEvent) => {
@@ -109,12 +110,12 @@ export function OcrScanBar({
       const pasted = imgItem?.getAsFile();
       if (pasted) {
         e.preventDefault();
-        void scan.scanFile(pasted);
+        void scanFile(pasted);
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [enablePaste, scan]);
+  }, [enablePaste, scanFile]);
 
   const badgeText = scan.result
     ? scan.result.aiConfigured
@@ -315,6 +316,39 @@ export function OcrSplitLayout({
             )}
           </div>
         </div>
+        {(scan.busy || scan.error || scan.result) && (
+          <div
+            className={`border-b px-3 py-2 text-[11.5px] ${
+              scan.error
+                ? "border-rose-200 bg-rose-50 text-rose-800"
+                : scan.busy
+                  ? "border-slate-200 bg-brand-tint/40 text-brand-dark"
+                  : scan.result?.confidence === "low"
+                    ? "border-amber-200 bg-amber-50 text-amber-900"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-900"
+            }`}
+          >
+            {scan.busy ? (
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <Loader2 size={13} className="animate-spin" /> Reading document fields…
+              </span>
+            ) : scan.error ? (
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <AlertTriangle size={13} /> OCR failed: {scan.error}
+              </span>
+            ) : scan.result ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold capitalize">{scan.result.confidence} match</span>
+                {scan.result.docNumber && <span>· #{scan.result.docNumber}</span>}
+                {scan.result.totalCentavos != null && <span>· Total ₱{(scan.result.totalCentavos / 100).toFixed(2)}</span>}
+                {scan.result.vatCentavos != null && <span>· VAT ₱{(scan.result.vatCentavos / 100).toFixed(2)}</span>}
+                {scan.result.confidence === "low" && !scan.result.totalCentavos && (
+                  <span>· Text unclear in photo (fill manually or enable AI Vision key)</span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-auto p-3">
           {showRaw && scan.result?.rawText ? (
             <pre className="whitespace-pre-wrap rounded-lg bg-white p-3 font-mono text-[11px] text-slate-700 ring-1 ring-slate-200">

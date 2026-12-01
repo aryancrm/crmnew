@@ -40,19 +40,37 @@ export async function extractPdfTextLocal(bytes: Uint8Array): Promise<string> {
 }
 
 export async function preprocessImage(bytes: Uint8Array): Promise<{ buffer: Buffer; mime: "image/png" }> {
-  const img = sharp(bytes).rotate().grayscale().normalise().sharpen();
-  const meta = await img.metadata();
-  const resized = meta.width && meta.width < 1200 ? img.resize({ width: 1600, withoutEnlargement: false }) : img;
-  const buffer = await resized.png().toBuffer();
+  const base = sharp(bytes).rotate().grayscale();
+  const meta = await base.metadata().catch(() => ({ width: 0 }));
+  const targetWidth = Math.max(meta.width ?? 0, 1600);
+  const buffer = await base
+    .resize({ width: targetWidth, withoutEnlargement: false, kernel: "lanczos3" })
+    .sharpen()
+    .png()
+    .toBuffer();
   return { buffer, mime: "image/png" };
 }
 
 export async function extractImageTextLocal(bytes: Uint8Array): Promise<string> {
   try {
-    const { buffer } = await preprocessImage(bytes);
     const worker = await getWorker();
-    const { data } = await worker.recognize(buffer);
-    return (data.text ?? "").trim();
+    const { buffer } = await preprocessImage(bytes);
+    const first = await worker.recognize(buffer);
+    const t1 = (first.data.text ?? "").trim();
+    if (t1.replace(/\s+/g, "").length >= 40) return t1;
+
+    // Fallback pass with local adaptive contrast (helps on thermal receipts photographed on dark surfaces).
+    const boosted = await sharp(bytes)
+      .rotate()
+      .grayscale()
+      .resize({ width: 1800, withoutEnlargement: false, kernel: "lanczos3" })
+      .clahe({ width: 32, height: 32 })
+      .sharpen()
+      .png()
+      .toBuffer();
+    const second = await worker.recognize(boosted);
+    const t2 = (second.data.text ?? "").trim();
+    return t2.length > t1.length ? t2 : t1;
   } catch {
     return "";
   }
