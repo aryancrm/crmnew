@@ -113,7 +113,7 @@ create table account (
   id               bigint generated always as identity primary key,
   person_id        bigint not null unique references person (id),
   -- What the person types to sign in. Their own; it stays when they change seat.
-  login_id         text not null check (login_id = lower(login_id) and login_id ~ '^[a-z0-9._@-]{3,64}$'),
+  login_id         text not null check (login_id = lower(login_id) and login_id ~ '^[a-z0-9._@+-]{3,64}$'),
   password_hash    text not null,
   must_change_password boolean not null default false,
   password_pending boolean not null default false,
