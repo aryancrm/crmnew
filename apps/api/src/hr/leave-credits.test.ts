@@ -3,6 +3,7 @@
 // two days of sick leave need one), a second approver (the first to decide wins), revoking approved
 // leave (kept, its days back) and the year-end report of VL to convert.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
@@ -83,6 +84,7 @@ beforeAll(async () => {
       (await send("helen", `/api/hr/people/${ids[who]}`, { classification: "regular", salary: 3_130_000 }, "PATCH"))
         .status,
     ).toBe(200);
+  await approveAllPay(app, cookies.naresh as string);
 });
 
 describe("credits HR adjusts", () => {

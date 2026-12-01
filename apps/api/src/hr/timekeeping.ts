@@ -109,7 +109,7 @@ async function peopleAtWork(db: Runner): Promise<Person[]> {
     db,
     sql`select p.id::int as id, p.name, e.employee_code as "employeeCode"
       from person p join employee e on e.person_id = p.id
-      where p.active and p.role <> 'admin' order by p.name`,
+      where p.active and p.role not in ('admin', 'ceo') order by p.name`,
   );
 }
 
@@ -320,7 +320,7 @@ export async function setDevice(
   const [person] = await rows<{ id: number; name: string }>(
     db,
     sql`select p.id::int as id, p.name from person p join employee e on e.person_id = p.id
-      where p.id = ${input.personId} and p.role <> 'admin'`,
+      where p.id = ${input.personId} and p.role not in ('admin', 'ceo')`,
   );
   if (!person) throw new Refusal(404, "not_found", "No such person.", "personId");
   const nameOnSheet = clean(input.nameOnSheet)?.slice(0, 120) ?? null;

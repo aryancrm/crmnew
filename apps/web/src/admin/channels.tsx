@@ -87,9 +87,6 @@ function shapeOf(tree: OrgTree, channel: Channel) {
   const areas = tree.areas.filter((area) => area.channelId === channel.id);
   const holding = new Set(all.flatMap((seat) => (seat.area ? [seat.area.id] : [])));
   const unitIds = new Set([top?.id, ...teams.map(({ unit }) => unit.id)]);
-  const asks = tree.requests.filter(
-    (request) => request.status === "open" && unitIds.has(request.unitId),
-  );
   const parent = top?.parentId ? byId.get(top.parentId) : undefined;
   return {
     top,
@@ -102,7 +99,6 @@ function shapeOf(tree: OrgTree, channel: Channel) {
     reps,
     areas,
     areasFree: areas.filter((area) => !holding.has(area.id)),
-    asks,
     people: new Set(all.flatMap((seat) => (seat.holder ? [seat.holder.personId] : []))).size,
   };
 }
@@ -129,7 +125,6 @@ function Channels({ tree }: { tree: OrgTree }) {
       sum + vacantOf([...(shape.head ? [shape.head] : []), ...shape.leads, ...shape.reps]),
     0,
   );
-  const asks = tree.requests.filter((request) => request.status === "open").length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -150,17 +145,6 @@ function Channels({ tree }: { tree: OrgTree }) {
           )
         }
       />
-      {asks > 0 && (
-        <Link
-          to="/people?tab=requests"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 hover:border-amber-300"
-        >
-          <span>
-            <b>{asks}</b> {asks === 1 ? "ask" : "asks"} from team leads for people or areas
-          </span>
-          <span className="font-semibold text-amber-800">Answer →</span>
-        </Link>
-      )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shapes.map(({ channel, shape }) => (
@@ -227,11 +211,6 @@ function ChannelCard({ channel, shape }: { channel: Channel; shape: ReturnType<t
             )}
           </div>
         </div>
-        {shape.asks.length > 0 && (
-          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-            {shape.asks.length} {shape.asks.length === 1 ? "ask" : "asks"}
-          </span>
-        )}
       </div>
 
       <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
@@ -612,18 +591,6 @@ function ChannelPage({ tree, channel }: { tree: OrgTree; channel: Channel }) {
         </div>
       </section>
 
-      {shape.asks.length > 0 && (
-        <Link
-          to="/people?tab=requests"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 hover:border-amber-300"
-        >
-          <span>
-            <b>{shape.asks.length}</b> {shape.asks.length === 1 ? "ask" : "asks"} waiting from this
-            channel's team leads
-          </span>
-          <span className="font-semibold text-amber-800">Answer →</span>
-        </Link>
-      )}
 
       {!top ? (
         <section className={`${CARD} p-5 text-sm text-slate-600`}>

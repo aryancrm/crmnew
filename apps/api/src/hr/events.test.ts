@@ -1,6 +1,7 @@
 // HR's trail: every change to a person's HR record is written down with who made it, pay and
 // government numbers only as "changed", read by HR, the CEO and the Admin, and in the Audit.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/index";
@@ -69,16 +70,20 @@ describe("HR's trail", () => {
       "PATCH",
     );
     expect(saved.status).toBe(200);
-    const trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
+    // HR's line has what HR saved; the salary waits for the CEO (1 Dec) and is written on the yes.
+    let trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
     const line = trail.lines[0];
     expect(line).toMatchObject({ by: "Helen", kind: "record" });
-    expect(line?.what).toBe("Position, Monthly salary, TIN changed");
+    expect(line?.what).toBe("Position, TIN changed");
     expect(line?.changes.find((one) => one.field === "position")).toMatchObject({
       to: "Senior Hospital CHC",
       hidden: false,
     });
-    for (const field of ["salary", "tin"])
-      expect(line?.changes.find((one) => one.field === field)).toMatchObject({ from: null, to: null, hidden: true });
+    expect(line?.changes.find((one) => one.field === "tin")).toMatchObject({ from: null, to: null, hidden: true });
+    expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
+    trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
+    expect(trail.lines[0]).toMatchObject({ by: "Naresh", kind: "record", what: "Pay changed, approved by the CEO" });
+    expect(trail.lines[0]?.changes.find((one) => one.field === "salary")).toMatchObject({ from: null, to: null, hidden: true });
     // Nothing secret anywhere in what is kept.
     expect(JSON.stringify(trail)).not.toContain("3100000");
     expect(JSON.stringify(trail)).not.toContain("123-456-789");
@@ -127,7 +132,9 @@ describe("HR's trail", () => {
     const ryan = ids.ryan as number;
     for (const who of ["helen", "ryan"]) {
       const person = await read<HrPerson>(who, `/api/hr/people/${ryan}`);
-      expect(person.career[0]?.what).toMatch(/^Position: .+ → Senior Hospital CHC; Monthly salary changed$/);
+      // The pay changed on the CEO's yes, after HR's new position.
+      expect(person.career[0]?.what).toBe("Monthly salary changed");
+      expect(person.career[1]?.what).toMatch(/^Position: .+ → Senior Hospital CHC$/);
       // The TIN isn't part of a working life.
       expect(JSON.stringify(person.career)).not.toContain("TIN");
     }

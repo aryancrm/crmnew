@@ -14,6 +14,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
 import { ApproversPage } from "./org/approvers";
+import { ApprovalsPage } from "./hr/approvals";
+import { PeopleOverviewPage } from "./hr/overview";
 import { AdminDataChecks } from "./admin/data-checks";
 import { AdminSlowScreens } from "./admin/slow-screens";
 import { AttendanceMonthPage, AttendancePage } from "./hr/attendance";
@@ -368,6 +370,8 @@ createRoot(root).render(
             <Route path="inventory/stock-report" element={<StockReportPage />} />
             <Route path="people" element={<OrgPage />} />
             <Route path="approvers" element={<ApproversPage />} />
+            <Route path="approvals" element={<ApprovalsPage />} />
+            <Route path="people-overview" element={<PeopleOverviewPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />

@@ -262,7 +262,9 @@ const people: Kind = {
       if (save) {
         await updateRecord(db, me, person.personId, input as HrRecordInput);
         Object.assign(person, input);
-      } else await trial(db, (tx) => updateRecord(tx, me, person.personId, input as HrRecordInput));
+      } else await trial(db, async (tx) => {
+        await updateRecord(tx, me, person.personId, input as HrRecordInput);
+      });
     } catch (error) {
       return { status: "problem", who: person.name, changes, problem: why(error) };
     }

@@ -14,6 +14,7 @@ import { leadQueue } from "../mr/team";
 import { fixList } from "../hr/corrections";
 import { formList } from "../hr/forms";
 import { leaveList } from "../hr/leave";
+import { payApprovalCounts } from "../hr/approvals";
 import { Refusal } from "../http";
 import { orderDashboard } from "../orders/service";
 import { listReturns } from "../returns/service";
@@ -140,14 +141,15 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
     add(forMe, { key: "complaints", label: `Complaints and side-effects open${open?.late ? ` (${open.late} past due)` : ""}`, count: open?.n ?? 0, to: "/complaints", kind: "people" });
   }
 
-  // Asks for people, regions and areas: the CEO's and the Admin's to decide.
-  if (["ceo", "admin"].includes(me.role)) {
-    const [open] = await rows<{ n: number }>(db, sql`select count(*)::int as n from seat_request where status = 'open'`);
-    add(forMe, { key: "seat-requests", label: "Asks for people, regions, areas", count: open?.n ?? 0, to: "/people?tab=requests", kind: "people" });
+  // Pay changes and payroll releases HR sent: the CEO's to approve (1 Dec).
+  const pay = await ifAllowed(() => payApprovalCounts(db, me));
+  if (pay) {
+    add(forMe, { key: "pay-changes", label: "Salary changes to approve", count: pay.changes, to: "/approvals", kind: "people" });
+    add(forMe, { key: "pay-releases", label: "Payroll to release", count: pay.releases, to: "/approvals", kind: "people" });
   }
 
   // What this person asked others for, still open.
-  const [own] = await rows<{ leave: number; forms: number; returned: number; fixes: number; asks: number; returns: number; expenses: number; plans: number; seats: number; samplesAsked: number; samplesComing: number }>(
+  const [own] = await rows<{ leave: number; forms: number; returned: number; fixes: number; asks: number; returns: number; expenses: number; plans: number; samplesAsked: number; samplesComing: number }>(
     db,
     sql`select
         (select count(*) from person_leave where person_id = ${me.id} and status = 'asked')::int as leave,
@@ -158,7 +160,6 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
         (select count(*) from sales_return where requested_by = ${me.id} and status in ('requested', 'approved', 'checked'))::int as returns,
         (select count(*) from field_expense where person_id = ${me.id} and status = 'pending')::int as expenses,
         (select count(*) from visit_plan where person_id = ${me.id} and status = 'sent')::int as plans,
-        (select count(*) from seat_request where asked_by = ${me.id} and status = 'open')::int as seats,
         (select count(*) from sample_request where person_id = ${me.id} and status in ('submitted', 'approved'))::int as "samplesAsked",
         (select count(*) from sample_request where person_id = ${me.id} and status = 'issued')::int as "samplesComing"`,
   );
@@ -174,7 +175,6 @@ export async function decisions(db: Database, me: Me): Promise<Decisions> {
     add(mine, { key: "my-expenses", label: "Your field expenses waiting", count: own.expenses, to: "/visits/expenses", kind: "people" });
     add(mine, { key: "my-plan", label: "Your tour plan waiting", count: own.plans, to: "/field/plan", kind: "people" });
     // The ask box on the team's page lists them and where each stands (a lead can't open /people).
-    add(mine, { key: "my-seats", label: "Your asks for people", count: own.seats, to: "/my-team?ask=seat", kind: "people" });
     add(mine, { key: "my-samples", label: "Samples & gifts you asked for", count: own.samplesAsked, to: "/me/samples", kind: "people" });
     // On the way to the rep: theirs to mark received.
     add(forMe, { key: "samples:receive", label: "Samples & gifts to mark received", count: own.samplesComing, to: "/me/samples", kind: "people" });

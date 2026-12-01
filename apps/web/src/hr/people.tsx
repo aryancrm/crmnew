@@ -2,6 +2,7 @@
 // HR adds a joiner into a vacant seat with the login email and password HR made for them and
 // hands them over; the system sends nothing. Leaving keeps the record.
 
+import { sayNext } from "../toast";
 import type {
   CivilStatus,
   Classification,
@@ -1547,6 +1548,9 @@ function RecordDialog({
     };
     for (const [key] of RECORD_TEXT)
       (body as Record<string, string | null>)[key] = text[key]?.trim() || null;
+    // A new salary or allowance waits for the CEO's yes (1 Dec): said on saving.
+    const payMoved = (body.salary ?? null) !== (r?.salary ?? null) || (body.allowance ?? null) !== (r?.allowance ?? null);
+    sayNext(`/api/hr/people/${person.personId}`, payMoved ? "Saved · the pay change waits for the CEO's yes" : null);
     const done = await action.run(() =>
       api(`/api/hr/people/${person.personId}`, { method: "PATCH", body }),
     );

@@ -351,8 +351,9 @@ export function Shell() {
           </div>
           {/* Back to the portal's workspace board: signs this person out, so the next one signs in. */}
           <SwitchWorkspace label={workspaceOf(me.data).label} />
-          {/* The person's working day: when it started, Start / End my day. */}
-          <MyDayButton />
+          {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
+              outside HR's day (1 Dec). */}
+          {me.data.role !== "ceo" && <MyDayButton />}
           <LiveLocationSender />
           {/* Always the person signed in: a desk shares its queue, never a login. */}
           <Account
@@ -627,10 +628,10 @@ function MenuList({
   const [folded, setFolded] = useState<Record<string, boolean>>({});
 
   // The teams listed under Company (the CEO) or My team (a lead), read once.
-  const wantsTeams = every.some((item) => item.teams || item.badge === "orgRequests");
+  const wantsTeams = every.some((item) => item.teams);
   const teams = useQuery({
     queryKey: ["org", "menu"],
-    queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number }>("/api/org/menu"),
+    queryFn: () => api<{ units: OrgMenuUnit[] }>("/api/org/menu"),
     enabled: wantsTeams,
     staleTime: 5 * 60_000,
   });
@@ -655,6 +656,14 @@ function MenuList({
     staleTime: 60_000,
   });
   // Who signed up and waits for the Admin.
+  // The CEO's approvals where money moves (1 Dec): salary changes and payrolls waiting.
+  const payWaiting = useQuery({
+    queryKey: ["hr", "approvals", "count"],
+    queryFn: () => api<{ changes: number; releases: number }>("/api/hr/approvals/count"),
+    enabled: every.some((item) => item.badge === "payApprovals"),
+    staleTime: 30_000,
+    refetchInterval: () => (document.visibilityState === "visible" ? 60_000 : false),
+  });
   const signUps = useQuery({
     queryKey: ["sign-ups", "count"],
     queryFn: () => api<{ waiting: number }>("/api/sign-ups/count"),
@@ -675,7 +684,7 @@ function MenuList({
     badges
       ? {
           ...badges,
-          orgRequests: teams.data?.openRequests ?? 0,
+          payApprovals: (payWaiting.data?.changes ?? 0) + (payWaiting.data?.releases ?? 0),
           signUps: signUps.data?.waiting ?? 0,
           important: unreadIn(news.data, "important"),
           updates: unreadIn(news.data, "updates"),

@@ -5,6 +5,7 @@
 
 import { accountEvent } from "../account/events";
 import { COMPANY_CODES } from "../companies";
+import { askPayChange } from "./approvals";
 import { careerOf, changeSentence, changesOf, hrEvent } from "./events";
 import { placesOf, townOnList } from "./holidays";
 import { type SQL, sql } from "drizzle-orm";
@@ -549,8 +550,11 @@ export async function addJoiner(
       sql`insert into employee (person_id, company, employee_code, classification, position, hire_date, mobile,
           salary, allowance, created_by)
         values (${personId}, ${input.company}, ${code}, ${input.classification}, ${position}, ${input.startsOn}::date,
-          ${mobile}, ${input.salary ?? null}, ${input.allowance ?? null}, ${me.id})`,
+          ${mobile}, null, null, ${me.id})`,
     );
+    // The first salary waits for the CEO's yes too (1 Dec, hr/approvals.ts).
+    if (input.salary != null || input.allowance != null)
+      await askPayChange(tx, me, personId, { salary: input.salary ?? null, allowance: input.allowance ?? null }, "First salary, as a joiner");
     await hrEvent(tx, personId, me.id, "joined", `Added as a joiner in "${seat.title}" from ${input.startsOn}, on the account ${account.email ?? account.id}`);
     return { personId, loginEmail: account.email };
   });
@@ -685,8 +689,10 @@ export async function updateRecord(
   me: Me,
   personId: number,
   input: HrRecordInput,
-): Promise<void> {
+): Promise<{ payWaiting: boolean }> {
   allow(me, HR_WRITE_ROLES, "change people's records");
+  // The salary and the allowance wait for the CEO's yes (1 Dec, hr/approvals.ts).
+  const pay: { salary?: number | null; allowance?: number | null } = {};
   await ensureRecords(db);
   // The work town is one of the CRM's town list, sent with its province (or both cleared).
   if ("workTown" in input || "workProvince" in input) {
@@ -741,6 +747,10 @@ export async function updateRecord(
       (!Number.isInteger(value) || (value as number) < 0)
     )
       throw new Refusal(400, "invalid", "Type the monthly amount in pesos.", key);
+    if (key === "salary" || key === "allowance") {
+      pay[key] = value as number | null;
+      continue;
+    }
     if ((key === "employeeCode" || key === "personalEmail") && value !== null)
       value = key === "employeeCode" ? String(value).toUpperCase() : String(value).toLowerCase();
     after[key] = value;
@@ -750,8 +760,8 @@ export async function updateRecord(
         : sql`${sql.raw(column)} = ${value}`,
     );
   }
-  if (!sets.length) return;
-  await change(db, async (tx) => {
+  if (!sets.length && !Object.keys(pay).length) return { payWaiting: false };
+  return change(db, async (tx) => {
     // The record as it was, each field as the form sends it (dates as YYYY-MM-DD).
     const [found] = await rows<Record<string, string | number | boolean | null> & { company: Company }>(
       tx,
@@ -780,10 +790,11 @@ export async function updateRecord(
       if (taken)
         throw new Refusal(409, "taken", `Employee ID ${code} is ${taken.name}'s.`, "employeeCode");
     }
-    await tx.execute(
-      sql`update employee set ${sql.join(sets, sql`, `)}, updated_at = now(), updated_by = ${me.id}
-        where person_id = ${personId}`,
-    );
+    if (sets.length)
+      await tx.execute(
+        sql`update employee set ${sql.join(sets, sql`, `)}, updated_at = now(), updated_by = ${me.id}
+          where person_id = ${personId}`,
+      );
     if ("mobile" in input)
       await tx.execute(sql`update person set phone = ${text(input.mobile)} where id = ${personId}`);
     if ("position" in input && text(input.position))
@@ -792,6 +803,7 @@ export async function updateRecord(
       );
     const changes = changesOf(found, after);
     if (changes.length) await hrEvent(tx, personId, me.id, "record", changeSentence(changes), changes);
+    return { payWaiting: Object.keys(pay).length ? await askPayChange(tx, me, personId, pay) : false };
   });
 }
 

@@ -8,6 +8,7 @@ import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
   ArrowLeftRight,
+  BadgeCheck,
   BookOpen,
   Briefcase,
   LayoutDashboard,
@@ -100,7 +101,6 @@ export type Badge =
   | "refunds"
   | "dispatch"
   | "inbox"
-  | "orgRequests"
   | "important"
   | "updates"
   | "leave"
@@ -108,6 +108,8 @@ export type Badge =
   | "refills"
   | "latePayments"
   | "signUps"
+  // The CEO's approvals where money moves (1 Dec).
+  | "payApprovals"
   // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5); and
   // the checked ones for Management to credit (29 Nov, R6).
   | "returnsToCheck"
@@ -1707,6 +1709,8 @@ function ownDesk(me: Me): Space {
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
           { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
           { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
@@ -1715,7 +1719,6 @@ function ownDesk(me: Me): Space {
           // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
           { to: "/hr/channels", label: "Channels", icon: Radio },
           { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1795,9 +1798,10 @@ function ownDesk(me: Me): Space {
                   // has the same chart ("Org chart") and every team ("Every team"); Channels is
                   // HR's page (30 Nov).
                   { to: "/company/map", label: "Map", icon: MapPin },
-                  // The CEO's yes or no on a team's ask for people (docs/PLAN.md 34); HR builds it.
-                  { to: "/people?tab=requests", label: "Asks for people", icon: UserPlus, badge: "orgRequests" },
                   { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+                  // The people at a glance, and the CEO's yes where money moves (1 Dec): HR prepares.
+                  { to: "/people-overview", label: "People", icon: Users },
+                  { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
                   // Which Management person approves which Division's orders: the CEO's (1 Dec).
                   { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
                   { to: "/audit", label: "Audit", icon: ScrollText },

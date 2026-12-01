@@ -27,7 +27,7 @@ async function personOf(db: Database, personId: number) {
   const [found] = await rows<{ id: number; name: string }>(
     db,
     sql`select p.id::int as id, p.name from person p join employee e on e.person_id = p.id
-      where p.id = ${personId} and p.role <> 'admin'`,
+      where p.id = ${personId} and p.role not in ('admin', 'ceo')`,
   );
   if (!found) throw new Refusal(404, "not_found", "No such person.");
   return found;
@@ -220,7 +220,7 @@ export async function vlConversionReport(
     db,
     sql`select p.id::int as "personId", p.name, e.classification, e.salary::int as salary
       from employee e join person p on p.id = e.person_id
-      where p.role <> 'admin' and (p.active or extract(year from e.left_on) = ${year})
+      where p.role not in ('admin', 'ceo') and (p.active or extract(year from e.left_on) = ${year})
         and (e.classification = 'regular'
           or exists (select 1 from leave_credit c where c.person_id = p.id and c.year = ${year} and c.kind = 'vl'))
       order by p.name`,

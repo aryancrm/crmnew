@@ -4025,8 +4025,6 @@ export type OrgTree = {
     /** Customers in it. */
     customers: number;
   }[];
-  /** Team leads' asks for a new person or seat, open ones first. */
-  requests: SeatRequest[];
   modules: { value: Role; label: string }[];
   can: { change: boolean };
 };
@@ -4384,64 +4382,6 @@ export type MessageInput = {
   announcement?: boolean;
   title?: string | null;
   body: string;
-};
-
-/** A team lead's ask for a new person (or an empty seat) in their team. */
-export type SeatRequest = {
-  id: number;
-  /** A new person (or empty seat), a new region (a team under the lead's), or a new area. */
-  kind: "seat" | "region" | "area";
-  unitId: number;
-  unit: string;
-  /** The seat's work (a person's ask only). */
-  module: Role | null;
-  /** The seat's title, or the new region's or area's name. */
-  title: string;
-  /** Who leads the new region (one of the team, keeping their seat). */
-  leadPerson: string | null;
-  /** Which seat gets the new area ("Ryan (MedRep · NCR 1)"). */
-  forSeat: string | null;
-  area: string | null;
-  newArea: { name: string; cities: string[] } | null;
-  personName: string | null;
-  personPhone: string | null;
-  reason: string | null;
-  status: "open" | "approved" | "declined";
-  askedBy: string;
-  askedAt: string;
-  decidedBy: string | null;
-  decidedAt: string | null;
-  answer: string | null;
-};
-
-export type SeatRequestInput = {
-  kind?: "seat" | "region" | "area";
-  unitId: number;
-  /** A person's ask: their work. */
-  module?: "medrep" | "team_lead";
-  /** A new region's name. */
-  name?: string | null;
-  /** A new region: who of the team leads it. */
-  leadPersonId?: number | null;
-  /** A new area: the seat (with no area yet) that gets it. */
-  forSeatId?: number | null;
-  title?: string | null;
-  areaId?: number | null;
-  newArea?: { name: string; cities: string[] } | null;
-  personName?: string | null;
-  personPhone?: string | null;
-  reason?: string | null;
-};
-
-/** What a team lead may ask for: their teams, and the free areas of their channels. */
-export type SeatRequestForm = {
-  units: { id: number; name: string; channel: string | null }[];
-  areas: { id: number; name: string; channelId: number; cities: string[] }[];
-  /** The people of the lead's teams (who may lead a new region). */
-  people: { id: number; name: string; title: string; unit: string }[];
-  /** The seats of the lead's teams with no area yet (which may get a new one). */
-  seats: { id: number; title: string; unit: string; unitId: number; holder: string | null }[];
-  mine: SeatRequest[];
 };
 
 // ---- Speed: how long each desk keeps an order, and who is slow ----
@@ -6153,6 +6093,8 @@ export type PayrollMonth = PayPeriod & {
   /** adjust: add or take off lines; release: freeze the payslips (with why not, when not). */
   can: { adjust: boolean; release: boolean };
   whyNotRelease: string | null;
+  /** Sent to the CEO, waiting for the yes that releases it (1 Dec). */
+  withCeo: { id: number; askedBy: string; askedAt: string } | null;
   before: string;
   after: string | null;
 };
@@ -9213,4 +9155,60 @@ export type PlaceHistoryRow = {
   at: string;
   endedAt: string | null;
   endedBy: string | null;
+};
+
+/** The CEO's approvals where money moves (hr/approvals.ts, 1 Dec): salary changes and payroll
+ *  releases HR sent, waiting first, then the last 60 days' answers. Amounts in centavos. */
+export type PayApprovalStatus = "waiting" | "approved" | "sent_back" | "withdrawn";
+export type PayApprovals = {
+  changes: {
+    id: number;
+    personId: number;
+    name: string;
+    position: string | null;
+    employeeCode: string | null;
+    changesSalary: boolean;
+    changesAllowance: boolean;
+    salaryFrom: number | null;
+    salaryTo: number | null;
+    allowanceFrom: number | null;
+    allowanceTo: number | null;
+    why: string | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  releases: {
+    id: number;
+    month: string;
+    /** As HR sent it. */
+    people: number;
+    net: number;
+    /** What it would release now (days put right since); null once answered. */
+    nowPeople: number | null;
+    nowNet: number | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  can: { decide: boolean; withdraw: boolean };
+};
+
+/** The CEO's People overview (hr/overview.ts, 1 Dec): read only; the CEO and the Admin not counted. */
+export type PeopleOverview = {
+  headcount: number;
+  vacant: number;
+  payChangesWaiting: number;
+  payrollWaiting: number;
+  today: { in: number; onLeave: number };
+  month: { joiners: number; leavers: number; overtimeForms: number };
+  byBusiness: { name: string; people: number }[];
+  /** The last two released payrolls, newest first; net in centavos. */
+  payroll: { month: string; people: number; net: number }[];
 };

@@ -21,6 +21,7 @@ import {
   Problem,
   peso,
   Tile,
+  timeLabel,
   type Tone,
   useAction,
 } from "../ui";
@@ -209,8 +210,13 @@ export function PayrollMonthPage() {
             )}
             {data.can.release && (
               <Button small variant="primary" onClick={() => setReleasing(true)}>
-                Release payslips
+                Send to the CEO to release
               </Button>
+            )}
+            {data.withCeo && (
+              <Link to="/approvals" className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100">
+                With the CEO since {timeLabel(data.withCeo.askedAt)}
+              </Link>
             )}
           </div>
         }
@@ -382,12 +388,12 @@ function ReleaseDialog({ data, onClose }: { data: PayrollMonth; onClose: () => v
   const action = useAction();
   const queries = useQueryClient();
   return (
-    <Dialog title={`Release ${data.label}?`} onClose={onClose} busy={action.busy}>
+    <Dialog title={`Send ${data.label} to the CEO?`} onClose={onClose} busy={action.busy}>
       <div className="flex flex-col gap-4 text-sm text-slate-700">
         <p>
           {data.totals.people} payslips, {peso(data.totals.net)} net pay, paid{" "}
-          {longDay(data.payDay)}. Each person is told and can read their own. Once released, the
-          payslips stay as they are: a later change goes on the next month.
+          {longDay(data.payDay)}. The CEO's yes releases it: each person is told and can read their
+          own, and the payslips stay as they are then. You can take it back until the CEO answers.
         </p>
         {data.noSalary.length > 0 && (
           <p className="text-amber-800">
@@ -413,7 +419,7 @@ function ReleaseDialog({ data, onClose }: { data: PayrollMonth; onClose: () => v
               }
             }}
           >
-            {action.busy ? "Releasing…" : "Release payslips"}
+            {action.busy ? "Sending…" : "Send to the CEO"}
           </Button>
         </div>
       </div>

@@ -25,7 +25,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { ResetTwoStep } from "../account/two-step";
-import { AreasTab, RequestsTab } from "./areas-requests";
+import { AreasTab } from "./areas-requests";
 import { SalesTreePage } from "../company/sales-tree";
 import {
   AddPersonDialog,
@@ -130,9 +130,8 @@ function Org({ tree }: { tree: OrgTree }) {
   const q = params.get("q") ?? "";
   // The chart first (Aryan, 17 Nov: "as a chart"); the teams list stays a tab away.
   const tab =
-    (["teams", "areas", "requests"] as const).find((one) => one === params.get("tab")) ??
+    (["teams", "areas"] as const).find((one) => one === params.get("tab")) ??
     "chart";
-  const openAsks = tree.requests.filter((request) => request.status === "open").length;
   // Who approves what is its own page, the CEO's (1 Dec); its old tab address leads there.
   const oldApprovers = params.get("tab") === "approvers";
   const set = (next: Record<string, string | null>) =>
@@ -221,14 +220,13 @@ function Org({ tree }: { tree: OrgTree }) {
             ["chart", "Chart"],
             ["teams", "Teams"],
             ["areas", `Areas · ${tree.areas.length}`],
-            ["requests", `Asks for people${openAsks ? ` · ${openAsks} waiting` : ""}`],
           ] as const
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => set({ tab: key === "chart" ? null : key })}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === key ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800"} ${key === "requests" && openAsks ? "text-amber-700" : ""}`}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === key ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}
           >
             {label}
           </button>
@@ -330,7 +328,6 @@ function Org({ tree }: { tree: OrgTree }) {
       {/* The Company tree's design (1 Dec): tree or org chart, zoom, fit; "Edit positions" changes it. */}
       {tab === "chart" && <SalesTreePage inOrg />}
       {tab === "areas" && <AreasTab tree={tree} />}
-      {tab === "requests" && <RequestsTab tree={tree} />}
       {tab === "teams" && (
         <DragContext.Provider value={{ on: canDrag, drop: ask }}>
         <div className="grid items-start gap-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
