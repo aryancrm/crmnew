@@ -1088,8 +1088,7 @@ function Account({ me, role }: { me: Me; role: string }) {
   // Accounts of more than one company here: each says whose it is.
   const companies = new Set(accounts?.accounts.map((one) => one.company)).size > 1;
   const [switching, setSwitching] = useState<string | null>(null);
-  // Switch shows the other accounts to open (1 Dec); Sign out asks first, in a box.
-  const [showOthers, setShowOthers] = useState(false);
+  // Sign out asks first, in a box (1 Dec).
   const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
   async function remove(key: string) {
@@ -1165,18 +1164,19 @@ function Account({ me, role }: { me: Me; role: string }) {
                 <button
                   type="button"
                   role="menuitem"
-                  aria-expanded={others.length ? showOthers : undefined}
                   disabled={switching !== null}
-                  // Other accounts here: they show below to press; none yet: add one.
+                  // Another account here: it opens at once (the first below, when several); none yet:
+                  // add one. The others are always listed below, to pick (1 Dec).
                   onClick={() => {
-                    if (others.length) setShowOthers((now) => !now);
+                    const next = others[0];
+                    if (next) void switchTo(next.key);
                     else {
                       setOpen(false);
                       navigate(`/login/${workspaceOf(me).key}?add=1`);
                     }
                   }}
-                  title={others.length ? "Switch to another account" : "Add an account to switch to"}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold hover:bg-hover disabled:opacity-60 ${showOthers ? "border-brand text-brand" : "border-line-soft text-ink-2"}`}
+                  title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
                 >
                   <ArrowLeftRight size={14} aria-hidden="true" /> Switch
                 </button>
@@ -1261,10 +1261,10 @@ function Account({ me, role }: { me: Me; role: string }) {
 
           {!me.viewedBy && (
             <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
-              {showOthers && others.length > 0 && (
+              {others.length > 0 && (
                 <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>
               )}
-              {(showOthers ? others : []).map((one) => (
+              {others.map((one) => (
                 <div key={one.key} className="group flex items-center hover:bg-hover">
                   <button
                     type="button"
@@ -1309,7 +1309,7 @@ function Account({ me, role }: { me: Me; role: string }) {
                     // added there: it opens in its own department.
                     navigate(`/login/${workspaceOf(me).key}?add=1`);
                   }}
-                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${showOthers && others.length ? "border-t border-line-soft" : ""}`}
+                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
                 >
                   <span className="grid size-9 place-items-center rounded-full bg-slate-100">
                     <UserPlus size={16} aria-hidden="true" />
