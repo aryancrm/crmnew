@@ -351,7 +351,7 @@ export function Shell() {
             <SearchBox />
           </div>
           {/* Back to the portal's workspace board: signs this person out, so the next one signs in. */}
-          <SwitchWorkspace label={workspaceOf(me.data).label} />
+          <SwitchWorkspace label={workspaceOf(me.data).label} workspaceKey={workspaceOf(me.data).key} />
           {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
               outside HR's day (1 Dec). */}
           {me.data.role !== "ceo" && <MyDayButton />}
@@ -1385,20 +1385,16 @@ async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: Re
 }
 
 /** The workspace this login opens, and the way back to the portal's board (signing out). */
-function SwitchWorkspace({ label }: { label: string }) {
+function SwitchWorkspace({ label, workspaceKey }: { label: string; workspaceKey: string }) {
   const navigate = useNavigate();
-  const queries = useQueryClient();
-  async function leave() {
-    // It looks like the workspace's name, so it asks first (28 Nov, the walk: "Heads" signed Javed
-    // out at once, only its hover text said so).
-    if (!window.confirm("This signs you out of your own login, to choose another workspace. Go on?")) return;
-    await leaveNow(queries, navigate);
-  }
+  // Another department: its account is added beside this one, which stays signed in, to switch
+  // between from the picture (1 Dec: it signed every account out before, so the accounts signed in
+  // one after another were never kept).
   return (
     <button
       type="button"
-      onClick={leave}
-      title="Switch workspace: sign out and choose another"
+      onClick={() => navigate(`/login/${workspaceKey}?add=1`)}
+      title="Another department: add its account (this one stays signed in)"
       className="hidden h-9 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white pr-3 pl-1.5 text-[13px] font-medium text-slate-700 hover:border-blue-300 hover:text-slate-900 lg:flex"
     >
       <span className="grid size-6 place-items-center rounded-full bg-[#e8f6fc] text-[#1d9fda]">
