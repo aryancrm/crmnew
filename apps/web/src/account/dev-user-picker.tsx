@@ -73,9 +73,8 @@ export function DevUserPicker({
 }: {
   workspace: Workspace;
   current: string;
-  /** Fills the form. `local`: a person of this computer's database, whose password isn't known:
-   *  the form's Sign in opens them with no password (this computer only). */
-  onPick: (email: string, password: string, local?: { id: number; workspace: string }) => void;
+  /** Fills the form: the login ID (and the demo's password, when this computer has one set). */
+  onPick: (email: string, password: string) => void;
 }) {
   const demo = import.meta.env.VITE_DEV_LOGIN as string | undefined;
   const navigate = useNavigate();
@@ -153,7 +152,7 @@ export function DevUserPicker({
   const pick = (one: (typeof matching)[number]) => {
     if (one.id !== null) {
       setShown(false);
-      onPick(one.email, "", { id: one.id, workspace: one.home.key });
+      onPick(one.email, "");
       return;
     }
     if (!demo) return;

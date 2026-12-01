@@ -64,7 +64,7 @@ beforeAll(async () => {
 /** A seller whose account holds no Division (a place-less account): their order may carry any, and
  *  keeps the Sub-division and Headquarter sent. The Admin places no orders as itself (PLAN 35), so
  *  Ryan stands in, his channel's Division taken off for the while. */
-async function placeLess<T>(work: () => Promise<T>): Promise<T> {
+async function placeLess<T>(work: () => T | Promise<T>): Promise<T> {
   const channel = sql`(select channel_id from person where email = 'ryan@2mg.test')`;
   await db.execute(sql`update channel set division = null where id = ${channel}`);
   try {

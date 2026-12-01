@@ -91,7 +91,7 @@ import type { ApiError, Me } from "./types";
 export type AppOptions = {
   /** The web app's address: allowed to call with the cookie; https makes the cookie Secure. */
   webUrl: string;
-  /** A developer's own computer: anyone opens without a password (auth/local-open.ts). */
+  /** A developer's own computer: the sign-in page's list of people to fill the login ID (auth/local-open.ts). */
   localOpen?: boolean;
 };
 
@@ -359,9 +359,7 @@ export function createApp(db: Database, options: AppOptions) {
     return openFor(c, found, workspace, add);
   }
 
-  /** The session itself, the accounts kept beside it when added, and the cookies: a sign-in's end,
-   *  and the developer's one-press opening on this computer (auth/local-open.ts) too, so an account
-   *  added there is kept to switch to as well (1 Dec). */
+  /** The session itself, the accounts kept beside it when added, and the cookies: a sign-in's end. */
   async function openFor(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
     const role = found.role as Role;
     // The accounts already on this browser: kept beside the new one when it is added (each still
@@ -841,14 +839,7 @@ export function createApp(db: Database, options: AppOptions) {
   });
   accountRoutes(app, db, signedIn, passwordRight);
   signUpRoutes(app, db, signedIn, options.webUrl);
-  if (options.localOpen)
-    localOpenRoutes(app, db, async (c, personId, workspace, add) => {
-      const [found] = await db.select().from(person).where(and(eq(person.id, personId), eq(person.active, true))).limit(1);
-      if (!found) throw new Refusal(404, "not_found", "That person isn't working here.");
-      if (add && getCookie(c, BACK_COOKIE))
-        throw new Refusal(400, "invalid", "Go back to your own screens before adding an account.");
-      return openFor(c, found, workspace, add);
-    });
+  if (options.localOpen) localOpenRoutes(app, db);
 
   inventoryRoutes(app, db, signedIn);
   notifyRoutes(app, db, signedIn);

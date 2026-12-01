@@ -57,40 +57,6 @@ beforeAll(async () => {
 });
 
 describe("more than one account on one browser", () => {
-  it("keeps every account when the developer's one-press list adds more (this computer only, 1 Dec)", async () => {
-    const local = createApp(db, { webUrl: "http://localhost:5180", localOpen: true });
-    // A browser's jar that keeps each cookie's Path, as a browser does: the other accounts' cookie
-    // goes only to /api/auth (the one-press list outside it lost every account but the last).
-    const jar = new Map<string, { value: string; path: string }>();
-    const cookieFor = (path: string) =>
-      [...jar].filter(([, one]) => path.startsWith(one.path)).map(([name, one]) => `${name}=${one.value}`).join("; ");
-    const call = async (path: string, body?: unknown) => {
-      const response = await local.request(`http://localhost:4100${path}`, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { host: "localhost:4100", "content-type": "application/json", cookie: cookieFor(path) },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      for (const line of response.headers.getSetCookie()) {
-        const [pair = "", ...attrs] = line.split(";");
-        const at = pair.indexOf("=");
-        const name = pair.slice(0, at).trim();
-        const value = pair.slice(at + 1).trim();
-        const path = attrs.map((one) => one.trim()).find((one) => /^path=/i.test(one))?.slice(5) ?? "/";
-        const gone = !value || attrs.some((one) => /max-age=0\b/i.test(one) || /expires=Thu, 01 Jan 1970/i.test(one));
-        if (gone) jar.delete(name);
-        else jar.set(name, { value, path });
-      }
-      return response;
-    };
-    const idOf = async (name: string) =>
-      (await rows<{ id: number }>(db, sql`select id::int as id from person where name = ${name}`))[0]?.id;
-    expect((await call(`/api/auth/local/open/${await idOf("Naresh")}`, {})).status).toBe(200);
-    expect((await call(`/api/auth/local/open/${await idOf("Helen")}`, { add: true })).status).toBe(200);
-    expect((await call(`/api/auth/local/open/${await idOf("Ryan")}`, { add: true })).status).toBe(200);
-    const { accounts } = (await (await call("/api/auth/accounts")).json()) as Accounts;
-    expect(accounts.map((one) => [one.name, one.current])).toEqual([["Ryan", true], ["Helen", false], ["Naresh", false]]);
-  });
-
   it("adds another department's account from the page in use: it opens in its own department (1 Dec)", async () => {
     const one = browser();
     expect((await one.post("/api/auth/login", { email: "naresh@2mg.test", password: PASSWORD, workspace: "ceo" })).status).toBe(200);
