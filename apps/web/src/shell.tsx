@@ -2,6 +2,8 @@
 // desk, the same menu as a tab bar on a phone.
 
 import { Avatar } from "./account/avatar";
+import { LookingBar } from "./account/acting";
+import { TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
@@ -44,6 +46,7 @@ import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
 import { SignedOut } from "./account/signed-out";
+import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
@@ -55,7 +58,7 @@ import { THEMES, useAppliedTheme, useTheme } from "./theme";
 import { Toasts } from "./toast";
 
 /** The accounts signed in on this browser (GET /api/auth/accounts), the one in use first. */
-type AccountsOnBrowser = {
+export type AccountsOnBrowser = {
   /** `key`: "<Org ID>:<person>", whichever company the account is (27 Nov); `company` its code. */
   accounts: {
     key: string;
@@ -308,13 +311,7 @@ export function Shell() {
   const viewer = me.data?.viewedBy;
   return (
     <div className="flex min-h-dvh flex-col">
-      {viewer && (
-        <LookingBar
-          name={me.data?.name ?? ""}
-          role={me.data?.roleLabel ?? ""}
-          viewer={viewer.name}
-        />
-      )}
+      {viewer && me.data && <LookingBar me={me.data} />}
 
       <div className="flex min-w-0 flex-1">
         <aside
@@ -354,9 +351,10 @@ export function Shell() {
             <SearchBox />
           </div>
           {/* Back to the portal's workspace board: signs this person out, so the next one signs in. */}
-          <SwitchWorkspace label={workspaceOf(me.data).label} />
-          {/* The person's working day: when it started, Start / End my day. */}
-          <MyDayButton />
+          <SwitchWorkspace label={workspaceOf(me.data).label} workspaceKey={workspaceOf(me.data).key} />
+          {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
+              outside HR's day (1 Dec). */}
+          {me.data.role !== "ceo" && <MyDayButton />}
           <LiveLocationSender />
           {/* Always the person signed in: a desk shares its queue, never a login. */}
           <Account
@@ -370,6 +368,7 @@ export function Shell() {
             }
           />
         </header>
+        {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-6 pb-24 md:px-8 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
@@ -630,10 +629,10 @@ function MenuList({
   const [folded, setFolded] = useState<Record<string, boolean>>({});
 
   // The teams listed under Company (the CEO) or My team (a lead), read once.
-  const wantsTeams = every.some((item) => item.teams || item.badge === "orgRequests");
+  const wantsTeams = every.some((item) => item.teams);
   const teams = useQuery({
     queryKey: ["org", "menu"],
-    queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number }>("/api/org/menu"),
+    queryFn: () => api<{ units: OrgMenuUnit[] }>("/api/org/menu"),
     enabled: wantsTeams,
     staleTime: 5 * 60_000,
   });
@@ -658,6 +657,14 @@ function MenuList({
     staleTime: 60_000,
   });
   // Who signed up and waits for the Admin.
+  // The CEO's approvals where money moves (1 Dec): salary changes and payrolls waiting.
+  const payWaiting = useQuery({
+    queryKey: ["hr", "approvals", "count"],
+    queryFn: () => api<{ changes: number; releases: number }>("/api/hr/approvals/count"),
+    enabled: every.some((item) => item.badge === "payApprovals"),
+    staleTime: 30_000,
+    refetchInterval: () => (document.visibilityState === "visible" ? 60_000 : false),
+  });
   const signUps = useQuery({
     queryKey: ["sign-ups", "count"],
     queryFn: () => api<{ waiting: number }>("/api/sign-ups/count"),
@@ -678,7 +685,7 @@ function MenuList({
     badges
       ? {
           ...badges,
-          orgRequests: teams.data?.openRequests ?? 0,
+          payApprovals: (payWaiting.data?.changes ?? 0) + (payWaiting.data?.releases ?? 0),
           signUps: signUps.data?.waiting ?? 0,
           important: unreadIn(news.data, "important"),
           updates: unreadIn(news.data, "updates"),
@@ -1081,6 +1088,8 @@ function Account({ me, role }: { me: Me; role: string }) {
   // Accounts of more than one company here: each says whose it is.
   const companies = new Set(accounts?.accounts.map((one) => one.company)).size > 1;
   const [switching, setSwitching] = useState<string | null>(null);
+  // Sign out asks first, in a box (1 Dec).
+  const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
   async function remove(key: string) {
     setSwitching(key);
@@ -1129,7 +1138,13 @@ function Account({ me, role }: { me: Me; role: string }) {
         className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-1 hover:bg-head"
         aria-label={`${me.name}, ${role}`}
       >
-        <Avatar person={me} />
+        <span className="relative">
+          <Avatar person={me} />
+          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
+          {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
+            <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
+          )}
+        </span>
         <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
       </button>
       {open && (
@@ -1150,12 +1165,20 @@ function Account({ me, role }: { me: Me; role: string }) {
                   type="button"
                   role="menuitem"
                   disabled={switching !== null}
-                  // With other accounts here: this one only, the next opens; alone: signed out.
-                  onClick={() => (others.length && mine ? void remove(mine.key) : void signOut())}
-                  title={others.length ? `Sign out of ${me.name} only` : "Sign out"}
+                  // Another account here: it opens at once (the first below, when several); none yet:
+                  // add one. The others are always listed below, to pick (1 Dec).
+                  onClick={() => {
+                    const next = others[0];
+                    if (next) void switchTo(next.key);
+                    else {
+                      setOpen(false);
+                      navigate(`/login/${workspaceOf(me).key}?add=1`);
+                    }
+                  }}
+                  title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
                 >
-                  <LogOut size={14} aria-hidden="true" /> Sign out
+                  <ArrowLeftRight size={14} aria-hidden="true" /> Switch
                 </button>
               )}
             </div>
@@ -1239,7 +1262,7 @@ function Account({ me, role }: { me: Me; role: string }) {
           {!me.viewedBy && (
             <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
               {others.length > 0 && (
-                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Other accounts</div>
+                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>
               )}
               {others.map((one) => (
                 <div key={one.key} className="group flex items-center hover:bg-hover">
@@ -1282,6 +1305,8 @@ function Account({ me, role }: { me: Me; role: string }) {
                   role="menuitem"
                   onClick={() => {
                     setOpen(false);
+                    // A sign-in form at once (the front page opened before, 1 Dec); any account may be
+                    // added there: it opens in its own department.
                     navigate(`/login/${workspaceOf(me).key}?add=1`);
                   }}
                   className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
@@ -1292,19 +1317,29 @@ function Account({ me, role }: { me: Me; role: string }) {
                   Add another account
                 </button>
               )}
-              {others.length > 0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={signOut}
-                  className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
-                >
-                  <LogOut size={15} aria-hidden="true" /> Sign out of all accounts
-                </button>
-              )}
+              {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  setAskingOut(true);
+                }}
+                className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
+              >
+                <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
+              </button>
             </div>
           )}
         </div>
+      )}
+      {askingOut && (
+        <SignOutDialog
+          accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
+          onClose={() => setAskingOut(false)}
+          signOutAll={signOut}
+          remove={remove}
+        />
       )}
     </div>
   );
@@ -1330,30 +1365,6 @@ function useWide(): boolean {
 }
 
 /** While the CEO (or the Admin) looks as someone: whose screens these are, and the way back. */
-function LookingBar({ name, role, viewer }: { name: string; role: string; viewer: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-4 py-1.5 text-center text-[13px] font-medium text-amber-950 print:hidden">
-      <span>
-        You are looking as <b>{name}</b> ({role}): you see what they see, and nothing can be
-        changed.
-      </span>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await api("/api/auth/view/back", { method: "POST" }).catch(() => undefined);
-          window.location.href = "/";
-        }}
-        className="rounded-md bg-amber-950 px-2.5 py-0.5 text-xs font-semibold text-amber-50 hover:bg-amber-900 disabled:opacity-60"
-      >
-        {busy ? "Going back…" : `Back to ${viewer}`}
-      </button>
-    </div>
-  );
-}
-
 /** The CEO (or the Admin) starts looking as someone, then the app opens as they see it. */
 export async function lookAs(personId: number): Promise<void> {
   await api(`/api/auth/view/${personId}`, { method: "POST" });
@@ -1374,20 +1385,16 @@ async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: Re
 }
 
 /** The workspace this login opens, and the way back to the portal's board (signing out). */
-function SwitchWorkspace({ label }: { label: string }) {
+function SwitchWorkspace({ label, workspaceKey }: { label: string; workspaceKey: string }) {
   const navigate = useNavigate();
-  const queries = useQueryClient();
-  async function leave() {
-    // It looks like the workspace's name, so it asks first (28 Nov, the walk: "Heads" signed Javed
-    // out at once, only its hover text said so).
-    if (!window.confirm("This signs you out of your own login, to choose another workspace. Go on?")) return;
-    await leaveNow(queries, navigate);
-  }
+  // Another department: its account is added beside this one, which stays signed in, to switch
+  // between from the picture (1 Dec: it signed every account out before, so the accounts signed in
+  // one after another were never kept).
   return (
     <button
       type="button"
-      onClick={leave}
-      title="Switch workspace: sign out and choose another"
+      onClick={() => navigate(`/login/${workspaceKey}?add=1`)}
+      title="Another department: add its account (this one stays signed in)"
       className="hidden h-9 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white pr-3 pl-1.5 text-[13px] font-medium text-slate-700 hover:border-blue-300 hover:text-slate-900 lg:flex"
     >
       <span className="grid size-6 place-items-center rounded-full bg-[#e8f6fc] text-[#1d9fda]">

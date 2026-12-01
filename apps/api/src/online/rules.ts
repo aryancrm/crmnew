@@ -17,8 +17,8 @@ import type {
 import { screenPeso } from "../finance/rules";
 import { AGENCY_SHORT, ROAD_STEP_DATA, type Road, roadStepData } from "./journey";
 
-/** Who works the cases. */
-export const LEAD_WORK_ROLES: readonly Role[] = ["online", "admin"];
+/** Who works the cases: the Online desk; the Admin only by acting through its account (PLAN 35). */
+export const LEAD_WORK_ROLES: readonly Role[] = ["online"];
 /** A PAP MedRep works their own patient-assistance (guarantee letter) cases. */
 export const PAP_CHANNEL = "PAP";
 export const isPapRep = (me: { role: Role; channel: { code: string } | null }) =>

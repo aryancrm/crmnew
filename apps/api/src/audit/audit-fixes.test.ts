@@ -30,7 +30,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "sarla", "ryan", "marco"]) {
+  for (const name of ["helen", "naresh", "sarla", "ryan", "marco"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -121,7 +121,7 @@ describe("the role audit's fixes", () => {
       db,
       sql`select channel_id::int as "channelId", cities[1] as city from area where array_length(cities, 1) > 0 limit 1`,
     );
-    const twice = await send("naresh", "/api/org/areas", {
+    const twice = await send("helen", "/api/org/areas", {
       channelId: used?.channelId,
       name: "Audit twin area",
       cities: [used?.city],

@@ -16,7 +16,7 @@ import { allow, Refusal } from "../http";
 import type { Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
 import { sendFromMailbox } from "../online/email";
-import { addPerson, loginDomain, seatLoginOf } from "../org/service";
+import { addPerson, loginDomain, seatLoginOf, asHr } from "../org/service";
 import type { Role } from "../people/roles";
 import type { Me, OrgPersonInput, SignUpInput, SignUpList, SignUpRow, SignUpSent, WelcomeInfo } from "../types";
 import { accountEvent } from "./events";
@@ -84,19 +84,20 @@ export async function askToJoin(db: Database, input: SignUpInput): Promise<void>
     if (!made.length) return;
     // Once an hour, and never in a stranger's words.
     await notify(tx, {
-      to: await peopleIn(tx, ["admin"]),
+      to: await peopleIn(tx, ["hr"]),
       kind: "account",
       title: "New sign-ups are waiting for you",
       body: "Confirm who they are, then accept or decline.",
-      link: "/admin/sign-ups",
+      link: "/hr/sign-ups",
       key: `sign-up-${new Date().toISOString().slice(0, 13)}`,
     });
   });
 }
 
+/** A sign-up is a person joining: HR confirms it (docs/PLAN.md 35, 1 Dec), the Admin only by acting
+ *  through HR's account. */
 function adminOnly(me: Me): void {
-  allow(me, ["admin"], "confirm sign-ups");
-  if (me.viewedBy) throw new Refusal(403, "private", "Sign-ups are confirmed on the Admin's own login.");
+  allow(me, ["hr"], "confirm sign-ups");
 }
 
 export async function waitingCount(db: Database, me: Me): Promise<number> {
@@ -236,7 +237,7 @@ export async function acceptSignUp(
   if (asked.status !== "pending") throw new Refusal(409, "not_now", "That sign-up was decided already.");
 
   let token = "";
-  await addPerson(db, me, { ...job, name: shownName(asked), email: asked.email, phone: asked.phone }, async (tx, made) => {
+  await addPerson(db, asHr(me), { ...job, name: shownName(asked), email: asked.email, phone: asked.phone }, async (tx, made) => {
     if (NOT_BY_SIGN_UP.includes(made.module))
       throw new Refusal(400, "invalid", "A CEO or Admin login isn't given by sign-up. Add them from Teams & people.", "module");
     // An address shaped like a seat's login would be typed into that seat's sign-in.

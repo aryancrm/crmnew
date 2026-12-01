@@ -8,7 +8,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { endDay, startDay } from "../hr/attendance";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import type { Me } from "../types";
@@ -225,7 +225,7 @@ export async function mrHome(db: Database, me: Me): Promise<MrHome> {
   const access = await accessOf(db, me);
   if (!access) throw new Refusal(403, "not_allowed", "The field's day is the MedReps' and their leads'.");
   const today = todayManila();
-  const work = (access === "mr" || access === "lead") && !me.viewedBy;
+  const work = (access === "mr" || access === "lead") && !lookingOnly(me);
   const mine = myCustomers(me.id, today);
   const [state, counted, next, visits, tiles, kinds, planned, cities, partners] = await Promise.all([
     dayState(db, me.id, today),
@@ -392,7 +392,7 @@ export async function dayReport(
       : state && end
         ? Math.max(0, Math.round((end - Date.parse(state.startedAt)) / 60_000) - state.breakMinutes)
         : 0;
-  const mine = personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy;
+  const mine = personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   return {
     day,
     today,

@@ -1,6 +1,7 @@
 // HR's trail: every change to a person's HR record is written down with who made it, pay and
 // government numbers only as "changed", read by HR, the CEO and the Admin, and in the Audit.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/index";
@@ -69,16 +70,20 @@ describe("HR's trail", () => {
       "PATCH",
     );
     expect(saved.status).toBe(200);
-    const trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
+    // HR's line has what HR saved; the salary waits for the CEO (1 Dec) and is written on the yes.
+    let trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
     const line = trail.lines[0];
     expect(line).toMatchObject({ by: "Helen", kind: "record" });
-    expect(line?.what).toBe("Position, Monthly salary, TIN changed");
+    expect(line?.what).toBe("Position, TIN changed");
     expect(line?.changes.find((one) => one.field === "position")).toMatchObject({
       to: "Senior Hospital CHC",
       hidden: false,
     });
-    for (const field of ["salary", "tin"])
-      expect(line?.changes.find((one) => one.field === field)).toMatchObject({ from: null, to: null, hidden: true });
+    expect(line?.changes.find((one) => one.field === "tin")).toMatchObject({ from: null, to: null, hidden: true });
+    expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
+    trail = await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`);
+    expect(trail.lines[0]).toMatchObject({ by: "Naresh", kind: "record", what: "Pay changed, approved by the CEO" });
+    expect(trail.lines[0]?.changes.find((one) => one.field === "salary")).toMatchObject({ from: null, to: null, hidden: true });
     // Nothing secret anywhere in what is kept.
     expect(JSON.stringify(trail)).not.toContain("3100000");
     expect(JSON.stringify(trail)).not.toContain("123-456-789");
@@ -91,22 +96,23 @@ describe("HR's trail", () => {
     expect((await read<HrHistory>("helen", `/api/hr/people/${ryan}/history`)).lines).toHaveLength(before);
   });
 
-  it("writes down a one-time password given, leaving and coming back", async () => {
+  it("writes down a login changed by the Admin, leaving and coming back", async () => {
     const marco = ids.marco as number;
-    expect((await send("helen", `/api/hr/people/${marco}/login`, { password: "given-by-hr-2" })).status).toBe(200);
+    // Logins are the Admin's (docs/PLAN.md 34): HR's trail still says the login changed.
+    expect((await send("helen", `/api/hr/people/${marco}/login`, { email: "marco.new@2mginc.com" })).status).toBe(403);
+    expect((await send("admin", `/api/admin/accounts/${marco}/email`, { email: "marco.new@2mginc.com" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/left`, { reason: "Resigned" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/back`)).status).toBe(200);
     const trail = await read<HrHistory>("helen", `/api/hr/people/${marco}/history`);
     expect(trail.lines.map((one) => one.kind)).toEqual(["back", "left", "login"]);
     expect(trail.lines[1]?.what).toMatch(/^Marked as left \(last day \d{4}-\d{2}-\d{2}\): Resigned(; vacant now: .+)?$/);
-    expect(trail.lines[2]?.what).toBe("One-time password given");
-    expect(JSON.stringify(trail)).not.toContain("given-by-hr-2");
+    expect(trail.lines[2]?.what).toBe("Login email changed");
   });
 
-  it("is read by HR, the CEO and the Admin only, never while looking as someone", async () => {
+  it("is read by HR and the CEO only (the Admin by acting through HR's account)", async () => {
     const ryan = ids.ryan as number;
-    for (const who of ["naresh", "admin"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(200);
-    for (const who of ["daniel", "ryan"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(403);
+    for (const who of ["naresh"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(200);
+    for (const who of ["daniel", "ryan", "admin"]) expect((await get(who, `/api/hr/people/${ryan}/history`)).status).toBe(403);
     expect((await get("helen", "/api/hr/people/999999/history")).status).toBe(404);
   });
 
@@ -126,7 +132,9 @@ describe("HR's trail", () => {
     const ryan = ids.ryan as number;
     for (const who of ["helen", "ryan"]) {
       const person = await read<HrPerson>(who, `/api/hr/people/${ryan}`);
-      expect(person.career[0]?.what).toMatch(/^Position: .+ → Senior Hospital CHC; Monthly salary changed$/);
+      // The pay changed on the CEO's yes, after HR's new position.
+      expect(person.career[0]?.what).toBe("Monthly salary changed");
+      expect(person.career[1]?.what).toMatch(/^Position: .+ → Senior Hospital CHC$/);
       // The TIN isn't part of a working life.
       expect(JSON.stringify(person.career)).not.toContain("TIN");
     }

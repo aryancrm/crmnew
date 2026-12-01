@@ -437,7 +437,7 @@ Account heads (`api/books/accounts.ts:16-22`): asset, liability, equity, income,
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
 | `zoho_contact` | Every Zoho contact → the customer it is here (twins joined), with its last salesperson, division, headquarter | `api/zoho/import.ts` | sellers, books imports |
-| `zoho_seller` | Zoho salesperson name → seat | `api/zoho/sellers.ts` (CEO/Admin) | `sale_invoice` view |
+| `zoho_seller` | Zoho salesperson name → seat | `api/zoho/sellers.ts` (setup scripts only, since 1 Dec) | `sale_invoice` view |
 | `past_order`, `past_order_item` | Zoho sales orders as price history | `importZohoOrders` | "what this customer paid before", top-medicines / ABC / stock-turnover reports |
 | `past_invoice`, `past_payment` | Zoho invoices and payments (first import, 16 Nov) | `importZohoInvoices`, `importZohoPayments` (script only) | **nothing reads them** (finding F-15) |
 | `book_doc` (with `zoho_id`) | Zoho Inventory + Zoho Books documents (second import, the Books) | `api/books/zoho.ts`, `api/books/ledger.ts` through scripts | everything in Books, dues, `sale_invoice` |
@@ -524,7 +524,6 @@ The `:kind` in `apply`, `files`, `void`, `refund`, `take-over`, `recurring` is n
 
 | Method | Path | Who | What | Line |
 |---|---|---|---|---|
-| GET/POST | `/api/admin/zoho-sellers` | ceo, admin | List / tie a Zoho salesperson to a seat | 52-55 |
 | POST | `/api/admin/import/zoho-customers` | admin | Batch import (dry run unless `apply`) | 65 |
 | POST | `/api/admin/import/zoho-orders` | admin | Batch import | 73 |
 

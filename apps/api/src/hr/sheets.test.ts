@@ -98,12 +98,15 @@ describe("HR's sheets", () => {
 
     const saved = await run("people", "people.csv", csv, true);
     expect(saved.counts).toMatchObject({ update: 1, not_found: 1, problem: 2 });
-    const [after] = await rows<{ department: string; salary: number; hire: string; birth: string }>(
+    const [after] = await rows<{ department: string; hire: string; birth: string }>(
       db,
-      sql`select department, salary, to_char(hire_date, 'YYYY-MM-DD') as hire, to_char(birth_date, 'YYYY-MM-DD') as birth
+      sql`select department, to_char(hire_date, 'YYYY-MM-DD') as hire, to_char(birth_date, 'YYYY-MM-DD') as birth
         from employee where person_id = ${ids.ryan}`,
     );
-    expect(after).toEqual({ department: "Field sales", salary: 3_000_000, hire: "2025-03-01", birth: "1990-05-04" });
+    expect(after).toEqual({ department: "Field sales", hire: "2025-03-01", birth: "1990-05-04" });
+    // The salary from the sheet waits for the CEO's yes like any other (1 Dec); the test run asked none.
+    const waiting = await rows<{ to: number }>(db, sql`select salary_to as to from pay_change where person_id = ${ids.ryan} and status = 'waiting'`);
+    expect(waiting).toEqual([{ to: 3_000_000 }]);
     const [trail] = await rows<{ what: string }>(db, sql`select what from hr_event where person_id = ${ids.ryan} and kind = 'record' order by id desc limit 1`);
     expect(trail?.what).toMatch(/Department/);
   });

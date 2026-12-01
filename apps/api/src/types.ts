@@ -114,6 +114,11 @@ export type Me = {
   works?: SeatWorks | null;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
+  /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):
+   *  when it ends, at the latest (a day), and how long idle ends it. */
+  acting?: { since: string; endsBy: string; idleMinutes: number } | null;
+  /** The session, for the activity log (the server's own; never a secret). */
+  sessionId?: number;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
   /** A desk's shared screen (Management, Finance or Dispatch), opened with the desks' common
@@ -944,6 +949,8 @@ export type OrderFinding = {
 export type Approvers = {
   people: { id: number; name: string; title: string | null; unit: string | null; approves: string[] | null }[];
   divisions: string[];
+  /** HR sets it; the CEO reads it (docs/PLAN.md 35). */
+  can: { change: boolean };
 };
 
 /** Management asking up on an order (a Team Lead or the Business Mentor), and the answer. */
@@ -4020,8 +4027,6 @@ export type OrgTree = {
     /** Customers in it. */
     customers: number;
   }[];
-  /** Team leads' asks for a new person or seat, open ones first. */
-  requests: SeatRequest[];
   modules: { value: Role; label: string }[];
   can: { change: boolean };
 };
@@ -4379,64 +4384,6 @@ export type MessageInput = {
   announcement?: boolean;
   title?: string | null;
   body: string;
-};
-
-/** A team lead's ask for a new person (or an empty seat) in their team. */
-export type SeatRequest = {
-  id: number;
-  /** A new person (or empty seat), a new region (a team under the lead's), or a new area. */
-  kind: "seat" | "region" | "area";
-  unitId: number;
-  unit: string;
-  /** The seat's work (a person's ask only). */
-  module: Role | null;
-  /** The seat's title, or the new region's or area's name. */
-  title: string;
-  /** Who leads the new region (one of the team, keeping their seat). */
-  leadPerson: string | null;
-  /** Which seat gets the new area ("Ryan (MedRep · NCR 1)"). */
-  forSeat: string | null;
-  area: string | null;
-  newArea: { name: string; cities: string[] } | null;
-  personName: string | null;
-  personPhone: string | null;
-  reason: string | null;
-  status: "open" | "approved" | "declined";
-  askedBy: string;
-  askedAt: string;
-  decidedBy: string | null;
-  decidedAt: string | null;
-  answer: string | null;
-};
-
-export type SeatRequestInput = {
-  kind?: "seat" | "region" | "area";
-  unitId: number;
-  /** A person's ask: their work. */
-  module?: "medrep" | "team_lead";
-  /** A new region's name. */
-  name?: string | null;
-  /** A new region: who of the team leads it. */
-  leadPersonId?: number | null;
-  /** A new area: the seat (with no area yet) that gets it. */
-  forSeatId?: number | null;
-  title?: string | null;
-  areaId?: number | null;
-  newArea?: { name: string; cities: string[] } | null;
-  personName?: string | null;
-  personPhone?: string | null;
-  reason?: string | null;
-};
-
-/** What a team lead may ask for: their teams, and the free areas of their channels. */
-export type SeatRequestForm = {
-  units: { id: number; name: string; channel: string | null }[];
-  areas: { id: number; name: string; channelId: number; cities: string[] }[];
-  /** The people of the lead's teams (who may lead a new region). */
-  people: { id: number; name: string; title: string; unit: string }[];
-  /** The seats of the lead's teams with no area yet (which may get a new one). */
-  seats: { id: number; title: string; unit: string; unitId: number; holder: string | null }[];
-  mine: SeatRequest[];
 };
 
 // ---- Speed: how long each desk keeps an order, and who is slow ----
@@ -5318,6 +5265,8 @@ export type HrRecordInput = Partial<{
 export type JoinerForm = {
   today: string;
   seats: { id: number; title: string; team: string; channel: string | null; area: string | null }[];
+  /** The accounts the Admin made and nobody holds yet (docs/PLAN.md 34): HR pairs one with the joiner. */
+  accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
 /** A new joiner. HR types the login email and password they hand over; nothing is sent. */
@@ -5332,8 +5281,8 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  loginEmail: string;
-  password: string;
+  /** The Admin's account the joiner is given (docs/PLAN.md 34): its login and password are the Admin's. */
+  accountId: number;
 };
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
@@ -6146,6 +6095,8 @@ export type PayrollMonth = PayPeriod & {
   /** adjust: add or take off lines; release: freeze the payslips (with why not, when not). */
   can: { adjust: boolean; release: boolean };
   whyNotRelease: string | null;
+  /** Sent to the CEO, waiting for the yes that releases it (1 Dec). */
+  withCeo: { id: number; askedBy: string; askedAt: string } | null;
   before: string;
   after: string | null;
 };
@@ -6343,32 +6294,6 @@ export type DataCheck = {
 export type DataChecks = { at: string; ok: boolean; checks: DataCheck[] };
 
 /** Zoho's salespeople, each with the customers they last sold to, and the seats they can be tied to. */
-/** A person's place in this CRM's org: their seat, team, channel and whom they report to. */
-export type ZohoSellerPlace = { person: string; seat: string; team: string; channel: string | null; reportsTo: string | null };
-
-export type ZohoSellers = {
-  sellers: {
-    /** As Zoho writes it ("HOS | PASAY"). */
-    name: string;
-    /** Customers whose latest Zoho order names them; of those, the ones who ordered in the last 18 months. */
-    customers: number;
-    recent: number;
-    lastOn: string | null;
-    /** The seat it is tied to, and the seat that looks like it. */
-    seatId: number | null;
-    suggested: number | null;
-    /** Zoho's invoices under this name this year, in centavos. */
-    year: number;
-    /** Who the old hub's Sep 2026 sheet put on this name, and under whom. */
-    hub: { channel: string; head: string | null; manager: string; person: string; hq: string | null; vacant: boolean } | null;
-    /** Where this CRM has it: the tied seat's holder, or the person the hub's name looks like. */
-    ours: ZohoSellerPlace | null;
-    looksLike: ZohoSellerPlace | null;
-  }[];
-  /** Seats with an area (only those can hold customers). */
-  seats: { id: number; title: string; unit: string; channel: string | null; area: string | null; holder: string | null }[];
-};
-
 /** A month's scorecard (Phase 2): the playbook card it is scored on and each KPI's figures. */
 export type ScoreCard = {
   month: string;
@@ -9012,6 +8937,55 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
 
+/** The Admin's accounts page (docs/PLAN.md 34): each login, who holds it, its security. */
+export type AdminAccount = {
+  id: number;
+  name: string;
+  email: string | null;
+  role: Role;
+  roleLabel: string;
+  active: boolean;
+  /** Nobody holds it yet: HR gives it to a joiner. */
+  open: boolean;
+  seat: string | null;
+  employeeCode: string | null;
+  twoStep: boolean;
+  lastSignInAt: string | null;
+  madeAt: string;
+  /** A one-time password waits to be changed at the first sign-in. */
+  mustChangePassword: boolean;
+  lockedUntil: string | null;
+  sessions: number;
+};
+
+export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };
+
+/** The Admin's Home (account/admin-dashboard.ts, 30 Nov). */
+export type AdminDashboard = {
+  people: {
+    active: number;
+    assigned: number;
+    unassigned: number;
+    deactivated: number;
+    twoStepOn: number;
+    temporaryPassword: number;
+    locked: number;
+    neverSignedIn: number;
+  };
+  online: { now: number; today: number; week: number; month: number; sessions: number; acting: number; failedToday: number };
+  onlineMinutes: number;
+  roles: { role: string; label: string; count: number }[];
+  /** The last 30 days, oldest first (Manila days). */
+  days: { day: string; signIns: number; failed: number; changes: number; people: number }[];
+  /** The activity log's first line: the days before it have no figures. */
+  logSince: string | null;
+  /** Most changes in the last 7 days, by account. */
+  busiest: { id: number; name: string; role: string; roleLabel: string; changes: number }[];
+  /** The last sign-ins, refusals and acting. */
+  recent: { id: number; at: string; kind: string; what: string; who: string | null; through: string | null; ip: string | null }[];
+  system: { signUpsWaiting: number; slowAnswers: number; slowestPath: string | null };
+};
+
 /** Who holds each place (30 Nov, PLACES-PLAN.md phase 2): the CEO gives places (by PSGC code) to the
  *  businesses; a business's head splits them among its seats. The narrowest wins. */
 export type PlaceHolders = {
@@ -9183,4 +9157,60 @@ export type PlaceHistoryRow = {
   at: string;
   endedAt: string | null;
   endedBy: string | null;
+};
+
+/** The CEO's approvals where money moves (hr/approvals.ts, 1 Dec): salary changes and payroll
+ *  releases HR sent, waiting first, then the last 60 days' answers. Amounts in centavos. */
+export type PayApprovalStatus = "waiting" | "approved" | "sent_back" | "withdrawn";
+export type PayApprovals = {
+  changes: {
+    id: number;
+    personId: number;
+    name: string;
+    position: string | null;
+    employeeCode: string | null;
+    changesSalary: boolean;
+    changesAllowance: boolean;
+    salaryFrom: number | null;
+    salaryTo: number | null;
+    allowanceFrom: number | null;
+    allowanceTo: number | null;
+    why: string | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  releases: {
+    id: number;
+    month: string;
+    /** As HR sent it. */
+    people: number;
+    net: number;
+    /** What it would release now (days put right since); null once answered. */
+    nowPeople: number | null;
+    nowNet: number | null;
+    askedBy: string;
+    askedAt: string;
+    status: PayApprovalStatus;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    answer: string | null;
+  }[];
+  can: { decide: boolean; withdraw: boolean };
+};
+
+/** The CEO's People overview (hr/overview.ts, 1 Dec): read only; the CEO and the Admin not counted. */
+export type PeopleOverview = {
+  headcount: number;
+  vacant: number;
+  payChangesWaiting: number;
+  payrollWaiting: number;
+  today: { in: number; onLeave: number };
+  month: { joiners: number; leavers: number; overtimeForms: number };
+  byBusiness: { name: string; people: number }[];
+  /** The last two released payrolls, newest first; net in centavos. */
+  payroll: { month: string; people: number; net: number }[];
 };

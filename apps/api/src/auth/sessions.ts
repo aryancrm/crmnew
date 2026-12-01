@@ -8,6 +8,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/index";
 import { area, channel, person, session } from "../db/schema";
 import { isRole, ROLE_LABEL } from "../people/roles";
+import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 
 export const SESSION_COOKIE = "sid";
@@ -20,15 +21,11 @@ export const MORE_COOKIE = "sid_more";
 export const MAX_ACCOUNTS = 5;
 export const SESSION_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
 /** They work on shared computers: their session ends with the working day, never kept alive. */
 /** A desk's shared screen, as its name reads (the desks' common password opens it). */
 const DESK_SCREEN_WORDS = { management: "Management", finance: "Finance", dispatch: "Dispatch" } as const;
 
-/** Set only by server.ts on a developer's own computer (auth/local-open.ts): no password asked. */
-let anyoneLocally = false;
-export const letAnyoneInLocally = () => {
-  anyoneLocally = true;
-};
 
 export const DAY_SESSION_ROLES: readonly string[] = ["management", "finance", "dispatch"];
 
@@ -99,6 +96,21 @@ export async function otherSessionCount(db: Database, personId: number, keep: st
   return found?.n ?? 0;
 }
 
+/** The Admin's acting through an account, while it lasts: a day at most, and 15 minutes without
+ *  a press, a key or a scroll end it (docs/PLAN.md 34). Only the Admin acts; others look. */
+function actingOf(row: {
+  viewerId: number | null;
+  viewerRole: string | null;
+  actingSince: Date | null;
+  actingSeen: Date | null;
+}): Me["acting"] {
+  if (!row.viewerId || row.viewerRole !== "admin" || !row.actingSince || !row.actingSeen) return null;
+  const now = Date.now();
+  const endsBy = row.actingSince.getTime() + ACT_MAX_HOURS * 60 * 60 * 1000;
+  if (now >= endsBy || now - row.actingSeen.getTime() >= ACT_IDLE_MINUTES * 60 * 1000) return null;
+  return { since: row.actingSince.toISOString(), endsBy: new Date(endsBy).toISOString(), idleMinutes: ACT_IDLE_MINUTES };
+}
+
 /** Who is asking, in one query. Null when the token is unknown, expired or the person is off. */
 export async function whoIs(db: Database, token: string): Promise<Me | null> {
   const boss = alias(person, "boss");
@@ -107,6 +119,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     .select({
       sessionId: session.id,
       lastSeenAt: session.lastSeenAt,
+      expiresAt: session.expiresAt,
       id: person.id,
       name: person.name,
       email: person.email,
@@ -124,6 +137,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       viewerId: viewer.id,
       viewerName: viewer.name,
       viewerRole: viewer.role,
+      actingSince: session.actingSince,
+      actingSeen: session.actingSeen,
       workspace: session.workspace,
       desk: session.desk,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
@@ -154,8 +169,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
         eq(person.active, true),
         // Whoever is at the keyboard (the viewer, when looking as someone) has a password of their
         // own and still works here; a desk's shared screen was opened with the desks' password.
-        // On a developer's own computer anyone opens without a password (auth/local-open.ts).
-        anyoneLocally ? undefined : sql`(${session.desk} is not null or coalesce(${viewer.passwordPending}, ${person.passwordPending}) = false)`,
+        sql`(${session.desk} is not null or coalesce(${viewer.passwordPending}, ${person.passwordPending}) = false)`,
         sql`coalesce(${viewer.active}, true)`,
         // A desk's screen stays a desk's: its seat's holder still works at that desk.
         sql`(${session.desk} is null or ${person.role} = ${session.desk})`,
@@ -164,13 +178,18 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     .limit(1);
   if (!row || !isRole(row.role)) return null;
 
-  // Keep a session in use alive, writing at most once a day.
+  // Keep a session in use alive, its end moved at most once a day.
   // A shared computer's session ends with the working day: never kept alive past it.
-  if (!row.viewerId && !DAY_SESSION_ROLES.includes(row.role) && Date.now() - row.lastSeenAt.getTime() > DAY)
+  // Its last use is noted at most once a minute: the Admin's Home counts who is online now (30 Nov).
+  const extend =
+    !row.viewerId && !DAY_SESSION_ROLES.includes(row.role) && row.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY;
+  if (extend)
     await db
       .update(session)
       .set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) })
       .where(eq(session.id, row.sessionId));
+  else if (!row.viewerId && Date.now() - row.lastSeenAt.getTime() > MINUTE)
+    await db.update(session).set({ lastSeenAt: new Date() }).where(eq(session.id, row.sessionId));
 
   // A desk's shared screen is the desk's, nobody's own (Aryan, 18-19 Nov): its name, not the name of
   // the seat it was opened on; no picture, no own password or two-step to manage.
@@ -210,7 +229,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     photo: row.photo ?? null,
     twoStep: row.viewerId ? undefined : row.twoStep,
     // Someone looking as this person isn't asked to change their password.
-    mustChangePassword: row.viewerId || anyoneLocally ? false : row.mustChangePassword,
+    mustChangePassword: row.viewerId ? false : row.mustChangePassword,
     channel:
       row.channelCode && row.channelName
         ? { code: row.channelCode, name: row.channelName, division: row.channelDivision ?? null }
@@ -221,6 +240,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
         : null,
     reportsTo: row.bossName ? { name: row.bossName, title: row.bossTitle } : null,
     viewedBy: row.viewerId ? { id: row.viewerId, name: row.viewerName ?? "", role: row.viewerRole ?? "" } : null,
+    acting: actingOf(row),
+    sessionId: row.sessionId,
   };
 }
 

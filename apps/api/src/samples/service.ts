@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { keepFile } from "../files/store";
 import type { IncomingFile } from "../files/store";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
@@ -23,9 +23,10 @@ import { notify } from "../notify/service";
 import type { Me, Role, SampleKind, SampleLineInput, SamplesOfPerson, TeamSamples } from "../types";
 
 /** Who sends samples out of the warehouses. */
-export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch", "admin"];
-/** Backup deciders (the old CRM's owners and admins). */
-const BACKUP_ROLES: readonly Role[] = ["ceo", "admin"];
+export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch"];
+/** Who decides when the rep's lead can't (the old CRM's owners and admins did): Management, since
+ *  the CEO looks and the Admin acts only through an account (PLAN 35). */
+const BACKUP_ROLES: readonly Role[] = ["management"];
 /** Who sees every rep's samples. */
 const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory", "dispatch"];
 
@@ -430,7 +431,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
       countedSamples: Boolean(moves?.countedSamples),
       countedGifts: Boolean(moves?.countedGifts),
     },
-    can: { ask: own && FIELD_ROLES.includes(me.role) && !me.viewedBy },
+    can: { ask: own && FIELD_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 

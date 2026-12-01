@@ -1,13 +1,13 @@
 // Payroll, HR's work, one a month (the 1st to the last day): each month's payslips are worked out
 // from the DTR as it stands (attendance, leave, forms), so a day HR puts right shows on the slip at
 // once. HR adds its own lines (a loan, a cash advance, a correction) and, once the month has ended,
-// releases it: the payslips are frozen as they were and each person reads their own. The CEO and
+// sends it to the CEO, whose yes releases it (1 Dec, hr/approvals.ts): the payslips are frozen as they were and each person reads their own. The CEO and
 // the Admin read the register; nobody else sees anyone's pay. The arithmetic is src/hr/pay-rules.ts.
 
 import { sql } from "drizzle-orm";
 import { ownCompanyName } from "../companies/context";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -120,7 +120,7 @@ async function employeesIn(db: Runner, month: PayMonth): Promise<Employee[]> {
         e.no_pagibig as "noPagibig", e.no_tax as "noTax", e.bank_name as "bankName",
         e.bank_account as "bankAccount"
       from employee e join person p on p.id = e.person_id
-      where p.role <> 'admin' and e.hire_date <= ${month.to}::date
+      where p.role not in ('admin', 'ceo') and e.hire_date <= ${month.to}::date
         and (e.status = 'active' or (e.left_on is not null and e.left_on >= ${month.from}::date))
       order by p.name`,
   );
@@ -370,7 +370,7 @@ export async function payrollMonth(db: Database, me: Me, key: string): Promise<P
   const { slips, noSalary } = released
     ? { slips: released, noSalary: [] as Employee[] }
     : await workOut(db, month);
-  const writer = HR_WRITE_ROLES.includes(me.role) && !me.viewedBy;
+  const writer = HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me);
   const whyNotRelease =
     period.status === "released"
       ? null
@@ -382,6 +382,12 @@ export async function payrollMonth(db: Database, me: Me, key: string): Promise<P
           ? "Nobody here has a salary on record."
           : null;
   const next = payMonthByKey(shiftMonth(key, 1)) as PayMonth;
+  // Sent to the CEO and waiting for the yes (1 Dec, hr/approvals.ts).
+  const [withCeo] = await rows<{ id: number; askedBy: string; askedAt: string }>(
+    db,
+    sql`select r.id::int as id, p.name as "askedBy", r.asked_at::text as "askedAt"
+      from pay_release_ask r join person p on p.id = r.asked_by where r.month = ${key} and r.status = 'waiting'`,
+  );
   return {
     ...period,
     slips,
@@ -389,8 +395,9 @@ export async function payrollMonth(db: Database, me: Me, key: string): Promise<P
     totals: totalsOf(slips),
     can: {
       adjust: writer && period.status !== "released",
-      release: writer && period.status === "ready" && slips.length > 0,
+      release: writer && period.status === "ready" && slips.length > 0 && !withCeo,
     },
+    withCeo: withCeo ?? null,
     whyNotRelease: writer ? whyNotRelease : null,
     before: shiftMonth(key, -1),
     after: next.from <= today ? next.key : null,
@@ -405,7 +412,7 @@ export async function addAdjustment(
   input: PayAdjustmentInput,
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "change payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const month = monthOrRefuse(key);
   const label = clean(input.label);
   if (!label) throw new Refusal(400, "invalid", "Name the line (cash advance, loan…).", "label");
@@ -442,7 +449,7 @@ export async function addAdjustment(
 
 export async function removeAdjustment(db: Database, me: Me, id: number): Promise<void> {
   allow(me, HR_WRITE_ROLES, "change payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   await db.transaction(async (tx) => {
     const [line] = await rows<{ month: string; removed: boolean }>(
       tx,
@@ -460,55 +467,54 @@ export async function removeAdjustment(db: Database, me: Me, id: number): Promis
   });
 }
 
-/** HR releases an ended month: its payslips are frozen and each person is told. */
-export async function releaseMonth(
-  db: Database,
-  me: Me,
-  key: string,
-): Promise<{ people: number; net: number }> {
-  allow(me, HR_WRITE_ROLES, "release payslips");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+/** What a month's release would pay now (HR's ask to the CEO and the CEO's card): refused while the
+ *  month runs, once it is released, or when nobody has a salary. */
+export async function releaseReady(db: Runner, key: string): Promise<{ people: number; net: number }> {
   const month = monthOrRefuse(key);
-  const today = todayManila();
-  if (month.to >= today)
-    throw new Refusal(
-      409,
-      "running",
-      `This month runs to ${shortDay(month.to)}; release it once it has ended.`,
+  if (month.to >= todayManila())
+    throw new Refusal(409, "running", `This month runs to ${shortDay(month.to)}; send it once it has ended.`);
+  const [taken] = await rows<{ id: number }>(db, sql`select id::int as id from pay_run where month = ${key}`);
+  if (taken) throw new Refusal(409, "released", "This month is already released.");
+  const { slips } = await workOut(db, month);
+  if (!slips.length) throw new Refusal(409, "empty", "Nobody here has a salary on record.");
+  const totals = totalsOf(slips);
+  return { people: totals.people, net: totals.net };
+}
+
+/** Releases an ended month (the CEO's yes to HR's ask, hr/approvals.ts, 1 Dec): its payslips are
+ *  frozen as they stand and each person is told. Inside the CEO's transaction. */
+export async function releaseNow(tx: Runner, releasedBy: number, key: string): Promise<{ people: number; net: number }> {
+  const month = monthOrRefuse(key);
+  if (month.to >= todayManila())
+    throw new Refusal(409, "running", `This month runs to ${shortDay(month.to)}; release it once it has ended.`);
+  const [taken] = await rows<{ id: number }>(tx, sql`select id::int as id from pay_run where month = ${key}`);
+  if (taken) throw new Refusal(409, "released", "This month is already released.");
+  const paidOn = await payDay(tx, month);
+  const { slips } = await workOut(tx, month);
+  if (!slips.length) throw new Refusal(409, "empty", "Nobody here has a salary on record.");
+  const totals = totalsOf(slips);
+  const [run] = await rows<{ id: number }>(
+    tx,
+    sql`insert into pay_run (month, period_from, period_to, pay_day, people, gross, deductions, net, employer, released_by)
+      values (${key}, ${month.from}::date, ${month.to}::date, ${paidOn}::date,
+        ${totals.people}, ${totals.gross}, ${totals.deductions}, ${totals.net}, ${totals.employer}, ${releasedBy})
+      returning id::int as id`,
+  );
+  for (const slip of slips)
+    await tx.execute(
+      sql`insert into payslip (run_id, month, person_id, company, gross, net, tax, slip)
+        values (${run?.id}, ${key}, ${slip.person.id}, ${slip.person.company}, ${slip.gross}, ${slip.net},
+          ${slip.deductions.find((one) => one.key === "tax")?.amount ?? 0}, ${JSON.stringify(slip)}::jsonb)`,
     );
-  return db.transaction(async (tx) => {
-    const [taken] = await rows<{ id: number }>(
-      tx,
-      sql`select id::int as id from pay_run where month = ${key}`,
-    );
-    if (taken) throw new Refusal(409, "released", "This month is already released.");
-    const paidOn = await payDay(tx, month);
-    const { slips } = await workOut(tx, month);
-    if (!slips.length) throw new Refusal(409, "empty", "Nobody here has a salary on record.");
-    const totals = totalsOf(slips);
-    const [run] = await rows<{ id: number }>(
-      tx,
-      sql`insert into pay_run (month, period_from, period_to, pay_day, people, gross, deductions, net, employer, released_by)
-        values (${key}, ${month.from}::date, ${month.to}::date, ${paidOn}::date,
-          ${totals.people}, ${totals.gross}, ${totals.deductions}, ${totals.net}, ${totals.employer}, ${me.id})
-        returning id::int as id`,
-    );
-    for (const slip of slips)
-      await tx.execute(
-        sql`insert into payslip (run_id, month, person_id, company, gross, net, tax, slip)
-          values (${run?.id}, ${key}, ${slip.person.id}, ${slip.person.company}, ${slip.gross}, ${slip.net},
-            ${slip.deductions.find((one) => one.key === "tax")?.amount ?? 0}, ${JSON.stringify(slip)}::jsonb)`,
-      );
-    await notify(tx, {
-      to: slips.map((one) => one.person.id),
-      kind: "payslip",
-      title: `Your payslip for ${monthLabel(month)} is out`,
-      body: `Paid ${shortDay(paidOn, true)}`,
-      link: `/me/payslips/${key}`,
-      key: `payslip:${key}`,
-    });
-    return { people: totals.people, net: totals.net };
+  await notify(tx, {
+    to: slips.map((one) => one.person.id),
+    kind: "payslip",
+    title: `Your payslip for ${monthLabel(month)} is out`,
+    body: `Paid ${shortDay(paidOn, true)}`,
+    link: `/me/payslips/${key}`,
+    key: `payslip:${key}`,
   });
+  return { people: totals.people, net: totals.net };
 }
 
 /** A person's own released payslips, newest first. */

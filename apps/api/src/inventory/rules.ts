@@ -17,15 +17,15 @@ export const buyerLabel = (key: string) =>
   BUYER_TYPES.find((type) => type.key === key)?.label ?? key;
 
 /** Who receives, moves and counts stock, and posts stock news. */
-export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch", "admin"];
+export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch"];
 /** Who adds a medicine or changes its details. */
-export const CATALOGUE_ROLES: readonly Role[] = ["inventory", "admin"];
+export const CATALOGUE_ROLES: readonly Role[] = ["inventory"];
 /** Who buys: suppliers and purchases. */
-export const PURCHASE_ROLES: readonly Role[] = ["inventory", "admin"];
+export const PURCHASE_ROLES: readonly Role[] = ["inventory"];
 /** Who sees what a medicine cost to land, and so the margin. Sellers never do. */
 export const COST_ROLES: readonly Role[] = ["inventory", "management", "finance", "ceo", "admin"];
 /** Who changes prices and promos. */
-export const PRICE_ROLES: readonly Role[] = ["management", "ceo", "admin"];
+export const PRICE_ROLES: readonly Role[] = ["management", "ceo"];
 /** Who never looks at the stock (26 Nov): HR's work is people, leave and pay, not medicines. */
 export const NO_STOCK_ROLES: readonly Role[] = ["hr"];
 

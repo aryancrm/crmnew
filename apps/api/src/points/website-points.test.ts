@@ -168,7 +168,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["jane", "sarla", "naresh", "fiona", "marco"]) {
+  for (const name of ["admin", "jane", "sarla", "naresh", "fiona", "marco"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -178,11 +178,11 @@ beforeAll(async () => {
   }
   secret = (
     (await (
-      await post("naresh", "/api/channels/website", { name: "2MG website", site: SITE })
+      await post("admin", "/api/channels/website", { name: "2MG website", site: SITE })
     ).json()) as { secret: string }
   ).secret;
   expect(
-    (await post("naresh", "/api/settings/points", { enabled: true, rateBps: 1000 })).status,
+    (await post("admin", "/api/settings/points", { enabled: true, rateBps: 1000 })).status,
   ).toBe(200);
 });
 

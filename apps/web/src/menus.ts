@@ -8,6 +8,7 @@ import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
   ArrowLeftRight,
+  BadgeCheck,
   BookOpen,
   Briefcase,
   LayoutDashboard,
@@ -17,7 +18,6 @@ import {
   Landmark,
   ListTree,
   Lock,
-  Link2,
   Banknote,
   BarChart3,
   BellRing,
@@ -50,6 +50,7 @@ import {
   Megaphone,
   MessagesSquare,
   NotebookPen,
+  KeyRound,
   Network,
   PackageCheck,
   PackageX,
@@ -100,7 +101,6 @@ export type Badge =
   | "refunds"
   | "dispatch"
   | "inbox"
-  | "orgRequests"
   | "important"
   | "updates"
   | "leave"
@@ -108,6 +108,8 @@ export type Badge =
   | "refills"
   | "latePayments"
   | "signUps"
+  // The CEO's approvals where money moves (1 Dec).
+  | "payApprovals"
   // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5); and
   // the checked ones for Management to credit (29 Nov, R6).
   | "returnsToCheck"
@@ -641,7 +643,10 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        reportsApp,
+        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        me.role === "admin"
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          : reportsApp,
       ]
     : [];
 
@@ -1701,12 +1706,23 @@ function ownDesk(me: Me): Space {
         ...desk([
           { ...home, label: "People", icon: Users },
           { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
           { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
           { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
+          // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
+          { to: "/people", label: "Org chart", icon: Network },
+          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+          { to: "/hr/channels", label: "Channels", icon: Radio },
+          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1783,11 +1799,15 @@ function ownDesk(me: Me): Space {
                   // Who heads and manages what is said in one place, the Company tree above (Aryan,
                   // 22 Nov: "the same thing is repeated in many places; it must be in one"): the
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
-                  // has the same chart ("Org chart") and every team ("Every team"); Channels stays
-                  // the Admin's page.
-                  // The month's calendar where the CEO marks the company's holidays (Aryan, 29 Nov:
-                  // "let the CEO or the Admin mark the month's holidays on a calendar").
-                  { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+                  // has the same chart ("Org chart") and every team ("Every team"); Channels is
+                  // HR's page (30 Nov).
+                  { to: "/company/map", label: "Map", icon: MapPin },
+                  { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+                  // The people at a glance, and the CEO's yes where money moves (1 Dec): HR prepares.
+                  { to: "/people-overview", label: "People", icon: Users },
+                  { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
+                  // Which Management person approves which Division's orders: the CEO's (1 Dec).
+                  { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
@@ -1870,23 +1890,12 @@ function adminPanel(me: Me): Space {
     groups: [
       {
         items: [
-          { to: "/", label: "Channels", icon: Network },
-          // The same tree the CEO has: who is under whom, changed from a box's panel.
-          { to: "/company/sales", label: "Company tree", icon: Network },
-          { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/people", label: "Teams & people", icon: Users },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          {
-            to: "/people?tab=requests",
-            label: "Asks for people",
-            icon: UserPlus,
-            badge: "orgRequests",
-          },
-          { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/targets", label: "Targets", icon: Target },
-          // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
-          { to: "/admin/zoho-sellers", label: "Old customers to seats", icon: Link2 },
+          // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
+          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
+          // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
+          // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
+          // which Division and the targets are the CEO's business rules.
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
@@ -1897,8 +1906,6 @@ function adminPanel(me: Me): Space {
         title: "Company",
         items: [
           { to: "/settings", label: "Company details", icon: Building2 },
-          // The month's calendar: the Admin marks the company's holidays (Aryan, 29 Nov).
-          { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
@@ -1910,7 +1917,6 @@ function adminPanel(me: Me): Space {
     ],
   };
 }
-const ADMIN_PANEL_PATHS = ["/people"];
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
@@ -1918,10 +1924,8 @@ export function spaceFor(me: Me, pathname: string): Space {
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
-  if (me.role === "ceo")
-    return under(pathname, ADMIN_PANEL_PATHS)
-      ? { ...adminPanel(me), back: { to: "/", label: `Back to ${me.roleLabel}` } }
-      : desk;
+  // The CEO sees the business (docs/PLAN.md 34): its own sidebar everywhere, the chart read only.
+  if (me.role === "ceo") return desk;
   // A page the person's own sidebar lists (Management's "Medicines & stock", say) keeps that
   // sidebar: following one's own link never swaps the menu for another app's.
   const listed = desk.groups.some((group) =>

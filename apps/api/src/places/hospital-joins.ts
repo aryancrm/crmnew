@@ -24,9 +24,9 @@ function hospitalOrRefuse(code: string) {
   return hospital;
 }
 
-/** The CEO, Management and the Admin join anywhere; a business's head in the places his business holds. */
+/** The CEO and Management join anywhere (the Admin only through an account, PLAN 35); a business's head in the places his business holds. */
 async function mayJoin(db: Database, me: Me, town: string): Promise<boolean> {
-  if (me.role === "ceo" || me.role === "management" || me.role === "admin") return true;
+  if (me.role === "ceo" || me.role === "management") return true;
   if (me.role !== "manager" && me.role !== "team_lead") return false;
   const business = await businessOfPlace(db, town);
   return business !== null && (await ledUnits(db, me)).includes(business);

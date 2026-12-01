@@ -4,7 +4,7 @@
 import type { Role } from "../people/roles";
 
 /** Who packs, ships and marks delivered. */
-export const DISPATCH_ROLES: readonly Role[] = ["dispatch", "admin"];
+export const DISPATCH_ROLES: readonly Role[] = ["dispatch"];
 /** Who reads Dispatch's lists (shipments). */
 export const DISPATCH_READ_ROLES: readonly Role[] = [
   "dispatch",

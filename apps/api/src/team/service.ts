@@ -36,7 +36,9 @@ import { AGENCY_SHORT } from "../online/journey";
 import { agencyOfOrderSql, agencyOwedSql, awaitingCheckSql, notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
-const WHOLE: Role[] = ["ceo", "admin"];
+// HR builds the chart, so it reads the whole company's tree too (1 Dec: its Org chart is the
+// Company tree, changed with "Edit positions").
+const WHOLE: Role[] = ["ceo", "admin", "hr"];
 
 const OPEN = sql`o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped')`;
 

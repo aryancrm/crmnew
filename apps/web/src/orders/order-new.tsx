@@ -1151,7 +1151,7 @@ export function OrderNew({
 
   // The field says why there is no proof of payment on any order (the hub's rule; Management
   // doesn't). A customer on credit or cash on delivery starts as "on payment terms".
-  const asksProof = !management && !(me && ["management", "admin"].includes(me.role));
+  const asksProof = !management && me?.role !== "management";
   const proofMissing = asksProof && !papers.payment_proof;
   // Why there is no slip, by the order's own terms unless the seller says otherwise (29 Nov, the walk:
   // a cash-on-delivery order still asked for a proof of payment or a reason; Finance's step says it

@@ -109,7 +109,7 @@ export function DispatchStep({
       )}
       <div className="flex flex-wrap gap-2">
         {me &&
-          ["dispatch", "admin", "management"].includes(me.role) &&
+          ["dispatch", "management"].includes(me.role) &&
           ["ready_for_dispatch", "packing", "shipped"].includes(order.status) && (
             <Link
               to={`/orders/${order.id}/address`}
@@ -138,12 +138,12 @@ export function DispatchStep({
             <Undo2 size={16} aria-hidden="true" /> Didn't reach the customer
           </Button>
         )}
-        {order.deliveryMethod === "courier" && me && ["dispatch", "admin"].includes(me.role) && (
+        {order.deliveryMethod === "courier" && me?.role === "dispatch" && (
           <Button onClick={() => ask("tracking")}>
             {order.tracking ? "Change tracking" : "Add tracking"}
           </Button>
         )}
-        {left && me && ["dispatch", "admin", "management"].includes(me.role) && (
+        {left && me && ["dispatch", "management"].includes(me.role) && (
           <Link
             to={`/orders/${order.id}/receipt`}
             className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-hover"

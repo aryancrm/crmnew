@@ -33,7 +33,7 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { shortPeso } from "../ceo";
 import { Choices, FIELD, Label } from "../mr/parts";
 import { Crumbs, StatePill } from "../record";
@@ -173,7 +173,7 @@ export function DoctorMaster({
   const action = useAction();
   const master = data.doctor as CustomerDoctor;
   const { customer, can, totals } = data;
-  const looking = Boolean(me?.viewedBy);
+  const looking = lookingOnly(me);
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [profile, setProfile] = useState(false);
@@ -1435,7 +1435,7 @@ function DetailsFold({ data, field }: { data: CustomerPage; field: ClientPage | 
               ))}
           </dl>
         )}
-        <FilesPanel customerId={data.customer.id} kind={data.customer.kind} canAdd={data.can.add && !me?.viewedBy} />
+        <FilesPanel customerId={data.customer.id} kind={data.customer.kind} canAdd={data.can.add && !lookingOnly(me)} />
       </div>
     </Fold>
   );

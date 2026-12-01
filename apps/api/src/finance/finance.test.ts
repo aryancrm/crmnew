@@ -256,10 +256,11 @@ describe("an advance order", () => {
     expect(back.events.at(-1)?.message).toBe("Proof of payment added: back with Finance to check.");
   });
 
-  it("the Admin's own order waits for Management (22 Nov), then ships from the default warehouse and waits for Finance", async () => {
-    const placed = (await (
-      await post("admin", "/api/orders", { customerId: hospital, items: [line()] })
-    ).json()) as { id: number };
+  it("a MedRep's order waits for Management, then ships from the default warehouse and waits for Finance; the Admin places none (PLAN 35)", async () => {
+    expect((await post("admin", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
+    const response = await post("ryan", "/api/orders", { customerId: hospital, items: [line()] });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const placed = (await response.json()) as { id: number };
     expect((await order("fiona", placed.id)).order.status).toBe("pending_approval");
     expect((await post("sarla", await ticked(db, `/api/orders/${placed.id}/approve`))).status).toBe(200);
     const own = await order("fiona", placed.id);

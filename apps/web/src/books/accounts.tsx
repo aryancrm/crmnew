@@ -11,7 +11,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState, NoResults } from "../no-results";
 import { kindInfo, zDate, zMoney } from "./kinds";
-import { AccountActiveButton, NewAccountBox, useMayLedger } from "./ledger";
+import { AccountActiveButton, NewAccountBox, useMayWriteLedger } from "./ledger";
 
 /** This CRM's own documents on an account (its invoices, payments… posted by themselves). */
 const CRM_KIND: Record<string, string> = {
@@ -61,7 +61,7 @@ function ChartOfAccounts() {
     placeholderData: keepPreviousData,
   });
   const data = query.data;
-  const mayLedger = useMayLedger();
+  const mayLedger = useMayWriteLedger();
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex h-full flex-col">
@@ -138,7 +138,7 @@ function AccountPage({ id }: { id: number }) {
     placeholderData: keepPreviousData,
   });
   const a = query.data;
-  const mayLedger = useMayLedger();
+  const mayLedger = useMayWriteLedger();
   if (!a) return <p className="p-6 text-[#6c718a]">{query.isError ? query.error.message : "Loading…"}</p>;
   const last = Math.max(1, Math.ceil(a.total / a.perPage));
   return (

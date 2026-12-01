@@ -17,9 +17,9 @@ import { zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 
 export const BOOK_ROLES = {
-  order: ["inventory", "admin"],
-  bill: ["inventory", "finance", "admin"],
-  pay: ["finance", "admin"],
+  order: ["inventory"],
+  bill: ["inventory", "finance"],
+  pay: ["finance"],
 } as const;
 export function useMay() {
   const role = useMe().data?.role ?? "";

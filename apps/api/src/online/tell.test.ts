@@ -67,7 +67,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
+  for (const name of ["admin", "ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,7 +76,7 @@ beforeAll(async () => {
     cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
   }
   await ok(
-    await post("naresh", "/api/channels/email", {
+    await post("admin", "/api/channels/email", {
       address: "info@2mg.test",
       password: "app-password",
       imapHost: "imap.gmail.com",

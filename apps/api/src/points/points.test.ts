@@ -120,7 +120,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["jane", "sarla", "naresh", "fiona", "marco"]) {
+  for (const name of ["admin", "jane", "sarla", "naresh", "fiona", "marco"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -148,7 +148,7 @@ describe("earning", () => {
       (await post("jane", "/api/settings/points", { enabled: true, rateBps: 1000 })).status,
     ).toBe(403);
     expect(
-      (await post("naresh", "/api/settings/points", { enabled: true, rateBps: 1000 })).status,
+      (await post("admin", "/api/settings/points", { enabled: true, rateBps: 1000 })).status,
     ).toBe(200);
 
     const { orderId, invoiceId } = await delivered(await readyCase("0917 333 4444"));
@@ -174,20 +174,23 @@ describe("earning", () => {
     expect(entries).toHaveLength(4);
   });
 
-  it("lists the accounts and lets the Admin or the CEO adjust one, never below zero", async () => {
+  it("lists the accounts and lets the Online desk adjust one, never below zero; the CEO reads (PLAN 35)", async () => {
     const list = await read<PointsList>("jane", "/api/points?q=3334444");
     expect(list.accounts).toHaveLength(1);
     expect(list.accounts[0]?.phone).toMatch(/4444$/);
-    expect(list.can.adjust).toBe(false);
+    // A customer's points are the Online desk's work; the Admin acts through its account (PLAN 35).
+    expect(list.can.adjust).toBe(true);
     const id = list.accounts[0]?.id as number;
+    for (const who of ["naresh", "admin"])
+      expect(
+        (await post(who, `/api/points/${id}/adjust`, { points: 10, reason: "Goodwill" })).status,
+        who,
+      ).toBe(403);
     expect(
       (await post("jane", `/api/points/${id}/adjust`, { points: 10, reason: "Goodwill" })).status,
-    ).toBe(403);
-    expect(
-      (await post("naresh", `/api/points/${id}/adjust`, { points: 10, reason: "Goodwill" })).status,
     ).toBe(200);
     expect(
-      (await post("naresh", `/api/points/${id}/adjust`, { points: -100000, reason: "Oops" }))
+      (await post("jane", `/api/points/${id}/adjust`, { points: -100000, reason: "Oops" }))
         .status,
     ).toBe(400);
     const detail = await read<PointsAccountDetail>("naresh", `/api/points/${id}`);
@@ -195,7 +198,7 @@ describe("earning", () => {
       kind: "adjust",
       points: 10,
       note: "Goodwill",
-      by: "Naresh",
+      by: "Jane",
     });
   });
 });
@@ -270,7 +273,7 @@ describe("the quotation", () => {
 
     expect(
       (
-        await post("naresh", "/api/channels/email", {
+        await post("admin", "/api/channels/email", {
           address: "info@2mg.test",
           password: "x",
           imapHost: "imap.gmail.com",

@@ -6,6 +6,7 @@
 //
 // Ryan earns ₱31,300 a month: a day is ₱1,200 and an hour ₱150, so every line reads by hand.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
@@ -82,6 +83,7 @@ beforeAll(async () => {
   expect(
     (await send("helen", `/api/hr/people/${ids.ryan}`, { salary: 3_130_000 }, "PATCH")).status,
   ).toBe(200);
+  await approveAllPay(app, cookies.naresh as string);
   const ryan = ids.ryan as number;
   for (let at = month.from; at <= month.to; at = addDays(at, 1)) {
     const weekday = new Date(`${at}T00:00:00Z`).getUTCDay();
@@ -178,6 +180,7 @@ describe("a payslip month's inputs", () => {
   it("keeps a released month as it was: nothing recomputed", async () => {
     const before = await ryanSlip();
     expect((await send("helen", `/api/hr/payroll/${past}/release`)).status).toBe(200);
+    await approveAllPay(app, cookies.naresh as string);
     await db.execute(sql`delete from attendance where person_id = ${ids.ryan} and day = ${W[8]}::date`);
     await db.execute(sql`update hr_form set status = 'revoked' where person_id = ${ids.ryan}`);
     const after = await ryanSlip();

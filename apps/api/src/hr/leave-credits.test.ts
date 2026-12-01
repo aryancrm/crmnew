@@ -3,6 +3,7 @@
 // two days of sick leave need one), a second approver (the first to decide wins), revoking approved
 // leave (kept, its days back) and the year-end report of VL to convert.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
@@ -83,10 +84,11 @@ beforeAll(async () => {
       (await send("helen", `/api/hr/people/${ids[who]}`, { classification: "regular", salary: 3_130_000 }, "PATCH"))
         .status,
     ).toBe(200);
+  await approveAllPay(app, cookies.naresh as string);
 });
 
 describe("credits HR adjusts", () => {
-  it("adds and takes off days with a reason, in half days; only HR and the Admin", async () => {
+  it("adds and takes off days with a reason, in half days; only HR", async () => {
     const path = `/api/hr/people/${ids.ryan}/credits`;
     expect((await send("helen", path, { year, kind: "vl", days: 2.5 })).status).toBe(400);
     expect((await send("helen", path, { year, kind: "vl", days: 0.3, reason: "x" })).status).toBe(400);
@@ -96,7 +98,9 @@ describe("credits HR adjusts", () => {
     expect(
       (await send("helen", path, { year, kind: "vl", days: 2.5, reason: "Carried from the old tracker" })).status,
     ).toBe(200);
-    expect((await send("admin", path, { year, kind: "sl", days: -1, reason: "Used before the CRM" })).status).toBe(200);
+    // HR's alone now (docs/PLAN.md 34): the Admin only by acting through HR's account.
+    expect((await send("admin", path, { year, kind: "sl", days: -1, reason: "Used before the CRM" })).status).toBe(403);
+    expect((await send("helen", path, { year, kind: "sl", days: -1, reason: "Used before the CRM" })).status).toBe(200);
     const credits = await read<LeaveCredits>("naresh", `${path}?year=${year}`);
     expect(credits.can.adjust).toBe(false);
     expect(credits.vl).toMatchObject({ opening: 10, adjusted: 2.5, allotted: 12.5, left: 12.5 });

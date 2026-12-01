@@ -8,7 +8,7 @@ import { CalendarClock, LogIn, LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { StartWorkingDialog } from "../mr/home";
 import { useFieldRep, useMrMe } from "../mr/parts";
 import { Donut } from "../team/charts";
@@ -102,7 +102,7 @@ export function MyDayButton() {
   const data = query.data;
   if (!me || !data) return null;
   const day = data.today;
-  const looking = Boolean(me.viewedBy);
+  const looking = lookingOnly(me);
   const run = (path: string) =>
     action.run(async () => {
       await api(path, { body: {} });

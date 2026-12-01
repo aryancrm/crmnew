@@ -53,7 +53,6 @@ import { counted, exactPeso, shortPeso } from "../ceo";
 import { took } from "../desk/speed";
 import { dayHeading, PRIMARY_SM } from "../look";
 import { span, waited } from "../orders/parts";
-import { AskForPersonDialog } from "../org/areas-requests";
 import { lookAs } from "../shell";
 import { Bars, DayBars, Donut, Ring, Spark } from "./charts";
 import { DeskWork } from "./desk-work";
@@ -671,12 +670,6 @@ export function MyTeamPage() {
   const [allHqs, setAllHqs] = useState<{ before: boolean | null } | null>(null);
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
-  // "Your asks for people" (To decide) opens the ask box, which lists what was asked and where it
-  // stands; it opened the company's teams page, which a lead may not see (28 Nov).
-  const askedFor = params.get("ask");
-  const [asking, setAsking] = useState<"seat" | "region" | "area" | null>(
-    askedFor === "seat" || askedFor === "region" || askedFor === "area" ? askedFor : null,
-  );
   // The chart: boxes of teams (a big view), or every person (a team's own view).
   const [chartAll, setChartAll] = useState<boolean | null>(null);
   const navigate = useNavigate();
@@ -874,32 +867,6 @@ export function MyTeamPage() {
               <UserPlus className="size-4" /> Change its people
             </Link>
           )}
-          {(me?.role === "team_lead" || me?.role === "manager") && (
-            <div className="inline-flex h-9 overflow-hidden rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm">
-              <span className="flex items-center gap-1.5 border-r border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-500">
-                <Plus className="size-3.5" /> Ask for
-              </span>
-              {(
-                [
-                  ["seat", "Person", UserPlus],
-                  ["region", "Region", Network],
-                  ["area", "Area", MapPin],
-                ] as const
-              )
-                // In map mode a new area is a split on the Territory Map (the HQ switch, 30 Nov).
-                .filter(([key]) => !(key === "area" && areasByMap))
-                .map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setAsking(key)}
-                  className="flex items-center gap-1.5 border-r border-slate-100 px-2.5 last:border-r-0 hover:bg-emerald-50 hover:text-emerald-800"
-                >
-                  <Icon className="size-4" /> {label}
-                </button>
-              ))}
-            </div>
-          )}
           <Link
             to="/targets"
             className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
@@ -944,7 +911,6 @@ export function MyTeamPage() {
           ) : null}
         </p>
       )}
-      {asking && <AskForPersonDialog kind={asking} onClose={() => setAsking(null)} />}
       <RangePicker />
 
       {/* A team that moves orders (Management, Finance, Dispatch, Inventory) by its desk work; an

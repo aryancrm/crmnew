@@ -139,7 +139,7 @@ export async function deskTeam(db: Database, me: Me, desk: DutyDesk): Promise<De
   return {
     desk,
     people,
-    canStart: [desk, "admin"].includes(me.role),
+    canStart: me.role === desk,
     waiting: waiting?.all ?? 0,
     unassigned: waiting?.unassigned ?? 0,
   };
@@ -148,7 +148,7 @@ export async function deskTeam(db: Database, me: Me, desk: DutyDesk): Promise<De
 /** Start or Stop for one of the desk's people, pressed on the common screen. Stopping puts their
  *  open orders back to be shared among those still started. */
 export async function startPerson(db: Database, me: Me, desk: DutyDesk, personId: number, on: boolean): Promise<void> {
-  if (![desk, "admin"].includes(me.role)) throw new Refusal(403, "not_allowed", `Only ${WORDS[desk]} starts people here.`);
+  if (me.role !== desk) throw new Refusal(403, "not_allowed", `Only ${WORDS[desk]} starts people here.`);
   await db.transaction(async (tx) => {
     const [who] = await rows<{ name: string }>(
       tx,
@@ -258,7 +258,7 @@ export async function deskStandIn(db: Database, me: Me, method: string, path: st
 
 /** Finance's own "I'll take it" / "Take over" / "Let go" on one order (Management's is handleOrder). */
 export async function takeFinanceOrder(db: Database, me: Me, orderId: number, release: boolean): Promise<void> {
-  if (!["finance", "admin"].includes(me.role)) throw new Refusal(403, "not_allowed", "Only Finance takes an order here.");
+  if (me.role !== "finance") throw new Refusal(403, "not_allowed", "Only Finance takes an order here.");
   await db.transaction(async (tx) => {
     const [order] = await rows<{ code: string; atDesk: boolean; by: number | null; name: string | null }>(
       tx,

@@ -283,13 +283,13 @@ describe("PAP's menu (Aryan, 29 Nov: PAP only brings orders by a guarantee lette
     }
   });
 
-  it("leaves the CEO's and the Admin's Holidays a press away (29 Nov: they mark the month's holidays)", () => {
-    for (const role of ["ceo", "admin"] as const) {
-      const space = spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/");
-      const links = allItems(space.groups.flatMap((group) => group.items)).filter((one) => one.to === "/hr/holidays");
-      // Once: the CEO's HR app folder doesn't say it again.
-      expect(links.map((one) => one.label), role).toEqual(["Holidays"]);
-    }
+  it("keeps Holidays HR's to mark (1 Dec: HR only; the Admin acts through HR's account)", () => {
+    const linksOf = (role: "ceo" | "admin" | "hr") =>
+      allItems(spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/").groups.flatMap((group) => group.items))
+        .filter((one) => one.to === "/hr/holidays")
+        .map((one) => one.label);
+    expect(linksOf("hr")).toEqual(["Holidays"]);
+    expect(linksOf("admin")).toEqual([]);
   });
 
   it("leaves every other MedRep's Create New Order where it was", () => {

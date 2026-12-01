@@ -2873,6 +2873,145 @@ screen signs out after 15 minutes idle (the sign-in resets it).
 - The order journey draws the Guarantee letter and Senior/PWD lanes on every order: keep or show only the order's
   own lane?
 
+## 34. Admin, HR and the CEO: who does what, acting through an account, the log, one org chart (plan, 29 Nov 2026, on the `hr` branch)
+
+The backend developer, 29 Nov: "Admin with the authentication, security, and the system's technical processes; HR holds people
+and employee IDs and things inside the system because they are the one handling it"; the CEO sees things inside the business.
+
+**Who does what**
+- **Admin**: sign-in, security and the system's technical side. Makes each **account as an empty shell** (a login, its password,
+  two-step sign-in), blocks and unlocks accounts, ends sessions, sees who signed in from where; the company's details, online
+  pages and mail, the desks' shared password, data checks, slow screens, the companies on the server; reads the whole log.
+  Does no people work as itself.
+- **HR**: the people and everything about them inside the system. Adds the person with their **employee ID**, **pairs** them
+  with an account shell (and hands an account from one person to another), gives the **position and the place in the
+  hierarchy** by the org chart, and is the **only one who builds teams and seats**; moves, leavers, coming back, records,
+  attendance, leave, payroll, documents.
+- **CEO**: sees the business (reports, figures, the company tree, the log), look only; targets, prices, yes or no on asks
+  for people.
+
+**Acting through an account (the borrowed power)**: "like using the power of HR, borrowed, but still with your identity in it".
+1. The Admin signs in to its own account; on the org tree it opens any account's screen (HR's, Finance's, a MedRep's).
+2. It looks only, as today; a bar says "Admin (name) looking as (account)".
+3. To change something: **Act as (account)** and the Admin's **own password again** (and its two-step code when it has one
+   on). The account's password is never asked.
+4. The acting session ends at the first of: a day; **15 minutes idle** (no press, typing or scroll; the page loading or
+   refreshing itself doesn't count); going back to the Admin's side; signing out or closing the browser. Then it is look only
+   again; acting again asks the password again.
+5. Everything done in it is written with **both names**: done by the Admin, through the account.
+
+**The activity log**: every change and every security event, in one list nobody can change or delete (the Admin neither):
+when (to the second, Manila), who really did it, through which account (or their own), what, on which record (a link),
+before and after, from where (device, IP), and the session it was in. Sign-ins and sign-outs, wrong passwords, two-step on or
+off, every look and every acting session (its start, its end and why). The orders', money's and stock's own logs stay and
+show in the same list. The Admin and the CEO read all of it; HR the lines about people. Filter by person, account, day,
+kind, session; export.
+
+**Two-step sign-in is not required** (29 Nov): it stays each person's own choice, with a reminder that stays (a note on Home
+and in the account menu, a button to turn it on) until they do.
+
+**One org chart**: today the same chart is shown and changed in six places (the Company tree, Teams & people, the old Company
+chart, Vacant seats, HR's Positions, HR's People moves). One **Org chart** page becomes the only place it is changed (HR's,
+or the Admin acting through HR); every other place reads the same chart and only shows it. Dragging works (today it is built
+but switched off, and people and seats can't be dragged): a person onto a vacant seat, a seat to another team (with its
+customers and sales), a team under another, an account onto a person (pairing). Each drop asks its day and reason
+(transfer, promotion, handover) in a short box, is written in the log, and can be undone for a few seconds. Search the whole
+chart; "no seat yet" and new joiners in a side list to drag from; on a phone, a "Move to…" button.
+
+**Order of work**: (1) the activity log, with who and through whom; (2) acting through an account: password again, 15
+minutes idle, a day at most; (3) the split: the Admin's account shells and security, HR's people, employee IDs and the org
+chart, the CEO looking; (4) one org chart with dragging; (5) the two-step reminder; (6) the tests (the 130-person one and
+the acting ones) and this plan kept current.
+
+## 35. Who reaches what, the whole company: the access audit and the fixes (plan, 1 Dec 2026, on the `hr` branch)
+
+A read-only audit of every role, on 1 Dec, covered what the server lets each role do, what each menu shows and what each
+person can do for themselves. It found the split of section 34 only half done in the server: the menus hide things, but
+the server still lets some roles do them. A hidden button is never the guard. This section is the fix, in order.
+
+**Decided (the backend developer, 1 Dec)**
+1. **HR is never Admin or CEO.** Only the Admin starts the HR and CEO accounts (its Create account's starting role, change
+   log 350). HR can't give a seat the role of Admin or CEO, can't change a seat to one, and can't move anyone into one;
+   HR doesn't make logins or passwords at all (the older "add a person with a login" way closes; HR pairs a person with an
+   account the Admin made).
+2. **The Admin does it all, but only through an account.** As itself the Admin keeps sign-in, security and the technical
+   side (section 34). Every business or people change (an order, a payment, a bill, a price, stock, a return, a bid, a
+   person) it makes by viewing as the account whose work it is and acting through it with its own password again, logged
+   with both names. This already works for every account, not only HR's. So the Admin comes off every business "who may
+   change" list in the server: orders (place, approve, decide), Finance (invoice, payments, refunds), Books (purchase
+   orders, bills, supplier payments, journals, locking, bank), Inventory (stock, medicines, prices, requests), Dispatch,
+   customers (add, check, credit), returns, tenders' bid prices, chains' listings, points, the field's rates and plans,
+   samples, desk shifts, the scores' month, and accepting sign-ups (that one becomes HR's: the joiner is a person).
+3. **The CEO looks and makes reports.** The CEO keeps its own few decisions (targets, prices, yes or no on asks for people)
+   and loses every other change: Books (journals, expenses, refunds, locking, the bank), complaints,
+   samples, medicine requests, the area naming, giving places and who approves what. The CEO's app folders show approval
+   lists read only.
+4. **No more desks' shared password: each person opens the desk with their own sign-in.** Today the common password opens
+   Management's, Finance's or Dispatch's screen as the desk's lead, so everything done there is written under the lead,
+   whoever sits there. Instead: the person signs in once with their own login ID; the browser keeps that sign-in (the same
+   kept sign-in as every other app, never read or copied by the screens); the desks they may work at show in their app
+   switcher and open with one press, no second password. The server checks on every call that this person may work at that
+   desk, and writes everything under their own name. Who may work at which desk is HR's to set (their seat, or a desk added
+   to the person). On a shared computer the next person uses the account switcher at the top right; a desk sign-in still
+   ends with the working day. The common password, its Admin panel setting and its sign-in box go once every desk person
+   has their own login. (This replaces Aryan's 27 Nov rule bringing the common password back: Aryan to be told.)
+5. **The Admin is not on the payroll**: a system login. It gets "Me" for leave and forms, no payslip.
+6. **Who approves what is HR's** (it decides who signs off which Division's work, a people setting), on HR's menu; the CEO
+   reads it.
+
+**Private things (recommended, 1 Dec)**
+- **Photos stay open to everyone signed in to the company** (decided 1 Dec): a photo is not private like pay, and the
+  company directory in "Me" shows each person's photo to every employee. Signed-out visitors never see one.
+- **Leave papers**: Management may open any leave's paper (a medical certificate) because of one extra line that lets the
+  Management role through. Management keeps seeing who is on leave and when (it plans the desks) but not the paper; the
+  paper is the person's, their lead's and HR's.
+- **Pay and personal records**: the Admin only looking as someone opens them today. It should not: looking never opens pay
+  or personal records, for anyone; the Admin acting through HR's account does (logged).
+
+**People who leave (recommended)**
+- **The Admin gets Block and Unblock** on Accounts: stops the login at once and ends every open session, the person's own
+  and any where they were viewing as someone. A blocked login can be closed for good (kept, never deleted).
+- **HR's "Leaving" can be set ahead**: HR enters the last day; that night the login is blocked and every session ended by
+  itself, the seats end and the record says left. HR can still do it today for someone who has gone.
+- **Every session goes**, the "viewing as" ones too (today only the person's own go).
+- **The CEO can leave**: the Admin starts the new CEO account; HR marks the old one left. **The last Admin can't be marked
+  left or blocked** while it is the only one.
+
+**Joiners (recommended)**
+- Today an account the Admin made disappears from HR's joiner form once HR opens People: opening People (or anyone opening
+  their profile) gives every account an employee record, and an account with a record no longer counts as empty. Only a
+  person paired by HR gets an employee record; an empty account never does. Accounts that already lost their place get it
+  back. A test opens People between making the account and pairing it.
+- The HR and CEO accounts the Admin starts get their seat from HR's Org chart (fill the seat with that account).
+
+**"Me": every employee's own corner (the employee portal)**
+- Keep: My day (clock in and out), Leave, Forms, Payslips, Documents, Profile, Password, Two-step sign-in.
+- Add: **My attendance** (my month), **My schedule**, the **Holiday calendar**, **Ask HR for a paper** (certificate of
+  employment and the like; HR makes it, it lands in My documents), a **Company directory** (name, position, team, work
+  phone, photo; nothing private) and **Announcements** from HR.
+- The CEO and the Admin get "Me" too (leave, forms, attendance fixes); payslips for the CEO when on the payroll, never for
+  the Admin.
+
+**The menus, one place for each thing**
+- **Admin panel**: Overview, Accounts (with Block), Sign-in history and open sessions, Data checks, Slow screens, the
+  activity log, Online pages & mail, Me. Off it: Calls, the Territory Map, Messages' To decide and Complaints.
+- **HR**: about six folders instead of 18 links: People (joiners, moves, leavers, sign-ups, desks each person works at),
+  Org chart (with Who approves what), Time (attendance, schedules, holidays, fixes), Leave, Pay (payroll, register, rates),
+  Documents & reports.
+- **CEO**: about eight top lines instead of about 24: Home, Reports, Company tree, Targets, Prices, Asks for people, Apps
+  (read only).
+- **Finance** splits in two: Finance (the day's money) and Books (accounting). **Inventory** gets a Home. **Regulatory**
+  gets Complaints in its own menu.
+- **Repeats go**: "Visit reports" and "Visits report" become one; Company → Map goes (the Territory Map stays); Medicines
+  has one name; Samples & gifts one link; the Head of Rx's three customer lists and two refill links become one each; the
+  Books pages that copy Finance's go; old purchases and old suppliers stay only as history, not in a menu.
+
+**Order of work**: (1) the holes: HR never Admin or CEO, the Admin and the CEO off the business change lists, photos, leave
+papers, looking never opens pay; (2) leaving and blocking; (3) the joiner fix; (4) desks opened with one's own sign-in, HR
+setting who works at which desk, then the common password gone; (5) "Me" for everyone, the CEO and the Admin too; (6) the
+menus, Who approves what on HR's; (7) the 130-person test checks every role's changes against this section, and this plan
+kept current.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -4724,5 +4863,19 @@ screen signs out after 15 minutes idle (the sign-in resets it).
 - 1 Dec (340), Aryan: "the same map for everyone, only the person changes; the CEO has a switcher, everyone else sees their own work lit apart; press hospitals, doctors, patients and they come up as pins; press one, its history; press a municipality, who gets it, its sales, its doctors; town names as I zoom; the colours must make the map stand out." **Built** (PLACES-PLAN.md section 12, second round): whose map by role and the CEO's "See the map as"; who gave each area; giving places from the map with Undo; the narrowest place wins on the map; a card for any place pressed; provinces and towns drawn as one zooms; lollipop pins growing in; histories in the panel; brighter colours.
 - 1 Dec (341), Aryan: "put a switch so I show the boss both designs, today's and the new one from my photo; the one he likes becomes final." **Built**: "Design: Today's / Classic" on the Territory Map (PLACES-PLAN.md section 12); Classic colours each place by its person against target, as the old CEO map did, with streets on zoom, a border on hover and the old hover card; no separate Metro Manila box. Also the four colour changes: a lighter wash outside the area, a closer opening, a thin navy outline, two-column figures.
 - 1 Dec (342), night, Aryan going to sleep: "finish it yourself and put it live carefully; answer the questions yourself; Management, Finance, Dispatch, the whole order flow; what is extra, what repeats, what can be automated (e.g. medicine stock); make the flow easy and fast." **Done** (section 33).
-
 - 1 Dec (343), Aryan, before the boss's demo: "the map isn't showing; fill dummy data so it looks full: orders at Management and Finance, some approved and some not; Naresh's Home is empty: sales this month, collected, owed; MedReps here and there, make it colourful; then put it live fast." **Done**: one-time step "2026-12-01 demo-for-the-ceo" (`apps/api/src/demo/ceo-demo.ts`), 2MG only and only while it has no orders: every field seat gets its HQ's places on the map (split by the Admin; the heads move them as they like), December's targets are November's where none was set (seat and person targets, set by the Admin), and 111 orders for 166 demo customers (note "Demo · 1 Dec, for the CEO's walkthrough") are made through the app as the real people, left at every step (Management, on hold, sent back, Finance, packing, on the road, delivered, paid, part paid), some paid in November and four unpaid 40–125 days back for Owed's ageing. Nobody is marked in today by it; no customer has an email or phone, so nobody outside is told. The map: it was there but slow and pale (the whole country "nobody's area" with nobody's places split); unworked land is darker now. Live's refresh of the map page gave a 403 (nginx took /places for a folder): fixed. Found on the way: My KPIs read people's targets, the board reads seats' (both copied); a few medicines are listed twice under one name (the demo takes one).
+- 29 Nov (344), the backend developer: Admin for sign-in, security and the system's technical side; HR for the people, their employee IDs and the org chart (HR only builds teams and seats); the CEO sees the business. The Admin acts through any account with its own password again (15 minutes idle, a day at most), everything logged with both names; two-step sign-in not required, with reminders; one org chart with dragging. Plan in section 33.
+- 29 Nov (345), plan 34 steps 1 and 2 built: **the activity log** (migration 0187; every change, sign-in, refused sign-in, look and acting session, with when, who really did it, through which account, the IP and the browser, the session; never changed or removed; on the Audit as "Sign-ins and acting through accounts") and **acting through an account**: the Admin, looking as any account, presses "Act as …" and types its own password (and its two-step code when on); the bar turns red; 15 minutes without a press, a key or a scroll, a day, Stop acting, going back or signing out end it. The CEO and the leads look only. Every page's look-only check is now one (`lookingOnly`), so acting works on each; a person's own profile, messages, day and location stay theirs.
+- 29 Nov (346), plan 34 steps 3 to 5 built. **The split**: the Admin's new **Accounts** page (Admin panel) makes each account an empty shell (a login and a one-time password, shown once), changes a login, gives a new password, signs an account out everywhere, resets two-step, and opens its screen; HR's **joiner** now picks one of those accounts ("Account the Admin made") and gives it the person, the employee ID and the seat, and types no login or password. **The org chart is HR's alone** (teams, seats, areas, channels, moves, cover, leavers); the CEO says yes or no to asks for people (its yes builds as HR would, with the CEO's name); the CEO and the Admin read the chart. People's records, attendance, leave and pay are HR's and the CEO's to read, HR's to change; the Admin reaches them only by acting through HR's account. Company details, points, online pages and mail are the Admin's alone. Seeds, scripts and an accepted sign-up build the chart as HR would, keeping their own name. **One org chart with dragging** (HR's Org chart, Teams tab): a team onto a team, a seat onto a team, a person (by the name, or from "Signed in, no seat") onto a vacant seat; each drop asks first (a person's move: from which day, why, keep the old seat too) and a team's or seat's move can be undone for 10 seconds. The Company tree is read only for the CEO and the Admin. **The two-step reminder**: a note over every page with "Turn it on" until it is on ("Later" hides it for the day) and a dot on the account button; never required.
+- 30 Nov (347), after the first try of plan 34: the Company tree has the side bar again (its own page, not over the whole screen). The Admin's **Accounts** table has plain column names (User, Role and position, Status, Two-step sign-in, Last sign-in, Created), each row's actions in one "⋯" menu, and pages (10, 25, 50 or 100 rows). **Channels moved to HR's desk** (`/hr/channels`; the old address leads there): adding and changing channels is HR's since the split, so the Admin's page only refused. The Admin's Home is now Accounts.
+- 1 Dec (348), **the Admin's Home is an Overview** (Admin panel → Overview): online now (a session used in the last 15 minutes; a session's last use is now noted at most once a minute), active users today, this week and in 30 days, active accounts, the share with two-step sign-in; sign-ins and refused sign-ins by day and changes saved and people active by day (30 days, from the activity log, so from migration 0187 on); users by role, account status and account security as rings; the most active accounts of the week; the last security events; and the system's health (refused sign-ins today, locked accounts, temporary passwords, never signed in, open sessions and acting, sign-ups waiting, slow answers). Each figure opens its page. The Admin's alone.
+- 1 Dec (349), **one place for each thing**: an account (login, password, two-step, sessions, viewing as the user) is the Admin's, on Accounts only; a person (name, employee ID, position, team, moves, leaving) is HR's, on the Org chart and People; the Company tree is everyone's to read and HR's to change. So the Admin panel no longer lists the Company tree, Who approves what or Targets. **Who approves what** (which Management person approves which Division's orders) and **Targets** are the CEO's business rules: the CEO's alone now (the Admin is refused; it can still act through the CEO's account, logged). Who approves what is its own page (`/approvers`, the CEO's Company folder), no longer a tab of the people page (its old address leads there).
+- 1 Dec (350), **Old customers to seats is gone** from the Admin panel (the page tying each Zoho salesperson name to a seat): customers come in by import. The tie itself stays only inside the setup scripts that use it (loading the target sheet, onboarding a company).
+- 1 Dec (351), **a fresh company's first HR**: a new company has only the Admin, and only HR gives roles and seats, so the Admin's Create account has a **starting role**: none (the usual empty shell HR gives to a person), **HR** or **CEO**. An HR or CEO account works from its first sign-in (after choosing its password), is never an empty shell (not offered to HR's joiners), shows "Not on the org chart yet" until HR seats it (HR drags themselves from "Signed in, no seat" into their seat), and is written on the account's Security list and in the Audit with the Admin's name. No other role can be given by the Admin. Fresh setup: Admin signs in → Create account as HR → HR signs in, places themselves, builds the teams and seats → the Admin makes empty accounts, HR gives them to people.
+- 1 Dec (352), **HR's Org chart is the Company tree**: the Chart tab of HR's Org chart page shows the Company tree's design (tree or org chart, zoom, fit, find, every seat shown) and HR changes it there with "Edit positions"; the older box chart is gone. HR reads the whole company's tree for it (the team board, with its sales figures, as the CEO and the Admin do). The Teams tab (dragging), Areas and Asks for people stay.
+- 1 Dec (353), main brought into the `hr` branch (the Territory Map, the doctor list, the order walk and the rest). Decided: **holidays stay HR's only** (Aryan's 29 Nov rule let the Admin and the CEO mark them too; since the split the Admin marks one by acting through HR's account with its own password, logged), so Holidays is not on the Admin panel or the CEO's Company folder. The split's database step is renumbered 0177 → 0187 (main had its own 0177), kept as run where it already ran. This plan's split section is 34, its change-log lines 343–351, after Aryan's.
+- 1 Dec (354), **HR and the CEO, close but not the same job** (the backend developer: "HR manages all of their data; the CEO approves things and sees the overview"). Decided, option 1: **Asks for people is gone** (a lead asks aloud, the CEO says yes aloud, HR builds it; the activity log keeps who did what; nothing made a login by itself any more). **The CEO approves only where money moves**: a **salary or allowance change** (a new hire's first salary, a record edit and a sheet import too) waits on the record until the CEO's yes; a **month's payroll** is sent by HR ("Send to the CEO to release") and the CEO's yes releases it as it stands then. The CEO approves or sends back with a reason on **Approvals** (Company folder, with a count; To decide lists them too); HR sees each one's answer and can take one back before it. Everything else about people stays HR's alone. **The CEO's People overview** (Company → People): headcount, in today, on leave, vacant seats, joined and left this month, overtime, the last payroll against the one before, what waits for the yes, people by business. **The CEO is outside HR's day**: no time in or out, not in attendance, leave credits, timekeeping or payroll. Migration 0188.
+- 1 Dec (355), **who reaches what, the whole company** (section 35): an audit of every role found the Admin and the CEO still able to change business work in the server, HR able to make a seat Admin or CEO, photos and leave papers too open, leaving not closing every session, and the Admin's new accounts lost from HR's joiner form. Decided: HR is never Admin or CEO (only the Admin starts those accounts); the Admin changes business and people work only by acting through the account, logged; the CEO looks and makes reports; the desks' password is the Admin's. The fixes, "Me" for every employee and the menus' clean-up are planned there, in order.
+- 1 Dec (356), section 35 answered: **the Admin is not on the payroll** ("Me" for leave and forms, no payslip); **who approves what is HR's** (the CEO reads it); **no more desks' shared password**: each person opens Management's, Finance's or Dispatch's desk with their own sign-in, kept by the browser, one press from the app switcher, no second password, everything written under their own name; HR sets who works at which desk. This replaces Aryan's 27 Nov rule bringing the common password back (Aryan to be told).
+- 1 Dec (357), section 35 step 1 built (the holes): **HR never makes anyone the CEO or an Admin** (a seat gives or takes neither role; only an account the Admin started as one sits in such a seat; a filled seat can't turn into one) and **makes no logins** (the Teams page makes the seat and opens HR's New joiner form with an account the Admin made). **The Admin and the CEO are off every business change** in the server and on the screens: only Finance writes the books (and BIR's settings), Inventory buys and answers medicine requests, Management approves orders, returns, customers and doctors' HQs, Dispatch packs, PAP writes guarantee letters, the Online desk works cases; the Admin does any of it by acting through the account, logged. **Sign-ups are HR's** (the alert too), **Who approves what is HR's** (the CEO reads it), **the desks' password is the Admin's alone**. **Looking never opens pay or personal records** (only the Admin acting does); **Management no longer opens leave papers**. Chosen while building (say if wrong): a customer's points are added and adjusted by the Online desk (was the Admin); Management decides samples when the rep's lead can't (was the CEO and the Admin); re-locking a past scores month stays the Admin's (a data lock). Not changed yet, waiting for a word: the CEO still gives places to the businesses on the Territory Map (Aryan's 30 Nov rule). Also: **Add another account** opens the departments first and an added account opens in its own department (the CEO adding HR's login was refused as "no access to CEO"); the developer's one-press list keeps the account in use when adding, so switching works.
+- 1 Dec (358), **no more opening without a password on a developer's computer** (the backend developer, 1 Dec: "this button is for autofill, not auto login... remove it completely"; it reverses change log 249, Aryan's 27 Nov "let me straight in"). The sign-in page's developer list only fills the login ID; the password is typed and Sign in signs in (or adds the account). The account menu: **Switch** on top (the other accounts to open; none yet: Add another account), **Sign out** under Add another account (one account), or **Sign out of all accounts** (several), asked first in a box with a tick box for each account.

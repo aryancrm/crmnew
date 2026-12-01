@@ -1079,7 +1079,8 @@ export function mayOnCase(
   lead: { desk: "online" | "pap"; assignedTo: number | null; originPersonId?: number | null; fromDesk?: boolean },
   need: "read" | "work",
 ): boolean {
-  if (me.role === "admin") return true;
+  // The Admin reads every case; it works one only by acting through the desk's account (PLAN 35).
+  if (me.role === "admin") return need === "read";
   // Whoever the case came to PAP from reads it to the end: the sale is theirs (22 Nov).
   if (need === "read" && lead.originPersonId && lead.originPersonId === me.id) return true;
   if (lead.desk === "pap") {
@@ -1757,12 +1758,12 @@ export async function saveClaim(
 ): Promise<void> {
   // Finance's (22 Nov), or the PAP person's on her own case: she follows the money up after the
   // delivery (Aryan, 26 Nov). What the agency pays Finance still confirms (finance/gl.ts).
-  if (!may(me, ["finance", "admin"])) {
+  if (!may(me, ["finance"])) {
     const [own] = await rows<{ one: number }>(
       db,
       sql`select 1 as one from lead where id = ${id} and desk = 'pap' and assigned_to = ${me.id}`,
     );
-    if (!isPapRep(me) || !own) allow(me, ["finance", "admin"], "record the claim");
+    if (!isPapRep(me) || !own) allow(me, ["finance"], "record the claim");
   }
   if (input.sentOn && input.sentOn > todayManila())
     throw new Refusal(400, "invalid", "That day hasn't come yet.", "sentOn");

@@ -206,7 +206,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(me?.role === "management" || me?.role === "admin") && (
+          {me?.role === "management" && (
             <Link to="/customers/import" className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               Import from a sheet
             </Link>

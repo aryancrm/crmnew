@@ -1,7 +1,9 @@
-// HR's people: HR adds a joiner into a vacant seat with the login email and password HR made for
-// them (nothing is sent), keeps records, changes logins, and marks people as left with the record
-// kept. Pay is HR's, the CEO's, the Admin's and the person's own.
+// HR's people (docs/PLAN.md 34): the Admin makes an account (a login and a one-time password); HR
+// gives it to a joiner with their record and seat (nothing is sent), keeps records, and marks
+// people as left with the record kept. Logins and passwords are the Admin's. Pay is HR's, the
+// CEO's and the person's own.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
@@ -9,7 +11,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import type { HrPeople, HrPerson, JoinerForm, Me } from "../types";
+import type { HrPeople, HrPerson, JoinerForm, Me, PayApprovals } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -55,13 +57,19 @@ const joiner = (seatId: number, more: Record<string, unknown> = {}) => ({
   classification: "probationary",
   salary: 2_500_000,
   allowance: 300_000,
-  loginEmail: "Mia.Santos@2mginc.com",
-  password: "given-by-hr-1",
   ...more,
 });
 
+/** The Admin makes an account: its id and its one-time password. */
+const account = async (email: string) => {
+  const made = await send("admin", "/api/admin/accounts", { email });
+  expect(made.status, await made.clone().text()).toBe(200);
+  return (await made.json()) as { id: number; email: string; password: string };
+};
+let miaPassword = "";
+
 describe("HR's people", () => {
-  it("lists everyone with a record; only HR, the CEO and the Admin see the list", async () => {
+  it("lists everyone with a record; only HR and the CEO see the list", async () => {
     const list = await read<HrPeople>("helen", "/api/hr/people");
     expect(list.rows.map((one) => one.name)).toContain("Ryan");
     expect(list.rows.find((one) => one.name === "Ryan")).toMatchObject({
@@ -71,6 +79,7 @@ describe("HR's people", () => {
     });
     expect(list.rows.some((one) => one.name === "Admin")).toBe(false);
     expect((await get("naresh", "/api/hr/people")).status).toBe(200);
+    expect((await get("admin", "/api/hr/people")).status).toBe(403);
     expect((await get("daniel", "/api/hr/people")).status).toBe(403);
     expect((await get("ryan", "/api/hr/people")).status).toBe(403);
   });
@@ -86,6 +95,18 @@ describe("HR's people", () => {
         )
       ).status,
     ).toBe(200);
+    // The salary waits for the CEO's yes (1 Dec); the rest is saved at once.
+    const waiting = await read<HrPerson>("ryan", `/api/hr/people/${ids.ryan}`);
+    expect(waiting.record?.sss).toBe("34-1234567-8");
+    expect(waiting.record?.salary).not.toBe(3_000_000);
+    // Only the CEO says yes.
+    expect((await get("helen", "/api/hr/approvals")).status).toBe(200);
+    const [change] = (await read<PayApprovals>("naresh", "/api/hr/approvals")).changes;
+    expect(change).toMatchObject({ name: "Ryan", status: "waiting", salaryTo: 3_000_000 });
+    expect((await send("helen", `/api/hr/approvals/change/${change?.id}/decide`, { approve: true })).status).toBe(403);
+    expect((await send("admin", `/api/hr/approvals/change/${change?.id}/decide`, { approve: true })).status).toBe(403);
+    expect((await send("naresh", `/api/hr/approvals/change/${change?.id}/decide`, { approve: false })).status).toBe(400);
+    expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
     const own = await read<HrPerson>("ryan", `/api/hr/people/${ids.ryan}`);
     expect(own.record).toMatchObject({ salary: 3_000_000, sss: "34-1234567-8" });
     expect(own.can).toEqual({ edit: false, login: false, leave: false, back: false, schedule: false });
@@ -98,42 +119,40 @@ describe("HR's people", () => {
     ).toBe(400);
   });
 
-  it("adds a joiner with the login HR typed: they sign in with it, no invite is sent", async () => {
+  it("adds a joiner on an account the Admin made: they sign in with it, no invite is sent", async () => {
+    // Accounts are the Admin's: HR makes none.
+    expect((await send("helen", "/api/admin/accounts", { email: "mia.santos@2mginc.com" })).status).toBe(403);
+    // A login someone has, or another seat's login ID, isn't given twice.
+    expect((await send("admin", "/api/admin/accounts", { email: "ryan@2mg.test" })).status).toBe(409);
+    const [ryanSeat] = await rows<{ login: string }>(
+      db,
+      sql`select s.login from seat s join seat_holder h on h.seat_id = s.id where h.person_id = ${ids.ryan}`,
+    );
+    expect((await send("admin", "/api/admin/accounts", { email: `${ryanSeat?.login}@2mginc.com` })).status).toBe(409);
+    const mia = await account("Mia.Santos@2mginc.com");
+    expect(mia.email).toBe("mia.santos@2mginc.com");
+    miaPassword = mia.password;
+
     const form = await read<JoinerForm>("helen", "/api/hr/joiners/form");
     const seat = form.seats.find((one) => one.team === "Mindanao");
     expect(seat).toBeTruthy();
     expect(form.seats.some((one) => one.title === "CEO" || one.title === "System admin")).toBe(
       false,
     );
+    expect(form.accounts.map((one) => one.id)).toContain(mia.id);
     const seatId = seat?.id as number;
 
-    const noPassword = await send("helen", "/api/hr/joiners", joiner(seatId, { password: "" }));
-    expect(noPassword.status).toBe(400);
-    expect(((await noPassword.json()) as { error: { field: string } }).error.field).toBe(
-      "password",
-    );
-    const taken = await send(
-      "helen",
-      "/api/hr/joiners",
-      joiner(seatId, { loginEmail: "ryan@2mg.test" }),
-    );
-    expect(taken.status).toBe(409);
-    const [ryanSeat] = await rows<{ login: string }>(
-      db,
-      sql`select s.login from seat s join seat_holder h on h.seat_id = s.id where h.person_id = ${ids.ryan}`,
-    );
-    const seatLogin = await send(
-      "helen",
-      "/api/hr/joiners",
-      joiner(seatId, { loginEmail: `${ryanSeat?.login}@2mginc.com` }),
-    );
-    expect(seatLogin.status).toBe(409);
-    expect((await send("daniel", "/api/hr/joiners", joiner(seatId))).status).toBe(403);
+    const noAccount = await send("helen", "/api/hr/joiners", joiner(seatId));
+    expect(noAccount.status).toBe(400);
+    expect(((await noAccount.json()) as { error: { field: string } }).error.field).toBe("accountId");
+    // Someone's account already in use isn't an open one.
+    expect((await send("helen", "/api/hr/joiners", joiner(seatId, { accountId: ids.ryan }))).status).toBe(409);
+    expect((await send("daniel", "/api/hr/joiners", joiner(seatId, { accountId: mia.id }))).status).toBe(403);
 
-    const made = await send("helen", "/api/hr/joiners", joiner(seatId));
-    expect(made.status).toBe(200);
+    const made = await send("helen", "/api/hr/joiners", joiner(seatId, { accountId: mia.id }));
+    expect(made.status, await made.clone().text()).toBe(200);
     const added = (await made.json()) as { personId: number; loginEmail: string };
-    expect(added.loginEmail).toBe("mia.santos@2mginc.com");
+    expect(added).toEqual({ personId: mia.id, loginEmail: "mia.santos@2mginc.com" });
     const [none] = await rows<{ n: number }>(
       db,
       sql`select count(*)::int as n from information_schema.tables where table_name = 'person_invite'`,
@@ -149,19 +168,24 @@ describe("HR's people", () => {
       // The target sheet's channel of the seat (22 Nov).
       seat: { team: "Mindanao", channel: "HOSP" },
     });
-    expect(before.record).toMatchObject({ employeeCode: "E-1001", salary: 2_500_000 });
+    expect(before.can.login).toBe(false);
+    // The first salary waits for the CEO's yes (1 Dec).
+    expect(before.record).toMatchObject({ employeeCode: "E-1001", salary: null });
+    expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
+    expect((await read<HrPerson>("helen", `/api/hr/people/${added.personId}`)).record).toMatchObject({ salary: 2_500_000 });
     expect(before.missing).toContain("address");
 
-    const first = await signIn("mia.santos@2mginc.com", "given-by-hr-1");
+    const first = await signIn("mia.santos@2mginc.com", mia.password);
     expect(first.status).toBe(200);
     expect(((await first.json()) as { me: Me & { mustChangePassword?: boolean } }).me.role).toBe(
       "team_lead",
     );
     expect((await read<HrPerson>("helen", `/api/hr/people/${added.personId}`)).login).toBe("ready");
 
-    // The seat is no longer offered, and the same employee ID can't be given twice.
+    // The seat and the account are no longer offered, and the same employee ID can't be given twice.
     const after = await read<JoinerForm>("helen", "/api/hr/joiners/form");
     expect(after.seats.some((one) => one.id === seatId)).toBe(false);
+    expect(after.accounts.some((one) => one.id === mia.id)).toBe(false);
     const again = await send(
       "helen",
       `/api/hr/people/${ids.ryan}`,
@@ -177,13 +201,14 @@ describe("HR's people", () => {
       sql`insert into seat (unit_id, title, module, sort)
         values ((select id from org_unit where name = 'NCR 1'), 'MedRep', 'medrep', 9) returning id::int as id`,
     );
+    const carlo = await account("carlo.reyes@2mginc.com");
     const later = await send(
       "helen",
       "/api/hr/joiners",
       joiner(seat?.id as number, {
         name: "Carlo Reyes",
         employeeCode: null,
-        loginEmail: "carlo.reyes@2mginc.com",
+        accountId: carlo.id,
         startsOn: addDays(todayManila(), 10),
       }),
     );
@@ -194,36 +219,36 @@ describe("HR's people", () => {
     expect(list.rows.map((one) => one.name)).toEqual(["Carlo Reyes"]);
     const form = await read<JoinerForm>("helen", "/api/hr/joiners/form");
     expect(form.seats.some((one) => one.id === seat?.id)).toBe(false);
+    const other = await account("x@2mginc.com");
     const twice = await send(
       "helen",
       "/api/hr/joiners",
-      joiner(seat?.id as number, { loginEmail: "x@2mginc.com" }),
+      joiner(seat?.id as number, { accountId: other.id }),
     );
     expect(twice.status).toBe(409);
   });
 
-  it("changes a password HR typed: the old one and their sessions stop", async () => {
+  it("logins and passwords are the Admin's: the old password and its sessions stop", async () => {
     const response = await signIn("ryan@2mg.test", PASSWORD);
     const cookie = response.headers.get("set-cookie")?.split(";")[0] as string;
+    // HR changes no login any more.
     expect(
-      (await send("helen", `/api/hr/people/${ids.ryan}/login`, { password: "short" })).status,
-    ).toBe(400);
-    expect(
-      (await send("helen", `/api/hr/people/${ids.ryan}/login`, { password: "new-from-hr-22" }))
-        .status,
-    ).toBe(200);
+      (await send("helen", `/api/hr/people/${ids.ryan}/login`, { password: "new-from-hr-22" })).status,
+    ).toBe(403);
+    expect((await send("helen", `/api/org/people/${ids.ryan}/password`)).status).toBe(403);
+    const given = await send("admin", `/api/org/people/${ids.ryan}/password`);
+    expect(given.status).toBe(200);
+    const { password } = (await given.json()) as { password: string };
     expect((await app.request("/api/me", { headers: { cookie } })).status).toBe(401);
     expect((await signIn("ryan@2mg.test", PASSWORD)).status).toBe(401);
-    expect((await signIn("ryan@2mg.test", "new-from-hr-22")).status).toBe(200);
+    expect((await signIn("ryan@2mg.test", password)).status).toBe(200);
     expect(
-      (await send("helen", `/api/hr/people/${ids.ryan}/login`, { email: "ryan.cruz@2mginc.com" }))
+      (await send("admin", `/api/admin/accounts/${ids.ryan}/email`, { email: "ryan.cruz@2mginc.com" }))
         .status,
     ).toBe(200);
-    expect((await signIn("ryan.cruz@2mginc.com", "new-from-hr-22")).status).toBe(200);
-    expect(
-      (await send("helen", `/api/hr/people/${ids.naresh}/login`, { password: "new-from-hr-22" }))
-        .status,
-    ).toBe(403);
+    expect((await signIn("ryan.cruz@2mginc.com", password)).status).toBe(200);
+    // The Admin's own is changed from its profile.
+    expect((await send("admin", `/api/admin/accounts/${ids.admin}/email`, { email: "a@2mginc.com" })).status).toBe(400);
   });
 
   it("marks someone as left: the login stops, the seat falls vacant, the record stays", async () => {
@@ -236,7 +261,7 @@ describe("HR's people", () => {
       reason: "Resigned",
     });
     expect(left.status).toBe(200);
-    expect((await signIn("mia.santos@2mginc.com", "given-by-hr-1")).status).toBe(401);
+    expect((await signIn("mia.santos@2mginc.com", miaPassword)).status).toBe(401);
     const record = await read<HrPerson>("helen", `/api/hr/people/${mia?.personId}`);
     expect(record).toMatchObject({ stage: "left", login: "off" });
     expect(record.record).toMatchObject({
@@ -258,9 +283,11 @@ describe("HR's people", () => {
     expect(record.can.back).toBe(true);
     expect((await send("helen", `/api/hr/people/${mia?.personId}/back`, {})).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${mia?.personId}/back`, {})).status).toBe(409);
-    expect((await signIn("mia.santos@2mginc.com", "given-by-hr-1")).status).toBe(403);
-    expect((await send("helen", `/api/hr/people/${mia?.personId}/login`, { password: "given-by-hr-2" })).status).toBe(200);
-    expect((await signIn("mia.santos@2mginc.com", "given-by-hr-2")).status).toBe(200);
+    expect((await signIn("mia.santos@2mginc.com", miaPassword)).status).toBe(403);
+    // A one-time password from the Admin opens it again.
+    const given = await send("admin", `/api/org/people/${mia?.personId}/password`);
+    expect(given.status).toBe(200);
+    expect((await signIn("mia.santos@2mginc.com", ((await given.json()) as { password: string }).password)).status).toBe(200);
     const again = await read<HrPerson>("helen", `/api/hr/people/${mia?.personId}`);
     expect(again.record).toMatchObject({ leftReason: null, leftOn: null });
   });

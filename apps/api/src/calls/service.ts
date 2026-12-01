@@ -10,7 +10,7 @@
 import { peopleUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import type { Role } from "../people/roles";
@@ -50,7 +50,7 @@ export function visiblePeople(me: Me, column: SQL, lead?: number | null): SQL {
 
 export async function logSalesCall(db: Database, me: Me, input: SalesCallInput): Promise<{ id: number }> {
   allow(me, CALLERS, "log a call");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Log calls from your own login.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Log calls from your own login.");
   if (!OUTCOMES.includes(input.outcome)) throw new Refusal(400, "invalid", "Pick what came of the call.", "outcome");
   const typed = input.customerName?.trim();
   if (!input.customerId && (!typed || typed.length < 2)) throw new Refusal(400, "invalid", "Pick the customer, or type their name.", "customer");
@@ -117,5 +117,5 @@ export async function listCalls(db: Database, me: Me, asked: { from?: string | n
         where ${inDays} and ${seen} group by 1, 2, 3 order by 2, 3`,
     ),
   ]);
-  return { from, to, rows: list, perDay, can: { log: CALLERS.includes(me.role) && !me.viewedBy } };
+  return { from, to, rows: list, perDay, can: { log: CALLERS.includes(me.role) && !lookingOnly(me) } };
 }

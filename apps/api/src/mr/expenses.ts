@@ -11,7 +11,7 @@ import { type Database, rows } from "../db/index";
 import { EXPENSE_KINDS } from "../field/expenses";
 import { FIELD_READ_ROLES, LEAD_ROLES } from "../field/visits";
 import { bytesOf, type IncomingFile, keepFile } from "../files/store";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -90,7 +90,7 @@ export async function expenseMonth(
     personId === null
       ? Promise.resolve([] as { id: number; name: string }[])
       : rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
-    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management") : mayDecideFor(db, me, personId),
+    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "management") : mayDecideFor(db, me, personId),
   ]);
   const rowsOut: ExpenseRow[] = found.map(({ kind, ...one }) => ({ ...one, headName: one.headName ?? KIND_NAMES[kind ?? ""] ?? "Other" }));
   const sum = (pick: (one: ExpenseRow) => number) => rowsOut.reduce((total, one) => total + pick(one), 0);
@@ -112,9 +112,9 @@ export async function expenseMonth(
     people,
     allowances: WORK_TYPES.map((workType) => allowances.find((one) => one.workType === workType) ?? { workType, perDiem: 0, ta: 0 }),
     can: {
-      add: personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy,
-      decide: decide && !me.viewedBy && me.role !== "ceo",
-      setRates: RATE_ROLES.includes(me.role) && !me.viewedBy,
+      add: personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me),
+      decide: decide && !lookingOnly(me) && me.role !== "ceo",
+      setRates: RATE_ROLES.includes(me.role) && !lookingOnly(me),
     },
   };
 }
@@ -252,8 +252,9 @@ export async function decideExpense(
 }
 
 /** Who sets the day's allowance rates: they are the company's, the same for every field person
- *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management or the Admin. */
-export const RATE_ROLES = ["admin", "management"];
+ *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management; the Admin only by acting
+ *  through its account (PLAN 35). */
+export const RATE_ROLES = ["management"];
 
 /** The day's allowances by work place (centavos). */
 export async function setRates(db: Database, me: Me, input: { workType: WorkType; perDiem: number; ta: number }[]): Promise<void> {

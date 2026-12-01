@@ -13,7 +13,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { inRefills, STATE_LABEL } from "./refill-flow";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { seatWords } from "../seat-words";
 import { shortPeso } from "../ceo";
 import { LogCall } from "../sellers/calls";
@@ -336,7 +336,7 @@ function NextRefillsList({
   const navigate = useNavigate();
   const queries = useQueryClient();
   const [calling, setCalling] = useState<{ id: number; name: string } | null>(null);
-  const canCall = CALL_ROLES.includes(me?.role ?? "") && !me?.viewedBy;
+  const canCall = CALL_ROLES.includes(me?.role ?? "") && !lookingOnly(me);
   const data = query.data;
   if (!data) return <PageState query={query} what="the next refills" />;
   const open = (id: number) => navigate(`/customers/${id}`, { state: { from } });

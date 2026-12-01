@@ -4,7 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 export async function seedHospitalBoxes(db: Database, password: string): Promise<boolean> {
@@ -28,7 +28,7 @@ export async function seedHospitalBoxes(db: Database, password: string): Promise
     ["Ana", anesthesia, "MD Telesales – Anesthesia", "Telesales Anesthesia"],
     ["Rey", government, "Government Bidding Coachee", "Government Account"],
   ] as const) {
-    const added = await addPerson(db, ceo, {
+    const added = await addPerson(db, asHr(ceo), {
       name,
       email: `${name.toLowerCase()}@2mg.test`,
       password,

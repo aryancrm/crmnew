@@ -5,7 +5,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { duesSql } from "../finance/dues";
-import { allow, may, onlineDesk, Refusal } from "../http";
+import { allow, may, onlineDesk, Refusal, lookingOnly } from "../http";
 import { addDays, EXPIRING_DAYS, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -100,10 +100,10 @@ export const CUSTOMER_ADD_ROLES: readonly Role[] = [
   "admin",
 ];
 /** Who sets the area, the payment terms and the credit limit, and reviews new customers. */
-export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management"];
 
 /** Who sets a customer's payment terms and credit limit: Management, and Finance who collects. */
-export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance", "admin"];
+export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance"];
 
 export const customerCan = (me: Me): CustomerCan => ({
   add: CUSTOMER_ADD_ROLES.includes(me.role),
@@ -1145,7 +1145,7 @@ export async function saveCustomer(
  *  area may work at a big hospital elsewhere), as the edit window's "Works at" allows. */
 export async function setWorksAt(db: Database, me: Me, doctorId: number, hospitalId: number | null): Promise<void> {
   allow(me, CUSTOMER_ADD_ROLES, "say where a doctor works");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   await db.transaction(async (tx) => {
     const [doctor] = await rows<{ kind: CustomerKind }>(
       tx,
