@@ -66,7 +66,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "admin"]) {
+  for (const name of ["ryan", "sarla", "fiona", "admin", "jane"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -208,8 +208,9 @@ describe("the invoice made at approval", () => {
     await db.execute(sql`update medicine set name = ${was?.name}, vat = ${was?.vat} where id = ${medicine.id}`);
   });
 
-  it("holds the Admin's own order for a patient until its prescription is on it", async () => {
-    const response = await ok("admin", "/api/orders", {
+  it("holds the Online desk's order for a patient until its prescription is on it (the Admin places none, PLAN 35)", async () => {
+    expect((await post("admin", "/api/orders", { customerId: patient, items: [{ medicineId: medicine.id, qty: 2, priceKind: "patient" }] })).status).toBe(403);
+    const response = await ok("jane", "/api/orders", {
       customerId: patient,
       items: [{ medicineId: medicine.id, qty: 2, priceKind: "patient" }],
     });

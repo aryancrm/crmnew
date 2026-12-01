@@ -253,7 +253,7 @@ export function createApp(db: Database, options: AppOptions) {
     const desk = deskParam(c.req.param("desk"));
     // A person starts themselves, on their own login (the Admin may start anyone); anyone at the
     // desk may stop someone.
-    if (input.on && (c.get("me").deskScreen || (c.get("me").role !== "admin" && c.get("me").id !== idParam(c))))
+    if (input.on && (c.get("me").deskScreen || c.get("me").id !== idParam(c)))
       throw new Refusal(403, "not_allowed", "Each person starts themselves, on their own login.");
     await startPerson(db, c.get("me"), desk, idParam(c), input.on);
     return c.json(await deskTeam(db, c.get("me"), desk));
@@ -356,7 +356,13 @@ export function createApp(db: Database, options: AppOptions) {
       )
       .returning({ id: person.id });
     if (!still.length) throw new Refusal(401, "wrong_login", "Wrong login ID or password.");
+    return openFor(c, found, workspace, add);
+  }
 
+  /** The session itself, the accounts kept beside it when added, and the cookies: a sign-in's end,
+   *  and the developer's one-press opening on this computer (auth/local-open.ts) too, so an account
+   *  added there is kept to switch to as well (1 Dec). */
+  async function openFor(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
     const role = found.role as Role;
     // The accounts already on this browser: kept beside the new one when it is added (each still
     // good, never twice), else signed out, so a plain sign-in starts this browser afresh.
@@ -502,7 +508,10 @@ export function createApp(db: Database, options: AppOptions) {
     // it is. A right password on the wrong department isn't a wrong try: it opens nothing.
     const role = found.role as Role;
     const own = ownWorkspace(role);
-    const workspace = input.workspace;
+    // Another account added beside the one in use (the avatar menu's Add another account) opens in
+    // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
+    // page was refused as "no access to CEO" (1 Dec).
+    const workspace = input.add && input.workspace && !workspaceAllows(input.workspace, role) ? own?.key : input.workspace;
     if (workspace && !workspaceAllows(workspace, role))
       throw new Refusal(
         403,
@@ -832,7 +841,14 @@ export function createApp(db: Database, options: AppOptions) {
   });
   accountRoutes(app, db, signedIn, passwordRight);
   signUpRoutes(app, db, signedIn, options.webUrl);
-  if (options.localOpen) localOpenRoutes(app, db);
+  if (options.localOpen)
+    localOpenRoutes(app, db, async (c, personId, workspace, add) => {
+      const [found] = await db.select().from(person).where(and(eq(person.id, personId), eq(person.active, true))).limit(1);
+      if (!found) throw new Refusal(404, "not_found", "That person isn't working here.");
+      if (add && getCookie(c, BACK_COOKIE))
+        throw new Refusal(400, "invalid", "Go back to your own screens before adding an account.");
+      return openFor(c, found, workspace, add);
+    });
 
   inventoryRoutes(app, db, signedIn);
   notifyRoutes(app, db, signedIn);

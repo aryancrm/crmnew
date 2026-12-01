@@ -88,7 +88,7 @@ export function DeskPeople({ desk, onPick }: { desk: "management" | "finance" | 
                   </span>
                 </span>
               </button>
-              {team.canStart && (on || one.id === me?.id || me?.role === "admin") && (
+              {team.canStart && (on || one.id === me?.id) && (
                 <button
                   type="button"
                   disabled={action.busy}

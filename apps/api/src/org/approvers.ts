@@ -1,6 +1,6 @@
 // Who approves what (the hub's Management (Approval) → Edit access): each Management person
 // approves every division (as before) or only the ones ticked. Their piles and queue show only
-// those orders, and approving one outside them is refused. The CEO and the Admin set it.
+// those orders, and approving one outside them is refused. HR sets it; the CEO reads it.
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
@@ -8,11 +8,13 @@ import { allow, Refusal } from "../http";
 import { DIVISIONS, divisionOf } from "../orders/divisions";
 import type { Approvers, Me } from "../types";
 
-// Who approves which Division's orders is a business rule: the CEO's (not the Admin's since 1 Dec).
-const SETTERS = ["ceo"] as const;
+// Who approves which Division's orders: HR sets it, a people setting next to the org chart; the CEO
+// reads it (docs/PLAN.md 35, 1 Dec: "put it in the HR, it is their job to set it").
+const SETTERS = ["hr"] as const;
+const READERS = ["hr", "ceo"] as const;
 
 export async function approvers(db: Database, me: Me): Promise<Approvers> {
-  allow(me, [...SETTERS], "see who approves what");
+  allow(me, [...READERS], "see who approves what");
   const people = await rows<Approvers["people"][number]>(
     db,
     sql`select p.id::int as id, p.name, p.title, p.approves,
@@ -20,7 +22,7 @@ export async function approvers(db: Database, me: Me): Promise<Approvers> {
           where h.person_id = p.id and h.kind = 'holder' order by h.starts_on desc limit 1) as unit
       from person p where p.active and p.role = 'management' order by p.name`,
   );
-  return { people, divisions: [...DIVISIONS] };
+  return { people, divisions: [...DIVISIONS], can: { change: (SETTERS as readonly string[]).includes(me.role) } };
 }
 
 export async function setApproves(

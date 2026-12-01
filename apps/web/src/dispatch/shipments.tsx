@@ -88,7 +88,7 @@ export function Shipments() {
     .join("&");
   const me = useMe().data;
   // Dispatch marks a parcel delivered or back, or adds its tracking, from the row.
-  const works = me?.role === "dispatch" || me?.role === "admin";
+  const works = me?.role === "dispatch";
   const [asking, setAsking] = useState<DispatchAsk>(null);
   const query = useQuery({
     queryKey: ["dispatch", "shipments", search],

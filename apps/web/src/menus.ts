@@ -1706,6 +1706,8 @@ function ownDesk(me: Me): Space {
         ...desk([
           { ...home, label: "People", icon: Users },
           { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
@@ -1719,6 +1721,8 @@ function ownDesk(me: Me): Space {
           // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
           { to: "/hr/channels", label: "Channels", icon: Radio },
           { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1892,7 +1896,6 @@ function adminPanel(me: Me): Space {
           // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.
-          { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its

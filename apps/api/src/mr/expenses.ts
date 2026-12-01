@@ -90,7 +90,7 @@ export async function expenseMonth(
     personId === null
       ? Promise.resolve([] as { id: number; name: string }[])
       : rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
-    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management") : mayDecideFor(db, me, personId),
+    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "management") : mayDecideFor(db, me, personId),
   ]);
   const rowsOut: ExpenseRow[] = found.map(({ kind, ...one }) => ({ ...one, headName: one.headName ?? KIND_NAMES[kind ?? ""] ?? "Other" }));
   const sum = (pick: (one: ExpenseRow) => number) => rowsOut.reduce((total, one) => total + pick(one), 0);
@@ -252,8 +252,9 @@ export async function decideExpense(
 }
 
 /** Who sets the day's allowance rates: they are the company's, the same for every field person
- *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management or the Admin. */
-export const RATE_ROLES = ["admin", "management"];
+ *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management; the Admin only by acting
+ *  through its account (PLAN 35). */
+export const RATE_ROLES = ["management"];
 
 /** The day's allowances by work place (centavos). */
 export async function setRates(db: Database, me: Me, input: { workType: WorkType; perDiem: number; ta: number }[]): Promise<void> {

@@ -23,9 +23,10 @@ import { notify } from "../notify/service";
 import type { Me, Role, SampleKind, SampleLineInput, SamplesOfPerson, TeamSamples } from "../types";
 
 /** Who sends samples out of the warehouses. */
-export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch", "admin"];
-/** Backup deciders (the old CRM's owners and admins). */
-const BACKUP_ROLES: readonly Role[] = ["ceo", "admin"];
+export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch"];
+/** Who decides when the rep's lead can't (the old CRM's owners and admins did): Management, since
+ *  the CEO looks and the Admin acts only through an account (PLAN 35). */
+const BACKUP_ROLES: readonly Role[] = ["management"];
 /** Who sees every rep's samples. */
 const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory", "dispatch"];
 

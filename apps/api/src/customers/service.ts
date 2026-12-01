@@ -100,10 +100,10 @@ export const CUSTOMER_ADD_ROLES: readonly Role[] = [
   "admin",
 ];
 /** Who sets the area, the payment terms and the credit limit, and reviews new customers. */
-export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+export const CUSTOMER_MANAGE_ROLES: readonly Role[] = ["management"];
 
 /** Who sets a customer's payment terms and credit limit: Management, and Finance who collects. */
-export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance", "admin"];
+export const CUSTOMER_CREDIT_ROLES: readonly Role[] = ["management", "finance"];
 
 export const customerCan = (me: Me): CustomerCan => ({
   add: CUSTOMER_ADD_ROLES.includes(me.role),

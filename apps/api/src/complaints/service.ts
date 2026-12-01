@@ -9,8 +9,11 @@ import type { Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
 import type { ComplaintInput, ComplaintKind, ComplaintList, Me, Role } from "../types";
 
-/** Who handles complaints; everyone else sees the ones they reported. */
-export const COMPLAINT_ROLES: readonly Role[] = ["regulatory", "management", "ceo", "admin"];
+/** Who handles complaints: Regulatory and Management (PLAN 35: the CEO looks; the Admin acts only
+ *  through an account). Everyone else sees the ones they reported. */
+export const COMPLAINT_ROLES: readonly Role[] = ["regulatory", "management"];
+/** Who sees every complaint: those who handle them, the CEO and the Admin. */
+const COMPLAINT_READ_ROLES: readonly Role[] = [...COMPLAINT_ROLES, "ceo", "admin"];
 const KINDS: ComplaintKind[] = ["quality", "side_effect", "delivery", "service", "other"];
 export const COMPLAINT_KIND_LABEL: Record<ComplaintKind, string> = {
   quality: "Product quality",
@@ -120,7 +123,7 @@ export async function updateComplaint(
 }
 
 export async function listComplaints(db: Database, me: Me, asked: { view?: string | null }): Promise<ComplaintList> {
-  const all = COMPLAINT_ROLES.includes(me.role);
+  const all = COMPLAINT_READ_ROLES.includes(me.role);
   const today = todayManila();
   const view = asked.view === "closed" ? "closed" : asked.view === "all" ? "all" : "open";
   const found = await rows<Omit<ComplaintList["rows"][number], "kindLabel" | "late">>(
@@ -146,6 +149,6 @@ export async function listComplaints(db: Database, me: Me, asked: { view?: strin
     view,
     rows: found.map((row) => ({ ...row, kindLabel: COMPLAINT_KIND_LABEL[row.kind], late: row.status !== "closed" && row.dueOn < today })),
     counts: counts ?? { open: 0, late: 0, serious: 0 },
-    can: { handle: all },
+    can: { handle: COMPLAINT_ROLES.includes(me.role) },
   };
 }

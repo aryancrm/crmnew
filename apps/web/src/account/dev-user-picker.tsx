@@ -153,7 +153,9 @@ export function DevUserPicker({
     if (one.id !== null) {
       setProblem(null);
       try {
-        const answer = await api<{ me: Me }>(`/api/local/open/${one.id}`, { body: { workspace: one.home.key } });
+        // Add another account (?add=1): the account in use stays, to switch back to (1 Dec).
+        const adding = new URLSearchParams(window.location.search).get("add") === "1";
+        const answer = await api<{ me: Me }>(`/api/local/open/${one.id}`, { body: { workspace: one.home.key, add: adding } });
         setShown(false);
         onOpened(answer.me);
       } catch (error) {

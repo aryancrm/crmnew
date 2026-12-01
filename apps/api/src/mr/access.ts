@@ -40,10 +40,11 @@ export async function mustWork(_db: Runner, me: Me): Promise<void> {
 }
 
 /** Deciding for a person (approve, send back, reopen, judge, mark seen): their team lead (anyone
- *  above them in the line); Management and the Admin stand in; the CEO only reads. */
+ *  above them in the line); Management stands in; the CEO only reads; the Admin acts only through an
+ *  account (PLAN 35). */
 export async function mayDecideFor(db: Runner, me: Me, personId: number): Promise<boolean> {
   if (me.viewedBy || me.id === personId) return false;
-  if (me.role === "admin" || me.role === "management") return true;
+  if (me.role === "management") return true;
   return leads(db, me, personId);
 }
 

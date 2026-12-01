@@ -29,7 +29,7 @@ export function PaidStep({
   const [paying, setPaying] = useState(false);
   const [using, setUsing] = useState(false);
   const me = useMe().data;
-  const finance = me?.role === "finance" || me?.role === "admin";
+  const finance = me?.role === "finance";
   const invoice = data.money.invoice;
   const proofs = data.papers.filter((paper) => paper.kind === "payment_proof");
   // A guarantee letter's order (Aryan, 22 Nov): the agency pays later and often less than its

@@ -715,7 +715,7 @@ export async function leaveFile(db: Database, me: Me, leaveId: number): Promise<
       where l.id = ${leaveId}`,
   );
   if (!line || (!line.data && !line.key)) throw new Refusal(404, "not_found", "No paper with this leave.");
-  if (!(await mayReadLeave(db, me, line)) && me.role !== "management")
+  if (!(await mayReadLeave(db, me, line)))
     throw new Refusal(403, "not_allowed", "That paper isn't yours to see.");
   return { name: line.name, mime: line.mime, bytes: await bytesOf(line) };
 }
@@ -735,7 +735,7 @@ export async function leaveProof(
       from leave_file f join person_leave l on l.id = f.leave_id where f.id = ${fileId} and f.leave_id = ${leaveId}`,
   );
   if (!line) throw new Refusal(404, "not_found", "No such file with this leave.");
-  if (!(await mayReadLeave(db, me, line)) && me.role !== "management")
+  if (!(await mayReadLeave(db, me, line)))
     throw new Refusal(403, "not_allowed", "That paper isn't yours to see.");
   return { name: line.name, mime: line.mime, bytes: await bytesOf(line) };
 }

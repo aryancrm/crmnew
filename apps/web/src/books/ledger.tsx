@@ -18,6 +18,8 @@ import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 export const useLedgerChoices = () =>
   useQuery({ queryKey: ["books", "ledger-choices"], queryFn: () => api<LedgerChoices>("/api/books-ledger-choices"), staleTime: 60_000 });
 export const useMayLedger = () => LEDGER_ROLES.includes(useMe().data?.role ?? "");
+/** Who writes the books: Finance alone (PLAN 35); the CEO and the Admin read them. */
+export const useMayWriteLedger = () => useMe().data?.role === "finance";
 
 /** "1,234.50" typed → centavos (0 when blank or not a number). */
 const cents = (text: string) => {
@@ -760,6 +762,8 @@ export function LockingPage() {
   const action = useAction();
   const data = useQuery({ queryKey: ["books", "locks"], queryFn: () => api<BookLocks>("/api/books-locks") }).data;
   const [editing, setEditing] = useState<{ module: LockModule; unlock: boolean } | null>(null);
+  // Finance locks and unlocks; the CEO and the Admin read the locks (PLAN 35).
+  const mayLock = useMayWriteLedger();
   const [form, setForm] = useState({ lockDate: "", reason: "" });
   const save = () =>
     void action.run(async () => {
@@ -795,7 +799,7 @@ export function LockingPage() {
                       {lock ? `Locked up to ${zDate(lock.lockDate)}${lock.reason ? ` · ${lock.reason}` : ""}${lock.by ? ` · by ${lock.by}` : ""}` : "You have not locked the transactions in this module."}
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  {mayLock && <div className="flex gap-2">
                     <button type="button" className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3" onClick={() => setEditing({ module: m.key, unlock: false })}>
                       {lock ? "Edit Lock" : "Lock"}
                     </button>
@@ -804,7 +808,7 @@ export function LockingPage() {
                         Unlock
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </div>
                 {open && (
                   <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto] sm:items-end">
@@ -950,7 +954,8 @@ export function AccountActiveButton({ id, active }: { id: number; active: boolea
 export function RecurringPanel({ doc }: { doc: BookDoc }) {
   const queries = useQueryClient();
   const action = useAction();
-  const mayLedger = useMayLedger();
+  // Running or stopping a profile writes the books: Finance's (PLAN 35).
+  const mayLedger = useMayWriteLedger();
   const [from, setFrom] = useState("");
   const made = useQuery({
     queryKey: ["books", "recurring", doc.id],

@@ -3782,9 +3782,9 @@ export async function approveCheck(db: Database, me: Me, orderId: number, key: s
 }
 
 /** Who writes a guarantee letter's number and the amount it grants: PAP, whose work the letter is
- *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"), and the
- *  Admin. The order page shows its Change to them only. */
-const writesGl = (me: Me) => me.role === "admin" || me.channel?.code === PAP_CHANNEL;
+ *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"); the Admin
+ *  only by acting through a PAP account (PLAN 35). The order page shows its Change to them only. */
+const writesGl = (me: Me) => me.channel?.code === PAP_CHANNEL;
 
 /** A guarantee letter's number and the amount the agency approves for our quotation (Aryan, 19 Nov:
  *  "we don't know it before; at the end we write what we got"). Written by PAP once the letter is in

@@ -508,7 +508,7 @@ function AskDialog({
   data: OrderReturns;
   onClose: () => void;
 }) {
-  const manages = ["management", "admin"].includes(useMe().data?.role ?? "");
+  const manages = useMe().data?.role === "management";
   const [qty, setQty] = useState<Record<number, string>>({});
   const [goods, setGoods] = useState<ReturnGoods>(data.can.goods[0] ?? "coming_back");
   const whole = goods === "not_shipped";

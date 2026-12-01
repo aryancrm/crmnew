@@ -61,8 +61,21 @@ beforeAll(async () => {
   );
 });
 
+/** A seller whose account holds no Division (a place-less account): their order may carry any, and
+ *  keeps the Sub-division and Headquarter sent. The Admin places no orders as itself (PLAN 35), so
+ *  Ryan stands in, his channel's Division taken off for the while. */
+async function placeLess<T>(work: () => Promise<T>): Promise<T> {
+  const channel = sql`(select channel_id from person where email = 'ryan@2mg.test')`;
+  await db.execute(sql`update channel set division = null where id = ${channel}`);
+  try {
+    return await work();
+  } finally {
+    await db.execute(sql`update channel set division = 'HOSP' where id = ${channel}`);
+  }
+}
+
 describe("an order's Division", () => {
-  it("is the MedRep's account's own; another is refused (switch account); the Admin may set any", async () => {
+  it("is the MedRep's account's own; another is refused (switch account); the Admin places none", async () => {
     const me = (await read<{ me: Me }>("ryan", "/api/me")).me;
     expect(me.divisions?.[0]).toBe("HOSP");
 
@@ -95,13 +108,13 @@ describe("an order's Division", () => {
       "This account's orders count for HOSP. For CLIDP, switch to an account of that Division.",
     );
 
-    // The Admin, ordering for nobody in particular, may set any; Management places no orders (19 Nov).
+    // The Admin places no orders as itself (PLAN 35); Management places none either (19 Nov).
     const admin = await post("admin", "/api/orders", {
       customerId: customer,
       division: "B2B",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
     });
-    expect(admin.status, await admin.clone().text()).toBe(200);
+    expect(admin.status).toBe(403);
     expect(
       (
         await post("sarla", "/api/orders", {
@@ -114,17 +127,17 @@ describe("an order's Division", () => {
   });
 
   it("brings the hub's Sub-division and Headquarter with another Division, and a prescription Division asks why there is none", async () => {
-    const placed = await post("admin", "/api/orders", {
+    const placed = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "RX Business",
       type: "no_po",
       headquarter: "TAFT",
       noRxReason: "The doctor sends it before delivery",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(placed.status, await placed.clone().text()).toBe(200);
     const detail = await read<OrderDetail>("admin", `/api/orders/${((await placed.json()) as { id: number }).id}`);
-    // RX Business has no Sub-division (28 Nov, PLAN 31); the Admin, with no HQ of their own, keeps the one sent.
+    // RX Business has no Sub-division (28 Nov, PLAN 31); a place-less account keeps the HQ sent.
     expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
     const rx = detail.paperList.find((row) => row.kind === "prescription");
     expect(rx?.needed).toBe(true);
@@ -206,22 +219,22 @@ describe("an order's Division", () => {
 
   it("takes only the sales tracker's eight channels, reading a hub word as its channel", async () => {
     // A page still open from before sends the hub's word: it is booked under its channel.
-    const old = await post("admin", "/api/orders", {
+    const old = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "URO",
       type: "no_po",
       noRxReason: "Coming with the delivery",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(old.status, await old.clone().text()).toBe(200);
     const oldDetail = await read<OrderDetail>("admin", `/api/orders/${((await old.json()) as { id: number }).id}`);
     expect(oldDetail.order.division).toBe("RX Business");
     // The hub's MSA had nobody: no such Division now.
-    const none = await post("admin", "/api/orders", {
+    const none = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "MSA",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(none.status).toBe(400);
     // My orders split by the same eight (an old link's word is read too).
     const mine = await read<{ total: number; division: string | null }>("ryan", "/api/orders/mine?division=HOS");

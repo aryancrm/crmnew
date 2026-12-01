@@ -5,8 +5,8 @@ import type { Role } from "../people/roles";
 import { letterWay } from "../orders/divisions";
 import type { DeductionKind, InvoiceFrom, InvoiceState, PaymentMethod, PaymentTerms, PayWay, Vat } from "../types";
 
-/** Who confirms payments, makes invoices and records money. */
-export const FINANCE_ROLES: readonly Role[] = ["finance", "admin"];
+/** Who confirms payments, makes invoices and records money: Finance; the Admin only by acting through one of their accounts (docs/PLAN.md 35). */
+export const FINANCE_ROLES: readonly Role[] = ["finance"];
 /** Who reads Finance's lists. */
 export const FINANCE_READ_ROLES: readonly Role[] = ["finance", "admin", "ceo", "management"];
 

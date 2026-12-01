@@ -84,19 +84,20 @@ export async function askToJoin(db: Database, input: SignUpInput): Promise<void>
     if (!made.length) return;
     // Once an hour, and never in a stranger's words.
     await notify(tx, {
-      to: await peopleIn(tx, ["admin"]),
+      to: await peopleIn(tx, ["hr"]),
       kind: "account",
       title: "New sign-ups are waiting for you",
       body: "Confirm who they are, then accept or decline.",
-      link: "/admin/sign-ups",
+      link: "/hr/sign-ups",
       key: `sign-up-${new Date().toISOString().slice(0, 13)}`,
     });
   });
 }
 
+/** A sign-up is a person joining: HR confirms it (docs/PLAN.md 35, 1 Dec), the Admin only by acting
+ *  through HR's account. */
 function adminOnly(me: Me): void {
-  allow(me, ["admin"], "confirm sign-ups");
-  if (me.viewedBy) throw new Refusal(403, "private", "Sign-ups are confirmed on the Admin's own login.");
+  allow(me, ["hr"], "confirm sign-ups");
 }
 
 export async function waitingCount(db: Database, me: Me): Promise<number> {

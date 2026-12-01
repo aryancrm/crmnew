@@ -69,13 +69,14 @@ export const STAGES: { key: OrderStage; label: string }[] = [
   { key: "completed", label: "Completed" },
 ];
 
-/** Who places an order: the field, the Online desk and the Admin. Not Management: it checks and
+/** Who places an order: the field and the Online desk; the Admin only by acting through one of their accounts (docs/PLAN.md 35). Not Management: it checks and
  *  approves orders, it doesn't raise them (Aryan, 19 Nov: "why would Management create an order?"). */
-export const ORDER_PLACE_ROLES: readonly Role[] = ["medrep", "team_lead", "manager", "online", "admin"];
-/** The Online desk (and the Admin): it reads the money accounts, to tell a customer where to pay.
+export const ORDER_PLACE_ROLES: readonly Role[] = ["medrep", "team_lead", "manager", "online"];
+/** The Online desk: it reads the money accounts, to tell a customer where to pay.
  *  Its orders are delivered by Dispatch and paid in by Finance, as every channel's (19 Nov). */
-export const CASE_AGENT_ROLES: readonly Role[] = ["online", "admin"];
-export const ORDER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+export const CASE_AGENT_ROLES: readonly Role[] = ["online"];
+/** Who checks and approves orders: Management; the Admin only by acting through one of their accounts (docs/PLAN.md 35). */
+export const ORDER_MANAGE_ROLES: readonly Role[] = ["management"];
 /** Who withdraws his own order while it waits for Management (29 Nov, decision 13): the MedRep, and
  *  a lead or head for his own and his team's, as the MedRep would. */
 export const SELLER_ROLES: readonly Role[] = ["medrep", "team_lead", "manager"];
@@ -178,7 +179,7 @@ export function orderActions(
   const managers = ORDER_MANAGE_ROLES.includes(me.role);
   // The approval (and a hold before it) is the order's own approver's when it has one.
   const decides =
-    order.approverId != null ? order.approverId === me.id || me.role === "admin" : managers;
+    order.approverId != null ? order.approverId === me.id : managers;
   const finance = FINANCE_ROLES.includes(me.role);
   const dispatch = DISPATCH_ROLES.includes(me.role);
   const mine = order.raisedBy === me.id || order.medrepId === me.id || Boolean(order.team);

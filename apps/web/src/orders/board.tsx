@@ -241,7 +241,7 @@ export function OrdersToCheck({
   const navigate = useNavigate();
   // Management and Admin say why a held order goes on, on any desk's board (the API asks them).
   const me = useMe().data;
-  const manager = ["management", "admin"].includes(me?.role ?? "");
+  const manager = me?.role === "management";
   const { waitedAt } = useWorkClock();
   // Dispatch's On hold page is only its holds: to pack, to ship, on the road and delivered are its
   // Home's three tabs, so they aren't said a second time here (23 Nov).
@@ -1133,7 +1133,7 @@ function checkingDeskOf(
     desk === "management" &&
     manage &&
     card.status === "pending_approval" &&
-    (card.approverId == null || card.approverId === me?.id || me?.role === "admin")
+    (card.approverId == null || card.approverId === me?.id)
   )
     return "management";
   if (desk === "finance" && manage && (card.status === "finance_check" || card.status === "ready_for_invoice")) return "finance";
@@ -1263,7 +1263,7 @@ export function OrderCardItem({
   const decides =
     desk === "management" &&
     manage &&
-    (card.approverId == null || card.approverId === me?.id || me?.role === "admin");
+    (card.approverId == null || card.approverId === me?.id);
   const checksHere = checkingDeskOf(card, desk, manage, me);
   const checking = checksHere === "management";
   // Finance's own checks on its cards while the order is with Finance.

@@ -176,7 +176,7 @@ export async function decideExpense(
     const allowed =
       !lookingOnly(me) &&
       me.id !== line.personId &&
-      ((await leads(tx, me, line.personId)) || ["admin", "management"].includes(me.role));
+      ((await leads(tx, me, line.personId)) || me.role === "management");
     if (!allowed)
       throw new Refusal(403, "not_allowed", "An expense is approved by the person's team lead.");
     if (line.status !== "pending")
@@ -254,7 +254,7 @@ export async function fieldExpenses(
         row.person.id,
         !lookingOnly(me) &&
           me.id !== row.person.id &&
-          ((await leads(db, me, row.person.id)) || ["admin", "management"].includes(me.role)),
+          ((await leads(db, me, row.person.id)) || me.role === "management"),
       );
     out.push({ ...row, canDecide: row.status === "pending" && Boolean(leadOf.get(row.person.id)) });
   }

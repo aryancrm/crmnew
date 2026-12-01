@@ -1294,7 +1294,8 @@ function Account({ me, role }: { me: Me; role: string }) {
                   role="menuitem"
                   onClick={() => {
                     setOpen(false);
-                    navigate(`/login/${workspaceOf(me).key}?add=1`);
+                    // The departments first: the account added may be another department's (1 Dec).
+                    navigate("/login?add=1");
                   }}
                   className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
                 >

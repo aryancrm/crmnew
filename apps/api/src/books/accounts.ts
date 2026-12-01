@@ -9,9 +9,13 @@ import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import type { BookAccountDetail, BookAccountList, BookAccountRow, Banking, Me, Role } from "../types";
 
-/** Money in the banks and the books' accounts: Finance, the CEO and the Admin. */
+/** Money in the banks and the books' accounts: Finance, the CEO and the Admin read them. */
 export const LEDGER_ROLES: readonly Role[] = ["finance", "ceo", "admin"];
+/** Who writes them: Finance alone (docs/PLAN.md 35). The CEO looks; the Admin writes only by acting
+ *  through a Finance account with its own password, logged with both names. */
+export const LEDGER_WRITE_ROLES: readonly Role[] = ["finance"];
 export const mayReadLedger = (me: Me) => allow(me, LEDGER_ROLES, "see the accounts");
+export const mayWriteLedger = (me: Me) => allow(me, LEDGER_WRITE_ROLES, "change the books");
 
 /** Zoho's account types under the five heads Zoho's chart groups them by. */
 export const ACCOUNT_HEADS: Record<string, string[]> = {

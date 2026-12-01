@@ -71,7 +71,8 @@ export const onlineDesk = (me: { role: string; channel?: { code: string } | null
  *  the API's LEAD_DESK_ROLES. Management reads a case from its order (Aryan, 19 Nov). */
 export const readsOnlineDesk = (me: { role: string; channel?: { code: string } | null } | null | undefined) =>
   onlineDesk(me) || me?.role === "admin" || me?.role === "ceo";
-/** Places orders, as the API's ORDER_PLACE_ROLES: the field, the Online desk and the Admin. Not
+/** Places orders, as the API's ORDER_PLACE_ROLES: the field and the Online desk (the Admin only by
+ *  acting through one of their accounts, PLAN 35). Not
  *  Management (Aryan, 19 Nov: "why would Management create an order?"), nor the CEO. */
 export const placesOrders = (me: { role: string } | null | undefined) =>
-  ["medrep", "team_lead", "manager", "online", "admin"].includes(me?.role ?? "");
+  ["medrep", "team_lead", "manager", "online"].includes(me?.role ?? "");

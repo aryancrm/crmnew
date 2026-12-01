@@ -228,7 +228,7 @@ export function MoneyToCollectPage() {
   const customer = Number(params.get("customer")) || null;
   const seller = params.get("seller");
   const team = params.get("team");
-  const canRecord = ["finance", "admin"].includes(me.data?.role ?? "");
+  const canRecord = me.data?.role === "finance";
   const from = { from: `${location.pathname}${location.search}` };
   const change = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params);

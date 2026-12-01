@@ -148,8 +148,8 @@ export async function fieldPlan(
         plan?.status === "sent" &&
         me.id !== personId &&
         !lookingOnly(me) &&
-        (isLead || ["admin", "management"].includes(me.role)),
-      setClass: !lookingOnly(me) && (isLead || ["admin", "management"].includes(me.role)),
+        (isLead || me.role === "management"),
+      setClass: !lookingOnly(me) && (isLead || me.role === "management"),
     },
   };
 }
@@ -245,7 +245,7 @@ export async function decidePlan(
   input: { month: string; approve: boolean; note?: string | null },
 ): Promise<void> {
   const isLead = await leads(db, me, personId);
-  if (lookingOnly(me) || (!isLead && !["admin", "management"].includes(me.role)) || me.id === personId)
+  if (lookingOnly(me) || (!isLead && me.role !== "management") || me.id === personId)
     throw new Refusal(403, "not_allowed", "A plan is approved by the person's team lead.");
   // One way to decide a month, the tour plan's: the plan as it was is kept, the person told.
   await decideTourPlan(db, me, { person: personId, ...input });
@@ -260,7 +260,7 @@ export async function setVisitClass(
 ): Promise<void> {
   if (visitClass !== null && !CLASSES.includes(visitClass))
     throw new Refusal(400, "invalid", "Pick A, B, C or D.", "visitClass");
-  if (lookingOnly(me) || (!LEAD_ROLES.includes(me.role) && !["admin", "management"].includes(me.role)))
+  if (lookingOnly(me) || (!LEAD_ROLES.includes(me.role) && me.role !== "management"))
     throw new Refusal(403, "not_allowed", "A customer's class is set by the team lead.");
   const today = todayManila();
   // A team lead sets it for the customers their team looks after.

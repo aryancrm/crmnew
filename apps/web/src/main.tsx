@@ -257,7 +257,8 @@ createRoot(root).render(
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
-            <Route path="admin/sign-ups" element={<AdminSignUps />} />
+            <Route path="hr/sign-ups" element={<AdminSignUps />} />
+            <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />

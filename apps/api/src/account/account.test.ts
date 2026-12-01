@@ -436,7 +436,7 @@ describe("the profile", () => {
     }
   });
 
-  it("pay and the HR record don't open to a lead looking as someone", async () => {
+  it("pay and the HR record don't open to anyone only looking as someone (PLAN 35)", async () => {
     const id = await idOf("ryan");
     await db.execute(sql`update employee set salary = 4321000, bank_account = 'PRIVATE-BANK' where person_id = ${id}`);
     const paths = [`/api/hr/people/${id}`, "/api/hr/people", "/api/hr/payslips/mine", "/api/hr/payslips/2026-11", "/api/hr/payroll", "/api/hr/leave/1/file"];
@@ -446,10 +446,15 @@ describe("the profile", () => {
       expect((await get("/api/hr/my-day", cookie)).status, who).toBe(200);
       expect((await get("/api/hr/leave/mine", cookie)).status, who).toBe(200);
     }
+    // The CEO and the Admin neither, while they only look (PLAN 35)...
     for (const who of ["naresh", "admin"]) {
       const cookie = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn(who)));
-      expect((await get(`/api/hr/people/${id}`, cookie)).status, who).toBe(200);
+      expect((await errorOf(await get(`/api/hr/people/${id}`, cookie)))?.code, who).toBe("private");
     }
+    // ...but the Admin acting through the account with its own password again does (logged).
+    const acting = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn("admin")));
+    expect((await post("/api/auth/act", { password: PASSWORD }, acting)).status).toBe(200);
+    expect((await get(`/api/hr/people/${id}`, acting)).status).toBe(200);
     const own = await signIn("ryan");
     expect((await get(`/api/hr/people/${id}`, own)).status).toBe(200);
     expect((await get("/api/hr/payslips/mine", own)).status).toBe(200);

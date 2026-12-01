@@ -208,8 +208,7 @@ export async function vlConversionReport(
   askedYear?: number | null,
 ): Promise<VlConversion> {
   allow(me, HR_ROLES, "read the year-end leave report");
-  if (me.viewedBy && me.viewedBy.role !== "ceo" && me.viewedBy.role !== "admin")
-    throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
+  if (lookingOnly(me)) throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
   const year = yearOf(askedYear);
   const people = await rows<{
     personId: number;

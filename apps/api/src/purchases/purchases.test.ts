@@ -117,7 +117,7 @@ describe("purchases", () => {
     const { input } = await order();
     const refused = await post("sarla", "/api/purchases", input);
     expect(refused.status).toBe(403);
-    expect((await refused.json()).error.message).toBe("Only Inventory, Admin can make a purchase.");
+    expect((await refused.json()).error.message).toBe("Only Inventory can make a purchase.");
 
     const list = (await (await get("irene", "/api/purchases")).json()) as PurchaseList;
     expect(list.rows.map((row) => `${row.code} ${row.state}`).sort()).toEqual([

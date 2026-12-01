@@ -13,7 +13,7 @@ import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import type { BankEntry, BankLineRow, BankReconcileView, BankStatement, BookExpenseInput, Me } from "../types";
-import { LEDGER_ROLES } from "./accounts";
+import { LEDGER_ROLES, LEDGER_WRITE_ROLES } from "./accounts";
 import { day } from "./actions";
 import { createDeposit, createExpense, createTransfer } from "./write";
 
@@ -128,7 +128,7 @@ export type StatementRow = { date: string; description?: string | null; referenc
 /** A statement's lines into an account; a line already there (the same day, amount, words and
  *  reference) is left as it is, so importing the same file twice adds nothing. */
 export async function importStatement(db: Database, me: Me, account: string, input: { fileName?: string | null; rows: StatementRow[] }): Promise<{ added: number; skipped: number }> {
-  allow(me, LEDGER_ROLES, "import a bank statement");
+  allow(me, LEDGER_WRITE_ROLES, "import a bank statement");
   return db.transaction((tx) => addStatementLines(tx, account, input, me.id));
 }
 
@@ -170,7 +170,7 @@ async function openLine(tx: Runner, id: number): Promise<{ id: number; account: 
 /** A statement line is what the books already hold: one document's entries on this account, of
  *  the same amount. */
 export async function matchLine(db: Database, me: Me, id: number, input: { entryKey: string; recordBankCharge?: boolean }): Promise<void> {
-  allow(me, LEDGER_ROLES, "match a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "match a statement line");
   await db.transaction(async (tx) => {
     const line = await openLine(tx, id);
     if (line.status !== "uncategorized") throw new Refusal(409, "done", "That line is already done.");
@@ -211,7 +211,7 @@ export type CategorizeInput =
 /** A statement line the books don't hold yet becomes a new expense (money out), a deposit (money
  *  in from another account) or a transfer, on the line's day and amount. */
 export async function categorizeLine(db: Database, me: Me, id: number, input: CategorizeInput): Promise<{ docId: number }> {
-  allow(me, LEDGER_ROLES, "categorize a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "categorize a statement line");
   const line = await db.transaction((tx) => openLine(tx, id));
   if (line.status !== "uncategorized") throw new Refusal(409, "done", "That line is already done.");
   const words = [line.description, line.reference].filter(Boolean).join(" · ") || null;
@@ -243,7 +243,7 @@ export async function categorizeLine(db: Database, me: Me, id: number, input: Ca
 
 /** A line set aside (the bank's own duplicate, a line of another account), or put back to do. */
 export async function setLineStatus(db: Database, me: Me, id: number, input: { to: "excluded" | "uncategorized" }): Promise<void> {
-  allow(me, LEDGER_ROLES, "change a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "change a statement line");
   await db.transaction(async (tx) => {
     const line = await openLine(tx, id);
     const [cleared] = await rows<{ n: number }>(
@@ -292,7 +292,7 @@ export async function reconcileView(db: Database, me: Me, account: string, asked
 
 /** Finishes a reconciliation: the opening plus what was ticked must be the statement's closing. */
 export async function finishReconciliation(db: Database, me: Me, account: string, input: { end: string; closing: number; keys: string[] }): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "reconcile an account");
+  allow(me, LEDGER_WRITE_ROLES, "reconcile an account");
   return db.transaction(async (tx) => {
     const name = await bankAccount(tx, account);
     const end = day(input.end, "end") as string;
@@ -325,7 +325,7 @@ export async function finishReconciliation(db: Database, me: Me, account: string
 
 /** Undoes an account's latest reconciliation: its entries are open again. */
 export async function undoReconciliation(db: Database, me: Me, id: number): Promise<void> {
-  allow(me, LEDGER_ROLES, "undo a reconciliation");
+  allow(me, LEDGER_WRITE_ROLES, "undo a reconciliation");
   await db.transaction(async (tx) => {
     const [found] = await rows<{ account: string; status: string; end: string }>(tx, sql`select account, status, to_char(end_date, 'YYYY-MM-DD') as "end" from bank_reconciliation where id = ${id} for update`);
     if (!found || found.status !== "done") throw new Refusal(404, "not_found", "That reconciliation is not standing.");

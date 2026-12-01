@@ -112,9 +112,10 @@ describe("the doctor's HQ counts every order through him (30 Nov)", () => {
     );
     expect((await seatOf(clinic?.id as number))?.seat).toBe(joy.seat);
 
-    // Only Management and the Admin give him another HQ.
+    // Only Management gives him another HQ (the Admin only through an account, PLAN 35).
     expect((await call("joy", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: true })).status).toBe(403);
-    const given = await ok<{ hqs: DoctorHq[] }>("admin", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: true });
+    expect((await call("admin", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: true })).status).toBe(403);
+    const given = await ok<{ hqs: DoctorHq[] }>("sarla", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: true });
     expect(given.hqs.map((one) => [one.areaId, one.own])).toEqual([
       [joy.area, true],
       [ryan.area, false],
@@ -134,7 +135,7 @@ describe("the doctor's HQ counts every order through him (30 Nov)", () => {
     expect((await referral("ryan", { doctorAreaId: elsewhere?.id })).status).toBe(400);
 
     // Taken off his second HQ: back to his own.
-    await ok("admin", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: false });
+    await ok("sarla", `/api/customers/${doctor}/hqs`, { areaId: ryan.area, on: false });
     const four = (await (await referral("ryan")).json()) as { id: number };
     expect((await seatOf(four.id))?.seat).toBe(joy.seat);
 

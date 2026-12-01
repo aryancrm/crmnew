@@ -53,7 +53,7 @@ export async function orderDoctorHq(
 
 /** Gives a doctor another HQ, or takes one off (Management, the Admin). */
 export async function setDoctorHq(db: Runner, me: Me, doctorId: number, areaId: number, on: boolean): Promise<DoctorHq[]> {
-  allow(me, ["management", "admin"], "change a doctor's HQs");
+  allow(me, ["management"], "change a doctor's HQs");
   const [doctor] = await rows<{ kind: string; areaId: number | null }>(
     db,
     sql`select kind, area_id::int as "areaId" from customer where id = ${doctorId} and active`,

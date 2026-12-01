@@ -672,7 +672,7 @@ export function LeadPage() {
                   </Button>
                 )}
                 {/* Reopened by whoever works cases (the Online desk, the PAP officer, the Admin). */}
-                {lost && (me?.role === "online" || me?.role === "admin" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
+                {lost && (me?.role === "online" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
                   <Button
                     small
                     variant="primary"

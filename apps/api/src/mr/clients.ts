@@ -251,7 +251,7 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
       : Promise.resolve([]),
   ]);
   const member = (access === "mr" || access === "lead") && !lookingOnly(me);
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   const money = owed.get(id);
   const client = found.row;
   return {
@@ -300,7 +300,7 @@ export async function saveProfile(db: Database, me: Me, id: number, input: Parti
     if (!firm) throw new Refusal(400, "invalid", "Pick the firm from the list.", "firmId");
     firmId = firm.id;
   }
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   if (input.category !== undefined && input.category !== null) {
     const category = String(input.category).toUpperCase();
     if (!(CATEGORIES as readonly string[]).includes(category) || category === "E")

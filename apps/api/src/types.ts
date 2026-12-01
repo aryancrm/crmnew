@@ -949,6 +949,8 @@ export type OrderFinding = {
 export type Approvers = {
   people: { id: number; name: string; title: string | null; unit: string | null; approves: string[] | null }[];
   divisions: string[];
+  /** HR sets it; the CEO reads it (docs/PLAN.md 35). */
+  can: { change: boolean };
 };
 
 /** Management asking up on an order (a Team Lead or the Business Mentor), and the answer. */

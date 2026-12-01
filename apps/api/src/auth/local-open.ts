@@ -7,12 +7,10 @@
 
 import { sql } from "drizzle-orm";
 import type { Context, Hono } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { rows, type Database } from "../db/index";
 import { type Env, idParam, Refusal, readBody } from "../http";
 import type { Role } from "../people/roles";
-import { BACK_COOKIE, DAY_SESSION_ROLES, endOfWorkingDay, SESSION_COOKIE, SESSION_DAYS, startSession, whoIs } from "./sessions";
 import { ownWorkspace, WORKSPACE_KEYS, workspaceAllows } from "./workspaces";
 
 const THIS_COMPUTER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -28,7 +26,10 @@ const onThisComputer = (c: Context<Env>) => {
   if (!THIS_COMPUTER.test(c.req.header("host") ?? "")) throw new Refusal(404, "not_found", "Not here.");
 };
 
-export function localOpenRoutes(app: Hono<Env>, db: Database) {
+/** Opens a session for a person, as a sign-in does (app.ts): `add` keeps the account in use beside it. */
+type OpenAs = (c: Context<Env>, personId: number, workspace: string | null, add: boolean) => Promise<Response>;
+
+export function localOpenRoutes(app: Hono<Env>, db: Database, openAs: OpenAs) {
   app.get("/api/local/people", async (c) => {
     onThisComputer(c);
     const people = await rows<{ id: number; name: string; email: string | null; role: string; title: string | null; login: string | null }>(
@@ -48,7 +49,7 @@ export function localOpenRoutes(app: Hono<Env>, db: Database) {
 
   app.post("/api/local/open/:id", async (c) => {
     onThisComputer(c);
-    const input = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS).optional() }));
+    const input = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS).optional(), add: z.boolean().optional() }));
     const [found] = await rows<{ id: number; role: string }>(
       db,
       sql`select id::int as id, role from person where id = ${idParam(c)} and active`,
@@ -56,15 +57,7 @@ export function localOpenRoutes(app: Hono<Env>, db: Database) {
     if (!found) throw new Refusal(404, "not_found", "That person isn't working here.");
     const role = found.role as Role;
     const workspace = input.workspace && workspaceAllows(input.workspace, role) ? input.workspace : (ownWorkspace(role)?.key ?? null);
-    const until = DAY_SESSION_ROLES.includes(role) ? endOfWorkingDay() : undefined;
-    const token = await startSession(db, found.id, undefined, workspace, until);
-    setCookie(c, SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "Lax",
-      path: "/",
-      ...(until ? { expires: until } : { maxAge: SESSION_DAYS * 24 * 60 * 60 }),
-    });
-    deleteCookie(c, BACK_COOKIE, { path: "/" });
-    return c.json({ me: await whoIs(db, token) });
+    // Add another account: the one in use is kept beside it, to switch between (1 Dec).
+    return openAs(c, found.id, workspace, input.add ?? false);
   });
 }

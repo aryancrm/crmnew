@@ -7,7 +7,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type CompanyCode, OWN } from "../companies";
 import type { Database } from "../db/index";
-import { type Env, idParam, Refusal, readBody } from "../http";
+import { type Env, idParam, lookingOnly, Refusal, readBody } from "../http";
 import type { LeaveKind } from "../types";
 import {
   attendanceMonth,
@@ -118,8 +118,9 @@ const classification = z.enum(["probationary", "regular", "part_time", "intern"]
 export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>) {
   app.use("/api/hr/*", signedIn);
   // Looking as someone shows their work, not their private record: pay, bank, government numbers,
-  // birth date, contact, a medical certificate. A team lead or a head gets none of it that way; the
-  // CEO and the Admin read these on their own login anyway.
+  // birth date, contact, a medical certificate. Nobody gets it by looking, the CEO and the Admin
+  // neither (docs/PLAN.md 35); the Admin acting through an account with its own password does, and
+  // the log names it.
   for (const path of [
     "/api/hr/people/*",
     "/api/hr/papers/*",
@@ -139,8 +140,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     "/api/hr/timekeeping/*",
   ])
     app.use(path, async (c, next) => {
-      const viewer = c.get("me").viewedBy;
-      if (viewer && viewer.role !== "ceo" && viewer.role !== "admin")
+      if (lookingOnly(c.get("me")))
         throw new Refusal(403, "private", "Pay and personal records are private: looking as someone doesn't open them.");
       await next();
     });
