@@ -201,7 +201,7 @@ export function DeskTable({
                   {card.sourceLabel}
                 </td>
                 <td className={`truncate px-3 py-2 font-medium ${road.text}`}>
-                  {card.road === "gl" ? `GL${agency ? ` · ${agency}` : ""}` : road.label}
+                  {card.road === "gl" ? `Guarantee letter${agency ? ` · ${agency}` : ""}` : road.label}
                 </td>
                 <td className="px-2 py-2">
                   <span

@@ -1,7 +1,8 @@
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ticked } from "../testing/approve";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/index";
+import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
@@ -47,6 +48,14 @@ const fieldOf = async (response: Response) => {
   };
   return body.error?.field ?? Object.keys(body.error?.fields ?? {})[0];
 };
+/** How a customer is filed to pay: their terms and days. */
+const filedAs = async (customerId: number) =>
+  (
+    await rows<{ terms: string; days: number | null }>(
+      db,
+      sql`select payment_terms as terms, payment_days::int as days from customer where id = ${customerId}`,
+    )
+  )[0];
 async function addLead(body: object): Promise<number> {
   const response = await post("jane", "/api/leads", {
     source: "messenger",
@@ -188,6 +197,13 @@ describe("a regular enquiry", () => {
     const placed = await post("jane", `/api/leads/${id}/order`, { pay: "advance" });
     expect(placed.status).toBe(200);
     const orderId = ((await placed.json()) as { id: number }).id;
+    // Paid in advance with no slip yet: that is Finance's check, said on Finance's line, not under
+    // Management's (the re-check, 29 Nov: "no proof of payment" sat under Management check).
+    const placedCase = await lead("jane", id);
+    expect(placedCase.order).toMatchObject({ terms: "advance", proof: false });
+    expect(placedCase.order?.trail.check.state).toBe("waiting");
+    expect(placedCase.order?.trail.check.reasons.join(" ")).not.toContain("proof of payment");
+    expect(placedCase.order?.trail.finance.state).toBe("later");
     // Management approves every order (Aryan, 17 Nov); approved, it goes to Finance with its
     // invoice, then to Dispatch (Aryan, 18 Nov: a case's order too).
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`))).status).toBe(200);
@@ -216,6 +232,8 @@ describe("a regular enquiry", () => {
     });
     expect(order.papers.map((paper) => paper.kind)).toEqual(["prescription"]);
     expect(order.order.customerReview).toBe("to_review");
+    // Paid in advance: filed as paying in advance (the full check, 29 Nov).
+    expect(await filedAs(order.order.customerId)).toEqual({ terms: "advance", days: null });
     now = await lead("jane", id);
     expect(now.step.value).toBe("ordered");
     expect(now.next).toBe("Dispatch packs it");
@@ -310,6 +328,10 @@ describe("the other roads", () => {
     expect((await post("jane", `/api/leads/${id}/quote-sent`, { via: "messenger" })).status).toBe(
       200,
     );
+    // The activity names the way as the case does (the full check, 29 Nov: "sent by messenger.").
+    expect((await lead("jane", id)).events.map((event) => event.message)).toContain(
+      `Quotation sent by Messenger. (${(await lead("jane", id)).lead.code})`,
+    );
     expect((await post("jane", `/api/leads/${id}/gl`, { appliedOn: todayManila() })).status).toBe(
       200,
     );
@@ -345,6 +367,10 @@ describe("the other roads", () => {
     now = await lead("jane", id);
     expect(now.step.value).toBe("ready");
     expect(now.journey.gl).toMatchObject({ state: "verified" });
+    // The letter's amount reaches the journey (29 Nov: "Letter approved ₱0"), and the case's orders
+    // count the cancelled apart.
+    expect(now.journey.gl?.amount).toBe(now.lead.glAmount);
+    expect(now.history.cancelledTotal).toBe(now.history.orders.filter((one) => one.status === "cancelled").length);
     const orderId = (
       (await (await post("jane", `/api/leads/${id}/order`)).json()) as { id: number }
     ).id;
@@ -359,6 +385,9 @@ describe("the other roads", () => {
       paymentTerms: "days",
       paymentDays: 60,
     });
+    // The new patient is filed as the letter's order is (billed to the agency, 60 days), not
+    // "Pays in advance" (the full check, 29 Nov, I3 #12).
+    expect(await filedAs(order.order.customerId)).toEqual({ terms: "days", days: 60 });
     expect(order.papers.map((paper) => paper.kind).sort()).toEqual([
       "gl",
       "med_cert",
@@ -405,6 +434,9 @@ describe("the agent takes the case to Paid", () => {
     ).id;
     let now = await lead("jane", id);
     expect(now.order).toMatchObject({ status: "pending_approval" });
+    // Cash on delivery: the new patient is filed as paying on delivery, so his page, statement and
+    // the order form's "As on their file" say so (the full check, 29 Nov, I1b #11: "In advance").
+    expect(await filedAs(now.lead.customerId as number)).toEqual({ terms: "cod", days: null });
     expect(now.order?.trail.finance.state).toBe("later");
     expect(now.order?.trail.check.state).toBe("waiting");
     // Checked as every channel's order (19 Nov): the discount, the patient's ID not on it yet, and
@@ -567,6 +599,44 @@ describe("the agent takes the case to Paid", () => {
   });
 });
 
+describe("a returning patient", () => {
+  // The full check, 29 Nov (I3 #6): ENQ-00026's number had 4 orders through a MedRep, and the case
+  // said "Orders on 0917 333 2211 · 0 orders" until its own order was placed.
+  it("a case shows the number's earlier orders before its own is placed, whoever sold them", async () => {
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where name = 'Ryan'`);
+    const [patient] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (kind, name, phone, phone_key, city, added_by)
+        values ('patient', 'Walk Test Referred Patient', '0917 333 2211', '9173332211', 'Pasay', ${ryan?.id}) returning id::int as id`,
+    );
+    const [earlier] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, code)
+        values (${patient?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'cod', ${medicine.price * 2}, '2MG-RET-1') returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price)
+        values (${earlier?.id}, ${medicine.id}, 2, 'patient', ${medicine.price}, ${medicine.price})`,
+    );
+    const id = await addLead({ name: "Walk Test Referred Patient", phone: "0917 333 2211", source: "phone" });
+    const now = await lead("jane", id);
+    expect(now.order).toBeNull();
+    expect(now.history.customerId).toBe(patient?.id);
+    expect(now.history.ordersTotal).toBe(1);
+    const row = now.history.orders.find((one) => one.id === earlier?.id);
+    expect(row).toMatchObject({ code: "2MG-RET-1", seller: "Ryan", open: false });
+    expect(row?.medicines).toContain("× 2");
+    // Once placed, the case's order joins them under the same patient.
+    await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] });
+    await file("jane", id, "rx");
+    expect((await post("jane", `/api/leads/${id}/order`, { pay: "cod" })).status).toBe(200);
+    const after = await lead("jane", id);
+    expect(after.lead.customerId).toBe(patient?.id);
+    expect(after.history.ordersTotal).toBe(2);
+    expect(after.history.orders.find((one) => one.id === after.order?.id)?.open).toBe(true);
+  });
+});
+
 describe("the desk", () => {
   it("counts its queues and steps, finds by number, and keeps a lost case's history", async () => {
     const id = await addLead({ name: "Lost Cause", phone: "0921 999 0000" });
@@ -585,6 +655,15 @@ describe("the desk", () => {
     expect(active.cards.some((card) => card.id === id)).toBe(false);
     expect(active.counts.all).toBe(active.counts.active + active.counts.done + active.counts.lost);
     expect(Object.values(active.steps).reduce((sum, n) => sum + n, 0)).toBe(active.counts.active);
+    // The step chips count the tab's own cards and say what the tabs say (the re-check, 29 Nov:
+    // under Active "Done 0" beside "Completed 9", and "Lost" counting every lost case): Active holds
+    // none done or lost (the screen shows no chip for them); All's are the tabs' own.
+    expect(active.steps.done).toBe(0);
+    expect(active.steps.lost).toBe(0);
+    const every = await read<LeadDesk>("jane", "/api/leads?queue=all");
+    expect(every.steps.done).toBe(every.counts.done);
+    expect(every.steps.lost).toBe(every.counts.lost);
+    expect(every.steps.lost).toBeGreaterThan(0);
     expect(
       (await read<LeadDesk>("jane", "/api/leads?queue=all&q=9990000")).cards.map((card) => card.id),
     ).toEqual([id]);

@@ -4,7 +4,10 @@
 // company as eight summaries, each opening its app; the channels against their targets; and
 // what needs the CEO now. One read, `/api/ceo/home`.
 
-import type { CeoAlert, CeoHome as Data, MoneySummary, PaceTone } from "@2mg/api/types";
+import type { PlaceHolders } from "@2mg/api/types";
+import { PeopleTodayCard } from "../field/people-today-card";
+import { took } from "../desk/speed";
+import type { CeoAlert, CeoHome as Data, MoneySummary, OwedGlance, PaceTone } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronRight,
@@ -65,13 +68,25 @@ function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"
         <MoneySide
           title="We owe"
           tone="out"
-          total={money.refundsOwed + money.billsValue}
+          total={money.refundsOwed + money.billsValue + (money.openingPayables?.amount ?? 0)}
           rows={[
             {
               label: `Supplier bills unpaid (${num(money.billsOpen)})`,
               value: money.billsValue,
-              to: "/books/bills",
+              to: "/books/bills?view=unpaid",
             },
+            // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
+            // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.
+            ...(money.openingPayables && money.openingPayables.amount > 0
+              ? [
+                  {
+                    label: `Owed to suppliers from before (${num(money.openingPayables.suppliers)})`,
+                    value: money.openingPayables.amount,
+                    to: "/books/vendors?sort=payables&dir=desc",
+                    note: "Zoho Books' opening balances",
+                  },
+                ]
+              : []),
             {
               label: "Refunds to customers",
               value: money.refundsOwed,
@@ -109,7 +124,9 @@ function OrdersBox({ line, stuck }: { line: string; stuck: boolean }) {
     <OrdersNowCard
       board={board.data}
       title="Orders right now"
-      to="/orders/check"
+      // The open orders it counts, as Javed's box opens them (29 Nov: it opened Management's queue,
+      // 4 of the 16).
+      to="/orders?stage=open"
       head={
         <>
           <div className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
@@ -353,6 +370,8 @@ const ALERT_ICONS: Record<CeoAlert["kind"], Icon> = {
 
 export function CeoHomePage() {
   const me = useMe().data;
+  // The businesses, for People today's tabs (the CEO reads who holds the places).
+  const holders = useQuery({ queryKey: ["places", "holders"], queryFn: () => api<PlaceHolders>("/api/places/holders") });
   const [params] = useSearchParams();
   const asked = params.get("month") ?? "";
   // Any days picked (Today, This week, from–to); none picked = this month.
@@ -440,7 +459,8 @@ export function CeoHomePage() {
           }
         />
         <CollectedCard
-          all
+          // The days picked rule the whole card, its head and its list alike (29 Nov, R6).
+          days={{ month: data.month, range: data.range ?? null }}
           head={
             <>
               <div
@@ -457,11 +477,19 @@ export function CeoHomePage() {
             </>
           }
         />
-        <OwedCard />
+        <OwedCard apart={{ awaitingCheck: money.awaitingCheck }} />
         <OrdersBox
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",
-            orders.oldestHours ? `oldest ${orders.oldestHours}h` : null,
+            // In office hours, in Speed's and Javed's words ("3h 7m", 29 Nov: it said "3h 07m").
+            // Under a minute of office time is "<1m", as Speed and Management's Home say it (29 Nov, the
+            // re-check: it fell back to the plain clock's "20h" every evening, weekend and holiday);
+            // the plain hours only when the office-hours figure is missing.
+            orders.oldestMinutes != null
+              ? `oldest ${took(orders.oldestMinutes)} in office hours`
+              : orders.oldestHours != null
+                ? `oldest ${orders.oldestHours}h`
+                : null,
             orders.stuck ? `${num(orders.stuck)} stuck over 2 days` : null,
           ]
             .filter(Boolean)
@@ -482,6 +510,10 @@ export function CeoHomePage() {
       {/* The company at a glance: the month's sales by day and channel, the top sellers, customers
           and medicines, enquiries, orders by step, stock, customers (Aryan, 19 Nov). */}
       <CompanyGlance part="business" />
+
+      {/* People today (Aryan, 30 Nov: "Vanessa's, Subir's, Javed's people, each a screen of its
+          own"): each business's field people on the map, their visits today and what is done. */}
+      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
 
       {/* 4. The day's work and who sells, open: the cards of My team and Speed */}
       <AtAGlance money={money} stock={stock} />
@@ -546,8 +578,17 @@ function ProfitStrip() {
     queryFn: () => api<MoneySummary>("/api/books/reports/money-summary"),
     staleTime: 60_000,
   });
+  // What is owed is the "Customers owe us" card's own figure (the same read, so one number): not cash
+  // on delivery before delivery, not advance pay before Finance's check (29 Nov, the 15 Nov rule; it
+  // said "₱78.2K owed" beside the card's ₱52.1K).
+  const owedNow = useQuery({
+    queryKey: ["finance", "owed", "glance"],
+    queryFn: () => api<OwedGlance>("/api/finance/owed/glance"),
+  }).data;
   const data = query.data;
-  if (!data) return null;
+  if (!data || !owedNow) return null;
+  const owed = owedNow.totals.owed;
+  const dso = data.billed90 ? Math.round((owed / data.billed90) * 90) : null;
   const tile = (to: string, label: string, value: string, line: string, tone = "text-slate-900") => (
     <Link to={to} className={`${CARD} block min-w-0 px-4 py-3 hover:border-emerald-300`}>
       <div className="text-xs font-medium text-slate-500">{label}</div>
@@ -574,9 +615,9 @@ function ProfitStrip() {
       {tile(
         "/owed",
         "Days customers take to pay (DSO)",
-        data.dso === null ? "—" : `${data.dso} days`,
-        `${shortPeso(data.owed)} owed against ${shortPeso(data.billed90)} billed in 90 days`,
-        data.dso !== null && data.dso > 60 ? "text-amber-700" : "text-slate-900",
+        dso === null ? "—" : `${dso} ${dso === 1 ? "day" : "days"}`,
+        `${shortPeso(owed)} owed against ${shortPeso(data.billed90)} billed in 90 days`,
+        dso !== null && dso > 60 ? "text-amber-700" : "text-slate-900",
       )}
     </section>
   );

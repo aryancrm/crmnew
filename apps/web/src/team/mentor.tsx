@@ -4,17 +4,20 @@
 // months under 60: the improvement plan), the money owed by age with the biggest owers, and the
 // score questions waiting for an answer.
 
-import type { CareGroups, Collections, District, RxField, TeamScores } from "@2mg/api/types";
+import type { Collections, District, RxField, TeamScores } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { HandCoins, MessageSquareWarning, UserRoundX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { shortPeso } from "../ceo";
-import { CARD } from "../ui";
+import { useMe } from "../auth";
+import { placeOf } from "../company/sales-tree";
+import { exactPeso, shortPeso } from "../ceo";
+import { CARD, useOpenOnPress } from "../ui";
 import { B2cDeskCard } from "../online/b2c-home";
-import { GroupsGlance, WaitingGroups } from "../sellers/care-groups";
 import { RxFieldTable } from "../sellers/rx";
 import { BiddingCard } from "../sellers/tenders";
+import { letterWay } from "./glance";
+import { useHqNames, withHq } from "./hq-name";
 import { withUnit } from "./switch";
 import { EmptyState } from "../no-results";
 
@@ -23,7 +26,8 @@ type Row = District["rows"][number];
 export function MentorHome() {
   const district = useQuery({ queryKey: ["team", "district"], queryFn: () => api<District>("/api/team/district"), refetchInterval: 120_000 });
   const scores = useQuery({ queryKey: ["scores", "team", ""], queryFn: () => api<TeamScores>("/api/scores/team") });
-  const money = useQuery({ queryKey: ["my", "collections"], queryFn: () => api<Collections>("/api/my/collections") });
+  // Every customer who owes, not the oldest 300, so the biggest owers are the real biggest (28 Nov).
+  const money = useQuery({ queryKey: ["my", "collections", "all"], queryFn: () => api<Collections>("/api/my/collections?all=1") });
   return (
     <>
       {district.data && <Teams rows={district.data.rows} />}
@@ -123,8 +127,49 @@ function Teams({ rows }: { rows: Row[] }) {
   );
 }
 
-function AtRisk({ data }: { data: TeamScores }) {
-  const risky = data.rows.filter((row) => row.card?.recipe !== "team" && row.personId && (row.pip || (row.card && row.card.max > 0 && row.card.percent < 60)));
+/** Where a person works, in a word, else their job (never their own name again). */
+export const whereOf = (row: TeamScores["rows"][number]) => {
+  const place = placeOf({ area: row.area ? { name: row.area } : null, person: row.name ? { name: row.name } : null });
+  return place === "On site" ? row.title : place;
+};
+
+/** The people at risk among a lead's scorecards: below 60 this month or on an improvement plan;
+ *  the people under them, not themselves (27 Nov: Javed was listed at risk on his own Home); each
+ *  once. One rule for the Home's card and the Scorecards it opens, so both count the same (28 Nov,
+ *  the walk: "See all 14 on Scorecards" opened "15 of 15", his own card among them). */
+export function atRiskRows(rows: TeamScores["rows"], meId: number | null | undefined): TeamScores["rows"] {
+  const flagged = rows.filter(
+    (row) =>
+      row.card?.recipe !== "team" && row.personId && row.personId !== meId && (row.pip || (row.card && row.card.max > 0 && row.card.percent < 60)),
+  );
+  return flagged.filter((row, at) => flagged.findIndex((one) => one.personId === row.personId) === at);
+}
+
+/** Scorecards showing only the people at risk, the list the Home's card counts. */
+export const AT_RISK_PAGE = "/team-scores?risk=1";
+
+/** `inTab`: in Javed's Team tab, whose own number is how many are at risk, so the card doesn't say
+ *  it again (28 Nov, the design). */
+export function AtRisk({ data, inTab = false }: { data: TeamScores; inTab?: boolean }) {
+  const me = useMe().data;
+  const { named, hqOf } = useHqNames();
+  const open = useOpenOnPress();
+  // The people under them, not themselves (27 Nov: Javed was listed at risk on his own Home).
+  const flagged = data.rows.filter(
+    (row) =>
+      row.card?.recipe !== "team" &&
+      row.personId &&
+      row.personId !== me?.id &&
+      (row.pip || (row.card && row.card.max > 0 && row.card.percent < 60)),
+  );
+  // Once a person, with every team they lead (28 Nov, PLAN 275: Honey, who coaches both RX Business
+  // and MD Telesales, was listed twice, once as "Sales Coach – RX Business").
+  const units = new Map<number, string[]>();
+  for (const row of flagged) units.set(row.personId as number, [...(units.get(row.personId as number) ?? []), row.unit]);
+  const risky = atRiskRows(data.rows, me?.id);
+  // The five lowest first, the rest on Scorecards (28 Nov: it listed all fifteen).
+  const SHOWN = 5;
+  const lowest = [...risky].sort((a, b) => (a.card?.percent ?? 0) - (b.card?.percent ?? 0)).slice(0, SHOWN);
   return (
     <section className={`${CARD} min-w-0 p-4`}>
       <div className="flex items-baseline justify-between gap-2">
@@ -139,13 +184,29 @@ function AtRisk({ data }: { data: TeamScores }) {
         <EmptyState small title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
-          {risky.map((row) => (
-            <li key={row.seatId} className="flex items-center justify-between gap-2 py-1.5 text-[13px]">
+          {lowest.map((row) => (
+            // The whole line opens the person's scorecard, not only the name (28 Nov).
+            <li
+              key={row.seatId}
+              onClick={open(`/my/score?person=${row.personId}`)}
+              className="flex cursor-pointer items-center justify-between gap-2 py-1.5 text-[13px] hover:bg-slate-50"
+            >
               <span className="min-w-0">
+                {/* Their HQ first, then the name ("TAFT · Marwin Dy", "ON SITE · Rachelle Upao"). */}
                 <Link to={`/my/score?person=${row.personId}`} className="font-semibold text-slate-900 hover:underline">
-                  {row.name}
+                  {named(row.personId, row.name ?? "")}
                 </Link>
-                <span className="text-[11.5px] text-slate-500"> · {row.area ?? row.title} · {row.unit}</span>
+                {/* A seller's HQ is in the name already: their teams after it; a lead (no HQ): their job
+                    and every team they lead. */}
+                <span className="text-[11.5px] text-slate-500">
+                  {" "}
+                  ·{" "}
+                  {[
+                    ...new Set(
+                      [hqOf(row.personId) ? null : whereOf(row)?.replace(/\s*–.*$/, ""), ...(units.get(row.personId as number) ?? [row.unit])].filter(Boolean),
+                    ),
+                  ].join(" · ")}
+                </span>
               </span>
               <span className="shrink-0 text-right text-[12px]">
                 {row.card && (
@@ -159,6 +220,12 @@ function AtRisk({ data }: { data: TeamScores }) {
           ))}
         </ul>
       )}
+      {risky.length > SHOWN && (
+        // Opens Scorecards on those same people, so it shows the number it says.
+        <Link to={AT_RISK_PAGE} className="mt-2 block text-center text-[12.5px] font-semibold text-emerald-700 hover:underline">
+          {inTab ? "See them all on Scorecards" : `See all ${risky.length} on Scorecards`}
+        </Link>
+      )}
     </section>
   );
 }
@@ -170,13 +237,16 @@ const AGE_BAR: Record<Collections["buckets"][number]["key"], string> = {
   d90: "bg-rose-500",
 };
 
-function Money({ data }: { data: Collections }) {
+/** `inTab`: in Javed's Money tab, whose own number is what is owed, so the title doesn't say it
+ *  again (28 Nov, the design). */
+export function Money({ data, inTab = false }: { data: Collections; inTab?: boolean }) {
+  const open = useOpenOnPress();
   const biggest = [...data.rows].sort((a, b) => b.owed - a.owed).slice(0, 5);
   return (
     <section className={`${CARD} min-w-0 p-4`}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-          <HandCoins className="size-4 text-amber-600" /> Money owed · {shortPeso(data.total)}
+          <HandCoins className="size-4 text-amber-600" /> {inTab ? "Money owed, by age" : `Money owed · ${shortPeso(data.total)}`}
         </h2>
         <Link to="/collections" className="text-[12px] font-semibold text-emerald-700 hover:underline">
           Collections
@@ -196,15 +266,35 @@ function Money({ data }: { data: Collections }) {
           </span>
         ))}
       </div>
+      {/* What waits apart from the total, named as Collections names it (29 Nov, the re-check): paid
+          in advance and not checked by Finance yet; cash on delivery on its way. */}
+      {(data.awaitingCheck?.orders ?? 0) > 0 && (
+        <p className="mt-1.5 text-[11.5px] text-sky-700" title={exactPeso(data.awaitingCheck?.amount ?? 0)}>
+          Paid in advance {shortPeso(data.awaitingCheck?.amount ?? 0)} · Finance checks the money, not owed till then
+        </p>
+      )}
+      {data.onDelivery.orders > 0 && (
+        <p className="mt-0.5 text-[11.5px] text-sky-700" title={exactPeso(data.onDelivery.amount)}>
+          On delivery {shortPeso(data.onDelivery.amount)} · cash on delivery on its way, owed once delivered
+        </p>
+      )}
       <h3 className="mt-3 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Biggest owers</h3>
       <ul className="mt-1 divide-y divide-slate-100">
         {biggest.map((row) => (
-          <li key={row.customerId} className="flex items-center justify-between gap-2 py-1.5 text-[13px]">
+          <li
+            key={row.customerId}
+            onClick={open(`/customers/${row.customerId}`)}
+            className="flex cursor-pointer items-center justify-between gap-2 py-1.5 text-[13px] hover:bg-slate-50"
+          >
             <span className="min-w-0 truncate">
               <Link to={`/customers/${row.customerId}`} className="font-medium text-slate-900 hover:underline">
                 {row.customer}
               </Link>
-              <span className="text-[11.5px] text-slate-500"> · {row.seller ?? "no seller"}</span>
+              {/* The HQ it was sold from, then who sold it ("TAFT · Marwin Dy"), as on Collections. */}
+              <span className="text-[11.5px] text-slate-500"> · {row.seller ? withHq(row.hq, row.seller) : (row.hq ?? "no seller")}</span>
+              {/* A guarantee letter is one way of paying, said as a way is ("Guarantee letter · PCSO"),
+                  the amount in the one figure (Aryan, 29 Nov: "it is just one way"). */}
+              {(row.glOwed ?? 0) > 0 && <span className="text-[11.5px] text-slate-500"> · {letterWay(row.glAgency)}</span>}
             </span>
             <span className="shrink-0 text-right font-semibold tabular-nums">
               {shortPeso(row.owed)}
@@ -217,7 +307,7 @@ function Money({ data }: { data: Collections }) {
   );
 }
 
-function Questions({ data }: { data: TeamScores }) {
+export function Questions({ data }: { data: TeamScores }) {
   const open = data.disputes.filter((one) => one.state === "open");
   return (
     <section className={`${CARD} min-w-0 p-4`}>
@@ -225,7 +315,8 @@ function Questions({ data }: { data: TeamScores }) {
         <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
           <MessageSquareWarning className="size-4 text-slate-500" /> Score questions
         </h2>
-        <Link to="/team-scores" className="text-[12px] font-semibold text-emerald-700 hover:underline">
+        {/* Down to the questions on Scorecards, not its top above every row (28 Nov, the flow). */}
+        <Link to={open.length ? "/team-scores#questions" : "/team-scores"} className="text-[12px] font-semibold text-emerald-700 hover:underline">
           Answer
         </Link>
       </div>
@@ -238,30 +329,21 @@ function Questions({ data }: { data: TeamScores }) {
   );
 }
 
-/** The Sales Coach of MD Telesales: the groups waiting and the 15 minutes kept (the team's
- *  people against their targets follow on the Home). */
+/** The Sales Coach of MD Telesales: the Online desk now (the team's people against their targets
+ *  follow on the Home). No care groups (Aryan, 28 Nov: "not needed, remove it"). */
 export function TelesalesCoachHome({ unit = null }: { unit?: number | null } = {}) {
-  const groups = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups"), refetchInterval: 30_000 });
-  return (
-    <>
-      <B2cDeskCard unit={unit} />
-      {groups.data && <GroupsGlance data={groups.data} />}
-      {groups.data && <WaitingGroups data={groups.data} />}
-    </>
-  );
+  return <B2cDeskCard unit={unit} />;
 }
 
-/** The Country Mentor (Prescription business): the field team, the care groups, people at risk
+/** The Country Mentor (Prescription business): the field team, people at risk
  *  and money (telesales' people against their targets follow on the Home). */
 export function RxMentorHome() {
   const field = useQuery({ queryKey: ["rx", "field"], queryFn: () => api<RxField>("/api/rx/field") });
-  const groups = useQuery({ queryKey: ["care-groups"], queryFn: () => api<CareGroups>("/api/care-groups"), refetchInterval: 60_000 });
   const scores = useQuery({ queryKey: ["scores", "team", ""], queryFn: () => api<TeamScores>("/api/scores/team") });
-  const money = useQuery({ queryKey: ["my", "collections"], queryFn: () => api<Collections>("/api/my/collections") });
+  const money = useQuery({ queryKey: ["my", "collections", "all"], queryFn: () => api<Collections>("/api/my/collections?all=1") });
   return (
     <>
       {field.data && <RxFieldTable data={field.data} />}
-      {groups.data && <GroupsGlance data={groups.data} />}
       <B2cDeskCard />
       <div className="grid gap-3 lg:grid-cols-2">
         {scores.data && <AtRisk data={scores.data} />}
@@ -284,7 +366,7 @@ export function RxFieldBlock({ unit = null }: { unit?: number | null } = {}) {
 /** A head's people at risk, money owed and score questions, for any division's Mentor. */
 export function HeadRisks() {
   const scores = useQuery({ queryKey: ["scores", "team", ""], queryFn: () => api<TeamScores>("/api/scores/team") });
-  const money = useQuery({ queryKey: ["my", "collections"], queryFn: () => api<Collections>("/api/my/collections") });
+  const money = useQuery({ queryKey: ["my", "collections", "all"], queryFn: () => api<Collections>("/api/my/collections?all=1") });
   return (
     <>
       <div className="grid gap-3 lg:grid-cols-2">

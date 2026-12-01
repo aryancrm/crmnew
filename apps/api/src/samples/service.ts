@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { keepFile } from "../files/store";
 import type { IncomingFile } from "../files/store";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
@@ -23,9 +23,10 @@ import { notify } from "../notify/service";
 import type { Me, Role, SampleKind, SampleLineInput, SamplesOfPerson, TeamSamples } from "../types";
 
 /** Who sends samples out of the warehouses. */
-export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch", "admin"];
-/** Backup deciders (the old CRM's owners and admins). */
-const BACKUP_ROLES: readonly Role[] = ["ceo", "admin"];
+export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch"];
+/** Who decides when the rep's lead can't (the old CRM's owners and admins did): Management, since
+ *  the CEO looks and the Admin acts only through an account (PLAN 35). */
+const BACKUP_ROLES: readonly Role[] = ["management"];
 /** Who sees every rep's samples. */
 const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory", "dispatch"];
 
@@ -46,7 +47,15 @@ function checkLines(lines: SampleLineInput[], max: number, most: number) {
 
 /** Antimicrobials and the like are never given as samples (gifts may be any item). */
 async function noSamplesRefused(tx: Runner, kind: SampleKind, medicineIds: number[]) {
-  if (kind !== "samples" || !medicineIds.length) return;
+  if (!medicineIds.length) return;
+  // An archived item is on no list, so never in a request either: refused here, not only hidden
+  // on the screen (29 Nov; the API checks every call).
+  const [archived] = await rows<{ name: string }>(
+    tx,
+    sql`select name from medicine where id in (${sql.join(medicineIds.map((id) => sql`${id}`), sql`, `)}) and not active limit 1`,
+  );
+  if (archived) throw new Refusal(400, "invalid", `${archived.name} is archived: it can't be asked for.`, "lines");
+  if (kind !== "samples") return;
   const [blocked] = await rows<{ name: string }>(
     tx,
     sql`select name from medicine where id in (${sql.join(medicineIds.map((id) => sql`${id}`), sql`, `)}) and no_samples limit 1`,
@@ -378,7 +387,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
   const [person] = await rows<{ name: string }>(db, sql`select name from person where id = ${personId}`);
   const held = await rows<SamplesOfPerson["held"][number]>(
     db,
-    sql`select s.kind, b.id::int as "batchId", b.batch_no as "batchNo", m.id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select s.kind, b.id::int as "batchId", b.batch_no as "batchNo", m.id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
         to_char(b.expires_on, 'YYYY-MM-DD') as expires, s.qty::int as qty,
         case when b.expires_on is not null and b.expires_on <= ${today}::date then 'expired'
           when b.expires_on is not null and b.expires_on <= ${today}::date + 90 then 'soon' else 'ok' end as tone
@@ -388,7 +397,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
   const requests = await rows<SamplesOfPerson["requests"][number]>(
     db,
     sql`select r.id::int as id, r.code, r.kind, r.status, r.note, r.reject_reason as "rejectReason", r.asked_at::text as "askedAt",
-        coalesce((select json_agg(json_build_object('medicine', m.name || coalesce(' ' || m.strength, ''), 'qty', (l->>'qty')::int))
+        coalesce((select json_agg(json_build_object('medicine', medicine_label(m.name, m.strength), 'qty', (l->>'qty')::int))
           from jsonb_array_elements(r.lines) l join medicine m on m.id = (l->>'medicineId')::bigint), '[]'::json) as lines
       from sample_request r where r.person_id = ${personId}
         and (r.status in ('submitted', 'approved', 'issued') or to_char(r.asked_at, 'YYYY-MM') = ${month})
@@ -422,7 +431,7 @@ export async function samplesOf(db: Database, me: Me, asked: { personId?: number
       countedSamples: Boolean(moves?.countedSamples),
       countedGifts: Boolean(moves?.countedGifts),
     },
-    can: { ask: own && FIELD_ROLES.includes(me.role) && !me.viewedBy },
+    can: { ask: own && FIELD_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 
@@ -453,7 +462,7 @@ export async function teamSamples(db: Database, me: Me, asked: { month?: string 
   const open = await rows<Omit<TeamSamples["requests"][number], "canDecide" | "canIssue">>(
     db,
     sql`select r.id::int as id, r.code, r.kind, r.status, r.note, p.id::int as "personId", p.name as person, r.asked_at::text as "askedAt",
-        coalesce((select json_agg(json_build_object('medicine', m.name || coalesce(' ' || m.strength, ''), 'qty', (l->>'qty')::int))
+        coalesce((select json_agg(json_build_object('medicine', medicine_label(m.name, m.strength), 'qty', (l->>'qty')::int))
           from jsonb_array_elements(r.lines) l join medicine m on m.id = (l->>'medicineId')::bigint), '[]'::json) as lines
       from sample_request r join person p on p.id = r.person_id
       where r.status in ('submitted', 'approved', 'issued') and ${scope} order by r.asked_at`,
@@ -467,18 +476,18 @@ export async function teamSamples(db: Database, me: Me, asked: { month?: string 
     });
   const counts = await rows<TeamSamples["counts"][number]>(
     db,
-    sql`select p.name as person, x.kind, m.name as medicine, x.qty::int as difference, x.reason, x.at::text as at
+    sql`select p.id::int as "personId", p.name as person, x.kind, m.name as medicine, x.qty::int as difference, x.reason, x.at::text as at
       from sample_move x join person p on p.id = x.person_id join medicine m on m.id = x.medicine_id
       where x.what = 'counted' and x.qty <> 0 and to_char(x.at at time zone 'Asia/Manila', 'YYYY-MM') = ${month} and ${scope}
       order by x.at desc`,
   );
   const doctors = await rows<TeamSamples["doctors"][number]>(
     db,
-    sql`select c.id::int as "customerId", c.name as doctor, p.name as person, string_agg(distinct m.name, ', ') as medicines,
+    sql`select c.id::int as "customerId", c.name as doctor, p.id::int as "personId", p.name as person, string_agg(distinct m.name, ', ') as medicines,
         sum(-x.qty)::int as pieces, count(distinct x.visit_id)::int as visits
       from sample_move x join person p on p.id = x.person_id join customer c on c.id = x.customer_id join medicine m on m.id = x.medicine_id
       where x.what = 'given' and to_char(x.at at time zone 'Asia/Manila', 'YYYY-MM') = ${month} and ${scope}
-      group by c.id, c.name, p.name order by pieces desc`,
+      group by c.id, c.name, p.id, p.name order by pieces desc`,
   );
   return { month, reps, requests, counts, doctors, can: { send: ISSUE_ROLES.includes(me.role) } };
 }

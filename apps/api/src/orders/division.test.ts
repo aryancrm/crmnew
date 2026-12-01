@@ -13,7 +13,10 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
-import type { CustomerDetail, Me, OrderAssignment, OrderDetail, OrgTree } from "../types";
+import { todayManila } from "../inventory/rules";
+import { addPerson, projectOrg } from "../org/service";
+import { divisionRule } from "./divisions";
+import type { CustomerDetail, Me, MyOrders, OrderAssignment, OrderDetail, OrgTree, RxDay } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -37,7 +40,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "admin"]) {
+  for (const name of ["helen", "ryan", "sarla", "admin"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -58,8 +61,21 @@ beforeAll(async () => {
   );
 });
 
+/** A seller whose account holds no Division (a place-less account): their order may carry any, and
+ *  keeps the Sub-division and Headquarter sent. The Admin places no orders as itself (PLAN 35), so
+ *  Ryan stands in, his channel's Division taken off for the while. */
+async function placeLess<T>(work: () => T | Promise<T>): Promise<T> {
+  const channel = sql`(select channel_id from person where email = 'ryan@2mg.test')`;
+  await db.execute(sql`update channel set division = null where id = ${channel}`);
+  try {
+    return await work();
+  } finally {
+    await db.execute(sql`update channel set division = 'HOSP' where id = ${channel}`);
+  }
+}
+
 describe("an order's Division", () => {
-  it("is the MedRep's account's own; another is refused (switch account); the Admin may set any", async () => {
+  it("is the MedRep's account's own; another is refused (switch account); the Admin places none", async () => {
     const me = (await read<{ me: Me }>("ryan", "/api/me")).me;
     expect(me.divisions?.[0]).toBe("HOSP");
 
@@ -92,13 +108,13 @@ describe("an order's Division", () => {
       "This account's orders count for HOSP. For CLIDP, switch to an account of that Division.",
     );
 
-    // The Admin, ordering for nobody in particular, may set any; Management places no orders (19 Nov).
+    // The Admin places no orders as itself (PLAN 35); Management places none either (19 Nov).
     const admin = await post("admin", "/api/orders", {
       customerId: customer,
       division: "B2B",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
     });
-    expect(admin.status, await admin.clone().text()).toBe(200);
+    expect(admin.status).toBe(403);
     expect(
       (
         await post("sarla", "/api/orders", {
@@ -111,40 +127,114 @@ describe("an order's Division", () => {
   });
 
   it("brings the hub's Sub-division and Headquarter with another Division, and a prescription Division asks why there is none", async () => {
-    const placed = await post("admin", "/api/orders", {
+    const placed = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "RX Business",
       type: "no_po",
       headquarter: "TAFT",
       noRxReason: "The doctor sends it before delivery",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(placed.status, await placed.clone().text()).toBe(200);
     const detail = await read<OrderDetail>("admin", `/api/orders/${((await placed.json()) as { id: number }).id}`);
-    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: "MD Telesales", headquarter: "TAFT" });
+    // RX Business has no Sub-division (28 Nov, PLAN 31); a place-less account keeps the HQ sent.
+    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
     const rx = detail.paperList.find((row) => row.kind === "prescription");
     expect(rx?.needed).toBe(true);
     expect(rx?.why).toContain("The doctor sends it before delivery");
   });
 
+  it("gives an Rx MedRep's order their own HQ and no Sub-division, whatever the form sends (28 Nov, PLAN 31)", async () => {
+    const [ceo] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where role = 'ceo' limit 1`);
+    const [line] = await rows<{ id: number }>(
+      db,
+      sql`select u.id::int as id from org_unit u join org_unit p on p.id = u.parent_id
+        where p.name = 'Prescription Business' and u.name = 'Doctor dispensing' limit 1`,
+    );
+    await addPerson(db, { id: ceo?.id, name: ceo?.name, role: "hr" } as Me, {
+      name: "Rhea Taft",
+      email: "rhea@2mg.test",
+      unitId: line?.id as number,
+      title: "Rx CHC",
+      module: "medrep",
+      newArea: { name: "RX | TAFT", cities: [] },
+      password: PASSWORD,
+      startsOn: "2025-06-01",
+    });
+    await db.execute(sql`update person set must_change_password = false where email = 'rhea@2mg.test'`);
+    await projectOrg(db);
+    const login = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "rhea@2mg.test", password: PASSWORD }),
+    });
+    expect(login.status).toBe(200);
+    cookies.rhea = login.headers.get("set-cookie")?.split(";")[0] as string;
+    const made = await post("rhea", "/api/customers", { kind: "doctor", name: "Dr. Taft Hq", phone: "09175550199", licenceNo: "5550199", noEmail: true });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const doctor = ((await made.json()) as { id: number }).id;
+    // The old form's pick and Sub-division are not taken: the order is TAFT's, with no Sub-division.
+    const placed = await post("rhea", "/api/orders", {
+      customerId: doctor,
+      division: "RX Business",
+      subDivision: "MD Telesales",
+      headquarter: "NCL",
+      type: "no_po",
+      noRxReason: "The clinic keeps stock for its patients",
+      items: [{ medicineId: medicine, qty: 1, priceKind: "doctor" }],
+    });
+    expect(placed.status, await placed.clone().text()).toBe(200);
+    const detail = await read<OrderDetail>("rhea", `/api/orders/${((await placed.json()) as { id: number }).id}`);
+    expect(detail.order).toMatchObject({ division: "RX Business", subDivision: null, headquarter: "TAFT" });
+    // A guarantee letter's order keeps its seller's own HQ in Javed's business, not the hub's
+    // "Telesales" (Aryan, 28 Nov: "Yes, show TAFT"); the hospital team's keeps the hub's.
+    expect(divisionRule("RX Business", true)).toMatchObject({ hq: "", ownHq: true });
+    expect(divisionRule("MD Telesales", true)).toMatchObject({ sub: "Telesales", hq: "", ownHq: true });
+    expect(divisionRule("HOSP", true)).toEqual({ sub: "Telesales", hq: "Telesales" });
+
+    // A referral names its doctor (28 Nov, PLAN 31).
+    const referral = {
+      customerId: doctor,
+      division: "RX Business",
+      type: "no_po",
+      source: "Patient order referred by doctor",
+      noRxReason: "Coming with the delivery",
+      items: [{ medicineId: medicine, qty: 1, priceKind: "doctor" }],
+    };
+    const unnamed = await post("rhea", "/api/orders", referral);
+    expect(unnamed.status).toBe(400);
+    expect(((await unnamed.json()) as { error: { field: string } }).error.field).toBe("doctorId");
+    expect((await post("rhea", "/api/orders", { ...referral, doctorId: doctor })).status).toBe(200);
+
+    // My doctors counts the doctor's order from the moment it is placed, waiting at Management too
+    // (it said "No order yet" until the invoice, 28 Nov, PLAN 31).
+    const day = await read<RxDay>("rhea", "/api/rx/day");
+    expect(day.doctors.find((one) => one.customerId === doctor)?.lastOrder).toBe(todayManila());
+    // The Home's Cancelled tile opens My orders' Cancelled tab: the cancelled orders only.
+    await db.execute(sql`update sales_order set status = 'cancelled' where id = ${detail.order.id}`);
+    const cancelled = await read<MyOrders>("rhea", "/api/orders/mine?stage=cancelled");
+    expect(cancelled.counts.cancelled).toBe(1);
+    expect(cancelled.cards.map((one) => one.id)).toEqual([detail.order.id]);
+  });
+
   it("takes only the sales tracker's eight channels, reading a hub word as its channel", async () => {
     // A page still open from before sends the hub's word: it is booked under its channel.
-    const old = await post("admin", "/api/orders", {
+    const old = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "URO",
       type: "no_po",
       noRxReason: "Coming with the delivery",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(old.status, await old.clone().text()).toBe(200);
     const oldDetail = await read<OrderDetail>("admin", `/api/orders/${((await old.json()) as { id: number }).id}`);
     expect(oldDetail.order.division).toBe("RX Business");
     // The hub's MSA had nobody: no such Division now.
-    const none = await post("admin", "/api/orders", {
+    const none = await placeLess(() => post("ryan", "/api/orders", {
       customerId: customer,
       division: "MSA",
       items: [{ medicineId: medicine, qty: 1, priceKind: "hospital" }],
-    });
+    }));
     expect(none.status).toBe(400);
     // My orders split by the same eight (an old link's word is read too).
     const mine = await read<{ total: number; division: string | null }>("ryan", "/api/orders/mine?division=HOS");
@@ -159,7 +249,7 @@ describe("an order's Division", () => {
     // Ryan is given a second seat: B2B's CRR (an account that handles two).
     const tree = await read<OrgTree>("admin", "/api/org");
     const b2b = tree.units.find((unit) => unit.channel?.code === "B2B");
-    const seat = await post("admin", "/api/org/seats", { unitId: b2b?.id, title: "CRR", module: "medrep" });
+    const seat = await post("helen", "/api/org/seats", { unitId: b2b?.id, title: "CRR", module: "medrep" });
     expect(seat.status, await seat.clone().text()).toBe(201);
     const [made] = await rows<{ id: number }>(db, sql`select max(id)::int as id from seat`);
     await db.execute(

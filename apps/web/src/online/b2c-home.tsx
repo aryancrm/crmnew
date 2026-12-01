@@ -2,6 +2,11 @@
 // questions, green or red, each with what to do), the enquiries waiting for a reply (oldest first,
 // the 15-minute clock, open the case), the refills due (Call, New order), and the orders by where
 // they stand with the day-3 check-ins due. The coach's B2C desk card is here too.
+//
+// 29 Nov (the full check, I1b #6, I3 #3): each tile opens what it counts: the last working day's
+// invoice its order (several: the day's invoices, each opening its order), the late replies today
+// those replies (each opening its case); and "On hold or sent back" counts and opens her stopped
+// orders, as Javed's "Stopped now" does the team's.
 
 import type { B2cDay, B2cTeam } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +16,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { shortPeso } from "../ceo";
-import { Button, CARD, dayLabel, Dialog, Problem, useAction } from "../ui";
+import { Button, CARD, dayLabel, Dialog, Problem, peso, useAction, useOpenOnPress } from "../ui";
 import { greeting, todayWords } from "../home/home";
 import { withUnit } from "../team/switch";
 import { EmptyState } from "../no-results";
@@ -31,10 +36,16 @@ const SOURCE: Record<string, string> = {
 
 const waited = (minutes: number) => (minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${Math.floor(minutes / 1440)} days`);
 
+/** "9:02 AM", Manila time. */
+const clockOf = (iso: string) =>
+  new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }).format(new Date(iso));
+
 export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs), above the day's pulse. */ top?: ReactNode } = {}) {
   const me = useMe().data;
   const query = useQuery({ queryKey: ["b2c", "day"], queryFn: () => api<B2cDay>("/api/b2c/day"), refetchInterval: 60_000 });
   const [checking, setChecking] = useState<B2cDay["day3"][number] | null>(null);
+  // A tile whose rows open here (the day's invoices, today's late replies).
+  const [listed, setListed] = useState<"invoices" | "late" | null>(null);
   const data = query.data;
   if (!me) return null;
   return (
@@ -52,20 +63,30 @@ export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs),
       ) : (
         <>
           <section aria-label="Morning pulse" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-            {data.pulse.map((one) => (
-              <Link
-                key={one.key}
-                to={one.to}
-                className={`block rounded-2xl bg-white px-4 py-3 shadow-2xs ring-1 hover:bg-slate-50 ${one.green ? "ring-emerald-200" : "ring-rose-200"}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold text-slate-600">{one.question}</span>
-                  {one.green ? <CheckCircle2 className="size-4 text-emerald-600" /> : <CircleAlert className="size-4 text-rose-600" />}
-                </div>
-                <div className={`text-xl font-bold tabular-nums ${one.green ? "text-slate-900" : "text-rose-700"}`}>{one.value}</div>
-                <div className="text-[11.5px] text-slate-500">{one.action}</div>
-              </Link>
-            ))}
+            {data.pulse.map((one) => {
+              const tile = `block w-full rounded-2xl bg-white px-4 py-3 text-left shadow-2xs ring-1 hover:bg-slate-50 ${one.green ? "ring-emerald-200" : "ring-rose-200"}`;
+              const body = (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-slate-600">{one.question}</span>
+                    {one.green ? <CheckCircle2 className="size-4 text-emerald-600" /> : <CircleAlert className="size-4 text-rose-600" />}
+                  </div>
+                  <div className={`text-xl font-bold tabular-nums ${one.green ? "text-slate-900" : "text-rose-700"}`}>{one.value}</div>
+                  <div className="text-[11.5px] text-slate-500">{one.action}</div>
+                </>
+              );
+              // The rows it counts open here, on the Home (each opens its order or its case).
+              const list = one.list;
+              return list ? (
+                <button key={one.key} type="button" onClick={() => setListed(list)} className={tile}>
+                  {body}
+                </button>
+              ) : (
+                <Link key={one.key} to={one.to} className={tile}>
+                  {body}
+                </Link>
+              );
+            })}
           </section>
 
           <section className={`${CARD} min-w-0`}>
@@ -150,12 +171,31 @@ export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs),
 
             <section className={`${CARD} min-w-0 p-4`}>
               <h3 className="text-sm font-bold text-slate-900">My orders now</h3>
+              {/* Her orders stopped now, as Javed's "Stopped now" (the full check, I3 #3: an order
+                  of hers on hold left every count here). The same list My orders shows for them. */}
+              <Link
+                to="/orders?statuses=on_hold,exception,draft&own=1&show=On+hold+or+sent+back"
+                className={`mt-2 flex items-center justify-between gap-3 rounded-lg px-3 py-2 ${data.orders.held ? "bg-rose-50 hover:bg-rose-100" : "bg-slate-50 hover:bg-slate-100"}`}
+              >
+                <span className="min-w-0">
+                  <span className={`block text-[12.5px] font-semibold ${data.orders.held ? "text-rose-800" : "text-slate-700"}`}>On hold or sent back</span>
+                  <span className={`block text-[11px] ${data.orders.held ? "text-rose-700" : "text-slate-500"}`}>
+                    {data.orders.held ? "Answer each one on its order" : "Nothing stopped"}
+                  </span>
+                </span>
+                <span className={`text-lg font-semibold tabular-nums ${data.orders.held ? "text-rose-700" : "text-slate-900"}`}>{data.orders.held}</span>
+              </Link>
               <dl className="mt-2 grid grid-cols-2 gap-2 text-center">
                 {(
                   [
-                    ["Quoted, not ordered", data.orders.quoted, "/leads"],
-                    ["With Management or Finance", data.orders.atFinance, "/orders?stage=finance"],
-                    ["Packing or on the way", data.orders.toShip, "/orders?stage=dispatch"],
+                    // Each opens what it counted (Codex's review, 28 Nov): their own orders, these statuses.
+                    ["Quoted, not ordered", data.orders.quoted, "/leads?queue=all&only=quoted"],
+                    [
+                      "With Management or Finance",
+                      data.orders.atFinance,
+                      "/orders?statuses=pending_approval,finance_check,ready_for_invoice&own=1&show=With+Management+or+Finance",
+                    ],
+                    ["Packing or on the way", data.orders.toShip, "/orders?statuses=ready_for_dispatch,packing,shipped&own=1&show=Packing+or+on+the+way"],
                     ["Day-3 check-ins due", data.orders.day3, ""],
                   ] as const
                 ).map(([label, value, to]) => (
@@ -187,7 +227,80 @@ export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs),
         </>
       )}
       {checking && <Day3Dialog order={checking} onClose={() => setChecking(null)} />}
+      {listed && data && <PulseList list={listed} data={data} onClose={() => setListed(null)} />}
     </div>
+  );
+}
+
+/** What a tile counted, row by row (29 Nov, the full check): the last working day's invoices, each
+ *  opening its order; or today's replies past the 15 minutes, each opening its case. */
+function PulseList({ list, data, onClose }: { list: "invoices" | "late"; data: B2cDay; onClose: () => void }) {
+  const open = useOpenOnPress();
+  const day = new Date(`${data.invoiceDay}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  if (list === "invoices") {
+    const total = data.invoices.reduce((sum, one) => sum + one.sales, 0);
+    return (
+      <Dialog title={`Invoices on ${day}`} sub="Each invoice of the day, without VAT, as My KPIs counts it" onClose={onClose}>
+        {data.invoices.length === 0 ? (
+          <EmptyState title="No invoice that day.">The day's invoices show here.</EmptyState>
+        ) : (
+          <>
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {data.invoices.map((one) => (
+                <li
+                  key={`${one.code}-${one.invoice}`}
+                  onClick={one.orderId ? open(`/orders/${one.orderId}`) : undefined}
+                  className={`flex items-center gap-3 px-3 py-2 ${one.orderId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    {one.orderId ? (
+                      <Link to={`/orders/${one.orderId}`} className="block text-sm font-semibold break-words text-slate-900 hover:underline">
+                        {one.customer || "—"}
+                      </Link>
+                    ) : (
+                      <span className="block text-sm font-semibold break-words text-slate-900">{one.customer || "—"}</span>
+                    )}
+                    <span className="block text-[11.5px] text-slate-500">{[one.code !== one.invoice ? one.code : null, one.invoice].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{peso(one.sales)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 flex justify-between text-[12.5px] text-slate-600">
+              <span>
+                {data.invoices.length} invoice{data.invoices.length === 1 ? "" : "s"}
+              </span>
+              <span className="font-semibold tabular-nums">{peso(total)}</span>
+            </p>
+          </>
+        )}
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="Replies past 15 minutes today" sub={`A message that waited more than ${data.replyMinutes} minutes for our first answer, in working hours`} onClose={onClose}>
+      {data.late.length === 0 ? (
+        <EmptyState title="Every reply in time today.">A message answered after the 15 minutes shows here.</EmptyState>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+          {data.late.map((one) => (
+            <li key={`${one.leadId}-${one.at}`} onClick={open(`/leads/${one.leadId}`)} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50">
+              <span className="min-w-0 flex-1">
+                <Link to={`/leads/${one.leadId}`} className="block text-sm font-semibold break-words text-slate-900 hover:underline">
+                  {one.name}
+                </Link>
+                <span className="block text-[11.5px] text-slate-500">
+                  {[one.code, `came in ${clockOf(one.at)}`].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <span className={`shrink-0 text-right text-[12px] font-semibold tabular-nums ${one.answered ? "text-amber-700" : "text-rose-700"}`}>
+                {one.answered ? `answered after ${waited(one.minutes)}` : `still waiting · ${waited(one.minutes)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   );
 }
 

@@ -47,7 +47,8 @@ export function Figure({
       >
         {value}
       </div>
-      {sub && <div className="truncate text-[11px] text-slate-400">{sub}</div>}
+      {/* The small line wraps on a phone instead of being cut ("Management or Fina…", 29 Nov, the walk). */}
+      {sub && <div className="text-[11px] leading-snug text-slate-400">{sub}</div>}
     </>
   );
   const frame =
@@ -96,6 +97,9 @@ export function PeriodBox({
   error,
   onPick,
   colours = false,
+  picker = true,
+  word,
+  children,
 }: {
   title: string;
   /** A shorter title for a phone. */
@@ -112,6 +116,12 @@ export function PeriodBox({
   onPick: (period: Period, day: string) => void;
   /** The MedRep's Home: the periods as My KPIs' tabs, the figures as the coloured strip. */
   colours?: boolean;
+  /** False when the page's other picker sets the period (an Rx MedRep's Home follows My KPIs, 28 Nov). */
+  picker?: boolean;
+  /** The period in words, when the page knows it better ("November", a month gone by). */
+  word?: string;
+  /** What belongs under the figures in the same box (the period's orders). */
+  children?: ReactNode;
 }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -125,8 +135,9 @@ export function PeriodBox({
           ) : (
             title
           )}
-          <span className="hidden sm:inline"> · {periodWord(period, shownDay ?? null)}</span>
+          <span className="hidden sm:inline"> · {word ?? periodWord(period, shownDay ?? null)}</span>
         </h2>
+        {picker && (
         <div className="flex shrink-0 items-center gap-1.5">
           <fieldset
             className={
@@ -190,6 +201,7 @@ export function PeriodBox({
             />
           </label>
         </div>
+        )}
       </div>
       <dl
         className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 ${colours ? "mx-4 mb-4" : "border-t border-slate-100"} ${faded ? "opacity-60" : ""}`}
@@ -249,6 +261,7 @@ export function PeriodBox({
       {error && (
         <div className="border-t border-slate-100 px-4 py-3 text-xs text-rose-700">{error}</div>
       )}
+      {children}
     </section>
   );
 }

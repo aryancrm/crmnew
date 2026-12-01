@@ -67,7 +67,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
+  for (const name of ["admin", "ryan", "sarla", "fiona", "marco", "jane", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,7 +76,7 @@ beforeAll(async () => {
     cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
   }
   await ok(
-    await post("naresh", "/api/channels/email", {
+    await post("admin", "/api/channels/email", {
       address: "info@2mg.test",
       password: "app-password",
       imapHost: "imap.gmail.com",
@@ -247,6 +247,63 @@ describe("a hospital's order", () => {
       "no email",
     );
   });
+
+  // 29 Nov, the walk: a delivered cash-on-delivery order's "Send to customer" said "Balance to pay:
+  // ₱60.00" though the rider had collected the ₱60 at the door (Finance records it later).
+  it("a delivered cash-on-delivery order says what was paid at the door, not that it is owed", async () => {
+    const deliverWith = async (qty: number, collect: (total: number) => number) => {
+      const placed = await ok(
+        await post("ryan", "/api/orders", {
+          customerId: hospital,
+          items: [{ medicineId: hospitalMedicine, qty, priceKind: "hospital" }],
+          checks: { management: false, finance: false },
+        }),
+      );
+      const id = ((await placed.json()) as { id: number }).id;
+      expect((await post("sarla", await ticked(db, `/api/orders/${id}/approve`), { finance: false })).status).toBe(200);
+      await ok(await post("marco", `/api/dispatch/orders/${id}/pack`, {}));
+      await ok(
+        await post("marco", `/api/dispatch/orders/${id}/ship`, { method: "rider", addressChecked: true, rider: "Rider Ben" }),
+      );
+      await attachReceipt(app, cookies.marco as string, id);
+      const total = (await read<OrderDetail>("sarla", `/api/orders/${id}`)).order.total;
+      await ok(
+        await post("marco", `/api/dispatch/orders/${id}/deliver`, {
+          receivedBy: "Nurse Joy",
+          deliveredOn: todayManila(),
+          cod: { amount: collect(total), by: "Rider Ben" },
+        }),
+      );
+      return { id, total };
+    };
+    const money = (centavos: number) =>
+      `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // All of it collected: paid at the door, nothing to pay.
+    const whole = await deliverWith(2, (total) => total);
+    const paid = (await read<{ update: CustomerUpdate }>("ryan", `/api/orders/${whole.id}/update`)).update;
+    expect(paid.event).toBe("delivered");
+    expect(paid.short).toContain(`Paid on delivery: ${money(whole.total)}`);
+    expect(paid.short).not.toContain("Balance to pay");
+    // Part of it collected: the rest is still asked for.
+    const part = await deliverWith(4, (total) => Math.floor(total / 2));
+    const half = Math.floor(part.total / 2);
+    const short = (await read<{ update: CustomerUpdate }>("ryan", `/api/orders/${part.id}/update`)).update.short;
+    expect(short).toContain(`Paid on delivery: ${money(half)}`);
+    expect(short).toContain(`Balance to pay: ${money(part.total - half)}`);
+    // Finance records the cash in the bank: it is counted once, as the payment received.
+    const [invoice] = await rows<{ id: number }>(db, sql`select id::int as id from invoice where order_id = ${whole.id}`);
+    await ok(
+      await post("fiona", `/api/invoices/${invoice?.id}/payments`, {
+        amount: whole.total,
+        method: "cash",
+        reference: "COD-1",
+        paidOn: todayManila(),
+      }),
+    );
+    const after = (await read<{ update: CustomerUpdate }>("ryan", `/api/orders/${whole.id}/update`)).update;
+    expect(after.event).toBe("paid");
+    expect(after.short).toContain("Balance left: ₱0.00");
+  });
 });
 
 describe("a patient's case", () => {
@@ -257,10 +314,12 @@ describe("a patient's case", () => {
         name: "Maria Santos",
         phone: "0917 555 1234",
         email: "maria@example.test",
-        city: "Pasay",
+        // Picked from the PSA's list (30 Nov, places phase B): the case and the customer keep it.
+        townCode: "1381100000",
       }),
     );
     const id = ((await made.json()) as { id: number }).id;
+    expect((await read<LeadCase>("jane", `/api/leads/${id}`)).lead).toMatchObject({ townCode: "1381100000", city: "Pasay City" });
     await ok(
       await post("jane", `/api/leads/${id}/quote`, {
         lines: [{ medicineId: patientMedicine, qty: 2 }],
@@ -283,6 +342,11 @@ describe("a patient's case", () => {
     );
     const placed = await ok(await post("jane", `/api/leads/${id}/order`, { pay: "cod" }));
     const orderId = ((await placed.json()) as { id: number }).id;
+    const [buyer] = await rows<{ town: string | null; city: string | null }>(
+      db,
+      sql`select c.town_code as town, c.city from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+    );
+    expect(buyer).toEqual({ town: "1381100000", city: "Pasay City" });
     // Confirmed as soon as Management approves it (18 Nov), with how they pay; Finance's check
     // after it sends nothing twice.
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`))).status).toBe(200);

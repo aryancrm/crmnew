@@ -1,4 +1,4 @@
-// The Admin panel's Channels: how many sales channels the company has, a new one added in one
+// HR's Channels (moved from the Admin panel, 30 Nov: building the company is HR's, docs/PLAN.md 34): how many sales channels the company has, a new one added in one
 // step (its code, name and Division; its box at the top of the company is made with it), and each
 // channel opened as its structure: who heads it, its teams with their team leads, the MedReps
 // under them (shown only: who is under whom is changed on the Company tree, 22 Nov), and its areas. Everything that reads channels (orders, sales, targets, the CEO's
@@ -93,9 +93,6 @@ function shapeOf(tree: OrgTree, channel: Channel) {
   const areas = tree.areas.filter((area) => area.channelId === channel.id);
   const holding = new Set(all.flatMap((seat) => (seat.area ? [seat.area.id] : [])));
   const unitIds = new Set([top?.id, ...teams.map(({ unit }) => unit.id)]);
-  const asks = tree.requests.filter(
-    (request) => request.status === "open" && unitIds.has(request.unitId),
-  );
   const parent = top?.parentId ? byId.get(top.parentId) : undefined;
   return {
     top,
@@ -108,7 +105,6 @@ function shapeOf(tree: OrgTree, channel: Channel) {
     reps,
     areas,
     areasFree: areas.filter((area) => !holding.has(area.id)),
-    asks,
     people: new Set(all.flatMap((seat) => (seat.holder ? [seat.holder.personId] : []))).size,
   };
 }
@@ -135,7 +131,6 @@ function Channels({ tree }: { tree: OrgTree }) {
       sum + vacantOf([...(shape.head ? [shape.head] : []), ...shape.leads, ...shape.reps]),
     0,
   );
-  const asks = tree.requests.filter((request) => request.status === "open").length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -156,21 +151,6 @@ function Channels({ tree }: { tree: OrgTree }) {
           )
         }
       />
-      {asks > 0 && (
-        <Notice
-          icon={BellRing}
-          title={
-            <>
-              <b>{asks}</b> {asks === 1 ? "ask" : "asks"} from team leads for people or areas
-            </>
-          }
-          actions={
-            <Link to="/people?tab=requests" className={NOTE_LINK}>
-              Answer →
-            </Link>
-          }
-        />
-      )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shapes.map(({ channel, shape }) => (
@@ -219,7 +199,7 @@ function ChannelCard({ channel, shape }: { channel: Channel; shape: ReturnType<t
   const teams = shape.teams;
   return (
     <Link
-      to={`/admin/channels/${channel.id}`}
+      to={`/hr/channels/${channel.id}`}
       className={`${CARD} flex flex-col gap-3 p-4 transition-colors hover:border-emerald-300`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -237,11 +217,6 @@ function ChannelCard({ channel, shape }: { channel: Channel; shape: ReturnType<t
             )}
           </div>
         </div>
-        {shape.asks.length > 0 && (
-          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-            {shape.asks.length} {shape.asks.length === 1 ? "ask" : "asks"}
-          </span>
-        )}
       </div>
 
       <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
@@ -378,7 +353,7 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
     await queries.invalidateQueries({ queryKey: ["org"] });
     onClose();
     const added = made as { channelId: number } | null;
-    if (added) navigate(`/admin/channels/${added.channelId}`);
+    if (added) navigate(`/hr/channels/${added.channelId}`);
   }
   return (
     <Dialog
@@ -465,7 +440,7 @@ export function AdminChannelPage() {
   if (!channel)
     return (
       <div className={`${CARD} p-6 text-sm text-slate-600`}>
-        No such channel. <Link to="/">Back to Channels</Link>
+        No such channel. <Link to="/hr/channels">Back to Channels</Link>
       </div>
     );
   return <ChannelPage tree={query.data} channel={channel} />;
@@ -505,13 +480,13 @@ function ChannelPage({ tree, channel }: { tree: OrgTree; channel: Channel }) {
       <nav aria-label="Where you are" className="flex items-center gap-1.5 text-xs text-slate-500">
         <button
           type="button"
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/hr/channels"))}
           aria-label="Back"
           className="mr-1 grid size-6 place-items-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm hover:border-emerald-300 hover:text-emerald-700"
         >
           <ChevronLeft className="size-3.5" />
         </button>
-        <Link to="/" className="hover:text-slate-800">
+        <Link to="/hr/channels" className="hover:text-slate-800">
           Channels
         </Link>
         <span aria-hidden="true" className="text-slate-300">
@@ -623,22 +598,6 @@ function ChannelPage({ tree, channel }: { tree: OrgTree; channel: Channel }) {
         </div>
       </section>
 
-      {shape.asks.length > 0 && (
-        <Notice
-          icon={BellRing}
-          title={
-            <>
-              <b>{shape.asks.length}</b> {shape.asks.length === 1 ? "ask" : "asks"} waiting from this
-              channel's team leads
-            </>
-          }
-          actions={
-            <Link to="/people?tab=requests" className={NOTE_LINK}>
-              Answer →
-            </Link>
-          }
-        />
-      )}
 
       {!top ? (
         <section className={`${CARD} p-5 text-sm text-slate-600`}>

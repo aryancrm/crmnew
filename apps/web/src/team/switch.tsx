@@ -24,16 +24,29 @@ export function withUnit(path: string, unit: string | null): string {
   return `${path}${path.includes("?") ? "&" : "?"}unit=${encodeURIComponent(unit)}`;
 }
 
-export function TeamSwitch({ wholeLabel = "All" }: { wholeLabel?: string }) {
+/** drop: what the page picked within the team that another team can't keep (28 Nov: Business
+ *  orders' Division and one person's orders), cleared when the team changes. */
+export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { wholeLabel?: string; field?: boolean; drop?: string[] }) {
   const query = useQuery({
     queryKey: ["org", "menu"],
-    queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number; whole?: boolean }>("/api/org/menu"),
+    queryFn: () => api<{ units: OrgMenuUnit[]; whole?: boolean }>("/api/org/menu"),
     staleTime: 5 * 60_000,
   });
+  // Each box's people as the team board counts them when it is picked, someone in two seats once,
+  // and All's the board's own (29 Nov: "All · my 2 teams (15)" beside Whole business's "14 people").
+  const counts = useQuery({
+    queryKey: ["team", "switch-people"],
+    queryFn: () => api<{ whole: number; units: { id: number; people: number }[] }>("/api/team/switch-people"),
+    staleTime: 5 * 60_000,
+  }).data;
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const units = query.data?.units ?? [];
+  // On the field pages an office team (MD Telesales' Online desk) is no choice: it has no field (PLAN 32).
+  const counted = new Map((counts?.units ?? []).map((one) => [one.id, one.people]));
+  const units = (query.data?.units ?? [])
+    .filter((one) => !(field && one.office))
+    .map((one) => ({ ...one, people: counted.get(one.id) ?? one.people }));
   if (units.length < 2) return null;
   const picked = Number(params.get("unit")) || null;
   const byId = new Map(units.map((one) => [one.id, one]));
@@ -48,6 +61,8 @@ export function TeamSwitch({ wholeLabel = "All" }: { wholeLabel?: string }) {
     chain.unshift(at);
   const go = (unit: number | null) => {
     const next = new URLSearchParams(params);
+    const target = unit === null || unit === root?.id ? null : unit;
+    if (target !== picked) for (const key of drop) next.delete(key);
     if (unit === null || unit === root?.id) next.delete("unit");
     else next.set("unit", String(unit));
     navigate(`${location.pathname}${next.size ? `?${next}` : ""}`);
@@ -87,7 +102,9 @@ export function TeamSwitch({ wholeLabel = "All" }: { wholeLabel?: string }) {
                 "all",
                 // A lead of two teams (Honey: RX Business, MD Telesales): All is both.
                 root ? `${wholeLabel} · ${root.name}` : query.data?.whole ? `${wholeLabel} · the company` : `${wholeLabel} · my ${tops.length} teams`,
-                root?.people ?? tops.reduce((sum, one) => sum + one.people, 0),
+                // Everyone once: the board's count with no box picked (on the field pages, where an
+                // office team is no choice, the teams shown added up as before).
+                root?.people ?? (counts && !field ? counts.whole : tops.reduce((sum, one) => sum + one.people, 0)),
                 active(null),
                 () => go(null),
               )

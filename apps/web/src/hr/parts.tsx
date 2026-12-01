@@ -8,7 +8,7 @@ import { ArrowRight, CalendarClock, LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { StartWorkingDialog } from "../mr/home";
 import { useFieldRep, useMrMe } from "../mr/parts";
 import { Donut } from "../team/charts";
@@ -102,7 +102,7 @@ export function MyDayButton({ inMenu = false }: { /** In the phone's side menu: 
   const data = query.data;
   if (!me || !data) return null;
   const day = data.today;
-  const looking = Boolean(me.viewedBy);
+  const looking = lookingOnly(me);
   const run = (path: string) =>
     action.run(async () => {
       await api(path, { body: {} });
@@ -240,8 +240,9 @@ export function AtWorkCard() {
   const late = (data?.people ?? [])
     .filter((one) => one.today.lateMinutes > 0)
     .sort((a, b) => b.today.lateMinutes - a.today.lateMinutes);
+  // Not one on approved work from home or official business (29 Nov: not missing), as the API counts.
   const notIn = (data?.people ?? []).filter(
-    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave,
+    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave && !one.today.form,
   );
   const lateList = useSeeAll(late, 4);
   if (!data) return null;
@@ -268,7 +269,9 @@ export function AtWorkCard() {
     >
       <div className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)]">
         <Donut
-          label="Today at work"
+          // The middle is who is working now (beside the head's "came in", working and done): said so
+          // (29 Nov, the re-check: "1 · Today at work" beside "6 came in anyway").
+          label="working now"
           middle={String(data.counts.working)}
           slices={[
             { label: "Working now", value: data.counts.working, color: "#059669" },

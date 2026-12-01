@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
@@ -72,9 +73,23 @@ export function CustomerDialog(props: {
   // email" says they truly have none (a doctor who only texts, a small clinic).
   const [noEmail, setNoEmail] = useState(false);
   const [emailMissing, setEmailMissing] = useState(false);
-  const [city, setCity] = useState(now?.city ?? "");
+  // The town and barangay picked from the PSA's list (30 Nov, places phase B); a town typed before
+  // stays shown beside the picker until one is picked.
+  const [place, setPlace] = useState<PickedPlace>({ town: now?.townCode ?? null, barangay: now?.barangayCode ?? null });
+  const typedBefore = now && !now.townCode ? now.city : null;
   const [address, setAddress] = useState(now?.address ?? "");
   const [specialty, setSpecialty] = useState(now?.specialty ?? "");
+  // Where a doctor works, picked from the hospitals on file (29 Nov, the walk: no screen tied a
+  // doctor to his hospital; the edit window kept what was there and offered no pick).
+  const [worksAt, setWorksAt] = useState<{ id: number; name: string } | null>(
+    now?.worksAtId ? { id: now.worksAtId, name: now.worksAt ?? "" } : null,
+  );
+  const [findHospital, setFindHospital] = useState("");
+  const hospitals = useQuery({
+    queryKey: ["customers", "list", "hospital", findHospital.trim(), "works-at"],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=hospital&q=${encodeURIComponent(findHospital.trim())}`),
+    enabled: kind === "doctor" && !worksAt && findHospital.trim().length >= 1,
+  });
   const [licenceNo, setLicenceNo] = useState(now?.licenceNo ?? "");
   const [licenceExpires, setLicenceExpires] = useState(now?.licenceExpires ?? "");
   const [tin, setTin] = useState(now?.tin ?? "");
@@ -115,16 +130,18 @@ export function CustomerDialog(props: {
     !props.can.manage &&
     lacking.length > 0 &&
     (kind === "hospital" || !followUp);
-  const typed = useSettled({ name: name.trim(), phone: phone.trim(), kind });
+  const typed = useSettled({ name: name.trim(), phone: phone.trim(), kind, licence: kind === "doctor" ? licenceNo.trim() : "" });
   const check = useQuery({
     queryKey: ["customers", "check", typed],
     queryFn: async () =>
       (
         await api<{ matches: CustomerMatch[] }>(
-          `/api/customers/check?kind=${typed.kind}&name=${encodeURIComponent(typed.name)}&phone=${encodeURIComponent(typed.phone)}`,
+          `/api/customers/check?kind=${typed.kind}&name=${encodeURIComponent(typed.name)}&phone=${encodeURIComponent(typed.phone)}&licence=${encodeURIComponent(typed.licence)}`,
         )
       ).matches,
-    enabled: !now && (typed.name.length >= 3 || typed.phone.replace(/\D/g, "").length >= 7),
+    enabled:
+      !now &&
+      (typed.name.length >= 3 || typed.phone.replace(/\D/g, "").length >= 7 || typed.licence.replace(/\D/g, "").length >= 4),
   });
   const matches = now ? [] : (check.data ?? []);
 
@@ -141,10 +158,13 @@ export function CustomerDialog(props: {
         name,
         phone,
         email,
-        city,
+        // A picked town names itself on the server; an old typed one is kept as it was.
+        city: place.town ? null : (typedBefore ?? null),
+        townCode: place.town,
+        barangayCode: place.barangay,
         address,
         specialty: kind === "doctor" ? specialty : null,
-        worksAt: kind === "doctor" ? (now?.worksAtId ?? null) : null,
+        worksAt: kind === "doctor" ? (worksAt?.id ?? null) : null,
         licenceNo,
         licenceExpires: licenceExpires || null,
         tin,
@@ -182,6 +202,8 @@ export function CustomerDialog(props: {
       }
     }
     await queries.invalidateQueries({ queryKey: ["customers"] });
+    // A doctor's field details read where he works too (29 Nov).
+    await queries.invalidateQueries({ queryKey: ["mr"] });
     if (failed.length) {
       setFileProblem(
         `Saved, but ${failed.join(" and ")} didn't upload: add it again on the customer's page.`,
@@ -253,6 +275,81 @@ export function CustomerDialog(props: {
           </Field>
         </div>
 
+        {/* One doctor, one entry (Aryan, 27 Nov): a doctor is known by their PRC licence number,
+            which is on every prescription; one already on file shows as soon as it is typed. */}
+        {kind === "doctor" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="PRC licence no." error={action.at("licenceNo")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={`${INPUT} font-mono`}
+                  inputMode="numeric"
+                  placeholder="e.g. 0123456 (on their prescription)"
+                  value={licenceNo}
+                  onChange={(event) => setLicenceNo(event.target.value)}
+                />
+              )}
+            </Field>
+            <p className="self-end pb-2.5 text-[11.5px] leading-snug text-slate-500">
+              One doctor, one entry: no two doctors have the same PRC number.
+            </p>
+            <div className="sm:col-span-2">
+              <Field label="Works at (his hospital)" error={action.at("worksAt")}>
+                {(field) =>
+                  worksAt ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                      <span className="font-medium text-slate-900">{worksAt.name}</span>
+                      <button
+                        type="button"
+                        aria-label="Take the hospital off"
+                        onClick={() => setWorksAt(null)}
+                        className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        {...field}
+                        className={INPUT}
+                        placeholder="Search a hospital"
+                        value={findHospital}
+                        onChange={(event) => setFindHospital(event.target.value)}
+                      />
+                      {findHospital.trim() && (
+                        <ul className="mt-1 flex max-h-48 flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                          {(hospitals.data?.rows ?? []).length === 0 && (
+                            <li className="px-3 py-2 text-[13px] text-slate-500">
+                              {hospitals.isPending ? "Reading…" : "No hospital matches. Add the hospital first, then pick it here."}
+                            </li>
+                          )}
+                          {(hospitals.data?.rows ?? []).slice(0, 8).map((row) => (
+                            <li key={row.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWorksAt({ id: row.id, name: row.name });
+                                  setFindHospital("");
+                                }}
+                                className="w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                              >
+                                <span className="font-semibold text-slate-900">{row.name}</span>
+                                {row.city && <span className="text-slate-500"> · {row.city}</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )
+                }
+              </Field>
+            </div>
+          </div>
+        )}
+
         {matches.length > 0 && (
           <Notice icon={UserCheck} title="Already on file?">
             Check before adding again.
@@ -265,7 +362,7 @@ export function CustomerDialog(props: {
                   {match.city ? ` · ${match.city}` : ""}
                   {match.phone ? ` · ${match.phone}` : ""}
                   {match.medrep ? ` · looked after by ${match.medrep}` : ""}
-                  {match.why === "phone" ? " · same number" : ""}
+                  {match.why === "phone" ? " · same number" : match.why === "licence" ? " · same PRC number" : ""}
                 </span>
                 {match.mine &&
                   (props.onPick ? (
@@ -295,16 +392,6 @@ export function CustomerDialog(props: {
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="City" error={action.at("city")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                value={city}
-                onChange={(event) => setCity(event.target.value)}
-              />
-            )}
-          </Field>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Field
               label="Email"
@@ -342,6 +429,13 @@ export function CustomerDialog(props: {
             </label>
           </div>
         </div>
+        <PlacePicker
+          value={place}
+          onChange={setPlace}
+          typedBefore={typedBefore}
+          townError={action.at("townCode") ?? action.at("city")}
+          barangayError={action.at("barangayCode")}
+        />
         {licensed && (
           // The hub's new-customer form for a business: its licence to operate and three papers.
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -498,19 +592,19 @@ export function CustomerDialog(props: {
 
         {/* What isn't needed to place an order, folded: open it to add more. */}
         <details
-          open={Boolean(address || specialty || (!licensed && (licenceNo || licenceExpires || tin)) || note)}
+          open={Boolean(address || specialty || (!licensed && ((kind !== "doctor" && licenceNo) || licenceExpires || tin)) || note)}
           className="group rounded-xl border border-slate-200 bg-white"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
             More details
             <span className="text-[11px] font-normal text-slate-400">
               Address
-              {business && !licensed ? (kind === "doctor" ? ", PRC licence" : ", LTO, TIN") : ""}, note ·
+              {business && !licensed ? (kind === "doctor" ? ", specialty, licence expiry, TIN" : ", LTO, TIN") : ""}, note ·
               optional
             </span>
           </summary>
           <div className="flex flex-col gap-3 border-t border-slate-100 p-3">
-            <Field label="Address">
+            <Field label="Address (house, street, building)">
               {(field) => (
                 <input
                   {...field}
@@ -535,17 +629,19 @@ export function CustomerDialog(props: {
             )}
             {business && !licensed && (
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label={kind === "doctor" ? "PRC licence no." : "LTO number"}>
-                  {(field) => (
-                    <input
-                      {...field}
-                      className={INPUT}
-                      value={licenceNo}
-                      onChange={(event) => setLicenceNo(event.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label="Valid until" error={action.at("licenceExpires")}>
+                {kind !== "doctor" && (
+                  <Field label="LTO number">
+                    {(field) => (
+                      <input
+                        {...field}
+                        className={INPUT}
+                        value={licenceNo}
+                        onChange={(event) => setLicenceNo(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
+                <Field label={kind === "doctor" ? "PRC licence valid until" : "Valid until"} error={action.at("licenceExpires")}>
                   {(field) => (
                     <input
                       {...field}
@@ -587,12 +683,16 @@ export function CustomerDialog(props: {
             <div className="text-xs font-semibold text-slate-600">Set by Management</div>
             <div className="grid gap-3 sm:grid-cols-3">
               {props.detail && (
-                <Field label="Area">
+                <Field label={now?.byMap ? "Area (from the map)" : "Area"}>
                   {(field) => (
                     <select
                       {...field}
                       className={INPUT}
                       value={areaId}
+                      // A doctor's or hospital's HQ follows the map when its town lies in a
+                      // territory (30 Nov): the head moves it there, not here.
+                      disabled={now?.byMap}
+                      title={now?.byMap ? "Its town lies in a territory on the map: the business head moves it there." : undefined}
                       onChange={(event) => setAreaId(event.target.value)}
                     >
                       <option value="">No area</option>
@@ -655,12 +755,19 @@ export function CustomerDialog(props: {
           </div>
         )}
         {fileProblem && <div className="text-[13px] text-bad">{fileProblem}</div>}
+        {/* A refusal about a field shows under that field only (29 Nov, the walk: the same-PRC
+            refusal showed twice, there and here). */}
         <Problem
           message={action.general([
             "name",
             "phone",
             "city",
+            "townCode",
+            "barangayCode",
             "email",
+            "licenceNo",
+            "tin",
+            "worksAt",
             "licenceExpires",
             "paymentDays",
             "creditLimit",

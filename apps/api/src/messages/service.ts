@@ -143,6 +143,8 @@ const threadColumns = (
     from message m join person b on b.id = m.by_person where m.thread_id = t.id order by m.at desc, m.id desc limit 1) as last,
   (select o.name from message_member y join person o on o.id = y.person_id
     where y.thread_id = t.id and y.person_id <> ${me.id} order by o.name limit 1) as other,
+  (select y.person_id::int from message_member y join person o on o.id = y.person_id
+    where y.thread_id = t.id and y.person_id <> ${me.id} order by o.name limit 1) as "otherId",
   (select u.name from org_unit u where u.id = t.unit_id) as unit`;
 
 type ThreadRow = Omit<MessageThreadRow, "title" | "to"> & {
@@ -150,11 +152,12 @@ type ThreadRow = Omit<MessageThreadRow, "title" | "to"> & {
   everyone: boolean;
   unitId: number | null;
   other: string | null;
+  otherId: number | null;
   unit: string | null;
 };
 
 function named(row: ThreadRow): MessageThreadRow {
-  const { everyone, unitId: _unit, other, unit, title, ...rest } = row;
+  const { everyone, unitId: _unit, other, otherId, unit, title, ...rest } = row;
   const to = everyone
     ? "Everyone"
     : unit
@@ -169,6 +172,8 @@ function named(row: ThreadRow): MessageThreadRow {
         ? (other ?? "Someone who left")
         : (title ?? unit ?? (everyone ? "Everyone" : to)),
     to,
+    // Who the other person is on a one-to-one chat, so "/messages?to=<person>" opens it (29 Nov).
+    withId: row.kind === "direct" ? otherId : null,
   };
 }
 

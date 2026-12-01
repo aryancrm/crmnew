@@ -29,8 +29,11 @@ const GL_READ_ROLES = ["finance", "admin", "ceo"] as const;
 
 const mayReadAll = (me: Me) => may(me, GL_READ_ROLES);
 
-/** Where its money stands. */
-export function glStage(row: { status: string; owed: number; claimSentOn: string | null; agencyPaid: number }): GlStage {
+/** Where its money stands. Not billed yet (no invoice: Management hasn't approved it, or took its
+ *  approval back) is nobody's debt yet, apart from the billed ones (29 Nov, the full check: an order
+ *  waiting for Management was "Still owed" and "on its way"). */
+export function glStage(row: { status: string; owed: number; claimSentOn: string | null; agencyPaid: number; invoiceId: number | null }): GlStage {
+  if (row.invoiceId === null) return "approve";
   if (row.status !== "completed") return "deliver";
   if (row.owed <= 0) return "done";
   if (row.agencyPaid > 0) return "short";
@@ -50,14 +53,16 @@ async function glRows(db: Database, me: Me, orderId?: number): Promise<GlMoneyRo
     db,
     sql`select o.id::int as "orderId", o.code as "orderCode", o.status, c.name as patient, rep.name as seller,
         l.id::int as "leadId", l.code as "caseCode", l.agency, coalesce(l.gl_letter_no, o.gl_number) as "letterNo",
-        coalesce(l.gl_amount, o.gl_amount)::int as "letterAmount", pap.name as "papBy",
-        i.id::int as "invoiceId", i.code as "invoiceCode", coalesce(i.total, o.total)::int as total,
-        coalesce(i.total - i.paid, o.total)::int as owed,
+        coalesce(l.gl_amount, o.gl_amount)::float8 as "letterAmount", pap.name as "papBy",
+        i.id::int as "invoiceId", i.code as "invoiceCode", coalesce(i.total, o.total)::float8 as total,
+        -- Owed only once billed: an order with no invoice yet owes nothing (it falls back to nothing,
+        -- not to the order's total).
+        coalesce(i.total - i.paid, 0)::float8 as owed,
         to_char(o.delivered_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "deliveredOn",
         to_char(l.claim_sent_on, 'YYYY-MM-DD') as "claimSentOn", l.claim_ref as "claimRef",
-        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.payer = 'agency' and p.method <> 'deduction')::int as "agencyPaid",
-        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.payer <> 'agency' and p.method <> 'deduction')::int as "patientPaid",
-        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.method = 'deduction' and p.deduction_kind = 'gl_waived')::int as "letGo",
+        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.payer = 'agency' and p.method <> 'deduction')::float8 as "agencyPaid",
+        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.payer <> 'agency' and p.method <> 'deduction')::float8 as "patientPaid",
+        (select coalesce(sum(p.amount), 0) from payment p where p.invoice_id = i.id and p.active and p.method = 'deduction' and p.deduction_kind = 'gl_waived')::float8 as "letGo",
         (select json_agg(json_build_object('id', m.id::int, 'payer', m.payer, 'amount', m.amount, 'paidOn', to_char(m.paid_on, 'YYYY-MM-DD'),
             'reference', m.reference, 'note', m.note, 'proofId', m.proof_id::int, 'by', mb.name,
             'at', to_char(m.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'state', m.state, 'reason', m.reason, 'decidedBy', md.name) order by m.id)
@@ -89,17 +94,17 @@ async function glRows(db: Database, me: Me, orderId?: number): Promise<GlMoneyRo
 export async function glMoneyList(db: Database, me: Me): Promise<GlMoneyList> {
   if (!mayReadAll(me) && !isPapRep(me)) allow(me, GL_READ_ROLES, "see the guarantee letters' money");
   const all = await glRows(db, me);
-  const counts: GlMoneyList["counts"] = { confirm: 0, deliver: 0, claim: 0, agency: 0, short: 0, done: 0 };
+  const counts: GlMoneyList["counts"] = { confirm: 0, approve: 0, deliver: 0, claim: 0, agency: 0, short: 0, done: 0 };
   for (const row of all) {
     counts[row.stage] += 1;
     if (row.marks.some((mark) => mark.state === "waiting")) counts.confirm += 1;
   }
-  return { rows: all, counts, can: { confirm: may(me, FINANCE_ROLES), mark: isPapRep(me) || may(me, ["admin"]) } };
+  return { rows: all, counts, can: { confirm: may(me, FINANCE_ROLES), mark: isPapRep(me) } };
 }
 
 /** The guarantee letter's order the PAP person may mark: one of her own cases'. */
 async function markable(db: Database, me: Me, orderId: number): Promise<GlMoneyRow> {
-  if (!isPapRep(me) && me.role !== "admin")
+  if (!isPapRep(me))
     throw new Refusal(403, "forbidden", "Only the PAP person marks a guarantee letter's money; Finance records it.");
   const [row] = await glRows(db, me, orderId);
   if (!row) throw new Refusal(404, "not_found", "That isn't one of your guarantee letters.");

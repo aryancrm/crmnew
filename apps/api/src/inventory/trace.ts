@@ -18,7 +18,7 @@ export async function traceBatch(db: Database, me: Me, asked: { batch?: string |
   if (!words) throw new Refusal(400, "invalid", "Type the batch number.", "batch");
   const batches = await rows<BatchTrace["batches"][number]>(
     db,
-    sql`select b.id::int as id, b.batch_no as "batchNo", m.id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select b.id::int as id, b.batch_no as "batchNo", m.id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
         to_char(b.expires_on, 'YYYY-MM-DD') as expires, b.unit_cost::int as "unitCost",
         coalesce((select sum(s.qty) from stock s where s.batch_id = b.id), 0)::int as "onHand"
       from batch b join medicine m on m.id = b.medicine_id

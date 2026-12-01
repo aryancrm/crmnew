@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiFailure } from "./api";
 import { Loading } from "./no-results";
 
@@ -244,17 +244,24 @@ export function Tabs<T extends string>({
   tabs,
   value,
   onChange,
+  wrap = false,
 }: {
   tabs: { key: T; label: string; count?: number }[];
   value: T;
   onChange: (key: T) => void;
+  /** Onto a second line when there's no room, not sliding sideways (a card on a phone, 28 Nov). */
+  wrap?: boolean;
 }) {
   return (
     // Our tabs (Aryan, 26 Nov): a soft grey track, the picked one a raised white chip, the count in
     // a small round badge.
     <div
       role="tablist"
-      className="flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]"
+      className={
+        wrap
+          ? "flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1"
+          : "flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]"
+      }
     >
       {tabs.map((tab) => {
         const picked = tab.key === value;
@@ -590,4 +597,20 @@ export function useLook<T extends string>(key: string, looks: readonly (readonly
     }
   };
   return [look, pick] as const;
+}
+
+/** A row or card that opens its page when pressed anywhere on it (Aryan, 28 Nov: "only the name
+ *  opens it; the whole block should open its things"), as `onClick={open("/visits?person=1")}`. A
+ *  press on a link or a button inside it still does that one's own job, and selecting its text
+ *  doesn't open it. The name inside stays a link, for the keyboard. */
+export function useOpenOnPress(): (to: string, more?: Record<string, unknown>) => (event: React.MouseEvent) => void {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (to, more) => (event) => {
+    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection()?.toString()) return;
+    // The page opened knows where it was opened from, for its way back (28 Nov, PLAN 272), and
+    // anything more the list gives it (the people its Previous / Next walk).
+    navigate(to, { state: { from: `${location.pathname}${location.search}`, ...more } });
+  };
 }

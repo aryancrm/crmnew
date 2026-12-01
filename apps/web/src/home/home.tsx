@@ -6,6 +6,7 @@ import type { MyArea, Overview, StockNews } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Stethoscope, User, UserPlus } from "lucide-react";
 import { Navigate } from "react-router-dom";
+import { AdminDashboardPage } from "../admin/dashboard";
 import { api } from "../api";
 import { onlineDesk, useMe } from "../auth";
 import { shownChannel } from "../seat-words";
@@ -13,7 +14,6 @@ import { NewsList } from "../inventory/news";
 import { RegulatoryHome } from "../regulatory/regulatory";
 import { WorkLogPage } from "../hr/work-log";
 import { count, Facts, PageHead, Panel, Tile } from "../ui";
-import { AdminChannelsPage } from "../admin/channels";
 import { CeoHomePage } from "../company/ceo-home";
 import { HrPeoplePage } from "../hr/people";
 import { Attention } from "../inventory/overview";
@@ -24,7 +24,7 @@ import { LeadsDesk } from "../online/leads";
 import { MedrepHome } from "../sellers/medrep-home";
 import { MyKpis } from "../kpis/my-kpis";
 import { FieldDayCard } from "../mr/home";
-import { OrdersToCheck } from "../orders/board";
+import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
 
 export function greeting(): string {
@@ -49,15 +49,15 @@ export const todayWords = () =>
 export function Home() {
   const me = useMe().data;
   if (!me) return null;
-  // The Admin login's Home is the Admin panel's Channels: setting the company up.
-  if (me.role === "admin") return <AdminChannelsPage />;
+  // The Admin login's Home is its Overview: users, sign-ins, security and the system (30 Nov).
+  if (me.role === "admin") return <AdminDashboardPage />;
   if (me.role === "ceo") return <CeoHomePage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;
-  // A desk's Home is its work board itself, nothing stacked above it.
-  // Finance's common screen, like Management's: the orders to check (its people in the left menu).
-  if (me.role === "finance") return <OrdersToCheck desk="finance" />;
+  // Finance's Home is the customizable Living Overview dashboard (1 lead card + up to 5 widgets);
+  // Orders to check lives inside Sales & Collections at /finance.
+  if (me.role === "finance") return <FinanceHome />;
   if (me.role === "dispatch") return <DispatchHome />;
   // The PAP officer's day is their patients' cases (the guarantee letter's road): Home is that list.
   if (me.role === "medrep" && me.channel?.code === "PAP")
@@ -76,7 +76,9 @@ export function Home() {
   if (onlineDesk(me))
     return (
       // The greeting first, then My KPIs, then the day's pulse (My KPIs sat above the greeting).
-      <B2cHome top={<MyKpis />} />
+      // Each My KPIs figure opens the rows it counts, as on a MedRep's Home (the full check,
+      // 29 Nov, I1b #5: Orders invoiced, New customers, Orders raised and Orders held opened nothing).
+      <B2cHome top={<MyKpis lists />} />
     );
   // HR's Home is People: everyone's record.
   if (me.role === "hr") return <HrPeoplePage />;
@@ -138,7 +140,7 @@ function Desk() {
           tone="warn"
           icon={UserPlus}
           value={overview.data?.toReview as number}
-          label="New customers to check"
+          label="Customers to check"
         />
       )}
 

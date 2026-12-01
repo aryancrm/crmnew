@@ -9,7 +9,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day } from "../inventory/service";
-import { limitAt, waitedAt } from "../orders/clock";
+import { limitAt, notTheDesksStay, passMinutes, waitedAt } from "../orders/clock";
 import { LATE_AFTER as LIMITS } from "../orders/late";
 import { ledUnits } from "../org/service";
 import type { Role } from "../people/roles";
@@ -42,6 +42,14 @@ const p90 = (values: number[]) => {
 };
 const avg = (values: number[]) =>
   values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+/** What the slowest tenth of the passes took, on average (at least the one slowest): what "Slowest
+ *  10%" says. Never below the average (29 Nov, the full check: "Average 5m" beside "Slowest 10%
+ *  <1m", the 90th percentile shown under that name, with one slow order among many quick ones). */
+const slowTenth = (values: number[]) => {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => b - a);
+  return avg(sorted.slice(0, Math.max(1, Math.ceil(sorted.length / 10))));
+};
 
 function rangeOf(asked: { from?: string | null; to?: string | null }, today: string) {
   const isDay = (value?: string | null) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
@@ -95,30 +103,41 @@ export async function speedReport(
       how: string | null;
       byId: number | null;
       by: string | null;
+      /** Each time it left the step: who moved it on and the minutes of that stay. */
+      moves: { byId: number | null; by: string | null; minutes: number }[];
     }>(
       db,
       sql`with passed as (
           select st.order_id, ${STEP_OF} as step, st.left_at, st.how,
-            -- A desk's time in working minutes (an order left overnight isn't slow), the road's on the clock.
-            case when st.status = 'shipped' then extract(epoch from st.left_at - st.entered_at) / 60
-              else work_minutes(st.entered_at, st.left_at) end as minutes,
+            -- A desk's time in working minutes (an order left overnight isn't slow), the road's on the
+            -- clock: the one rule the team pages' "Time at each desk" counts with too (29 Nov).
+            ${passMinutes(sql`st.status`, sql`st.entered_at`, sql`st.left_at`)} as minutes,
             (select e.by_person from order_event e where e.order_id = st.order_id
               and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
               order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person
           from order_step st join sales_order o on o.id = st.order_id
-          where st.left_at is not null and ${leftDay} between ${from}::date and ${to}::date and ${scope.where})
+          where st.left_at is not null and ${leftDay} between ${from}::date and ${to}::date and ${scope.where}
+            -- A stay its desk didn't end isn't the desk's time: a seller's withdrawal (decision 13; MedReps
+            -- stood under "Management approval") or Management taking its approval back (it stood under
+            -- Finance's people, 29 Nov, the last check). One rule with the team pages (orders/clock.ts).
+            and not ${notTheDesksStay(sql`st`)})
         select p.order_id::int as "orderId", o.code, c.name as customer, p.step,
           sum(p.minutes)::float8 as minutes, ${day("max(p.left_at at time zone 'Asia/Manila')")} as "leftDay",
           max(p.how) as how,
           (array_agg(p.by_person order by p.left_at desc))[1]::int as "byId",
-          (select q.name from person q where q.id = (array_agg(p.by_person order by p.left_at desc))[1]) as by
+          (select q.name from person q where q.id = (array_agg(p.by_person order by p.left_at desc))[1]) as by,
+          json_agg(json_build_object('byId', p.by_person, 'by', (select q.name from person q where q.id = p.by_person),
+            'minutes', p.minutes::float8) order by p.left_at) as moves
         from passed p join sales_order o on o.id = p.order_id join customer c on c.id = o.customer_id
         where p.step is not null
         group by p.order_id, o.code, c.name, p.step`,
     ),
+    // On the clock, placed to delivered. A number, not the database's exact decimal (which comes
+    // back as text): added up as text it made no figure at all, shown as "<1m" beside Management's
+    // 9m and the road's 4m (29 Nov, the structure check).
     rows<{ minutes: number }>(
       db,
-      sql`select extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60 as minutes
+      sql`select (extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60)::float8 as minutes
         from sales_order o where o.status = 'completed' and o.delivered_at is not null
           and o.delivered_on between ${from}::date and ${to}::date and ${scope.where}`,
     ),
@@ -147,26 +166,35 @@ export async function speedReport(
       avgMinutes: avg(minutes),
       medianMinutes: median(minutes),
       p90Minutes: p90(minutes),
+      slowMinutes: slowTenth(minutes),
       late: minutes.filter((value) => value > LATE_AFTER[step]).length,
       lateAfterMinutes: LATE_AFTER[step],
     };
   });
 
+  // Each person by their own moves: the orders they moved on from a step (each once), and how long
+  // those waited there before they did. Not the order's whole time for whoever moved it last (29 Nov,
+  // R6: 2MG-500076, held at Finance by Sarla, then held at Finance's step by Management, counted for
+  // Management with her minutes and not for her: "Sarla 44" beside her 45 orders on Team figures).
   const peopleMap = new Map<
     string,
     { personId: number; name: string; step: SpeedStep; minutes: number[] }
   >();
   for (const pass of passes) {
-    if (!pass.byId || pass.step === "road") continue;
-    const key = `${pass.byId}-${pass.step}`;
-    const known = peopleMap.get(key) ?? {
-      personId: pass.byId,
-      name: pass.by ?? "",
-      step: pass.step,
-      minutes: [],
-    };
-    known.minutes.push(pass.minutes);
-    peopleMap.set(key, known);
+    if (pass.step === "road") continue;
+    const theirs = new Map<number, { name: string; minutes: number }>();
+    for (const move of pass.moves ?? []) {
+      if (!move.byId) continue;
+      const one = theirs.get(move.byId) ?? { name: move.by ?? "", minutes: 0 };
+      one.minutes += Number(move.minutes) || 0;
+      theirs.set(move.byId, one);
+    }
+    for (const [personId, one] of theirs) {
+      const key = `${personId}-${pass.step}`;
+      const known = peopleMap.get(key) ?? { personId, name: one.name, step: pass.step, minutes: [] };
+      known.minutes.push(one.minutes);
+      peopleMap.set(key, known);
+    }
   }
   const people = [...peopleMap.values()]
     .map((one) => ({

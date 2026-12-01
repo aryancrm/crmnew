@@ -7,6 +7,7 @@ import type { Database } from "../db/index";
 import { allow, type Env, idParam, Refusal, readBody } from "../http";
 import { customerFiles } from "./files";
 import { customerPage } from "./page";
+import { doctorHqs, hqChoices, setDoctorHq } from "./doctor-hqs";
 import { customerPrices } from "./prices";
 import { refillsWaiting, reorders, setRefill } from "./reorders";
 import {
@@ -23,6 +24,7 @@ import {
   reviewCustomer,
   saveCustomer,
   saveCustomerCredit,
+  setWorksAt,
   toCollect,
 } from "./service";
 
@@ -45,6 +47,8 @@ const customerInput = z.object({
   ),
   address: optional(300),
   city: optional(80),
+  townCode: z.string().regex(/^\d{10}$/, "Pick a city or town from the list.").nullish(),
+  barangayCode: z.string().regex(/^\d{10}$/, "Pick a barangay from the list.").nullish(),
   specialty: optional(80),
   worksAt: z.number().int().positive().nullish(),
   licenceNo: optional(60),
@@ -101,7 +105,15 @@ export function customerRoutes(
         medrep: Number(query.medrep) || undefined,
         sort: query.sort,
         owes: query.owes === "any" || query.owes === "overdue" ? query.owes : undefined,
+        rx: query.rx === "yes" || query.rx === "no" ? query.rx : undefined,
         seat: Number(query.seat) || undefined,
+        // ?quiet=60: the Home's "N haven't ordered in 60 days" (B's link, 29 Nov), as ?ordered=quiet.
+        ordered:
+          query.ordered === "month" || query.ordered === "never" || query.ordered === "quiet"
+            ? query.ordered
+            : query.quiet === "60"
+              ? "quiet"
+              : undefined,
       }),
     );
   });
@@ -115,6 +127,7 @@ export function customerRoutes(
         name: query.name,
         phone: query.phone,
         kind: picked,
+        licence: query.licence,
       }),
     });
   });
@@ -122,6 +135,20 @@ export function customerRoutes(
   app.get("/api/customers/:id", async (c) =>
     c.json(await customerDetail(db, c.get("me"), idParam(c))),
   );
+  // A doctor's HQs (30 Nov, the HQ is the base): his own and any other he sits in, each with who holds
+  // it; for Management and the Admin, the HQs he may be given too.
+  app.get("/api/customers/:id/hqs", async (c) => {
+    const me = c.get("me");
+    const id = idParam(c);
+    await customerDetail(db, me, id);
+    const hqs = await doctorHqs(db, id);
+    const choices = ["management", "admin"].includes(me.role) ? await hqChoices(db) : [];
+    return c.json({ hqs, choices });
+  });
+  app.post("/api/customers/:id/hqs", async (c) => {
+    const body = await readBody(c, z.object({ areaId: z.number().int().positive(), on: z.boolean() }));
+    return c.json({ hqs: await setDoctorHq(db, c.get("me"), idParam(c), body.areaId, body.on) });
+  });
   app.get("/api/customers/:id/page", async (c) =>
     c.json(await customerPage(db, c.get("me"), idParam(c))),
   );
@@ -239,6 +266,13 @@ export function customerRoutes(
     return c.json({ ok: true });
   });
 
+  // Where a doctor works (29 Nov): the hospital's "Add a doctor here", or taking it off.
+  app.post("/api/customers/:id/works-at", async (c) => {
+    const input = await readBody(c, z.object({ hospitalId: z.number().int().positive().nullable() }));
+    await setWorksAt(db, c.get("me"), idParam(c), input.hospitalId);
+    return c.json({ ok: true });
+  });
+
   app.post("/api/customers/:id/review", async (c) => {
     allow(c.get("me"), CUSTOMER_MANAGE_ROLES, "review a new customer");
     await reviewCustomer(db, c.get("me"), idParam(c));
@@ -255,6 +289,8 @@ export function customerRoutes(
         state: c.req.query("state"),
         kind: c.req.query("kind"),
         area: Number(c.req.query("area")) || undefined,
+        // One seller's line, as a By seller row opens it (a head's own line has no HQ).
+        seller: Number(c.req.query("seller")) || undefined,
       }),
     ),
   );

@@ -8,7 +8,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -143,7 +143,7 @@ export async function tellWhere(
   me: Me,
   input: { place: string; accuracy?: number | null },
 ): Promise<{ kept: boolean }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy) return { kept: false };
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me)) return { kept: false };
   const place = input.place.trim();
   if (!PLACE.test(place)) throw new Refusal(400, "invalid", "That isn't a place.", "place");
   const [running] = await rows<{ id: number }>(
@@ -168,9 +168,26 @@ export async function tellWhere(
 export async function whereIsTheTeam(db: Database, me: Me): Promise<LivePeople> {
   if (!FIELD_READ_ROLES.includes(me.role) && !LEAD_ROLES.includes(me.role))
     throw new Refusal(403, "not_allowed", "Live location is for team leads and the CEO.");
-  const people = (await fieldPeople(db, me)).filter((one) => one.id !== me.id);
-  if (!people.length) return { people: [] };
   const today = todayManila();
+  // The same people as Team today (28 Nov, the walk: Honey was here and not there, Javed there and
+  // not here): every MedRep; a lead, the one looking too, on a day they worked in the field
+  // themselves, a field day started or a visit, their own line (Aryan, 28 Nov: "His own line").
+  const all = await fieldPeople(db, me);
+  const inField = all.length
+    ? new Set(
+        (
+          await rows<{ id: number }>(
+            db,
+            sql`select p.id::int as id from person p where p.id in (${ids(all.map((one) => one.id))})
+              and (p.role = 'medrep'
+                or exists (select 1 from field_day d where d.person_id = p.id and d.day = ${today}::date)
+                or exists (select 1 from visit v where v.person_id = p.id and v.day = ${today}::date))`,
+          )
+        ).map((one) => one.id),
+      )
+    : new Set<number>();
+  const people = all.filter((one) => inField.has(one.id));
+  if (!people.length) return { people: [] };
   const found = await rows<{
     personId: number;
     place: string | null;
@@ -178,9 +195,16 @@ export async function whereIsTheTeam(db: Database, me: Me): Promise<LivePeople> 
     accuracyM: number | null;
     working: boolean;
     atVisit: string | null;
+    team: string | null;
   }>(
     db,
     sql`select p.id::int as "personId",
+        -- Their field team: a lead holding a seat in the Online desk's team too (Honey: MD Telesales
+        -- and RX Business) is named by the field's, as the Online desk has no field (PLAN 32, 28 Nov).
+        (select u.name from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
+          where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", today)}
+          order by exists (select 1 from seat o where o.unit_id = u.id and o.module = 'online' and o.active), h.starts_on, h.id
+          limit 1) as team,
         case when l.at > now() - (${STALE_MINUTES} || ' minutes')::interval and a.time_out is null then l.place end as place,
         ${iso("l.at")} as at, l.accuracy_m as "accuracyM",
         (a.id is not null and a.time_out is null) as working,
@@ -198,7 +222,7 @@ export async function whereIsTheTeam(db: Database, me: Me): Promise<LivePeople> 
       return {
         personId: one.id,
         name: one.name,
-        team: one.team,
+        team: live?.team ?? one.team,
         place: live?.place ?? null,
         at: live?.at ?? null,
         accuracyM: live?.accuracyM ?? null,

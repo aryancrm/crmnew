@@ -7,7 +7,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 export async function seedB2bTeam(db: Database, password: string): Promise<boolean> {
@@ -31,7 +31,7 @@ export async function seedB2bTeam(db: Database, password: string): Promise<boole
   const crrUnit = await unit("Client Retention & Reorder");
   const nbdUnit = await unit("New Business Development");
   const demo = async (input: Parameters<typeof addPerson>[2]) => {
-    const added = await addPerson(db, ceo, { ...input, password, startsOn: "2025-06-01" });
+    const added = await addPerson(db, asHr(ceo), { ...input, password, startsOn: "2025-06-01" });
     await db.execute(sql`update person set must_change_password = false where id = ${added.personId}`);
     return added.personId;
   };

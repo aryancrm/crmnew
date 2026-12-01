@@ -355,14 +355,13 @@ describe("turning it off", () => {
     expect(cookiesOf(await login("ryan"))).toContain("sid=");
   });
 
-  it("a password given by the Admin or HR leaves it on", async () => {
+  it("a password given by the Admin leaves it on; HR gives none (docs/PLAN.md 34)", async () => {
     await turnOn("ryan");
     const id = await idOf("ryan");
     const given = await post(`/api/org/people/${id}/password`, {}, await signIn("admin"));
     const { password } = (await given.json()) as { password: string };
     expect(await (await login("ryan", password)).json()).toMatchObject({ twoStep: true });
-    expect((await post(`/api/hr/people/${id}/login`, { password: "given-by-hr-9" }, await signIn("helen"))).status).toBe(200);
-    expect(await (await login("ryan", "given-by-hr-9")).json()).toMatchObject({ twoStep: true });
+    expect((await post(`/api/hr/people/${id}/login`, { password: "given-by-hr-9" }, await signIn("helen"))).status).toBe(403);
   });
 
   it("only the Admin resets another's", async () => {
@@ -437,7 +436,7 @@ describe("the profile", () => {
     }
   });
 
-  it("pay and the HR record don't open to a lead looking as someone", async () => {
+  it("pay and the HR record open to nobody only looking as someone, except the Admin (PLAN 35, 1 Dec)", async () => {
     const id = await idOf("ryan");
     await db.execute(sql`update employee set salary = 4321000, bank_account = 'PRIVATE-BANK' where person_id = ${id}`);
     const paths = [`/api/hr/people/${id}`, "/api/hr/people", "/api/hr/payslips/mine", "/api/hr/payslips/2026-11", "/api/hr/payroll", "/api/hr/leave/1/file"];
@@ -447,10 +446,20 @@ describe("the profile", () => {
       expect((await get("/api/hr/my-day", cookie)).status, who).toBe(200);
       expect((await get("/api/hr/leave/mine", cookie)).status, who).toBe(200);
     }
-    for (const who of ["naresh", "admin"]) {
-      const cookie = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn(who)));
-      expect((await get(`/api/hr/people/${id}`, cookie)).status, who).toBe(200);
-    }
+    // The CEO neither, while only looking (PLAN 35)...
+    const ceo = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn("naresh")));
+    expect((await errorOf(await get(`/api/hr/people/${id}`, ceo)))?.code).toBe("private");
+    // ...but the Admin sees everything it looks at (1 Dec), and changes nothing without its password.
+    const looking = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn("admin")));
+    for (const path of [`/api/hr/people/${id}`, "/api/hr/payslips/mine"]) expect((await get(path, looking)).status, path).toBe(200);
+    // Viewing as HR, it sees HR's whole people list and payroll, as HR does.
+    const asHr = cookiesOf(await post(`/api/auth/view/${await idOf("helen")}`, {}, await signIn("admin")));
+    for (const path of ["/api/hr/people", `/api/hr/people/${id}`, "/api/hr/payroll"]) expect((await get(path, asHr)).status, `as HR ${path}`).toBe(200);
+    expect((await errorOf(await app.request(`/api/hr/people/${id}`, { method: "PATCH", headers: { "content-type": "application/json", cookie: looking }, body: "{}" })))?.code).toBe("viewing");
+    // And acting through the account with its own password again opens it too (logged).
+    const acting = cookiesOf(await post(`/api/auth/view/${id}`, {}, await signIn("admin")));
+    expect((await post("/api/auth/act", { password: PASSWORD }, acting)).status).toBe(200);
+    expect((await get(`/api/hr/people/${id}`, acting)).status).toBe(200);
     const own = await signIn("ryan");
     expect((await get(`/api/hr/people/${id}`, own)).status).toBe(200);
     expect((await get("/api/hr/payslips/mine", own)).status).toBe(200);

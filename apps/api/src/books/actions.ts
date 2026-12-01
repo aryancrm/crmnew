@@ -14,16 +14,18 @@ import { allow, Refusal } from "../http";
 import { logMove, putIn, type Runner } from "../inventory/service";
 import { todayManila } from "../inventory/rules";
 import type { Role } from "../people/roles";
-import type { BookChoices, Me } from "../types";
-import { LEDGER_ROLES } from "./accounts";
+import type { BirTaxInput, BookChoices, Me } from "../types";
+import { saveDocBirTaxMeta } from "../bir/doc-tax";
+import { accountNamed, LEDGER_WRITE_ROLES, MONEY_LIKE, MONEY_TYPES } from "./accounts";
 import { keepFile } from "../files/store";
 import { landedCosts } from "../purchases/landed";
 import { assertOpen } from "./write";
 import { freeStatementLine, guardReconciled } from "./bank";
 
-const PO_ROLES: Role[] = ["inventory", "admin"];
-const BILL_ROLES: Role[] = ["inventory", "finance", "admin"];
-const PAY_ROLES: Role[] = ["finance", "admin"];
+// Who writes (docs/PLAN.md 35): the desks whose work it is; the Admin only by acting through one.
+const PO_ROLES: Role[] = ["inventory"];
+const BILL_ROLES: Role[] = ["inventory", "finance"];
+const PAY_ROLES: Role[] = ["finance"];
 const READ_ROLES: Role[] = ["inventory", "management", "finance", "ceo", "admin"];
 
 const clean = (text?: string | null) => text?.trim() || null;
@@ -43,7 +45,20 @@ export async function nextNumber(tx: Runner, kind: string, prefix: string, width
 export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
   allow(me, READ_ROLES, "see the purchases");
   const [vendors, warehouses, medicines, accounts, modes, paidThrough, po, receive, payment, credit, receivedOrders] = await Promise.all([
-    rows<BookChoices["vendors"][number]>(db, sql`select id::int as id, name, currency, payment_terms as "paymentTerms" from supplier where active order by lower(name)`),
+    rows<BookChoices["vendors"][number]>(
+      db,
+      sql`select s.id::int as id, s.name, s.currency, s.payment_terms as "paymentTerms",
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by lower(s.name)`,
+    ),
     rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
     rows<BookChoices["medicines"][number]>(
       db,
@@ -51,9 +66,21 @@ export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
           (select s.sku from medicine_sku s where s.medicine_id = m.id order by s.id limit 1) as sku, m.pack as unit
         from medicine m where m.active order by lower(m.name)`,
     ),
-    rows<{ a: string }>(db, sql`select account as a from book_line where account is not null group by account order by count(*) desc limit 60`),
+    // The chart's own accounts (the forms take no other since 27 Nov), the most used first: a new
+    // company with no bills yet still sees them all.
+    rows<{ a: string }>(
+      db,
+      sql`with used as (select lower(account) as key, count(*) as n from book_line where account is not null group by 1)
+        select a.name as a from book_account a left join used u on u.key = lower(a.name)
+        where a.active order by coalesce(u.n, 0) desc, lower(a.name)`,
+    ),
     rows<{ a: string }>(db, sql`select fields->>'Mode' as a from book_doc where kind = 'vendor_payment' and fields ? 'Mode' group by 1 order by count(*) desc`),
-    rows<{ a: string }>(db, sql`select fields->>'Paid Through' as a from book_doc where kind = 'vendor_payment' and fields ? 'Paid Through' group by 1 order by count(*) desc limit 40`),
+    rows<{ a: string }>(
+      db,
+      sql`select name as a from book_account
+        where active and (type in (${sql.join(MONEY_TYPES.map((t) => sql`${t}`), sql`, `)}) or name in (${sql.join(MONEY_LIKE.map((t) => sql`${t}`), sql`, `)}))
+        order by lower(name)`,
+    ),
     nextNumber(db, "purchase_order", "PO-", 5),
     nextNumber(db, "purchase_receive", "PR-", 5),
     nextNumber(db, "vendor_payment", "", 0),
@@ -112,16 +139,18 @@ export async function linesOf(tx: Runner, input: LineInput[]): Promise<MadeLine[
       unit = medicine.unit;
     }
     if (!itemName && !clean(line.account)) throw new Refusal(400, "invalid", "Pick an item or an account.", `lines.${at}.medicineId`);
+    // A typed account is one the chart has (its own spelling), never a new name the books invent.
+    const account = clean(line.account) ? await accountNamed(tx, line.account, `lines.${at}.account`) : null;
     if (!(line.qty > 0)) throw new Refusal(400, "invalid", "Type how many.", `lines.${at}.qty`);
     if (!(line.rate >= 0)) throw new Refusal(400, "invalid", "Type the rate.", `lines.${at}.rate`);
     const amount = centsOf(line.qty * line.rate);
     const taxAmount = line.taxPct ? Math.round((amount * line.taxPct) / 100) : 0;
     out.push({
       medicineId: line.medicineId ?? null,
-      itemName: itemName ?? (clean(line.account) as string),
+      itemName: itemName ?? (account as string),
       sku,
       description: clean(line.description),
-      account: clean(line.account),
+      account,
       unit,
       qty: line.qty,
       rate: line.rate,
@@ -207,7 +236,86 @@ export type VendorInput = {
   country?: string | null;
   billingAddress?: string | null;
   shippingAddress?: string | null;
+  force?: boolean;
 };
+
+export type VendorDuplicateHit = {
+  id: number;
+  name: string;
+  company: string | null;
+  tin: string | null;
+  currency: string;
+  reason: "exact_name" | "same_tin" | "similar_name";
+  strong: boolean;
+};
+
+const STOP_WORDS = new Set(["AND", "THE", "OF", "FOR", "IN", "INC", "CORP", "CORPORATION", "LTD", "LIMITED", "CO", "COMPANY", "PHILS", "PHILIPPINES", "PHIL", "TRADING", "ENTERPRISES", "GROUP", "SERVICES"]);
+
+export function normVendorCore(raw?: string | null): string {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/\b(INC|CORP|CORPORATION|LTD|LIMITED|CO|COMPANY|PHILS|PHILIPPINES|PHIL|TRADING|ENTERPRISES)\b\.?/g, "")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function vendorWords(raw?: string | null): string[] {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+export async function findVendorDuplicates(
+  db: Database,
+  name: string,
+  tin?: string | null,
+  excludeId = 0,
+): Promise<VendorDuplicateHit[]> {
+  const trimmed = name.trim();
+  const targetCore = normVendorCore(trimmed);
+  const targetWords = vendorWords(trimmed);
+  const targetTin9 = String(tin ?? "").replace(/\D/g, "").slice(0, 9);
+  if (!trimmed && targetTin9.length < 9) return [];
+
+  const all = await rows<{ id: number; name: string; company: string | null; tin: string | null; currency: string }>(
+    db,
+    sql`select id::int as id, name, company_name as company, tin, currency from supplier where id <> ${excludeId} order by name`,
+  );
+
+  const hits: VendorDuplicateHit[] = [];
+  for (const s of all) {
+    if (trimmed && s.name.toLowerCase() === trimmed.toLowerCase()) {
+      hits.push({ ...s, reason: "exact_name", strong: true });
+      continue;
+    }
+    const sTin9 = String(s.tin ?? "").replace(/\D/g, "").slice(0, 9);
+    if (targetTin9.length === 9 && sTin9 === targetTin9) {
+      hits.push({ ...s, reason: "same_tin", strong: true });
+      continue;
+    }
+    const sCore = normVendorCore(s.name);
+    const cCore = normVendorCore(s.company);
+    if (targetCore.length >= 4 && ((sCore && sCore === targetCore) || (cCore && cCore === targetCore))) {
+      hits.push({ ...s, reason: "similar_name", strong: true });
+      continue;
+    }
+    // Soft check for partial brand containment or multi-word overlap (shown as UI warning, not hard-blocked).
+    const sWords = vendorWords(s.name);
+    const shared = targetWords.filter((w) => sWords.includes(w));
+    const singleBrandMatch =
+      (targetCore.length >= 4 && sCore.length >= 4 && (sCore.startsWith(targetCore) || targetCore.startsWith(sCore)) && Math.min(targetWords.length, sWords.length) === 1);
+    if (shared.length >= 2 || singleBrandMatch) {
+      hits.push({ ...s, reason: "similar_name", strong: false });
+    }
+  }
+  return hits;
+}
+
+export async function checkVendorDuplicates(db: Database, me: Me, name: string, tin?: string | null) {
+  allow(me, READ_ROLES, "check vendors");
+  return findVendorDuplicates(db, name, tin);
+}
 
 export async function saveVendor(db: Database, me: Me, id: number | null, input: VendorInput): Promise<{ id: number }> {
   allow(me, BILL_ROLES, "add or change a vendor");
@@ -215,6 +323,17 @@ export async function saveVendor(db: Database, me: Me, id: number | null, input:
   if (!name) throw new Refusal(400, "invalid", "Type the vendor's name.", "name");
   const [twin] = await rows<{ id: number }>(db, sql`select id::int as id from supplier where lower(name) = lower(${name}) and id <> ${id ?? 0}`);
   if (twin) throw new Refusal(409, "duplicate", "A vendor with this name is already on the list.", "name");
+  if (!id && !input.force) {
+    const dups = await findVendorDuplicates(db, name, input.tin, 0);
+    const blocker = dups.find((d) => d.strong);
+    if (blocker) {
+      const msg =
+        blocker.reason === "same_tin"
+          ? `TIN already belongs to existing vendor "${blocker.name}". Select it instead or confirm this is a separate vendor.`
+          : `Possible duplicate vendor: "${blocker.name}" is already on the list. Select it instead or confirm this is separate.`;
+      throw new Refusal(409, "duplicate", msg, blocker.reason === "same_tin" ? "tin" : "name");
+    }
+  }
   const currency = (clean(input.currency) ?? "PHP").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Refusal(400, "invalid", "Pick the currency.", "currency");
   const values = sql`${name}, ${clean(input.company)}, ${clean(input.email)}, ${clean(input.phone)}, ${clean(input.mobile)}, ${clean(input.website)}, ${currency},
@@ -467,6 +586,7 @@ export type BillInput = {
   /** Landed cost: this bill (freight, customs, insurance…) is part of what the goods on this
    *  purchase order cost. */
   landedOn?: number | null;
+  birTax?: BirTaxInput | null;
 };
 
 async function billNumberFree(tx: Runner, supplierId: number, number: string) {
@@ -536,6 +656,7 @@ export async function billOrder(db: Database, me: Me, id: number, input: BillInp
       by: me.id,
     });
     await insertLines(tx, billId, made);
+    await saveDocBirTaxMeta(tx, me, billId, { kind: "bill", totalCentavos: total, subTotalCentavos: subTotal, fxRate: order.fxRate, partyName: vendor.name }, input.birTax);
     await link(tx, billId, id, null, date);
     if (input.receiveId) {
       const [receive] = await rows<{ id: number }>(tx, sql`select k.from_doc::int as id from book_link k join book_doc r on r.id = k.from_doc and r.kind = 'purchase_receive' where k.to_doc = ${id} and k.from_doc = ${input.receiveId}`);
@@ -562,7 +683,10 @@ export async function createBill(db: Database, me: Me, input: BillInput): Promis
     if (dueDate < date) throw new Refusal(400, "invalid", "The due date comes after the bill date.", "dueDate");
     const fxRate = vendor.currency === "PHP" ? 1 : (input.fxRate ?? 0);
     if (!(fxRate > 0)) throw new Refusal(400, "invalid", `Type how many pesos one ${vendor.currency} is.`, "fxRate");
-    const typed = await linesOf(tx, input.lines ?? []);
+    // A landed-cost bill's lines all go to Inventory Asset (below), so an account typed on them is
+    // not asked of the chart: the line keeps its words as the item.
+    const asked = input.landedOn ? (input.lines ?? []).map((line) => ({ ...line, itemName: clean(line.itemName) ?? clean(line.account), account: null })) : (input.lines ?? []);
+    const typed = await linesOf(tx, asked);
     const subTotal = typed.reduce((sum, line) => sum + line.amount, 0);
     const total = subTotal + typed.reduce((sum, line) => sum + line.taxAmount, 0);
     // Landed cost: the bill sits in the stock's value (Inventory Asset) and each piece of that
@@ -587,6 +711,7 @@ export async function createBill(db: Database, me: Me, input: BillInput): Promis
       by: me.id,
     });
     await insertLines(tx, id, lines);
+    await saveDocBirTaxMeta(tx, me, id, { kind: "bill", totalCentavos: total, subTotalCentavos: subTotal, fxRate, partyName: vendor.name }, input.birTax);
     return { id };
   });
 }
@@ -755,6 +880,7 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
     const bills = await billsFor(tx, vendor.id, applied);
     const used = applied.reduce((sum, entry) => sum + entry.amount, 0);
     if (used > input.amount) throw new Refusal(400, "invalid", "More is put on the bills than was paid.", "amount");
+    const paidThrough = clean(input.paidThrough) ? await accountNamed(tx, input.paidThrough, "paidThrough", true) : null;
     const number = await nextNumber(tx, "vendor_payment", "", 0);
     // A vendor billed in another currency is paid in it: the payment keeps the rate of the bill it
     // pays (else the vendor's latest), so its peso worth is right in every report. It used to be
@@ -779,7 +905,7 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
       total: input.amount,
       balance: input.amount - used,
       notes: input.notes,
-      fields: { ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}), ...(clean(input.paidThrough) ? { "Paid Through": clean(input.paidThrough) } : {}) },
+      fields: { ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}), ...(paidThrough ? { "Paid Through": paidThrough } : {}) },
       by: me.id,
     });
     for (const [at, bill] of bills.entries()) {
@@ -852,14 +978,14 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
   const why = reason.trim();
   if (!why) throw new Refusal(400, "invalid", "Say why it is voided.", "reason");
   await db.transaction(async (tx) => {
-    const [doc] = await rows<{ kind: string; status: string; total: number; balance: number; date: string }>(
+    const [doc] = await rows<{ kind: string; status: string; total: number; balance: number; withheld: number; date: string }>(
       tx,
-      sql`select kind, status, total::bigint::float8 as total, balance::bigint::float8 as balance, to_char(doc_date, 'YYYY-MM-DD') as date from book_doc where id = ${id} for update`,
+      sql`select kind, status, total::bigint::float8 as total, balance::bigint::float8 as balance, coalesce(withheld, 0)::bigint::float8 as withheld, to_char(doc_date, 'YYYY-MM-DD') as date from book_doc where id = ${id} for update`,
     );
     const ledgerKinds = ["expense", "journal", "transfer_fund", "deposit", "refund"];
     if (!doc || ![...["bill", "vendor_payment", "vendor_credit", "customer_payment", "credit_note"], ...ledgerKinds].includes(doc.kind))
       throw new Refusal(404, "not_found", "That document is not voided here.");
-    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_ROLES : PAY_ROLES, "void it");
+    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_WRITE_ROLES : PAY_ROLES, "void it");
     if (doc.status === "void") throw new Refusal(409, "void", "It is already void.");
     await assertOpen(tx, doc.kind, doc.date);
     await guardReconciled(tx, id);
@@ -884,7 +1010,7 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
     } else if (ledgerKinds.includes(doc.kind)) {
       // Nothing else hangs on an expense, transfer or deposit.
     } else if (doc.kind === "bill") {
-      if (doc.balance !== doc.total) throw new Refusal(409, "paid", "Money was put on this bill: void its payments or credits first.");
+      if (doc.balance !== doc.total - doc.withheld) throw new Refusal(409, "paid", "Money was put on this bill: void its payments or credits first.");
       // A landed-cost bill: what it added to each batch's cost comes off again.
       const [landed] = await rows<{ batches: { batchId: number; add: number }[] | null }>(tx, sql`select fields->'_landed' as batches from book_doc where id = ${id}`);
       for (const one of landed?.batches ?? [])
@@ -907,7 +1033,8 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
       );
       for (const entry of on)
         await tx.execute(
-          sql`update book_doc set balance = least(total, balance + ${entry.amount}), status = case when least(total, balance + ${entry.amount}) >= total then 'open' else 'partially_paid' end
+          sql`update book_doc set balance = least(total - coalesce(withheld, 0), balance + ${entry.amount}),
+                status = case when least(total - coalesce(withheld, 0), balance + ${entry.amount}) >= total - coalesce(withheld, 0) then 'open' else 'partially_paid' end
             where id = ${entry.billId} and status <> 'void'`,
         );
     }
@@ -935,8 +1062,9 @@ export async function receivePayment(db: Database, me: Me, input: ReceiptInput):
     const invoices = await billsFor(tx, customer.id, applied, "invoice");
     const used = applied.reduce((sum, entry) => sum + entry.amount, 0);
     if (used > input.amount) throw new Refusal(400, "invalid", "More is put on the invoices than was received.", "amount");
+    const depositTo = clean(input.depositTo) ? await accountNamed(tx, input.depositTo, "depositTo", true) : null;
     const number = await nextNumber(tx, "customer_payment", "", 0);
-    const fields = { ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}), ...(clean(input.depositTo) ? { "Deposit To": clean(input.depositTo) } : {}) };
+    const fields = { ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}), ...(depositTo ? { "Deposit To": depositTo } : {}) };
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into book_doc (kind, number, reference, doc_date, status, customer_id, party_name, total, balance, notes, fields, created_by)

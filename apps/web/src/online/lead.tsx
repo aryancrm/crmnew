@@ -13,6 +13,7 @@ import type {
   LeadCase,
   LeadInput,
   LeadPaper,
+  OrderDetail,
   QuoteLine,
   Vat,
 } from "@2mg/api/types";
@@ -33,7 +34,6 @@ import {
   Mail,
   MapPin,
   MessageCircle,
-  Pencil,
   Phone,
   Plus,
   Trash2,
@@ -44,11 +44,12 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
 import { RecordPaymentDialog } from "../finance/parts";
+import { medicineLabel } from "../inventory/names";
 import { avatarTone, initials } from "../look";
 import { CustomerOrdersBar, RoadPicker, useCaseDetails } from "./case-head";
 import { ChatPanel } from "./chat";
@@ -57,6 +58,8 @@ import { AGENCIES, LeadForm, RELATIONS, uploadLeadFile } from "./parts";
 import { WebsiteOrderCard } from "./website";
 import { MedicineFinder, packWord, unitWord } from "../orders/medicine-finder";
 import { SendToCustomer } from "../orders/send-update";
+import { MoneySummary } from "../orders/money";
+import { MoneyCard as OrderMoneyCard } from "../orders/steps/side";
 import { PAPER_ACCEPT } from "../photo";
 import {
   Button,
@@ -78,11 +81,14 @@ import { Notice } from "../notice";
 type StepKey = "docs" | "quote" | "apply" | "letter" | "order" | "pay";
 
 /** The step a case opens on, from where it stands. */
-/** The step a case opens on: the one its next action is in (18 Nov: the steps in the journey's
- *  order, the enquiry and its quotation first, then the prescription and papers). */
+/** The step a case opens on: the one its next action is in. The papers come first (Aryan, 27 Nov:
+ *  "the documents are checked first of all"): a new case opens on Rx & documents, and on the
+ *  quotation once the prescription is approved, as the case's own road steps already go. */
 function openingStep(step: string, gl: boolean): StepKey {
-  if (["new", "rx_ok", "quoted"].includes(step)) return "quote";
-  if (["rx_wait", "rx_check", "papers"].includes(step)) return "docs";
+  if (["new", "rx_wait", "rx_check", "papers"].includes(step)) return "docs";
+  // A lost case opens on what they asked and were quoted, not on its payment (the full check,
+  // 29 Nov: it opened on "Payment comes after the order · Go to the order").
+  if (["rx_ok", "quoted", "lost"].includes(step)) return "quote";
   if (gl && step === "apply") return "apply";
   if (gl && (step === "waiting" || step === "verify")) return "letter";
   if (step === "ready" || step === "ordered") return "order";
@@ -142,6 +148,13 @@ export function LeadPage() {
   const id = Number(useParams().id);
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Where the case was opened from, when the page that opened it said so (an order's PAP chip
+  // passes { from, label }); else one step back in this tab when there is one (29 Nov).
+  const sent = location.state as { from?: string; label?: string } | null;
+  const backTo = sent?.from ? { to: sent.from, label: sent.label ?? null } : null;
+  const canGoBack = location.key !== "default";
   const query = useQuery({
     queryKey: ["leads", "case", id],
     queryFn: () => api<LeadCase>(`/api/leads/${id}`),
@@ -169,35 +182,50 @@ export function LeadPage() {
   const quoteSaved = data.quote.lines.length > 0 && !data.quote.stale;
   const orderLive = data.order && data.order.status !== "cancelled" ? data.order : null;
   const done: Record<StepKey, boolean> = {
-    docs: intake.length > 0 ? intake.every((paper) => paper.files.length > 0) : quoteSaved,
+    docs: intake.length > 0 ? intake.every((paper) => paper.files.length > 0) : true,
     quote: quoteSaved,
     apply: Boolean(lead.glAppliedOn),
     letter: Boolean(lead.glVerifiedAt),
     order: orderLive?.status === "completed",
     pay: data.step.value === "done",
   };
+  // Who works the case, named to whoever only follows it (29 Nov, the walk: the steps told Marwin
+  // "You collect the papers", PAP's job; he handed the patient over and follows the case).
+  const watching = !data.can.work;
+  const worker = lead.desk === "pap" ? "PAP" : "The Online desk";
+  const doer = watching ? worker : "You";
   // The steps in the journey's order, each saying who does it (Aryan, 18 Nov: "what comes where,
-  // and who does what").
+  // and who does what"); the papers first (27 Nov: "the documents are checked first of all").
   const rail: { key: StepKey; number: string; label: string; who?: string; sub?: boolean }[] = [
-    { key: "quote", number: "1", label: "Enquiry & quotation", who: "You answer and quote" },
+    {
+      key: "docs",
+      number: "1",
+      label: "Rx & documents",
+      who: watching ? `${worker} collects the papers first` : "You collect the papers first",
+    },
+    {
+      key: "quote",
+      number: "2",
+      label: "Enquiry & quotation",
+      who: watching ? `${worker} answers and quotes` : "You answer and quote",
+    },
     ...(gl
       ? [
-          { key: "apply" as const, number: "1.1", label: "Agency application", sub: true },
-          { key: "letter" as const, number: "1.2", label: "Guarantee letter", sub: true },
+          { key: "apply" as const, number: "2.1", label: "Agency application", sub: true },
+          { key: "letter" as const, number: "2.2", label: "Guarantee letter", sub: true },
         ]
       : []),
-    { key: "docs", number: "2", label: "Rx & documents", who: "You collect the papers" },
     {
       key: "order",
       number: "3",
       label: "Order & delivery",
-      who: "You place it · Management approves · Finance checks · Dispatch ships",
+      who: `${doer} ${watching ? "places" : "place"} it · Management approves · Finance checks · Dispatch ships`,
     },
     {
       key: "pay",
       number: "4",
       label: gl ? "Claim & payment" : "Payment & follow-up",
-      who: gl ? "The claim · the agency pays (PAP marks it, Finance confirms)" : "Money in · the refill reminder",
+      who: gl ? "The claim · PAP marks the money in, Finance confirms" : "Money in · the refill reminder",
     },
   ];
   const roadLock = orderLive
@@ -236,17 +264,42 @@ export function LeadPage() {
   }).format(new Date(lead.firstContactAt));
   const channel = [lead.sourceLabel, lead.chatAccount].filter(Boolean).join(" · ");
 
+  // The list it belongs to, by the name the reader's own menu gives it (29 Nov, the walk: Marwin's
+  // list is "My patients with PAP", the page said "PAP cases").
+  // A head reads his people's cases from his Home's "Guarantee letters" (29 Nov): that list's name.
+  const listName =
+    lead.desk !== "pap"
+      ? "Leads & enquiries"
+      : me?.role === "manager"
+        ? "Guarantee letters"
+        : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
+          ? "My patients with PAP"
+          : "PAP cases";
+  const listTo = lead.desk === "pap" ? "/pap" : "/leads";
   return (
     <div className="mx-auto max-w-screen-2xl space-y-4">
-      <nav aria-label="Where you are" className="flex items-center gap-1.5 text-xs text-slate-500">
-        <Link
-          to={lead.desk === "pap" ? "/pap" : "/leads"}
-          className="inline-flex items-center gap-1 font-medium hover:text-slate-800"
-        >
-          <ArrowLeft className="size-3.5" /> Back
-        </Link>
-        <Link to={lead.desk === "pap" ? "/pap" : "/leads"} className="hover:text-slate-800">
-          {lead.desk === "pap" ? "PAP cases" : "Leads & enquiries"}
+      <nav aria-label="Where you are" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        {/* Back goes where the case was opened from (29 Nov, the walk: from an order's PAP chip it
+            went to the list): the page that sent it, else the step before, else the list. */}
+        {backTo ? (
+          <Link to={backTo.to} className="inline-flex items-center gap-1 font-medium hover:text-slate-800">
+            <ArrowLeft className="size-3.5" /> {backTo.label ? `Back to ${backTo.label}` : "Back"}
+          </Link>
+        ) : canGoBack ? (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1 font-medium hover:text-slate-800"
+          >
+            <ArrowLeft className="size-3.5" /> Back
+          </button>
+        ) : (
+          <Link to={listTo} className="inline-flex items-center gap-1 font-medium hover:text-slate-800">
+            <ArrowLeft className="size-3.5" /> Back
+          </Link>
+        )}
+        <Link to={listTo} className="hover:text-slate-800">
+          {listName}
         </Link>
         <span aria-hidden="true" className="text-slate-300">
           ›
@@ -323,14 +376,27 @@ export function LeadPage() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                 <span className="shrink-0 text-slate-400">Intake {intakeAt}</span>
+                {/* Each person by what they are (29 Nov, R6: the PAP person read "MedRep" beside the
+                    MedRep who sent the patient): the seller who sent the patient, PAP who has the case. */}
                 {lead.cameFrom && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="The sale counts where the patient came from">
-                    From {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
+                  <span
+                    className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800"
+                    title={`The ${lead.cameFrom.desk ? "Online desk agent" : "MedRep"} who sent the patient: the sale counts there`}
+                  >
+                    From {lead.cameFrom.desk ? "Online desk agent" : "MedRep"} {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+                {/* The doctor who sent the patient: the order PAP places names them (28 Nov). */}
+                {lead.doctor && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700" title="The doctor who sent the patient: the order names them">
+                    Sent by {lead.doctor}
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
-                  <span className="text-slate-400">{lead.desk === "pap" ? "MedRep" : "Owner"}</span>
+                  {/* Who at PAP has the case, in the same words for everyone, PAP's own person too (29 Nov:
+                      "MedRep Fhaye Norella" read as a second MedRep beside the one who sent the patient). */}
+                  <span className="text-slate-400">{lead.desk === "pap" ? "With PAP" : "Owner"}</span>
                   {data.can.work && data.agents.length > 0 && lead.desk !== "pap" ? (
                     <select
                       aria-label="Case owner"
@@ -406,25 +472,15 @@ export function LeadPage() {
                     </button>
                   )
                 )}
-                {(lead.address || lead.city) && (
+                {(lead.address || lead.barangay || lead.city) && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <MapPin className="size-3.5 shrink-0 text-slate-400" />
                     <span className="truncate">
-                      {[lead.address, lead.city].filter(Boolean).join(", ")}
+                      {[lead.address, lead.barangay, lead.city].filter(Boolean).join(", ")}
                     </span>
                   </span>
                 )}
-                {data.can.work && (
-                  <button
-                    type="button"
-                    onClick={() => setEditing("all")}
-                    aria-haspopup="dialog"
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                  >
-                    <Pencil className="size-3" />
-                    {lead.phone || lead.city ? "Edit details" : "Add phone & city"}
-                  </button>
-                )}
+                {/* No second "Edit details" here: Case details above opens the same (Codex's review, 28 Nov). */}
               </div>
               {!lost && (
                 <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-slate-700">
@@ -451,6 +507,8 @@ export function LeadPage() {
           order={data.journey.order}
           files={files}
           channelLabel={lead.sourceLabel}
+          worker={worker}
+          watching={watching}
           onOpenDocuments={() => open("docs")}
           onOpenQuotation={() => open("quote")}
           onOpenAgency={() => open(lead.glAppliedOn ? "letter" : "apply")}
@@ -616,7 +674,7 @@ export function LeadPage() {
                   </Button>
                 )}
                 {/* Reopened by whoever works cases (the Online desk, the PAP officer, the Admin). */}
-                {lost && (me?.role === "online" || me?.role === "admin" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
+                {lost && (me?.role === "online" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
                   <Button
                     small
                     variant="primary"
@@ -638,15 +696,15 @@ export function LeadPage() {
         </aside>
 
         <section className="min-w-0 space-y-4">
-          {step === "docs" && <DocumentsStep data={data} onNext={() => open("order")} />}
+          {step === "docs" && <DocumentsStep data={data} onNext={() => open("quote")} />}
           {step === "quote" && (
-            <QuotationStep data={data} onNext={() => open(gl ? "apply" : "docs")} />
+            <QuotationStep data={data} onNext={() => open(gl ? "apply" : "order")} />
           )}
           {step === "apply" && gl && (
             <GlStep data={data} part="apply" onNext={() => open("letter")} />
           )}
           {step === "letter" && gl && (
-            <GlStep data={data} part="letter" onNext={() => open("docs")} />
+            <GlStep data={data} part="letter" onNext={() => open("order")} />
           )}
           {step === "order" && <OrderStep data={data} onNext={() => open("pay")} />}
           {step === "pay" && <PayStep data={data} onBack={() => open("order")} />}
@@ -902,9 +960,9 @@ function DocumentsStep({ data, onNext }: { data: LeadCase; onNext: () => void })
   );
   return (
     <StepPanel
-      number="2"
+      number="1"
       title="Rx & documents"
-      footer={<NextButton label="Next: Order & delivery" onClick={onNext} />}
+      footer={<NextButton label="Next: Enquiry & quotation" onClick={onNext} />}
     >
       <div className="flex flex-col gap-2.5">
         {intake.length === 0 && (
@@ -1530,7 +1588,8 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
       ...current,
       {
         medicineId: row.id,
-        medicine: [row.name, row.strength].filter(Boolean).join(" "),
+        // Said once, as every screen says it (the full check: "AnnaGet 1mg 1mg").
+        medicine: medicineLabel(row.name, row.strength),
         packSize: row.packSize,
         listPrice: price,
         price: (price / 100).toFixed(2),
@@ -1556,11 +1615,11 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
     if (done) setDirty(false);
   }
 
-  const nextLabel = lead.road === "gl" ? "Next: 1.1 Agency application" : "Next: Rx & documents";
+  const nextLabel = lead.road === "gl" ? "Next: 2.1 Agency application" : "Next: Order & delivery";
   return (
     <form onSubmit={save}>
       <StepPanel
-        number="1"
+        number="2"
         title="Enquiry & quotation"
         footer={
           <>
@@ -1815,7 +1874,7 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
           <div className="mt-4">
             <div className="mb-1.5 text-xs font-medium text-slate-600">
               {lead.quoteSentVia
-                ? `Sent by ${VIA_LABEL[lead.quoteSentVia] ?? lead.quoteSentVia}${lead.quoteSentAt ? ` · ${timeLabel(lead.quoteSentAt)}` : ""}`
+                ? `${lead.quoteSentVia === "printed" ? "Printed" : `Sent by ${VIA_LABEL[lead.quoteSentVia] ?? lead.quoteSentVia}`}${lead.quoteSentAt ? ` · ${timeLabel(lead.quoteSentAt)}` : ""}`
                 : "Sent to the customer by"}
             </div>
             {data.can.work && (
@@ -1892,11 +1951,11 @@ function GlStep({
   if (part === "apply")
     return (
       <StepPanel
-        number="1.1"
+        number="2.1"
         title={`${agency?.short ?? "Agency"} application`}
         footer={
           <NextButton
-            label="Next: 1.2 Guarantee letter"
+            label="Next: 2.2 Guarantee letter"
             onClick={onNext}
             disabled={!lead.glAppliedOn}
           />
@@ -1945,9 +2004,9 @@ function GlStep({
 
   return (
     <StepPanel
-      number="1.2"
+      number="2.2"
       title="Guarantee letter"
-      footer={<NextButton label="Next: Rx & documents" onClick={onNext} disabled={!verified} />}
+      footer={<NextButton label="Next: Order & delivery" onClick={onNext} disabled={!verified} />}
     >
       {!lead.glAppliedOn && (
         <Notice className="mb-3" icon={ClipboardList} title="Record the application first (1.1)." />
@@ -2109,7 +2168,7 @@ function orderWord(order: NonNullable<LeadCase["order"]>, pap = false): string {
 }
 
 /** The order on the case, from its placing to its handover: Management's check, Finance's check
- *  (18 Nov: every case's order), Dispatch's packing and road, then the agent hands it over. */
+ *  (18 Nov: every case's order), Dispatch's packing, road and hand-over (Dispatch delivers it). */
 function PlacedOrder({
   data,
   order,
@@ -2124,16 +2183,26 @@ function PlacedOrder({
   const gl = data.lead.road === "gl";
   const { trail } = order;
   const check = trail.check;
+  // A guarantee letter is one way to pay, named as the others (Aryan, 29 Nov: "Guarantee letter ·
+  // PCSO", no sentences of its own).
   const pays =
     order.terms === "cod"
       ? "Cash on delivery"
       : order.terms === "advance"
         ? "Paid in advance"
-        : "Billed to the agency";
+        : gl
+          ? `Guarantee letter${data.lead.agency ? ` · ${AGENCIES.find((one) => one.key === data.lead.agency)?.short ?? data.lead.agency.toUpperCase()}` : ""}`
+          : "On the customer's terms";
   const delivered = order.status === "completed";
   const stopped = check.state === "held" || check.state === "sent_back";
   const paidAhead =
     order.terms === "advance" && trail.invoice !== null && trail.invoice.balance > 0;
+  // Paid in advance with no proof on the order yet: Finance's check needs it, so it is said on
+  // Finance's line (the re-check, 29 Nov: it sat under Management check).
+  const proofLine =
+    order.terms === "advance" && !order.proof ? (
+      <span className="block text-[12px] text-amber-800">No proof of payment yet: put the slip on the order</span>
+    ) : null;
   return (
     <StepPanel
       number="3"
@@ -2217,6 +2286,7 @@ function PlacedOrder({
             title={
               <>
                 <b>Finance check</b> · waiting
+                {proofLine}
               </>
             }
             note={
@@ -2226,7 +2296,9 @@ function PlacedOrder({
                   : "checks the payment"
                 : order.terms === "cod"
                   ? "cash on delivery: checks what they owe"
-                  : "checks the agency's bill"
+                  : gl
+                    ? "guarantee letter: checks what is billed"
+                    : "checks what they owe"
             }
           />
         ) : trail.finance.state === "held" ? (
@@ -2245,6 +2317,7 @@ function PlacedOrder({
             title={
               <>
                 <b>Finance check</b> · after Management
+                {proofLine}
               </>
             }
           />
@@ -2385,7 +2458,7 @@ function CaseRoute({
   const steps = [
     "Management approves",
     gl
-      ? "Finance checks the agency's bill"
+      ? "Finance checks what is billed"
       : pay === "advance"
         ? "Finance checks the payment"
         : pay === "cod" || pay === "terms"
@@ -2477,7 +2550,7 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
                 </li>
               )}
               <li className="mt-1 flex justify-between border-t border-slate-200 pt-1.5 font-bold">
-                <span>{gl ? "Billed to the agency" : "To pay"}</span>
+                <span>{gl ? "Total" : "To pay"}</span>
                 <span className="tabular-nums">
                   {peso(data.quote.total + fee - (gl ? 0 : data.points.toUse * 100))}
                 </span>
@@ -2628,7 +2701,9 @@ function ClaimSteps({ data }: { data: LeadCase }) {
           <div className="font-semibold text-slate-800">4.3 {agency} pays</div>
           <div className="text-slate-600">
             {data.step.value === "done"
-              ? "Paid."
+              ? letGoOf(data) > 0
+                ? `Settled: ${peso(letGoOf(data))} let go (the agency paid less).`
+                : "Paid."
               : data.can.pay
                 ? "Record the agency's money below when it comes."
                 : "Often months after the claim. When it comes, mark it under GL money (with its proof): Finance confirms it against the bank. If the agency paid less, the patient pays the rest, or Finance lets it go."}
@@ -2643,6 +2718,11 @@ function ClaimSteps({ data }: { data: LeadCase }) {
     </div>
   );
 }
+
+/** What of a guarantee letter's rest the company let go on the case's order (its "Let go" payments):
+ *  the case is then settled, never "Paid" (29 Nov, R5). */
+const letGoOf = (data: LeadCase) =>
+  (data.order?.trail.payments ?? []).filter((payment) => payment.who === "Let go").reduce((sum, payment) => sum + payment.amount, 0);
 
 function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
   const write = useCaseWrite(data.lead.id);
@@ -2662,6 +2742,16 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
         <RefillCard plain refill={data.refill} post={`/api/leads/${data.lead.id}/refill`} onSaved={() => write.refresh()} />
       </div>
     ) : null;
+  // Closed as lost with no order: nothing comes to pay (it said "Payment comes after the order ·
+  // Go to the order", 29 Nov).
+  if (!order && data.lead.state === "lost")
+    return (
+      <StepPanel number="4" title={title}>
+        <p className="text-[13px] text-slate-600">
+          Closed as lost{data.lead.lostReason ? ` (${data.lead.lostReason})` : ""}: no order, nothing to pay.
+        </p>
+      </StepPanel>
+    );
   if (before)
     return (
       <StepPanel number="4" title={title}>
@@ -2701,7 +2791,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
             <dd
               className={`font-semibold tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}
             >
-              {invoice.balance > 0 ? peso(invoice.balance) : "Paid in full"}
+              {/* A letter whose rest the company let go is settled, never paid in full (29 Nov, R5). */}
+              {invoice.balance > 0 ? peso(invoice.balance) : letGoOf(data) > 0 ? invoice.state.word : "Paid in full"}
             </dd>
           </div>
         </dl>
@@ -2713,7 +2804,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
                 <span>
-                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who ? `${payment.who} · ` : ""}
+                  {/* The let-go row names itself ("Guarantee letter shortfall let go"). */}
+                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who && payment.who !== "Let go" ? `${payment.who} · ` : ""}
                   {payment.methodLabel}
                   {payment.reference ? ` · ${payment.reference}` : ""}
                 </span>
@@ -2754,9 +2846,23 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
 
 // ---------------------------------------------------------------- side
 
+/** The case's money (Aryan, 27 Nov: "how much it was, what we gave it at, what it came to, how much
+ *  discount — put it everywhere"): once the case has its order, the order's own Money card, as on
+ *  the order's page (its lines as placed or changed, its bill); before it, the quotation's. */
 function MoneyCard({ data }: { data: LeadCase }) {
   const order = data.order && data.order.status !== "cancelled" ? data.order : null;
+  const placed = useQuery({
+    queryKey: ["orders", "one", order?.id],
+    queryFn: () => api<OrderDetail>(`/api/orders/${order?.id}`),
+    enabled: Boolean(order),
+  });
+  if (order && placed.data) {
+    // The letter's amount written on the case shows on its order's card too.
+    const letter = placed.data.order.glAmount ?? (data.lead.road === "gl" ? data.lead.glAmount : null);
+    return <OrderMoneyCard data={{ ...placed.data, order: { ...placed.data.order, glAmount: letter } }} />;
+  }
   if (!order && data.quote.lines.length === 0) return null;
+  const relief = data.quote.relief ? data.quote.relief.vatRemoved + data.quote.relief.discount : 0;
   return (
     <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
@@ -2765,32 +2871,38 @@ function MoneyCard({ data }: { data: LeadCase }) {
       <dl className="flex flex-col gap-1.5 text-sm">
         {data.quote.lines.map((line) => (
           <div key={line.medicineId} className="flex justify-between gap-3">
-            <dt className="truncate text-slate-600">
-              {line.medicine} × {count(line.qty)}
+            <dt className="min-w-0 text-slate-600">
+              <span className="block truncate">
+                {line.medicine} × {count(line.qty)}
+              </span>
+              {line.unitPrice !== line.listPrice && line.listPrice > 0 && (
+                <span className="block text-xs text-slate-500 tabular-nums">
+                  {peso(line.unitPrice)} each · <span className="font-semibold text-amber-700">list {peso(line.listPrice)}</span>
+                </span>
+              )}
             </dt>
             <dd className="tabular-nums">{peso(line.qty * line.unitPrice)}</dd>
           </div>
         ))}
-        {data.quote.relief && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-600">No VAT and 20% off</dt>
-            <dd className="tabular-nums">
-              −{peso(data.quote.relief.vatRemoved + data.quote.relief.discount)}
-            </dd>
-          </div>
-        )}
-        {(data.web?.money.deliveryFee ?? 0) > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-600">Delivery fee</dt>
-            <dd className="tabular-nums">{peso(data.web?.money.deliveryFee ?? 0)}</dd>
-          </div>
-        )}
-        <div className="mt-1 flex justify-between gap-3 border-t border-slate-100 pt-1.5 font-semibold">
-          <dt>{order ? "Order total" : "Quotation"}</dt>
-          <dd className="tabular-nums">
-            {peso(order ? order.total : data.quote.total + (data.web?.money.deliveryFee ?? 0))}
-          </dd>
+        <div className="mt-1 flex flex-col gap-1.5 border-t border-slate-100 pt-1.5">
+          <MoneySummary
+            lines={data.quote.lines.map((line) => ({
+              qty: line.qty,
+              listPrice: line.listPrice > 0 ? line.listPrice : line.unitPrice,
+              amount: line.qty * line.unitPrice,
+            }))}
+            reliefOff={relief}
+            deliveryFee={data.web?.money.deliveryFee ?? 0}
+            totalLabel={data.quote.relief ? "Patient pays" : "Quotation total"}
+          />
         </div>
+        {order && (
+          // The order is still loading (or can't be opened here): its total as the case knows it.
+          <div className="flex justify-between gap-3 font-semibold">
+            <dt>Order total</dt>
+            <dd className="tabular-nums">{peso(order.total)}</dd>
+          </div>
+        )}
         {data.lead.road === "regular" && data.points.toUse > 0 && (
           <div className="flex justify-between gap-3 text-emerald-700">
             <dt>{data.points.toUse.toLocaleString("en-PH")} points</dt>
@@ -2894,6 +3006,8 @@ const FIELDS = [
   "phone",
   "email",
   "city",
+  "townCode",
+  "barangayCode",
   "address",
   "road",
   "agency",
@@ -2922,6 +3036,8 @@ function EditDialog({
     phone: lead.phone,
     email: lead.email,
     city: lead.city,
+    townCode: lead.townCode,
+    barangayCode: lead.barangayCode,
     address: lead.address,
     road: lead.road,
     agency: lead.agency,
@@ -2931,10 +3047,17 @@ function EditDialog({
   async function save(input: LeadInput) {
     if (await write.send(`/api/leads/${lead.id}`, input)) onClose();
   }
+  // A case under way (past its first step, ordered or closed) is not started again (the full
+  // check, 29 Nov, I1b #12: an ordered case's details said "start this case… Save and start").
+  const started = data.step.value !== "new" || Boolean(data.order) || lead.state === "lost";
   return (
     <Dialog
       title="Case details"
-      sub="Everything needed to start this case, in one place. Save, and the case's steps follow."
+      sub={
+        started
+          ? "Who is asking and how to reach them, in one place."
+          : "Everything needed to start this case, in one place. Save, and the case's steps follow."
+      }
       onClose={onClose}
       busy={write.busy}
     >
@@ -2945,7 +3068,7 @@ function EditDialog({
         busy={write.busy}
         at={write.at}
         onSubmit={save}
-        submitLabel="Save and start"
+        submitLabel={started ? "Save" : "Save and start"}
         onClose={onClose}
         problem={write.general(FIELDS)}
         lockRoad={lockRoad}

@@ -12,7 +12,7 @@ import type { HrChange, HrEventKind, HrHistory, Me } from "../types";
 import type { Role } from "../people/roles";
 
 /** Who reads a person's trail: whoever reads their record (HR, the CEO, the Admin). */
-const TRAIL_ROLES: Role[] = ["hr", "ceo", "admin"];
+const TRAIL_ROLES: Role[] = ["hr", "ceo"];
 
 /** Each field of the record, as HR's form names it. */
 export const FIELD_LABEL: Record<string, string> = {

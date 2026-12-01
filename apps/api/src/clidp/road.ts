@@ -10,7 +10,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { accountsOf, b2bRole } from "../b2b/service";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
@@ -104,7 +104,7 @@ export async function clidpRoad(db: Database, me: Me): Promise<ClidpRoad> {
   const [rates, prices, listings, owed, firsts, areaOf] = await Promise.all([
     rows<{ customerId: number; medicine: string; unitPrice: number; moq: number | null; agreedOn: string }>(
       db,
-      sql`select r.customer_id::int as "customerId", m.name || coalesce(' ' || m.strength, '') as medicine,
+      sql`select r.customer_id::int as "customerId", medicine_label(m.name, m.strength) as medicine,
           r.unit_price::float8 as "unitPrice", r.moq, to_char(r.agreed_on, 'YYYY-MM-DD') as "agreedOn"
         from clidp_rate r join medicine m on m.id = r.medicine_id
         where r.customer_id in (${ids(customerIds)}) and r.replaced_at is null order by r.agreed_on desc`,
@@ -114,11 +114,11 @@ export async function clidpRoad(db: Database, me: Me): Promise<ClidpRoad> {
       db,
       sql`with lines as (
           select o.customer_id as cid, (coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date as at,
-            m.name || coalesce(' ' || m.strength, '') as medicine, i.unit_price as price, i.qty
+            medicine_label(m.name, m.strength) as medicine, i.unit_price as price, i.qty
           from order_item i join sales_order o on o.id = i.order_id join medicine m on m.id = i.medicine_id
           where o.customer_id in (${ids(customerIds)}) and o.status not in ('draft', 'cancelled') and not i.free
           union all
-          select p.customer_id, p.ordered_on, coalesce(m.name || coalesce(' ' || m.strength, ''), i.name), i.unit_price, i.qty
+          select p.customer_id, p.ordered_on, coalesce(medicine_label(m.name, m.strength), i.name), i.unit_price, i.qty
           from past_order_item i join past_order p on p.id = i.past_order_id
             left join medicine m on i.sku is not null and lower(m.sku) = lower(i.sku)
           where p.customer_id in (${ids(customerIds)}) and p.status <> 'void' and not i.free
@@ -130,7 +130,7 @@ export async function clidpRoad(db: Database, me: Me): Promise<ClidpRoad> {
     ),
     rows<{ customerId: number; brand: string; medicine: string; certificateNo: string | null; validUntil: string | null; daysLeft: number | null }>(
       db,
-      sql`select l.customer_id::int as "customerId", l.brand, m.name || coalesce(' ' || m.strength, '') as medicine,
+      sql`select l.customer_id::int as "customerId", l.brand, medicine_label(m.name, m.strength) as medicine,
           l.certificate_no as "certificateNo", to_char(l.valid_until, 'YYYY-MM-DD') as "validUntil", (l.valid_until - ${today}::date)::int as "daysLeft"
         from clidp_listing l join medicine m on m.id = l.medicine_id
         where l.customer_id in (${ids(customerIds)})
@@ -260,7 +260,7 @@ export async function clidpRoad(db: Database, me: Me): Promise<ClidpRoad> {
 
 /** Who may work this account's road: its coach, a CLIDP coach taking it, or a lead over them. */
 async function mayWork(db: Database, me: Me): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
   if (b2bRole(me) !== "clidp" && !LEADS.includes(me.role))
     throw new Refusal(403, "not_allowed", "The CLIDP Sales Coach (or their lead) works CLIDP's road.");
 }

@@ -1,37 +1,30 @@
 // One order, laid out like an Online case (online/lead.tsx): who it is for at the top, the order's
 // journey under it (placed → Management → Finance → packed and shipped → delivered → paid, each
-// with who and when), then the steps on the left with the money and the activity under them,
-// and the step being worked on the right. Management, Finance and Dispatch each open on their
-// own step; the step open is in the address (?step=).
+// with who and when), then one place for each thing (Aryan, 29 Nov): at the side this desk's
+// checks and the rest of the order's road (the whole road for whoever only follows it), with the
+// money under them; the part a row opens on the right; the timeline closed at the very bottom.
+// Management, Finance and Dispatch each open on their own step; the step open is in the address
+// (?step=, and ?check= for a desk's check).
 
-import { ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
+import { letterWay, NO_SUB_DIVISION, ORDER_TYPE_HINT, ORDER_TYPE_LABEL, tidyReason } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, MessageCircle, PackageCheck, PencilLine, Phone, Play, ReceiptText, RotateCcw, ShieldCheck, ShoppingCart, TriangleAlert, Truck, Undo2, UserRound } from "lucide-react";
-
-/** Each step's icon in its circle on the steps rail (Aryan, 28 Nov). */
-const STEP_ICON: Record<string, typeof Check> = {
-  placed: ShoppingCart,
-  management: ShieldCheck,
-  finance: ReceiptText,
-  dispatch: Truck,
-  delivered: PackageCheck,
-  paid: Banknote,
-};
+import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, PencilLine, Phone, Play, RotateCcw, TriangleAlert, Undo2, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { Notice } from "../notice";
 import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
 import { ConfirmPaymentDialog, InvoiceStatus, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
 import { ApproveDialog, shipsFromOf } from "./approve-dialog";
-import { PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
+import { FINANCE_HOLDS, PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
 import { AskUpBox } from "./asks";
+import { agencyOf, CustomerOrders, OrderJourney, PayRoadBox, payRoadOf } from "./order-head";
 import { OrderReturnsBox, RefundButton } from "./returns";
 import { SendToCustomer } from "./send-update";
 import { OrderVersions } from "./versions";
+import { withHq } from "../team/hq-name";
 import { Button, dayLabel, PageState, Pill, Problem, peso, timeLabel, useAction, useLook } from "../ui";
 import { DeliveredStep } from "./steps/delivered";
 import { DispatchStep } from "./steps/dispatch";
@@ -42,40 +35,54 @@ import {
   type AskFrom,
   type CheckKey,
   checkLabel,
+  checkOf,
   CHECKS,
   checkStates,
+  CUSTOMER_FINDINGS,
   firstPick,
   ManagementStep,
   sendBackFrom,
 } from "./steps/management";
+import { InvoiceInPlace } from "./steps/invoice";
 import { PaidStep } from "./steps/paid";
 import { Documents, Papers } from "./steps/papers";
 import { Activity, MoneyCard } from "./steps/side";
 
 type StepKey = "placed" | "management" | "finance" | "dispatch" | "delivered" | "paid" | "proof";
+/** What the page opens on the right: a step of the road, or "invoice", the Paid part with the order's
+ *  invoice in place, opened from wherever the invoice is named (29 Nov). */
+type PartKey = StepKey | "invoice";
 
 /** Each step of the order: done or not, who did it (or does it), and whether it is this person's. */
 function stepsOf(data: OrderDetail) {
   const { order, can, money } = data;
   const stageAt = (key: string) => data.stages.find((stage) => stage.key === key)?.at ?? null;
   const stageBy = (key: string) => data.events.findLast((event) => event.stage === key)?.by ?? null;
-  const fromCase = Boolean(order.leadId);
   const held = order.status === "on_hold" || order.status === "exception";
+  // Where it stands held: the desk that holds it, or, for Management's hold, the step it stopped at
+  // (29 Nov, the re-check: held at Finance's step after the approval, the road read "Finance check ·
+  // took <1m" as if done).
   const heldAt: StepKey | null = held
     ? order.heldRole === "finance"
       ? "finance"
       : order.heldRole === "dispatch"
         ? "dispatch"
-        : "management"
+        : ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "")
+          ? "finance"
+          : ["ready_for_dispatch", "packing", "shipped"].includes(order.heldFrom ?? "")
+            ? "dispatch"
+            : "management"
     : null;
   const invoice = money.invoice;
-  // Past Finance with its invoice but never checked there: the switch said no Finance (or a case).
+  // Past Finance with its invoice but never checked there: the switch said no Finance. An Online
+  // case's order goes to Finance like any other since 18 Nov (28 Nov, the walk: 2MG-500032 stood at
+  // Finance Check while its steps said "Finance check: Not needed" and Pack & ship was the step).
   const pastFinance = ["ready_for_dispatch", "packing", "shipped", "completed"].includes(
     order.status,
   );
-  const financeSkipped =
-    (fromCase || pastFinance) && !stageAt("finance_verified") && Boolean(invoice);
+  const financeSkipped = pastFinance && !stageAt("finance_verified") && Boolean(invoice);
   const delivered = order.status === "completed";
+  const settledByLetGo = invoice?.status === "paid" && (invoice.letGo ?? 0) > 0;
   const done: Record<StepKey, boolean> = {
     placed: order.status !== "draft",
     management: Boolean(order.approvedAt),
@@ -120,7 +127,7 @@ function stepsOf(data: OrderDetail) {
       key: "placed",
       number: 1,
       label: "Placed",
-      who: `${order.medrep}${order.raisedBy !== order.medrep ? ` (placed by ${order.raisedBy})` : ""}`,
+      who: `${withHq(order.hq, order.medrep)}${order.raisedBy !== order.medrep ? ` (placed by ${order.raisedBy})` : ""}`,
       when: order.submittedAt ?? order.createdAt,
       shape: shape("placed"),
       mine: mine.placed,
@@ -156,7 +163,9 @@ function stepsOf(data: OrderDetail) {
       key: "delivered",
       number: 5,
       label: "Delivered",
-      who: order.deliveredBy ?? (fromCase ? "Online desk or Dispatch" : "Dispatch"),
+      // Dispatch delivers every order, an Online case's too (29 Nov, the full check: it said "Online
+      // desk or Dispatch"; the desk has no such button).
+      who: order.deliveredBy ?? "Dispatch",
       when: delivered && order.deliveredOn ? `${order.deliveredOn}T12:00:00Z` : null,
       shape: shape("delivered"),
       mine: mine.delivered,
@@ -164,8 +173,12 @@ function stepsOf(data: OrderDetail) {
     {
       key: "paid",
       number: 6,
-      label: "Paid",
-      who: stageBy("paid") ?? (fromCase ? "Online desk" : "Finance"),
+      // A letter whose rest the company let go is settled, never "Paid" (29 Nov, R5: the road's last
+      // stop said "Paid" on 2MG-500036, ₱15.59 let go).
+      label: settledByLetGo ? "Settled" : "Paid",
+      // Finance records the money of every order (29 Nov, the full check: an Online order said
+      // "Online desk"; she has no such button).
+      who: settledByLetGo ? `${peso(invoice?.letGo ?? 0)} let go` : (stageBy("paid") ?? "Finance records it"),
       when: done.paid ? stageAt("paid") : null,
       shape: shape("paid"),
       mine: mine.paid,
@@ -180,8 +193,12 @@ function stepsOf(data: OrderDetail) {
   const took = (key: StepKey) => {
     const at = data.steps.filter((step) => AT[key]?.includes(step.status));
     if (at.length === 0) return null;
-    const minutes = at.reduce((sum, step) => sum + step.minutes, 0);
-    return { minutes, open: at.some((step) => step.leftAt === null) };
+    // While it is there, its wait is this stay, as Speed and the Homes count it (29 Nov, the re-check:
+    // an approval taken back added its first stay at Management to the second, "waiting 3h 7m" where
+    // Speed said "<1m"); once it has left, what it took there in all.
+    const now = at.find((step) => step.leftAt === null);
+    if (now) return { minutes: now.minutes, open: true };
+    return { minutes: at.reduce((sum, step) => sum + step.minutes, 0), open: false };
   };
   return {
     steps: steps.map((item) => ({ ...item, took: took(item.key) })),
@@ -193,6 +210,7 @@ function stepsOf(data: OrderDetail) {
 export function Order() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const query = useQuery({
     queryKey: ["orders", "one", id],
@@ -228,10 +246,45 @@ export function Order() {
   const [moreOpen, setMoreOpen] = useState(false);
   // Management's two looks of its check: step by step, or everything on one page.
   const [pageLook, pickPageLook] = useLook("crm:order-look", ORDER_LOOKS);
-  const data = query.data;
-  if (!data) return <PageState query={query} what="this order" />;
+  const raw = query.data;
+  if (!raw) return <PageState query={query} what="this order" />;
+  // An invoice cancelled while the order goes on (its approval taken back, or the order restored)
+  // isn't its bill now: it is made good again when Management approves (29 Nov, the re-check: the
+  // page said "Cancelled" under the total and showed 2MG-SI-000045 on an order back at Management).
+  const voided =
+    raw.money.invoice?.status === "cancelled" && raw.order.status !== "cancelled" ? raw.money.invoice : null;
+  const data: OrderDetail = voided ? { ...raw, money: { ...raw.money, invoice: null } } : raw;
+  // The invoice shown in place: its bill, or the one cancelled while the order goes on.
+  const shownInvoice = raw.money.invoice;
+  // Cancelled when its approval was taken back and made good again: said where the invoice is (29 Nov).
+  const madeAgain = shownInvoice
+    ? raw.events.findLast((event) => event.message.includes(`${shownInvoice.code} made good again`))
+    : undefined;
+  const invoiceNote = voided
+    ? "This invoice was cancelled when the approval was taken back: it is made good again, the same number, when Management approves."
+    : madeAgain
+      ? `This invoice was cancelled when the approval was taken back, and made good again (the same number) ${timeLabel(madeAgain.at)}.`
+      : null;
   const { order, can } = data;
   const { steps, current } = stepsOf(data);
+  // Finance's own step: held there (its hold, or an older one stopped at Finance), or where it stands.
+  const heldByFinance =
+    (order.status === "on_hold" || order.status === "exception") &&
+    (order.heldRole === "finance" ||
+      (!order.heldRole && ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "")));
+  // Held at Finance's step by Management (it stopped there after its approval).
+  const heldAtFinance =
+    (order.status === "on_hold" || order.status === "exception") &&
+    ["finance_check", "ready_for_invoice"].includes(order.heldFrom ?? "");
+  const financeShape = steps.find((item) => item.key === "finance")?.shape;
+  // A Division with no Sub-divisions (RX Business) shows none, whatever an older order kept (29 Nov,
+  // the re-check: "RX Business · MD Telesales · HQ TAFT" on Marwin's order).
+  const shownSub = NO_SUB_DIVISION.includes(order.division ?? "") ? null : order.subDivision;
+  // A page opened from here (the PAP case, the customer) comes back here (29 Nov, the brief's rule:
+  // every opened page has one way back, to where it came from).
+  const backHere = { from: `${location.pathname}${location.search}`, label: order.code };
+  // How a patient pays (Regular, Senior / PWD or GL): the case page's box at the head's right.
+  const payRoad = payRoadOf(order);
   const fill = data.warehouseFill ?? [];
   const stockPick = pickedWarehouse ?? firstPick(fill);
   const shipsFrom = shipsFromOf(fill, stockPick);
@@ -245,12 +298,17 @@ export function Order() {
   // A check is fine when the system found nothing on it, or Management approved what it found
   // (Aryan, 19 Nov: "what the system finds fine is ticked by itself").
   const CHECK_KEYS = CHECKS.map((item) => item.key);
-  // Documents is never fine by itself: Management reads the papers (Aryan, 19 Nov), so every order
-  // has at least one press of Management's.
-  const fine = (key: CheckKey) => approvedChecks.has(key) || (key !== "papers" && states[key].ok);
+  // Customer & papers is never fine by itself: Management reads the papers (Aryan, 19 Nov), so every
+  // order has at least one press of Management's. Its press approves the papers and the customer
+  // together (29 Nov); an order with only one of them approved before then asks for the press again.
+  const customerFound = data.findings.some((finding) => (CUSTOMER_FINDINGS as readonly string[]).includes(finding.kind));
+  const fine = (key: CheckKey) =>
+    key === "papers"
+      ? approvedChecks.has("papers") && (approvedChecks.has("customer") || !customerFound)
+      : approvedChecks.has(key) || states[key].ok;
   async function approveOrder() {
     const choice = { warehouseId: shipsFrom ? Number(shipsFrom) : null, finance: order.leadId ? undefined : order.financeCheck };
-    if (await act.act(order.id, "approve", choice)) approvedNow();
+    if (await act.act(order.id, "approve", { ...choice, seen: order.status })) approvedNow();
   }
   /** Approves a check the system found something on; the last one approves the order (19 Nov). */
   async function approveOne(key: CheckKey) {
@@ -279,13 +337,8 @@ export function Order() {
   async function undoApproval() {
     if (await act.act(order.id, "take_back", { reason: "Undone straight after approving" })) setUndoUntil(0);
   }
-  const picked = params.get("step") as StepKey | null;
-  // Each desk opens on its own step when it has one, else where the order stands.
-  const opened: StepKey =
-    picked && (steps.some((item) => item.key === picked) || picked === "proof")
-      ? picked
-      : (steps.find((item) => item.mine)?.key ?? current ?? "placed");
-  const open = (key: StepKey) =>
+  const picked = params.get("step") as PartKey | null;
+  const open = (key: PartKey) =>
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
@@ -298,41 +351,56 @@ export function Order() {
   // money, Dispatch the packing and the handover. Everyone else, the order's whole road.
   // Whoever approves this order (Management, or a PAP order's head) sees the checks.
   const desk =
-    me?.role === "management" || me?.role === "admin" || can.approve
+    me?.role === "management" || can.approve
       ? "management"
       : me?.role === "finance"
         ? "finance"
         : me?.role === "dispatch"
           ? "dispatch"
           : null;
-  const checking = desk === "management" && (!picked || picked === "management");
-  const glance = checking && pageLook === "glance";
+  // One place for each thing (Aryan, 29 Nov: "Timeline · Items · Payment · Dispatch · Documents
+  // repeat what is on the side"; then "this side is the same as the journey, so why repeat?"): the
+  // journey at the top is the order's one road, each stop opening its part; a side list only for the
+  // checks no stop shows (Management's three, Finance's four). Dispatch's steps and Finance's Paid are
+  // the journey's own stops (29 Nov, round 3).
+  // The stops a press opens: a desk's own and the road after it; whoever only follows it, every one.
+  // The invoice, in place, for everyone (29 Nov: "its invoice right there").
+  const openable: PartKey[] = [
+    ...(desk === "management"
+      ? (["management", "finance", "dispatch", "delivered", "paid"] as const)
+      : desk === "finance"
+        ? (["finance", "dispatch", "delivered", "paid"] as const)
+        : desk === "dispatch"
+          ? (["dispatch", "delivered", "paid"] as const)
+          : (["placed", "management", "finance", "dispatch", "delivered", "paid"] as const)),
+    "invoice",
+  ];
+  // This desk's own steps, in the order it works them (what it opens on when it has work there).
+  const deskOwn: StepKey[] =
+    desk === "management" ? ["management"] : desk === "finance" ? ["finance", "paid"] : desk === "dispatch" ? ["dispatch", "delivered"] : [];
+  // Whose side has a list: the desks whose checks no stop of the journey shows.
+  const sideList = desk === "management" || desk === "finance";
+  // A part's number: its place on the road (Placed 1 … Paid 6), as the journey draws it.
+  const ROAD: StepKey[] = ["placed", "management", "finance", "dispatch", "delivered", "paid"];
+  const numberOf = (key: StepKey) => ROAD.indexOf(key) + 1;
+  const isMine = (key: PartKey) => Boolean(steps.find((item) => item.key === key)?.mine);
+  // What opens first: this person's own step when there is work on it; else the stop where the order
+  // stands (the current stop's part, 29 Nov); else the desk's own step, or the order as placed.
+  const opened: PartKey =
+    picked && openable.includes(picked)
+      ? picked
+      : (deskOwn.find(isMine) ??
+        (desk ? undefined : openable.find(isMine)) ??
+        (current && openable.includes(current) ? current : (deskOwn[0] ?? "placed")));
+  // Printing with the invoice open prints the invoice alone, as its own page does (the rest of the order's
+  // page stays on the screen).
+  const printOff = shownInvoice && (opened === "invoice" || opened === "paid") ? "print:hidden" : "";
   const states = checkStates(data);
   const toLookAt = CHECKS.filter((item) => !states[item.key].ok);
   // Whoever only follows the order reads at the top what it waits for and what was found on it.
   const waitsOnManagement = !desk && order.status === "pending_approval" && !order.flagReason;
-  const askedCheck = params.get("check") as CheckKey | null;
-  const check: CheckKey = CHECKS.some((item) => item.key === askedCheck)
-    ? (askedCheck as CheckKey)
-    : (CHECKS.find((item) => !states[item.key].ok)?.key ?? "papers");
-  const ownStep = (key: StepKey) =>
-    !desk ||
-    (desk === "management"
-      ? key === "management"
-      : desk === "finance"
-        ? key === "finance" || key === "paid"
-        : key === "dispatch" || key === "delivered");
-  // Finance's and Dispatch's own steps, from the order's road.
-  // Finance's column is its own list of checks (below), as Management's.
-  const deskKeys: StepKey[] = desk === "dispatch" ? ["dispatch", "delivered"] : [];
-  const railNumber = (key: StepKey) =>
-    deskKeys.length && deskKeys.includes(key) ? deskKeys.indexOf(key) + 1 : undefined;
-  const railSteps = deskKeys.length
-    ? deskKeys.map((key, index) => ({
-        ...(steps.find((item) => item.key === key) ?? (steps[0] as (typeof steps)[number])),
-        number: index + 1,
-      }))
-    : steps;
+  // The check asked for in the address ("customer", an older link, is Customer & papers now).
+  const check: CheckKey = checkOf(params.get("check")) ?? CHECKS.find((item) => !states[item.key].ok)?.key ?? "papers";
   const openCheck = (key: CheckKey) =>
     setParams(
       (old) => {
@@ -355,14 +423,11 @@ export function Order() {
   const financeReady = financeRows.every((row) => row.key === "payment" || financeFine(row));
   const financeActs = can.confirm_payment || can.make_invoice;
   const askedPart = params.get("check") ?? "";
-  const finPart: FinancePart | "paid" =
-    picked === "paid"
-      ? "paid"
-      : picked === "finance" && (FINANCE_PARTS as readonly string[]).includes(askedPart)
-        ? (askedPart as FinancePart)
-        : !picked && opened === "paid"
-          ? "paid"
-          : (financeRows.find((row) => row.key !== "payment" && !financeFine(row))?.key ?? "payment");
+  // Finance's check open on its own step (Paid is a row of the road, after the delivery).
+  const finPart: FinancePart =
+    picked === "finance" && (FINANCE_PARTS as readonly string[]).includes(askedPart)
+      ? (askedPart as FinancePart)
+      : (financeRows.find((row) => row.key !== "payment" && !financeFine(row))?.key ?? "payment");
   const openFin = (key: FinancePart) =>
     setParams(
       (old) => {
@@ -402,8 +467,11 @@ export function Order() {
         what: changed.message.replace(/^.*changed the order before approving it:\s*/, ""),
       }
     : null;
+  // A guarantee letter is one way of paying, named as the others are (29 Nov, Aryan: "it is just one way").
   const pays =
-    order.paymentTerms === "days"
+    order.type === "gl"
+      ? letterWay(agencyOf(order))
+      : order.paymentTerms === "days"
       ? order.paymentTerm?.startsWith("Pays by ")
         ? `Pays by ${dayLabel(order.paymentTerm.slice(8))}`
         : `Pays ${order.paymentDays} days after delivery`
@@ -439,81 +507,6 @@ export function Order() {
   ];
   const shownOthers = others.filter((item) => can[item.action]);
 
-  // The order's road, each stop with who and when.
-  const journey = (
-      <section className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 pt-3 pb-4">
-        <div className="text-xs font-semibold tracking-[0.06em] text-slate-500">
-          ORDER JOURNEY
-        </div>
-        <ol className="relative mt-3 grid grid-cols-6 gap-1">
-          <span
-            aria-hidden="true"
-            className="absolute top-[13px] right-[8.33%] left-[8.33%] h-[3px] rounded bg-slate-200"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute top-[13px] left-[8.33%] h-[3px] rounded bg-emerald-500"
-            style={{
-              width: `${(Math.max(0, steps.filter((item) => item.shape === "done" || item.shape === "skipped").length - 1) / 5) * 83.34}%`,
-            }}
-          />
-          {steps.map((item) => (
-            <li key={item.key} className="relative flex min-w-0 flex-col items-center text-center">
-              <button
-                type="button"
-                // Each desk opens only its own steps: Management doesn't tick Finance's or Dispatch's.
-                disabled={!ownStep(item.key)}
-                onClick={() => open(item.key)}
-                aria-label={`${item.label}: ${item.shape === "done" ? "done" : item.shape === "skipped" ? "not needed" : item.shape === "now" ? "now" : item.shape === "stopped" ? "held" : "later"}`}
-                className={`grid size-7 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                  item.shape === "done"
-                    ? "bg-emerald-500 text-white"
-                    : item.shape === "skipped"
-                      ? "border-2 border-emerald-400 bg-white text-emerald-600"
-                      : item.shape === "now"
-                        ? "border-[3px] border-amber-500 bg-amber-50"
-                        : item.shape === "stopped"
-                          ? "border-[3px] border-rose-500 bg-rose-50 text-rose-600"
-                          : "border-2 border-slate-300 bg-white"
-                }`}
-              >
-                {item.shape === "done" ? (
-                  <Check className="size-4" />
-                ) : item.shape === "skipped" ? (
-                  <Check className="size-3.5" />
-                ) : item.shape === "stopped" ? (
-                  "!"
-                ) : null}
-              </button>
-              <span
-                className={`mt-2 text-xs leading-tight font-semibold sm:text-xs ${item.shape === "now" ? "text-amber-700" : item.shape === "stopped" ? "text-rose-700" : item.shape === "later" ? "text-slate-500" : "text-ink"}`}
-              >
-                {item.label}
-              </span>
-              <span className="mt-0.5 hidden text-xs text-slate-500 sm:block">
-                {item.who}
-                {item.when && item.shape === "done"
-                  ? ` · ${item.key === "delivered" ? dayLabel(item.when.slice(0, 10)) : short(item.when)}`
-                  : ""}
-              </span>
-              {item.took && (
-                <span
-                  className={`mt-0.5 rounded-full px-1.5 py-px text-xs font-semibold tabular-nums ${item.took.open ? "bg-amber-500 text-white" : "text-slate-500"}`}
-                  title={item.took.open ? "Waiting here for" : "Time it took at this step"}
-                >
-                  {item.took.minutes < 1
-                    ? item.took.open
-                      ? "just came"
-                      : "took <1m"
-                    : `${item.took.open ? "waiting" : "took"} ${shortSpan(item.took.minutes)}`}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>
-  );
-  const paidStep = steps.find((item) => item.key === "paid");
   const rowLook = (on: boolean) =>
     `flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-left text-sm transition-colors ${on ? "border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-950" : "border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"}`;
   const financeList = desk === "finance" && (
@@ -527,13 +520,14 @@ export function Order() {
             : approval
               ? `Approved by ${approval.by}: ${item.note}`
               : item.note;
+        const on = opened === "finance" && finPart === item.key;
         const row = (
           <button
             key={item.key}
             type="button"
-            aria-current={finPart === item.key ? "step" : undefined}
+            aria-current={on ? "step" : undefined}
             onClick={() => openFin(item.key)}
-            className={rowLook(finPart === item.key)}
+            className={rowLook(on)}
           >
             <span
               className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
@@ -631,41 +625,8 @@ export function Order() {
           row
         );
       })}
-      {/* Finance's work after delivery: the money in (Aryan, 19 Nov: one list, not a second). */}
-      {paidStep && (
-        <button
-          type="button"
-          aria-current={finPart === "paid" ? "step" : undefined}
-          onClick={() => open("paid")}
-          className={rowLook(finPart === "paid")}
-        >
-          <span
-            className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-              paidStep.shape === "done" || paidStep.shape === "skipped"
-                ? "bg-emerald-600 text-white"
-                : paidStep.shape === "stopped"
-                  ? "bg-rose-100 text-rose-700"
-                  : finPart === "paid" || paidStep.shape === "now"
-                    ? "bg-white text-emerald-800 ring-2 ring-emerald-500"
-                    : "bg-slate-100 text-slate-500"
-            }`}
-          >
-            {paidStep.shape === "done" || paidStep.shape === "skipped" ? (
-              <Check className="size-3.5" />
-            ) : (
-              FINANCE_PARTS.length + 1
-            )}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{paidStep.label}</span>
-            <span
-              className={`block text-xs leading-4 font-normal wrap-break-word ${paidStep.shape === "now" ? "font-semibold text-amber-700" : "text-slate-500"}`}
-            >
-              {paidStep.shape === "now" ? "Your step: the money in" : paidStep.shape === "later" ? "After delivery" : paidStep.who}
-            </span>
-          </span>
-        </button>
-      )}
+      {/* Finance's work after delivery, the money in, is the journey's Paid stop (29 Nov, round 3: its
+          row here said the stop again). */}
       {financeActs && !paymentChecked && !financeReady && (
         <p className="px-1 pt-1 text-xs text-slate-500">
           Approve or hold what is marked, then {can.confirm_payment ? "Confirm payment" : "Approve"} on Payment.
@@ -686,7 +647,7 @@ export function Order() {
           small
           variant={item.danger ? "danger" : "plain"}
           disabled={act.busy}
-          onClick={() => (item.reason ? setAsking(item.action) : act.act(order.id, item.action))}
+          onClick={() => (item.reason ? setAsking(item.action) : act.act(order.id, item.action, { seen: order.status }))}
         >
           <item.icon className="size-3.5" aria-hidden="true" /> {item.label}
         </Button>
@@ -696,7 +657,7 @@ export function Order() {
           small
           disabled={act.busy}
           title="Hold it until what it needs is on the shelf; you are told when it comes in"
-          onClick={() => act.act(order.id, "hold", { stock: true })}
+          onClick={() => act.act(order.id, "hold", { stock: true, seen: order.status })}
         >
           <Hourglass className="size-3.5" aria-hidden="true" /> Wait for stock
         </Button>
@@ -704,90 +665,134 @@ export function Order() {
     </>
   );
 
-  // The hub's order page (Aryan, 17 Nov: simple like the hub): who and what on top, the step
-  // that is this person's to do under it, then the tabs everyone reads.
-  const tabs = [
-    ["timeline", "Timeline"],
-    ["items", "Items"],
-    ["payment", "Payment"],
-    ["dispatch", "Dispatch"],
-    ["documents", "Documents"],
-  ] as const;
-  type Tab = (typeof tabs)[number][0];
-  const tab: Tab = tabs.some(([key]) => key === params.get("tab"))
-    ? (params.get("tab") as Tab)
-    : "items";
-  const pickTab = (key: Tab) =>
-    setParams(
-      (old) => {
-        const next = new URLSearchParams(old);
-        next.set("tab", key);
-        return next;
-      },
-      { replace: true },
-    );
-  // Management's and Finance's own page (Aryan, 18 Nov): the top short, then, as on the Leads
-  // case, its steps at the side (each ticked once fine), the one picked open beside them.
-  const deskView = desk === "management" || desk === "finance";
-  // Everyone else (the MedRep, a lead, the CEO, Dispatch) reads the same page (Aryan, 19 Nov: "the
-  // hub's copy, where is ours?"): the order's road at the side, the step picked open beside it.
-  const roadView = !deskView;
+  // The order's top stays short on every page (Aryan, 19 Nov): the facts that matter, the rest on a press.
   const shortTop = true;
-  const atMyDesk =
-    (desk === "management" && (order.status === "pending_approval" || order.heldRole === "management")) ||
-    (desk === "finance" && (["finance_check", "ready_for_invoice"].includes(order.status) || order.heldRole === "finance"));
-  const tabsBox = (
-      <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div role="tablist" aria-label="About this order" className="mx-3 mt-3 flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
-          {tabs.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => pickTab(key)}
-              className={`shrink-0 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors ${tab === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="p-4">
-          {tab === "timeline" && (
-            <div className="flex flex-col gap-4">
-              {journey}
-              <Activity data={data} />
-            </div>
-          )}
-          {tab === "items" && <Lines data={data} compare={desk === "management"} />}
-          {tab === "payment" && (
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              <MoneyCard data={data} />
-              <PaidStep data={data} />
-            </div>
-          )}
-          {tab === "dispatch" &&
-            (["ready_for_dispatch", "packing", "shipped", "completed"].includes(order.status) ? (
-              <div className="flex flex-col gap-4">
-                <DispatchStep data={data} ask={ask} next={() => pickTab("dispatch")} />
-                {(order.status === "shipped" || order.status === "completed") && (
-                  <DeliveredStep data={data} ask={ask} next={() => pickTab("payment")} />
-                )}
-              </div>
-            ) : (
-              <div className="py-6 text-center text-sm text-ink-2">
-                Not with Dispatch yet: it is {order.statusLabel.toLowerCase()}.
-              </div>
-            ))}
-          {tab === "documents" && (
-            <div className="flex flex-col gap-4">
-              <Documents data={data} />
-              <OrderReturnsBox orderId={order.id} />
-            </div>
-          )}
-        </div>
-      </section>
+  // Who put it on hold and when. The reason is in the band at the top, said once (29 Nov: the Finance
+  // check part repeated it word for word); a part says only what it adds.
+  const holdEvent = data.events.findLast((event) =>
+    /^(Put on hold|Waiting for stock|Rejected and put on hold)/.test(event.message),
   );
+  const heldBy = holdEvent ? `${holdEvent.by}, ${timeLabel(holdEvent.at)}` : null;
+  // The part a stop or a row opens, on the right (on a phone, under them). What the tabs showed lives
+  // in its part (29 Nov): the medicines on Medicines & price (or the order as placed), the papers on
+  // Customer & papers (or the order as placed), the money in on Paid, the packing and the delivery on
+  // their stops, the returns under the delivery.
+  const part =
+    opened === "management" && desk === "management" ? (
+      <ManagementStep
+        data={data}
+        act={act}
+        onAsk={askWith}
+        next={() => open("finance")}
+        check={check}
+        onCheck={openCheck}
+        states={states}
+        warehouse={stockPick}
+        onWarehouse={setPickedWarehouse}
+      />
+    ) : opened === "finance" && desk === "finance" ? (
+      <FinanceStep
+        data={data}
+        money={money}
+        part={finPart}
+        n={FINANCE_PARTS.indexOf(finPart) + 1}
+        next={() => {
+          const after = FINANCE_PARTS[FINANCE_PARTS.indexOf(finPart) + 1];
+          if (after) openFin(after);
+          else open("paid");
+        }}
+      />
+    ) : opened === "dispatch" ? (
+      <DispatchStep data={data} n={numberOf("dispatch")} ask={ask} next={() => open("delivered")} />
+    ) : opened === "delivered" ? (
+      <>
+        <DeliveredStep data={data} n={numberOf("delivered")} ask={ask} next={() => open("paid")} />
+        {/* What came back, or was asked back, under the delivery (it was under Documents). */}
+        <OrderReturnsBox orderId={order.id} />
+      </>
+    ) : opened === "paid" || opened === "invoice" ? (
+      // The money's own figures are in Money beside it (29 Nov: the money was shown three times); the
+      // invoice itself under it, in place (29 Nov: "its invoice right there, everything there"), with
+      // its payments received and its Record payment, said once.
+      <>
+        <div className="print:hidden">
+          <PaidStep data={data} n={numberOf("paid")} tiles={false} withInvoice={Boolean(shownInvoice)} />
+        </div>
+        {invoiceNote && (
+          <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950 print:hidden">{invoiceNote}</p>
+        )}
+        {shownInvoice && <InvoiceInPlace invoiceId={shownInvoice.id} />}
+      </>
+    ) : opened === "finance" ? (
+      <StepPanel number={numberOf("finance")} title="Finance check">
+        <div className="flex flex-col gap-3 text-sm">
+          <p className="text-slate-600">
+            {/* Where Finance's check stands, said for what it is (29 Nov, the full check: "Finance
+                checked it" while Finance held it). */}
+            {heldByFinance
+              ? `${heldBy ? `Held by ${heldBy}.` : "On hold at Finance."} ${can.answer ? "Answer it at the top (Answer the hold); it" : "It"} goes on once Finance takes it off hold.`
+              : heldAtFinance
+                ? // Management's hold placed after its approval, at Finance's step (29 Nov, the
+                  // re-check: it said "Comes to Finance once Management approves").
+                  `${heldBy ? `Held at Finance's step by ${heldBy}.` : "On hold at Finance's step, by Management."} ${can.answer ? "Answer it at the top (Answer the hold); it" : "It"} goes on once Management takes it off hold.`
+                : ["finance_check", "ready_for_invoice"].includes(order.status)
+                  ? "With Finance now: they check the payment (or what the customer owes) and send it to Dispatch."
+                  : financeShape === "done"
+                    ? "Finance checked it."
+                    : financeShape === "skipped"
+                      ? "It went on without Finance's check."
+                      : order.status === "cancelled"
+                        ? "Cancelled before Finance checked it."
+                        : "Comes to Finance once Management approves."}
+          </p>
+          <Papers data={data} kinds={["payment_proof", "po", "other"]} />
+        </div>
+      </StepPanel>
+    ) : opened === "management" ? (
+      <StepPanel number={numberOf("management")} title="Management check">
+        <div className="flex flex-col gap-3 text-sm">
+          {!waitsOnManagement && (
+            <p className="rounded-lg bg-slate-50 px-3 py-2 font-semibold text-slate-900">
+              {order.approvedAt
+                ? `Approved${order.approvedBy ? ` by ${order.approvedBy}` : ""} · ${timeLabel(order.approvedAt)}`
+                : order.status === "pending_approval"
+                  ? "Waiting for Management to read it and approve."
+                  : order.status === "draft"
+                    ? // Its reason, who and when are in the band at the top (29 Nov: said once).
+                      `Sent back to ${order.medrep} to fix and place again.`
+                    : "Not approved."}
+            </p>
+          )}
+          <ul className="flex flex-col gap-1">
+            {CHECKS.map((item) => {
+              const state = states[item.key];
+              return (
+                <li
+                  key={item.key}
+                  className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${!state.ok && !order.approvedAt ? "bg-amber-50" : ""}`}
+                >
+                  <span className={`mt-1 size-2.5 shrink-0 rounded-full ${state.ok ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
+                  <span className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1 xl:grid-cols-[11rem_minmax(0,1fr)]">
+                    <span className={`text-slate-900 ${state.ok ? "font-medium" : "font-semibold"}`}>{checkLabel(item.key)}</span>
+                    <span className={`block text-sm ${state.ok ? "text-slate-500" : "font-semibold text-amber-700"}`}>{readerNote(state.note, true)}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </StepPanel>
+    ) : (
+      <StepPanel number={numberOf("placed")} title="The order as placed">
+        <div className="flex flex-col gap-4">
+          {/* The medicines as ordered, without the stock column: stock is the stock check's, Management's
+              (Aryan, 19 Nov), whose part anyone can open, and a medicine's name opens its stock. Here it
+              read like free pieces and pushed the amount off a phone (29 Nov, R6). */}
+          <Lines data={data} stock={false} />
+          <Documents data={data} />
+        </div>
+      </StepPanel>
+    );
   const detail = (label: string, value: ReactNode) => (
     <div className="min-w-0">
       <div className="text-xs text-ink-2">{label}</div>
@@ -805,8 +810,8 @@ export function Order() {
   return (
     // The page's type, five sizes with one job each: 24 the order and its total, 18 whom it is for,
     // 16 the open step's title, 14 what is read and pressed, 12 the label or note on it.
-    <div className="mx-auto max-w-screen-2xl [--button-small:14px] [&_b]:font-semibold">
-      <div className="grid grid-cols-[minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)]">
+    <div className="mx-auto max-w-screen-xl [--button-small:14px] [&_b]:font-semibold">
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)] ${printOff}`}>
         <button
           type="button"
           onClick={() => navigate(-1)}
@@ -830,10 +835,13 @@ export function Order() {
               <FileText className="size-3.5" aria-hidden="true" /> Purchase order
             </Link>
           )}
-          <SendToCustomer orderId={order.id} small />
-          <RefundButton orderId={order.id} />
+          <SendToCustomer orderId={order.id} small status={order.status} />
+          {/* A refund is asked on what was delivered or paid for (29 Nov, the walk: it showed on
+              orders still packing or at Finance); asking Management to cancel one not shipped
+              stays under the order's papers (Returns). */}
+          {(order.status === "completed" || (data.money.invoice?.paid ?? 0) > 0) && <RefundButton orderId={order.id} />}
         </div>
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:col-span-2 sm:p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-2 sm:p-5">
           {/* Read in this order: which order and where it stands, whom it is for and how much, what
               stops it, then its facts and papers. Colour is kept for the state and for what is pressed. */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
@@ -848,14 +856,25 @@ export function Order() {
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-2">
                 <Link
                   to={`/customers/${order.customerId}`}
+                  state={backHere}
                   className="text-lg leading-7 font-semibold text-ink hover:text-brand hover:underline"
                 >
                   {order.customer}
                 </Link>
                 <span className="text-sm">{order.customerKind[0]?.toUpperCase() + order.customerKind.slice(1)}</span>
+                {/* A business's own number, as a patient's phone tells them apart (27 Nov). */}
+                {order.customerKind !== "patient" && order.customerCode && (
+                  <span
+                    className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs font-semibold text-slate-600 tabular-nums"
+                    title="The customer's own number: no other customer has it"
+                  >
+                    {order.customerCode}
+                  </span>
+                )}
                 {order.via && (
                   <Link
                     to={`/leads/${order.leadId}`}
+                    state={backHere}
                     className="rounded bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-violet-700"
                     title={`Came in through the Online desk: case ${order.via.code}`}
                   >
@@ -864,7 +883,8 @@ export function Order() {
                 )}
                 {order.pap &&
                   (order.pap.leadId ? (
-                    <Link to={`/leads/${order.pap.leadId}`} className="hover:opacity-90">
+                    // The case's Back comes here (29 Nov, the walk: it went to the PAP list).
+                    <Link to={`/leads/${order.pap.leadId}`} state={backHere} className="hover:opacity-90">
                       <PapChip pap={order.pap} big />
                     </Link>
                   ) : (
@@ -879,28 +899,40 @@ export function Order() {
                     {order.relief.idNo ? ` · ${order.relief.idNo}` : ""}
                   </span>
                 )}
+                {/* Not checked by Management yet: said for what it is (29 Nov, the full check: "New
+                    customer" on a returning customer; "New customers" counts a first invoiced order). */}
                 {order.customerReview === "to_review" && order.customerKind !== "patient" && (
-                  <Pill tone="warn">New customer</Pill>
+                  <Pill tone="warn">Not checked yet</Pill>
                 )}
               </div>
             </div>
-            <div className="flex shrink-0 flex-col items-start sm:items-end sm:text-right">
-              <span className="text-xs text-ink-2">Total</span>
-              <span className="text-2xl leading-8 font-bold tabular-nums text-ink">{peso(order.total)}</span>
-              {data.money.invoice && <InvoiceStatus state={data.money.invoice.state} />}
+            <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
+              {/* How the patient pays, as the Online case's box (Aryan, 27 Nov). */}
+              {payRoad && <PayRoadBox order={order} road={payRoad} />}
+              <div className="flex shrink-0 flex-col items-start sm:items-end sm:text-right">
+                <span className="text-xs text-ink-2">Total</span>
+                <span className="text-2xl leading-8 font-bold tabular-nums text-ink">{peso(order.total)}</span>
+                {data.money.invoice && <InvoiceStatus state={data.money.invoice.state} />}
+              </div>
             </div>
           </div>
 
           {/* 2. What stops it or needs someone, straight under whose order it is. */}
           {order.status === "draft" && (order.sentBackReason ?? order.flagReason) ? (
             // Sent back: Management's reason in the hub's yellow band, and the MedRep's two answers.
-            <Notice
-              className="mt-3"
-              icon={TriangleAlert}
-              title="What to fix"
-              actions={
-                can.resubmit && (
-                <>
+            <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <div>
+                  <b>What to fix:</b> {tidyReason(order.sentBackReason ?? order.flagReason ?? "")}
+                </div>
+                <div className="mt-0.5 text-xs text-amber-900">
+                  Sent back{order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
+                  {order.sentBackAt ? ` · ${timeLabel(order.sentBackAt)}` : ""}
+                  {order.sentBackCount > 1 ? ` · ${order.sentBackCount} times` : ""}
+                </div>
+              </div>
+              {can.resubmit && (
+                <div className="flex shrink-0 flex-wrap gap-2">
                   <Link
                     to={`/orders/${order.id}/fix`}
                     className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
@@ -914,47 +946,15 @@ export function Order() {
                   >
                     ↩ Resubmit as it is
                   </button>
-                </>
-                )
-              }
-            >
-              <div>{order.sentBackReason ?? order.flagReason}</div>
-              <div className="mt-0.5 text-xs">
-                Sent back{order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
-                {order.sentBackAt ? ` · ${timeLabel(order.sentBackAt)}` : ""}
-                {order.sentBackCount > 1 ? ` · ${order.sentBackCount} times` : ""}
-              </div>
-            </Notice>
+                </div>
+              )}
+            </div>
           ) : order.flagReason ? (
-            <Notice
-              className="mt-3"
-              icon={TriangleAlert}
-              title={order.statusLabel}
-              actions={
-                can.answer && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setAsking("answer")}
-                    className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
-                  >
-                    ↩ Re-submit
-                  </button>
-                  {can.cancel && (
-                    <button
-                      type="button"
-                      onClick={() => setAsking("cancel")}
-                      className="inline-flex items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
-                    >
-                      Cancel order
-                    </button>
-                  )}
-                </>
-                )
-              }
-            >
+            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 sm:flex-row sm:items-center">
+              <span className="flex flex-1 gap-2">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span>
-                  {order.flagReason}
+                  <b>{order.statusLabel}:</b> {order.flagReason}
                   {data.waitingStock && (
                     // Waiting for stock: crmnew watches the shelf and tells whoever held it.
                     <span className="mt-1 block text-xs">
@@ -991,31 +991,71 @@ export function Order() {
                     </span>
                   )}
                 </span>
-            </Notice>
-          ) : null}
-          {waitsOnManagement && (
-            <Notice
-              className="mt-3"
-              icon={toLookAt.length > 0 ? TriangleAlert : Hourglass}
-              title={
-                toLookAt.length > 0
-                  ? `${toLookAt.map((item) => states[item.key].note).join(" · ")}.`
-                  : "Waiting for Management to read it and approve."
-              }
-              actions={
-                opened !== "management" && (
+              </span>
+              {can.answer && (
+                <span className="flex shrink-0 gap-2">
                   <button
                     type="button"
-                    onClick={() => open("management")}
-                    className="text-sm font-semibold text-brand-dark hover:underline pointer-coarse:min-h-11"
+                    onClick={() => setAsking("answer")}
+                    className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
                   >
-                    See the check
+                    Answer the hold
                   </button>
-                )
-              }
+                  {can.cancel && (
+                    <button
+                      type="button"
+                      onClick={() => setAsking("cancel")}
+                      className="inline-flex items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      Cancel order
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+          ) : null}
+          {waitsOnManagement && (
+            <div
+              className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3.5 py-2.5 text-sm ${toLookAt.length ? "bg-amber-50 text-amber-950" : "bg-slate-50 text-ink"}`}
             >
-              {toLookAt.length > 0 && "Waiting for Management to read it and approve."}
-            </Notice>
+              {toLookAt.length > 0 ? (
+                <TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden="true" />
+              ) : (
+                <Hourglass className="size-4 shrink-0 text-ink-2" aria-hidden="true" />
+              )}
+              <span className="min-w-0 flex-1">
+                {/* What Management looks at, said as Management's work (29 Nov, the walk: "Papers to
+                    check" read to Marwin as his own job). */}
+                {toLookAt.length > 0 ? (
+                  <>
+                    Management looks at <b>{toLookAt.map((item) => readerNote(states[item.key].note)).join(" · ")}</b>, then
+                    approves.
+                  </>
+                ) : (
+                  "Waiting for Management to read it and approve."
+                )}
+              </span>
+              {opened !== "management" && (
+                <button
+                  type="button"
+                  onClick={() => open("management")}
+                  className="font-semibold text-brand-dark hover:underline pointer-coarse:min-h-11"
+                >
+                  See the check
+                </button>
+              )}
+              {/* His own order back while Management hasn't acted on it, with his reason (Aryan,
+                  29 Nov, decision 13): it is cancelled and kept; every count follows. */}
+              {can.withdraw && (
+                <button
+                  type="button"
+                  onClick={() => setAsking("withdraw")}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50 pointer-coarse:min-h-11"
+                >
+                  <Undo2 className="size-3.5" aria-hidden="true" /> Withdraw
+                </button>
+              )}
+            </div>
           )}
           {/* A guarantee letter's order: what the agency approves for our quotation, written when
               the letter is in (Aryan, 19 Nov). */}
@@ -1025,8 +1065,9 @@ export function Order() {
           {order.type === "po" &&
             !data.papers.some((paper) => paper.kind === "po") &&
             !["cancelled", "completed"].includes(order.status) && (
-              <Notice className="mt-3" icon={FileText} title="Their signed PO isn't on the order yet.">
-                <span className="flex flex-wrap items-center gap-2">
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-sm text-amber-950">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">Their signed PO isn't on the order yet.</span>
                   <Link
                     to={`/orders/${order.id}/purchase-order`}
                     className="font-semibold text-brand-dark underline"
@@ -1034,18 +1075,18 @@ export function Order() {
                     Print the purchase order
                   </Link>
                   <span>for them to sign and stamp, then add its photo:</span>
-                </span>
+                </div>
                 {can.addPaper && (
                   <div className="mt-2">
                     <Papers data={data} kinds={["po"]} />
                   </div>
                 )}
-              </Notice>
+              </div>
             )}
           {order.note && (
-            <Notice className="mt-3" icon={MessageCircle} title="Customer remarks">
-              {order.note}
-            </Notice>
+            <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              <b>Customer remarks:</b> {order.note}
+            </div>
           )}
 
           {shortTop && (
@@ -1056,12 +1097,13 @@ export function Order() {
                 {fact("Payment terms", pays, "col-span-2")}
                 {fact("Deliver to", order.deliveryAddress ?? "No address", "col-span-2")}
                 {order.warehouse && fact("Ships from", order.warehouse)}
+                {/* The invoice opens in place (29 Nov: "its invoice right there"); its number is said on it. */}
                 {fact(
                   "Invoice",
-                  data.money.invoice ? (
-                    <Link to={`/invoices/${data.money.invoice.id}`} className="text-brand-dark hover:underline">
-                      {data.money.invoice.code}
-                    </Link>
+                  shownInvoice ? (
+                    <button type="button" onClick={() => open("invoice")} className="text-left text-brand-dark hover:underline">
+                      {voided ? "Cancelled till approved again · open it" : "Open the invoice"}
+                    </button>
                   ) : (
                     "Made when approved"
                   ),
@@ -1081,21 +1123,35 @@ export function Order() {
                 {order.division &&
                   fact(
                     "Division",
-                    [order.division, order.subDivision, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
-                      .filter(Boolean)
+                    // Each word once (29 Nov, the full check: "MD Telesales · MD Telesales · HQ ON SITE").
+                    [...new Set([order.division, shownSub, order.headquarter && order.headquarter !== "N/A" ? `HQ ${order.headquarter}` : null]
+                      .filter(Boolean))]
                       .join(" · "),
                   )}
                 {/* The Division says it already, unless the channel is another. */}
                 {order.channel && order.channel !== order.division && fact("Channel", order.channel)}
-                {fact("MedRep", order.medrep)}
-                {fact(
-                  "Placed",
-                  `${timeLabel(order.submittedAt ?? order.createdAt)}${order.raisedBy !== order.medrep ? ` by ${order.raisedBy}` : ""}`,
-                )}
+                {/* Who placed it and when are the journey's first stop ("TAFT · Marwin Dy", then the
+                    time), said once (29 Nov); a cancelled order draws no stops, so it says them here.
+                    Whose sale it is, by their work (29 Nov, the re-check: an Online desk agent read
+                    "MedRep"); the seat's login it was sold as on hover. */}
+                {order.status === "cancelled" &&
+                  fact(
+                    order.sellerRole === "online"
+                      ? "Online desk"
+                      : order.sellerRole === "team_lead" || order.sellerRole === "manager"
+                        ? "Sold by"
+                        : "MedRep",
+                    <span title={order.hq && order.soldAs ? `Sold as ${order.soldAs}` : undefined}>{withHq(order.hq, order.medrep)}</span>,
+                  )}
+                {order.status === "cancelled" &&
+                  fact(
+                    "Placed",
+                    `${timeLabel(order.submittedAt ?? order.createdAt)}${order.raisedBy !== order.medrep ? ` by ${order.raisedBy}` : ""}`,
+                  )}
                 {order.leadId &&
                   fact(
                     "Online case",
-                    <Link to={`/leads/${order.leadId}`} className="text-brand-dark hover:underline">
+                    <Link to={`/leads/${order.leadId}`} state={backHere} className="text-brand-dark hover:underline">
                       {order.via?.code ?? "Open the case"}
                     </Link>,
                   )}
@@ -1131,10 +1187,10 @@ export function Order() {
             <div className="min-w-0">
               <div className="text-xs text-ink-2">Invoice</div>
               <div className="mt-0.5 text-sm font-medium text-ink">
-                {data.money.invoice ? (
-                  <Link to={`/invoices/${data.money.invoice.id}`} className="font-medium text-brand hover:underline">
-                    {data.money.invoice.code}
-                  </Link>
+                {shownInvoice ? (
+                  <button type="button" onClick={() => open("invoice")} className="text-left font-medium text-brand hover:underline">
+                    {voided ? "Cancelled till Management approves again · open it" : "Open the invoice"}
+                  </button>
                 ) : (
                   <span className="text-ink-2">Made when Management approves</span>
                 )}
@@ -1151,14 +1207,23 @@ export function Order() {
             <h2 className="text-sm font-semibold text-ink">Order details</h2>
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
               {detail("Division", order.division)}
-              {detail("Sub-division", order.subDivision)}
+              {detail("Sub-division", shownSub)}
               {detail("Payment terms", order.paymentTerm ?? pays)}
               {detail("Customer PO", order.customerPo)}
               {detail("Doctor", order.doctor)}
               {detail("Invoicing from", order.invoiceFromLabel)}
               {detail("Expected", order.expectedOn ? dayLabel(order.expectedOn) : null)}
               {detail("Raised by", order.raisedBy)}
-              {detail("Sold as", order.soldAs ? `${order.soldAs}${order.covered ? " · covering a vacant area (the seat's sale)" : ""}` : null)}
+              {/* The seller is the journey's first stop now (29 Nov), so the seat's login it was sold
+                  as (rx11@…) is said here, with a sale covering a vacant area. */}
+              {detail(
+                "Sold as",
+                order.soldAs
+                  ? `${order.soldAs}${order.covered ? " · covering a vacant area (the seat's sale)" : ""}`
+                  : order.covered
+                    ? "Covering a vacant area (the seat's sale)"
+                    : null,
+              )}
               {detail("Source", order.source)}
               {detail("Customer remarks", order.note)}
               {order.stockReason && detail("Goes on though short", order.stockReason)}
@@ -1168,52 +1233,78 @@ export function Order() {
             </>
           )}
 
+          {/* The order's journey, drawn as the Online case's (Aryan, 27 Nov), for every desk: the
+              order's one road (29 Nov: "this side is the same as the journey, so why repeat?"), each
+              stop with who and when, and opening its part below; on a phone as a list. */}
+          <OrderJourney
+            data={data}
+            steps={steps}
+            road={payRoad}
+            // A stop may open one part of its step: Finance's Payment, where a missing proof is added.
+            onOpen={(key, check) =>
+              check
+                ? setParams(
+                    (old) => {
+                      const next = new URLSearchParams(old);
+                      next.set("step", key);
+                      next.set("check", check);
+                      return next;
+                    },
+                    { replace: true },
+                  )
+                : open(key)
+            }
+            canOpen={(key) => openable.includes(key)}
+          />
           <OrderVersions versions={data.versions} />
           {changedBy && !data.versions.some((version) => version.kind === "changed") && (
             // Changed before versions were kept: Management's words from the order's history.
-            <Notice
-              className="mt-3"
-              icon={PencilLine}
-              title={
-                <>
-                  Changed by {changedBy.by} <span className="font-normal text-ink-2">· {short(changedBy.at)}</span>
-                </>
-              }
-            >
-              {changedBy.what}
-            </Notice>
+            <div className="mt-3 flex gap-2.5 rounded-lg bg-slate-50 px-3.5 py-3 text-sm text-ink">
+              <PencilLine className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
+              <div className="min-w-0">
+                <b>Changed by {changedBy.by}</b> <span className="text-ink-2">· {short(changedBy.at)}</span>
+                <div className="mt-0.5">{changedBy.what}</div>
+              </div>
+            </div>
           )}
           {/* The MedRep's answer to a hold, where the desk decides (it was only a line on the timeline). */}
           {(order.status === "on_hold" || order.status === "exception") && order.reply && (
-            <Notice className="mt-3" icon={MessageCircle} title={<>{order.medrep}'s answer</>}>
-              {order.reply}
-            </Notice>
+            <div className="mt-3 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
+              <b>{order.medrep}'s answer:</b> {order.reply}
+            </div>
           )}
           {order.status !== "draft" && order.sentBackCount > 0 && order.sentBackReason && (
-            <Notice
-              className="mt-3"
-              icon={Undo2}
-              title={
-                <>
-                  Sent back{order.sentBackCount > 1 ? ` ${order.sentBackCount} times` : ""}
-                  {order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
-                </>
-              }
-            >
-              {order.sentBackReason}
+            <div className="mt-3 rounded-lg bg-slate-50 px-3.5 py-2.5 text-sm text-ink">
+              <b>
+                Sent back{order.sentBackCount > 1 ? ` ${order.sentBackCount} times` : ""}
+                {order.sentBackBy ? ` by ${order.sentBackBy}` : ""}:
+              </b>{" "}
+              {tidyReason(order.sentBackReason)}
               {order.reply && (
                 <div className="mt-1">
                   <b>{order.medrep}'s answer:</b> {order.reply}
                 </div>
               )}
-            </Notice>
+            </div>
           )}
         </section>
       </div>
+      {/* The customer's orders, as under the Online case's head (Aryan, 27 Nov). Management reads the
+          customer's history once, in Customer & papers (29 Nov: the bar and that part's summary
+          counted it twice, and differently). */}
+      {desk !== "management" && (
+        <div className={printOff}>
+          <CustomerOrders orderId={order.id} back={backHere} />
+        </div>
+      )}
 
-      {deskView && (
+      {/* One place for each thing (Aryan, 29 Nov): a desk's own checks at the side, the part a stop or
+          a check opens beside them, the money under them; whoever only follows the order has no side
+          list (the journey is the road), the money beside the part. The timeline closed at the foot
+          of the page. On a phone: the checks, the part, the money, the timeline. */}
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
-          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 lg:col-start-1 lg:row-start-1">
+          {sideList && (
+          <nav aria-label="Steps" className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1 ${printOff}`}>
             <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
               {desk === "management" ? "Management checks" : "Finance checks"}
             </h2>
@@ -1250,7 +1341,7 @@ export function Order() {
                     </Link>
                   ),
                   ...CHECKS.map((item, index) => {
-                    const on = item.key === check && checking;
+                    const on = item.key === check && opened === "management";
                     const state = states[item.key];
                     const ok = fine(item.key);
                     const by = approvedChecks.get(item.key)?.by;
@@ -1279,7 +1370,7 @@ export function Order() {
                           {ok ? <Check className="size-3.5" /> : state.ok ? index + 1 : "!"}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate">{checkLabel(item.key, data)}</span>
+                          <span className="block truncate">{checkLabel(item.key)}</span>
                           <span
                             className={`block text-xs leading-4 font-normal wrap-break-word ${ok || state.ok ? "text-slate-500" : "font-semibold text-amber-700"}`}
                             title={note}
@@ -1290,9 +1381,9 @@ export function Order() {
                       </button>
                     );
                     // Each check its own Approve, right in its row; Send back for what the system
-                    // found (Aryan, 19 Nov). What it finds fine is ticked by itself; Documents
-                    // waits for Management's own look (papers are read by hand), so Management
-                    // presses at least once, and the last press approves the order.
+                    // found (Aryan, 19 Nov). What it finds fine is ticked by itself; Customer &
+                    // papers waits for Management's own look (papers are read by hand), so
+                    // Management presses at least once, and the last press approves the order.
                     return can.approve && !ok ? (
                       <div key={item.key} className="flex items-center gap-1">
                         <div className="min-w-0 flex-1">{row}</div>
@@ -1304,7 +1395,7 @@ export function Order() {
                               type="button"
                               disabled={act.busy}
                               title="Hold it until what it needs is on the shelf; you are told when it comes in"
-                              onClick={() => act.act(order.id, "hold", { stock: true })}
+                              onClick={() => act.act(order.id, "hold", { stock: true, seen: order.status })}
                               className="rounded-lg bg-amber-500 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
                             >
                               Wait for stock
@@ -1358,190 +1449,52 @@ export function Order() {
                   ),
                 ]
               : financeList}
+            {/* The whole order's buttons (hold, cancel, take back…), under the desk's checks. */}
             {otherButtons && (
               <div className="mt-1 flex flex-wrap gap-1.5 border-t border-slate-100 px-1 pt-2">{otherButtons}</div>
             )}
           </nav>
-          <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-            {desk === "management" ? (
-              <ManagementStep
-                data={data}
-                act={act}
-                onAsk={askWith}
-                next={() => open("finance")}
-                check={check}
-                onCheck={openCheck}
-                states={states}
-                warehouse={stockPick}
-                onWarehouse={setPickedWarehouse}
-              />
-            ) : finPart === "paid" ? (
-              <PaidStep data={data} n={FINANCE_PARTS.length + 1} />
-            ) : (
-              <FinanceStep
-                data={data}
-                money={money}
-                part={finPart}
-                n={FINANCE_PARTS.indexOf(finPart) + 1}
-                next={() => {
-                  const after = FINANCE_PARTS[FINANCE_PARTS.indexOf(finPart) + 1];
-                  if (after) openFin(after);
-                  else open("paid");
-                }}
-              />
-            )}
-            <div className="mt-3">
-              <Problem message={problem?.message} />
-            </div>
-            {/* While the order is this desk's to check, its steps cover it all (Aryan, 19 Nov: the
-                tabs below repeated them); once it has moved on, they show where it went. */}
-            {!atMyDesk && tabsBox}
-          </div>
-          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2">
-            {/* The order's timeline up here, beside its checks (Aryan, 19 Nov), not at the foot. */}
-            <Activity data={data} />
-            <MoneyCard data={data} />
-          </div>
-        </div>
-      )}
-      {roadView && (
-        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
-          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 lg:col-start-1 lg:row-start-1">
-            <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
-              {desk === "dispatch" ? "Dispatch steps" : "Where the order is"}
-            </h2>
-            {railSteps.map((item, index) => {
-              const on = item.key === opened;
-              const passed = item.shape === "done" || item.shape === "skipped";
-              const Icon = STEP_ICON[item.key];
-              return (
-                // A line from each step's circle down to the next one's, coloured once the step is
-                // done (Aryan, 28 Nov); the circle sits on top of it.
-                <div key={item.key} className="relative">
-                  {index < railSteps.length - 1 && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute top-1/2 left-[27px] h-full w-0.5 -translate-x-1/2 ${passed ? "bg-emerald-500" : "bg-slate-200"}`}
-                    />
-                  )}
-                <button
-                  type="button"
-                  aria-current={on ? "step" : undefined}
-                  onClick={() => open(item.key)}
-                  className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-left text-sm transition-colors ${on ? "border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-950" : "border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"}`}
-                >
-                  <span
-                    className={`relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                      item.shape === "done" || item.shape === "skipped"
-                        ? "bg-emerald-600 text-white"
-                        : item.shape === "stopped"
-                          ? "bg-rose-100 text-rose-700"
-                          : on || item.shape === "now"
-                            ? "bg-white text-emerald-800 ring-2 ring-emerald-500"
-                            : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {Icon ? <Icon className="size-4" strokeWidth={2} /> : passed ? <Check className="size-3.5" /> : item.number}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{item.label}</span>
-                    <span
-                      className={`block text-xs leading-4 font-normal wrap-break-word ${item.mine && item.shape !== "done" ? "font-semibold text-amber-700" : item.shape === "now" ? "font-semibold text-emerald-700" : "text-slate-500"}`}
-                    >
-                      {item.mine && item.shape !== "done" ? "Your step" : item.shape === "now" ? `Now · ${item.who}` : item.who}
-                    </span>
-                  </span>
-                </button>
-                </div>
-              );
-            })}
-            {otherButtons && (
-              <div className="mt-1 flex flex-wrap gap-1.5 border-t border-slate-100 px-1 pt-2">{otherButtons}</div>
-            )}
-          </nav>
+          )}
           <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             {/* Asked up the line: the Team Lead or Business Mentor answers here; others read it. */}
-            {data.asks.length > 0 && <AskUpBox data={data} />}
-            {opened === "dispatch" ? (
-              <DispatchStep data={data} n={railNumber("dispatch")} ask={ask} next={() => open("delivered")} />
-            ) : opened === "delivered" ? (
-              <DeliveredStep data={data} n={railNumber("delivered")} ask={ask} next={() => open("paid")} />
-            ) : opened === "paid" ? (
-              <PaidStep data={data} n={railNumber("paid")} />
-            ) : opened === "finance" ? (
-              <StepPanel number={3} title="Finance check">
-                <div className="flex flex-col gap-3 text-sm">
-                  <p className="text-slate-600">
-                    {["finance_check", "ready_for_invoice"].includes(order.status)
-                      ? "With Finance now: they check the payment (or what the customer owes) and send it to Dispatch."
-                      : order.status === "pending_approval" || order.status === "draft"
-                        ? "Comes to Finance once Management approves."
-                        : "Finance checked it."}
-                  </p>
-                  <Papers data={data} kinds={["payment_proof", "po", "other"]} />
-                </div>
-              </StepPanel>
-            ) : opened === "management" ? (
-              <StepPanel number={2} title="Management check">
-                <div className="flex flex-col gap-3 text-sm">
-                  {!waitsOnManagement && (
-                    <p className="rounded-lg bg-slate-50 px-3 py-2 font-semibold text-slate-900">
-                      {order.approvedAt
-                        ? `Approved${order.approvedBy ? ` by ${order.approvedBy}` : ""} · ${timeLabel(order.approvedAt)}`
-                        : order.status === "pending_approval"
-                          ? "Waiting for Management to read it and approve."
-                          : order.status === "draft"
-                            ? `Sent back: ${order.flagReason ?? "fix it and place it again"}`
-                            : "Not approved."}
-                    </p>
-                  )}
-                  <ul className="flex flex-col gap-1">
-                    {CHECKS.map((item) => {
-                      const state = states[item.key];
-                      return (
-                        <li
-                          key={item.key}
-                          className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${!state.ok && !order.approvedAt ? "bg-amber-50" : ""}`}
-                        >
-                          <span className={`mt-1 size-2.5 shrink-0 rounded-full ${state.ok ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
-                          <span className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1 xl:grid-cols-[11rem_minmax(0,1fr)]">
-                            <span className={`text-slate-900 ${state.ok ? "font-medium" : "font-semibold"}`}>{checkLabel(item.key, data)}</span>
-                            <span className={`block text-sm ${state.ok ? "text-slate-500" : "font-semibold text-amber-700"}`}>{state.note}</span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </StepPanel>
-            ) : (
-              <StepPanel number={1} title="The order as placed">
-                <div className="flex flex-col gap-4">
-                  <Lines data={data} />
-                  <Documents data={data} />
-                  <OrderReturnsBox orderId={order.id} />
-                </div>
-              </StepPanel>
-            )}
+            {desk !== "management" && desk !== "finance" && data.asks.length > 0 && <AskUpBox data={data} />}
+            {part}
+            {/* No side list (Dispatch, whoever only follows the order): the order's buttons (Dispatch's
+                hold, a lead's hold or cancel) under the part. */}
+            {!sideList && otherButtons && <div className="flex flex-wrap gap-1.5">{otherButtons}</div>}
             <Problem message={problem?.message} />
           </div>
-          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2">
-            <Activity data={data} />
-            <MoneyCard data={data} />
+          {/* The order's money once, under the desk's checks (beside the part with no side list). Its
+              medicine lines only where no part of the viewer's lists them (29 Nov): Management's are on
+              Medicines & price, Dispatch's on Pack & ship, everyone else's on the order as placed; only
+              Finance's money card keeps them. */}
+          <div className={`flex min-w-0 flex-col gap-4 lg:col-start-1 ${sideList ? "lg:row-start-2" : "lg:row-start-1"} ${printOff}`}>
+            <MoneyCard data={data} lines={desk === "finance"} onInvoice={() => open("invoice")} />
           </div>
         </div>
-      )}
+      {/* The timeline at the very bottom, closed to one bar (Aryan, 29 Nov). */}
+      <div className={`mt-4 ${printOff}`}>
+        <Activity data={data} />
+      </div>
 
       {asking && (
         <ReasonDialog
           orderId={order.id}
           code={order.code}
           what={asking}
-          // Finance's hold carries screenshots for the MedRep; Management's is words only.
+          // Finance's hold carries screenshots for the seller; Management's is words only.
           financeHold={desk === "finance" && ["finance_check", "ready_for_invoice"].includes(order.status)}
+          seller={order.medrep}
+          seen={order.status}
           choices={asking === "resume" ? data.resumeTo : []}
           initial={askFrom.initial}
-          presets={asking === "hold" && desk === "dispatch" ? DISPATCH_HOLDS : (askFrom.presets ?? [])}
+          presets={
+            asking === "hold" && desk === "dispatch"
+              ? DISPATCH_HOLDS
+              : asking === "hold" && desk === "finance" && order.status === "finance_check"
+                ? FINANCE_HOLDS
+                : (askFrom.presets ?? [])
+          }
           onClose={() => {
             setAsking(null);
             setAskFrom({});
@@ -1557,7 +1510,7 @@ export function Order() {
           problem={act.problem?.message ?? null}
           onClose={() => setApproveWindow(false)}
           onApprove={async (choice) => {
-            if (await act.act(order.id, "approve", choice)) {
+            if (await act.act(order.id, "approve", { ...choice, seen: order.status })) {
               setApproveWindow(false);
               approvedNow();
             }
@@ -1576,6 +1529,29 @@ export function Order() {
     </div>
   );
 }
+/** A check's word as whoever follows the order reads it (29 Nov, the walk: "Papers to check" told
+ *  the MedRep to check his own papers, which is Management's job). Management's own column keeps
+ *  its words. */
+const readerNote = (note: string, row = false) =>
+  // Customer & papers says both halves ("Papers to check · Not checked yet"): each half in turn.
+  note
+    .split(" · ")
+    .map((part) =>
+      part === "Papers to check"
+        ? row
+          ? "On file: Management reads them"
+          : "the papers"
+        : part === "MedRep's note"
+          ? row
+            ? "Management reads the MedRep's note"
+            : "the MedRep's note"
+          : row || !/^[A-Z][a-z]/.test(part)
+            ? // "ID", "PRC licence", "BIR papers" keep their capitals.
+              part
+            : part.charAt(0).toLowerCase() + part.slice(1),
+    )
+    .join(" · ");
+
 /** How long an approval can be undone with one press (Aryan, 19 Nov: "about 60 seconds"). */
 const UNDO_SECONDS = 60;
 /** Management's two looks of its check. */
@@ -1585,9 +1561,11 @@ const ORDER_LOOKS = [
 ] as const;
 
 /** A guarantee letter's number and the amount the agency approves, and writing them when the
- *  letter is in (the order's MedRep, Management, Finance). */
+ *  letter is in: PAP's work (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it,
+ *  can't change it"); everyone else reads it. */
 function GlLetter({ data }: { data: OrderDetail }) {
   const { order } = data;
+  const writes = Boolean(data.can.glLetter);
   const [editing, setEditing] = useState(false);
   const [number, setNumber] = useState(order.glNumber ?? "");
   const [amount, setAmount] = useState(order.glAmount != null ? String(order.glAmount / 100) : "");
@@ -1606,25 +1584,13 @@ function GlLetter({ data }: { data: OrderDetail }) {
     }
   }
   return (
-    <Notice
-      className="mt-3"
-      icon={ShieldCheck}
-      title={
-        <>
-          Guarantee letter{order.source ? ` · ${order.source}` : ""}
-          {order.glNumber ? ` · No. ${order.glNumber}` : ""}
-        </>
-      }
-      actions={
-        !editing && (
-          <button type="button" onClick={() => setEditing(true)} className="text-sm font-semibold text-sky-800 underline">
-            {order.glAmount != null ? "Change" : "Write the letter's amount"}
-          </button>
-        )
-      }
-    >
+    <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2.5 text-sm text-sky-950">
       {!editing ? (
         <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">
+            Guarantee letter{order.source ? ` · ${order.source}` : ""}
+            {order.glNumber ? ` · No. ${order.glNumber}` : ""}:
+          </span>
           {order.glAmount != null ? (
             <span>
               <b>{peso(order.glAmount)}</b> approved
@@ -1632,7 +1598,12 @@ function GlLetter({ data }: { data: OrderDetail }) {
               {order.glSetBy ? ` · written by ${order.glSetBy}` : ""}
             </span>
           ) : (
-            <span>the amount isn't in yet: the agency writes it on the letter.</span>
+            <span>the amount isn't in yet: the agency writes it on the letter{writes ? "" : ", and PAP puts it here"}.</span>
+          )}
+          {writes && (
+            <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-800 underline">
+              {order.glAmount != null ? "Change" : "Write the letter's amount"}
+            </button>
           )}
         </div>
       ) : (
@@ -1664,6 +1635,6 @@ function GlLetter({ data }: { data: OrderDetail }) {
           {action.problem && <span className="w-full text-xs text-rose-700">{action.problem.message}</span>}
         </div>
       )}
-    </Notice>
+    </div>
   );
 }

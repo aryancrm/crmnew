@@ -26,7 +26,7 @@ function asked(value: string): string {
       : type === "pwd"
         ? "PWD discount"
         : ["pcso", "dswd", "ovp", "op"].includes(type)
-          ? `Guarantee letter from ${type.toUpperCase()}`
+          ? `Guarantee letter · ${type.toUpperCase()}`
           : type
             ? `${type} assistance`
             : "Assistance";

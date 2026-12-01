@@ -50,11 +50,12 @@ export function useCaseDetails(data: LeadCase | undefined) {
   return { busy, error, save };
 }
 
-/** The road in words, so it can't be misread. */
+/** The road in words, so it can't be misread: a guarantee letter is one way to pay, named as the
+ *  others ("Guarantee letter · PCSO", Aryan, 29 Nov). */
 export function roadWords(road: LeadRoad, agency: string | null): string {
   if (road === "gl") {
     const named = AGENCIES.find((item) => item.key === agency);
-    return named ? `GL — ${named.short}` : "GL — choose the agency";
+    return named ? `Guarantee letter · ${named.short}` : "Guarantee letter · choose the agency";
   }
   return roadOf(road)?.line ?? "";
 }
@@ -180,6 +181,11 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
   const number = history.number
     ? `0${history.number}`.replace(/^0(9\d{2})(\d{3})(\d{4})$/, "0$1 $2 $3")
     : null;
+  // The cancelled counted apart and not numbered, as the customer's page counts them (29 Nov).
+  const cancelled = history.cancelledTotal ?? 0;
+  const live = history.ordersTotal - cancelled;
+  let next = live;
+  const labels = history.orders.map((order) => (order.status === "cancelled" ? "Cancelled" : `Order ${next--}`));
   return (
     <section className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -187,7 +193,7 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
           type="button"
           aria-expanded={shown}
           onClick={() => setShown((value) => !value)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-sm"
         >
           <ChevronDown
             className={`size-4 shrink-0 text-slate-400 transition-transform ${shown ? "rotate-180" : ""}`}
@@ -195,9 +201,11 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
           <span className="shrink-0 font-semibold text-slate-900">
             {number ? `Orders on ${number}` : "This customer's orders"}
           </span>
-          <span className="min-w-0 truncate text-xs text-slate-500">
+          {/* Whole on a phone, under the number (29 Nov, as on the order page). */}
+          <span className="min-w-0 text-xs text-slate-500 max-sm:basis-full max-sm:pl-6 sm:truncate">
             {[
-              `${history.ordersTotal} ${history.ordersTotal === 1 ? "order" : "orders"}`,
+              `${live} ${live === 1 ? "order" : "orders"}`,
+              cancelled ? `${cancelled} cancelled` : "",
               history.enquiriesTotal
                 ? `${history.enquiriesTotal} other ${history.enquiriesTotal === 1 ? "enquiry" : "enquiries"}`
                 : "",
@@ -212,6 +220,8 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
         {history.customerId && (
           <Link
             to={`/customers/${history.customerId}`}
+            // The customer's page comes back to this case (the brief's rule: one way back).
+            state={{ from: `/leads/${data.lead.id}`, label: data.lead.code }}
             className="text-xs font-medium text-blue-700 hover:underline"
           >
             Customer page
@@ -225,24 +235,22 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
               {history.orders.map((order, index) => {
                 const current = order.id === data.order?.id;
-                return (
-                  <li key={order.id}>
-                    <Link
-                      to={
-                        order.leadId && order.leadId !== data.lead.id
-                          ? `/leads/${order.leadId}`
-                          : `/orders/${order.id}`
-                      }
-                      className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs hover:bg-slate-50 ${current ? "bg-emerald-50/60" : ""}`}
-                    >
-                      <span className="w-14 shrink-0 font-semibold text-slate-900">
-                        Order {history.ordersTotal - index}
+                // Another seller's order on the number (the full check, I3 #6: a returning
+                // patient's earlier orders show before the case's own): listed with who sold it,
+                // not linked, as only its seller's side opens it.
+                const other = order.open === false && !(order.leadId && order.leadId !== data.lead.id);
+                const row = `flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs ${other ? "" : "hover:bg-slate-50"} ${current ? "bg-emerald-50/60" : ""}`;
+                const cells = (
+                  <>
+                      <span className={`w-14 shrink-0 font-semibold ${order.status === "cancelled" ? "text-slate-400" : "text-slate-900"}`}>
+                        {labels[index]}
                       </span>
                       <span className="w-20 shrink-0 text-slate-500">
                         {dayLabel(manilaDay(order.at))}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-slate-700">
                         {order.medicines ?? order.code}
+                        {other && order.seller ? <span className="text-slate-500"> · sold by {order.seller}</span> : null}
                       </span>
                       <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
                         {peso(order.total)}
@@ -266,7 +274,8 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : "Paid"}
+                          {/* Settled where a letter's rest was let go, never "Paid" (29 Nov, R5). */}
+                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : (order.invoiceLetGo ?? 0) > 0 ? "Settled" : "Paid"}
                         </span>
                       )}
                       {current && (
@@ -274,7 +283,24 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                           this case
                         </span>
                       )}
-                    </Link>
+                  </>
+                );
+                return (
+                  <li key={order.id}>
+                    {other ? (
+                      <div className={row}>{cells}</div>
+                    ) : (
+                      <Link
+                        to={
+                          order.leadId && order.leadId !== data.lead.id
+                            ? `/leads/${order.leadId}`
+                            : `/orders/${order.id}`
+                        }
+                        className={row}
+                      >
+                        {cells}
+                      </Link>
+                    )}
                   </li>
                 );
               })}

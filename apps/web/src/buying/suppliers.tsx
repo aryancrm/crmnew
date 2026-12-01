@@ -27,7 +27,7 @@ export function Suppliers() {
     queryFn: async () => (await api<{ suppliers: Supplier[] }>("/api/suppliers")).suppliers,
   });
   const [editing, setEditing] = useState<Supplier | "new" | null>(null);
-  const canEdit = me?.role === "inventory" || me?.role === "admin";
+  const canEdit = me?.role === "inventory";
 
   const data = query.data;
   if (!data) return <PageState query={query} what="the suppliers" />;

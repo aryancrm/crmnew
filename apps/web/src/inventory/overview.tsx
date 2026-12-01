@@ -19,7 +19,8 @@ import { useMe } from "../auth";
 import { NewsList } from "./news";
 import { count, dayLabel, inPacks, PageHead, PageState, Panel, Status, Tile, timeLabel } from "../ui";
 import { MOVE_WORDS } from "../words";
-import { EmptyState } from "../no-results";
+import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "./names";
 
 export function InventoryOverview() {
   const me = useMe().data;
@@ -161,7 +162,7 @@ export function InventoryOverview() {
                                 to={`/medicines/${row.id}`}
                                 className="font-semibold hover:underline"
                               >
-                                {[row.name, row.strength].filter(Boolean).join(" ")}
+                                {medicineLabel(row.name, row.strength)}
                               </Link>
                             </td>
                             <td className="num">{count(row.total)}</td>
@@ -194,7 +195,7 @@ export function InventoryOverview() {
                           to={`/medicines/${row.id}`}
                           className="min-w-0 truncate font-semibold hover:text-brand-dark"
                         >
-                          {[row.name, row.strength].filter(Boolean).join(" ")}
+                          {medicineLabel(row.name, row.strength)}
                         </Link>
                         <span className="whitespace-nowrap">
                           {count(row.total)} <span className="text-ink-2">{row.unit ?? "pcs"}</span>
@@ -310,7 +311,7 @@ function WaitingPanel() {
           <li key={row.id} className="flex items-center justify-between gap-3 py-2.5">
             <Link to={`/medicines/${row.id}`} className="min-w-0 hover:underline">
               <span className="block truncate text-[13px] font-semibold text-ink">
-                {[row.name, row.strength].filter(Boolean).join(" ")}
+                {medicineLabel(row.name, row.strength)}
               </span>
               <span className="text-[11px] text-ink-2">
                 {count(row.promisedOrders)} {row.promisedOrders === 1 ? "order needs" : "orders need"} {count(row.promised)} ·{" "}
@@ -361,7 +362,7 @@ function ReorderPanel() {
           <li key={row.id} className="flex items-center justify-between gap-3 py-2.5">
             <Link to={`/medicines/${row.id}`} className="min-w-0 hover:underline">
               <span className="block truncate text-[13px] font-semibold text-ink">
-                {[row.name, row.strength].filter(Boolean).join(" ")}
+                {medicineLabel(row.name, row.strength)}
               </span>
               <span className="text-[11px] text-ink-2">
                 {left < 0 ? `Orders need ${count(-left)} more than the shelf has` : `Free ${count(row.free)}`}

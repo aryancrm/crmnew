@@ -8,10 +8,12 @@ import type { CallList, SalesCallOutcome } from "@2mg/api/types";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PhoneCall, X } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
+import { useHqNames } from "../team/hq-name";
+import { Button, CARD, dayLabel, PageHead, PageState, Problem, useAction, useOpenOnPress } from "../ui";
+import { useMenuLabel } from "../mr/parts";
 import { EmptyState } from "../no-results";
 
 const OUTCOMES: { key: SalesCallOutcome; label: string; tone: string }[] = [
@@ -25,9 +27,21 @@ const OUTCOMES: { key: SalesCallOutcome; label: string; tone: string }[] = [
 const outcomeLabel = (key: string) => OUTCOMES.find((o) => o.key === key)?.label ?? key;
 const todayIn = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 
+/** A time of day ("14:05", Manila) as "2:05 PM". */
+const clockWords = (hhmm: string) => {
+  const [hour = 0, minute = 0] = hhmm.split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+};
+
+/** When a call was made ("2026-11-29 06:13", Manila) in plain words (29 Nov, the office pages'
+ *  check: "11-29" and "next 2026-12-03"): its time on a day's list, its day and time over more days. */
+export const callWhen = (at: string, oneDay: boolean, today: string) =>
+  oneDay ? clockWords(at.slice(11, 16)) : `${dayLabel(at.slice(0, 10), today)}, ${clockWords(at.slice(11, 16))}`;
+
 /** Log a call. On a customer's own page (`customer`) it is that customer's, with no search, and
- *  closes once saved (25 Nov: what a seller does with a customer, on the customer's page). */
-export function LogCall({ customer, onSaved }: { customer?: { id: number; name: string }; onSaved?: () => void } = {}) {
+ *  closes once saved (25 Nov: what a seller does with a customer, on the customer's page). With
+ *  `onClose`, it folds away again (a lead's Calls, 28 Nov). */
+export function LogCall({ customer, onSaved, onClose }: { customer?: { id: number; name: string }; onSaved?: () => void; onClose?: () => void } = {}) {
   const queries = useQueryClient();
   const action = useAction();
   const [text, setText] = useState(customer?.name ?? "");
@@ -59,6 +73,11 @@ export function LogCall({ customer, onSaved }: { customer?: { id: number; name: 
       {!customer && (
         <h2 className="mb-5 flex items-center gap-2 text-[15px] font-semibold text-slate-900">
           <PhoneCall className="size-4 text-brand" /> Log a call
+          {onClose && (
+            <button type="button" aria-label="Close" onClick={onClose} className="ml-auto rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+              <X className="size-4" />
+            </button>
+          )}
         </h2>
       )}
       <Problem message={action.problem?.message} />
@@ -134,6 +153,10 @@ export function Calls() {
   const to = params.get("to") ?? today;
   const person = params.get("person");
   const unit = useTeamUnit();
+  // Each person after their HQ ("TAFT · Marwin Dy"; PLAN 269); a call opens its customer's page,
+  // pressed anywhere on it.
+  const { named } = useHqNames();
+  const open = useOpenOnPress();
   const query = useQuery({
     queryKey: ["calls", from, to, person, unit],
     queryFn: () => api<CallList>(`/api/calls?${new URLSearchParams({ from, to, ...(person ? { person } : {}), ...(unit ? { unit } : {}) })}`),
@@ -143,30 +166,49 @@ export function Calls() {
   const people = [...new Map((data?.perDay ?? []).map((p) => [p.personId, p.person])).entries()];
   const days = [...new Set((data?.perDay ?? []).map((p) => p.day))].sort();
   const many = people.length > 1 || (people.length === 1 && people[0]?.[0] !== me.data?.id);
+  // The team's calls (a lead's, a head's, the office's): every row says who made it, also when
+  // only the viewer's own are in the days (28 Nov, the walk: Javed's two calls named nobody).
+  const team = many || !(me.data?.role === "medrep" || me.data?.role === "online");
+  const picked = people.find(([id]) => String(id) === person);
   const set = (next: Record<string, string | null>) => {
     const out = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) v ? out.set(k, v) : out.delete(k);
     setParams(out);
   };
+  // A lead or head reads the team's calls first (28 Nov, Aryan's "Yes, start"): the table and the
+  // list come first and "Log a call" is a button above them that unfolds the form. A seller, who
+  // logs calls all day, keeps the form open on top, as before.
+  const reads = !(me.data?.role === "medrep" || me.data?.role === "online");
+  const [logging, setLogging] = useState(false);
+  // A seller's own calls are titled as his menu names them (29 Nov: an Rx CHC's "My phone calls";
+  // the B2B sellers' "My calls").
+  const ownTitle = useMenuLabel("/calls", "My calls");
+  /** "28 Nov" for a day (the year too when it isn't this year's). */
+  const dayWords = (day: string) => dayLabel(day, today);
   return (
     <div>
       <PageHead
         // "My calls" only for someone who logs calls themselves: a lead, Management or the CEO
         // reads the team's, also on a day with no call yet (it said "My calls" to them then).
-        title={many || !(me.data?.role === "medrep" || me.data?.role === "online") ? "Calls" : "My calls"}
-        sub={data ? `${data.rows.length} ${data.rows.length === 1 ? "call" : "calls"} ${from === to ? (from === today ? "today" : `on ${from}`) : `from ${from} to ${to}`}` : undefined}
+        title={team ? "Calls" : ownTitle}
+        sub={data ? `${data.rows.length} ${data.rows.length === 1 ? "call" : "calls"} ${from === to ? (from === today ? "today" : `on ${dayWords(from)}`) : `from ${dayWords(from)} to ${dayWords(to)}`}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <input type="date" className="field !w-40" value={from} max={to} onChange={(event) => set({ from: event.target.value })} aria-label="From" />
             <span className="text-slate-400">to</span>
             <input type="date" className="field !w-40" value={to} min={from} max={today} onChange={(event) => set({ to: event.target.value })} aria-label="To" />
+            {data?.can.log && reads && !logging && (
+              <Button variant="primary" onClick={() => setLogging(true)}>
+                <PhoneCall className="size-4" /> Log a call
+              </Button>
+            )}
           </div>
         }
       />
       <div className="mb-4">
         <TeamSwitch />
       </div>
-      {data?.can.log && <LogCall />}
+      {data?.can.log && (!reads ? <LogCall /> : logging && <LogCall onSaved={() => setLogging(false)} onClose={() => setLogging(false)} />)}
       <PageState query={query} what="the calls" />
       {data && many && (
         <section className={`${CARD} mb-4 overflow-x-auto p-0`}>
@@ -175,8 +217,8 @@ export function Calls() {
               <tr>
                 <th className="px-4 py-2 text-left font-semibold">Person</th>
                 {days.map((d) => (
-                  <th key={d} className="px-2 py-2 text-right font-semibold">
-                    {d.slice(5)}
+                  <th key={d} className="px-2 py-2 text-right font-semibold whitespace-nowrap">
+                    {dayWords(d)}
                   </th>
                 ))}
                 <th className="px-4 py-2 text-right font-semibold">Total</th>
@@ -189,15 +231,40 @@ export function Calls() {
                   <tr key={id} className="border-t border-slate-100">
                     <td className="px-4 py-2">
                       <button type="button" className="font-medium text-slate-900 hover:text-brand" onClick={() => set({ person: person === String(id) ? null : String(id) })}>
-                        {name}
+                        {named(id, name)}
                       </button>
                     </td>
-                    {days.map((d) => (
-                      <td key={d} className="px-2 py-2 text-right tabular-nums">
-                        {mine.find((p) => p.day === d)?.n ?? ""}
-                      </td>
-                    ))}
-                    <td className="px-4 py-2 text-right font-semibold tabular-nums">{mine.reduce((s, p) => s + p.n, 0)}</td>
+                    {/* Each count opens what it counted (28 Nov): a day's, that person's calls that
+                        day; the total, theirs over the days shown. */}
+                    {days.map((d) => {
+                      const n = mine.find((p) => p.day === d)?.n;
+                      return (
+                        <td key={d} className="px-2 py-2 text-right tabular-nums">
+                          {n ? (
+                            <button
+                              type="button"
+                              title={`${named(id, name)}'s calls on ${dayWords(d)}`}
+                              onClick={() => set({ person: String(id), from: d, to: d })}
+                              className="rounded px-1 font-medium text-sky-700 hover:bg-sky-50 hover:underline"
+                            >
+                              {n}
+                            </button>
+                          ) : (
+                            ""
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="px-4 py-2 text-right font-semibold tabular-nums">
+                      <button
+                        type="button"
+                        title={`${named(id, name)}'s calls in these days`}
+                        onClick={() => set({ person: String(id) })}
+                        className="rounded px-1 text-sky-700 hover:bg-sky-50 hover:underline"
+                      >
+                        {mine.reduce((s, p) => s + p.n, 0)}
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -209,7 +276,7 @@ export function Calls() {
         <section className={`${CARD} overflow-hidden`}>
           {person && (
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-sm">
-              <span>Showing {people.find(([id]) => String(id) === person)?.[1] ?? "one person"}'s calls</span>
+              <span>Showing {picked ? named(picked[0], picked[1]) : "one person"}'s calls</span>
               <Button small onClick={() => set({ person: null })}>
                 Everyone
               </Button>
@@ -217,15 +284,26 @@ export function Calls() {
           )}
           <ul className="divide-y divide-slate-100">
             {data.rows.map((call) => (
-              <li key={call.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-                <span className="w-24 shrink-0 text-slate-500 tabular-nums">{call.at.slice(from === to ? 11 : 5)}</span>
+              <li
+                key={call.id}
+                onClick={call.customerId ? open(`/customers/${call.customerId}`) : undefined}
+                className={`flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-2.5 text-sm ${call.customerId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+              >
+                <span className={`${from === to ? "w-24" : "w-32"} shrink-0 text-slate-500 tabular-nums`}>{callWhen(call.at, from === to, today)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="font-medium text-slate-900">{call.customer}</span>
-                  {many && <span className="text-slate-500"> · {call.person}</span>}
+                  {call.customerId ? (
+                    <Link to={`/customers/${call.customerId}`} state={{ from: `${window.location.pathname}${window.location.search}` }} className="font-medium text-slate-900 hover:underline">
+                      {call.customer}
+                    </Link>
+                  ) : (
+                    // A name typed in, not in the customer list: no page behind it.
+                    <span className="font-medium text-slate-900">{call.customer}</span>
+                  )}
+                  {team && call.person && <span className="text-slate-500"> · {named(call.personId, call.person)}</span>}
                   {call.note && <span className="block text-slate-600">{call.note}</span>}
                 </span>
                 <span className={`rounded-full border px-2 py-0.5 text-[12px] ${OUTCOMES.find((o) => o.key === call.outcome)?.tone ?? "border-slate-200"}`}>{outcomeLabel(call.outcome)}</span>
-                {call.nextOn && <span className="text-[12px] text-slate-500">next {call.nextOn}</span>}
+                {call.nextOn && <span className="text-[12px] text-slate-500">next call {dayWords(call.nextOn)}</span>}
               </li>
             ))}
           </ul>

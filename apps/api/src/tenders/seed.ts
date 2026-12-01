@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 import { noteRun, takeFound } from "./finder";
 import { ENVELOPE } from "./service";
@@ -19,7 +19,7 @@ export async function seedBidding(db: Database, password: string): Promise<boole
   if (!naresh || !unit) return false;
   const ceo = { id: naresh.id, name: naresh.name, role: "ceo" } as Me;
   const demo = async (input: Parameters<typeof addPerson>[2]) => {
-    const added = await addPerson(db, ceo, { ...input, password, startsOn: "2025-06-01" });
+    const added = await addPerson(db, asHr(ceo), { ...input, password, startsOn: "2025-06-01" });
     await db.execute(sql`update person set must_change_password = false where id = ${added.personId}`);
     return added.personId;
   };

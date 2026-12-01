@@ -9,6 +9,7 @@
 import type { BuyerType, Catalogue, CatalogueRow } from "@2mg/api/types";
 import { ChevronDown, Search } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { medicineLabel } from "../inventory/names";
 import { VAT_WORDS } from "../inventory/vat";
 import { peso } from "../ui";
 
@@ -101,8 +102,23 @@ export function MedicineFinder({
   // What was asked for first, then what can be sold now, then the rest; by name.
   const rank = (row: CatalogueRow) =>
     blocked(row) ? 3 : wanted(row) ? 0 : row.free > 0 ? 1 : 2;
+  // How closely the typed words fit the medicine's own name and strength (29 Nov, the walk: "AmloGet
+  // 5" listed the 10 mg before the 5 mg, both matching somewhere): a word that starts a word of its
+  // name or strength counts, so the 5 mg comes first; then the smaller strength first.
+  const fit = (row: CatalogueRow) => {
+    const own = [row.name, row.strength].filter(Boolean).join(" ").toLowerCase().split(/[\s/,()-]+/);
+    return words.filter((word) => own.some((part) => part.startsWith(word))).length;
+  };
+  const strengthOf = (row: CatalogueRow) => Number.parseFloat((row.strength ?? "").match(/\d+(\.\d+)?/)?.[0] ?? "") || 0;
   const found = [...matching]
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Number(Boolean(blocked(a))) - Number(Boolean(blocked(b))) ||
+        fit(b) - fit(a) ||
+        rank(a) - rank(b) ||
+        a.name.localeCompare(b.name) ||
+        strengthOf(a) - strengthOf(b),
+    )
     .slice(0, 40);
   const focus = found[at] ?? null;
 
@@ -230,7 +246,7 @@ export function MedicineFinder({
                       <span className="min-w-0">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-[13px] font-semibold text-slate-900">
-                            {[row.name, row.strength].filter(Boolean).join(" ")}
+                            {medicineLabel(row.name, row.strength)}
                           </span>
                           {wanted(row) && !why && <Tag tone="green">Asked for</Tag>}
                           {row.rx && <Tag tone="sky">Rx</Tag>}
@@ -315,7 +331,7 @@ function Details({
   return (
     <aside className="hidden max-h-96 overflow-y-auto border-l border-slate-100 bg-slate-50/60 p-3 text-[12px] md:block">
       <div className="font-semibold text-slate-900">
-        {[row.name, row.strength].filter(Boolean).join(" ")}
+        {medicineLabel(row.name, row.strength)}
       </div>
       <div className="text-[11px] text-slate-500">
         {[row.generic, row.form].filter(Boolean).join(" · ")}

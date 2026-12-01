@@ -7,15 +7,25 @@
 // Whose town: the person's work town on their HR record (`employee.work_town`, picked from the
 // CRM's town list), else the first city of their seat's area (their own area when they hold no
 // seat), read against the town list; nobody's local holidays apply when neither gives a town.
-// HR and the Admin add a holiday and archive one (never deleted); HR, the CEO and the Admin read.
+// HR adds a holiday and archives one (never deleted), on the month's calendar too; HR and the CEO
+// read. (Aryan, 29 Nov, let the CEO and the Admin mark them too; since the Admin/HR/CEO split,
+// docs/PLAN.md 34, the 1 Dec decision: HR only. The Admin marks one by acting through HR's account,
+// with its own password, logged.)
 
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { clean, iso, type Runner } from "../inventory/service";
+import type { Role } from "../people/roles";
 import type { HolidayInput, HolidayRow, HolidayYear, Me } from "../types";
-import { HR_ROLES, HR_WRITE_ROLES } from "./people";
+import { HR_ROLES } from "./people";
+
+/** Who marks and unmarks the company's holidays: HR (1 Dec, the split; see above). A day
+ *  marked is no working day anywhere: attendance, the scorecards' working days, the field's plans
+ *  and the desks' office-hours clock (the database's work_minutes() and /api/hr/calendar read the
+ *  same `holiday` table). */
+export const HOLIDAY_WRITE_ROLES: Role[] = ["hr"];
 
 // ------------------------------------------------------------------ the town list
 
@@ -273,14 +283,15 @@ export async function holidayYear(
     province,
     town,
     holidays,
-    can: { change: HR_WRITE_ROLES.includes(me.role) && !me.viewedBy },
+    can: { change: HOLIDAY_WRITE_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 
-/** HR adds a holiday: national (no province), a whole province's, or one town's. */
+/** HR adds a holiday: national (no province: the company's calendar, what a
+ *  press on the month's calendar marks), a whole province's, or one town's. */
 export async function addHoliday(db: Database, me: Me, input: HolidayInput): Promise<{ id: number }> {
-  allow(me, HR_WRITE_ROLES, "add holidays");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  allow(me, HOLIDAY_WRITE_ROLES, "add holidays");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (!DAY.test(input.day ?? "")) throw new Refusal(400, "invalid", "Pick the day.", "day");
   const name = clean(input.name);
   if (!name) throw new Refusal(400, "invalid", "Name the holiday.", "name");
@@ -328,7 +339,8 @@ export async function addHoliday(db: Database, me: Me, input: HolidayInput): Pro
   });
 }
 
-/** HR archives a holiday (a mistake, a moved day): it stops counting, and is kept. */
+/** HR archives a holiday (unmarks it: a mistake, a moved day): it stops
+ *  counting, and is kept. */
 export async function archiveHoliday(
   db: Database,
   me: Me,
@@ -336,8 +348,8 @@ export async function archiveHoliday(
   id: number,
   note: string | null | undefined,
 ): Promise<void> {
-  allow(me, HR_WRITE_ROLES, "archive holidays");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  allow(me, HOLIDAY_WRITE_ROLES, "archive holidays");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const table = sql.raw(scope === "national" ? "holiday" : "local_holiday");
   const [done] = await rows<{ id: number }>(
     db,

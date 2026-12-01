@@ -47,14 +47,14 @@ const linesOf = (db: Database, customerId: number, before?: number) =>
     sql`select * from (
         select 'crm' as "from", o.id::int as "orderId", o.code,
           to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as at,
-          m.id::int as "medicineId", m.sku, m.name || coalesce(' ' || m.strength, '') as name, m.unit,
+          m.id::int as "medicineId", m.sku, medicine_label(m.name, m.strength) as name, m.unit,
           i.qty::int as qty, i.unit_price::int as "unitPrice", i.free, i.id as line
         from order_item i join sales_order o on o.id = i.order_id join medicine m on m.id = i.medicine_id
         where o.customer_id = ${customerId} and o.status not in ('draft', 'cancelled')
           ${before ? sql`and o.id < ${before}` : sql``}
         union all
         select 'zoho', null, p.code, to_char(p.ordered_on, 'YYYY-MM-DD'),
-          m.id::int, coalesce(m.sku, i.sku), coalesce(m.name || coalesce(' ' || m.strength, ''), i.name), coalesce(m.unit, i.unit),
+          m.id::int, coalesce(m.sku, i.sku), coalesce(medicine_label(m.name, m.strength), i.name), coalesce(m.unit, i.unit),
           i.qty::int, i.unit_price::int, i.free, i.id
         from past_order_item i join past_order p on p.id = i.past_order_id
           -- The medicine a Zoho line is: by its SKU, or any SKU the medicine went by before.
@@ -227,13 +227,15 @@ export async function orderPrices(db: Database, me: Me, id: number): Promise<Ord
         from sales_order where customer_id = ${customerId} and id < ${id} and status not in ('draft', 'cancelled')`,
     ),
     // What they owe now, wherever it was billed (this CRM, Zoho's invoices, Zoho's opening balance).
+    // A guarantee letter's order is owed like any other, in the one figure (Aryan, 29 Nov: "it is
+    // just one way"), but never past due on a fixed day while the agency hasn't paid (dues.ts).
     rows<{ owed: number; overdue: number; days: number; zoho: number }>(
       db,
       sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting), 0)::float8 as owed,
-          coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0), 0)::float8 as overdue,
-          coalesce(max(dd.late) filter (where not dd.on_delivery and dd.late > 0), 0)::int as days,
+          coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue,
+          coalesce(max(dd.late) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::int as days,
           coalesce(sum(dd.balance) filter (where dd.source <> 'crm'), 0)::float8 as zoho
-        from ${duesSql(today)} dd where dd.customer_id = ${customerId} and not dd.gl_waiting`,
+        from ${duesSql(today)} dd where dd.customer_id = ${customerId}`,
     ),
   ]);
   const medicines = byMedicine(lines);

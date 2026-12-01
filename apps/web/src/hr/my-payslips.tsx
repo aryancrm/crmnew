@@ -27,7 +27,8 @@ export function MyPayslipsPage() {
     <div className="flex flex-col gap-4">
       <PageHead
         title="My payslips"
-        sub={data.slips.length ? `${data.slips.length} released` : "None released yet"}
+        // Said once: with none, the box below says it (28 Nov, the walk: "None released yet" twice).
+        sub={data.slips.length ? `${data.slips.length} released` : undefined}
       />
       {data.slips.length === 0 ? (
         <div className={CARD}>

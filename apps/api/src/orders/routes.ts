@@ -11,6 +11,8 @@ import { answerAsk, askUp } from "./asks";
 import { linkOrderToVisit } from "../mr/visits";
 import { tellAboutOrder } from "../notify/service";
 import { orderPrices } from "../customers/prices";
+import { nextRefills } from "../customers/reorders";
+import { isPapRep } from "../online/rules";
 import { customerUpdate, noteSent, tellCustomer } from "../online/tell";
 import type { OrderAction, OrderDetailsInput, OrderInput, OrderRevision } from "../types";
 import { companyKpis } from "./company-kpis";
@@ -32,14 +34,18 @@ import {
   orderDetail,
   orderAssignments,
   orderForList,
+  orderUsual,
+  orderHistory,
   PAPER_MAX_BYTES,
   placeOrder,
   readPaper,
+  refuseIfFoundAtFinance,
   removePaper,
   reviseOrder,
   saveOrderDetails,
   setOrderGl,
 } from "./service";
+import { makeInvoice } from "../finance/service";
 import { tellStockBack } from "./stock-wait";
 
 /** The bell is told after the work is saved; a failure there never undoes the work. */
@@ -93,6 +99,7 @@ const orderInput = z.object({
   customerPo: optional(60),
   invoiceFrom: z.enum(COMPANY_CODES, { error: "Pick the company that bills it." }).optional(),
   doctorId: z.number().int().positive().nullish(),
+  doctorAreaId: z.number().int().positive().nullish(),
   tenderId: z.number().int().positive().nullish(),
   checks: z.object({ management: z.boolean(), finance: z.boolean() }).optional(),
   division: optional(40),
@@ -113,6 +120,8 @@ const orderInput = z.object({
   noRxReason: optional(300),
   glNumber: optional(60),
   glAmount: z.number().int().min(0).max(100_000_000_00).nullish(),
+  // "Next refill" (29 Nov, decision 17): the day their medicines run out, and a note.
+  nextRefill: z.object({ on: date, note: optional(200) }).nullish(),
   relief: z
     .object({
       kind: z.enum(["senior", "pwd"], { error: "Pick senior citizen or PWD." }),
@@ -148,10 +157,25 @@ const ACTIONS: readonly OrderAction[] = [
   "take_back",
   "restore",
   "answer",
+  // The MedRep's own order back while it waits for Management (29 Nov, decision 13).
+  "withdraw",
 ];
 
 export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
-  for (const path of ["/api/orders/*", "/api/papers/*"]) app.use(path, signedIn);
+  for (const path of ["/api/orders/*", "/api/papers/*", "/api/my/next-refills"]) app.use(path, signedIn);
+
+  // Next refills (29 Nov, decision 17): whose refill day was set by hand, the soonest first, on the
+  // same list as Customers to call (whoever sold the last order, decision 9).
+  app.get("/api/my/next-refills", async (c) =>
+    c.json(
+      await nextRefills(db, c.get("me"), {
+        kind: c.req.query("kind"),
+        area: Number(c.req.query("area")) || undefined,
+        // One seller's own list (the head's "Own line" row, 29 Nov).
+        seller: Number(c.req.query("seller")) || undefined,
+      }),
+    ),
+  );
 
   app.get("/api/orders", async (c) => {
     const query = c.req.query();
@@ -198,7 +222,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   );
   app.get("/api/orders/kpis", async (c) =>
     c.json(
-      await myKpis(db, c.get("me"), { period: c.req.query("period"), day: c.req.query("day") }),
+      await myKpis(db, c.get("me"), { period: c.req.query("period"), day: c.req.query("day"), month: c.req.query("month") }),
     ),
   );
   app.get("/api/orders/mine", async (c) =>
@@ -207,7 +231,13 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         stage: c.req.query("stage"),
         page: Number(c.req.query("page")) || 1,
         seat: Number(c.req.query("seat")) || undefined,
+        person: Number(c.req.query("person")) || undefined,
         division: c.req.query("division") || undefined,
+        from: c.req.query("from") || undefined,
+        to: c.req.query("to") || undefined,
+        statuses: c.req.query("statuses") || undefined,
+        own: c.req.query("own") === "1",
+        cod: c.req.query("cod") === "1",
       }),
     ),
   );
@@ -218,6 +248,10 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   app.get("/api/orders/for", async (c) =>
     c.json(await orderForList(db, c.get("me"), Number(c.req.query("customerId")) || null)),
   );
+  // What a new order for the customer starts with: their last order, the reader's usual terms (29 Nov).
+  app.get("/api/orders/usual", async (c) =>
+    c.json(await orderUsual(db, c.get("me"), Number(c.req.query("customerId")) || null)),
+  );
   app.get("/api/orders/queue", async (c) =>
     c.json({ orders: await approvalQueue(db, c.get("me")) }),
   );
@@ -227,10 +261,19 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   app.get("/api/orders/:id/prices", async (c) =>
     c.json(await orderPrices(db, c.get("me"), idParam(c))),
   );
+  // The customer's orders (on their number, for a patient), for the order page's bar.
+  app.get("/api/orders/:id/history", async (c) =>
+    c.json(await orderHistory(db, c.get("me"), idParam(c))),
+  );
   salesOrderRoutes(app, db);
 
   app.post("/api/orders", async (c) => {
     allow(c.get("me"), ORDER_PLACE_ROLES, "place an order");
+    // PAP is a way orders come, by a guarantee letter (Aryan, 29 Nov: "Fhaye can't place orders:
+    // she is only a way to bring letter orders"): her letter order is placed from its PAP case
+    // (online/service.ts), never a plain order here.
+    if (isPapRep(c.get("me")))
+      throw new Refusal(403, "forbidden", "PAP brings orders by a guarantee letter: start a PAP case.");
     const { visitId, ...input } = await readBody(
       c,
       orderInput.extend({ visitId: z.number().int().positive().nullish() }),
@@ -392,6 +435,15 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     await checkPapers(db, c.get("me"), idParam(c), input.ok);
     return c.json({ ok: true });
   });
+  // Finance's "Send on the N with nothing found", one order of them at a time (29 Nov, R5): sent on
+  // to Dispatch as Finance's own "Check & send to Dispatch" sends it, only when nothing is found on
+  // any of Finance's checks, its papers too; one with something found is refused, to be opened.
+  app.post("/api/orders/:id/send-on", async (c) => {
+    await refuseIfFoundAtFinance(db, c.get("me"), idParam(c));
+    const done = await makeInvoice(db, c.get("me"), idParam(c), {});
+    void tellCustomer(db, c.get("me"), idParam(c), "confirmed");
+    return c.json(done);
+  });
   app.post("/api/orders/:id/:action", async (c) => {
     const action = c.req.param("action") as OrderAction;
     if (!ACTIONS.includes(action))
@@ -407,16 +459,20 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         stock: z.boolean().optional(),
         // Taking it off hold: the step it goes on from (Management may pick an earlier one).
         to: z.enum(["pending_approval", "finance_check", "ready_for_invoice", "ready_for_dispatch", "packing", "shipped"]).optional(),
+        // Where the page showed it: refused when it has moved on since (29 Nov, the re-check).
+        seen: z.string().max(40).optional(),
       }),
     );
     const before = await actOnOrder(db, c.get("me"), idParam(c), action, input);
-    // A cancelled order frees what it promised: someone waiting may now be covered.
-    if (action === "cancel")
+    // A cancelled order frees what it promised: someone waiting may now be covered. A withdrawn one
+    // is cancelled too, and told as a cancel (29 Nov, decision 13).
+    const told: OrderAction = action === "withdraw" ? "cancel" : action;
+    if (told === "cancel")
       await tellSafely(async () => {
         await tellStockBack(db);
       });
     await tellSafely(() =>
-      tellAboutOrder(db, c.get("me"), idParam(c), action, input.reason ?? null, before),
+      tellAboutOrder(db, c.get("me"), idParam(c), told, input.reason ?? null, before),
     );
     // Whatever the step was, the customer hears the newest one once (approved straight through, sent out…).
     void tellCustomer(db, c.get("me"), idParam(c));

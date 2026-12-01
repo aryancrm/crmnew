@@ -8,7 +8,7 @@
 import type { SalesOrderDoc } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api } from "../api";
 import { dayLabel, PageState } from "../ui";
 import { CompanyBlock, DocLines, MetaRows, php, plain, RecordBar, TotalRow, taxRows, ZohoPaper } from "./sales-order";
@@ -43,17 +43,12 @@ export function CustomerPoPage() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <RecordBar title={`Purchase order · ${order.code}`}>
-        <Link
-          to={`/orders/${order.id}`}
-          className="inline-flex h-8 items-center rounded-[10px] px-2.5 text-[13px] font-semibold text-slate-600 hover:bg-head hover:text-ink"
-        >
-          Back to the order
-        </Link>
-      </RecordBar>
+      <RecordBar title={`Purchase order · ${order.code}`} back={{ to: `/orders/${order.id}`, label: "Back to the order" }} />
+      {/* The order's own words for where the photo goes (29 Nov, the walk: it said "Documents" while
+          the order page says "Papers"). */}
       <p className="mx-auto w-full max-w-[800px] text-[13px] text-slate-600 print:hidden">
         Print it (or save it as a PDF), let the customer sign and stamp it, then take its photo on
-        the order: Documents → Customer's PO → Add photo.
+        the order: Papers → Customer's PO → Add photo.
       </p>
 
       <ZohoPaper ribbon="">

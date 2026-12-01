@@ -11,6 +11,7 @@ import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { Me, PersonReport } from "../types";
+import { NOT_CASH } from "../finance/rules";
 
 export const PERSON_PARTS: { key: string; label: string }[] = [
   { key: "orders", label: "Orders placed" },
@@ -119,7 +120,10 @@ export async function personReport(
             json_build_array(to_char(y.paid_on, 'YYYY-MM-DD'), i.code, c.name, initcap(y.method), by.name, y.amount::bigint) as cells
           from payment y join invoice i on i.id = y.invoice_id join sales_order o on o.id = i.order_id
             join customer c on c.id = i.customer_id join person by on by.id = y.by_person
-          where o.medrep_id = ${id} and y.active and ${days(sql`y.paid_on`)} order by y.paid_on desc, y.id desc`,
+          -- Money that came in, as Money received's "Money in" (29 Nov, R6): not points, tax withheld, a
+          -- customer's credit used or a rest let go.
+          where o.medrep_id = ${id} and y.active and y.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})
+            and ${days(sql`y.paid_on`)} order by y.paid_on desc, y.id desc`,
         (list) => [
           { label: "Payments", value: list.length },
           { label: "Received on their orders", value: sum(list, 5), money: true },

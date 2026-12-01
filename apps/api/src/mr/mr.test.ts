@@ -14,7 +14,8 @@ import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemoInventory } from "../inventory/seed";
 import { seedDemo } from "../seed";
-import type { FieldReport, Me } from "../types";
+import { holidaysOf } from "../hr/holidays";
+import type { FieldReport, Me, MyScore } from "../types";
 import type {
   ClientList,
   ClientPage,
@@ -100,6 +101,26 @@ beforeAll(async () => {
 });
 
 describe("who works the field", () => {
+  it("names the team lead with their title (29 Nov)", async () => {
+    const me = await read<MrMe>("ryan", "/api/mr/me");
+    const [lead] = await rows<{ title: string | null }>(db, sql`select title from person where id = ${me.lead?.id ?? 0}`);
+    expect(me.lead?.title ?? null).toBe(lead?.title ?? null);
+  });
+
+  it("lists the person's own holidays, the national ones and their town's, as attendance counts them (29 Nov)", async () => {
+    const year = today().slice(0, 4);
+    const listed = await read<{ rows: { day: string; name: string; local: boolean }[] }>("ryan", `/api/mr/holidays?year=${year}`);
+    const ryan = ids.ryan as number;
+    const own = (await holidaysOf(db, [ryan], `${year}-01-01`, `${year}-12-31`)).get(ryan) ?? new Map();
+    expect(listed.rows.map((one) => one.day)).toEqual([...own.keys()].sort());
+    // The tour plan marks the same days, none of them a working day.
+    const month = today().slice(0, 7);
+    const plan = await read<PlanMonth>("ryan", `/api/mr/plan?month=${month}`);
+    const marked = plan.days.filter((one) => one.holiday).map((one) => one.day);
+    expect(marked).toEqual([...own.keys()].filter((day) => day.startsWith(month)).sort());
+    expect(plan.days.filter((one) => one.holiday && one.work)).toEqual([]);
+  });
+
   it("follows the company's own tree: the MedRep, their team lead, the head, the CEO", async () => {
     const ryan = await read<MrMe>("ryan", "/api/mr/me");
     expect(ryan.access).toBe("mr");
@@ -116,7 +137,7 @@ describe("who works the field", () => {
 
 describe("customers on the field's lists", () => {
   it("shows the customers the MedRep looks after as KOLs, hospitals and KBLs, a new one added on the CRM's own form", async () => {
-    const added = await ok("ryan", "/api/customers", { kind: "doctor", name: "Dr. Ana Lim", city: "Pasay", specialty: "Cardiology" });
+    const added = await ok("ryan", "/api/customers", { kind: "doctor", name: "Dr. Ana Lim", city: "Pasay", specialty: "Cardiology", licenceNo: "0567003" });
     customers.doctor2 = added.id as number;
     const kols = await read<ClientList>("ryan", "/api/mr/clients?kind=doctor");
     expect(kols.rows.map((one) => one.name)).toEqual(["Dr. Ana Lim", "Dr. Marco Reyes"]);
@@ -194,6 +215,9 @@ describe("the MedRep's day", () => {
     expect(home.day?.workType).toBe("hq");
     expect(home.counts.planned).toBe(4);
     expect(home.tiles.doctors).toBe(2);
+    // Each tile's number is the list it opens: All my customers' own tab (29 Nov, the walk: 7 against 4).
+    for (const [tile, kind] of [["doctors", "doctor"], ["hospitals", "hospital"], ["firms", "firm"]] as const)
+      expect(home.tiles[tile], tile).toBe((await read<ClientList>("ryan", `/api/mr/clients?kind=${kind}`)).counts.mine);
     // My day lists today's visits of every kind together (where are you going now?).
     expect(home.visits.map((one) => one.id).sort()).toEqual(Object.values(visits).sort());
     // The day's town comes from the country's list: "Makati City", "City of Makati" and "Makati" are one town.
@@ -277,6 +301,9 @@ describe("the MedRep's day", () => {
     expect(page.visit.call?.met).toEqual(["Pharmacy head"]);
     expect(page.draft).toBeNull();
     expect(page.visit.changes.map((one) => one.what)).toContain("closed");
+    // The picker says the month's visits (it said 0 whatever was done, 29 Nov): his own, closed.
+    const pick = await read<ClientList["rows"]>("ryan", "/api/mr/clients/pick?kind=hospital");
+    expect(pick.find((one) => one.id === customers.hospital)?.visitsThisMonth).toBe(1);
     // The customer's field page shows the order.
     const client = await read<ClientPage>("ryan", `/api/mr/clients/${customers.hospital}`);
     expect(client.orders.map((one) => one.id)).toContain(orderId);
@@ -334,6 +361,14 @@ describe("the MedRep's day", () => {
     );
     expect(out?.n).toBe(1);
     expect((await send("ryan", "/api/mr/day/break", { on: true })).status).toBe(409);
+    // Once the day is closed, a visit goes on another day, never on today (29 Nov, the walk: one was
+    // added to the closed day and could not be started).
+    const late = await send("ryan", "/api/mr/visits", { day: today(), customerIds: [customers.firm], why: "They called me" });
+    expect(late.status).toBe(409);
+    const tomorrow = await ok("ryan", "/api/mr/visits", { day: addDays(today(), 1), customerIds: [customers.firm] });
+    const moved = await send("ryan", `/api/mr/visits/${(tomorrow.ids as number[])[0]}/move`, { day: today() });
+    expect(moved.status).toBe(409);
+    await ok("ryan", `/api/mr/visits/${(tomorrow.ids as number[])[0]}/skip`, { reason: "rescheduled", note: "Only to test the closed day" });
   });
 });
 
@@ -390,6 +425,21 @@ describe("up the line", () => {
     const list = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=hospital`);
     expect(list.rows.map((one) => one.id).sort()).toEqual([visits.hospital, visits.hospital2].sort());
   });
+
+  it("lists every kind's visits together on the All tab, the three tabs added up (28 Nov)", async () => {
+    const all = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=all`);
+    expect(all.kind).toBe("all");
+    expect(all.rows.length).toBe(all.counts.doctor + all.counts.hospital + all.counts.firm);
+    expect(all.rows.map((one) => one.id)).toEqual(expect.arrayContaining([visits.doctor, visits.hospital, visits.hospital2]));
+    for (const kind of ["doctor", "hospital", "firm"] as const) {
+      const tab = await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}&kind=${kind}`);
+      expect(tab.counts).toEqual(all.counts);
+      expect(tab.rows.length).toBe(all.counts[kind]);
+      expect(all.rows.map((one) => one.id)).toEqual(expect.arrayContaining(tab.rows.map((one) => one.id)));
+    }
+    // With no kind asked, the list is still the doctors', as before.
+    expect((await read<VisitList>("vanessa", `/api/mr/visits?person=${ids.ryan}`)).kind).toBe("doctor");
+  });
 });
 
 describe("expenses", () => {
@@ -416,13 +466,39 @@ describe("expenses", () => {
     await ok("daniel", `/api/mr/expenses/${snack.id}/decide`, { approve: true, amount: 450 });
     expect((await send("daniel", `/api/mr/expenses/${perDiem.id}/decide`, { approve: false })).status).toBe(400);
     await ok("daniel", `/api/mr/expenses/${perDiem.id}/decide`, { approve: false, note: "No rate yet" });
-    expect((await read<ExpenseMonth>("ryan", "/api/mr/expenses")).totals.approved).toBe(45_000);
+    const decided = await read<ExpenseMonth>("ryan", "/api/mr/expenses");
+    expect(decided.totals.approved).toBe(45_000);
+    // The rejected per diem is no longer claimed: it shows apart (29 Nov, the walk: ₱350 "claimed"
+    // counted ₱200 rejected), on the month, My day's tile and the day report alike.
+    expect(decided.totals.claimed).toBe(50_000);
+    expect(decided.totals.rejected).toBe(30_000);
+    expect((await read<MrHome>("ryan", "/api/mr/home")).tiles.claimed).toBe(50_000);
+    const day = await read<DayReport>("ryan", "/api/mr/day/report");
+    expect(day.expenses).toMatchObject({ claimed: 50_000, rejected: 30_000 });
     // The CRM's own visits report spends what was approved.
     const report = await read<FieldReport>("daniel", `/api/field/report?from=${today()}&to=${today()}`);
     expect(report.people.find((one) => one.personId === ids.ryan)?.spent).toBe(45_000);
     // The rates are the company's: Management or the Admin, not a team lead.
     expect((await send("daniel", "/api/mr/expenses/rates", { rates: [{ workType: "hq", perDiem: 250, ta: 150 }] })).status).toBe(403);
     await ok("sarla", "/api/mr/expenses/rates", { rates: [{ workType: "hq", perDiem: 250, ta: 150 }] });
+  });
+
+  it("offers no MedRep the Country Mentor head; a lead keeps it, and an expense already filed under it stays (29 Nov, decision 14)", async () => {
+    const heads = (await read<ExpenseMonth>("ryan", "/api/mr/expenses")).heads;
+    expect(heads.find((one) => one.code === "country_mentor")).toMatchObject({ name: "Country Mentor", offered: false });
+    expect(heads.find((one) => one.code === "er_meals")?.offered).toBe(true);
+    const refused = await form("ryan", "/api/mr/expenses", { day: today(), head: "country_mentor", amount: "300" }, BILL);
+    expect(refused.status).toBe(400);
+    // The team lead's list keeps it, and a lead may file under it.
+    expect((await read<ExpenseMonth>("daniel", "/api/mr/expenses")).heads.find((one) => one.code === "country_mentor")?.offered).toBe(true);
+    const filed = await form("daniel", "/api/mr/expenses", { day: today(), head: "country_mentor", amount: "300" }, BILL);
+    expect(filed.status, await filed.clone().text()).toBe(200);
+    // A MedRep's expense filed under it before keeps its head and its name.
+    await db.execute(
+      sql`insert into field_expense (person_id, day, head, amount, status) values (${ids.ryan}, ${today()}::date, 'country_mentor', 12300, 'pending')`,
+    );
+    const mine = await read<ExpenseMonth>("ryan", "/api/mr/expenses");
+    expect(mine.rows.find((one) => one.head === "country_mentor")).toMatchObject({ headName: "Country Mentor", claimed: 12300 });
   });
 });
 
@@ -435,8 +511,15 @@ describe("the tour plan", () => {
     const visitId = (added.ids as number[])[0] as number;
     await ok("ryan", "/api/mr/plan/send", { month: nextMonth });
     expect((await send("ryan", "/api/mr/plan/send", { month: nextMonth })).status).toBe(409);
+    // Team today's "Tour plans to approve" opens on the month of the plan waiting.
+    expect((await read<TeamToday>("daniel", "/api/mr/team")).waiting).toMatchObject({ plans: 1, plansMonth: nextMonth });
     const team = await read<{ people: { id: number; status: string | null }[] }>("daniel", `/api/mr/plan/team?month=${nextMonth}`);
     expect(team.people.find((one) => one.id === ids.ryan)?.status).toBe("sent");
+    // With no month asked, it opens on the month a plan waits in (29 Nov, the walk: it opened on
+    // November with nothing waiting), and says which months wait.
+    const opened = await read<{ month: string; waiting: { month: string; n: number }[] }>("daniel", "/api/mr/plan/team");
+    expect(opened.month).toBe(nextMonth);
+    expect(opened.waiting).toEqual([{ month: nextMonth, n: 1 }]);
     const sent = await read<PlanMonth>("daniel", `/api/mr/plan?person=${ids.ryan}&month=${nextMonth}`);
     expect(sent.plan.status).toBe("sent");
     expect(sent.can.decide).toBe(true);
@@ -454,5 +537,128 @@ describe("the tour plan", () => {
     expect((await send("naresh", `/api/mr/deviations/${waiting.rows[0]?.id}`, { approve: true })).status).toBe(403);
     await ok("daniel", `/api/mr/deviations/${waiting.rows[0]?.id}`, { approve: true });
     expect((await read<{ rows: unknown[] }>("daniel", "/api/mr/deviations")).rows).toHaveLength(0);
+  });
+});
+
+// Last, as it adds a call of the team lead's own today.
+describe("Team today counts as its list of people does", () => {
+  it("counts the one looking's own calls as their own line; the head above counts them too", async () => {
+    const before = await read<TeamToday>("daniel", "/api/mr/team");
+    expect(before.people.map((one) => one.id)).not.toContain(ids.daniel);
+    // The team lead closes a call of his own today: his own line (Aryan, 28 Nov: "His own line":
+    // a lead or head who goes to the field himself is counted with his team, as himself).
+    const [own] = await rows<{ id: number }>(
+      db,
+      sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
+        values (${ids.daniel}, ${customers.firm}, ${today()}::date, 'done', now(), now(), ${ids.daniel}) returning id::int as id`,
+    );
+    const lead = await read<TeamToday>("daniel", "/api/mr/team");
+    expect(lead.people.find((one) => one.id === ids.daniel)).toMatchObject({ done: 1 });
+    expect(lead.closed.today).toBe(before.closed.today + 1);
+    expect(lead.champions.map((one) => one.id)).toContain(ids.daniel);
+    expect(lead.feed.filter((one) => one.visitId === own?.id).map((one) => one.personId)).toEqual([ids.daniel, ids.daniel]);
+    // The head above him counts it: he is one of her team.
+    const head = await read<TeamToday>("vanessa", "/api/mr/team");
+    expect(head.champions.map((one) => one.id)).toContain(ids.daniel);
+    expect(head.feed.filter((one) => one.visitId === own?.id).map((one) => one.personId)).toEqual([ids.daniel, ids.daniel]);
+  });
+});
+
+describe("working with", () => {
+  it("offers a head everyone under them and a MedRep the leads above; the head's own visit beside one of them counts a day", async () => {
+    // Vanessa heads Daniel, who leads Ryan: Ryan reports to Daniel, not to her (28 Nov: Javed's
+    // list had the other heads and none of his MedReps).
+    const head = await read<MrHome>("vanessa", "/api/mr/home");
+    expect(head.partners.map((one) => one.id)).toEqual(expect.arrayContaining([ids.daniel, ids.ryan]));
+    const rep = await read<MrHome>("ryan", "/api/mr/home");
+    // The leads above first, the nearest first.
+    expect(rep.partners.slice(0, 2).map((one) => one.id)).toEqual([ids.daniel, ids.vanessa]);
+    expect(rep.partners.map((one) => one.id)).not.toContain(ids.ryan);
+
+    // She rides with Ryan and says so on her own visit: a day beside her people on her card.
+    const joint = async () => (await read<MyScore>("vanessa", "/api/scores")).card?.kpis.find((one) => one.key === "joint")?.value ?? 0;
+    const before = await joint();
+    await db.execute(
+      sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by, working_with)
+        values (${ids.vanessa}, ${customers.hospital}, ${today()}::date, 'done', now(), now(), ${ids.vanessa}, array[${ids.ryan}]::bigint[])`,
+    );
+    expect(await joint()).toBe(before + 1);
+  });
+});
+
+// 28 Nov, the walk on Javed's screens: Team today's Customers counted Mary Jane's Online desk
+// patient. The Online desk works from the office, no towns, no visits (PLAN 32).
+describe("the field's customers", () => {
+  it("leave out the Online desk's: a customer of an Online desk HQ in the team is the office's", async () => {
+    const todayBefore = await read<TeamToday>("daniel", "/api/mr/team");
+    const listBefore = await read<ClientList>("daniel", "/api/mr/clients?scope=team");
+    // An Online desk HQ under Daniel, with a patient and a doctor of its own.
+    const [area] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name) values ((select id from channel where code = 'ONLINE'), 'ONLINE | Field test desk')
+        returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into seat (unit_id, title, module, area_id, boss_id)
+        select s.unit_id, 'Online desk (test)', 'online', ${area?.id}, ${ids.daniel} from seat s
+          join seat_holder h on h.seat_id = s.id and h.kind = 'holder' and h.ends_on is null where h.person_id = ${ids.ryan} limit 1`,
+    );
+    for (const [name, kind] of [
+      ["Online Desk Patient", "patient"],
+      ["Dr. Online Desk", "doctor"],
+    ] as const)
+      await db.execute(sql`insert into customer (name, kind, area_id, added_by) values (${name}, ${kind}, ${area?.id}, ${ids.jane})`);
+    // Team today's counts and the team's list (and its count) are the field's alone.
+    expect((await read<TeamToday>("daniel", "/api/mr/team")).clients).toEqual(todayBefore.clients);
+    const list = await read<ClientList>("daniel", "/api/mr/clients?scope=team");
+    expect(list.rows.map((one) => one.name)).not.toEqual(expect.arrayContaining(["Online Desk Patient"]));
+    expect(list.rows.map((one) => one.name)).not.toEqual(expect.arrayContaining(["Dr. Online Desk"]));
+    expect(list.counts.team).toBe(listBefore.counts.team);
+    expect((await read<ClientList>("daniel", "/api/mr/clients?kind=doctor&scope=team")).rows.map((one) => one.name)).not.toContain(
+      "Dr. Online Desk",
+    );
+    // A field HQ's own customer still is.
+    expect(list.rows.map((one) => one.id)).toContain(customers.hospital);
+  });
+});
+
+// Last, as it adds a doctor of Ryan's own (the day's counts above don't count him).
+describe("All my customers' cards", () => {
+  it("counts a card's orders as the customer list does, shows and finds a doctor's PRC, counts phone calls as calls (29 Nov)", async () => {
+    const add = async (name: string, kind: string, licence: string | null = null) =>
+      (
+        await rows<{ id: number }>(
+          db,
+          sql`insert into customer (name, kind, city, added_by, licence_no) values (${name}, ${kind}, 'Pasay', ${ids.ryan}, ${licence})
+            returning id::int as id`,
+        )
+      )[0]?.id as number;
+    const doctor = await add("Dr. Card Count", "doctor", "7700888");
+    const patient = await add("Card Count Patient", "patient");
+    // He bought in October, in Zoho; a patient he sent ordered today here.
+    await db.execute(
+      sql`insert into past_order (zoho_id, code, customer_id, ordered_on, status, total, seller, source)
+        values ('SO-CARD-1', 'SO-CARD-1', ${doctor}, '2026-10-15'::date, 'confirmed', 50000, 'RX | CARD', 'Doctor order')`,
+    );
+    await db.execute(
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, source, doctor_id, submitted_at)
+        values (${patient}, ${ids.ryan}, ${ids.ryan}, 'pending_approval', 'cod', 7500, 'Patient order referred by doctor', ${doctor}, now())`,
+    );
+    const doctors = await read<ClientList>("ryan", "/api/mr/clients?kind=doctor");
+    const card = doctors.rows.find((one) => one.id === doctor);
+    expect(card).toMatchObject({ orders: 1, sent: 1, prc: "7700888" });
+    // His last order is the patient's, today (count both), not October's.
+    expect((card?.lastOrderAt ?? "").slice(0, 10) > "2026-10-15").toBe(true);
+    // Found by his PRC.
+    const found = await read<ClientList>("ryan", "/api/mr/clients?q=7700888");
+    expect(found.rows.map((one) => one.id)).toEqual([doctor]);
+    // A phone call logged on him counts in "calls in all" and shows in his call history.
+    const before = await read<ClientPage>("ryan", `/api/mr/clients/${doctor}`);
+    await ok("ryan", "/api/calls", { customerId: doctor, outcome: "reached", note: "Asked about the new pack" });
+    const after = await read<ClientPage>("ryan", `/api/mr/clients/${doctor}`);
+    expect(after.calls - before.calls).toBe(1);
+    expect(after.phoneCalls).toBe(1);
+    const history = await read<{ rows: unknown[]; phone: { outcome: string; note: string | null }[] }>("ryan", `/api/mr/clients/${doctor}/calls`);
+    expect(history.phone).toMatchObject([{ outcome: "reached", note: "Asked about the new pack" }]);
   });
 });

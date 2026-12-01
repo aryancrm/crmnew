@@ -14,7 +14,7 @@ import { seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { bytesOf, type IncomingFile, keepFile } from "../files/store";
 import { moneyOf } from "../finance/service";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -182,10 +182,15 @@ export async function addVisits(
   const objectives = checkObjectives(input.objectives, false);
   const why = clean(input.why) ?? null;
   return db.transaction(async (tx) => {
-    const [started] = await rows<{ n: number }>(
+    const [started] = await rows<{ n: number; closed: boolean }>(
       tx,
-      sql`select count(*)::int as n from field_day where person_id = ${me.id} and day = ${today}::date`,
+      sql`select count(*)::int as n, coalesce(bool_or(ended_at is not null), false) as closed
+        from field_day where person_id = ${me.id} and day = ${today}::date`,
     );
+    // Today's day closed (the day report sent): a visit added now can't be started today, so it
+    // goes on another day (29 Nov, the walk: one was added to the closed day and stayed open).
+    if (input.day === today && started?.closed)
+      throw new Refusal(409, "closed", "Today's day is closed (the day report is sent): add the visit to tomorrow.", "day");
     const onTheDay = input.day === today && Boolean(started?.n);
     const approved = await planApproved(tx, me.id, input.day);
     if ((onTheDay || approved) && !why) throw new Refusal(400, "invalid", "Say why this visit wasn't in the plan.", "why");
@@ -226,7 +231,7 @@ export async function checkIn(db: Database, me: Me, visitId: number, place?: str
       sql`select c.name from visit v join customer c on c.id = v.customer_id where v.person_id = ${me.id}
         and v.day = ${today}::date and v.status = 'planned' and v.checked_in_at is not null and v.id <> ${visit.id}`,
     );
-    if (busy) throw new Refusal(409, "invalid", `Close the call at ${busy.name} first.`);
+    if (busy) throw new Refusal(409, "invalid", `Close the visit at ${busy.name} first.`);
     const at = placeOf(place);
     const distance = at && visit.pin ? metresBetween(at, visit.pin) : null;
     await tx.execute(
@@ -262,7 +267,7 @@ export async function setVisitPlan(
 export async function saveDraft(db: Database, me: Me, visitId: number, draft: Record<string, unknown>): Promise<void> {
   await mustWork(db, me);
   const text = JSON.stringify(draft ?? {});
-  if (text.length > 60_000) throw new Refusal(400, "invalid", "The call is too long to keep.");
+  if (text.length > 60_000) throw new Refusal(400, "invalid", "The visit's form is too long to keep.");
   await db.transaction(async (tx) => {
     const visit = await ownOpen(tx, me, visitId);
     await tx.execute(sql`update visit set draft = ${text}::jsonb where id = ${visit.id}`);
@@ -332,9 +337,9 @@ export async function closeCall(
   const today = todayManila();
   if (!MEETINGS.includes(input.meeting)) throw new Refusal(400, "invalid", "Say whether you met them.", "meeting");
   const objectives = checkObjectives(input.objectives, true);
-  if (!OUTCOMES.includes(input.outcome)) throw new Refusal(400, "invalid", "Say what came of the call.", "outcome");
+  if (!OUTCOMES.includes(input.outcome)) throw new Refusal(400, "invalid", "Say what came of the visit.", "outcome");
   if (!PRODUCTIVES.includes(input.productive))
-    throw new Refusal(400, "invalid", "Say whether the call was productive (or not sure yet).", "productive");
+    throw new Refusal(400, "invalid", "Say whether the visit was productive (or not sure yet).", "productive");
   const met = input.meeting === "met";
   if (met && (!input.nature || !NATURES.includes(input.nature)))
     throw new Refusal(400, "invalid", "Say whether it was promotional, business or both.", "nature");
@@ -366,7 +371,7 @@ export async function closeCall(
   const place = placeOf(input.place);
   return db.transaction(async (tx) => {
     const visit = await ownOpen(tx, me, visitId);
-    if (!visit.checkedInAt) throw new Refusal(400, "invalid", "Press I'm here at the customer first, then close the call.");
+    if (!visit.checkedInAt) throw new Refusal(400, "invalid", "Press I'm here at the customer first, then close the visit.");
     const products = checkProducts(input.products ?? [], visit.kind);
     const call = checkDetails(input.call, visit.kind);
     if (products.length) {
@@ -383,7 +388,7 @@ export async function closeCall(
           where vo.visit_id = ${visit.id} and o.status <> 'cancelled'`,
       );
       if (!placed?.n)
-        throw new Refusal(400, "invalid", "Place the order first (Add order), or pick what else came of the call.", "outcome");
+        throw new Refusal(400, "invalid", "Place the order first (Add order), or pick what else came of the visit.", "outcome");
     }
     const distance = place && visit.pin ? metresBetween(place, visit.pin) : null;
     await tx.execute(
@@ -437,7 +442,7 @@ export async function skipVisit(db: Database, me: Me, visitId: number, input: { 
   const text = note ? `${MISS_WORDS[input.reason]}: ${note}` : MISS_WORDS[input.reason];
   await db.transaction(async (tx) => {
     const visit = await ownOpen(tx, me, visitId);
-    if (visit.checkedInAt) throw new Refusal(409, "invalid", "You are at the place: close the call (met or not) instead.");
+    if (visit.checkedInAt) throw new Refusal(409, "invalid", "You are at the place: close the visit (met or not) instead.");
     await tx.execute(sql`update visit set status = 'skipped', skip_reason = ${text} where id = ${visit.id}`);
     await tx.execute(sql`insert into visit_change (visit_id, what, note, by_person) values (${visit.id}, 'skipped', ${text}, ${me.id})`);
     if (await planApproved(tx, me.id, visit.day))
@@ -456,6 +461,14 @@ export async function moveVisit(db: Database, me: Me, visitId: number, input: { 
     const visit = await ownOpen(tx, me, visitId);
     if (visit.checkedInAt) throw new Refusal(409, "invalid", "Only a visit not started yet can move.");
     if (visit.day === input.day) return;
+    // Not onto today once today's day is closed: it could not be started (29 Nov).
+    if (input.day === today) {
+      const [closed] = await rows<{ id: number }>(
+        tx,
+        sql`select id::int as id from field_day where person_id = ${me.id} and day = ${today}::date and ended_at is not null`,
+      );
+      if (closed) throw new Refusal(409, "closed", "Today's day is closed (the day report is sent): move it to tomorrow.", "day");
+    }
     const approved = (await planApproved(tx, me.id, visit.day)) || (await planApproved(tx, me.id, input.day));
     if (approved && !why) throw new Refusal(400, "invalid", "Say why the visit moves (the plan is approved).", "why");
     const [clash] = await rows<{ id: number }>(
@@ -481,7 +494,7 @@ export async function reopenCall(db: Database, me: Me, visitId: number, note: st
   await db.transaction(async (tx) => {
     const visit = await lockVisit(tx, visitId);
     await mustDecideFor(tx, me, visit.personId);
-    if (visit.status !== "done") throw new Refusal(409, "invalid", "Only a closed call is reopened.");
+    if (visit.status !== "done") throw new Refusal(409, "invalid", "Only a closed visit is reopened.");
     await tx.execute(sql`update visit set status = 'planned', done_at = null where id = ${visit.id}`);
     await tx.execute(sql`insert into visit_change (visit_id, what, note, by_person) values (${visit.id}, 'reopened', ${why}, ${me.id})`);
     await notify(tx, {
@@ -507,7 +520,7 @@ export async function judgeCall(db: Database, me: Me, visitId: number, input: { 
       sql`update visit set productive = ${input.productive}, judged_by = ${me.id}, judged_at = now(), judge_note = ${note}
         where id = ${visit.id} and status = 'done' and productive = 'pending' returning id::int as id`,
     );
-    if (!changed.length) throw new Refusal(409, "invalid", "That call isn't waiting to be judged.");
+    if (!changed.length) throw new Refusal(409, "invalid", "That visit isn't waiting to be judged.");
     await tx.execute(
       sql`insert into visit_change (visit_id, what, note, by_person)
         values (${visit.id}, 'judged', ${`${input.productive === "yes" ? "Productive" : "Not productive"}${note ? `: ${note}` : ""}`}, ${me.id})`,
@@ -522,7 +535,7 @@ export async function pinFromVisit(db: Database, me: Me, visitId: number): Promi
     const visit = await lockVisit(tx, visitId);
     const [found] = await rows<{ place: string | null }>(tx, sql`select check_in_place as place from visit where id = ${visit.id}`);
     if (!found?.place) throw new Refusal(400, "invalid", "That check-in has no place to pin with.");
-    const own = visit.personId === me.id && !me.viewedBy;
+    const own = visit.personId === me.id && !lookingOnly(me);
     const boss = await mayDecideFor(tx, me, visit.personId);
     if (!own && !boss) throw new Refusal(403, "not_allowed", "Only the MR who checked in, or their team lead, pins it.");
     if (visit.pin && !boss) throw new Refusal(409, "taken", "This place is pinned already. Ask your team lead to move it.");
@@ -540,9 +553,9 @@ export async function addVisitFile(db: Database, me: Me, visitId: number, file: 
   return db.transaction(async (tx) => {
     const visit = await lockVisit(tx, visitId);
     if (visit.personId !== me.id) throw new Refusal(403, "not_allowed", "Only the person visiting adds photos.");
-    if (!visit.checkedInAt || visit.day !== todayManila()) throw new Refusal(409, "invalid", "Photos go on today's call, after I'm here.");
+    if (!visit.checkedInAt || visit.day !== todayManila()) throw new Refusal(409, "invalid", "Photos go on today's visit, after I'm here.");
     const [count] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from visit_file where visit_id = ${visit.id}`);
-    if ((count?.n ?? 0) >= 6) throw new Refusal(409, "invalid", "Six photos a call at most.", "file");
+    if ((count?.n ?? 0) >= 6) throw new Refusal(409, "invalid", "Six photos a visit at most.", "file");
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into visit_file (visit_id, name, mime, size, data, store_key, by_person)
@@ -576,7 +589,7 @@ export async function linkOrderToVisit(tx: Runner, me: Me, visitId: number, orde
   if (!order || order.customerId !== visit.customerId)
     throw new Refusal(400, "invalid", "The order is for another customer than the visit's.", "visitId");
   if (visit.day !== todayManila() || !(visit.checkedIn || visit.status === "done"))
-    throw new Refusal(409, "invalid", "An order joins today's call, after I'm here.", "visitId");
+    throw new Refusal(409, "invalid", "An order joins today's visit, after I'm here.", "visitId");
   await tx.execute(sql`insert into visit_order (order_id, visit_id) values (${orderId}, ${visitId}) on conflict (order_id) do nothing`);
 }
 
@@ -670,7 +683,7 @@ export async function visitPage(db: Database, me: Me, visitId: number): Promise<
     rows<{ n: number }>(db, sql`select coalesce(sum(qty), 0)::int as n from sample_stock where person_id = ${card.person.id}`),
     mayDecideFor(db, me, card.person.id),
   ]);
-  const work = card.person.id === me.id && (access === "mr" || access === "lead") && !me.viewedBy;
+  const work = card.person.id === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   const planned = card.status === "planned";
   const money = owed.get(customerId);
   const { clientFull, draft, ...rest } = card;
@@ -701,8 +714,8 @@ export async function visitPage(db: Database, me: Me, visitId: number): Promise<
   };
 }
 
-/** A person's visits on a day (today by default) or over a month, in one tab (KOLs · Hospitals ·
- *  KBLs); a lead picks one of the team, or the whole team (the team switch narrows it). */
+/** A person's visits on a day (today by default) or over a month, in one tab (All · KOLs ·
+ *  Hospitals · KBLs); a lead picks one of the team, or the whole team (the team switch narrows it). */
 export async function visitList(
   db: Database,
   me: Me,
@@ -714,8 +727,12 @@ export async function visitList(
   const everyone = access !== "mr" && (asked.person === "all" || (!asked.person && access === "viewer"));
   const personId = everyone ? null : Number(asked.person) || me.id;
   if (personId !== null) await mustSee(db, me, personId);
-  const kind = (CLIENT_KINDS as string[]).includes(asked.kind ?? "") ? (asked.kind as ClientKind) : "doctor";
-  const kinds = kind === "firm" ? sql`('drugstore', 'distributor')` : kind === "doctor" ? sql`('doctor')` : sql`('hospital')`;
+  // "all": every kind the field visits, in one list (28 Nov, the flow: the Home's "Visits closed 3"
+  // opened the doctors only, 2 of the 3); its rows are the three tabs' counts added up.
+  const kind: ClientKind | "all" =
+    asked.kind === "all" ? "all" : (CLIENT_KINDS as string[]).includes(asked.kind ?? "") ? (asked.kind as ClientKind) : "doctor";
+  const kinds =
+    kind === "all" ? FIELD_KINDS : kind === "firm" ? sql`('drugstore', 'distributor')` : kind === "doctor" ? sql`('doctor')` : sql`('hospital')`;
   const month = asked.month && MONTH.test(asked.month) ? asked.month : null;
   const day = month ? null : asked.day && DAY.test(asked.day) ? asked.day : today;
   const when = month
@@ -763,6 +780,6 @@ export async function visitList(
     states,
     rows: all,
     people,
-    can: { work: personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy },
+    can: { work: personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me) },
   };
 }

@@ -79,6 +79,11 @@ export const span = (minutes: number) =>
       ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
       : `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 
+/** Finance's one-press reasons for a hold (29 Nov, the re-check): the first is the hold for the
+ *  missing proof, which the proof ends by itself (the API's proofHold: no proof on the order when
+ *  held, and the reason speaks of the proof); any other stays until Finance lifts it. */
+export const FINANCE_HOLDS = ["No proof of payment yet", "Not in the bank yet", "The amount doesn't match"];
+
 /** Runs one of an order's buttons and re-reads every order screen. */
 export function useOrderAction() {
   const queries = useQueryClient();
@@ -93,6 +98,8 @@ export function useOrderAction() {
       stock?: boolean;
       /** Taking it off hold: the step it goes on from. */
       to?: OrderStatus;
+      /** Where this page showed the order: the server refuses if it has moved on since (29 Nov). */
+      seen?: OrderStatus;
     } = {},
   ) {
     const done = await action.run(async () => {
@@ -131,6 +138,12 @@ const WHY: Partial<Record<OrderAction, { title: string; button: string; hint: st
     button: "Cancel order",
     hint: "It stops for good and is kept. Management can bring it back later (Restore) while no money was given back on it.",
   },
+  // The MedRep's own order back before Management acts on it (Aryan, 29 Nov, decision 13).
+  withdraw: {
+    title: "Withdraw your order",
+    button: "Withdraw",
+    hint: "Management hasn't acted on it yet: it leaves their queue and is cancelled with your reason. Nothing is deleted: it stays under your cancelled orders. To order again, place a new one.",
+  },
   resume: {
     title: "Take off hold",
     button: "Take off hold",
@@ -165,6 +178,8 @@ export function ReasonDialog({
   what,
   initial = "",
   financeHold = false,
+  seller = null,
+  seen,
   choices = [],
   presets = [],
   onClose,
@@ -176,8 +191,13 @@ export function ReasonDialog({
   choices?: { status: OrderStatus; label: string }[];
   /** A reason already written (holding for money owed). */
   initial?: string;
-  /** Finance holds it: screenshots (the bank, the slip) go with the reason, for the MedRep. */
+  /** Finance holds it: screenshots (the bank, the slip) go with the reason, for the seller. */
   financeHold?: boolean;
+  /** Who sold it (a MedRep, or the Online desk's agent): whom Finance's screenshots go to, and to
+   *  whom a send-back goes. */
+  seller?: string | null;
+  /** Where the page showed the order: the server refuses if it has moved on since (29 Nov). */
+  seen?: OrderStatus;
   /** Reasons to pick with one press (Dispatch's hold, the hub's list); anything else is typed. */
   presets?: string[];
   onClose: () => void;
@@ -188,12 +208,22 @@ export function ReasonDialog({
   const [shotProblem, setShotProblem] = useState<string | null>(null);
   const order = useOrderAction();
   const queries = useQueryClient();
-  const words = WHY[what];
-  if (!words) return null;
+  const known = WHY[what];
+  if (!known) return null;
+  // A send-back goes to whoever sold it, named (29 Nov, the re-check: "Send back to the MedRep" on an
+  // Online desk agent's order).
+  const words =
+    what === "send_back" && seller
+      ? {
+          ...known,
+          title: `Send back to ${seller}`,
+          hint: `The order returns to ${seller} as a draft with your reason, to fix and place again.`,
+        }
+      : known;
   const withShots = financeHold && what === "hold";
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!(await order.act(orderId, what, { reason, ...(to ? { to } : {}) }))) return;
+    if (!(await order.act(orderId, what, { reason, ...(to ? { to } : {}), ...(seen ? { seen } : {}) }))) return;
     if (withShots && shots.length) {
       const failed: string[] = [];
       for (const shot of shots) {
@@ -268,6 +298,12 @@ export function ReasonDialog({
               className={`${INPUT} min-h-24`}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              // The words typed go after what the window starts with ("RX & documents: "), never
+              // before it (29 Nov, the re-check: 2MG-500074 read "…unchanged.RX & documents:").
+              onFocus={(event) => {
+                const end = event.currentTarget.value.length;
+                event.currentTarget.setSelectionRange(end, end);
+              }}
               autoFocus
             />
             </>
@@ -276,7 +312,9 @@ export function ReasonDialog({
         {withShots && (
           <div className="flex flex-col gap-1.5">
             <div className="text-xs font-medium text-slate-600">
-              Screenshots for the MedRep (up to 5)
+              {/* Whoever sold it gets them, a MedRep or the Online desk's agent (29 Nov, the full
+                  check: "for the MedRep" on an Online desk order). */}
+              Screenshots for {seller ? `${seller}, who sold it` : "the seller"} (up to 5)
             </div>
             {shots.length > 0 && (
               <ul className="flex flex-col gap-1 text-[13px]">
@@ -339,7 +377,18 @@ export function ReasonDialog({
 }
 
 /** The orders table with its search and filters. The filters live in the address. */
-export function OrdersTable({ title }: { title: string }) {
+export function OrdersTable({
+  title,
+  keep = [],
+  // A seller: a MedRep, the Online desk or PAP (29 Nov, the review).
+  sellerLabel = "Seller",
+}: {
+  title: string;
+  /** Parts of the address Clear filters keeps (the Online desk's tab, ?desk=1). */
+  keep?: string[];
+  /** What the seller's column is called (the Online desk's "Sold by"). */
+  sellerLabel?: string;
+}) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [typed, setTyped] = useState(params.get("q") ?? "");
@@ -403,7 +452,7 @@ export function OrdersTable({ title }: { title: string }) {
           />
           <input
             aria-label="Search orders"
-            placeholder="Search order, customer or MedRep"
+            placeholder="Search order, customer or seller"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             className="field pl-9"
@@ -429,7 +478,7 @@ export function OrdersTable({ title }: { title: string }) {
             value={params.get("medrep") ?? ""}
             onChange={(event) => set({ medrep: event.target.value })}
           >
-            <option value="">All MedReps</option>
+            <option value="">Every seller</option>
             {data.medreps.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}
@@ -460,7 +509,12 @@ export function OrdersTable({ title }: { title: string }) {
             variant="quiet"
             onClick={() => {
               setTyped("");
-              setParams({}, { replace: true });
+              const kept = new URLSearchParams();
+              for (const key of keep) {
+                const value = params.get(key);
+                if (value) kept.set(key, value);
+              }
+              setParams(kept, { replace: true });
             }}
           >
             Clear filters
@@ -482,7 +536,7 @@ export function OrdersTable({ title }: { title: string }) {
               <tr>
                 <th>Order ID</th>
                 <th>Customer</th>
-                <th>MedRep</th>
+                <th>{sellerLabel}</th>
                 <th>Status</th>
                 <th className="num">Total</th>
                 <th>Date</th>

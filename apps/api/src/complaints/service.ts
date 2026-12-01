@@ -3,14 +3,17 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
 import type { ComplaintInput, ComplaintKind, ComplaintList, Me, Role } from "../types";
 
-/** Who handles complaints; everyone else sees the ones they reported. */
-export const COMPLAINT_ROLES: readonly Role[] = ["regulatory", "management", "ceo", "admin"];
+/** Who handles complaints: Regulatory and Management (PLAN 35: the CEO looks; the Admin acts only
+ *  through an account). Everyone else sees the ones they reported. */
+export const COMPLAINT_ROLES: readonly Role[] = ["regulatory", "management"];
+/** Who sees every complaint: those who handle them, the CEO and the Admin. */
+const COMPLAINT_READ_ROLES: readonly Role[] = [...COMPLAINT_ROLES, "ceo", "admin"];
 const KINDS: ComplaintKind[] = ["quality", "side_effect", "delivery", "service", "other"];
 export const COMPLAINT_KIND_LABEL: Record<ComplaintKind, string> = {
   quality: "Product quality",
@@ -27,7 +30,7 @@ async function log(tx: Runner, id: number, me: Me, message: string) {
 }
 
 export async function reportComplaint(db: Database, me: Me, input: ComplaintInput): Promise<{ id: number; code: string }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Report it from your own login.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Report it from your own login.");
   if (!KINDS.includes(input.kind)) throw new Refusal(400, "invalid", "Pick what it is about.", "kind");
   const description = input.description?.trim();
   if (!description || description.length < 10) throw new Refusal(400, "invalid", "Say what happened (a few words at least).", "description");
@@ -120,14 +123,14 @@ export async function updateComplaint(
 }
 
 export async function listComplaints(db: Database, me: Me, asked: { view?: string | null }): Promise<ComplaintList> {
-  const all = COMPLAINT_ROLES.includes(me.role);
+  const all = COMPLAINT_READ_ROLES.includes(me.role);
   const today = todayManila();
   const view = asked.view === "closed" ? "closed" : asked.view === "all" ? "all" : "open";
   const found = await rows<Omit<ComplaintList["rows"][number], "kindLabel" | "late">>(
     db,
     sql`select k.id::int as id, k.code, k.kind, k.serious, k.status, k.description, to_char(k.received_on, 'YYYY-MM-DD') as "receivedOn",
         to_char(k.due_on, 'YYYY-MM-DD') as "dueOn", c.id::int as "customerId", c.name as customer, k.patient_name as "patientName",
-        m.name || coalesce(' ' || m.strength, '') as medicine, k.batch_no as "batchNo", o.id::int as "orderId", o.code as "orderCode",
+        medicine_label(m.name, m.strength) as medicine, k.batch_no as "batchNo", o.id::int as "orderId", o.code as "orderCode",
         r.name as "reportedBy", ow.name as owner, k.owner_id::int as "ownerId", k.fda_ref as "fdaRef", k.outcome,
         coalesce((select json_agg(json_build_object('at', e.at::text, 'message', e.message) order by e.at) from complaint_event e where e.complaint_id = k.id), '[]'::json) as events
       from complaint k join person r on r.id = k.reported_by left join person ow on ow.id = k.owner_id
@@ -146,6 +149,6 @@ export async function listComplaints(db: Database, me: Me, asked: { view?: strin
     view,
     rows: found.map((row) => ({ ...row, kindLabel: COMPLAINT_KIND_LABEL[row.kind], late: row.status !== "closed" && row.dueOn < today })),
     counts: counts ?? { open: 0, late: 0, serious: 0 },
-    can: { handle: all },
+    can: { handle: COMPLAINT_ROLES.includes(me.role) },
   };
 }

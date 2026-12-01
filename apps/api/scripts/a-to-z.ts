@@ -114,7 +114,16 @@ const MEDREP = "Ryan Aninon";
 const LEAD = "Daniel Cruz";
 const HEAD = "Vanessa Escalderon";
 const OTHER_HEAD = "Javed Shaikh";
-const MGMT = ["Kate Cagoyong", "Sheila Mae Bazar"];
+// Management by who holds that work today (29 Nov: the two Sales Admins the walk used left with the
+// old chart, PLAN 256/310): the first two people whose work is Management.
+const MGMT = (await rows<{ name: string }>(db, sql`select name from person where active and role = 'management' order by id limit 2`)).map((one) => one.name);
+// Those who press Start on Management's desk (the Admin standing in has no desk day).
+const DESK_MGMT = [...new Set(MGMT)];
+// One Management person today (Aljean): the Admin stands in as the second, as the desk does.
+if (MGMT.length === 1) {
+  const [admin] = await rows<{ name: string }>(db, sql`select name from person where active and role = 'admin' order by id limit 1`);
+  MGMT.push(admin?.name ?? (MGMT[0] as string));
+}
 const FIN = ["Sarla Devi", "Rommel Arcanghel"];
 const DISP = ["Tiara Evangelista", "Glyssa Delfino"];
 
@@ -177,23 +186,24 @@ await step("a MedRep can't approve his own order", async () => {
 });
 
 // ================================================================== Management
-part("2 · Management (Kate Cagoyong, Sheila Mae Bazar; their own logins)");
+part(`2 · Management (${MGMT.join(", ")}; their own logins)`);
 let owner = "";
 await step("each presses Start on their own login; the order is given to one of them", async () => {
-  for (const name of MGMT) await call(name, `/api/desk/management/people/${await idOf(name)}/start`, { on: true });
+  // Only Management's people press Start (the Admin standing in has no desk day of his own).
+  for (const name of DESK_MGMT) await call(name, `/api/desk/management/people/${await idOf(name)}/start`, { on: true });
   const [row] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.manage_by where o.id = ${o1}`);
-  must(row?.by && MGMT.includes(row.by), `given to ${row?.by ?? "nobody"}`);
+  must(row?.by && DESK_MGMT.includes(row.by), `given to ${row?.by ?? "nobody"}`);
   owner = row.by;
   return `given to ${owner}`;
 });
 await step("each person's own login sees the queue with the order and its person", async () => {
-  for (const name of MGMT) {
+  for (const name of DESK_MGMT) {
     const board = await call<{ cards: { id: number; handledBy: string | null }[] }>(name, "/api/orders/board?desk=management");
     const card = board.cards.find((one) => one.id === o1);
     must(card, `${name} doesn't see it`);
     must(card.handledBy === owner, `${name} sees it handled by ${card.handledBy}`);
   }
-  return `both see it, named ${owner}'s`;
+  return `${DESK_MGMT.join(" and ")} see it, named ${owner}'s`;
 });
 await step("the customer's last price shows on the order: ₱3,500 (13 Nov) against ₱3,900 now", async () => {
   const prices = await call<{ lines: Record<string, { medicineId: number | null; lastPrice: number | null; lastAt: string; rows: unknown[] } | null> }>(owner, `/api/orders/${o1}/prices`);
@@ -210,6 +220,9 @@ await step("its papers are not checked until a person reads them", async () => {
 });
 const other = MGMT.find((name) => name !== owner) as string;
 await step(`"I'll handle it": ${other} takes it over`, async () => {
+  // "I'll handle it" moves an order between Management's own people; with one person on the desk
+  // (Aljean, since the old chart's Sales Admins left), there is no one to take it from.
+  if (DESK_MGMT.length < 2) return `one person on Management's desk (${owner}): nothing to take over; ${other} stands in for the rest`;
   await call(other, `/api/orders/${o1}/handle`, {});
   const [row] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.manage_by where o.id = ${o1}`);
   must(row?.by === other, `held by ${row?.by}`);
@@ -443,23 +456,24 @@ await step("another business's head (Javed) doesn't", async () => {
 });
 // One seat, one Division (Aryan, 19 Nov): Ryan's order carries the Hospital's, another is refused,
 // and it goes to his own lead and head only (not to another Division's coach).
-await step("his order carries his own Division (HOSP); one he places under another (CLIDP) is still his", async () => {
+// One seat, one Division (the rule since 19 Nov evening's change: an account's orders count for its
+// own Division; another Division's order is placed from that Division's account).
+await step("his order carries his own Division (HOSP); one under another Division (CLIDP) is refused, said why", async () => {
   const first = await order(MEDREP, o1);
   must(first.order.division === "HOSP", `carries ${first.order.division}`);
-  // Any Division may be picked (Aryan, 19 Nov, evening: the screen universal, as the hub's); the
-  // order stays the MedRep's: his own lead and head, his target.
-  const other = await call<{ id: number }>(MEDREP, "/api/orders", {
-    customerId: customer.id,
-    division: "CLIDP",
-    type: "no_po",
-    items: [{ medicineId: rocu.id, qty: 2, priceKind: "hospital" }],
-  });
-  const placed = await order(MEDREP, other.id);
-  must(placed.order.division === "CLIDP", `carries ${placed.order.division}`);
-  must(placed.order.medrep === first.order.medrep, `counts for ${placed.order.medrep}`);
-  // Taken off again, so the rest of the walk reads only the first order.
-  await call(MGMT[0] as string, `/api/orders/${other.id}/cancel`, { reason: "Placed only to check the Division" });
-  return `${first.order.code}: HOSP; ${placed.order.code}: CLIDP, still ${placed.order.medrep}'s (cancelled after)`;
+  try {
+    await call<{ id: number }>(MEDREP, "/api/orders", {
+      customerId: customer.id,
+      division: "CLIDP",
+      type: "no_po",
+      items: [{ medicineId: rocu.id, qty: 2, priceKind: "hospital" }],
+    });
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    must(/→ 400/.test(said) && /count for HOSP/.test(said), said);
+    return `${first.order.code}: HOSP; a CLIDP order refused: "orders count for HOSP"`;
+  }
+  throw new Error("a CLIDP order from a HOSP account was accepted");
 });
 await step("the B2B coach (Jessa) doesn't see it", async () => {
   try {

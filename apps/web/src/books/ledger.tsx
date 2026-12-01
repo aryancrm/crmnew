@@ -5,18 +5,24 @@
 
 import type { BookDoc, BookLocks, LedgerChoices, LockModule } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Calendar, Lock, LockOpen, Plus, Receipt, Scale, Tag, Trash2, Users } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { useAction } from "../ui";
-import { Plain, Primary, ZIN, ZPage, ZRow } from "./forms";
+import { Plain, Primary, ZIN, ZPage } from "./forms";
+import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput, Segmented } from "./form-kit";
 import { LEDGER_ROLES, zDate, zMoney } from "./kinds";
+import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
+import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
+import { VendorPicker } from "./vendor-picker";
 
 export const useLedgerChoices = () =>
   useQuery({ queryKey: ["books", "ledger-choices"], queryFn: () => api<LedgerChoices>("/api/books-ledger-choices"), staleTime: 60_000 });
 export const useMayLedger = () => LEDGER_ROLES.includes(useMe().data?.role ?? "");
+/** Who writes the books: Finance alone (PLAN 35); the CEO and the Admin read them. */
+export const useMayWriteLedger = () => useMe().data?.role === "finance";
 
 /** "1,234.50" typed → centavos (0 when blank or not a number). */
 const cents = (text: string) => {
@@ -24,7 +30,7 @@ const cents = (text: string) => {
   return Number.isFinite(value) ? Math.round(value * 100) : 0;
 };
 const Problem = ({ message }: { message?: string | null }) =>
-  message ? <div className="mx-5 mt-3 rounded-md border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-[#b91c1c]">{message}</div> : null;
+  message ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-800">{message}</div> : null;
 
 function Select({ value, onChange, options, placeholder }: { value: string; onChange: (value: string) => void; options: string[]; placeholder: string }) {
   return (
@@ -70,7 +76,7 @@ function useDone(list: string) {
 }
 
 function Loading({ children }: { children?: ReactNode }) {
-  return <p className="p-6 text-[#6c718a]">{children ?? "Loading…"}</p>;
+  return <p className="p-6 text-slate-500">{children ?? "Loading…"}</p>;
 }
 
 // ------------------------------------------------------------------ Record Expense
@@ -96,8 +102,72 @@ export function NewExpensePage() {
     department: "",
     supplierId: "",
   });
+  const pickedSupplier = choices?.vendors.find((v) => String(v.id) === form.supplierId);
+  const birTax = useBirTaxDraft("services", pickedSupplier?.name ?? null, pickedSupplier);
+  const scan = useOcrScan("expense", (res) => {
+    const isVoucher = /\b(?:PETTY\s*CASH\s*VOUCHER|PCV|VOUCHER)\b/i.test(res.rawText);
+    setForm((prev) => ({
+      ...prev,
+      date: res.docDate ?? prev.date,
+      voucher: isVoucher && res.docNumber ? res.docNumber : prev.voucher,
+      orNumber: !isVoucher && res.docNumber ? res.docNumber : prev.orNumber,
+      reference: res.reference ?? prev.reference,
+      paidThrough: res.moneyAccountGuess ?? prev.paidThrough,
+      supplierId: res.party.id ? String(res.party.id) : prev.supplierId,
+      notes: prev.notes || (res.party.name && !res.party.id ? `Payee / Vendor: ${res.party.name}` : prev.notes),
+    }));
+    if (res.lines.length > 1) {
+      setItemize(true);
+      setRows(
+        res.lines.map((l) => {
+          const rowCentavos =
+            form.taxInclusive && res.vatKind === "vat" && !res.isPartialVat && l.taxPct > 0
+              ? Math.round((l.amountCentavos * (100 + l.taxPct)) / 100)
+              : l.amountCentavos;
+          const matchedTax =
+            l.taxPct > 0
+              ? choices?.taxes.find((t) => Math.abs(t.pct - l.taxPct) < 0.01)
+              : null;
+          return {
+            account: l.accountGuess ?? "",
+            amount: rowCentavos > 0 ? (rowCentavos / 100).toFixed(2) : "",
+            description: l.description ?? "",
+            taxId: matchedTax ? String(matchedTax.id) : "",
+          };
+        }),
+      );
+    } else {
+      const amt = res.totalCentavos ?? res.lines[0]?.amountCentavos;
+      if (amt || res.lines[0]?.accountGuess) {
+        setRows((prev) => [
+          {
+            account: res.lines[0]?.accountGuess ?? prev[0]?.account ?? "",
+            amount: amt ? (amt / 100).toFixed(2) : (prev[0]?.amount ?? ""),
+            description: res.lines[0]?.description ?? (prev[0]?.description ?? ""),
+            taxId: res.vatKind === "vat" && !res.isPartialVat ? String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "") : (prev[0]?.taxId ?? ""),
+          },
+          ...prev.slice(1),
+        ]);
+      }
+    }
+    birTax.setDraft((prev) => ({
+      ...prev,
+      supplierOrigin: res.supplierOrigin,
+      originTouched: false,
+      vatKind: res.vatKind ?? prev.vatKind,
+      manualVat: res.isPartialVat && res.vatCentavos ? (res.vatCentavos / 100).toFixed(2) : prev.manualVat,
+      purchaseType: res.purchaseType ?? prev.purchaseType,
+      atcCode: res.atcCode ?? prev.atcCode,
+    }));
+  });
   if (!choices) return <Loading />;
   const shown = itemize ? rows : rows.slice(0, 1);
+  const subTotal = shown.reduce((sum, row) => {
+    const amount = cents(row.amount);
+    const tax = choices.taxes.find((t) => String(t.id) === row.taxId);
+    const taxAmt = tax ? Math.round(form.taxInclusive ? (amount * tax.pct) / (100 + tax.pct) : (amount * tax.pct) / 100) : 0;
+    return sum + amount - (form.taxInclusive ? taxAmt : 0);
+  }, 0);
   const total = shown.reduce((sum, row) => {
     const amount = cents(row.amount);
     const tax = choices.taxes.find((t) => String(t.id) === row.taxId);
@@ -130,8 +200,10 @@ export function NewExpensePage() {
                     pic: form.pic,
                     voucher: form.voucher || null,
                     orNumber: form.orNumber || null,
+                    birTax: birTax.toPayload(subTotal, total),
                   },
                 });
+                if (scan.file) await uploadBookAttachment("expense", made.id, scan.file).catch(() => {});
                 await done(made.id);
               })
             }
@@ -139,152 +211,184 @@ export function NewExpensePage() {
             Save
           </Primary>
           <Plain onClick={() => navigate("/books/expenses")}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">Expense# {choices.next.expense}</span>
+          <span className="ml-auto rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600">Expense# {choices.next.expense}</span>
         </>
       }
     >
-      <Problem message={action.problem?.message} />
-      <div className="px-5 py-3">
-        <ZRow label="Date" required error={action.at("date")}>
-          <input type="date" className={ZIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
-        </ZRow>
-        {!itemize ? (
-          <>
-            <ZRow label="Expense Account" required error={action.at("lines.0.account")}>
-              <AccountSelect choices={choices} value={rows[0]?.account ?? ""} onChange={(value) => setRow(0, "account", value)} />
-              <button type="button" className="mt-1 text-[12px] text-[#1c5bd9]" onClick={() => setItemize(true)}>
-                ☰ Itemize
-              </button>
-            </ZRow>
-            <ZRow label="Amount" required error={action.at("lines.0.amount")}>
-              <div className="flex">
-                <span className="flex h-[34px] items-center rounded-l-md border border-r-0 border-[#d7d5e2] bg-[#f7f7fe] px-2 text-[12px]">PHP</span>
-                <input className={`${ZIN} rounded-l-none`} inputMode="decimal" value={rows[0]?.amount ?? ""} onChange={(event) => setRow(0, "amount", event.target.value)} />
+      <OcrSplitLayout scan={scan}>
+        <FormCanvas size="wide">
+          <OcrScanBar scan={scan} flush />
+          <Problem message={action.problem?.message} />
+
+          <FormCard title="Payment & Vendor" subtitle="Date, paid-through bank or cash account, and tax treatment" icon={<Receipt size={15} />}>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <FormField label="Date" required error={action.at("date")}>
+                <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
+              </FormField>
+              <FormField label="Paid Through" required error={action.at("paidThrough")}>
+                <AccountSelect choices={choices} money value={form.paidThrough} onChange={(value) => set("paidThrough", value)} />
+              </FormField>
+              <FormField label="Amount Tax Mode">
+                <Segmented
+                  value={form.taxInclusive}
+                  onChange={(v) => set("taxInclusive", v)}
+                  options={[
+                    { value: true, label: "Tax Inclusive" },
+                    { value: false, label: "Tax Exclusive" },
+                  ]}
+                />
+              </FormField>
+              <FormField label="Vendor" error={action.at("supplierId")} className="sm:col-span-2">
+                <VendorPicker
+                  vendors={choices.vendors}
+                  value={form.supplierId ? Number(form.supplierId) : null}
+                  onChange={(id) => set("supplierId", id ? String(id) : "")}
+                  ocrParty={scan.result?.party}
+                  inputClassName={FIN}
+                  placeholder="Select or add vendor"
+                />
+              </FormField>
+              <FormField label="Reference#">
+                <input className={FIN} placeholder="Ref, plate, or slip #" value={form.reference} onChange={(event) => set("reference", event.target.value)} />
+              </FormField>
+            </div>
+          </FormCard>
+
+          <FormCard
+            title="Expense Amount & Line Items"
+            subtitle={itemize ? "Assign each receipt/voucher line to its own expense account" : "Record one account & amount, or switch to Itemized Rows for mixed receipts"}
+            icon={<Tag size={15} />}
+            aside={
+              <div className="flex items-center gap-2">
+                <Segmented
+                  value={itemize}
+                  onChange={(v) => setItemize(v)}
+                  options={[
+                    { value: false, label: "Single Entry" },
+                    { value: true, label: `Itemized (${rows.length})` },
+                  ]}
+                />
               </div>
-            </ZRow>
-          </>
-        ) : (
-          <div className="my-2 max-w-[860px] overflow-x-auto rounded-md border border-[#ebeaf2]">
-            <table className="w-full min-w-[640px] text-[13px]">
-              <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
-                <tr>
-                  <th className="px-2 py-2 text-left font-normal">Expense Account</th>
-                  <th className="px-2 py-2 text-left font-normal">Notes</th>
-                  <th className="px-2 py-2 text-left font-normal">Tax</th>
-                  <th className="px-2 py-2 text-right font-normal">Amount</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, at) => (
-                  <tr key={at} className="border-t border-[#ebeaf2]">
-                    <td className="p-1.5">
-                      <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
-                    </td>
-                    <td className="p-1.5">
-                      <input className={ZIN} value={row.description} onChange={(event) => setRow(at, "description", event.target.value)} />
-                    </td>
-                    <td className="p-1.5">
-                      <select className={ZIN} value={row.taxId} onChange={(event) => setRow(at, "taxId", event.target.value)}>
-                        <option value="">No tax</option>
-                        {choices.taxes.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} [{t.pct}%]
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-1.5">
-                      <input className={`${ZIN} text-right`} inputMode="decimal" value={row.amount} onChange={(event) => setRow(at, "amount", event.target.value)} />
-                    </td>
-                    <td className="p-1.5">
-                      {rows.length > 1 && (
-                        <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, { account: "", amount: "", description: "", taxId: "" }])}>
-              <Plus size={14} /> Add New Row
-            </button>
-          </div>
-        )}
-        <ZRow label="Amount Is">
-          <div className="flex gap-4 pt-1.5">
-            {[
-              [true, "Tax Inclusive"],
-              [false, "Tax Exclusive"],
-            ].map(([value, label]) => (
-              <label key={String(label)} className="flex items-center gap-1.5">
-                <input type="radio" checked={form.taxInclusive === value} onChange={() => set("taxInclusive", value as boolean)} /> {label as string}
-              </label>
-            ))}
-          </div>
-        </ZRow>
-        <ZRow label="Paid Through" required error={action.at("paidThrough")}>
-          <AccountSelect choices={choices} money value={form.paidThrough} onChange={(value) => set("paidThrough", value)} />
-        </ZRow>
-        {!itemize && (
-          <ZRow label="Tax" error={action.at("lines.0.taxId")}>
-            <select className={ZIN} value={rows[0]?.taxId ?? ""} onChange={(event) => setRow(0, "taxId", event.target.value)}>
-              <option value="">Select a Tax</option>
-              {choices.taxes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} [{t.pct}%]
-                </option>
-              ))}
-            </select>
-          </ZRow>
-        )}
-        <ZRow label="Vendor" error={action.at("supplierId")}>
-          <select className={ZIN} value={form.supplierId} onChange={(event) => set("supplierId", event.target.value)}>
-            <option value="">Select a vendor</option>
-            {choices.vendors.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-        </ZRow>
-        <ZRow label="Reference#">
-          <input className={ZIN} value={form.reference} onChange={(event) => set("reference", event.target.value)} />
-        </ZRow>
-        <ZRow label="Notes">
-          <textarea className={`${ZIN} h-16 py-2`} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
-        </ZRow>
-      </div>
-      <div className="border-t border-[#ebeaf2] px-5 py-3">
-        <ZRow label="Cost Centre" required error={action.at("costCentre")}>
-          <Select value={form.costCentre} onChange={(value) => set("costCentre", value)} options={choices.options["Cost Centre"] ?? []} placeholder="Select" />
-        </ZRow>
-        <ZRow label="Voucher">
-          <input className={ZIN} value={form.voucher} onChange={(event) => set("voucher", event.target.value)} />
-        </ZRow>
-        <ZRow label="OR Number">
-          <input className={ZIN} value={form.orNumber} onChange={(event) => set("orNumber", event.target.value)} />
-        </ZRow>
-        <ZRow label="Type" required error={action.at("type")}>
-          <Select value={form.type} onChange={(value) => set("type", value)} options={choices.options.Type ?? []} placeholder="Select" />
-        </ZRow>
-        <ZRow label="PIC" required error={action.at("pic")}>
-          <input className={ZIN} list="pic-people" placeholder="Who is in charge" value={form.pic} onChange={(event) => set("pic", event.target.value)} />
-          <datalist id="pic-people">
-            {choices.people.map((p) => (
-              <option key={p.id} value={p.name} />
-            ))}
-          </datalist>
-        </ZRow>
-        <ZRow label="Department" required error={action.at("department")}>
-          <Select value={form.department} onChange={(value) => set("department", value)} options={choices.options.Department ?? []} placeholder="Select" />
-        </ZRow>
-        <ZRow label="Total">
-          <div className="pt-1.5 text-[15px] font-semibold">{zMoney(total)}</div>
-        </ZRow>
-      </div>
+            }
+          >
+            {!itemize ? (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <FormField label="Expense Account" required error={action.at("lines.0.account")}>
+                  <AccountSelect choices={choices} value={rows[0]?.account ?? ""} onChange={(value) => setRow(0, "account", value)} />
+                </FormField>
+                <FormField label="Amount" required error={action.at("lines.0.amount")}>
+                  <MoneyInput value={rows[0]?.amount ?? ""} onChange={(val) => setRow(0, "amount", val)} />
+                </FormField>
+                <FormField label="VAT / Tax" error={action.at("lines.0.taxId")}>
+                  <select className={FIN} value={rows[0]?.taxId ?? ""} onChange={(event) => setRow(0, "taxId", event.target.value)}>
+                    <option value="">No tax</option>
+                    {choices.taxes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} [{t.pct}%]
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full min-w-[660px] text-[13px]">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
+                      <tr>
+                        <th className="w-[230px] px-3 py-2 text-left font-medium">Expense Account</th>
+                        <th className="px-2 py-2 text-left font-medium">Particulars / Notes</th>
+                        <th className="w-[155px] px-2 py-2 text-left font-medium">Tax</th>
+                        <th className="w-[145px] px-3 py-2 text-right font-medium">Amount (₱)</th>
+                        <th className="w-9" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rows.map((row, at) => (
+                        <tr key={at} className="hover:bg-slate-50/60">
+                          <td className="p-2">
+                            <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
+                          </td>
+                          <td className="p-2">
+                            <input className={FIN} placeholder="Item description" value={row.description} onChange={(event) => setRow(at, "description", event.target.value)} />
+                          </td>
+                          <td className="p-2">
+                            <select className={FIN} value={row.taxId} onChange={(event) => setRow(at, "taxId", event.target.value)}>
+                              <option value="">No tax</option>
+                              {choices.taxes.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name} [{t.pct}%]
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <input className={`${FIN} text-right tabular-nums`} placeholder="0.00" inputMode="decimal" value={row.amount} onChange={(event) => setRow(at, "amount", event.target.value)} />
+                          </td>
+                          <td className="p-2 text-center">
+                            {rows.length > 1 && (
+                              <button type="button" aria-label="Remove line" className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-4">
+                  <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-brand-dark hover:bg-slate-50" onClick={() => setRows([...rows, { account: "", amount: "", description: "", taxId: "" }])}>
+                    <Plus size={14} /> Add New Row
+                  </button>
+                  <div className="flex items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-[13px] tabular-nums">
+                    <span className="text-slate-600">Sub Total: <b className="text-slate-900">{zMoney(subTotal)}</b></span>
+                    <span className="font-semibold text-slate-900">Total: {zMoney(total)}</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </FormCard>
+
+          <BirBillTaxSection draft={birTax.draft} setDraft={birTax.setDraft} subTotalCentavos={subTotal} totalCentavos={total} />
+
+          <FormCard
+            title="Internal Tracking & Voucher Metadata"
+            subtitle="Required cost-centre, department, and person-in-charge tags"
+            icon={<Users size={15} />}
+            aside={<span className="rounded-md bg-slate-100 px-2.5 py-1 text-[13px] font-semibold text-slate-900 tabular-nums">Total: {zMoney(total)}</span>}
+          >
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <FormField label="Cost Centre" required error={action.at("costCentre")}>
+                <Select value={form.costCentre} onChange={(value) => set("costCentre", value)} options={choices.options["Cost Centre"] ?? []} placeholder="Select" />
+              </FormField>
+              <FormField label="Department" required error={action.at("department")}>
+                <Select value={form.department} onChange={(value) => set("department", value)} options={choices.options.Department ?? []} placeholder="Select" />
+              </FormField>
+              <FormField label="Type" required error={action.at("type")}>
+                <Select value={form.type} onChange={(value) => set("type", value)} options={choices.options.Type ?? []} placeholder="Select" />
+              </FormField>
+              <FormField label="PIC" required error={action.at("pic")}>
+                <input className={FIN} list="pic-people" placeholder="Who is in charge" value={form.pic} onChange={(event) => set("pic", event.target.value)} />
+                <datalist id="pic-people">
+                  {choices.people.map((p) => (
+                    <option key={p.id} value={p.name} />
+                  ))}
+                </datalist>
+              </FormField>
+              <FormField label="Voucher#">
+                <input className={FIN} placeholder="PCV / voucher #" value={form.voucher} onChange={(event) => set("voucher", event.target.value)} />
+              </FormField>
+              <FormField label="OR Number">
+                <input className={FIN} placeholder="Official Receipt / SI#" value={form.orNumber} onChange={(event) => set("orNumber", event.target.value)} />
+              </FormField>
+              <FormField label="Notes" className="sm:col-span-2 lg:col-span-3">
+                <textarea className={`${FAREA} h-16`} placeholder="Additional expense notes or payee context" value={form.notes} onChange={(event) => set("notes", event.target.value)} />
+              </FormField>
+            </div>
+          </FormCard>
+        </FormCanvas>
+      </OcrSplitLayout>
     </ZPage>
   );
 }
@@ -302,6 +406,8 @@ export function NewJournalPage() {
   if (!choices) return <Loading />;
   const debit = rows.reduce((sum, row) => sum + cents(row.debit), 0);
   const credit = rows.reduce((sum, row) => sum + cents(row.credit), 0);
+  const diff = Math.abs(debit - credit);
+  const balanced = debit === credit;
   const set = (key: keyof typeof form, value: string) => setForm({ ...form, [key]: value });
   const setRow = (at: number, key: string, value: string) => setRows(rows.map((row, i) => (i === at ? { ...row, [key]: value } : row)));
   const save = (publish: boolean) =>
@@ -324,7 +430,7 @@ export function NewJournalPage() {
     });
   return (
     <ZPage
-      title="New Journal"
+      title="Manual Journal"
       onClose={() => navigate("/books/journals")}
       footer={
         <>
@@ -335,90 +441,113 @@ export function NewJournalPage() {
             Save as Draft
           </Plain>
           <Plain onClick={() => navigate("/books/journals")}>Cancel</Plain>
+          <span className="ml-auto rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600">
+            Journal# {form.number || choices.next.journal}
+          </span>
         </>
       }
     >
-      <Problem message={action.problem?.message} />
-      <div className="px-5 py-3">
-        <ZRow label="Date" required error={action.at("date")}>
-          <input type="date" className={ZIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
-        </ZRow>
-        <ZRow label="Reverse Journal Date" error={action.at("reverseOn")}>
-          <input type="date" className={ZIN} value={form.reverseOn} onChange={(event) => set("reverseOn", event.target.value)} />
-        </ZRow>
-        <ZRow label="Journal#" error={action.at("number")}>
-          <input className={ZIN} placeholder={choices.next.journal} value={form.number} onChange={(event) => set("number", event.target.value)} />
-        </ZRow>
-        <ZRow label="Reference#">
-          <input className={ZIN} value={form.reference} onChange={(event) => set("reference", event.target.value)} />
-        </ZRow>
-        <ZRow label="Notes" required error={action.at("notes")}>
-          <textarea className={`${ZIN} h-16 py-2`} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
-        </ZRow>
-        <ZRow label="Department" required error={action.at("department")}>
-          <Select value={form.department} onChange={(value) => set("department", value)} options={choices.options.Department ?? []} placeholder="Select" />
-        </ZRow>
-        <ZRow label="Company" required error={action.at("company")}>
-          <Select value={form.company} onChange={(value) => set("company", value)} options={choices.options.Company ?? []} placeholder="Select" />
-        </ZRow>
-        <ZRow label="PIC">
-          <input className={ZIN} value={form.pic} onChange={(event) => set("pic", event.target.value)} />
-        </ZRow>
-      </div>
-      <div className="px-5 pb-3">
-        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-[#ebeaf2]">
-          <table className="w-full min-w-[760px] text-[13px]">
-            <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
-              <tr>
-                <th className="px-2 py-2 text-left font-normal">Account</th>
-                <th className="px-2 py-2 text-left font-normal">Description</th>
-                <th className="px-2 py-2 text-left font-normal">Contact (PHP)</th>
-                <th className="px-2 py-2 text-right font-normal">Debits</th>
-                <th className="px-2 py-2 text-right font-normal">Credits</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, at) => (
-                <tr key={at} className="border-t border-[#ebeaf2]">
-                  <td className="w-[260px] p-1.5">
-                    <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
-                  </td>
-                  <td className="p-1.5">
-                    <input className={ZIN} value={row.description} onChange={(event) => setRow(at, "description", event.target.value)} />
-                  </td>
-                  <td className="p-1.5">
-                    <input className={ZIN} value={row.contact} onChange={(event) => setRow(at, "contact", event.target.value)} />
-                  </td>
-                  <td className="w-[130px] p-1.5">
-                    <input className={`${ZIN} text-right`} inputMode="decimal" value={row.debit} disabled={!!row.credit} onChange={(event) => setRow(at, "debit", event.target.value)} />
-                  </td>
-                  <td className="w-[130px] p-1.5">
-                    <input className={`${ZIN} text-right`} inputMode="decimal" value={row.credit} disabled={!!row.debit} onChange={(event) => setRow(at, "credit", event.target.value)} />
-                  </td>
-                  <td className="p-1.5">
-                    {rows.length > 2 && (
-                      <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </td>
+      <FormCanvas size="wide">
+        <Problem message={action.problem?.message} />
+        <FormCard title="Journal Header" subtitle="Accounting period, company, and audit notes" icon={<BookOpen size={15} />}>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <FormField label="Date" required error={action.at("date")}>
+              <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
+            </FormField>
+            <FormField label="Journal#" error={action.at("number")}>
+              <input className={FIN} placeholder={choices.next.journal} value={form.number} onChange={(event) => set("number", event.target.value)} />
+            </FormField>
+            <FormField label="Reference#">
+              <input className={FIN} placeholder="Optional ref" value={form.reference} onChange={(event) => set("reference", event.target.value)} />
+            </FormField>
+            <FormField label="Auto-Reverse Date" error={action.at("reverseOn")}>
+              <input type="date" className={FIN} value={form.reverseOn} onChange={(event) => set("reverseOn", event.target.value)} />
+            </FormField>
+            <FormField label="Department" required error={action.at("department")}>
+              <Select value={form.department} onChange={(value) => set("department", value)} options={choices.options.Department ?? []} placeholder="Select" />
+            </FormField>
+            <FormField label="Company" required error={action.at("company")}>
+              <Select value={form.company} onChange={(value) => set("company", value)} options={choices.options.Company ?? []} placeholder="Select" />
+            </FormField>
+            <FormField label="PIC" className="sm:col-span-2">
+              <input className={FIN} placeholder="Prepared / reviewed by" value={form.pic} onChange={(event) => set("pic", event.target.value)} />
+            </FormField>
+            <FormField label="Notes" required error={action.at("notes")} className="sm:col-span-2 lg:col-span-4">
+              <textarea className={`${FAREA} h-16`} placeholder="Explain the reason for this journal adjustment" value={form.notes} onChange={(event) => set("notes", event.target.value)} />
+            </FormField>
+          </div>
+        </FormCard>
+
+        <FormCard
+          title="Journal Lines (Debits & Credits)"
+          subtitle="Total debits must match total credits before publishing"
+          icon={<Scale size={15} />}
+          aside={
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold tabular-nums ${
+                balanced ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+              }`}
+            >
+              {balanced ? `✓ Balanced · ${zMoney(debit)}` : `Out of balance by ${zMoney(diff)}`}
+            </span>
+          }
+        >
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full min-w-[760px] text-[13px]">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Account</th>
+                  <th className="px-3 py-2 text-left font-medium">Description</th>
+                  <th className="px-3 py-2 text-left font-medium">Contact</th>
+                  <th className="px-3 py-2 text-right font-medium">Debit (₱)</th>
+                  <th className="px-3 py-2 text-right font-medium">Credit (₱)</th>
+                  <th className="w-9" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, blank])}>
-            <Plus size={14} /> Add New Row
-          </button>
-        </div>
-        <div className="mt-3 ml-auto grid max-w-[420px] grid-cols-[1fr_auto_auto] gap-x-6 gap-y-1 rounded-md bg-[#f9f9fb] p-3 text-right">
-          <span className="text-left">Total (PHP)</span>
-          <span>{zMoney(debit, "")}</span>
-          <span>{zMoney(credit, "")}</span>
-          <span className={`text-left ${debit === credit ? "" : "text-[#d6141d]"}`}>Difference</span>
-          <span className={`col-span-2 ${debit === credit ? "" : "text-[#d6141d]"}`}>{zMoney(Math.abs(debit - credit), "")}</span>
-        </div>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row, at) => (
+                  <tr key={at} className="hover:bg-slate-50/60">
+                    <td className="w-[260px] p-2">
+                      <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
+                    </td>
+                    <td className="p-2">
+                      <input className={FIN} placeholder="Line memo" value={row.description} onChange={(event) => setRow(at, "description", event.target.value)} />
+                    </td>
+                    <td className="w-[170px] p-2">
+                      <input className={FIN} placeholder="Optional" value={row.contact} onChange={(event) => setRow(at, "contact", event.target.value)} />
+                    </td>
+                    <td className="w-[140px] p-2">
+                      <input className={`${FIN} text-right tabular-nums`} placeholder="0.00" inputMode="decimal" value={row.debit} disabled={!!row.credit} onChange={(event) => setRow(at, "debit", event.target.value)} />
+                    </td>
+                    <td className="w-[140px] p-2">
+                      <input className={`${FIN} text-right tabular-nums`} placeholder="0.00" inputMode="decimal" value={row.credit} disabled={!!row.debit} onChange={(event) => setRow(at, "credit", event.target.value)} />
+                    </td>
+                    <td className="p-2 text-center">
+                      {rows.length > 2 && (
+                        <button type="button" aria-label="Remove line" className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-brand-dark hover:bg-slate-50" onClick={() => setRows([...rows, blank])}>
+              <Plus size={14} /> Add New Row
+            </button>
+            <div className="grid w-full max-w-sm grid-cols-[1fr_auto_auto] gap-x-6 gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-right text-[13px] tabular-nums">
+              <span className="text-left font-medium text-slate-600">Sub Total (PHP)</span>
+              <span className="font-medium text-slate-900">{zMoney(debit, "")}</span>
+              <span className="font-medium text-slate-900">{zMoney(credit, "")}</span>
+              <span className={`text-left font-semibold ${balanced ? "text-emerald-700" : "text-rose-700"}`}>Difference</span>
+              <span className={`col-span-2 font-semibold ${balanced ? "text-emerald-700" : "text-rose-700"}`}>{zMoney(diff, "")}</span>
+            </div>
+          </div>
+        </FormCard>
+      </FormCanvas>
     </ZPage>
   );
 }
@@ -432,9 +561,20 @@ export function NewMovePage({ kind }: { kind: "transfer_fund" | "deposit" }) {
   const done = useDone(list);
   const choices = useLedgerChoices().data;
   const [form, setForm] = useState({ date: "", from: "", to: "", amount: "", reference: "", notes: "", payer: "" });
+  const scan = useOcrScan("payment_slip", (res) => {
+    setForm((prev) => ({
+      ...prev,
+      date: res.docDate ?? prev.date,
+      amount: res.totalCentavos ? (res.totalCentavos / 100).toFixed(2) : prev.amount,
+      reference: res.reference ?? res.docNumber ?? prev.reference,
+      to: res.moneyAccountGuess && !prev.to ? res.moneyAccountGuess : prev.to,
+    }));
+  });
   if (!choices) return <Loading />;
   const set = (key: keyof typeof form, value: string) => setForm({ ...form, [key]: value });
   const transfer = kind === "transfer_fund";
+  const amountCentavos = cents(form.amount);
+  const shownDate = form.date || choices.today;
   return (
     <ZPage
       title={transfer ? "Transfer Fund" : "Record Deposit"}
@@ -448,44 +588,91 @@ export function NewMovePage({ kind }: { kind: "transfer_fund" | "deposit" }) {
                 const made = await api<{ id: number }>(`/api/books/${kind}/new`, {
                   body: { date: form.date || choices.today, from: form.from, to: form.to, amount: cents(form.amount), reference: form.reference || null, notes: form.notes || null, payer: form.payer || null },
                 });
+                if (scan.file) await uploadBookAttachment(kind, made.id, scan.file).catch(() => {});
                 await done(made.id);
               })
             }
           >
-            Save
+            {transfer ? "Record Transfer" : "Save Deposit"}
           </Primary>
           <Plain onClick={() => navigate(`/books/${list}`)}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">{transfer ? choices.next.transfer : choices.next.deposit}</span>
+          <span className="ml-auto rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600">
+            {transfer ? choices.next.transfer : choices.next.deposit}
+          </span>
         </>
       }
     >
-      <Problem message={action.problem?.message} />
-      <div className="px-5 py-3">
-        <ZRow label={transfer ? "From Account" : "Received From (account)"} required error={action.at("from")}>
-          <AccountSelect choices={choices} money={transfer} value={form.from} onChange={(value) => set("from", value)} />
-          {!transfer && <p className="mt-1 text-[12px] text-[#6c718a]">Other income, interest income, or the owner's equity for a contribution.</p>}
-        </ZRow>
-        <ZRow label="To Account" required error={action.at("to")}>
-          <AccountSelect choices={choices} money value={form.to} onChange={(value) => set("to", value)} />
-        </ZRow>
-        <ZRow label="Date" required error={action.at("date")}>
-          <input type="date" className={ZIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
-        </ZRow>
-        <ZRow label="Amount" required error={action.at("amount")}>
-          <input className={ZIN} inputMode="decimal" value={form.amount} onChange={(event) => set("amount", event.target.value)} />
-        </ZRow>
-        {!transfer && (
-          <ZRow label="Received From (who)">
-            <input className={ZIN} value={form.payer} onChange={(event) => set("payer", event.target.value)} />
-          </ZRow>
-        )}
-        <ZRow label="Reference#">
-          <input className={ZIN} value={form.reference} onChange={(event) => set("reference", event.target.value)} />
-        </ZRow>
-        <ZRow label="Description">
-          <textarea className={`${ZIN} h-16 py-2`} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
-        </ZRow>
-      </div>
+      <OcrSplitLayout scan={scan}>
+        <FormCanvas size="compact">
+          <OcrScanBar scan={scan} title={transfer ? "Smart Scan Transfer Slip (Optional)" : "Smart Scan Deposit Slip (Optional)"} compact />
+          <Problem message={action.problem?.message} />
+
+          <FormCard
+            title={transfer ? "Account Movement" : "Deposit Accounts"}
+            subtitle={transfer ? "Move money cleanly between two bank, wallet, or cash accounts" : "Select the income/equity source and the receiving bank or cash account"}
+            icon={<ArrowLeftRight size={15} />}
+          >
+            <div className={transfer ? "grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]" : "grid gap-4 sm:grid-cols-2"}>
+              <FormField
+                label={transfer ? "From Account" : "Received From (Source Account)"}
+                required
+                error={action.at("from")}
+                hint={!transfer ? "Other income, interest income, or owner's equity." : undefined}
+              >
+                <AccountSelect choices={choices} money={transfer} value={form.from} onChange={(value) => set("from", value)} />
+              </FormField>
+
+              {transfer && (
+                <button
+                  type="button"
+                  title="Swap From & To accounts"
+                  onClick={() => setForm((p) => ({ ...p, from: p.to, to: p.from }))}
+                  className="mb-0.5 inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[12px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <ArrowLeftRight size={14} /> Swap
+                </button>
+              )}
+
+              <FormField label={transfer ? "To Account" : "Deposit To"} required error={action.at("to")}>
+                <AccountSelect choices={choices} money value={form.to} onChange={(value) => set("to", value)} />
+              </FormField>
+            </div>
+
+            {(form.from || form.to || amountCentavos > 0) && (
+              <div className="mt-3.5 flex flex-wrap items-center gap-2 rounded-lg border border-brand/20 bg-brand-tint/45 px-3 py-2 text-[12.5px] text-slate-700">
+                <span className="font-semibold text-brand-dark">{amountCentavos > 0 ? zMoney(amountCentavos) : "₱0.00"}</span>
+                <span>from</span>
+                <span className="font-medium text-slate-900">{form.from || "Source account"}</span>
+                <span>→</span>
+                <span className="font-medium text-slate-900">{form.to || "Destination account"}</span>
+                <span className="ml-auto text-[11.5px] text-slate-500">{zDate(shownDate)}</span>
+              </div>
+            )}
+          </FormCard>
+
+          <FormCard title="Transaction Details" subtitle="Amount, transfer date, and audit memo" icon={<Calendar size={15} />}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Amount" required error={action.at("amount")}>
+                <MoneyInput value={form.amount} onChange={(value) => set("amount", value)} />
+              </FormField>
+              <FormField label="Date" required error={action.at("date")}>
+                <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => set("date", event.target.value)} />
+              </FormField>
+              <FormField label="Reference#">
+                <input className={FIN} placeholder="InstaPay, PESONet, check, or slip #" value={form.reference} onChange={(event) => set("reference", event.target.value)} />
+              </FormField>
+              {!transfer && (
+                <FormField label="Received From (Payer)">
+                  <input className={FIN} placeholder="Who sent the deposit" value={form.payer} onChange={(event) => set("payer", event.target.value)} />
+                </FormField>
+              )}
+              <FormField label="Description / Memo" className="sm:col-span-2">
+                <textarea className={`${FAREA} h-20`} placeholder="Optional internal memo for reconciliation" value={form.notes} onChange={(event) => set("notes", event.target.value)} />
+              </FormField>
+            </div>
+          </FormCard>
+        </FormCanvas>
+      </OcrSplitLayout>
     </ZPage>
   );
 }
@@ -509,6 +696,29 @@ export function NewCreditNotePage() {
     enabled: text.trim().length >= 2 && text !== customer?.name,
     queryFn: () => api<{ rows: { id: number; name: string; kind: string }[] }>(`/api/books/customers?q=${encodeURIComponent(text.trim())}&perPage=10`),
   }).data;
+  const scan = useOcrScan("credit_note", (res) => {
+    if (res.party.id && res.party.name) {
+      setCustomer({ id: res.party.id, name: res.party.name });
+      setText(res.party.name);
+    }
+    setForm((prev) => ({
+      ...prev,
+      date: res.docDate ?? prev.date,
+      reference: res.docNumber ?? res.reference ?? prev.reference,
+    }));
+    if (res.lines.length > 0) {
+      const vatTaxId = String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "");
+      setRows(
+        res.lines.map((l) => ({
+          itemName: l.description,
+          account: "Sales",
+          qty: String(l.qty || 1),
+          rate: (l.rateCentavos / 100).toFixed(2),
+          taxId: l.taxPct === 12 ? vatTaxId : "",
+        })),
+      );
+    }
+  });
   if (!choices) return <Loading />;
   const lineTotal = (row: typeof blank) => {
     const amount = Math.round(Number(row.qty || 0) * cents(row.rate));
@@ -537,6 +747,7 @@ export function NewCreditNotePage() {
                     lines: rows.map((row) => ({ itemName: row.itemName || null, account: row.account || null, qty: Number(row.qty || 0), rate: Number(row.rate.replace(/,/g, "") || 0), taxId: row.taxId ? Number(row.taxId) : null })),
                   },
                 });
+                if (scan.file) await uploadBookAttachment("credit_note", made.id, scan.file).catch(() => {});
                 await done(made.id);
               })
             }
@@ -544,116 +755,133 @@ export function NewCreditNotePage() {
             Save as Open
           </Primary>
           <Plain onClick={() => navigate("/books/creditnotes")}>Cancel</Plain>
-          <span className="ml-auto text-[13px] text-[#6c718a]">Credit Note# {choices.next.creditNote}</span>
+          <span className="ml-auto rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600">Credit Note# {choices.next.creditNote}</span>
         </>
       }
     >
-      <Problem message={action.problem?.message} />
-      <div className="bg-[#fbfbfe] px-5 py-3">
-        <ZRow label="Customer Name" required error={action.at("customerId")}>
-          <div className="relative">
-            <input
-              className={ZIN}
-              placeholder="Type the customer's name"
-              value={text}
-              onChange={(event) => {
-                setText(event.target.value);
-                setCustomer(null);
-              }}
-            />
-            {found && text !== customer?.name && found.rows.length > 0 && (
-              <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-[#ebeaf2] bg-white shadow-lg">
-                {found.rows.map((c) => (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      className="w-full px-3 py-1.5 text-left hover:bg-[#408dfb] hover:text-white"
-                      onClick={() => {
-                        setText(c.name);
-                        setCustomer({ id: c.id, name: c.name });
-                      }}
-                    >
-                      {c.name} <span className="text-[11px] opacity-70">{c.kind}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </ZRow>
-      </div>
-      <div className="px-5 py-3">
-        <ZRow label="Credit Note Date" required error={action.at("date")}>
-          <input type="date" className={ZIN} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
-        </ZRow>
-        <ZRow label="Reference#">
-          <input className={ZIN} value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
-        </ZRow>
-        <ZRow label="Reason" required error={action.at("reason")}>
-          <input className={ZIN} placeholder="Price corrected, goods returned, …" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />
-        </ZRow>
-      </div>
-      <div className="px-5 pb-3">
-        <div className="max-w-[1000px] overflow-x-auto rounded-md border border-[#ebeaf2]">
-          <table className="w-full min-w-[760px] text-[13px]">
-            <thead className="bg-[#f9f9fb] text-[11px] text-[#6c718a] uppercase">
-              <tr>
-                <th className="px-2 py-2 text-left font-normal">Item Details</th>
-                <th className="px-2 py-2 text-left font-normal">Account</th>
-                <th className="px-2 py-2 text-right font-normal">Quantity</th>
-                <th className="px-2 py-2 text-right font-normal">Rate</th>
-                <th className="px-2 py-2 text-left font-normal">Tax</th>
-                <th className="px-2 py-2 text-right font-normal">Amount</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, at) => (
-                <tr key={at} className="border-t border-[#ebeaf2]">
-                  <td className="p-1.5">
-                    <input className={ZIN} placeholder="What is credited" value={row.itemName} onChange={(event) => setRow(at, "itemName", event.target.value)} />
-                  </td>
-                  <td className="w-[200px] p-1.5">
-                    <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
-                  </td>
-                  <td className="w-[90px] p-1.5">
-                    <input className={`${ZIN} text-right`} inputMode="decimal" value={row.qty} onChange={(event) => setRow(at, "qty", event.target.value)} />
-                  </td>
-                  <td className="w-[120px] p-1.5">
-                    <input className={`${ZIN} text-right`} inputMode="decimal" value={row.rate} onChange={(event) => setRow(at, "rate", event.target.value)} />
-                  </td>
-                  <td className="w-[150px] p-1.5">
-                    <select className={ZIN} value={row.taxId} onChange={(event) => setRow(at, "taxId", event.target.value)}>
-                      <option value="">No tax</option>
-                      {choices.taxes.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} [{t.pct}%]
-                        </option>
+      <OcrSplitLayout scan={scan}>
+        <FormCanvas size="wide">
+          <OcrScanBar scan={scan} flush />
+          <Problem message={action.problem?.message} />
+
+          <FormCard title="Customer & Credit Details" subtitle="Select the customer and state why credit is issued" icon={<Users size={15} />}>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <FormField label="Customer Name" required error={action.at("customerId")} className="sm:col-span-2">
+                <div className="relative">
+                  <input
+                    className={FIN}
+                    placeholder="Type the customer's name"
+                    value={text}
+                    onChange={(event) => {
+                      setText(event.target.value);
+                      setCustomer(null);
+                    }}
+                  />
+                  {found && text !== customer?.name && found.rows.length > 0 && (
+                    <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl">
+                      {found.rows.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="flex w-full items-center justify-between px-3 py-2 text-left text-[13px] hover:bg-brand hover:text-white"
+                            onClick={() => {
+                              setText(c.name);
+                              setCustomer({ id: c.id, name: c.name });
+                            }}
+                          >
+                            <span className="truncate font-medium">{c.name}</span>
+                            <span className="text-[11px] opacity-70">{c.kind}</span>
+                          </button>
+                        </li>
                       ))}
-                    </select>
-                  </td>
-                  <td className="p-1.5 text-right">{zMoney(lineTotal(row), "")}</td>
-                  <td className="p-1.5">
-                    {rows.length > 1 && (
-                      <button type="button" aria-label="Remove line" className="text-[#d6141d]" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <button type="button" className="flex items-center gap-1 px-3 py-2 text-[#1c5bd9]" onClick={() => setRows([...rows, blank])}>
-            <Plus size={14} /> Add New Row
-          </button>
-        </div>
-        <div className="mt-3 ml-auto max-w-[360px] rounded-md bg-[#f9f9fb] p-3 text-right text-[15px] font-semibold">Total (PHP) {zMoney(total, "")}</div>
-        <label className="mt-3 block max-w-xl">
-          <span>Customer Notes</span>
-          <textarea className={`${ZIN} mt-1 h-16 py-2`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
-        </label>
-      </div>
+                    </ul>
+                  )}
+                </div>
+              </FormField>
+              <FormField label="Credit Note Date" required error={action.at("date")}>
+                <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+              </FormField>
+              <FormField label="Reason" required error={action.at("reason")} className="sm:col-span-2">
+                <input className={FIN} placeholder="Price corrected, goods returned, damaged shipment…" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />
+              </FormField>
+              <FormField label="Reference#">
+                <input className={FIN} placeholder="Invoice or return #" value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
+              </FormField>
+            </div>
+          </FormCard>
+
+          <FormCard
+            title="Credited Items"
+            icon={<Receipt size={15} />}
+            aside={<span className="rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-slate-800 tabular-nums">Total: {zMoney(total)}</span>}
+          >
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full min-w-[760px] text-[13px]">
+                <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">Item Details</th>
+                    <th className="w-[200px] px-2 py-2 text-left font-medium">Account</th>
+                    <th className="w-[90px] px-2 py-2 text-right font-medium">Quantity</th>
+                    <th className="w-[125px] px-2 py-2 text-right font-medium">Rate</th>
+                    <th className="w-[155px] px-2 py-2 text-left font-medium">Tax</th>
+                    <th className="w-[110px] px-3 py-2 text-right font-medium">Amount</th>
+                    <th className="w-9" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((row, at) => (
+                    <tr key={at} className="hover:bg-slate-50/60">
+                      <td className="p-2">
+                        <input className={FIN} placeholder="What is credited" value={row.itemName} onChange={(event) => setRow(at, "itemName", event.target.value)} />
+                      </td>
+                      <td className="p-2">
+                        <AccountSelect choices={choices} value={row.account} onChange={(value) => setRow(at, "account", value)} />
+                      </td>
+                      <td className="p-2">
+                        <input className={`${FIN} text-right tabular-nums`} inputMode="decimal" value={row.qty} onChange={(event) => setRow(at, "qty", event.target.value)} />
+                      </td>
+                      <td className="p-2">
+                        <input className={`${FIN} text-right tabular-nums`} placeholder="0.00" inputMode="decimal" value={row.rate} onChange={(event) => setRow(at, "rate", event.target.value)} />
+                      </td>
+                      <td className="p-2">
+                        <select className={FIN} value={row.taxId} onChange={(event) => setRow(at, "taxId", event.target.value)}>
+                          <option value="">No tax</option>
+                          {choices.taxes.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} [{t.pct}%]
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium text-slate-900 tabular-nums">{zMoney(lineTotal(row), "")}</td>
+                      <td className="p-2 text-center">
+                        {rows.length > 1 && (
+                          <button type="button" aria-label="Remove line" className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" onClick={() => setRows(rows.filter((_, i) => i !== at))}>
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-[1fr_300px]">
+              <div>
+                <button type="button" className="mb-3 inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-brand-dark hover:bg-slate-50" onClick={() => setRows([...rows, blank])}>
+                  <Plus size={14} /> Add New Row
+                </button>
+                <FormField label="Customer Notes">
+                  <textarea className={`${FAREA} h-20`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+                </FormField>
+              </div>
+              <div className="self-start rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-right text-[14.5px] font-semibold text-slate-900 tabular-nums">
+                Total (PHP): {zMoney(total, "")}
+              </div>
+            </div>
+          </FormCard>
+        </FormCanvas>
+      </OcrSplitLayout>
     </ZPage>
   );
 }
@@ -667,9 +895,9 @@ export function RefundBox({ doc, onDone }: { doc: BookDoc; onDone: () => void })
   const [form, setForm] = useState({ date: "", amount: (doc.balance / 100).toFixed(2), from: "", mode: "", reference: "" });
   if (!choices) return <Loading />;
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#408dfb] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-brand p-4">
       <div className="mb-2 font-medium">Refund from {doc.number} (left: {zMoney(doc.balance)})</div>
-      {action.problem && <div className="mb-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mb-2 text-bad">{action.problem.message}</div>}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>
           Date
@@ -749,6 +977,8 @@ export function LockingPage() {
   const action = useAction();
   const data = useQuery({ queryKey: ["books", "locks"], queryFn: () => api<BookLocks>("/api/books-locks") }).data;
   const [editing, setEditing] = useState<{ module: LockModule; unlock: boolean } | null>(null);
+  // Finance locks and unlocks; the CEO and the Admin read the locks (PLAN 35).
+  const mayLock = useMayWriteLedger();
   const [form, setForm] = useState({ lockDate: "", reason: "" });
   const save = () =>
     void action.run(async () => {
@@ -760,40 +990,40 @@ export function LockingPage() {
     });
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-[60px] shrink-0 items-center border-b border-[#ebeaf2] px-5">
-        <h1 className="text-[20px] font-medium text-[#212529]">Transaction Locking</h1>
+      <div className="flex h-[60px] shrink-0 items-center border-b border-slate-200 px-5">
+        <h1 className="text-[20px] font-medium text-slate-900">Transaction Locking</h1>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <p className="max-w-2xl text-[#4b4f63]">
+        <p className="max-w-2xl text-slate-700">
           Locking stops anyone from making, changing or voiding a module's transactions dated on or before the lock day. Unlocking needs a reason, and every lock and unlock is kept below.
         </p>
-        {action.problem && <div className="mt-3 max-w-2xl rounded-md border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-[#b91c1c]">{action.problem.message}</div>}
+        {action.problem && <div className="mt-3 max-w-2xl rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{action.problem.message}</div>}
         <div className="mt-4 grid max-w-3xl gap-3">
           {MODULES.map((m) => {
             const lock = data?.locks.find((l) => l.module === m.key);
             const open = editing?.module === m.key;
             return (
-              <div key={m.key} className="rounded-md border border-[#ebeaf2] p-4">
+              <div key={m.key} className="rounded-md border border-slate-200 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 font-semibold">
-                      {lock ? <Lock size={15} className="text-[#f76831]" /> : <LockOpen size={15} className="text-[#6c718a]" />} {m.label}
+                      {lock ? <Lock size={15} className="text-warn" /> : <LockOpen size={15} className="text-slate-500" />} {m.label}
                     </div>
-                    <div className="text-[12px] text-[#6c718a]">{m.what}</div>
+                    <div className="text-[12px] text-slate-500">{m.what}</div>
                     <div className="mt-1 text-[13px]">
                       {lock ? `Locked up to ${zDate(lock.lockDate)}${lock.reason ? ` · ${lock.reason}` : ""}${lock.by ? ` · by ${lock.by}` : ""}` : "You have not locked the transactions in this module."}
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <button type="button" className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3" onClick={() => setEditing({ module: m.key, unlock: false })}>
+                  {mayLock && <div className="flex gap-2">
+                    <button type="button" className="h-[32px] rounded-lg border border-slate-300 px-3" onClick={() => setEditing({ module: m.key, unlock: false })}>
                       {lock ? "Edit Lock" : "Lock"}
                     </button>
                     {lock && (
-                      <button type="button" className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3" onClick={() => setEditing({ module: m.key, unlock: true })}>
+                      <button type="button" className="h-[32px] rounded-lg border border-slate-300 px-3" onClick={() => setEditing({ module: m.key, unlock: true })}>
                         Unlock
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </div>
                 {open && (
                   <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto] sm:items-end">
@@ -822,7 +1052,7 @@ export function LockingPage() {
         {!!data?.log.length && (
           <div className="mt-6 max-w-3xl">
             <h2 className="mb-2 font-semibold">History</h2>
-            <ul className="divide-y divide-[#ebeaf2] rounded-md border border-[#ebeaf2]">
+            <ul className="divide-y divide-slate-200 rounded-md border border-slate-200">
               {data.log.map((entry, at) => (
                 <li key={at} className="px-3 py-2 text-[13px]">
                   {entry.at.slice(0, 16).replace("T", " ")} · {entry.by ?? "—"} {entry.action === "lock" ? `locked ${entry.module} up to ${zDate(entry.lockDate)}` : `unlocked ${entry.module}`}
@@ -852,9 +1082,9 @@ export function NewAccountBox({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState({ name: "", code: "", type: "expense", parentId: "", description: "" });
   const parents = choices?.accounts.filter((a) => a.type === form.type) ?? [];
   return (
-    <div className="m-5 max-w-[640px] rounded-md border border-[#408dfb] p-4">
+    <div className="m-5 max-w-[640px] rounded-md border border-brand p-4">
       <div className="mb-2 font-medium">New Account</div>
-      {action.problem && <div className="mb-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mb-2 text-bad">{action.problem.message}</div>}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>
           Account Type*
@@ -918,7 +1148,7 @@ export function AccountActiveButton({ id, active }: { id: number; active: boolea
     <button
       type="button"
       disabled={action.busy}
-      className="h-[32px] rounded-[5px] border border-[#d7d5e2] px-3 text-[13px]"
+      className="h-[32px] rounded-lg border border-slate-300 px-3 text-[13px]"
       title={action.problem?.message}
       onClick={() =>
         void action.run(async () => {
@@ -939,7 +1169,8 @@ export function AccountActiveButton({ id, active }: { id: number; active: boolea
 export function RecurringPanel({ doc }: { doc: BookDoc }) {
   const queries = useQueryClient();
   const action = useAction();
-  const mayLedger = useMayLedger();
+  // Running or stopping a profile writes the books: Finance's (PLAN 35).
+  const mayLedger = useMayWriteLedger();
   const [from, setFrom] = useState("");
   const made = useQuery({
     queryKey: ["books", "recurring", doc.id],
@@ -951,14 +1182,14 @@ export function RecurringPanel({ doc }: { doc: BookDoc }) {
   const active = doc.status.toLowerCase() === "active";
   const list = doc.kind === "recurring_expense" ? "expenses" : "bills";
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#ebeaf2] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-slate-200 p-4">
       <div className="font-medium">Made here</div>
-      <p className="text-[13px] text-[#6c718a]">
+      <p className="text-[13px] text-slate-500">
         {crmFrom
           ? `This profile's ${list} are made here from ${zDate(crmFrom)} (each day once).`
           : "The old system still makes this profile's documents. Pick the day this CRM takes over, and stop the profile there on the same day."}
       </p>
-      {action.problem && <div className="mt-2 text-[#b91c1c]">{action.problem.message}</div>}
+      {action.problem && <div className="mt-2 text-bad">{action.problem.message}</div>}
       <div className="mt-2 flex flex-wrap items-end gap-2">
         {!crmFrom && active && (
           <>
@@ -992,10 +1223,10 @@ export function RecurringPanel({ doc }: { doc: BookDoc }) {
         </Plain>
       </div>
       {!!made?.length && (
-        <ul className="mt-3 divide-y divide-[#ebeaf2] rounded-md border border-[#ebeaf2]">
+        <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200">
           {made.map((one) => (
             <li key={one.id} className="flex justify-between px-3 py-1.5 text-[13px]">
-              <a className="text-[#1c5bd9]" href={`/books/${list}/${one.id}`}>
+              <a className="text-brand-dark" href={`/books/${list}/${one.id}`}>
                 {one.number}
               </a>
               <span>{zDate(one.date)}</span>

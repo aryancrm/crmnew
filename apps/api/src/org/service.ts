@@ -33,12 +33,36 @@ import type {
   OrgUnit,
   OrgUnitInput,
   OrgUnitKind,
-  SeatRequest,
-  SeatRequestForm,
-  SeatRequestInput,
 } from "../types";
 
-export const ORG_CHANGE_ROLES: Role[] = ["ceo", "admin"];
+/** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 34, 29 Nov: "HR holds
+ *  people and employee IDs"); the Admin does it by acting through HR's account, logged. */
+export const ORG_CHANGE_ROLES: Role[] = ["hr"];
+/** Who reads the whole chart: HR, the CEO (sees the business) and the Admin (opens anyone's screen
+ *  from it). */
+export const ORG_READ_ROLES: Role[] = ["hr", "ceo", "admin"];
+/** Who says yes or no to an ask for people: the CEO, and HR who builds it. */
+export const ORG_DECIDE_ROLES: Role[] = ["ceo", "hr"];
+/** A seed, a script or an accepted sign-up builds the chart as HR would (docs/PLAN.md 34): the name
+ *  on every line stays its own. */
+export const asHr = (me: Me): Me => (ORG_CHANGE_ROLES.includes(me.role) ? me : { ...me, role: "hr" });
+/** The CEO's and the Admin's work (docs/PLAN.md 35, 1 Dec: "HR must not be Admin or CEO"): only an
+ *  account the Admin started as one holds it, and it keeps that role whatever seat it sits in. HR
+ *  may make such a seat; it can't put anyone else in it or turn a filled seat into one. */
+export const TOP_ROLES: readonly Role[] = ["ceo", "admin"];
+const isTop = (role: string): boolean => (TOP_ROLES as readonly string[]).includes(role);
+const TOP_WORDS: Record<string, string> = { ceo: "the CEO", admin: "an Admin" };
+function refuseTopSeat(seatModule: string, person: { name: string; role: string }): void {
+  if (isTop(seatModule) && person.role !== seatModule)
+    throw new Refusal(
+      403,
+      "not_allowed",
+      `This seat is ${TOP_WORDS[seatModule]}'s: only an account the Admin started as ${TOP_WORDS[seatModule]} sits in it, not ${person.name}.`,
+      "personId",
+    );
+}
+/** Accounts, logins and passwords: the Admin alone (docs/PLAN.md 34). */
+export const ACCOUNT_ROLES: Role[] = ["admin"];
 /** Office or field in words (docs/PLAN.md 29). */
 export const WORKS_WORDS: Record<SeatWorks, string> = { office: "From the office", field: "In the field" };
 
@@ -261,7 +285,8 @@ export async function projectOrg(db: Runner, today = todayManila()): Promise<voi
     const seat = firstSeatOf.get(person.id);
     if (!seat) continue;
     const want = {
-      role: seat.module,
+      // A seat never makes anyone the CEO or an Admin, nor takes it away (PLAN 35): only the Admin does.
+      role: isTop(seat.module) || isTop(person.role) ? person.role : seat.module,
       title: seat.title,
       channelId: channelOf(seat.unitId),
       areaId: seat.areaId,
@@ -335,7 +360,7 @@ export async function fillSeatLogins(db: Runner): Promise<void> {
 // ---- Reading the tree ----
 
 export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
-  allow(me, ORG_CHANGE_ROLES, "see and change the company's teams");
+  allow(me, ORG_READ_ROLES, "see the company's teams");
   const today = todayManila();
   const [units, seats, holders, unplaced, channels, areas] = await Promise.all([
     rows<
@@ -396,7 +421,6 @@ export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
         from area a order by a.name`,
     ),
   ]);
-  const requests = await seatRequests(db, sql`true`);
   const holderOf = new Map<number, OrgHolder>();
   const actingOf = new Map<number, OrgHolder>();
   for (const { seatId, ...holder } of holders) {
@@ -430,7 +454,6 @@ export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
     })),
     channels,
     areas: areas.map((area) => ({ ...area, cities: area.cities ?? [] })),
-    requests,
     modules: ROLES.map((value) => ({ value, label: ROLE_LABEL[value] })),
     can: { change: ORG_CHANGE_ROLES.includes(me.role) },
   };
@@ -441,7 +464,7 @@ export async function personHistory(
   me: Me,
   personId: number,
 ): Promise<OrgPersonHistory> {
-  allow(me, ORG_CHANGE_ROLES, "see a person's seats");
+  allow(me, ORG_READ_ROLES, "see a person's seats");
   const [person] = await rows<OrgPersonHistory["person"]>(
     db,
     sql`select id::int as id, name, email, phone, active, role, title from person where id = ${personId}`,
@@ -634,7 +657,7 @@ function checkLeadWork(module: Role, lead: boolean): void {
     throw new Refusal(400, "invalid", "The seat that leads a team works as its team lead (or its head).", "module");
 }
 
-async function makeSeat(tx: Runner, input: OrgSeatInput): Promise<number> {
+export async function makeSeat(tx: Runner, input: OrgSeatInput): Promise<number> {
   const unit = await unitRow(tx, input.unitId);
   const title = input.title.trim();
   if (!title) throw new Refusal(400, "invalid", "Name the job (its title).", "title");
@@ -826,6 +849,14 @@ export async function updateSeat(
     if (!isRole(module))
       throw new Refusal(400, "invalid", "Pick the work this seat does.", "module");
     const lead = input.lead ?? seat.lead;
+    // A filled seat doesn't become the CEO's or an Admin's, nor stop being one (PLAN 35).
+    if (seat.holderId && module !== seat.module && (isTop(module) || isTop(seat.module)))
+      throw new Refusal(
+        403,
+        "not_allowed",
+        `${seat.holder} sits in "${seat.title}": a filled seat doesn't become ${TOP_WORDS[module] ?? "other work"} or stop being ${TOP_WORDS[seat.module] ?? "its work"}. Make a new seat and move them, or ask the Admin.`,
+        "module",
+      );
     // Checked when the work or the lead is what changes (a move alone leaves an older seat as it is).
     if (input.module !== undefined || input.lead !== undefined) checkLeadWork(module, lead);
     if (lead && (!seat.lead || unitId !== seat.unitId)) {
@@ -886,30 +917,33 @@ export async function updateSeat(
 /** Closes a vacant seat. Its area is free for another seat; its history stays. */
 export async function closeSeat(db: Database, me: Me, seatId: number): Promise<void> {
   allow(me, ORG_CHANGE_ROLES, "close seats");
-  await change(db, async (tx, today) => {
-    const seat = await seatRow(tx, seatId, today);
-    if (seat.holderId)
-      throw new Refusal(
-        409,
-        "taken",
-        `${seat.holder} sits in "${seat.title}": move them or mark them as left first.`,
-      );
-    const [reporting] = await rows<{ n: number }>(
-      tx,
-      sql`select count(*)::int as n from seat where reports_to_seat_id = ${seat.id} and active`,
+  await change(db, (tx, today) => closeSeatIn(tx, me, seatId, today));
+}
+
+/** closeSeat's work inside a change already open (a head closing an HQ, PLAN 264). */
+export async function closeSeatIn(tx: Runner, me: Me, seatId: number, today: string): Promise<void> {
+  const seat = await seatRow(tx, seatId, today);
+  if (seat.holderId)
+    throw new Refusal(
+      409,
+      "taken",
+      `${seat.holder} sits in "${seat.title}": move them or mark them as left first.`,
     );
-    if (reporting?.n)
-      throw new Refusal(
-        409,
-        "in_use",
-        `${reporting.n} seat${reporting.n === 1 ? " reports" : "s report"} to "${seat.title}": point them elsewhere first.`,
-      );
-    await tx.execute(
-      sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1), end_reason = 'Seat closed', ended_by = ${me.id}
-        where seat_id = ${seat.id} and (ends_on is null or ends_on >= ${today}::date)`,
+  const [reporting] = await rows<{ n: number }>(
+    tx,
+    sql`select count(*)::int as n from seat where reports_to_seat_id = ${seat.id} and active`,
+  );
+  if (reporting?.n)
+    throw new Refusal(
+      409,
+      "in_use",
+      `${reporting.n} seat${reporting.n === 1 ? " reports" : "s report"} to "${seat.title}": point them elsewhere first.`,
     );
-    await tx.execute(sql`update seat set active = false, closed_at = now() where id = ${seat.id}`);
-  });
+  await tx.execute(
+    sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1), end_reason = 'Seat closed', ended_by = ${me.id}
+      where seat_id = ${seat.id} and (ends_on is null or ends_on >= ${today}::date)`,
+  );
+  await tx.execute(sql`update seat set active = false, closed_at = now() where id = ${seat.id}`);
 }
 
 /** A person already here sits in a vacant seat: moving out of their seat, or keeping it too. */
@@ -961,75 +995,82 @@ async function heldSeats(tx: Runner, personId: number, today: string): Promise<n
   return found.map((one) => one.id);
 }
 
+/** Who takes a vacant seat, from when, and why. */
+type FillInput = {
+  personId: number;
+  keepOther?: boolean;
+  reason?: string | null;
+  startsOn?: string | null;
+  moveKind?: MoveKind | null;
+};
+
 export async function fillSeat(
   db: Database,
   me: Me,
   seatId: number,
-  input: {
-    personId: number;
-    keepOther?: boolean;
-    reason?: string | null;
-    startsOn?: string | null;
-    moveKind?: MoveKind | null;
-  },
+  input: FillInput,
   roles: readonly Role[] = ORG_CHANGE_ROLES,
 ): Promise<void> {
   allow(me, roles, "move people");
-  await change(db, async (tx, today) => {
-    const seat = await seatRow(tx, seatId, today);
-    if (seat.holderId === input.personId)
-      throw new Refusal(409, "taken", `${seat.holder} already sits there.`);
-    if (seat.holderId)
-      throw new Refusal(
-        409,
-        "taken",
-        `${seat.holder} sits in "${seat.title}": it isn't vacant.`,
-        "seatId",
-      );
-    await refuseIfPromised(tx, seat.id, today);
-    const person = await activePerson(tx, input.personId);
-    // HR's move may be planned for a later day (up to three months, as a joiner's first day); the
-    // tree switches by itself that morning.
-    const starts = input.moveKind ? moveDay(input.startsOn, today) : startDay(input.startsOn, today);
-    const reason = clean(input.reason);
-    const before = input.keepOther ? [] : await heldSeats(tx, person.id, starts);
-    if (!input.keepOther)
-      await tx.execute(
-        sql`update seat_holder set ends_on = greatest(${addDays(starts, -1)}::date, starts_on - 1),
-            end_reason = ${reason ?? `Moved to ${seat.title}`}, ended_by = ${me.id}
-          where person_id = ${person.id} and kind = 'holder' and (ends_on is null or ends_on >= ${starts}::date)`,
-      );
-    // Covering the seat until now ends with taking it.
+  await change(db, (tx, today) => fillSeatIn(tx, me, seatId, input, today));
+}
+
+/** fillSeat's work inside a change already open (a head putting someone in an HQ, PLAN 264). */
+export async function fillSeatIn(tx: Runner, me: Me, seatId: number, input: FillInput, today: string): Promise<void> {
+  const seat = await seatRow(tx, seatId, today);
+  if (seat.holderId === input.personId)
+    throw new Refusal(409, "taken", `${seat.holder} already sits there.`);
+  if (seat.holderId)
+    throw new Refusal(
+      409,
+      "taken",
+      `${seat.holder} sits in "${seat.title}": it isn't vacant.`,
+      "seatId",
+    );
+  await refuseIfPromised(tx, seat.id, today);
+  const person = await activePerson(tx, input.personId);
+  refuseTopSeat(seat.module, person);
+  // HR's move may be planned for a later day (up to three months, as a joiner's first day); the
+  // tree switches by itself that morning.
+  const starts = input.moveKind ? moveDay(input.startsOn, today) : startDay(input.startsOn, today);
+  const reason = clean(input.reason);
+  const before = input.keepOther ? [] : await heldSeats(tx, person.id, starts);
+  if (!input.keepOther)
     await tx.execute(
-      sql`update seat_holder set ends_on = greatest(${addDays(starts, -1)}::date, starts_on - 1), end_reason = 'Took the seat', ended_by = ${me.id}
-        where seat_id = ${seat.id} and kind = 'acting' and person_id = ${person.id} and (ends_on is null or ends_on >= ${starts}::date)`,
+      sql`update seat_holder set ends_on = greatest(${addDays(starts, -1)}::date, starts_on - 1),
+          end_reason = ${reason ?? `Moved to ${seat.title}`}, ended_by = ${me.id}
+        where person_id = ${person.id} and kind = 'holder' and (ends_on is null or ends_on >= ${starts}::date)`,
     );
-    await tx.execute(
-      sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason, by_person, move_kind)
-        values (${seat.id}, ${person.id}, 'holder', ${starts}::date, ${reason ?? (input.keepOther ? "Second seat" : "Moved")}, ${me.id},
-          ${input.moveKind ?? null})`,
-    );
-    const to = await seatWords(tx, seat.id);
-    const from = await Promise.all(before.filter((id) => id !== seat.id).map((id) => seatWords(tx, id)));
-    const verb = input.keepOther
-      ? `Took a second seat: ${to.place}`
-      : `${input.moveKind ? MOVE_WORD[input.moveKind] : "Moved"} to ${to.place}`;
-    await hrEvent(
-      tx,
-      person.id,
-      me.id,
-      "move",
-      `${verb}${from.length ? `, from ${from.map((one) => one.place).join(", ")}` : ""}, from ${starts}${reason ? `: ${reason}` : ""}`,
-      input.keepOther ? seatChanges([], to) : seatChanges(from, to),
-    );
-    // The seat's targets come with it, from the month they start (not over one already theirs).
-    await tx.execute(
-      sql`insert into sales_target (person_id, month, amount, set_by)
-        select ${person.id}, t.month, t.amount, t.set_by from seat_target t
-        where t.seat_id = ${seat.id} and t.month >= date_trunc('month', ${starts}::date)::date
-        on conflict (person_id, month) do nothing`,
-    );
-  });
+  // Covering the seat until now ends with taking it.
+  await tx.execute(
+    sql`update seat_holder set ends_on = greatest(${addDays(starts, -1)}::date, starts_on - 1), end_reason = 'Took the seat', ended_by = ${me.id}
+      where seat_id = ${seat.id} and kind = 'acting' and person_id = ${person.id} and (ends_on is null or ends_on >= ${starts}::date)`,
+  );
+  await tx.execute(
+    sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason, by_person, move_kind)
+      values (${seat.id}, ${person.id}, 'holder', ${starts}::date, ${reason ?? (input.keepOther ? "Second seat" : "Moved")}, ${me.id},
+        ${input.moveKind ?? null})`,
+  );
+  const to = await seatWords(tx, seat.id);
+  const from = await Promise.all(before.filter((id) => id !== seat.id).map((id) => seatWords(tx, id)));
+  const verb = input.keepOther
+    ? `Took a second seat: ${to.place}`
+    : `${input.moveKind ? MOVE_WORD[input.moveKind] : "Moved"} to ${to.place}`;
+  await hrEvent(
+    tx,
+    person.id,
+    me.id,
+    "move",
+    `${verb}${from.length ? `, from ${from.map((one) => one.place).join(", ")}` : ""}, from ${starts}${reason ? `: ${reason}` : ""}`,
+    input.keepOther ? seatChanges([], to) : seatChanges(from, to),
+  );
+  // The seat's targets come with it, from the month they start (not over one already theirs).
+  await tx.execute(
+    sql`insert into sales_target (person_id, month, amount, set_by)
+      select ${person.id}, t.month, t.amount, t.set_by from seat_target t
+      where t.seat_id = ${seat.id} and t.month >= date_trunc('month', ${starts}::date)::date
+      on conflict (person_id, month) do nothing`,
+  );
 }
 
 /** Someone covers a seat until a day (while it is empty or its person is away). */
@@ -1092,27 +1133,36 @@ export async function endHolding(
   roles: readonly Role[] = ORG_CHANGE_ROLES,
 ): Promise<void> {
   allow(me, roles, "end a cover");
-  await change(db, async (tx, today) => {
-    const [found] = await rows<{ id: number; personId: number; seatId: number; kind: "holder" | "acting" }>(
-      tx,
-      sql`select id::int as id, person_id::int as "personId", seat_id::int as "seatId", kind
-        from seat_holder h where id = ${holdingId} and ${inForce("h", today)}`,
-    );
-    if (!found) throw new Refusal(404, "not_found", "That isn't in force any more.");
-    await tx.execute(
-      sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1),
-          end_reason = ${clean(reason) ?? "Ended"}, ended_by = ${me.id} where id = ${holdingId}`,
-    );
-    const place = await seatWords(tx, found.seatId);
-    await hrEvent(
-      tx,
-      found.personId,
-      me.id,
-      "move",
-      `${found.kind === "acting" ? "Cover of" : "Stepped out of"} ${place.place} ended${clean(reason) ? `: ${clean(reason)}` : ""}`,
-      found.kind === "acting" ? [] : seatChanges([place], null),
-    );
-  });
+  await change(db, (tx, today) => endHoldingIn(tx, me, holdingId, reason, today));
+}
+
+/** endHolding's work inside a change already open (a head emptying an HQ, PLAN 264). */
+export async function endHoldingIn(
+  tx: Runner,
+  me: Me,
+  holdingId: number,
+  reason: string | null | undefined,
+  today: string,
+): Promise<void> {
+  const [found] = await rows<{ id: number; personId: number; seatId: number; kind: "holder" | "acting" }>(
+    tx,
+    sql`select id::int as id, person_id::int as "personId", seat_id::int as "seatId", kind
+      from seat_holder h where id = ${holdingId} and ${inForce("h", today)}`,
+  );
+  if (!found) throw new Refusal(404, "not_found", "That isn't in force any more.");
+  await tx.execute(
+    sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1),
+        end_reason = ${clean(reason) ?? "Ended"}, ended_by = ${me.id} where id = ${holdingId}`,
+  );
+  const place = await seatWords(tx, found.seatId);
+  await hrEvent(
+    tx,
+    found.personId,
+    me.id,
+    "move",
+    `${found.kind === "acting" ? "Cover of" : "Stepped out of"} ${place.place} ended${clean(reason) ? `: ${clean(reason)}` : ""}`,
+    found.kind === "acting" ? [] : seatChanges([place], null),
+  );
 }
 
 /** Someone leaves the company: their seats stay, vacant; their login is switched off. */
@@ -1165,7 +1215,7 @@ export async function personLeaves(
 
 /** A new password for someone who forgot theirs, shown once; they change it when they sign in. */
 export async function resetPassword(db: Database, me: Me, personId: number): Promise<OrgLogin> {
-  allow(me, ORG_CHANGE_ROLES, "give a new password");
+  allow(me, ACCOUNT_ROLES, "give a new password");
   const password = freshPassword();
   const hash = await hashPassword(password);
   const [person] = await rows<{ id: number; email: string | null }>(
@@ -1404,7 +1454,10 @@ const CHANNEL_KINDS: Record<string, string[]> = {
 async function claimCustomers(tx: Runner, areaId: number, cities: string[]): Promise<void> {
   if (!cities.length) return;
   await tx.execute(
+    // A lead's or head's own customer (no HQ, their own line: Aryan, 28 Nov) stays theirs when an
+    // area's towns change (29 Nov: a town change pulled them back into the town's HQ).
     sql`update customer set area_id = ${areaId} where area_id is null
+      and not exists (select 1 from person p where p.id = customer.added_by and p.role in ('team_lead', 'manager'))
       and lower(city) = any(string_to_array(${cities.map((city) => city.toLowerCase()).join("|")}, '|'))
       and kind = any(string_to_array(coalesce((select case c.code ${sql.raw(
         Object.entries(CHANNEL_KINDS)
@@ -1539,15 +1592,10 @@ export async function ledUnits(db: Runner, me: Me): Promise<number[]> {
 export async function menuUnits(
   db: Runner,
   me: Me,
-): Promise<{ units: OrgMenuUnit[]; openRequests: number; whole: boolean }> {
+): Promise<{ units: OrgMenuUnit[]; whole: boolean }> {
   const whole = me.role === "ceo" || me.role === "admin";
   const led = whole ? [] : await ledUnits(db, me);
-  if (!whole && !led.length) return { units: [], openRequests: 0, whole };
-  // The CEO's and the Admin's: asks waiting for them; a lead's: their own still waiting.
-  const [open] = await rows<{ n: number }>(
-    db,
-    sql`select count(*)::int as n from seat_request where status = 'open' ${whole ? sql`` : sql`and asked_by = ${me.id}`}`,
-  );
+  if (!whole && !led.length) return { units: [], whole };
   const today = todayManila();
   const tops = whole
     ? sql`select u.id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company'
@@ -1569,397 +1617,24 @@ export async function menuUnits(
           union all
           select u.id, u.parent_id, s.level + 1, u.sort, u.name, s.top_id from org_unit u join shown s on u.parent_id = s.id
           where u.active and s.level < 8
+            -- The Patient Assistance Program is no team (Aryan, 30 Nov): how a guarantee-letter
+            -- order is processed; its person stays in the business's whole.
+            and not exists (select 1 from channel pc where pc.id = u.channel_id and pc.code = 'PAP')
         )
       select s.id::int as id, s.name, s.level::int as level, s.top_id::int as "topId", s.parent_id::int as "parentId",
         (select p.name from seat st join seat_holder h on h.seat_id = st.id and h.kind = 'holder' and ${inForce("h", today)}
           join person p on p.id = h.person_id where st.unit_id = s.id and st.active and st.lead order by st.id limit 1) as lead,
         (with recursive down as (select s.id as id union all select u.id from org_unit u join down on u.parent_id = down.id where u.active)
           select count(distinct h.person_id)::int from seat_holder h join seat st on st.id = h.seat_id and st.active
-          where st.unit_id in (select id from down) and ${inForce("h", today)}) as people
+          where st.unit_id in (select id from down) and ${inForce("h", today)}) as people,
+        -- An office box: selling seats, none in the field (MD Telesales' Online desk, 28 Nov, PLAN 32);
+        -- the field pages' team switch leaves it out.
+        (with recursive down as (select s.id as id union all select u.id from org_unit u join down on u.parent_id = down.id where u.active)
+          select bool_or(not st.lead and st.module in ('medrep', 'online')) and not coalesce(bool_or(not st.lead and st.module = 'medrep'
+            and coalesce(st.works, 'field') = 'field'), false)
+          from seat st where st.unit_id in (select id from down) and st.active) is true as office
       from shown s
       order by (select t.sort from org_unit t where t.id = s.top_id), (select t.name from org_unit t where t.id = s.top_id), s.level, s.sort, s.name`,
   );
-  return { units, openRequests: open?.n ?? 0, whole };
-}
-
-async function seatRequests(db: Runner, where: SQL): Promise<SeatRequest[]> {
-  const found = await rows<
-    SeatRequest & { newAreaName: string | null; newAreaCities: string[] | null }
-  >(
-    db,
-    sql`select r.id::int as id, r.kind, r.unit_id::int as "unitId", u.name as unit, r.module, r.title, a.name as area,
-        lp.name as "leadPerson",
-        (select concat(coalesce(hp.name, 'Empty seat'), ' (', fs.title, ' · ', fu.name, ')') from seat fs join org_unit fu on fu.id = fs.unit_id
-          left join seat_holder hh on hh.seat_id = fs.id and hh.kind = 'holder' and ${inForce("hh", todayManila())}
-          left join person hp on hp.id = hh.person_id where fs.id = r.for_seat_id limit 1) as "forSeat",
-        r.new_area_name as "newAreaName", r.new_area_cities as "newAreaCities", r.person_name as "personName",
-        r.person_phone as "personPhone", r.reason, r.status, b.name as "askedBy", ${iso("r.asked_at")} as "askedAt",
-        d.name as "decidedBy", ${iso("r.decided_at")} as "decidedAt", r.answer
-      from seat_request r join org_unit u on u.id = r.unit_id join person b on b.id = r.asked_by
-        left join person d on d.id = r.decided_by left join area a on a.id = r.area_id
-        left join person lp on lp.id = r.lead_person_id
-      where ${where}
-      order by (r.status = 'open') desc, r.asked_at desc limit 100`,
-  );
-  return found.map(({ newAreaName, newAreaCities, ...row }) => ({
-    ...row,
-    newArea: newAreaName ? { name: newAreaName, cities: newAreaCities ?? [] } : null,
-  }));
-}
-
-export async function seatRequestForm(db: Database, me: Me): Promise<SeatRequestForm> {
-  const unitIds = await ledUnits(db, me);
-  if (!unitIds.length)
-    throw new Refusal(403, "not_allowed", "Only a team lead asks for new people for their team.");
-  const list = sql.join(
-    unitIds.map((id) => sql`${id}`),
-    sql`, `,
-  );
-  const units = await rows<{ id: number; name: string; channelId: number | null }>(
-    db,
-    sql`select u.id::int as id, u.name, u.channel_id::int as "channelId" from org_unit u where u.id in (${list}) order by u.sort, u.id`,
-  );
-  const withChannel = await Promise.all(
-    units.map(async (unit) => {
-      const channelId = await unitChannel(db, unit.id);
-      const [channel] = channelId
-        ? await rows<{ code: string }>(db, sql`select code from channel where id = ${channelId}`)
-        : [];
-      return { id: unit.id, name: unit.name, channel: channel?.code ?? null, channelId };
-    }),
-  );
-  const channels = [
-    ...new Set(withChannel.flatMap((unit) => (unit.channelId ? [unit.channelId] : []))),
-  ];
-  const areas = channels.length
-    ? await rows<SeatRequestForm["areas"][number]>(
-        db,
-        sql`select a.id::int as id, a.name, a.channel_id::int as "channelId", a.cities from area a
-          where a.channel_id in (${sql.join(
-            channels.map((id) => sql`${id}`),
-            sql`, `,
-          )}) and not exists (select 1 from seat s where s.area_id = a.id and s.active) order by a.name`,
-      )
-    : [];
-  const today = todayManila();
-  const people = await rows<SeatRequestForm["people"][number]>(
-    db,
-    sql`select distinct on (p.id) p.id::int as id, p.name, s.title, u.name as unit
-      from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
-        join person p on p.id = h.person_id and p.active
-      where s.unit_id in (${list}) and ${inForce("h", today)} order by p.id, s.lead desc`,
-  );
-  const seats = await rows<SeatRequestForm["seats"][number]>(
-    db,
-    sql`select s.id::int as id, s.title, u.name as unit, u.id::int as "unitId",
-        (select p.name from seat_holder h join person p on p.id = h.person_id
-          where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", today)} limit 1) as holder
-      from seat s join org_unit u on u.id = s.unit_id
-      where s.active and not s.lead and s.area_id is null and s.unit_id in (${list}) order by u.sort, u.name, s.sort, s.id`,
-  );
-  return {
-    units: withChannel.map(({ channelId: _c, ...unit }) => unit),
-    areas: areas.map((area) => ({ ...area, cities: area.cities ?? [] })),
-    people: people.sort((a, b) => a.name.localeCompare(b.name)),
-    seats,
-    mine: await seatRequests(db, sql`r.asked_by = ${me.id}`),
-  };
-}
-
-export async function askForSeat(
-  db: Database,
-  me: Me,
-  input: SeatRequestInput,
-): Promise<{ requestId: number }> {
-  const led = await ledUnits(db, me);
-  if (!led.includes(input.unitId))
-    throw new Refusal(403, "not_allowed", "You can ask only for the teams you lead.", "unitId");
-  const kind = input.kind ?? "seat";
-  const today = todayManila();
-  const newArea = input.newArea?.name?.trim()
-    ? { name: input.newArea.name.trim(), cities: citiesOf(input.newArea.cities) }
-    : null;
-  let title: string;
-  let leadPersonId: number | null = null;
-  let forSeatId: number | null = null;
-  if (kind === "region") {
-    const name = clean(input.name);
-    if (!name) throw new Refusal(400, "invalid", "Name the new region.", "name");
-    const [twin] = await rows<{ id: number }>(
-      db,
-      sql`select id::int as id from org_unit where active and parent_id = ${input.unitId} and lower(name) = lower(${name})`,
-    );
-    if (twin) throw new Refusal(409, "taken", `${name} is already a team there.`, "name");
-    title = name;
-    if (input.leadPersonId) {
-      const [inTeam] = await rows<{ id: number }>(
-        db,
-        sql`select h.person_id::int as id from seat_holder h join seat s on s.id = h.seat_id and s.active
-          where h.person_id = ${input.leadPersonId} and s.unit_id in (${sql.join(
-            led.map((id) => sql`${id}`),
-            sql`, `,
-          )}) and ${inForce("h", today)} limit 1`,
-      );
-      if (!inTeam)
-        throw new Refusal(
-          400,
-          "invalid",
-          "Pick someone from your team to lead it.",
-          "leadPersonId",
-        );
-      leadPersonId = inTeam.id;
-    }
-  } else if (kind === "area") {
-    if (!newArea) throw new Refusal(400, "invalid", "Name the new area.", "newArea");
-    if (!newArea.cities.length)
-      throw new Refusal(400, "invalid", "Write the cities in it, with commas.", "newArea");
-    if (!(await unitChannel(db, input.unitId)))
-      throw new Refusal(
-        400,
-        "invalid",
-        "This team has no sales channel, so it has no areas.",
-        "unitId",
-      );
-    title = newArea.name;
-    if (input.forSeatId) {
-      const [seat] = await rows<{ id: number }>(
-        db,
-        sql`select id::int as id from seat where id = ${input.forSeatId} and active and not lead and area_id is null
-          and unit_id in (${sql.join(
-            led.map((id) => sql`${id}`),
-            sql`, `,
-          )})`,
-      );
-      if (!seat)
-        throw new Refusal(
-          400,
-          "invalid",
-          "Pick a seat of your team with no area yet.",
-          "forSeatId",
-        );
-      forSeatId = seat.id;
-    }
-  } else {
-    if (!input.module) throw new Refusal(400, "invalid", "Say what work they do.", "module");
-    title =
-      clean(input.title) ?? (input.module === "team_lead" ? "District Sales Coach" : "MedRep");
-  }
-  const [made] = await rows<{ id: number }>(
-    db,
-    sql`insert into seat_request (kind, unit_id, module, title, area_id, new_area_name, new_area_cities, person_name, person_phone,
-        reason, asked_by, lead_person_id, for_seat_id)
-      values (${kind}, ${input.unitId}, ${kind === "seat" ? (input.module ?? null) : null}, ${title},
-        ${kind === "seat" && !newArea ? (input.areaId ?? null) : null}, ${newArea?.name ?? null},
-        ${newArea ? sql`string_to_array(${newArea.cities.join("|")}, '|')` : null},
-        ${kind === "seat" ? clean(input.personName) : null}, ${kind === "seat" ? clean(input.personPhone) : null},
-        ${clean(input.reason)}, ${me.id}, ${leadPersonId}, ${forSeatId})
-      returning id::int as id`,
-  );
-  const deciders = await rows<{ id: number }>(
-    db,
-    sql`select id::int as id from person where active and role in ('ceo', 'admin')`,
-  );
-  await notify(db, {
-    to: deciders.map((row) => row.id),
-    kind: "seat_request",
-    title:
-      kind === "region"
-        ? `${me.name} asks for a new region: ${title}`
-        : kind === "area"
-          ? `${me.name} asks for a new area: ${title}`
-          : `${me.name} asks for a new ${input.module === "team_lead" ? "team lead" : "MedRep"}`,
-    body: [
-      kind === "seat" ? clean(input.personName) : null,
-      newArea ? `${newArea.name} (${newArea.cities.join(", ")})` : null,
-      clean(input.reason),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    link: "/people?tab=requests",
-    key: `seat-request-${made?.id}`,
-  });
-  return { requestId: made?.id as number };
-}
-
-/** Approve (the seat, a new area and, when a name was given, the person and their login are made)
- *  or decline with a reason. The one who asked is told either way. */
-export async function decideSeatRequest(
-  db: Database,
-  me: Me,
-  requestId: number,
-  input: { approve: boolean; answer?: string | null; password?: string | null },
-): Promise<{ login: OrgLogin | null }> {
-  allow(me, ORG_CHANGE_ROLES, "decide on new people");
-  // Claimed first, so two clicks don't make two seats.
-  const [request] = await rows<{
-    id: number;
-    kind: SeatRequest["kind"];
-    leadPersonId: number | null;
-    forSeatId: number | null;
-    unitId: number;
-    module: Role;
-    title: string;
-    areaId: number | null;
-    newAreaName: string | null;
-    newAreaCities: string[] | null;
-    personName: string | null;
-    personPhone: string | null;
-    askedBy: number;
-  }>(
-    db,
-    sql`update seat_request set status = ${input.approve ? "approved" : "declined"}, decided_by = ${me.id}, decided_at = now(),
-        answer = ${clean(input.answer)}
-      where id = ${requestId} and status = 'open'
-      returning id::int as id, kind, lead_person_id::int as "leadPersonId", for_seat_id::int as "forSeatId",
-        unit_id::int as "unitId", module, title, area_id::int as "areaId", new_area_name as "newAreaName",
-        new_area_cities as "newAreaCities", person_name as "personName", person_phone as "personPhone", asked_by::int as "askedBy"`,
-  );
-  if (!request) throw new Refusal(409, "taken", "That ask was already decided.");
-  if (!input.approve && !clean(input.answer)) {
-    await db.execute(
-      sql`update seat_request set status = 'open', decided_by = null, decided_at = null where id = ${requestId}`,
-    );
-    throw new Refusal(400, "invalid", "Say why, so the team lead knows.", "answer");
-  }
-  let login: OrgLogin | null = null;
-  // What the team is told on Messages once it is made.
-  let news: string | null = null;
-  const [names] = await rows<{
-    unit: string;
-    askedBy: string;
-    lead: string | null;
-    holder: string | null;
-  }>(
-    db,
-    sql`select u.name as unit, b.name as "askedBy", lp.name as lead,
-        (select p.name from seat_holder h join person p on p.id = h.person_id
-          where h.seat_id = ${request.forSeatId} and h.kind = 'holder' and ${inForce("h", todayManila())} limit 1) as holder
-      from org_unit u, person b left join person lp on lp.id = ${request.leadPersonId}
-      where u.id = ${request.unitId} and b.id = ${request.askedBy}`,
-  );
-  const approvedBy = `Asked by ${names?.askedBy}, approved by ${me.name}.`;
-  if (input.approve && request.kind !== "seat") {
-    try {
-      if (request.kind === "region") {
-        const { unitId } = await addUnit(db, me, {
-          name: request.title,
-          kind: "team",
-          parentId: request.unitId,
-        });
-        if (request.leadPersonId) {
-          const { seatId } = await addSeat(db, me, {
-            unitId,
-            title: "Team lead",
-            module: "team_lead",
-            lead: true,
-          });
-          await fillSeat(db, me, seatId, {
-            personId: request.leadPersonId,
-            keepOther: true,
-            reason: `Leads the new region ${request.title}`,
-          });
-        }
-        await db.execute(
-          sql`update seat_request set made_unit_id = ${unitId} where id = ${requestId}`,
-        );
-        news = `New region: ${request.title}, under ${names?.unit}. ${
-          names?.lead ? `${names.lead} leads it.` : "Its lead is still to be named."
-        } ${approvedBy}`;
-      } else {
-        const channelId = await unitChannel(db, request.unitId);
-        if (!channelId)
-          throw new Refusal(400, "invalid", "This team has no sales channel, so it has no areas.");
-        const { areaId } = await addArea(db, me, {
-          channelId,
-          name: request.title,
-          cities: request.newAreaCities ?? [],
-        });
-        if (request.forSeatId) await updateSeat(db, me, request.forSeatId, { areaId });
-        await db.execute(
-          sql`update seat_request set made_area_id = ${areaId} where id = ${requestId}`,
-        );
-        news = `New area: ${request.title} (${(request.newAreaCities ?? []).join(", ")}), in ${names?.unit}. ${
-          names?.holder
-            ? `Given to ${names.holder}: its customers are theirs.`
-            : "Not given to anyone yet."
-        } ${approvedBy}`;
-      }
-    } catch (error) {
-      await db.execute(
-        sql`update seat_request set status = 'open', decided_by = null, decided_at = null where id = ${requestId}`,
-      );
-      throw error;
-    }
-  }
-  if (input.approve && request.kind === "seat") {
-    const seat = {
-      unitId: request.unitId,
-      title: request.title,
-      module: request.module,
-      areaId: request.areaId,
-      newArea: request.newAreaName
-        ? { name: request.newAreaName, cities: request.newAreaCities ?? [] }
-        : null,
-    };
-    try {
-      if (request.personName) {
-        login = await addPerson(db, me, {
-          name: request.personName,
-          phone: request.personPhone,
-          password: input.password,
-          ...seat,
-        });
-        await db.execute(
-          sql`update seat_request set seat_id = ${login.seatId}, person_id = ${login.personId} where id = ${requestId}`,
-        );
-      } else {
-        const made = await addSeat(db, me, seat);
-        await db.execute(
-          sql`update seat_request set seat_id = ${made.seatId} where id = ${requestId}`,
-        );
-      }
-      const where = request.newAreaName ? ` for ${request.newAreaName}` : "";
-      news = request.personName
-        ? `${request.personName} joins ${names?.unit} as ${request.title}${where}. ${approvedBy}`
-        : `A new ${request.title} seat${where} in ${names?.unit}, to fill. ${approvedBy}`;
-    } catch (error) {
-      // Nothing was made: the ask is open again, with what went wrong said to the CEO.
-      await db.execute(
-        sql`update seat_request set status = 'open', decided_by = null, decided_at = null where id = ${requestId}`,
-      );
-      throw error;
-    }
-  }
-  // The team hears of it on Messages, as an announcement from the one who approved.
-  if (news)
-    await sendMessage(db, me, {
-      to: { kind: "unit", unitId: request.unitId },
-      announcement: true,
-      title:
-        request.kind === "region"
-          ? "New region"
-          : request.kind === "area"
-            ? "New area"
-            : "New in the team",
-      body: news,
-    }).catch(() => undefined);
-  const what =
-    request.kind === "region"
-      ? `the new region ${request.title}`
-      : request.kind === "area"
-        ? `the new area ${request.title}`
-        : null;
-  await notify(db, {
-    to: [request.askedBy],
-    kind: "seat_request",
-    title: input.approve
-      ? what
-        ? `${me.name} approved ${what}`
-        : `${me.name} approved your ask${request.personName ? `: ${request.personName} can sign in` : ""}`
-      : `${me.name} declined ${what ?? "your ask"}`,
-    body: clean(input.answer),
-    link: "/my-team",
-    key: `seat-request-decided-${requestId}`,
-  });
-  return { login };
+  return { units, whole };
 }

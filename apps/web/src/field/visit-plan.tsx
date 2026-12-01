@@ -1,5 +1,7 @@
 // A MedRep's month of visits as one plan: each customer they look after with the visits its class
-// asks for (A 4, B 2, C 1, D 1; no class yet, once), planned and done; the month's days. The MedRep
+// asks for (A 4, B 2, C 1, D 1; no class yet, once), an Rx CHC's listed doctor as his visits a
+// month on My doctors' list ask (4, 2 or once; 29 Nov, decision 10; the doctor master's words, never
+// "Tier"), planned and done; the month's days. The MedRep
 // makes it and sends it to their team lead, who approves it or sends it back; the team lead sets
 // each customer's class. The CEO opens anyone's plan to look.
 
@@ -7,12 +9,13 @@ import type { VisitPlanPage as PlanData, PlanStatus, VisitClass } from "@2mg/api
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Send, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
 import { FIELD } from "../org/dialogs";
 import { Ring } from "../team/charts";
+import { hqName } from "../team/hq-name";
 import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
 
 export const PLAN_WORDS: Record<PlanStatus, { word: string; tone: string }> = {
@@ -46,7 +49,17 @@ const dayWords = (day: string) =>
   });
 
 export function VisitPlanPage() {
-  const navigate = useNavigate();
+  const location = useLocation();
+  // Its address is Tour plan's own now (/field/plan?view=customers, 29 Nov): the old one moves there.
+  if (location.pathname === "/visits/plan") {
+    const moved = new URLSearchParams(location.search);
+    moved.set("view", "customers");
+    return <Navigate to={`/field/plan?${moved}`} replace />;
+  }
+  return <ByCustomer />;
+}
+
+function ByCustomer() {
   const queries = useQueryClient();
   const [params, setParams] = useSearchParams();
   const person = params.get("person");
@@ -78,28 +91,7 @@ export function VisitPlanPage() {
 
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
-      {!mine && (
-        <nav
-          aria-label="Where you are"
-          className="flex items-center gap-1.5 text-xs text-slate-500"
-        >
-          <button
-            type="button"
-            onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/field/report"))}
-            aria-label="Back"
-            className="mr-1 grid size-6 place-items-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm hover:border-emerald-300 hover:text-emerald-700"
-          >
-            <ChevronLeft className="size-3.5" />
-          </button>
-          <Link to="/field/report" className="hover:text-slate-800">
-            Visits report
-          </Link>
-          <span aria-hidden="true" className="text-slate-300">
-            ›
-          </span>
-          <span className="font-medium text-slate-700">{data.person.name}</span>
-        </nav>
-      )}
+      {/* One way back: the shell's ‹ over every page (its own crumb here made two). */}
       <PageHead
         // The tour plan seen by customer (one plan, two views: the calendar is the other).
         title={mine ? "My tour plan · by customer" : `${data.person.name}'s tour plan · by customer`}
@@ -113,7 +105,8 @@ export function VisitPlanPage() {
             </span>
           )
         }
-        sub={`${data.customers.length} customers · ${workDays} working days${data.person.area ? ` · ${data.person.area}` : ""}`}
+        // The person's HQ ("TAFT"), never the territory's whole name ("RX | TAFT").
+        sub={`${data.customers.length} customers · ${workDays} working days${data.person.area ? ` · ${hqName(data.person.area, data.person.name)}` : ""}`}
         actions={
           <div className="flex flex-wrap items-center gap-1">
             <Link
@@ -208,7 +201,7 @@ export function VisitPlanPage() {
       {made !== null && (
         <Notice
           icon={CalendarDays}
-          title={made ? `${made} visits added to the month.` : "Every customer already has the visits its class asks for."}
+          title={made ? `${made} visits added to the month.` : "Every customer already has all the visits a month asked for."}
         />
       )}
       <Problem message={action.problem?.message} />
@@ -228,7 +221,7 @@ export function VisitPlanPage() {
           <div className="text-sm">
             <div className="font-semibold text-slate-900">{t.done} done</div>
             <div className="text-slate-600">{t.planned} still planned</div>
-            <div className="text-xs text-slate-400">of {t.needed} the classes ask for</div>
+            <div className="text-xs text-slate-400">of {t.needed} {data.customers.some((one) => one.tier) ? "the visits a month and the classes" : "the classes"} ask for</div>
           </div>
         </div>
         <div className={`${CARD} p-4`}>
@@ -279,7 +272,7 @@ export function VisitPlanPage() {
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 <th className="px-4 py-2">Customer</th>
-                <th className="px-3 py-2">Class</th>
+                <th className="px-3 py-2">{data.customers.some((one) => one.tier) ? "My list or class" : "Class"}</th>
                 <th className="px-3 py-2 text-right">A month</th>
                 <th className="px-3 py-2 text-right">Planned</th>
                 <th className="px-3 py-2 text-right">Done</th>
@@ -305,7 +298,15 @@ export function VisitPlanPage() {
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      {data.can.setClass ? (
+                      {/* A doctor on the Rx CHC's list: his visits a month decide how often (set on My doctors). */}
+                      {one.tier ? (
+                        <span
+                          className="inline-flex items-center rounded-md bg-sky-50 px-1.5 py-0.5 text-[12px] font-semibold whitespace-nowrap text-sky-800 ring-1 ring-sky-200"
+                          title="On My doctors' list: his visits a month decide how often"
+                        >
+                          On my list
+                        </span>
+                      ) : data.can.setClass ? (
                         <ClassPicker customerId={one.id} value={one.visitClass} />
                       ) : (
                         <span className="font-semibold text-slate-700">
@@ -335,7 +336,7 @@ export function VisitPlanPage() {
                 <tr>
                   <td colSpan={6}>
                     <EmptyState title="No doctors, hospitals or drugstores in this area yet.">
-                      Each customer looked after here shows with the visits its class asks for.
+                      Each customer looked after here shows with the visits a month asked for.
                     </EmptyState>
                   </td>
                 </tr>

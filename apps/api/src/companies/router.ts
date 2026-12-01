@@ -20,7 +20,8 @@ import { sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { rows } from "../db/index";
-import { asCompany } from "./context";
+import { endSession, whoIs } from "../auth/sessions";
+import { asCompany, setOtherCompanies } from "./context";
 import type { CompanyList, Running } from "./registry";
 
 export const ORG_COOKIE = "org";
@@ -96,6 +97,19 @@ function pagesIn(body: ArrayBuffer): string[] {
 
 export function companyRouter(list: CompanyList, options: { secure: boolean; control?: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> } }): Hono {
   const router = new Hono();
+  // Accounts of several companies on one browser: a session is asked about in its own company's
+  // database, as that company's.
+  setOtherCompanies({
+    whoIs: async (orgId, token) => {
+      const one = list.byOrgId(orgId);
+      return one ? asCompany(one.ref, () => whoIs(one.db, token)) : null;
+    },
+    end: async (orgId, token) => {
+      const one = list.byOrgId(orgId);
+      if (one) await asCompany(one.ref, () => endSession(one.db, token));
+    },
+    code: (orgId) => list.byOrgId(orgId)?.ref.code ?? null,
+  });
   // The control panel answers for itself, apart from every company.
   const control = options.control;
   if (control) router.all("/api/control/*", (c) => control.fetch(c.req.raw, c.env));
@@ -131,7 +145,10 @@ export function companyRouter(list: CompanyList, options: { secure: boolean; con
       const typed = (await typedEmail(c.req.raw)).trim().toLowerCase();
       const domain = typed.includes("@") ? typed.slice(typed.lastIndexOf("@") + 1) : "";
       if (domain) {
-        chosen = list.byDomain(domain);
+        // Signing in: the company that has this email as someone's login, whatever its domain (a
+        // 2MG employee whose work email is @getmeds.ph); else the domain's own company, as before.
+        if (path === "/api/auth/login") chosen = await list.byLoginEmail(typed);
+        chosen ??= list.byDomain(domain);
         if (!chosen && (await list.isBrokenDomain(domain)))
           return refuse(c, 503, "company_unreachable", "Your company's data can't be reached right now. Try again in a few minutes.");
       }

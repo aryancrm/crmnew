@@ -60,7 +60,7 @@ export function PointsPage() {
             />
           </div>
           <div className="text-xs text-slate-500">
-            {count(data.totals.accounts)} customers · {count(data.totals.balance)} points held ·{" "}
+            {count(data.totals.accounts)} {data.totals.accounts === 1 ? "customer" : "customers"} · {count(data.totals.balance)} points held ·{" "}
             {count(data.totals.earned)} earned in all
           </div>
         </div>

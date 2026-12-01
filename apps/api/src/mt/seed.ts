@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { addDays, todayManila } from "../inventory/rules";
-import { addPerson, projectOrg } from "../org/service";
+import { addPerson, projectOrg, asHr } from "../org/service";
 import type { Me } from "../types";
 
 export async function seedModernTrade(db: Database, password: string): Promise<boolean> {
@@ -16,7 +16,7 @@ export async function seedModernTrade(db: Database, password: string): Promise<b
   const medicines = await rows<{ id: number }>(db, sql`select id::int as id from medicine order by id limit 3`);
   if (!naresh || !unit) return false;
   const ceo = { id: naresh.id, name: naresh.name, role: "ceo" } as Me;
-  const added = await addPerson(db, ceo, {
+  const added = await addPerson(db, asHr(ceo), {
     name: "Malou",
     email: "malou@2mg.test",
     password,

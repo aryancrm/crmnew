@@ -1,7 +1,7 @@
 // What Home shows, the stock ledger as lists, and the search box in the top bar. Reads only.
 
 import { type SQL, sql } from "drizzle-orm";
-import { listCustomers } from "../customers/service";
+import { listCustomers, seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { may } from "../http";
 import { COST_ROLES, inventoryCan, NO_STOCK_ROLES, todayManila } from "../inventory/rules";
@@ -24,7 +24,7 @@ const MOVE_PAGE = 50;
 /** One ledger line with the names a person reads. `m` is the move. */
 const moveColumns = sql`
   m.id::int as id, ${iso("m.at")} as at, m.kind, m.medicine_id::int as "medicineId",
-  med.name || coalesce(' ' || med.strength, '') as medicine, med.unit,
+  medicine_label(med.name, med.strength) as medicine, med.unit,
   b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
   w.name as warehouse, m.qty::int as qty, m.ref, m.note, p.name as by`;
 
@@ -250,34 +250,51 @@ export async function channelReport(db: Database): Promise<ChannelReport> {
 /** The top bar's search: medicines by name, molecule or SKU; customers the person may see. */
 export async function search(db: Database, me: Me, text: string): Promise<SearchResult> {
   const q = text.trim().slice(0, 60);
-  if (q.length < 2) return { medicines: [], customers: [], orders: [], people: [] };
+  if (q.length < 2) return { medicines: [], customers: [], orders: [], people: [], invoices: [] };
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   // People: the CEO and the Admin anyone; a lead their own team; others nobody (by name or the
   // seat's login ID, "hos1").
   // HR searches people only (26 Nov: its work is people, leave and pay): anyone, those who left
   // too, by name, login ID, email or employee ID; it opens their HR record.
-  if (me.role === "hr") return { medicines: [], customers: [], orders: [], people: await hrPeople(db, like) };
+  if (me.role === "hr") return { medicines: [], customers: [], orders: [], people: await hrPeople(db, like), invoices: [] };
   const whole = me.role === "ceo" || me.role === "admin";
   const lead = me.role === "team_lead" || me.role === "manager";
   const today = todayManila();
-  const [orders, people] = await Promise.all([
+  const [orders, people, invoices] = await Promise.all([
     findOrders(db, me, like),
-    whole || lead
-      ? rows<SearchResult["people"][number]>(
-          db,
-          sql`with recursive team as (select id from person where id = ${me.id}
-              union all select p.id from person p join team t on p.reports_to = t.id)
-            select distinct on (p.id) p.id::int as id, p.name, p.title, s.login, s.id::int as "seatId", u.name as team
-            from person p
-              left join seat_holder h on h.person_id = p.id and h.kind = 'holder'
-                and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date)
-              left join seat s on s.id = h.seat_id and s.active
-              left join org_unit u on u.id = s.unit_id
-            where p.active and (p.name ilike ${like} or s.login ilike ${like})
-              ${whole ? sql`` : sql`and p.id in (select id from team)`}
-            order by p.id, s.lead desc limit 6`,
-        )
-      : Promise.resolve([] as SearchResult["people"]),
+    // People (29 Nov, the walk: Marwin's search promised people and found none, "Honey Cordero",
+    // "Javed", "Aljean"): anyone finds anyone by name or login ID, as the Messages address book
+    // lists everyone to everyone. The CEO and the Admin, and a lead for their own team, open the
+    // person's page (`opens: "page"`); everyone else opens a chat with them (`opens: "chat"`).
+    rows<SearchResult["people"][number]>(
+      db,
+      sql`with recursive team as (select id from person where id = ${me.id}
+          union all select p.id from person p join team t on p.reports_to = t.id)
+        select x.id, x.name, x.title, x.login, x."seatId", x.team,
+          case when x."seatId" is not null and (${whole} or (${lead} and x.mine)) then 'page' else 'chat' end as opens,
+          -- The chat already open with them, which pressing them opens.
+          (select t.id::int from message_thread t where t.direct_key = least(${me.id}::bigint, x.id::bigint) || '-' || greatest(${me.id}::bigint, x.id::bigint)) as "threadId"
+        from (select distinct on (p.id) p.id::int as id, p.name, p.title, s.login, s.id::int as "seatId", u.name as team,
+            p.id in (select id from team) as mine
+          from person p
+            left join seat_holder h on h.person_id = p.id and h.kind = 'holder'
+              and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date)
+            left join seat s on s.id = h.seat_id and s.active
+            left join org_unit u on u.id = s.unit_id
+          where p.active and p.id <> ${me.id} and p.role <> 'admin' and (p.name ilike ${like} or s.login ilike ${like})
+          order by p.id, s.lead desc) x
+        order by x.mine desc, x.name limit 6`,
+    ),
+    // An invoice by its number (29 Nov, the walk: "2MG-SI-000017" found nothing): this CRM's invoices
+    // of the customers this person may see, as orders are found; each opens its order.
+    rows<SearchResult["invoices"][number]>(
+      db,
+      sql`${team(me)} select i.id::int as id, i.code, o.id::int as "orderId", o.code as "orderCode", c.name as customer,
+          case when i.status = 'cancelled' then 'Cancelled' when i.total <= i.paid then 'Paid' else 'Not paid yet' end as status
+        from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id
+        where i.code ilike ${like} and ${seen(me)}
+        order by i.issued_on desc, i.id desc limit 4`,
+    ),
   ]);
   const [medicines, customers] = await Promise.all([
     // HR never looks at the stock (NO_STOCK_ROLES), so its search finds no medicines.
@@ -293,11 +310,13 @@ export async function search(db: Database, me: Me, text: string): Promise<Search
   ]);
   return {
     medicines,
+    // A doctor shows his PRC number, and is found by it (29 Nov).
     customers: customers.rows
       .slice(0, 6)
-      .map(({ id, name, kind, city }) => ({ id, name, kind, city })),
+      .map(({ id, name, kind, city, code, prc }) => ({ id, name, kind, city, code, prc })),
     orders,
     people,
+    invoices,
   };
 }
 

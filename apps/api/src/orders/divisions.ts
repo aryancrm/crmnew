@@ -3,6 +3,8 @@
 // The Divisions are the sales tracker's channels (Aryan, 19 Nov); the payment terms and the
 // Sub-division rules are the hub's own (getmeds-frontend src/constants and OrderForm.jsx).
 
+import { AGENCY_SHORT } from "../online/journey";
+
 /** The Divisions: the sales tracker's eight channels, in its order (Aryan, 19 Nov: "we have 7 or 8
  *  channels, why so many Divisions?"; the tracker is God). Javed's RX Business and MD Telesales,
  *  Subir's B2B, BID and CLIDP, Vanessa's TeleSales and HOSP, Mhalou's MT. */
@@ -63,12 +65,16 @@ export const DIVISION_BUYERS: Record<string, string[]> = {
   MT: ["drugstore", "distributor"],
 };
 
+/** The Divisions whose orders carry no Sub-division: RX Business goes by its Headquarters, the
+ *  order's HQ being its MedRep's own (Aryan, 28 Nov: "the organisation chart, URO and Bone Care, is
+ *  gone; the hierarchy is built on the Headquarters"; PLAN 31). */
+export const NO_SUB_DIVISION = ["RX Business"];
+
 /** The named Sub-divisions of the Divisions that have them: suggestions, never enforced. B2B's
- *  two are its teams, as the hub has them (CRR keeps accounts buying, NBD finds new ones). */
+ *  two are its teams, as the hub has them (CRR keeps accounts buying, NBD finds new ones). RX
+ *  Business has none (NO_SUB_DIVISION): the hub's URO, STC and B&B places it had are gone. */
 export const SUB_DIVISIONS: Record<string, string[]> = {
   B2B: ["CRR", "NBD"],
-  // The hub's URO, STC and B&B places, together.
-  "RX Business": ["CEBU", "COMMONWEALTH", "DAVAO", "E. RODRIGUEZ", "EAST AVE", "KALAW", "NCL", "SOUTH LUZON", "TAFT", "TMC ORTIGAS"],
   HOSP: [
     "GENSAN",
     "PALAWAN",
@@ -149,10 +155,12 @@ export function divisionOfChannel(code: string | null | undefined): string {
 /** The hub's rule for what an order's Division brings with it (getmeds-frontend OrderForm.jsx
  *  divisionRule, 2 Oct 2026; Aryan, 19 Nov: "as soon as the MedRep puts the Division, the fields
  *  follow"), on the tracker's channels: the Sub-division (fixed, or CRR / NBD) and the Headquarter
- *  (filled, editable; RX Business picks its place, as the hub's URO, STC and B&B did). A
+ *  (filled, editable). RX Business has no Sub-division and its Headquarter is the MedRep's own HQ,
+ *  filled by itself (`ownHq`, 28 Nov, PLAN 31): no more picking the hub's places. A
  *  patient-assistance order (a guarantee letter) in RX Business, MD Telesales or HOSP (the hub's
- *  B&B, URO, STC, B2C and HOS) is Telesales / Telesales. Null: the Sub-division and Headquarter are
- *  typed. */
+ *  B&B, URO, STC, B2C and HOS) has the Sub-division Telesales; its Headquarter is the seller's own
+ *  HQ in RX Business and MD Telesales (28 Nov), Telesales in HOSP. Null: the Sub-division and
+ *  Headquarter are typed. */
 export const PAP_DIVISIONS = ["RX Business", "MD Telesales", "HOSP"];
 /** The programmes a guarantee letter comes from (the hub's PAP list); one is the order's Source. */
 export const PAP_PROGRAMS = ["DSWD", "PCSO", "Office of the President", "Other"] as const;
@@ -162,12 +170,17 @@ export const RX_DIVISIONS = ["RX Business", "MD Telesales"];
 export function divisionRule(
   division: string | null | undefined,
   pap: boolean,
-): { sub?: string; subOptions?: string[]; hq: string; hqOptions?: string[] } | null {
+): { sub?: string; subOptions?: string[]; hq: string; hqOptions?: string[]; ownHq?: boolean } | null {
   if (!division) return null;
+  // A guarantee letter's order in Javed's business keeps its seller's own HQ (Aryan, 28 Nov: "Yes,
+  // show TAFT"; it said the hub's "Telesales"); the Sub-division stays the hub's. The hospital
+  // team's keeps the hub's both (its orders have no HQ of their own yet).
+  if (pap && (division === "RX Business" || division === "MD Telesales")) return { sub: "Telesales", hq: "", ownHq: true };
   if (pap && PAP_DIVISIONS.includes(division)) return { sub: "Telesales", hq: "Telesales" };
-  if (division === "RX Business") return { sub: "MD Telesales", hq: "", hqOptions: SUB_DIVISIONS[division] ?? [] };
-  // The hub's B2C (walked on localhost, 23 Nov): MD Telesales / B2C.
-  if (division === "MD Telesales") return { sub: "MD Telesales", hq: "B2C" };
+  if (division === "RX Business") return { hq: "", ownHq: true };
+  // MD Telesales (the hub's B2C): its HQ is its person's own, ON SITE as the sheet has it (28 Nov,
+  // PLAN 32; it said the hub's "B2C").
+  if (division === "MD Telesales") return { sub: "MD Telesales", hq: "", ownHq: true };
   if (division === "HOSP") return { sub: "Hospital", hq: "N/A" };
   if (division === "CLIDP") return { sub: "CLIDP", hq: "ON SITE" };
   if (division === "B2B") return { subOptions: ["CRR", "NBD"], hq: "ON SITE" };
@@ -180,6 +193,7 @@ export function subDivisionOfArea(
   area: string | null | undefined,
   title?: string | null,
 ): string {
+  if (NO_SUB_DIVISION.includes(division)) return "";
   // B2B's are its two teams, never a place: the seat's own (an NBD's, a CRR's), else blank.
   if (division === "B2B") {
     const said = `${area ?? ""} ${title ?? ""}`;
@@ -224,7 +238,40 @@ export function termsOfLabel(label: string): {
   return { terms: "days", days: 60 };
 }
 
+/** A guarantee letter as a way of paying, said where and as "Cash on delivery" or "Paid in advance"
+ *  are (Aryan, 29 Nov: "why do you treat the guarantee letter so separately? It is just one way"):
+ *  "Guarantee letter · PCSO", the agency's short name when the order names one. */
+export const letterWay = (agency?: string | null): string => `Guarantee letter${agency ? ` · ${agency}` : ""}`;
+
+/** The names of Management's checks a send-back reason starts with, as its order page names them
+ *  (since 29 Nov "Customer & papers"; the older names stay for reasons written before). */
+const CHECK_NAMES = ["Customer & papers", "RX & documents", "Documents", "Medicines & price", "Stock & warehouse", "Customer & licence"];
+
+/** A send-back reason with its check's name first (29 Nov, the re-check: the reason window opened
+ *  with "RX & documents: " and the words typed went before it, so 2MG-500074's page read
+ *  "…send it again unchanged.RX & documents:"): a name left bare at the end goes to the front. */
+export function tidyReason(reason: string): string {
+  const text = reason.trim();
+  for (const name of CHECK_NAMES) {
+    const tail = `${name}:`;
+    if (text.length > tail.length && text.endsWith(tail)) {
+      const said = text.slice(0, -tail.length).trim();
+      if (said) return `${tail} ${said}`;
+    }
+  }
+  return text;
+}
+
+/** An agency's code ("pcso") in its short name ("PCSO"); a name typed on an order ("Office of the
+ *  President") as it is, as the customer's page and Collections name it. */
+export const agencyShort = (code?: string | null): string | null =>
+  code ? (AGENCY_SHORT[code.toLowerCase()] ?? code) : null;
+
 /** Where an order came from: the hub's Source list, asked on every order the field places. */
+/** A doctor's referral: a patient the doctor sent. Its doctor is named, always (Aryan, 28 Nov: "on a
+ *  referral order the doctor's name must be put"), so it counts on the HQ's doctor list. */
+export const REFERRAL_SOURCE = "Patient order referred by doctor";
+
 export const ORDER_SOURCES = [
   "Doctor order",
   "Patient order referred by doctor",
@@ -257,7 +304,7 @@ export const ORDER_TYPE_LABEL: Record<OrderTypeKey, string> = {
 export const ORDER_TYPE_HINT: Record<OrderTypeKey, string> = {
   patient: "Prescription and the patient's ID",
   senior_pwd: "Prescription, ID and their senior or PWD ID: 20% off, no VAT",
-  gl: "Prescription, ID and the guarantee letter: the agency pays",
+  gl: "Prescription, ID and the guarantee letter",
   po: "Their purchase order: its number and the paper",
   no_po: "A business buying without a PO",
 };

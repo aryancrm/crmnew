@@ -7,7 +7,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify, peopleIn } from "../notify/service";
@@ -54,13 +54,13 @@ const fromFixes = sql`from attendance_fix f join person p on p.id = f.person_id
  *  HR and the Admin decide any. */
 const mayDecide = (me: Me, row: { personId: number; approverId: number | null; status: string }) =>
   row.status === "asked" &&
-  !me.viewedBy &&
+  !lookingOnly(me) &&
   me.id !== row.personId &&
   (row.approverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
 /** The person takes back one still waiting; HR may too. */
 const mayCancel = (me: Me, row: { personId: number; status: string }) =>
   row.status === "asked" &&
-  !me.viewedBy &&
+  !lookingOnly(me) &&
   (me.id === row.personId || ATTENDANCE_WRITE_ROLES.includes(me.role));
 
 function toLines(me: Me, found: Row[]): FixLine[] {
@@ -74,10 +74,10 @@ function toLines(me: Me, found: Row[]): FixLine[] {
 
 /** Whether a person may ask for their own days to be put right (the CEO's and the Admin's are kept
  *  by HR, as their forms are). */
-export const mayAskFix = (me: Me) => !me.viewedBy && me.role !== "ceo" && me.role !== "admin";
+export const mayAskFix = (me: Me) => !lookingOnly(me) && me.role !== "ceo" && me.role !== "admin";
 
 export async function requestFix(db: Database, me: Me, input: FixInput): Promise<{ id: number }> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (!mayAskFix(me))
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's attendance is kept by HR.");
   const today = todayManila();

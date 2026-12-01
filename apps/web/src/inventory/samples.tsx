@@ -11,9 +11,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Dialog, PageState, useAction } from "../ui";
+import { useHqNames } from "../team/hq-name";
+import { Dialog, PageState, useAction, useOpenOnPress } from "../ui";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
+import { medicineLabel } from "./names";
 
 const CARD = "rounded-xl border border-slate-200 bg-white";
 const BTN = "h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
@@ -48,6 +50,7 @@ function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind })
   const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
   const [lines, setLines] = useState<{ medicineId: string; qty: string }[]>([{ medicineId: "", qty: "" }]);
   const [note, setNote] = useState("");
+  const sampleRows = (catalogue.data?.rows ?? []).filter((row) => !row.noSamples);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const sent = lines.filter((one) => one.medicineId).map((one) => ({ medicineId: Number(one.medicineId), qty: Number(one.qty) }));
@@ -63,12 +66,34 @@ function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind })
               value={line.medicineId}
               onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, medicineId: event.target.value } : one)))}
             >
-              <option value="">Pick a medicine…</option>
-              {(catalogue.data?.rows ?? []).map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} {row.strength ?? ""}
-                </option>
-              ))}
+              <option value="">{kind === "gifts" ? "Pick an item…" : "Pick a medicine…"}</option>
+              {/* Samples: what may be given as one (a product marked "never a sample" is refused, so
+                  it isn't offered), the prescription medicines first (29 Nov, the walk: every product
+                  came in one long list, foods and supplies among the medicines). Gifts: any item. */}
+              {kind === "samples" ? (
+                <>
+                  <optgroup label="Prescription medicines">
+                    {sampleRows.filter((row) => row.rx).map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {medicineLabel(row.name, row.strength)}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other products">
+                    {sampleRows.filter((row) => !row.rx).map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {medicineLabel(row.name, row.strength)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                (catalogue.data?.rows ?? []).map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {medicineLabel(row.name, row.strength)}
+                  </option>
+                ))
+              )}
             </select>
             <input
               inputMode="numeric"
@@ -177,10 +202,13 @@ export function MySamplesPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
+          {/* In the words of what is shown (29 Nov, the walk: the Gifts tab said "0 pieces of 0 medicines"). */}
           <p className="mt-1 text-[13px] text-slate-500">
-            {held.reduce((sum, one) => sum + one.qty, 0).toLocaleString("en-PH")} pieces of {byMedicine.size} medicines · given this month{" "}
-            {(kind === "samples" ? data.month_.givenSamples : data.month_.givenGifts).toLocaleString("en-PH")} to {data.month_.doctors} doctors · received{" "}
-            {(kind === "samples" ? data.month_.receivedSamples : data.month_.receivedGifts).toLocaleString("en-PH")}
+            {held.length
+              ? `${held.reduce((sum, one) => sum + one.qty, 0).toLocaleString("en-PH")} pieces of ${byMedicine.size} ${kind === "gifts" ? (byMedicine.size === 1 ? "item" : "items") : byMedicine.size === 1 ? "medicine" : "medicines"}`
+              : `No ${kind} held`}{" "}
+            · given this month {(kind === "samples" ? data.month_.givenSamples : data.month_.givenGifts).toLocaleString("en-PH")} to {data.month_.doctors}{" "}
+            {data.month_.doctors === 1 ? "doctor" : "doctors"} · received {(kind === "samples" ? data.month_.receivedSamples : data.month_.receivedGifts).toLocaleString("en-PH")}
           </p>
         </div>
         {/* Our tabs (Aryan, 27 Nov): a soft grey track, the picked one a raised white chip. */}
@@ -237,7 +265,7 @@ export function MySamplesPage() {
         </section>
       )}
       <section className={CARD}>
-        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold capitalize">{kind} you hold</h2>
+        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">{kind === "gifts" ? "Gifts" : "Samples"} you hold</h2>
         {[...byMedicine.entries()].map(([medicine, batches]) => (
           <div key={medicine} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
             <span className="min-w-48 flex-1 font-medium">{medicine}</span>
@@ -253,7 +281,7 @@ export function MySamplesPage() {
             ))}
           </div>
         ))}
-        {!held.length && <EmptyState title="Nothing held.">What is issued to you shows here, by medicine and batch.</EmptyState>}
+        {!held.length && <EmptyState title="Nothing held.">What is issued to you shows here, by {kind === "gifts" ? "item" : "medicine"} and batch.</EmptyState>}
       </section>
       <section className={CARD}>
         <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Requests</h2>
@@ -276,7 +304,10 @@ export function MySamplesPage() {
         {!requests.length && <EmptyState title="No requests this month.">What you ask for shows here with where it stands.</EmptyState>}
       </section>
       {run.problem && <p className="text-sm text-rose-700">{run.problem.message}</p>}
-      <p className="text-xs text-slate-500">Give samples and gifts from a doctor's visit (Today's visits), with the doctor's signed acknowledgement. They are never sold.</p>
+      {/* The visit is where they are given (29 Nov, the walk: "(Today's visits)" named a list that doesn't exist). */}
+      <p className="text-xs text-slate-500">
+        Give samples and gifts at a doctor's visit: open the visit from My day, with the doctor's signed acknowledgement. They are never sold.
+      </p>
       {asking && <AskDialog kind={kind} onClose={() => setAsking(false)} />}
       {counting && <CountDialog data={data} kind={kind} onClose={() => setCounting(false)} />}
     </div>
@@ -285,6 +316,10 @@ export function MySamplesPage() {
 
 export function TeamSamplesPage() {
   const [params, setParams] = useSearchParams();
+  // A press anywhere on a row opens it, not only its name (Aryan, 28 Nov, PLAN 271).
+  const open = useOpenOnPress();
+  // Each rep after their HQ (Aryan's phase 5, PLAN 269): "TAFT · Marwin Dy".
+  const { named } = useHqNames();
   const month = params.get("month") ?? thisMonth();
   const query = useQuery({ queryKey: ["samples", "team", month], queryFn: () => api<TeamSamples>(`/api/samples/team?month=${month}`) });
   const run = useRun();
@@ -321,7 +356,7 @@ export function TeamSamplesPage() {
         {data.requests.map((one) => (
           <div key={one.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
             <span>
-              <b>{one.code}</b> · {one.person} · <span className="capitalize">{one.kind}</span>: {one.lines.map((line) => `${line.medicine} ${line.qty}`).join(", ")}
+              <b>{one.code}</b> · {named(one.personId, one.person)} · <span className="capitalize">{one.kind}</span>: {one.lines.map((line) => `${line.medicine} ${line.qty}`).join(", ")}
               {one.note && <span className="text-slate-500"> · {one.note}</span>}
             </span>
             <span className="flex items-center gap-2 text-xs">
@@ -364,10 +399,10 @@ export function TeamSamplesPage() {
             </thead>
             <tbody>
               {data.reps.map((one) => (
-                <tr key={one.personId} className="border-t border-slate-100">
+                <tr key={one.personId} onClick={open(`/me/samples?rep=${one.personId}`)} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
                   <td className="px-3 py-2">
                     <Link to={`/me/samples?rep=${one.personId}`} className="font-semibold text-brand hover:underline">
-                      {one.name}
+                      {named(one.personId, one.name)}
                     </Link>
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{one.samples}</td>
@@ -391,7 +426,7 @@ export function TeamSamplesPage() {
           {data.counts.map((one, n) => (
             <div key={`${one.at}-${n}`} className="flex justify-between gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
               <span>
-                {one.person} · {one.medicine} <span className="text-slate-500">({one.kind})</span>
+                {named(one.personId, one.person)} · {one.medicine} <span className="text-slate-500">({one.kind})</span>
               </span>
               <span>
                 <b className={one.difference < 0 ? "text-rose-700" : "text-emerald-700"}>{one.difference > 0 ? `+${one.difference}` : one.difference}</b>{" "}
@@ -404,15 +439,20 @@ export function TeamSamplesPage() {
         <section className={CARD}>
           <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Given by doctor</h2>
           {data.doctors.map((one) => (
-            <div key={`${one.customerId}-${one.person}`} className="flex justify-between gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
+            <div
+              key={`${one.customerId}-${one.personId}`}
+              onClick={open(`/customers/${one.customerId}`)}
+              className="flex cursor-pointer justify-between gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0 hover:bg-slate-50"
+            >
               <span>
                 <Link to={`/customers/${one.customerId}`} className="font-semibold text-brand hover:underline">
                   {one.doctor}
                 </Link>{" "}
-                <span className="text-slate-500">· {one.person} · {one.medicines}</span>
+                <span className="text-slate-500">· {named(one.personId, one.person)} · {one.medicines}</span>
               </span>
               <span className="tabular-nums">
-                {one.pieces} pcs · {one.visits} visits
+                {/* "1 piece · 1 visit", not "1 pcs · 1 visits" (28 Nov, the walk). */}
+                {one.pieces} {one.pieces === 1 ? "piece" : "pieces"} · {one.visits} {one.visits === 1 ? "visit" : "visits"}
               </span>
             </div>
           ))}

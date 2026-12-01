@@ -27,6 +27,7 @@ import { withUnit } from "../team/switch";
 import { BidReportCard } from "./bid-report";
 import { REASON } from "./tender-words";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const STEP: Record<TenderStep, string> = {
   found: "Found",
@@ -443,7 +444,7 @@ function LinesEditor({ detail }: { detail: Detail }) {
                 <option value="">Medicine</option>
                 {(medicines.data?.rows ?? []).map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} {m.strength ?? ""}
+                    {medicineLabel(m.name, m.strength)}
                   </option>
                 ))}
               </select>

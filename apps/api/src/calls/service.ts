@@ -10,7 +10,7 @@
 import { peopleUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import type { Role } from "../people/roles";
@@ -50,7 +50,7 @@ export function visiblePeople(me: Me, column: SQL, lead?: number | null): SQL {
 
 export async function logSalesCall(db: Database, me: Me, input: SalesCallInput): Promise<{ id: number }> {
   allow(me, CALLERS, "log a call");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Log calls from your own login.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Log calls from your own login.");
   if (!OUTCOMES.includes(input.outcome)) throw new Refusal(400, "invalid", "Pick what came of the call.", "outcome");
   const typed = input.customerName?.trim();
   if (!input.customerId && (!typed || typed.length < 2)) throw new Refusal(400, "invalid", "Pick the customer, or type their name.", "customer");
@@ -71,6 +71,26 @@ export async function logSalesCall(db: Database, me: Me, input: SalesCallInput):
     if (input.customerId && input.nextOn) await tx.execute(sql`update b2b_account set next_call_on = ${input.nextOn}::date where customer_id = ${input.customerId}`);
     return { id: made?.id as number };
   });
+}
+
+/** The calls logged with one customer (29 Nov, the walk: a call logged on a customer's page was
+ *  saved but showed nowhere on it): newest first, those this person may see by the Calls page's own
+ *  rule (their own; a lead's or head's team's; everyone's for Management, the CEO and the Admin).
+ *  The customer page asks it after its own access check. */
+export async function customerCalls(db: Database, me: Me, customerId: number): Promise<{ count: number; rows: CallList["rows"] }> {
+  if (!CALLERS.includes(me.role) && !WHOLE.includes(me.role)) return { count: 0, rows: [] };
+  const seen = sql`k.customer_id = ${customerId} and ${visiblePeople(me, sql`k.by_person`)}`;
+  const [list, counted] = await Promise.all([
+    rows<CallList["rows"][number]>(
+      db,
+      sql`select k.id::int as id, to_char(k.at at time zone 'Asia/Manila', 'YYYY-MM-DD HH24:MI') as at, p.name as person, k.by_person::int as "personId",
+          c.name as customer, c.id::int as "customerId", k.outcome, k.note, to_char(k.next_on, 'YYYY-MM-DD') as "nextOn"
+        from account_call k join customer c on c.id = k.customer_id left join person p on p.id = k.by_person
+        where ${seen} order by k.at desc, k.id desc limit 20`,
+    ),
+    rows<{ n: number }>(db, sql`select count(*)::int as n from account_call k where ${seen}`),
+  ]);
+  return { count: counted[0]?.n ?? 0, rows: list };
 }
 
 /** Calls in some days, newest first, with how many each person made each day. */
@@ -97,5 +117,5 @@ export async function listCalls(db: Database, me: Me, asked: { from?: string | n
         where ${inDays} and ${seen} group by 1, 2, 3 order by 2, 3`,
     ),
   ]);
-  return { from, to, rows: list, perDay, can: { log: CALLERS.includes(me.role) && !me.viewedBy } };
+  return { from, to, rows: list, perDay, can: { log: CALLERS.includes(me.role) && !lookingOnly(me) } };
 }

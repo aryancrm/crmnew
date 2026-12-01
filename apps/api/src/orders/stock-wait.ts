@@ -31,7 +31,7 @@ export async function shortLines(db: Runner, orderId: number): Promise<ShortLine
     sql`with need as (
           select i.medicine_id, sum(i.qty)::int as qty from order_item i where i.order_id = ${orderId} group by 1
         )
-        select m.name || coalesce(' ' || m.strength, '') as name, n.qty as need,
+        select medicine_label(m.name, m.strength) as name, n.qty as need,
           greatest(0,
             coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
               where b.medicine_id = n.medicine_id and s.qty > 0 and b.expires_on >= ${today}::date), 0)

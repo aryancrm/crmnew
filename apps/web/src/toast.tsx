@@ -7,6 +7,10 @@ import { CircleCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DONE: [RegExp, string][] = [
+  [/^\/api\/headquarters$/, "HQ made"],
+  [/^\/api\/headquarters\/\d+$/, "HQ renamed"],
+  [/^\/api\/headquarters\/\d+\/person$/, "Saved: who works the HQ"],
+  [/^\/api\/headquarters\/\d+\/close$/, "HQ closed"],
   [/^\/api\/orders$/, "Order placed: it waits for Management"],
   [/^\/api\/orders\/\d+\/approve$/, "Approved"],
   [/^\/api\/orders\/\d+\/send_back$/, "Sent back to the MedRep"],
@@ -49,11 +53,30 @@ const DONE: [RegExp, string][] = [
 type Listener = (word: string) => void;
 const listeners = new Set<Listener>();
 
+/** A screen's own words for its next write to one address, said instead of the usual word (29 Nov,
+ *  R5: a part of an advance payment recorded said "Payment confirmed"; it says "₱500 received ·
+ *  ₱556.30 still to come"). Null takes them back; the screen sets them right before its write. */
+const instead = new Map<string, string>();
+export function sayNext(path: string, words: string | null): void {
+  if (words) instead.set(path, words);
+  else instead.delete(path);
+}
+
+/** Hears every word said; gives back how to stop hearing them. */
+export function listenToasts(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /** Says the word for a write that went through, if it is one people do by hand. */
 export function toastFor(method: string, path: string): void {
   if (method === "GET") return;
   const bare = path.split("?")[0] ?? path;
-  const word = DONE.find(([pattern]) => pattern.test(bare))?.[1];
+  const own = instead.get(bare);
+  instead.delete(bare);
+  const word = own ?? DONE.find(([pattern]) => pattern.test(bare))?.[1];
   if (word) for (const listener of listeners) listener(word);
 }
 
@@ -67,10 +90,7 @@ export function Toasts() {
       setShown((all) => [...all.slice(-2), { id, word }]);
       setTimeout(() => setShown((all) => all.filter((one) => one.id !== id)), 3200);
     };
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return listenToasts(listener);
   }, []);
   if (!shown.length) return null;
   return (

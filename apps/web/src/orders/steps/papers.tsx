@@ -42,6 +42,14 @@ export function PaperChips({ data, kinds }: { data: OrderDetail; kinds: PaperKin
                 {row.label}
               </a>
             ));
+          // On the customer's own file (an ID, a business's papers): it counts here too.
+          if (row.onCustomer)
+            return (
+              <span key={row.kind} className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                {row.label} <span className="font-normal text-slate-500">(on their file)</span>
+              </span>
+            );
           return mayAdd(row.kind) ? (
             <label
               key={row.kind}
@@ -97,7 +105,12 @@ export function Documents({ data }: { data: OrderDetail }) {
   const missing = data.paperList.filter(
     (row) => row.needed && !row.onFile && row.kind !== "payment_proof" && row.kind !== "dr",
   );
-  const suggestion = missing.length
+  // A cancelled or delivered order asks for nothing more (29 Nov, the walk: a cancelled order said
+  // "Next: add Prescription").
+  const closed = data.order.status === "cancelled" || data.order.status === "completed";
+  const suggestion = closed
+    ? null
+    : missing.length
     ? `Next: add ${missing.map((row) => row.label).join(" and ")}.`
     : patient && onFile.has("prescription") && !onFile.has("gl")
       ? "Prescription on file. Is a guarantee letter paying for it (PCSO, DSWD…)? Add it under Guarantee letter."
@@ -134,6 +147,8 @@ function PapersCheck({ data }: { data: OrderDetail }) {
   const readable = data.papers.filter((paper) => paper.kind !== "payment_proof" && paper.kind !== "dr");
   if (!readable.length) return null;
   const checkedAt = data.order.papersCheckedAt;
+  // A cancelled order's papers wait for nobody's check.
+  if (data.order.status === "cancelled" && !checkedAt) return null;
   const may = data.can.approve || data.can.hold;
   const set = (ok: boolean) =>
     action.run(async () => {
@@ -147,7 +162,11 @@ function PapersCheck({ data }: { data: OrderDetail }) {
       title={
         checkedAt
           ? `Papers checked by hand${data.order.papersCheckedBy ? ` by ${data.order.papersCheckedBy}` : ""}, ${new Date(checkedAt).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}.`
-          : `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet`
+          : may
+            ? `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet`
+            : // Whoever doesn't check them reads whose job it is (29 Nov, the walk: Marwin's own order
+              // told him to check his papers, which is Management's job).
+              `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file: Management reads ${readable.length === 1 ? "it" : "each"} before approving.`
       }
       actions={
         may && (
@@ -164,7 +183,7 @@ function PapersCheck({ data }: { data: OrderDetail }) {
     >
       {!checkedAt || action.problem ? (
         <>
-          {!checkedAt && "open each (the prescription: right patient, doctor, medicine, date) and say so."}
+          {!checkedAt && may && "open each (the prescription: right patient, doctor, medicine, date) and say so."}
           {action.problem && <span className="block text-xs text-rose-700">{action.problem.message}</span>}
         </>
       ) : null}
@@ -191,7 +210,10 @@ export function Papers({ data, kinds }: { data: OrderDetail; kinds: PaperKind[] 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold">{row.label}</div>
-                {row.why && (
+                {row.onCustomer && (
+                  <div className="text-xs text-emerald-700">On their file: it counts for this order</div>
+                )}
+                {row.why && !row.onCustomer && (
                   <div
                     className={`text-xs ${row.needed && !row.onFile ? "text-amber-700" : "text-ink-2"}`}
                   >

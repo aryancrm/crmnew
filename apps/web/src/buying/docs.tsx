@@ -10,7 +10,9 @@ import { Ban, Plus, Trash2, TriangleAlert, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoResults } from "../no-results";
+import { useMe } from "../auth";
+import { LEDGER_ROLES } from "../books/kinds";
+import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 import { Notice } from "../notice";
 import { useChoices, useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
@@ -56,6 +58,14 @@ const VIEW_WORD: Record<string, string> = {
   closed: "Used",
   received: "Received",
 };
+/** A bills' tab with nothing in it says so in its own words (29 Nov, R6). */
+const NO_BILLS: Record<string, [string, string]> = {
+  open: ["Nothing to pay.", "Every bill is paid. A bill shows here as soon as one comes in with money to pay."],
+  overdue: ["No bill is overdue.", "A bill shows here once its due day has passed with money still to pay."],
+  partially_paid: ["No bill is part paid.", "A bill shows here once part of it is paid."],
+  paid: ["No bill is paid yet.", "A bill shows here once it is paid in full."],
+  void: ["No bill is void.", "A bill made void stays here, its money no longer counted."],
+};
 
 export function DocListPage({ kind }: { kind: DocKind }) {
   const [params, setParams] = useSearchParams();
@@ -64,17 +74,41 @@ export function DocListPage({ kind }: { kind: DocKind }) {
   const view = params.get("view") ?? "all";
   const q = params.get("q") ?? "";
   const page = Number(params.get("page")) || 1;
-  const query = useBookList(kind, { view: view === "all" ? undefined : view, q, page, perPage: 50 });
+  // Bills to pay (Finance's menu, ?view=open) are every bill with money still to pay, part paid and
+  // overdue ones too: the very bills the CEO's "Supplier bills unpaid" counts (29 Nov, R6: the list
+  // held the open ones only, and every bill, a paid one too, when none was open).
+  const asked = kind === "bill" && view === "open" ? "unpaid" : view;
+  const query = useBookList(kind, { view: asked === "all" ? undefined : asked, q, page, perPage: 50 });
   const all = useBookList(kind, { perPage: 10 }).data;
+  // The tabs, each with the count of what it lists; a bill's To pay is every bill still to pay, so the
+  // open ones (nothing paid, not overdue) have no tab of their own beside it.
+  const tabs = all
+    ? [
+        { key: "all", label: "All", count: all.total },
+        ...all.views
+          .filter((one) => one.key !== "all" && !(kind === "bill" && one.key === "open"))
+          .map((one) =>
+            kind === "bill" && one.key === "unpaid"
+              ? { key: "open", label: VIEW_WORD.open as string, count: one.count }
+              : { key: one.key, label: VIEW_WORD[one.key] ?? one.key.replace(/_/g, " "), count: one.count },
+          ),
+      ]
+    : [];
   const set = (next: Record<string, string | undefined>) => {
     const out = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) value ? out.set(key, value) : out.delete(key);
     setParams(out, { replace: true });
   };
   const data = query.data;
-  const word = LIST[kind];
+  // Opened on the bills to pay (Finance's menu, "Bills to pay"), the page says so (29 Nov, Finance
+  // rebuilt: the menu's word is the page's title); its other tabs are the bills by their state.
+  const word = kind === "bill" && view === "open" ? { ...LIST.bill, title: "Bills to pay" } : LIST[kind];
+  // Finance, the CEO and the Admin make a bill on Books' own form, the one with the BIR part (the
+  // supplier's origin, VAT, tax code and 2307; Aryan, 27 Nov). Inventory keeps this one.
+  const role = useMe().data?.role;
+  const billPath = role && LEDGER_ROLES.includes(role) ? "/books/bills/new" : "/purchases/bills/new";
   const newPath =
-    kind === "bill" && may.bill ? "/purchases/bills/new" : kind === "vendor_payment" && may.pay ? "/purchases/payments/new" : kind === "vendor_credit" && may.pay ? "/purchases/credits/new" : null;
+    kind === "bill" && may.bill ? billPath : kind === "vendor_payment" && may.pay ? "/purchases/payments/new" : kind === "vendor_credit" && may.pay ? "/purchases/credits/new" : null;
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       {kind === "purchase_receive" && (
@@ -98,17 +132,26 @@ export function DocListPage({ kind }: { kind: DocKind }) {
           </>
         }
       >
-        {all && all.views.filter((one) => one.key !== "all").length > 1 && (
+        {tabs.length > 2 && (
           <Tabs
             value={view}
             onChange={(key) => set({ view: key === "all" ? undefined : key, page: undefined })}
-            tabs={[{ key: "all", label: "All", count: all.total }, ...all.views.filter((one) => one.key !== "all").map((one) => ({ key: one.key, label: VIEW_WORD[one.key] ?? one.key.replace(/_/g, " "), count: one.count }))]}
+            tabs={tabs}
           />
         )}
       </PageHead>
       <div className="flex">
         <SearchBox value={q} onChange={(text) => set({ q: text || undefined, page: undefined })} placeholder={word.search} />
       </div>
+      {/* What the bills listed still have to be paid, the CEO's "Supplier bills unpaid" figure on Bills
+          to pay (29 Nov, R6). */}
+      {kind === "bill" && data && data.owed !== undefined && data.total > 0 && ["open", "overdue", "partially_paid"].includes(view) && (
+        <p className="text-[13.5px] text-slate-600">
+          <span className="font-semibold text-rose-700 tabular-nums">{money(data.owed)}</span> still to pay on {count(data.total)}{" "}
+          {data.total === 1 ? "bill" : "bills"}
+          {q ? " found" : ""}
+        </p>
+      )}
       <PageState query={query} what={word.title.toLowerCase()} />
       {data && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -164,6 +207,8 @@ export function DocListPage({ kind }: { kind: DocKind }) {
                     <td colSpan={7}>
                       {q ? (
                         <NoResults title="Nothing here.">Nothing matches that search. Try other words.</NoResults>
+                      ) : kind === "bill" && NO_BILLS[view] ? (
+                        <EmptyState title={(NO_BILLS[view] as [string, string])[0]}>{(NO_BILLS[view] as [string, string])[1]}</EmptyState>
                       ) : (
                         <EmptyState title="Nothing here.">{word.title} show here as soon as there are any.</EmptyState>
                       )}

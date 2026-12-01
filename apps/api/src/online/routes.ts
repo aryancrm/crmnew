@@ -56,6 +56,8 @@ const leadInput = z.object({
     .nullish()
     .or(z.literal("").transform(() => null)),
   city: optional(80),
+  townCode: z.string().regex(/^\d{10}$/, "Pick a city or town from the list.").nullish(),
+  barangayCode: z.string().regex(/^\d{10}$/, "Pick a barangay from the list.").nullish(),
   address: optional(300),
   road: z.enum(["regular", "senior", "pwd", "gl"]).optional(),
   agency: z.enum(["dswd", "pcso", "ovp", "op"]).nullish(),
@@ -80,6 +82,7 @@ export function onlineRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
         month: query.month,
         shown: Number(query.shown) || 0,
         desk: query.desk,
+        only: query.only,
       }),
     );
   });
@@ -101,6 +104,7 @@ export function onlineRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
         request: z.string().max(2000).nullish(),
         city: z.string().max(120).nullish(),
         address: z.string().max(400).nullish(),
+        doctorId: z.number().int().positive().nullish(),
       }),
     );
     return c.json({ id: await handToPap(db, c.get("me"), input) });

@@ -115,7 +115,7 @@ export function ChannelsReport() {
     <div className="mx-auto max-w-[88rem]">
       <PageHead
         title="Sales by channel"
-        sub={`${data.channels.length} channels · ${count(people)} people${month ? ` · ${shortPeso(sold)} sold in ${monthName(month.month)}` : ""}. Sold is what Finance invoiced.`}
+        sub={`${data.channels.length} channels · ${count(people)} people${month ? ` · ${shortPeso(sold)} sold in ${monthName(month.month)}` : ""}. Sold is what was invoiced (the invoice is made when Management approves), without VAT.`}
         actions={
           month && (
             <nav

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 // Inventory's fixed lists and small rules, with no database in them.
 
 import type { Role } from "../people/roles";
@@ -16,15 +17,15 @@ export const buyerLabel = (key: string) =>
   BUYER_TYPES.find((type) => type.key === key)?.label ?? key;
 
 /** Who receives, moves and counts stock, and posts stock news. */
-export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch", "admin"];
+export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch"];
 /** Who adds a medicine or changes its details. */
-export const CATALOGUE_ROLES: readonly Role[] = ["inventory", "admin"];
+export const CATALOGUE_ROLES: readonly Role[] = ["inventory"];
 /** Who buys: suppliers and purchases. */
-export const PURCHASE_ROLES: readonly Role[] = ["inventory", "admin"];
+export const PURCHASE_ROLES: readonly Role[] = ["inventory"];
 /** Who sees what a medicine cost to land, and so the margin. Sellers never do. */
 export const COST_ROLES: readonly Role[] = ["inventory", "management", "finance", "ceo", "admin"];
 /** Who changes prices and promos. */
-export const PRICE_ROLES: readonly Role[] = ["management", "ceo", "admin"];
+export const PRICE_ROLES: readonly Role[] = ["management", "ceo"];
 /** Who never looks at the stock (26 Nov): HR's work is people, leave and pay, not medicines. */
 export const NO_STOCK_ROLES: readonly Role[] = ["hr"];
 
@@ -36,6 +37,32 @@ export function inventoryCan(me: Me): InventoryCan {
     purchase: PURCHASE_ROLES.includes(me.role),
     cost: COST_ROLES.includes(me.role),
   };
+}
+
+/** A medicine's name with its strength, said once (29 Nov, the walk: "AnnaGet 1mg 1mg", "AzaGet 200
+ *  200mg", "zinacef 500mg 500mg": some names already carry the strength). The strength is added only
+ *  when the name doesn't end with it; a name ending in the strength's number ("AzaGet 200" with
+ *  "200mg") takes the strength's unit in its place. The data stays as Inventory typed it. The
+ *  screens' twin is apps/web/src/inventory/names.ts; the database's, for a list made in SQL, is
+ *  medicine_label(name, strength) (migration 0176): the three say one label.
+ *  The full check (29 Nov): nor when the name has it as its own words anywhere ("AnnaGet 1mg
+ *  tablet" + "1mg"), never as part of another number ("AmloGet 15mg tab" + "5mg" adds it). */
+export function medicineLabel(name: string, strength: string | null | undefined): string {
+  const named = name.trim();
+  const strong = (strength ?? "").trim();
+  if (!strong) return named;
+  const flat = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+  if (flat(named).endsWith(flat(strong))) return named;
+  const target = flat(strong);
+  const words = named.toLowerCase().split(/\s+/);
+  for (let first = 0; first < words.length; first++) {
+    let run = "";
+    for (let next = first; next < words.length && run.length < target.length; next++) run += words[next];
+    if (run === target) return named;
+  }
+  const lead = /^\d+(?:[.,]\d+)?/.exec(strong)?.[0];
+  if (lead && (named === lead || named.endsWith(` ${lead}`))) return `${named.slice(0, named.length - lead.length).trimEnd()} ${strong}`.trim();
+  return `${named} ${strong}`;
 }
 
 /** Days before expiry at which a batch is flagged. */
@@ -53,6 +80,17 @@ export function addDays(day: string, days: number): string {
 }
 
 /** Out at zero sellable pieces; low at or under the reorder level (when one is set). */
+/** The stock level a medicine is reordered at (1 Dec, Aryan: "medicine stock can be automated"):
+ *  the level typed on the medicine, else worked out from how fast it goes, 45 days of what was
+ *  delivered over the last 90 (only 4 of 248 medicines had a level typed, so "Low on stock" and
+ *  the purchase board's "to reorder" never spoke). A medicine nobody bought lately has none: its
+ *  "out of stock" still shows. `m` is the medicine's alias. Pieces, as the shelf counts them. */
+export const AUTO_COVER_DAYS = 45;
+export const AUTO_SALES_DAYS = 90;
+export const levelSql = sql`(case when m.reorder_level > 0 then m.reorder_level
+    else ceil(coalesce((select sum(-sm.qty) from stock_move sm where sm.medicine_id = m.id and sm.kind = 'deliver'
+      and sm.at >= now() - (${AUTO_SALES_DAYS}::int * interval '1 day')), 0) * ${AUTO_COVER_DAYS}::float8 / ${AUTO_SALES_DAYS}::float8) end)::int`;
+
 export function stockStatus(sellable: number, reorderLevel: number): StockStatus {
   if (sellable <= 0) return "out";
   if (reorderLevel > 0 && sellable <= reorderLevel) return "low";

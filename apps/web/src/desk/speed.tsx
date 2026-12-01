@@ -13,20 +13,17 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { Lines, Ring } from "../team/charts";
+import { useHqNames } from "../team/hq-name";
 import { RangePicker, short } from "../team/range";
 import { PageState } from "../ui";
+import { took } from "../work-clock";
 
 const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
-/** Minutes in words: "<1m", "45m", "3h 20m", "2d 4h". */
-export function took(minutes: number): string {
-  const whole = Math.round(minutes);
-  if (whole < 1) return "<1m";
-  if (whole < 60) return `${whole}m`;
-  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
-  const hours = Math.floor((whole % 1440) / 60);
-  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
-}
+// Minutes in words ("<1m", "45m", "3h 20m", "2d 4h"): one helper for every screen, kept in
+// work-clock.ts beside the clock it writes (29 Nov); still offered from here for the pages that
+// import it from Speed.
+export { took };
 
 export const STEP: Record<
   SpeedStep,
@@ -122,7 +119,9 @@ export function StepCard({ step }: { step: SpeedReport["steps"][number] }) {
             {[
               ["Orders", String(step.orders)],
               ["Half took", took(step.medianMinutes)],
-              ["Slowest 10%", took(step.p90Minutes)],
+              // What the slowest tenth took (29 Nov: it showed the 90th percentile, "<1m" beside an
+              // average of 5m when one order of many was slow).
+              ["Slowest 10%", took(step.slowMinutes)],
             ].map(([label, value]) => (
               <div key={label} className="rounded-lg bg-slate-50 px-1 py-1.5">
                 <dt className="text-slate-500">{label}</dt>
@@ -156,6 +155,8 @@ export function SpeedPage() {
     placeholderData: (previous) => previous,
     refetchInterval: 60_000,
   });
+  // A seller named after their HQ first, "TAFT · Marwin Dy" (28 Nov); a desk's people by name.
+  const { named } = useHqNames();
   const data = query.data;
   if (!data) return <PageState query={query} what="how fast orders move" />;
   // A step card picked (?step=) shows that desk's people only: who takes how long there.
@@ -230,9 +231,13 @@ export function SpeedPage() {
                 ? `${STEP[picked as keyof typeof STEP].label}: who takes how long`
                 : "Who takes how long, at each step"}
             </h2>
+            {/* What a person's figure counts (29 Nov, R6: "Sarla 44 orders" here read as Team figures'
+                "43 let go to Dispatch, 7 held"): their orders, each once, however many times they
+                moved it on; Team figures counts each time. */}
             <p className="text-xs text-slate-500">
-              Each person's average time, slowest first; the red line is the step's limit. Click a
-              step above to see only its people.
+              Each person: the orders they moved on at the step, each once however many times, and how
+              long those waited there before they did; slowest first, the red line is the step's limit.
+              Click a step above to see only its people.
             </p>
           </div>
           {picked && (
@@ -273,8 +278,11 @@ export function SpeedPage() {
                           className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-3 text-[13px]"
                         >
                           <span className="min-w-0">
-                            <span className="block truncate font-medium text-slate-800">
-                              {person.name}
+                            <span
+                              className="block truncate font-medium text-slate-800"
+                              title={named(person.personId, person.name)}
+                            >
+                              {named(person.personId, person.name)}
                               {group.people.length > 1 && n === 0 && (
                                 <span className="ml-1 text-[10px] font-semibold text-rose-600">
                                   slowest
@@ -287,7 +295,7 @@ export function SpeedPage() {
                               )}
                             </span>
                             <span className="block text-[11px] text-slate-400">
-                              {person.orders} orders · half within {took(person.medianMinutes)}
+                              {person.orders} {person.orders === 1 ? "order" : "orders"} · half within {took(person.medianMinutes)}
                             </span>
                           </span>
                           <span className="relative h-3 rounded-full bg-slate-100">
@@ -346,7 +354,7 @@ export function SpeedPage() {
             <div>
               <div className="text-sm font-semibold text-slate-900">Placed to delivered</div>
               <div className="text-[11px] text-slate-500">
-                {data.endToEnd.orders} orders delivered in these days
+                {data.endToEnd.orders} {data.endToEnd.orders === 1 ? "order" : "orders"} delivered in these days
               </div>
             </div>
           </div>

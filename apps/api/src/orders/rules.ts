@@ -6,8 +6,10 @@ import { ownCompanyName } from "../companies/context";
 import { DISPATCH_ROLES } from "../dispatch/rules";
 import { poExpected, RX_DIVISIONS } from "./divisions";
 import { FINANCE_ROLES } from "../finance/rules";
+import { isPapRep } from "../online/rules";
 import type { Role } from "../people/roles";
 import type {
+  CustomerPaperKind,
   BoardTab,
   Desk,
   HoldRole,
@@ -26,9 +28,14 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   pending_approval: "Pending Management Approval",
   finance_check: "With Finance",
   ready_for_invoice: "Finance Check",
-  ready_for_dispatch: "Ready For Dispatch",
+  // One name for the step everywhere (29 Nov, the review: "Ready For Dispatch" on the cards and
+  // Finance's confirmations, "To pack" on the tables and at Dispatch); "With Dispatch" is the group
+  // of to pack, packed and on the road.
+  ready_for_dispatch: "To pack",
   packing: "Packed",
-  shipped: "In Transit",
+  // The road's step, one name everywhere (29 Nov, round 3: "In Transit" here, "On the way" on the
+  // queue's line and the cards).
+  shipped: "On the way",
   // The hub calls a delivered order "completed"; it is only complete once its invoice is paid,
   // which the road shows apart (docs/PLAN.md 4.5), so the word here is what happened: delivered.
   completed: "Delivered",
@@ -62,13 +69,17 @@ export const STAGES: { key: OrderStage; label: string }[] = [
   { key: "completed", label: "Completed" },
 ];
 
-/** Who places an order: the field, the Online desk and the Admin. Not Management: it checks and
+/** Who places an order: the field and the Online desk; the Admin only by acting through one of their accounts (docs/PLAN.md 35). Not Management: it checks and
  *  approves orders, it doesn't raise them (Aryan, 19 Nov: "why would Management create an order?"). */
-export const ORDER_PLACE_ROLES: readonly Role[] = ["medrep", "team_lead", "manager", "online", "admin"];
-/** The Online desk (and the Admin): it reads the money accounts, to tell a customer where to pay.
+export const ORDER_PLACE_ROLES: readonly Role[] = ["medrep", "team_lead", "manager", "online"];
+/** The Online desk: it reads the money accounts, to tell a customer where to pay.
  *  Its orders are delivered by Dispatch and paid in by Finance, as every channel's (19 Nov). */
-export const CASE_AGENT_ROLES: readonly Role[] = ["online", "admin"];
-export const ORDER_MANAGE_ROLES: readonly Role[] = ["management", "admin"];
+export const CASE_AGENT_ROLES: readonly Role[] = ["online"];
+/** Who checks and approves orders: Management; the Admin only by acting through one of their accounts (docs/PLAN.md 35). */
+export const ORDER_MANAGE_ROLES: readonly Role[] = ["management"];
+/** Who withdraws his own order while it waits for Management (29 Nov, decision 13): the MedRep, and
+ *  a lead or head for his own and his team's, as the MedRep would. */
+export const SELLER_ROLES: readonly Role[] = ["medrep", "team_lead", "manager"];
 /** Who sees every order. Others see their own, or their team's. */
 export const ORDER_ALL_ROLES: readonly Role[] = [
   "management",
@@ -80,7 +91,8 @@ export const ORDER_ALL_ROLES: readonly Role[] = [
 ];
 
 export const orderCan = (me: Me) => ({
-  place: ORDER_PLACE_ROLES.includes(me.role),
+  // PAP brings orders by a guarantee letter, from its case: never a plain order (29 Nov).
+  place: ORDER_PLACE_ROLES.includes(me.role) && !isPapRep(me),
   manage: ORDER_MANAGE_ROLES.includes(me.role),
   finance: FINANCE_ROLES.includes(me.role),
   dispatch: DISPATCH_ROLES.includes(me.role),
@@ -159,12 +171,15 @@ export function orderActions(
     /** One of the team's (a MedRep under this lead): the lead acts on it as its MedRep would (the
      *  hub: a Team Lead submits, fixes, answers and cancels the team's orders; approves nothing). */
     team?: boolean;
+    /** Management has acted on it while it waits (a check approved, its papers read, changed, asked
+     *  about, held or approved before): the server says (`actedSql`). */
+    acted?: boolean;
   },
 ): Record<OrderAction, boolean> {
   const managers = ORDER_MANAGE_ROLES.includes(me.role);
   // The approval (and a hold before it) is the order's own approver's when it has one.
   const decides =
-    order.approverId != null ? order.approverId === me.id || me.role === "admin" : managers;
+    order.approverId != null ? order.approverId === me.id : managers;
   const finance = FINANCE_ROLES.includes(me.role);
   const dispatch = DISPATCH_ROLES.includes(me.role);
   const mine = order.raisedBy === me.id || order.medrepId === me.id || Boolean(order.team);
@@ -195,6 +210,16 @@ export function orderActions(
       (mine && order.status === "draft") ||
       (mine && flagged && (!order.heldFrom || order.heldFrom === "pending_approval")),
     answer: mine && flagged,
+    // The MedRep takes back his own order while it waits for Management, before Management acts on
+    // it, with his reason (Aryan, 29 Nov, decision 13): one he placed himself (a lead also his team's
+    // that its MedRep placed, as the MedRep would); not a case's order (its case cancels it). It is
+    // cancelled, nothing deleted, and every count follows as a cancel does.
+    withdraw:
+      SELLER_ROLES.includes(me.role) &&
+      pending &&
+      !order.acted &&
+      !order.leadId &&
+      (order.raisedBy === me.id || (Boolean(order.team) && order.raisedBy === order.medrepId)),
     resubmit: mine && order.status === "draft",
     take_back: manage && Boolean(order.takeBack),
     // The hub's Restore: a cancelled order back to Management's approval.
@@ -228,15 +253,32 @@ export const DESK_TABS: Record<Desk, Partial<Record<BoardTab, OrderStatus[]>>> =
       "exception",
       "cancelled",
     ],
+    // Every order still open, as My orders' "Open now" (MY_STAGES.open): at a desk, on hold, or sent
+    // back to its seller (29 Nov, the re-check: the CEO's "Orders right now" opened every order).
+    // Its own rule on the board (orders/service.ts), these statuses and the sent-back drafts.
+    open: [
+      "pending_approval",
+      "finance_check",
+      "ready_for_invoice",
+      "ready_for_dispatch",
+      "packing",
+      "shipped",
+      "on_hold",
+      "exception",
+    ],
     finance: ["finance_check", "ready_for_invoice"],
     dispatch: ["ready_for_dispatch", "packing", "shipped"],
     hold: ["on_hold", "exception"],
     cancelled: ["cancelled"],
+    // All orders' "Delivered": every delivered order (29 Nov, the review: "Delivered today" left
+    // the older ones in no tab).
     done: ["completed"],
     // Sent back to the MedRep (a draft once sent back): waiting for their fix and answer.
     sent: ["draft"],
     // Approved today, wherever they are now (read by the approval's day).
     passed: [],
+    // Not moved from their step for 48 office hours, at any desk (its own rule on the board).
+    stuck: [],
   },
   finance: {
     needs: ["finance_check", "ready_for_invoice"],
@@ -282,6 +324,33 @@ export const STEP_OF: Record<OrderStatus, number> = {
   cancelled: 0,
 };
 
+/** Where an order is now, in a few words, for a press made on a page that showed it elsewhere. */
+export const WHERE_NOW: Record<OrderStatus, string> = {
+  draft: "sent back to its seller",
+  pending_approval: "waiting for Management",
+  finance_check: "with Finance",
+  ready_for_invoice: "with Finance",
+  ready_for_dispatch: "with Dispatch",
+  packing: "with Dispatch, packed",
+  shipped: "on its way",
+  completed: "delivered",
+  on_hold: "on hold",
+  exception: "an exception",
+  cancelled: "cancelled",
+};
+
+/** How a seller's withdrawal starts on the timeline ("Withdrawn by Marwin Dy before Management
+ *  acted on it"): Speed reads it to leave the withdrawal out of Management's time (29 Nov). */
+export const WITHDRAWN_BY = "Withdrawn by ";
+
+/** A Finance hold that waits only for the proof of payment, so the proof ends it by itself: placed
+ *  with no proof on the order, and its reason speaks of the proof or the slip (as Finance's one-press
+ *  "No proof of payment yet" does, web orders/parts.tsx FINANCE_HOLDS). A hold keeps no reason code;
+ *  any other is kept until Finance lifts it (29 Nov, the re-check). */
+export function proofHold(reason: string | null, proofBefore: boolean): boolean {
+  return !proofBefore && /\b(proof|slip)/i.test(reason ?? "");
+}
+
 /** Whose move it is, in one line. */
 export const NEXT_OF: Record<OrderStatus, string> = {
   draft: "With the MedRep: fix and place again",
@@ -300,6 +369,9 @@ export const NEXT_OF: Record<OrderStatus, string> = {
 export const PAPER_LABEL: Record<PaperKind, string> = {
   po: "Customer's PO",
   hospital_doc: "Hospital's papers",
+  bir_2303: "BIR 2303",
+  lto_permit: "LTO permit",
+  business_permit: "Business permit",
   payment_proof: "Proof of payment",
   prescription: "Prescription",
   valid_id: "Patient's ID",
@@ -310,6 +382,30 @@ export const PAPER_LABEL: Record<PaperKind, string> = {
   other: "Other paper",
 };
 export const PAPER_KINDS = Object.keys(PAPER_LABEL) as PaperKind[];
+
+/** A business's three papers, picked on the order (27 Nov) instead of one "their papers". */
+const BUSINESS_PAPERS: PaperKind[] = ["bir_2303", "lto_permit", "business_permit"];
+/** A patient's own papers: theirs, not the order's, when the customer is the patient. */
+const PATIENT_OWN_PAPERS: PaperKind[] = ["prescription", "valid_id", "senior_id"];
+
+/** What an order's paper is on the customer's own file (27 Nov: the papers a MedRep attaches to an
+ *  order are the customer's too): a business's BIR 2303, LTO permit and business permit, and the
+ *  older "their papers" as another file; a patient's prescription, ID and senior / PWD ID when the
+ *  customer is the patient (one bought through a hospital is the patient's, not the hospital's).
+ *  The PO, the guarantee letter, the proof of payment and the receipt stay with the order. */
+export function customerPaperOf(kind: PaperKind, customerKind: string): CustomerPaperKind | null {
+  if (BUSINESS_PAPERS.includes(kind)) return kind as CustomerPaperKind;
+  if (kind === "hospital_doc") return customerKind === "patient" ? null : "other";
+  if (PATIENT_OWN_PAPERS.includes(kind) && customerKind === "patient") return kind as CustomerPaperKind;
+  return null;
+}
+
+/** The customer's papers that count on each order without attaching them again: an ID and a
+ *  business's papers stay good; a prescription is for one order's medicines, so it is asked again. */
+export function lastingPapersOf(customerKind: string, customerPapers: CustomerPaperKind[]): PaperKind[] {
+  const lasting: PaperKind[] = customerKind === "patient" ? ["valid_id", "senior_id", ...BUSINESS_PAPERS] : BUSINESS_PAPERS;
+  return lasting.filter((kind) => customerPapers.includes(kind as CustomerPaperKind));
+}
 
 /** The company billing an order: the company itself, since the separation (Aryan, 26 Nov night:
  *  "no invoice from 2MG or GetMeds"); its papers print the name in its Company details. An older
@@ -338,13 +434,16 @@ export function paperList(
     noRxReason?: string | null;
   },
   onFile: PaperKind[],
-): { kind: PaperKind; label: string; needed: boolean; why: string | null; onFile: boolean }[] {
+  /** The customer's own lasting papers (lastingPapersOf): they count as on file. */
+  onCustomer: PaperKind[] = [],
+): { kind: PaperKind; label: string; needed: boolean; why: string | null; onFile: boolean; onCustomer: boolean }[] {
   const row = (kind: PaperKind, needed: boolean, why: string | null) => ({
     kind,
     label: PAPER_LABEL[kind],
     needed,
     why,
-    onFile: onFile.includes(kind),
+    onFile: onFile.includes(kind) || onCustomer.includes(kind),
+    onCustomer: !onFile.includes(kind) && onCustomer.includes(kind),
   });
   const patient = customer.patient ?? customer.kind === "patient";
   // Whatever the MedRep attached shows too, even a kind this buyer isn't expected to send.
@@ -359,9 +458,11 @@ export function paperList(
     customer.terms === "advance",
     customer.terms === "advance"
       ? "Pays in advance: Finance checks this"
-      : customer.terms === "cod"
-        ? "Not needed · pays on delivery"
-        : `Not needed · pays in ${customer.days} days`,
+      : customer.type === "gl"
+        ? "Not needed · Guarantee letter"
+        : customer.terms === "cod"
+          ? "Not needed · pays on delivery"
+          : `Not needed · pays in ${customer.days} days`,
   );
   const dr = row(
     "dr",
@@ -404,7 +505,7 @@ export function paperList(
         "gl",
         customer.type === "gl",
         customer.type === "gl"
-          ? "The agency's guarantee letter (PCSO, DSWD…): it pays"
+          ? "The agency's guarantee letter (PCSO, DSWD…)"
           : "When a government guarantee letter pays (PCSO, DSWD…)",
       ),
       row("med_cert", false, "When the agency asks for it with the letter"),
@@ -415,7 +516,10 @@ export function paperList(
     ]);
   return withTheRest([
     ...poRow,
-    row("hospital_doc", false, "Their licence (LTO), accreditation or any paper they send"),
+    // A business's three papers (27 Nov), kept on its own file too.
+    row("bir_2303", false, "Their BIR 2303: kept on their file too"),
+    row("lto_permit", false, "Their LTO permit: kept on their file too"),
+    row("business_permit", false, "Their business permit: kept on their file too"),
     proof,
     RX_DIVISIONS.includes(customer.division ?? "")
       ? row(

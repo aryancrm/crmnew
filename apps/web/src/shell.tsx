@@ -2,6 +2,8 @@
 // desk, the same menu as a tab bar on a phone.
 
 import { Avatar } from "./account/avatar";
+import { LookingBar } from "./account/acting";
+import { TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
@@ -18,6 +20,7 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -35,15 +38,18 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
 import { SignedOut } from "./account/signed-out";
+import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
+import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
@@ -54,8 +60,19 @@ import { THEMES, useAppliedTheme, useTheme } from "./theme";
 import { Toasts } from "./toast";
 
 /** The accounts signed in on this browser (GET /api/auth/accounts), the one in use first. */
-type AccountsOnBrowser = {
-  accounts: { id: number; name: string; email: string | null; title: string | null; roleLabel: string; photo: number | null; current: boolean }[];
+export type AccountsOnBrowser = {
+  /** `key`: "<Org ID>:<person>", whichever company the account is (27 Nov); `company` its code. */
+  accounts: {
+    key: string;
+    id: number;
+    name: string;
+    email: string | null;
+    title: string | null;
+    roleLabel: string;
+    photo: number | null;
+    company: string | null;
+    current: boolean;
+  }[];
   max: number;
 };
 import { unreadIn, useUpdates } from "./updates";
@@ -68,6 +85,8 @@ export function Shell() {
   const navigate = useNavigate();
   // Nothing else is asked for until they have chosen their own password.
   const ready = Boolean(me.data && !me.data.mustChangePassword);
+  // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
+  const namesRead = useAreaNames(ready);
   useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();
@@ -302,13 +321,7 @@ export function Shell() {
   const viewer = me.data?.viewedBy;
   return (
     <div className="flex min-h-dvh flex-col">
-      {viewer && (
-        <LookingBar
-          name={me.data?.name ?? ""}
-          role={me.data?.roleLabel ?? ""}
-          viewer={viewer.name}
-        />
-      )}
+      {viewer && me.data && <LookingBar me={me.data} />}
 
       <div className="flex min-w-0 flex-1">
         <aside
@@ -347,9 +360,9 @@ export function Shell() {
           <div className="ml-auto flex w-full min-w-0 max-w-xl justify-end">
             <SearchBox />
           </div>
-          {/* The person's working day: when it started, Start / End my day. */}
-          {/* On a phone Start / End my day is in the side menu instead (Aryan, 1 Dec). */}
-          {wide && <MyDayButton />}
+          {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
+              outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
+          {wide && me.data.role !== "ceo" && <MyDayButton />}
           <LiveLocationSender />
           {/* Every system, as on the sign-in page, left of the profile (Aryan, 1 Dec): another one
               signs this person out and opens its sign-in, as the old MedReps switch did. */}
@@ -366,15 +379,16 @@ export function Shell() {
             }
           />
         </header>
+        {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-2 pb-24 md:px-8 md:pt-6 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
-          {location.pathname !== "/" &&
-            !OWN_BACK.some((test) => test.test(location.pathname)) &&
-            // Someone else's visits, plan or expenses draw their own way back to the report.
-            !(location.pathname.startsWith("/visits") && location.search.includes("person=")) && (
-              <PageBack trail={trailOf(space, location.pathname)} />
-            )}
-          <Outlet />
+          {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
+              button"): they were left out to draw their own, and never did. */}
+          {location.pathname !== "/" && !OWN_BACK.some((test) => test.test(location.pathname)) && (
+            <PageBack trail={trailOf(space, location.pathname, location.search)} />
+          )}
+          {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
+          {namesRead ? <Outlet /> : null}
           <UndoConfirmBar />
           <Toasts />
         </main>
@@ -505,6 +519,7 @@ function linkOpen(location: { pathname: string; search: string }, items: { to: s
 
 /** Pages that draw their own way back (a team's page, a record's crumbs, an order, a case). */
 const OWN_BACK = [
+  /^\/books(\/|$)/,
   /^\/admin\/channels\/\d+/,
   /^\/hr\/attendance\/\d+/,
   /^\/hr\/people\/\d+/,
@@ -522,27 +537,67 @@ const OWN_BACK = [
 ];
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
-function trailOf(space: { groups: MenuGroup[] }, pathname: string): string[] {
-  let best: { length: number; trail: string[] } = { length: 0, trail: [] };
+function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""): string[] {
+  const asked = new URLSearchParams(search);
+  let best: { length: number; fit: number; trail: string[] } = { length: 0, fit: -1, trail: [] };
   const consider = (item: MenuItem, parent?: MenuItem) => {
-    const path = item.to.split("?")[0] ?? "";
+    const [path = "", query = ""] = item.to.split("?");
     if (path === "/" || !(pathname === path || pathname.startsWith(`${path}/`))) return;
-    if (path.length > best.length)
-      best = { length: path.length, trail: parent ? [parent.label, item.label] : [item.label] };
+    // Two links to one page told apart by their ?query (29 Nov, the re-check: Honey's Patients'
+    // refills, /to-call?kind=patient, read "Refills due"; Javed's /to-call read "Patients' refills"):
+    // the link whose whole query the address carries, then a plain link, then any other.
+    const wanted = [...new URLSearchParams(query)];
+    const fit = !wanted.length ? 1 : wanted.every(([key, value]) => asked.get(key) === value) ? 2 : 0;
+    if (path.length > best.length || (path.length === best.length && fit > best.fit))
+      best = { length: path.length, fit, trail: parent ? [parent.label, item.label] : [item.label] };
   };
   for (const group of space.groups)
     for (const item of group.items) {
-      consider(item);
+      // A folder's own address is its first page's: that page names itself under the folder
+      // ("Stopped orders › Sent back"), never the folder alone (29 Nov, the re-check).
+      if (!item.children) consider(item);
       for (const child of item.children ?? []) consider(child, item);
     }
   return best.trail;
 }
 
-/** A small round ‹ (to the page before, else Home) and where the page sits. */
+/** The same words, whatever their spaces and capitals. */
+const sameWords = (one: string, other: string) =>
+  one.replace(/\s+/g, " ").trim().toLowerCase() === other.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The trail as shown: its last part left out when the page's own title says the same. */
+export const trailShown = (trail: string[], title: string | null): string[] => {
+  const last = trail[trail.length - 1];
+  return last !== undefined && title !== null && sameWords(last, title) ? trail.slice(0, -1) : trail;
+};
+
+/** The open page's own title (its first heading), read as the page draws it: it comes after the
+ *  page's data, and changes with the page. */
+function usePageTitle(near: RefObject<HTMLElement | null>): string | null {
+  const [title, setTitle] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const page = near.current?.parentElement;
+    if (!page) return;
+    const read = () => setTitle(page.querySelector("h1")?.textContent ?? null);
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(page, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [near]);
+  return title;
+}
+
+/** A small round ‹ (to the page before, else Home) and where the page sits. The page's own title
+ *  isn't said twice: the trail's last part is left out when the title right under it says the same
+ *  (29 Nov, the office pages' check: "Speed" over Speed, "Calls" over Calls, "Shipments" over
+ *  Shipments). */
 function PageBack({ trail }: { trail: string[] }) {
   const navigate = useNavigate();
+  const self = useRef<HTMLElement>(null);
+  const shown = trailShown(trail, usePageTitle(self));
   return (
     <nav
+      ref={self}
       aria-label="Where you are"
       // Computer only: on a phone its own back button does this (Aryan, 1 Dec).
       className="mb-3 hidden flex-wrap items-center gap-1 text-xs text-slate-500 md:flex print:hidden"
@@ -558,10 +613,10 @@ function PageBack({ trail }: { trail: string[] }) {
       >
         <ChevronLeft className="size-4" />
       </button>
-      {trail.map((part, n) => (
+      {shown.map((part, n) => (
         <span key={part} className="flex items-center gap-1">
           {n > 0 && <ChevronRight className="size-3" />}
-          <span className={n === trail.length - 1 ? "font-semibold text-slate-700" : ""}>
+          <span className={n === shown.length - 1 ? "font-semibold text-slate-700" : ""}>
             {part}
           </span>
         </span>
@@ -599,10 +654,10 @@ function MenuList({
   const [folded, setFolded] = useState<Record<string, boolean>>({});
 
   // The teams listed under Company (the CEO) or My team (a lead), read once.
-  const wantsTeams = every.some((item) => item.teams || item.badge === "orgRequests");
+  const wantsTeams = every.some((item) => item.teams);
   const teams = useQuery({
     queryKey: ["org", "menu"],
-    queryFn: () => api<{ units: OrgMenuUnit[]; openRequests: number }>("/api/org/menu"),
+    queryFn: () => api<{ units: OrgMenuUnit[] }>("/api/org/menu"),
     enabled: wantsTeams,
     staleTime: 5 * 60_000,
   });
@@ -627,6 +682,14 @@ function MenuList({
     staleTime: 60_000,
   });
   // Who signed up and waits for the Admin.
+  // The CEO's approvals where money moves (1 Dec): salary changes and payrolls waiting.
+  const payWaiting = useQuery({
+    queryKey: ["hr", "approvals", "count"],
+    queryFn: () => api<{ changes: number; releases: number }>("/api/hr/approvals/count"),
+    enabled: every.some((item) => item.badge === "payApprovals"),
+    staleTime: 30_000,
+    refetchInterval: () => (document.visibilityState === "visible" ? 60_000 : false),
+  });
   const signUps = useQuery({
     queryKey: ["sign-ups", "count"],
     queryFn: () => api<{ waiting: number }>("/api/sign-ups/count"),
@@ -647,7 +710,7 @@ function MenuList({
     badges
       ? {
           ...badges,
-          orgRequests: teams.data?.openRequests ?? 0,
+          payApprovals: (payWaiting.data?.changes ?? 0) + (payWaiting.data?.releases ?? 0),
           signUps: signUps.data?.waiting ?? 0,
           important: unreadIn(news.data, "important"),
           updates: unreadIn(news.data, "updates"),
@@ -869,7 +932,7 @@ function MenuList({
 function useSearchResults(text: string) {
   // HR searches people only, by what HR knows them by (26 Nov).
   const hr = useMe().data?.role === "hr";
-  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, people";
+  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
   const [asked, setAsked] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setAsked(text.trim()), 250);
@@ -888,6 +951,12 @@ function useSearchResults(text: string) {
       label: `${row.code} · ${row.customer}`,
       sub: `Order · ${row.status}`,
     })),
+    // An invoice number: its order (29 Nov, the walk: "2MG-SI-000017" found nothing).
+    ...(found.data?.invoices ?? []).map((row) => ({
+      to: `/orders/${row.orderId}`,
+      label: `${row.code} · ${row.customer}`,
+      sub: `Invoice of order ${row.orderCode} · ${row.status}`,
+    })),
     ...(found.data?.people ?? []).map((row) =>
       hr
         ? {
@@ -895,21 +964,30 @@ function useSearchResults(text: string) {
             label: row.name,
             sub: [row.left ? "Left" : "Person", row.title, row.team, row.login, row.employeeCode].filter(Boolean).join(" · "),
           }
-        : {
-            to: row.seatId ? `/my-team/seat/${row.seatId}` : `/people?q=${encodeURIComponent(row.name)}`,
-            label: row.name,
-            sub: ["Person", row.title, row.team, row.login].filter(Boolean).join(" · "),
-          },
+        : row.opens === "page" && row.seatId
+          ? {
+              to: `/my-team/seat/${row.seatId}`,
+              label: row.name,
+              sub: ["Person", row.title, row.team, row.login].filter(Boolean).join(" · "),
+            }
+          : {
+              // Anyone else: a chat with them (29 Nov: the search promised people and found none),
+              // the one already open, else a new one to them.
+              to: row.threadId ? `/messages/${row.threadId}` : `/messages?to=${row.id}`,
+              label: row.name,
+              sub: ["Message", row.title, row.team].filter(Boolean).join(" · "),
+            },
     ),
     ...(found.data?.medicines ?? []).map((row) => ({
       to: `/medicines/${row.id}`,
-      label: [row.name, row.strength].filter(Boolean).join(" "),
+      label: medicineLabel(row.name, row.strength),
       sub: row.sku ? `Medicine · ${row.sku}` : "Medicine",
     })),
     ...(found.data?.customers ?? []).map((row) => ({
       to: `/customers/${row.id}`,
       label: row.name,
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.city].filter(Boolean).join(" · "),
+      // A doctor's PRC number with him (29 Nov: he is found by it too).
+      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
     })),
   ];
   return { hint, asked, found, results };
@@ -923,7 +1001,7 @@ function SearchAnswers({ search, go }: { search: ReturnType<typeof useSearchResu
   if (results.length === 0)
     return (
       <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
-        Check the spelling, or search by a medicine, a customer, an order number or a person's name.
+        Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
       </NoResults>
     );
   return (
@@ -965,10 +1043,12 @@ function SearchInline() {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
+  const where = useLocation();
   const go = (to: string) => {
     setOpen(false);
     setText("");
-    navigate(to);
+    // A customer's page opened from here goes back to the page the search was typed on (29 Nov).
+    navigate(to, { state: { from: `${where.pathname}${where.search}` } });
   };
   return (
     <div ref={box} className="relative w-full">
@@ -976,6 +1056,7 @@ function SearchInline() {
       <input
         type="search"
         aria-label={search.hint}
+        title={search.hint}
         placeholder={search.hint}
         value={text}
         onChange={(event) => {
@@ -987,7 +1068,7 @@ function SearchInline() {
           if (event.key === "Escape") setOpen(false);
           if (event.key === "Enter" && search.results[0]) go(search.results[0].to);
         }}
-        className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-3 pl-9 text-[13px] placeholder:text-slate-500 hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none"
+        className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-1.5 pl-8 text-[13px] placeholder:text-[14px] placeholder:text-slate-500 sm:placeholder:text-[13px] hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none sm:pr-3 sm:pl-9"
       />
       {open && search.asked.length >= 2 && (
         <div className="absolute inset-x-0 top-full mt-1 overflow-hidden rounded-xl bg-white py-1 shadow-pop">
@@ -1056,9 +1137,9 @@ function SearchOnPhone() {
   );
 }
 
-/** What the profile circle opens: the account in use with its Sign out, My profile, Security, the
- *  theme, Change password, and the other accounts on this browser. On a computer it drops down
- *  from the circle; on a phone it is its own page, /account (Aryan, 1 Dec). */
+/** What the profile circle opens: the account in use, Switch, My profile, Security, the theme, Change
+ *  password, the other accounts on this browser, Add another account and Sign out (asked first). On a
+ *  computer it drops down from the circle; on a phone it is its own page, /account (Aryan, 1 Dec). */
 function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string; onDone: () => void; page?: boolean }) {
   const [theme, setTheme] = useTheme();
   const navigate = useNavigate();
@@ -1073,22 +1154,27 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     enabled: !me.viewedBy,
   }).data;
   const others = accounts?.accounts.filter((one) => !one.current) ?? [];
-  const [switching, setSwitching] = useState<number | null>(null);
+  const mine = accounts?.accounts.find((one) => one.current);
+  // Accounts of more than one company here: each says whose it is.
+  const companies = new Set(accounts?.accounts.map((one) => one.company)).size > 1;
+  const [switching, setSwitching] = useState<string | null>(null);
+  // Sign out asks first, in a box (1 Dec).
+  const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
-  async function remove(personId: number) {
-    setSwitching(personId);
+  async function remove(key: string) {
+    setSwitching(key);
     try {
-      const { me: now } = await api<{ me: Me | null }>("/api/auth/accounts/remove", { body: { personId } });
-      if (personId === me.id) window.location.assign(now ? "/" : "/signin");
+      const { me: now } = await api<{ me: Me | null }>("/api/auth/accounts/remove", { body: { key } });
+      if (key === mine?.key) window.location.assign(now ? "/" : "/signin");
       else await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
     } finally {
       setSwitching(null);
     }
   }
-  async function switchTo(personId: number) {
-    setSwitching(personId);
+  async function switchTo(key: string) {
+    setSwitching(key);
     try {
-      const { me: now } = await api<{ me: Me }>("/api/auth/switch", { body: { personId } });
+      const { me: now } = await api<{ me: Me }>("/api/auth/switch", { body: { key } });
       // The whole app opens afresh as the other account: nothing of this one's stays on screen.
       window.location.assign(now ? "/" : "/signin");
     } catch {
@@ -1096,6 +1182,24 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
       await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
     }
   }
+  const addAccount = () => {
+    onDone();
+    // A sign-in form at once (the front page opened before, 1 Dec); any account may be added there:
+    // it opens in its own department.
+    navigate(`/login/${workspaceOf(me).key}?add=1`);
+  };
+  const askOut = me.viewedBy ? (
+    null
+  ) : askingOut ? (
+    <SignOutDialog
+      accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
+      onClose={() => setAskingOut(false)}
+      signOutAll={signOut}
+      remove={remove}
+    />
+  ) : null;
+  const companyTag = (company: string | null | undefined) =>
+    companies && company ? <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px text-[10px] font-semibold text-slate-600">{company}</span> : null;
 
   // The phone's Account page (Aryan, 1 Dec): flat like My profile, no grey frame or boxes; each row
   // says what is inside it, and Sign out sits under Change password.
@@ -1172,34 +1276,40 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
           <button
             type="button"
             disabled={switching !== null}
-            // With other accounts here: this one only, the next opens; alone (or looking as someone): out.
-            onClick={() => (others.length && !me.viewedBy ? void remove(me.id) : void signOut())}
+            // Asked first, account by account (1 Dec); someone looking as them simply leaves.
+            onClick={() => (me.viewedBy ? void signOut() : setAskingOut(true))}
             className={row}
           >
-            <span className={tile}>
-              <LogOut size={18} aria-hidden="true" />
-            </span>
+            <span className={tile}><LogOut size={18} aria-hidden="true" /></span>
             <RowWords
-              title={<span className="text-rose-600">Sign out</span>}
-              sub={others.length && !me.viewedBy ? `Only ${me.name}; your next account opens` : "Sign out of this phone"}
+              title={<span className="text-rose-600">{others.length && !me.viewedBy ? "Sign out of all accounts" : "Sign out"}</span>}
+              sub={others.length && !me.viewedBy ? "Every account on this phone, or pick which" : "Sign out of this phone"}
             />
           </button>
         </div>
 
         {!me.viewedBy && (
           <div className="mt-5 flex flex-col">
-            <div className="pb-1 text-[13px] font-semibold text-slate-900">Other accounts</div>
+            <div className="pb-1 text-[13px] font-semibold text-slate-900">{others.length ? "Switch to" : "Other accounts"}</div>
             <div className="flex flex-col divide-y divide-slate-100">
               {others.map((one) => (
-                <div key={one.id} className="flex items-center">
-                  <button type="button" disabled={switching !== null} onClick={() => void switchTo(one.id)} className={row}>
+                <div key={one.key} className="flex items-center">
+                  <button type="button" disabled={switching !== null} onClick={() => void switchTo(one.key)} className={row}>
                     <Avatar person={one} />
-                    <RowWords title={switching === one.id ? "Opening…" : one.name} sub={one.email ?? one.title ?? one.roleLabel} />
+                    <RowWords
+                      title={
+                        <>
+                          {switching === one.key ? "Opening…" : one.name}
+                          {companyTag(one.company)}
+                        </>
+                      }
+                      sub={one.email ?? one.title ?? one.roleLabel}
+                    />
                   </button>
                   <button
                     type="button"
                     disabled={switching !== null}
-                    onClick={() => void remove(one.id)}
+                    onClick={() => void remove(one.key)}
                     aria-label={`Remove ${one.name} from this phone`}
                     className="grid size-10 shrink-0 place-items-center rounded-full text-slate-400 hover:text-rose-600 disabled:opacity-60"
                   >
@@ -1208,193 +1318,183 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                 </div>
               ))}
               {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
-                <button type="button" onClick={() => navigate(`/login/${workspaceOf(me).key}?add=1`)} className={row}>
-                  <span className={tile}>
-                    <UserPlus size={18} aria-hidden="true" />
-                  </span>
+                <button type="button" onClick={addAccount} className={row}>
+                  <span className={tile}><UserPlus size={18} aria-hidden="true" /></span>
                   <RowWords title="Add another account" sub="Keep another login on this phone and switch between them" />
                   {go}
-                </button>
-              )}
-              {others.length > 0 && (
-                <button type="button" onClick={signOut} className={row}>
-                  <span className={tile}>
-                    <LogOut size={18} aria-hidden="true" />
-                  </span>
-                  <RowWords title={<span className="text-rose-600">Sign out of all accounts</span>} sub="Every account on this phone" />
                 </button>
               )}
             </div>
           </div>
         )}
+        {askOut}
       </div>
     );
   }
 
+  // On a computer: laid out as Google's account switcher (27 Nov): the account in use on top with
+  // Switch in the same row, the other accounts below (press to switch, x to remove), Add another
+  // account, and Sign out (asked first) at the foot.
   return (
     <>
-          <div className="rounded-2xl bg-white p-3">
-            <div className="flex items-center gap-3">
-              <Avatar person={me} size="md" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{me.name}</div>
-                <div className="truncate text-xs text-ink-2">{me.email ?? role}</div>
-                {me.email && <div className="truncate text-xs text-ink-2">{role}</div>}
-              </div>
-              {!me.viewedBy && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={switching !== null}
-                  // With other accounts here: this one only, the next opens; alone: signed out.
-                  onClick={() => (others.length ? void remove(me.id) : void signOut())}
-                  title={others.length ? `Sign out of ${me.name} only` : "Sign out"}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
-                >
-                  <LogOut size={14} aria-hidden="true" /> Sign out
-                </button>
-              )}
-            </div>
-            <div className="mt-2 flex flex-col border-t border-line-soft pt-1">
-              {/* Someone looking as them doesn't get their profile. */}
-              {!me.viewedBy && (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onDone();
-                      navigate("/profile");
-                    }}
-                    className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                  >
-                    <UserRound size={16} aria-hidden="true" /> My profile
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onDone();
-                      navigate("/profile/security");
-                    }}
-                    className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                  >
-                    <ShieldCheck size={16} aria-hidden="true" />
-                    <span className="flex-1">Security</span>
-                    <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>
-                      {me.twoStep ? "2FA on" : "2FA off"}
-                    </span>
-                  </button>
-                </>
-              )}
-              {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}
-              <div className="flex items-center gap-3 px-2 pt-1 pb-1.5">
-                <Palette size={16} aria-hidden="true" />
-                <span className="flex-1">Theme</span>
-              </div>
-              <div role="radiogroup" aria-label="Theme" className="mx-2 mb-1.5 flex gap-0.5 rounded-lg bg-slate-100 p-1">
-                {THEMES.map((one) => (
-                  <button
-                    key={one.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === one.key}
-                    onClick={() => setTheme(one.key)}
-                    className={`flex-1 rounded-md px-2 py-1.5 text-[12px] transition-colors ${
-                      theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {one.label}
-                  </button>
-                ))}
-              </div>
+      <div className="rounded-2xl bg-white p-3">
+        <div className="flex items-center gap-3">
+          <Avatar person={me} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{me.name}</div>
+            <div className="truncate text-xs text-ink-2">{me.email ?? role}</div>
+            {me.email && <div className="truncate text-xs text-ink-2">{role}</div>}
+          </div>
+          {!me.viewedBy && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={switching !== null}
+              // Another account here: it opens at once (the first below, when several); none yet:
+              // add one. The others are always listed below, to pick (1 Dec).
+              onClick={() => {
+                const next = others[0];
+                if (next) void switchTo(next.key);
+                else addAccount();
+              }}
+              title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" /> Switch
+            </button>
+          )}
+        </div>
+        <div className="mt-2 flex flex-col border-t border-line-soft pt-1">
+          {/* Someone looking as them doesn't get their profile. */}
+          {!me.viewedBy && (
+            <>
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   onDone();
-                  navigate("/password");
+                  navigate("/profile");
                 }}
                 className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
               >
-                <KeyRound size={16} aria-hidden="true" /> Change password
+                <UserRound size={16} aria-hidden="true" /> My profile
               </button>
-              {me.viewedBy && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={signOut}
-                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                >
-                  <LogOut size={16} aria-hidden="true" /> Sign out
-                </button>
-              )}
-            </div>
-          </div>
-
-          {!me.viewedBy && (
-            <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
-              {others.length > 0 && (
-                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Other accounts</div>
-              )}
-              {others.map((one) => (
-                <div key={one.id} className="group flex items-center hover:bg-hover">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={switching !== null}
-                    onClick={() => void switchTo(one.id)}
-                    title={`Switch to ${one.name}`}
-                    className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-60"
-                  >
-                    <Avatar person={one} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{switching === one.id ? "Opening…" : one.name}</span>
-                      <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
-                    </span>
-                  </button>
-                  {/* Sign this account out of this browser. */}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={switching !== null}
-                    onClick={() => void remove(one.id)}
-                    aria-label={`Remove ${one.name} from this browser`}
-                    title="Remove from this browser"
-                    className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
-                  >
-                    <X size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-              {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onDone();
-                    navigate(`/login/${workspaceOf(me).key}?add=1`);
-                  }}
-                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
-                >
-                  <span className="grid size-9 place-items-center rounded-full bg-slate-100">
-                    <UserPlus size={16} aria-hidden="true" />
-                  </span>
-                  Add another account
-                </button>
-              )}
-              {others.length > 0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={signOut}
-                  className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
-                >
-                  <LogOut size={15} aria-hidden="true" /> Sign out of all accounts
-                </button>
-              )}
-            </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDone();
+                  navigate("/profile/security");
+                }}
+                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span className="flex-1">Security</span>
+                <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>{me.twoStep ? "2FA on" : "2FA off"}</span>
+              </button>
+            </>
           )}
+          {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}
+          <div className="flex items-center gap-3 px-2 pt-1 pb-1.5">
+            <Palette size={16} aria-hidden="true" />
+            <span className="flex-1">Theme</span>
+          </div>
+          <div role="radiogroup" aria-label="Theme" className="mx-2 mb-1.5 flex gap-0.5 rounded-lg bg-slate-100 p-1">
+            {THEMES.map((one) => (
+              <button
+                key={one.key}
+                type="button"
+                role="radio"
+                aria-checked={theme === one.key}
+                onClick={() => setTheme(one.key)}
+                className={`flex-1 rounded-md px-2 py-1.5 text-[12px] transition-colors ${
+                  theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {one.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onDone();
+              navigate("/password");
+            }}
+            className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+          >
+            <KeyRound size={16} aria-hidden="true" /> Change password
+          </button>
+          {me.viewedBy && (
+            <button type="button" role="menuitem" onClick={signOut} className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover">
+              <LogOut size={16} aria-hidden="true" /> Sign out
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!me.viewedBy && (
+        <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
+          {others.length > 0 && <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>}
+          {others.map((one) => (
+            <div key={one.key} className="group flex items-center hover:bg-hover">
+              <button
+                type="button"
+                role="menuitem"
+                disabled={switching !== null}
+                onClick={() => void switchTo(one.key)}
+                title={`Switch to ${one.name}`}
+                className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-60"
+              >
+                <Avatar person={one} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">
+                    {switching === one.key ? "Opening…" : one.name}
+                    {companyTag(one.company)}
+                  </span>
+                  <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
+                </span>
+              </button>
+              {/* Sign this account out of this browser. */}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={switching !== null}
+                onClick={() => void remove(one.key)}
+                aria-label={`Remove ${one.name} from this browser`}
+                title="Remove from this browser"
+                className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={addAccount}
+              className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
+            >
+              <span className="grid size-9 place-items-center rounded-full bg-slate-100">
+                <UserPlus size={16} aria-hidden="true" />
+              </span>
+              Add another account
+            </button>
+          )}
+          {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setAskingOut(true)}
+            className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
+          >
+            <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
+          </button>
+        </div>
+      )}
+      {askOut}
     </>
   );
 }
@@ -1477,7 +1577,13 @@ function Account({ me, role }: { me: Me; role: string }) {
         className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-1 hover:bg-head"
         aria-label={`${me.name}, ${role}`}
       >
-        <Avatar person={me} />
+        <span className="relative">
+          <Avatar person={me} />
+          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
+          {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
+            <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
+          )}
+        </span>
         <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
       </button>
       {open && wide && (
@@ -1512,30 +1618,6 @@ function useWide(): boolean {
 }
 
 /** While the CEO (or the Admin) looks as someone: whose screens these are, and the way back. */
-function LookingBar({ name, role, viewer }: { name: string; role: string; viewer: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-4 py-1.5 text-center text-[13px] font-medium text-amber-950 print:hidden">
-      <span>
-        You are looking as <b>{name}</b> ({role}): you see what they see, and nothing can be
-        changed.
-      </span>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await api("/api/auth/view/back", { method: "POST" }).catch(() => undefined);
-          window.location.href = "/";
-        }}
-        className="rounded-md bg-amber-950 px-2.5 py-0.5 text-xs font-semibold text-amber-50 hover:bg-amber-900 disabled:opacity-60"
-      >
-        {busy ? "Going back…" : `Back to ${viewer}`}
-      </button>
-    </div>
-  );
-}
-
 /** The CEO (or the Admin) starts looking as someone, then the app opens as they see it. */
 export async function lookAs(personId: number): Promise<void> {
   await api(`/api/auth/view/${personId}`, { method: "POST" });
@@ -1566,7 +1648,10 @@ function SystemsMenu({ current }: { current: string }) {
       homeLabel="Sign out and see every system"
       onPick={(key) => {
         if (key === current) return;
-        void leaveNow(queries, navigate, key ? `/login/${key}` : "/signin");
+        // Another system: its account is added beside this one, which stays signed in (1 Dec, as
+        // the old department button); the foot signs out and shows every system.
+        if (key) navigate(`/login/${key}?add=1`);
+        else void leaveNow(queries, navigate, "/signin");
       }}
     />
   );

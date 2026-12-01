@@ -9,6 +9,7 @@ import { addBookFile,
   applyCredit,
   billOrder,
   bookChoices,
+  checkVendorDuplicates,
   createBill,
   createPurchaseOrder,
   createVendorCredit,
@@ -22,7 +23,7 @@ import { addBookFile,
 import { accountDetail, accountList, banking } from "./accounts";
 import { insight } from "./insights";
 import { booksDashboard } from "./dashboard";
-import { bankStatement, categorizeLine, finishReconciliation, importStatement, matchLine, reconcileView, setLineStatus, undoReconciliation } from "./bank";
+import { bankStatement, categorizeLine, createBankRule, deleteBankRule, finishReconciliation, importStatement, listBankRules, matchLine, reconcileView, setLineStatus, undoReconciliation } from "./bank";
 import { recurringMade, setRecurringStatus, takeOverRecurring } from "./recurring";
 import {
   bookLocks,
@@ -71,6 +72,9 @@ export function bookRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.get("/api/books/customers", async (c) => c.json(await customerList(db, c.get("me"), listAsked((n) => c.req.query(n)))));
   app.get("/api/books/customers/:id", async (c) => c.json(await customerDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/vendors", async (c) => c.json(await vendorList(db, c.get("me"), listAsked((n) => c.req.query(n)))));
+  app.get("/api/books/vendors/duplicates", async (c) =>
+    c.json(await checkVendorDuplicates(db, c.get("me"), c.req.query("name") ?? "", c.req.query("tin") ?? null)),
+  );
   app.get("/api/books/vendors/:id", async (c) => c.json(await vendorDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/files/:id", async (c) => {
     const file = await bookFile(db, c.get("me"), Number(c.req.param("id")));
@@ -186,6 +190,24 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     await afterStockIn(db);
     return c.json(made);
   });
+  const birTaxSchema = z
+    .object({
+      supplierOrigin: z.enum(["local", "foreign"]).nullish(),
+      vatKind: z.enum(["vat", "zero", "exempt", "none"]).nullish(),
+      manualVatCentavos: z.number().int().min(0).nullish(),
+      purchaseType: z.enum(["services", "capital_goods", "other_goods", "importation"]).nullish(),
+      atcCode: TEXT(20),
+      ewtBaseCentavos: z.number().int().min(0).nullish(),
+      ewtCentavos: z.number().int().min(0).nullish(),
+      noWithholdingReason: z.enum(["foreign", "not_covered", "government", "exempt_charge", "other"]).nullish(),
+      noWithholdingNote: TEXT(300),
+      importIeirdNo: TEXT(80),
+      importAssessmentDate: DAY.nullish(),
+      importDutiableCentavos: z.number().int().min(0).nullish(),
+      importVatCentavos: z.number().int().min(0).nullish(),
+    })
+    .nullish();
+
   const billBody = z.object({
     supplierId: z.number().int().min(0).optional(),
     number: z.string().max(120),
@@ -199,6 +221,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     receiveId: z.number().int().positive().nullish(),
     lines: z.array(line).max(200).optional(),
     landedOn: z.number().int().positive().nullish(),
+    birTax: birTaxSchema,
   });
   app.post("/api/books/purchase_order/:id/bill", async (c) => c.json(await billOrder(db, c.get("me"), Number(c.req.param("id")), await readBody(c, billBody))));
   app.post("/api/books/bill/new", async (c) => c.json(await createBill(db, c.get("me"), await readBody(c, billBody))));
@@ -282,6 +305,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
             pic: NAME,
             voucher: TEXT(100),
             orNumber: TEXT(100),
+            birTax: birTaxSchema,
           }),
         ),
       ),
@@ -396,7 +420,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     ),
   );
   app.post("/api/books-bank/line/:id/match", async (c) => {
-    await matchLine(db, me(c), Number(c.req.param("id")), await readBody(c, z.object({ entryKey: z.string().max(80) })));
+    await matchLine(db, me(c), Number(c.req.param("id")), await readBody(c, z.object({ entryKey: z.string().max(80), recordBankCharge: z.boolean().optional() })));
     return c.json({ ok: true });
   });
   app.post("/api/books-bank/line/:id/categorize", async (c) =>
@@ -445,6 +469,33 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     await undoReconciliation(db, me(c), Number(c.req.param("id")));
     return c.json({ ok: true });
   });
+  app.get("/api/books-bank/rules", async (c) => c.json(await listBankRules(db, me(c))));
+  app.post("/api/books-bank/rules", async (c) =>
+    c.json(
+      await createBankRule(
+        db,
+        me(c),
+        await readBody(
+          c,
+          z.object({
+            name: z.string().min(1).max(120),
+            pattern: z.string().min(1).max(120),
+            direction: z.enum(["out", "in"]),
+            accountName: NAME,
+            note: TEXT(300),
+          }),
+        ),
+      ),
+    ),
+  );
+  app.delete("/api/books-bank/rules/:id", async (c) => {
+    await deleteBankRule(db, me(c), Number(c.req.param("id")));
+    return c.json({ ok: true });
+  });
+  app.post("/api/books-bank/rules/:id/delete", async (c) => {
+    await deleteBankRule(db, me(c), Number(c.req.param("id")));
+    return c.json({ ok: true });
+  });
   app.get("/api/books-locks", async (c) => c.json(await bookLocks(db, me(c))));
   app.post("/api/books-locks/:module", async (c) => {
     await setLock(db, me(c), c.req.param("module"), await readBody(c, z.object({ lockDate: DAY, reason: TEXT(300) })));
@@ -469,4 +520,5 @@ const vendor = z.object({
   country: TEXT(80),
   billingAddress: TEXT(600),
   shippingAddress: TEXT(600),
+  force: z.boolean().optional(),
 });

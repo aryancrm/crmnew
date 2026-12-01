@@ -11,6 +11,8 @@ export type MrAccess = "mr" | "lead" | "viewer";
 export type WorkType = "hq" | "ex_station" | "out_station" | "transit" | "other";
 export const WORK_TYPES: WorkType[] = ["hq", "ex_station", "out_station", "transit", "other"];
 export const WORK_WORDS: Record<WorkType, string> = {
+  // The field's own word (SEFMED's HQ / Ex-station / Out-station), kept as it is: a word the
+  // MedReps know is not renamed without Aryan (29 Nov); the question says "In my own base town".
   hq: "Head quarter",
   ex_station: "Ex-station",
   out_station: "Out-station",
@@ -109,6 +111,16 @@ export const OBJECTIVE_WORDS: Record<Objective, string> = {
 
 export type Meeting = "met" | "not_met" | "unavailable" | "cancelled";
 export const MEETINGS: Meeting[] = ["met", "not_met", "unavailable", "cancelled"];
+/** A phone call's outcome as My phone calls words it (sellers/calls.tsx), for a customer's Call
+ *  history (29 Nov). */
+export const PHONE_OUTCOME_WORDS: Record<string, string> = {
+  reached: "Talked",
+  ordered: "Ordered",
+  call_back: "Call back",
+  no_answer: "No answer",
+  not_interested: "Not interested",
+  won_back: "Won back",
+};
 export const MEETING_WORDS: Record<Meeting, string> = {
   met: "Met",
   not_met: "Not met",
@@ -173,6 +185,10 @@ export const MISS_WORDS: Record<MissReason, string> = {
   other: "Others",
 };
 
+/** A day nobody stopped, as every page says it (Aryan, 29 Nov: "it simply turns off by itself at
+ *  midnight"; mr/day-end.ts). */
+export const ENDED_BY_ITSELF = "Ended by itself at midnight";
+
 export type VisitStatus = "planned" | "done" | "skipped" | "missed";
 /** A visit as the list shows it: New (not checked in), At the place, Closed, Skipped, Missed. */
 export const STATE_WORDS = {
@@ -208,6 +224,8 @@ export type ClientCard = {
   /** A hospital's Government / Private, a firm's type, a doctor's hospital. */
   detail: string | null;
   pinned: boolean;
+  /** Where it was pinned on a visit ("lat,lng"), for the maps (People today, 30 Nov). */
+  pin: string | null;
   prefDays: string[];
   prefTime: string | null;
   assignedTo: { id: number; name: string } | null;
@@ -252,6 +270,9 @@ export type DayState = {
   startedAt: string;
   startPlace: string | null;
   endedAt: string | null;
+  /** Nobody stopped it: it ended by itself at the midnight after its day (Aryan, 29 Nov), its
+   *  `endedAt` that midnight, its day report not sent. */
+  endedByItself: boolean;
   endPlace: string | null;
   onBreak: boolean;
   breakSince: string | null;
@@ -270,7 +291,8 @@ export type DayState = {
 /** How the field stands for this person, and whom they report to. */
 export type MrMe = {
   access: MrAccess | null;
-  lead: { id: number; name: string } | null;
+  /** Whom they report to, with their title ("Sales Coach"), to name them by it. */
+  lead: { id: number; name: string; title?: string | null } | null;
 };
 
 /** The MR's Home (SEFMED's dashboard): the day's circle, today's numbers, the next visit. */
@@ -283,7 +305,8 @@ export type MrHome = {
   plannedWork: WorkType | null;
   /** Cities the MR's clients are in (to pick the day's). */
   cities: string[];
-  partners: { id: number; name: string }[];
+  /** Each with their HQ (null for a lead), named first on the screen. */
+  partners: { id: number; name: string; hq: string | null }[];
   counts: {
     planned: number;
     open: number;
@@ -402,7 +425,8 @@ export type VisitPage = {
   samplesHeld: number;
   /** The call's form as typed before stepping out to place the order. */
   draft: Record<string, unknown> | null;
-  partners: { id: number; name: string }[];
+  /** Each with their HQ (null for a lead), named first on the screen. */
+  partners: { id: number; name: string; hq: string | null }[];
   can: {
     work: boolean;
     checkIn: boolean;
@@ -418,7 +442,8 @@ export type VisitPage = {
 export type VisitList = {
   today: string;
   person: { id: number; name: string } | null;
-  kind: ClientKind;
+  /** "all": every kind together (the All tab, 28 Nov). */
+  kind: ClientKind | "all";
   day: string | null;
   month: string | null;
   counts: Record<ClientKind, number>;
@@ -434,6 +459,9 @@ export type DayReport = {
   person: { id: number; name: string };
   state: DayState | null;
   workedMinutes: number;
+  /** A day that ended by itself (not stopped): its hours run to the last thing done in the field
+   *  that day, this moment (as HR ends a day nobody ended at the last thing they did); else null. */
+  workedTo: string | null;
   visits: {
     planned: number;
     done: number;
@@ -462,7 +490,8 @@ export type DayReport = {
     followUpsDue: number;
     samples: number;
   };
-  expenses: { generated: number; claimed: number; lines: number };
+  /** Claimed: waiting or approved; rejected: sent back by the lead, shown apart (29 Nov). */
+  expenses: { generated: number; claimed: number; rejected: number; lines: number };
   can: { send: boolean; see: boolean };
 };
 
@@ -476,10 +505,16 @@ export type ClientList = {
     visitsThisMonth: number;
     /** A patient: the field never visits them (no visit, no field page: the CRM's customer page). */
     patient: boolean;
-    /** The sales side, as the customer list has it: orders, the last one, what it owes. */
+    /** The sales side, as the customer list has it (29 Nov, "count both"): their own orders here and
+     *  in Zoho, a doctor's patients' orders apart (`sent`), the last of all of them, what it owes. */
     orders: number;
+    sent: number;
     lastOrderAt: string | null;
     owed: number;
+    /** A doctor's PRC number (shown on the card, found by the search). */
+    prc: string | null;
+    /** A patient with an open guarantee-letter case at PAP (no second "Hand to PAP"). */
+    papOpen: boolean;
   })[];
   more: boolean;
   can: { add: boolean; team: boolean };
@@ -520,7 +555,14 @@ export type ClientPage = {
   history: VisitPage["history"];
   orders: FieldOrder[];
   owed: { total: number; overdue: number };
+  /** Calls in all: the visits closed and the phone calls logged on the customer (29 Nov). */
   calls: number;
+  /** Of them, the phone calls. */
+  phoneCalls: number;
+  /** A doctor's tier on each Rx CHC list that holds him (29 Nov, decision 10): it decides his
+   *  visits a month there (Tier 1 four, Tier 2 twice, Tier 3 once), over the typed number; the
+   *  one looking's own list first (`mine`), with their visits closed this month. */
+  tiers?: { seatId: number; hq: string | null; person: string | null; tier: 1 | 2 | 3; visits: number; done: number; mine: boolean }[];
   can: { profile: boolean; category: boolean; visit: boolean; order: boolean; askOff: boolean; answerOff: boolean };
 };
 
@@ -548,6 +590,8 @@ export type TeamToday = {
     workType: WorkType | null;
     cities: string[];
     ended: string | null;
+    /** Their day wasn't stopped: it ended by itself at midnight (Aryan, 29 Nov). */
+    endedByItself: boolean;
     onBreak: boolean;
     /** Visits of the tour plan, and all the day's visits (added on the day too). */
     planned: number;
@@ -561,15 +605,37 @@ export type TeamToday = {
     bookedAmount: number;
     at: string | null;
     report: "open" | "sent" | "seen" | null;
+    /** Absent days in the day's month so far, as View attendance and Who's working count them (28 Nov). */
+    absent: number;
+    /** Why they are not due at work that day, when they haven't started it: a rest day (off their
+     *  schedule), a holiday (their town's too) or approved leave, as Who's working reads the day
+     *  (29 Nov); approved work from home (wfh) or official business (ob), no absence either (Aryan,
+     *  29 Nov); null when they are due (or started). */
+    off: "rest" | "holiday" | "leave" | "wfh" | "ob" | null;
   }[];
-  totals: { people: number; started: number; planned: number; done: number; missed: number; bookedAmount: number; reportsToSee: number };
-  waiting: { reports: number; judge: number; plans: number; deviations: number; expenses: number };
+  /** visits: all the day's visits (the tour plan's and those added on the day), as each row and the
+   *  day's visits list count them; planned: the tour plan's only. off: the people not due at work
+   *  that day (a rest day, a holiday, leave) or working from home or on official business, who
+   *  didn't start a field day, left out of the day's attendance (neither present nor absent). */
+  totals: {
+    people: number;
+    started: number;
+    planned: number;
+    visits: number;
+    done: number;
+    missed: number;
+    bookedAmount: number;
+    reportsToSee: number;
+    off: number;
+  };
+  /** plansMonth: the month (YYYY-MM) of the oldest tour plan waiting, null when none waits. */
+  waiting: { reports: number; judge: number; plans: number; plansMonth: string | null; deviations: number; expenses: number };
   /** SEFMED's dashboard: the app's clients, closed calls today / this week / this month, the
    *  Call Champion (most calls closed today), and the field's activity today. */
   clients: { doctors: number; hospitals: number; firms: number };
   closed: { today: number; week: number; month: number };
   champions: { id: number; name: string; closed: number }[];
-  feed: { at: string; name: string; what: "checked_in" | "closed"; client: string; visitId: number; meeting: Meeting | null; booked: number }[];
+  feed: { at: string; name: string; personId: number; what: "checked_in" | "closed"; client: string; visitId: number; meeting: Meeting | null; booked: number }[];
 };
 
 export type LeadQueue = {
@@ -632,7 +698,16 @@ export const DEVIATION_WORDS = {
 
 // ---- Expenses ----
 
-export type ExpenseHead = { code: string; name: string; allowance: "per_diem" | "ta" | null; needsBill: boolean; active: boolean };
+export type ExpenseHead = {
+  code: string;
+  name: string;
+  allowance: "per_diem" | "ta" | null;
+  needsBill: boolean;
+  active: boolean;
+  /** Whether the one looking may add an expense under it: "Country Mentor" is no MedRep's head
+   *  (29 Nov, decision 14), a lead's and a head's only. */
+  offered?: boolean;
+};
 /** open: a day's allowance not claimed yet; pending: claimed, with the lead; sent_back: rejected
  *  with why (put right, it waits again). */
 export type ExpenseStatus = "open" | "pending" | "approved" | "sent_back";
@@ -664,7 +739,8 @@ export type ExpenseMonth = {
   person: { id: number; name: string } | null;
   heads: ExpenseHead[];
   rows: ExpenseRow[];
-  totals: { generated: number; claimed: number; approved: number; waiting: number };
+  /** Claimed: waiting or approved (a rejected line is left out, 29 Nov); rejected: sent back. */
+  totals: { generated: number; claimed: number; approved: number; waiting: number; rejected: number };
   people: { id: number; name: string }[];
   allowances: { workType: WorkType; perDiem: number; ta: number }[];
   can: { add: boolean; decide: boolean; setRates: boolean };

@@ -20,7 +20,7 @@ import { sql } from "drizzle-orm";
 import type { CompanyCode } from "../companies";
 import { ownCompanyCode } from "../companies/context";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { type Cell, workbook } from "../reports/xlsx";
@@ -262,7 +262,9 @@ const people: Kind = {
       if (save) {
         await updateRecord(db, me, person.personId, input as HrRecordInput);
         Object.assign(person, input);
-      } else await trial(db, (tx) => updateRecord(tx, me, person.personId, input as HrRecordInput));
+      } else await trial(db, async (tx) => {
+        await updateRecord(tx, me, person.personId, input as HrRecordInput);
+      });
     } catch (error) {
       return { status: "problem", who: person.name, changes, problem: why(error) };
     }
@@ -401,7 +403,7 @@ export function importKinds(me: Me) {
       what: one.what,
       columns: one.columns.map((column) => ({ label: column.label, readOnly: Boolean(column.readOnly), note: column.note ?? null })),
     })),
-    can: { import: HR_WRITE_ROLES.includes(me.role) && !me.viewedBy },
+    can: { import: HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me) },
   };
 }
 
@@ -510,7 +512,7 @@ export async function runImport(
   input: { mapping: Record<string, number | null>; rows: string[][]; save: boolean },
 ): Promise<HrImportResult> {
   allow(me, HR_WRITE_ROLES, "import HR's sheets");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const kind = kindOf(key);
   if (input.rows.length > ROWS_MAX) throw new Refusal(400, "invalid", `Up to ${ROWS_MAX} rows at a time.`);
   const used = Object.entries(input.mapping).filter(([, at]) => at !== null && at !== undefined);

@@ -79,7 +79,7 @@ export async function returnable(db: Runner, orderId: number) {
     free: boolean;
   }>(
     db,
-    sql`select i.id::int as "orderItemId", i.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select i.id::int as "orderItemId", i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
         i.qty::int as qty, i.unit_price::int as "unitPrice", i.free,
         (i.qty - coalesce((select sum(l.qty) from sales_return_line l join sales_return r on r.id = l.return_id
           where l.order_item_id = i.id
@@ -447,7 +447,7 @@ export async function receiveReturn(
     }>(
       tx,
       sql`select l.id::int as id, l.order_item_id::int as "orderItemId", l.medicine_id::int as "medicineId",
-          m.name || coalesce(' ' || m.strength, '') as medicine, l.qty::int as qty, l.unit_price::int as "unitPrice"
+          medicine_label(m.name, m.strength) as medicine, l.qty::int as qty, l.unit_price::int as "unitPrice"
         from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = ${id} order by l.id`,
     );
     // A line may come back in parts (some good, some crushed, some never sent): each part is a
@@ -610,7 +610,7 @@ const returnColumns = sql`r.id::int as id, r.code, r.order_id::int as "orderId",
   rep.name as medrep, r.status, r.goods, r.reason, r.note, asker.name as "requestedBy", r.requested_by::int as "requestedById",
   ${iso("r.requested_at")} as "requestedAt", decider.name as "decidedBy", r.decided_note as "decidedNote",
   ${iso("r.decided_at")} as "decidedAt", receiver.name as "receivedBy", ${iso("r.received_at")} as "receivedAt", crediter.name as "creditedBy", ${iso("r.credited_at")} as "creditedAt", r.credit::int as credit,
-  coalesce((select json_agg(json_build_object('id', l.id, 'medicine', m.name || coalesce(' ' || m.strength, ''), 'qty', l.qty,
+  coalesce((select json_agg(json_build_object('id', l.id, 'medicine', medicine_label(m.name, m.strength), 'qty', l.qty,
     'unitPrice', l.unit_price, 'outcome', l.outcome) order by l.id)
     from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = r.id), '[]'::json) as lines`;
 const returnFrom = sql`from sales_return r join sales_order o on o.id = r.order_id join customer c on c.id = o.customer_id

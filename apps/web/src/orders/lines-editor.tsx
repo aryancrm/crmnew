@@ -16,6 +16,7 @@ import { useMemo, useState } from "react";
 import { api } from "../api";
 import { Notice } from "../notice";
 import { Button, count, Problem, peso, useAction } from "../ui";
+import { medicineLabel } from "../inventory/names";
 import { changesBetween } from "./versions";
 
 type Line = {
@@ -56,7 +57,11 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
   const { order } = data;
   const queries = useQueryClient();
   const action = useAction();
-  const kind = PRICE_OF[order.customerKind] ?? "hospital";
+  // A patient's order (their own, or one patient's through a hospital or a doctor) is priced from the
+  // patient's list only; another price is typed with its remark (Aryan, 29 Nov, decision 11).
+  const patientOrder =
+    order.customerKind === "patient" || order.patientOrder || ["patient", "senior_pwd", "gl"].includes(order.type ?? "");
+  const kind = patientOrder ? "patient" : (PRICE_OF[order.customerKind] ?? "hospital");
   const catalogue = useQuery({
     queryKey: ["inventory", "medicines"],
     queryFn: () => api<Catalogue>("/api/inventory/medicines"),
@@ -112,7 +117,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
       {
         key: keyOf(),
         medicineId: row.id,
-        medicine: [row.name, row.strength].filter(Boolean).join(" "),
+        medicine: medicineLabel(row.name, row.strength),
         sku: row.code,
         priceKind: row.prices[at] !== undefined ? at : "hospital",
         qty: "1",
@@ -246,7 +251,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-semibold text-slate-900">
-                      {[row.name, row.strength].filter(Boolean).join(" ")}
+                      {medicineLabel(row.name, row.strength)}
                     </span>
                     <span className="block text-[11px] text-slate-500">
                       {row.code}
@@ -323,8 +328,9 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
                           onChange={(event) => priceKindOf(line, event.target.value)}
                           className="h-6 rounded border border-slate-200 bg-white px-1 text-[11px]"
                         >
-                          {Object.entries(rowOf(line.medicineId)?.prices ?? {}).map(
-                            ([at, price]) => (
+                          {Object.entries(rowOf(line.medicineId)?.prices ?? {})
+                            .filter(([at]) => !patientOrder || at === "patient" || at === line.priceKind)
+                            .map(([at, price]) => (
                               <option key={at} value={at}>
                                 {labelOf(at)} {peso(price as number)}
                               </option>

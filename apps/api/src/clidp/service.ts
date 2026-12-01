@@ -59,7 +59,7 @@ async function listingsOf(db: Database, customerIds: number[], today: string): P
   if (!customerIds.length) return [];
   const found = await rows<Omit<ClidpDay["listings"][number], "state">>(
     db,
-    sql`select l.id::int as id, l.customer_id::int as "customerId", c.name as customer, m.name || coalesce(' ' || m.strength, '') as medicine,
+    sql`select l.id::int as id, l.customer_id::int as "customerId", c.name as customer, medicine_label(m.name, m.strength) as medicine,
         l.brand, l.certificate_no as "certificateNo", to_char(l.valid_until, 'YYYY-MM-DD') as "validUntil",
         (l.valid_until - ${today}::date)::int as "daysLeft"
       from clidp_listing l join customer c on c.id = l.customer_id join medicine m on m.id = l.medicine_id
@@ -80,7 +80,8 @@ export async function clidpDay(db: Database, me: Me): Promise<ClidpDay> {
   const [accounts, volume, owed] = await Promise.all([
     seatAreas(db, me.id, today).then((areas) => accountsOf(db, [me.id], areas, today)),
     volumeOf(db, me.id, today),
-    collections(db, me),
+    // Every owing account, so the biggest are found among them all (PLAN 267).
+    collections(db, me, { all: true }),
   ]);
   const listings = await listingsOf(db, accounts.map((one) => one.customerId), today);
   return {

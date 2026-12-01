@@ -1,15 +1,15 @@
-// A team's month, in the CEO Home's look: what the team sold (Finance invoiced) against its
+// A team's month, in the CEO Home's look: what the team sold (invoiced, at Management's approval) against its
 // target with the pace marked, today's, what was placed, then each person under the team lead
 // or manager by who reports to whom, each against their own target, and the team's orders that
 // are stopped now. The team lead's and manager's Home; for the CEO and the Admin, every seller
 // in the company ("Sales by person").
 
+import { PeopleTodayCard } from "../field/people-today-card";
 import type { TeamBoard, TeamSales } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CirclePause, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { MyKpis } from "../kpis/my-kpis";
-import { FieldTodayCard } from "../mr/team";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
@@ -20,9 +20,12 @@ import { PageState } from "../ui";
 import { PACE_TEXT, PaceBar } from "../company/ceo-home";
 import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
+import { OrdersByPerson, OrderWaysCard } from "./ways-card";
 import { channelsIn, useTeamTree } from "./hierarchy";
+import { hqName, hqOfSeat, withHq } from "./hq-name";
 import { toneOf } from "./pace";
 import { HeadRisks } from "./mentor";
+import { homeAddress, RxHeadHome } from "./head-home";
 import { greeting, todayWords } from "../home/home";
 import { EmptyState } from "../no-results";
 
@@ -88,8 +91,9 @@ export function TeamSalesPage() {
   // Modern Trade's COO has nobody under her: her own chains instead of a team.
   const mtHead = me.role === "manager" && me.channel?.code === "MT";
   const current = data.today.slice(0, 7);
-  const href = (month: string) =>
-    month >= current ? location.pathname : `${location.pathname}?month=${month}`;
+  // The month arrows keep the Home's tab (Javed's Home, 28 Nov: "?tab=team" stays as the month
+  // changes); no other Home has a tab, so theirs are as they were.
+  const href = (month: string) => homeAddress(location.pathname, month >= current ? null : month, params.get("tab"));
   // A lead's or head's four figures are their boxes' (Aryan, 19 Nov: the target sheet is right):
   // every seat in them, vacant ones and their own included, as the sales tracker counts, so they
   // add up to the channels below. The company's view and a team without a tree keep the people's.
@@ -106,101 +110,185 @@ export function TeamSalesPage() {
       }
     : data.total;
   const stoppedNow = boxes ? boxes.stopped : data.stopped.length;
+  // The HQ a stopped order was placed from: its seat on the team's board, found by the order's own
+  // number (none when the board isn't read, as on the company's view).
+  const stoppedHq = (orderId: number) => {
+    const seatId = board.data?.needs.find((need) => need.orderId === orderId)?.seatId;
+    const seat = board.data?.seats.find((one) => one.seatId === seatId);
+    return seat ? hqOfSeat(seat) : null;
+  };
   const pacePct = Math.round(data.pace * 100);
   const arrow = "grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100";
+  // Javed's Home is the designer's (28 Nov, head-home.tsx): "Needs you today", then the tabs.
+  const rxHome = !whole && rxMentor;
+  // The team's orders stopped now: at the foot of every lead's Home; on Javed's, under the boxes.
+  const stoppedCard = data.stopped.length > 0 && (
+    <section aria-labelledby="stopped" className={`${CARD} min-w-0`}>
+      <header className="px-4 pt-4 pb-2 sm:px-5">
+        <h2 id="stopped" className="text-sm font-semibold text-slate-900">
+          Stopped now
+        </h2>
+      </header>
+      <ul className="pb-2">
+        {data.stopped.map((order) => (
+          <li key={order.id}>
+            <Link
+              to={`/orders/${order.id}`}
+              className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:px-5"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600">
+                {order.status === "draft" ? (
+                  <Undo2 className="size-4" />
+                ) : (
+                  <CirclePause className="size-4" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm text-slate-900">
+                  {order.code} · {order.customer}
+                </span>
+                <span className="block truncate text-xs text-slate-500">
+                  {/* The HQ first, then who placed it ("TAFT · Marwin Dy"), as on every order card. */}
+                  {order.statusLabel} · {withHq(stoppedHq(order.id), order.medrep)}
+                  {order.reason ? ` · ${order.reason}` : ""}
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-slate-300" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+  const head = (
+    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <p className="text-sm text-slate-500">
+          {whole ? "Every seller in the company" : todayWords()}
+        </p>
+        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">
+          {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
+        </h1>
+        {data.lead && (
+          <p className="mt-1 text-[13px] text-slate-500">
+            {coach || mentor || tsCoach || rxMentor || b2bHead || bidAdmin || mtHead
+              ? `${seatWords(me).desk} · ${mentor ? "the Hospital Division" : rxMentor ? "the Prescription business" : tsCoach ? "RX Business and MD Telesales" : b2bHead ? (me.role === "manager" ? "Sales and Marketing" : "B2B Telesales") : bidAdmin ? "Government Bidding" : mtHead ? "the pharmacy chains" : "your district"}`
+              : `${[data.lead.title, data.lead.channel].filter(Boolean).join(" · ")} · your team`}
+          </p>
+        )}
+      </div>
+      <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
+        <Link to={href(shiftMonth(data.month, -1))} aria-label="Previous month" className={arrow}>
+          <ChevronLeft className="size-4" />
+        </Link>
+        <span className="min-w-36 px-1 text-center text-sm font-semibold text-slate-900">
+          {monthName(data.month)}
+        </span>
+        {data.month < current ? (
+          <Link to={href(shiftMonth(data.month, 1))} aria-label="Next month" className={arrow}>
+            <ChevronRight className="size-4" />
+          </Link>
+        ) : (
+          <span aria-hidden className="grid size-9 place-items-center text-slate-300">
+            <ChevronRight className="size-4" />
+          </span>
+        )}
+      </nav>
+    </header>
+  );
+
+  if (rxHome)
+    return (
+      <div
+        className={`mx-auto w-full max-w-6xl space-y-5 md:space-y-6 ${query.isPlaceholderData ? "opacity-60" : ""}`}
+      >
+        {head}
+        <RxHeadHome
+          data={data}
+          board={board.data}
+          asked={asked}
+          current={current}
+          top={top}
+          span={span}
+          me={me}
+          stopped={stoppedCard}
+        />
+        {/* People today (30 Nov): his field people on the map, their visits and what is done. */}
+        <PeopleTodayCard />
+      </div>
+    );
 
   return (
     <div
       className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <p className="text-sm text-slate-500">
-            {whole ? "Every seller in the company" : todayWords()}
-          </p>
-          <h1 className="mt-1 text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
-            {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
-          </h1>
-          {data.lead && (
-            <p className="mt-1 text-[13px] text-slate-500">
-              {coach || mentor || tsCoach || rxMentor || b2bHead || bidAdmin || mtHead
-                ? `${seatWords(me).desk} · ${mentor ? "the Hospital Division" : rxMentor ? "the Prescription business" : tsCoach ? "MD Telesales and B2C" : b2bHead ? (me.role === "manager" ? "Sales and Marketing" : "B2B Telesales") : bidAdmin ? "Government Bidding" : mtHead ? "the pharmacy chains" : "your district"}`
-                : `${[data.lead.title, data.lead.channel].filter(Boolean).join(" · ")} · your team`}
-            </p>
-          )}
-        </div>
-        <nav aria-label="Month" className={`${CARD} flex items-center p-0.5`}>
-          <Link to={href(shiftMonth(data.month, -1))} aria-label="Previous month" className={arrow}>
-            <ChevronLeft className="size-4" />
-          </Link>
-          <span className="min-w-36 px-1 text-center text-sm font-semibold text-slate-900">
-            {monthName(data.month)}
-          </span>
-          {data.month < current ? (
-            <Link to={href(shiftMonth(data.month, 1))} aria-label="Next month" className={arrow}>
-              <ChevronRight className="size-4" />
-            </Link>
-          ) : (
-            <span aria-hidden className="grid size-9 place-items-center text-slate-300">
-              <ChevronRight className="size-4" />
-            </span>
-          )}
-        </nav>
-      </header>
+      {head}
+
+      {/* How the month's orders came (doctor referral, doctor dispense, guarantee letters, others),
+          then the team's tree (each HQ and who works it; the channels' tiles a press away). */}
+      {!whole && <OrderWaysCard month={asked} />}
+      {/* The orders each person placed (Aryan, 28 Nov: "on Javed's screen, like the Orders tab"). */}
+      {!whole && <OrdersByPerson month={asked} board={board.data} />}
+      {!whole && top && <TeamDrill top={top} pace={data.pace} running={data.running} me={me} range={span} />}
 
       {/* The hub's My KPIs: their own and their team's (Aryan, 20 Nov; PLAN 23). */}
       {/* What the MedReps are doing in the field today, and what of it waits for this lead. */}
-      {!whole && <FieldTodayCard />}
+      {/* People today (30 Nov: "I liked it: on the Home"): the team on the map, each one's visits and
+          what is done, and what waits for this lead; it took "The field today"'s place. */}
+      {!whole && <PeopleTodayCard />}
       {!whole && <MyKpis />}
 
-      <section aria-label="The team's month" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Figure
-          label={data.running ? "Sold this month" : `Sold in ${monthShort(data.month)}`}
-          value={shortPeso(total.sold)}
-          title={exactPeso(total.sold)}
-        >
-          {total.pct !== null && total.target !== null ? (
-            <>
-              <PaceBar
-                pct={total.pct}
-                pace={data.running ? data.pace : null}
-                tone={total.tone === "far" ? "behind" : total.tone}
-              />
-              <span
-                className={`mt-2 block ${total.tone === "on" ? "text-emerald-700" : "text-amber-700"}`}
-              >
-                {Math.round(total.pct)}% of {shortPeso(total.target)}
-                {data.running && ` · pace ${pacePct}%`}
-              </span>
-            </>
-          ) : (
-            <span className="text-slate-500">No targets set</span>
-          )}
-        </Figure>
-        <Figure
-          label="Today"
-          value={data.running ? shortPeso(total.today) : "—"}
-          title={exactPeso(total.today)}
-        >
-          <span className="text-slate-500">
-            {data.running ? `${counted(data.daysLeft, "day")} left` : "A month gone by"}
-          </span>
-        </Figure>
-        <Figure label="Orders placed" value={total.placed.toLocaleString("en-PH")}>
-          <span className="text-slate-500">
-            {shortPeso(total.placedValue)} · sold when Finance invoices
-          </span>
-        </Figure>
-        <Figure label="Stopped now" value={stoppedNow.toLocaleString("en-PH")}>
-          <span className={stoppedNow ? "text-rose-600" : "text-slate-500"}>
-            {stoppedNow ? "On hold or sent back" : "Nothing stopped"}
-          </span>
-        </Figure>
-      </section>
+      {/* The month's four figures on the company's view only: a lead's or head's My Team KPI above
+          says the same (sold against target, today, orders raised and held), so they aren't twice
+          (Aryan, 27 Nov: "things repeat"). */}
+      {whole && (
+        <section aria-label="The team's month" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Figure
+            label={data.running ? "Sold this month" : `Sold in ${monthShort(data.month)}`}
+            value={shortPeso(total.sold)}
+            title={exactPeso(total.sold)}
+          >
+            {total.pct !== null && total.target !== null ? (
+              <>
+                <PaceBar
+                  pct={total.pct}
+                  pace={data.running ? data.pace : null}
+                  tone={total.tone === "far" ? "behind" : total.tone}
+                />
+                <span
+                  className={`mt-2 block ${total.tone === "on" ? "text-emerald-700" : "text-amber-700"}`}
+                >
+                  {Math.round(total.pct)}% of {shortPeso(total.target)}
+                  {data.running && ` · pace ${pacePct}%`}
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-500">No targets set</span>
+            )}
+          </Figure>
+          <Figure
+            label="Today"
+            value={data.running ? shortPeso(total.today) : "—"}
+            title={exactPeso(total.today)}
+          >
+            <span className="text-slate-500">
+              {data.running ? `${counted(data.daysLeft, "day")} left` : "A month gone by"}
+            </span>
+          </Figure>
+          <Figure label="Orders placed" value={total.placed.toLocaleString("en-PH")}>
+            <span className="text-slate-500">
+              {shortPeso(total.placedValue)} · sold once invoiced, when Management approves
+            </span>
+          </Figure>
+          <Figure label="Stopped now" value={stoppedNow.toLocaleString("en-PH")}>
+            <span className={stoppedNow ? "text-rose-600" : "text-slate-500"}>
+              {stoppedNow ? "On hold or sent back" : "Nothing stopped"}
+            </span>
+          </Figure>
+        </section>
+      )}
 
-      {/* The team as the tracker draws it (Aryan, 19 Nov): each channel big, hover for its details,
-          a press opens its manager, each person and the channel's own work. */}
-      {!whole && top && <TeamDrill top={top} pace={data.pace} running={data.running} me={me} />}
 
       {!whole && me.role === "manager" && <HeadRisks />}
 
@@ -250,7 +338,8 @@ export function TeamSalesPage() {
                     <span className="block truncate text-[11px] text-slate-500">
                       {[
                         person.title ?? person.roleLabel,
-                        person.area,
+                        // The HQ in a word (never "HOS | GENSAN"), by its map places in map mode.
+                        person.area ? hqName(person.area, person.name) : null,
                         whole ? person.channel : null,
                       ]
                         .filter(Boolean)
@@ -314,43 +403,7 @@ export function TeamSalesPage() {
       </section>
       )}
 
-      {data.stopped.length > 0 && (
-        <section aria-labelledby="stopped" className={`${CARD} min-w-0`}>
-          <header className="px-4 pt-4 pb-2 sm:px-5">
-            <h2 id="stopped" className="text-sm font-semibold text-slate-900">
-              Stopped now
-            </h2>
-          </header>
-          <ul className="pb-2">
-            {data.stopped.map((order) => (
-              <li key={order.id}>
-                <Link
-                  to={`/orders/${order.id}`}
-                  className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:px-5"
-                >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600">
-                    {order.status === "draft" ? (
-                      <Undo2 className="size-4" />
-                    ) : (
-                      <CirclePause className="size-4" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-slate-900">
-                      {order.code} · {order.customer}
-                    </span>
-                    <span className="block truncate text-xs text-slate-500">
-                      {order.statusLabel} · {order.medrep}
-                      {order.reason ? ` · ${order.reason}` : ""}
-                    </span>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-slate-300" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {stoppedCard}
     </div>
   );
 }

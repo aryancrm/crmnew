@@ -693,7 +693,6 @@ All need a signed-in session. "Seen" = the order must pass `seen()` (404 otherwi
 | GET | `/api/admin/data-checks` | Admin, CEO | Runs the 18 checks | `checks/routes.ts:16` |
 | POST | `/api/admin/import/old-leads`, `/old-files`, `/zoho-customers`, `/zoho-orders` | Admin | One-off imports (dry run unless `apply`) | `checks/routes.ts:20-80` |
 | POST | `/api/admin/import/chart` | Admin, CEO | The 2026 chart's teams and seats | `checks/routes.ts:58` |
-| GET / POST | `/api/admin/zoho-sellers` | (checked inside `zoho/sellers`) | Tie Zoho salespeople to seats | `checks/routes.ts:52-56` |
 
 ### 6.4 Cross-area endpoints the order line depends on (not in this slice)
 

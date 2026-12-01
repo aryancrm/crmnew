@@ -13,9 +13,11 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { manilaToday } from "../team/range";
+import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
-import { dayWords, FIELD, Label, MrHead, monthWords, shiftMonth } from "./parts";
+import { useMe } from "../auth";
+import { dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, useMenuLabel } from "./parts";
 import { EmptyState } from "../no-results";
 
 const pesosOf = (centavos: number) => String(centavos / 100);
@@ -30,6 +32,8 @@ export function MrExpensesPage() {
   const person = params.get("person");
   const waiting = params.get("waiting") === "1";
   const unit = useTeamUnit();
+  // Each person after their HQ (Aryan's phase 5, PLAN 269).
+  const { named } = useHqNames();
   const [head, setHead] = useState("");
   const [open, setOpen] = useState<{ what: "add" | "line" | "rates"; row?: ExpenseRow } | null>(null);
   const query = useQuery({
@@ -48,24 +52,18 @@ export function MrExpensesPage() {
     for (const [key, value] of Object.entries(next)) if (value === null) out.delete(key); else out.set(key, value);
     setParams(out, { replace: true });
   };
+  // One's own month is titled as the menu says it (29 Nov, the walk: "Expenses" under "My expenses").
+  const ownTitle = useMenuLabel("/visits/expenses", "My expenses");
+  const me = useMe().data;
   const data = query.data;
   if (!data) return <PageState query={query} what="the expenses" />;
   const rows = data.rows.filter((one) => !head || one.head === head);
+  const rejected = data.totals.rejected ?? 0;
   return (
     <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
-        title={waiting ? "Expenses to approve" : "Expenses"}
-        sub={
-          <>
-            {/* No name under the title (Aryan, 27 Nov); waiting expenses keep their count. */}
-            {waiting && `${data.rows.length} waiting`}
-            <span className={`${waiting ? "mt-0.5 " : ""}block text-[13px] text-slate-500`}>
-              {waiting
-                ? "What your team claimed, to approve or send back."
-                : "What is spent in the field: per diem and travel for each working day, and other costs with their bills."}
-            </span>
-          </>
-        }
+        title={waiting ? "Expenses to approve" : data.person?.id === me?.id ? ownTitle : "Expenses"}
+        sub={waiting ? `${data.rows.length} waiting${data.person ? ` · ${named(data.person.id, data.person.name)}` : ""}` : data.person ? named(data.person.id, data.person.name) : "Everyone"}
         actions={
           <>
             {data.can.decide && !waiting && <Button small onClick={() => set({ waiting: "1", month: null })}>To approve</Button>}
@@ -74,7 +72,7 @@ export function MrExpensesPage() {
           </>
         }
       />
-      {(waiting || person === "all") && <TeamSwitch />}
+      {(waiting || person === "all") && <TeamSwitch field />}
       <div className="flex flex-wrap items-center gap-2">
         {!waiting && (
           <>
@@ -85,7 +83,8 @@ export function MrExpensesPage() {
         )}
         <select aria-label="Head" className="select-arrow h-9 w-44 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-sm" value={head} onChange={(event) => setHead(event.target.value)}>
           <option value="">All</option>
-          {data.heads.filter((one) => one.active).map((one) => (
+          {/* The heads in use, and any the month's lines were filed under (an old one keeps its name). */}
+          {data.heads.filter((one) => one.active || data.rows.some((row) => row.head === one.code)).map((one) => (
             <option key={one.code} value={one.code}>{one.name}</option>
           ))}
         </select>
@@ -94,18 +93,26 @@ export function MrExpensesPage() {
             <option value="">Mine</option>
             <option value="all">Everyone</option>
             {data.people.map((one) => (
-              <option key={one.id} value={one.id}>{one.name}</option>
+              <option key={one.id} value={one.id}>{named(one.id, one.name)}</option>
             ))}
           </select>
         )}
+      </div>
+      <div className={`${CARD} flex items-center justify-between gap-2 px-4 py-3`}>
+        <div className="text-center">
+          <div className="font-bold text-rose-600">{peso(data.totals.claimed)}</div>
+          <div className="text-[11px] font-semibold text-rose-600">Claimed amount</div>
+          {/* A rejected line is no longer claimed: it shows apart (29 Nov, the walk: ₱350 counted ₱200 rejected). */}
+          {rejected > 0 && <div className="text-[11px] text-slate-500">{peso(rejected)} rejected</div>}
+        </div>
         {data.can.add && (
-          // Black, as the other Add buttons (Aryan, 27 Nov); it was a round + between the amounts.
+          // A worded button (29 Nov, the flow: a bare "+").
           <button
             type="button"
             onClick={() => setOpen({ what: "add" })}
-            className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black"
+            className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-sky-500 px-3 text-[13px] font-semibold whitespace-nowrap text-white shadow-md hover:bg-sky-600"
           >
-            <Plus size={15} /> Add expense
+            <Plus size={16} /> Add expense
           </button>
         )}
       </div>
@@ -151,13 +158,24 @@ export function MrExpensesPage() {
         </div>
         <ul className="divide-y divide-slate-100">
           {rows.map((one) => (
-            <li key={one.id} className="grid grid-cols-[1fr_3.25rem_3.75rem_3.75rem_1.75rem] items-center gap-1 px-3 py-2 text-[13px]">
+            <li
+              key={one.id}
+              // A press anywhere on the line opens what its ⋮ opens (PLAN 271); the ⋮ stays, for the
+              // keyboard. Selecting its text doesn't open it.
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+                if (window.getSelection()?.toString()) return;
+                setOpen({ what: "line", row: one });
+              }}
+              className="grid cursor-pointer grid-cols-[1fr_3.25rem_3.75rem_3.75rem_1.75rem] items-center gap-1 px-3 py-2 text-[13px] hover:bg-slate-50"
+            >
               <span className="min-w-0">
                 <span className="block truncate">{one.headName}</span>
-                <span className={`block truncate text-[11px] font-semibold ${one.status === "approved" ? "text-emerald-700" : one.status === "sent_back" ? "text-rose-700" : one.status === "pending" ? "text-amber-700" : "text-slate-400"}`}>
+                {/* Wraps on a phone (29 Nov, the walk: "Not claimed · worked out ₱0" was cut). */}
+                <span className={`block text-[11px] leading-snug font-semibold ${one.status === "approved" ? "text-emerald-700" : one.status === "sent_back" ? "text-rose-700" : one.status === "pending" ? "text-amber-700" : "text-slate-400"}`}>
                   {EXPENSE_STATUS_WORDS[one.status]}
                   {one.auto ? ` · worked out ${peso(one.generated)}` : ""}
-                  {!data.person ? ` · ${one.person.name}` : ""}
+                  {!data.person ? ` · ${named(one.person.id, one.person.name)}` : ""}
                   {one.decisionNote ? ` · ${one.decisionNote}` : ""}
                 </span>
               </span>
@@ -211,7 +229,8 @@ function AddExpense({ data, onClose }: { data: ExpenseMonth; onClose: () => void
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const heads = data.heads.filter((one) => one.active && !one.allowance);
+  // The heads this person may add ("Country Mentor" is no MedRep's head, 29 Nov, decision 14).
+  const heads = data.heads.filter((one) => (one.offered ?? one.active) && !one.allowance);
   const needsBill = heads.find((one) => one.code === head)?.needsBill ?? true;
   return (
     <Dialog title="Add expense" onClose={onClose} busy={action.busy}>
@@ -223,7 +242,8 @@ function AddExpense({ data, onClose }: { data: ExpenseMonth; onClose: () => void
             <select className={`${FIELD} select-arrow pr-9`} value={head} onChange={(event) => setHead(event.target.value)}>
               <option value="">Pick</option>
               {heads.map((one) => (
-                <option key={one.code} value={one.code}>{one.name.toUpperCase()}</option>
+                // As the list writes them (29 Nov, the walk: capitals here, plain in the list).
+                <option key={one.code} value={one.code}>{one.name}</option>
               ))}
             </select>
           </Label>

@@ -2,13 +2,14 @@
 // Hospitals, Doctors, Patients, Customers and a MedRep's "My area"; the API decides which
 // customers the person sees. Search and paging are done by the server.
 
-import type { CustomerKind, CustomerList, CustomerRow, MyArea } from "@2mg/api/types";
+import type { CustomerKind, CustomerList, CustomerRow, Me, MyArea } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, MapPin, Plus, Search, Stethoscope, UserRound } from "lucide-react";
+import { Building2, Landmark, MapPin, Plus, Search, Stethoscope, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { allItems, headsMenuName, spaceFor } from "../menus";
 import { EmptyState, NoResults } from "../no-results";
 import { shortPeso } from "../ceo";
 import { CustomerDialog } from "./dialog";
@@ -17,6 +18,30 @@ import { seatWords } from "../seat-words";
 import { Button, count, dayLabel, PageState, manilaDay } from "../ui";
 import { Figure } from "../home/figures";
 import { initials } from "../look";
+import { hqName, withHq } from "../team/hq-name";
+
+/** What the person's own menu calls the customers page ("All patients", "Patients & doctors",
+ *  "Doctors & patients"); none when their menu has no link to it. */
+export const customersMenuName = (me: Me | null | undefined): string | undefined =>
+  me
+    ? (headsMenuName(me, "/customers") ??
+      allItems(spaceFor(me, "/customers").groups.flatMap((group) => group.items)).find((item) => item.to === "/customers" && !item.children)?.label)
+    : undefined;
+
+/** A customers list's title, which the way back from a customer's page says too: a seller's own
+ *  area in their words; else the kind picked ("Patients"), else what the person's menu calls the
+ *  page, else a field seller's "All my customers" or plain "Customers". */
+export function listTitle(me: Me | null | undefined, list: { mine?: boolean; kindPlural?: string }): string {
+  if (list.mine) return seatWords(me).myCustomers === "My hospitals" || me?.channel?.code === "RX" ? "All my customers" : seatWords(me).myCustomers;
+  // An Rx CHC's whole list is "All my customers", as his menu names it (29 Nov, the walk: his
+  // All my customers' "Table" opened a second page titled "My doctors" listing every kind).
+  const fieldSeller = me?.role === "medrep" && (me.channel?.code === "RX" || me.works === "field");
+  return list.kindPlural ?? customersMenuName(me) ?? (fieldSeller ? "All my customers" : "Customers");
+}
+
+/** Management's check of the customers a seller added (?review=1), in its menu's words (Aryan, 29
+ *  Nov: "the page says the menu's words"; "New customers" is a first order invoiced, decision 7). */
+export const CHECK_TITLE = "Customers to check";
 
 /** The pattern of the tiles' lines (heights in %): low ticks with a few tall lines, as the wave. */
 const TILE_WAVE = [22, 22, 30, 22, 55, 30, 22, 22, 70, 40, 22, 30, 22, 85, 45, 22, 22, 35, 60, 22, 22, 30, 22, 22];
@@ -25,6 +50,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [adding, setAdding] = useState(false);
   // A Hospital CHC's "My hospitals" opens on the hospitals; "all" shows every kind.
   const asked = params.get("kind");
@@ -57,11 +83,20 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const q = params.get("q") ?? "";
   const sort = params.get("sort") ?? "";
   const owes = params.get("owes") ?? "";
+  const rx = params.get("rx") === "yes" || params.get("rx") === "no" ? (params.get("rx") as string) : "";
+  // The customers a tile counted (28 Nov, Aryan's "Yes, start"): "Ordered this month" and "No order
+  // yet" open the very customers they count.
+  // "quiet": who hasn't ordered in 60 days, as the Home's count says (29 Nov; its link says ?quiet=60).
+  const ordered = ["month", "never", "quiet"].includes(params.get("ordered") ?? "")
+    ? (params.get("ordered") as string)
+    : params.get("quiet") === "60"
+      ? "quiet"
+      : "";
   const query = useQuery({
-    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes],
+    queryKey: ["customers", "list", picked ?? "", q, page, review, medrep, sort, owes, ordered, rx],
     queryFn: () =>
       api<CustomerList>(
-        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}`,
+        `/api/customers?kind=${picked ?? ""}&q=${encodeURIComponent(q)}&page=${page}${review ? "&review=1" : ""}${medrep ? `&medrep=${medrep}` : ""}${sort ? `&sort=${sort}` : ""}${owes ? `&owes=${owes}` : ""}${ordered ? `&ordered=${ordered}` : ""}${rx ? `&rx=${rx}` : ""}`,
       ),
     placeholderData: (previous) => previous,
   });
@@ -76,12 +111,35 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
   const kindLabel = data.kinds.find((entry) => entry.key === picked);
   // A hospital seat's "My hospitals" is its board (accreditation, formulary, buying); this list
   // has every customer of the area, doctors and patients too, so it says so (22 Nov).
-  const title = mine
-    ? seatWords(me).myCustomers === "My hospitals"
-      ? "All my customers"
-      : seatWords(me).myCustomers
-    : (kindLabel?.plural ?? "Customers");
+  // The list is named as the person's menu names it (Javed's "Doctors & patients", 28 Nov; 29 Nov,
+  // the full check: the Online desk's "All patients" and Honey's "Patients & doctors" opened a
+  // page titled "Customers").
+  const title = listTitle(me, { mine, kindPlural: kindLabel?.plural });
+  /** Where this list is: a customer opened from it comes back here (29 Nov). */
+  const here = `${location.pathname}${location.search}`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  /** The area's tiles: hospitals, doctors and patients always; a drugstore, distributor or
+   *  government buyer when the area has one. */
+  const areaTiles = (
+    [
+      ["hospital", Building2, "bg-[#1d9fda]"],
+      ["doctor", Stethoscope, "bg-[#7c5cff]"],
+      ["patient", UserRound, "bg-[#22b378]"],
+      ["drugstore", Store, "bg-amber-600"],
+      ["distributor", Store, "bg-violet-600"],
+      ["government", Landmark, "bg-rose-600"],
+    ] as const
+  ).filter(([key], at) => at < 3 || (area.data?.counts[key] ?? 0) > 0);
+  // The kinds the team has (a customer of the kind in view) as one-press tabs beside the search, with
+  // their counts (28 Nov, Aryan's "Yes, start"); the other kinds stay in the box. The same ?kind= as
+  // ever, so a link from Whole business's customers by kind lands on its tab. A MedRep's own area
+  // keeps its coloured tiles and the box.
+  // On Customers to check they count the customers to check, the list shown (29 Nov, the office
+  // pages' check: "All 39" over a list of 12).
+  const kindCounts = review && data.checkCounts ? data.checkCounts : data.counts;
+  const teamKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) > 0);
+  const otherKinds = data.kinds.filter((entry) => (kindCounts[entry.key] ?? 0) === 0);
+  const kindTabs = !kind && !mine && teamKinds.length > 0;
   const label = (key: CustomerKind) => data.kinds.find((entry) => entry.key === key)?.label ?? key;
   const plural = (kindLabel?.plural ?? "Customers").toLowerCase();
   /** This list's address with some of its filters changed. */
@@ -104,18 +162,21 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
             <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">
-              {review && !mine ? "New customers to check" : title}
+              {review && !mine ? CHECK_TITLE : title}
             </h1>
             {review ? (
               <p className="mt-0.5 max-w-2xl text-[13px] text-slate-500">
-                Hospitals, doctors and patients a MedRep added. Their orders go through; check each one's details and mark it checked.
+                {/* One true sentence (29 Nov, the office pages' check): every kind a seller adds waits
+                    here, and their orders go through meanwhile. */}
+                Customers a seller added, of every kind. Their orders go through meanwhile; check each one's details and mark it checked.
               </p>
             ) : mine && area.data?.area ? (
               // The area under the title (Aryan, 27 Nov): its name with a short line, then the
               // channel and the cities whose customers are theirs.
               <>
                 <p className="mt-0.5 text-[13px] text-slate-500">
-                  <span className="font-semibold text-slate-800">{area.data.area.name}</span> · your area: the customers
+                  {/* The HQ, never the territory's whole name (28 Nov). */}
+                  <span className="font-semibold text-slate-800">{hqName(area.data.area.name, me?.name ?? null)}</span> · your area: the customers
                   of these cities are yours
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -145,7 +206,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(me?.role === "management" || me?.role === "admin") && (
+          {me?.role === "management" && (
             <Link to="/customers/import" className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               Import from a sheet
             </Link>
@@ -173,34 +234,53 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 ? !review && !q && !medrep && data.byRep.length
                   ? `looked after by ${count(data.byRep.length)}`
                   : undefined
-                : data.kinds
+                : // Every kind it counts, so they add up to it (29 Nov, the office pages' check: "39 = 2
+                  // hospitals · 11 doctors · 25 patients" left out 1 drugstore).
+                  data.kinds
                     .filter((entry) => data.counts[entry.key])
-                    .slice(0, 3)
-                    .map(
-                      (entry) =>
-                        `${count(data.counts[entry.key] ?? 0)} ${entry.plural.toLowerCase()}`,
-                    )
+                    .map((entry) => {
+                      // "1 hospital · 4 patients" (28 Nov, the walk: it said "1 hospitals").
+                      const n = data.counts[entry.key] ?? 0;
+                      return `${count(n)} ${(n === 1 ? entry.label : entry.plural).toLowerCase()}`;
+                    })
                     .join(" · ")
             }
-            to={hrefWith({ review: "", medrep: "", q: "" })}
+            to={hrefWith({ review: "", medrep: "", q: "", ordered: "", quiet: "" })}
           />
           <Figure
             label="New, Management to check"
             value={count(data.summary.toCheck)}
             sub={data.summary.toCheck ? "their papers, checked once" : "none waiting"}
             tone={data.summary.toCheck ? "warn" : undefined}
-            to={data.can.manage ? hrefWith({ review: "1" }) : undefined}
+            to={data.can.manage ? hrefWith({ review: "1", ordered: "" }) : undefined}
           />
+          {/* Each opens the customers it counts (28 Nov): the tiles count every customer of the
+              kind in view, so the search, the person and "who owes" are cleared with it. */}
           <Figure
             label="Ordered this month"
             value={count(data.summary.orderedThisMonth)}
-            sub={`of ${count(data.summary.all)} ${plural}`}
+            // "of 1 customer" (29 Nov, the full check: it said "0 of 1 customers").
+            sub={`of ${count(data.summary.all)} ${data.summary.all === 1 ? (kindLabel?.label ?? "customer").toLowerCase() : plural}`}
+            to={hrefWith({ ordered: "month", quiet: "", review: "", medrep: "", q: "", owes: "" })}
           />
           <Figure
             label="No order yet"
             value={count(data.summary.neverOrdered)}
             sub={data.summary.neverOrdered ? "never ordered" : "everyone has ordered"}
+            to={hrefWith({ ordered: "never", quiet: "", review: "", medrep: "", q: "", owes: "" })}
           />
+        </div>
+      )}
+      {/* What a tile opened, and the way back to every customer (28 Nov). */}
+      {ordered && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+          <span>
+            {ordered === "month" ? "Ordered this month" : ordered === "quiet" ? "No order in 60 days" : "No order yet"} · {count(data.total)}{" "}
+            {data.total === 1 ? (kindLabel?.label ?? "customer").toLowerCase() : plural}
+          </span>
+          <button type="button" onClick={() => set({ ordered: "", quiet: "", page: "" })} className="font-semibold underline underline-offset-2">
+            Show every customer
+          </button>
         </div>
       )}
 
@@ -209,14 +289,10 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         <div className="flex flex-col gap-3">
           {/* The three counts as touching, square tiles in three colours, each with its icon in a
               glassy circle; the picked one carries a white inner line. */}
-          <div className="grid grid-cols-3">
-            {(
-              [
-                ["hospital", Building2, "bg-[#1d9fda]"],
-                ["doctor", Stethoscope, "bg-[#7c5cff]"],
-                ["patient", UserRound, "bg-[#22b378]"],
-              ] as const
-            ).map(([key, Icon, tone]) => (
+          {/* Every kind the area has, so the tiles add up to the list (29 Nov: a drugstore of his was
+              in the list but on no tile, 13 against 14). */}
+          <div className={`grid ${areaTiles.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+            {areaTiles.map(([key, Icon, tone]) => (
               <button
                 key={key}
                 type="button"
@@ -261,12 +337,46 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           />
           <input
             aria-label="Search"
-            placeholder="Search by name, phone number, CUS number or city"
+            placeholder="Search by name, phone number, CUS number, a doctor's PRC number or city"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm transition-colors hover:border-slate-300"
           />
         </div>
+        {kindTabs && (
+          // As Business orders' tabs: a soft grey track, the picked one a raised white chip.
+          <div
+            role="tablist"
+            aria-label="Kinds of customer"
+            className="flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 text-[13px] [scrollbar-width:none]"
+          >
+            {[
+              { key: "", name: "All", n: teamKinds.reduce((sum, entry) => sum + (kindCounts[entry.key] ?? 0), 0) },
+              ...teamKinds.map((entry) => ({ key: entry.key as string, name: entry.plural, n: kindCounts[entry.key] ?? 0 })),
+            ].map((tab) => {
+              const on = (picked ?? "") === tab.key;
+              return (
+                <button
+                  key={tab.key || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => set({ kind: tab.key, page: "" })}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 whitespace-nowrap transition-colors ${
+                    on ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {tab.name}
+                  <span
+                    className={`inline-grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold text-slate-900 tabular-nums ${on ? "bg-slate-100" : "bg-white"}`}
+                  >
+                    {count(tab.n)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <select
           aria-label="Who owes"
           className="select-arrow h-10 w-36 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
@@ -277,6 +387,19 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           <option value="any">Owe us money</option>
           <option value="overdue">Past due</option>
         </select>
+        {(picked === "patient" || !picked) && (data.counts.patient ?? 0) > 0 && (
+          // The hub's "With prescription" (30 Nov): patients with one on file, or still without.
+          <select
+            aria-label="Prescription"
+            className="select-arrow h-10 w-48 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+            value={rx}
+            onChange={(event) => set({ rx: event.target.value, page: "" })}
+          >
+            <option value="">Any prescription</option>
+            <option value="yes">Patients with prescription</option>
+            <option value="no">Patients without one yet</option>
+          </select>
+        )}
         <select
           aria-label="Order by"
           className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
@@ -289,21 +412,40 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           <option value="recent">Ordered lately</option>
           <option value="quiet">Longest without an order</option>
         </select>
-        {!kind && (
-          <select
-            aria-label="Kind of customer"
-            className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
-            value={picked ?? ""}
-            onChange={(event) => set({ kind: event.target.value || (hospitalsFirst ? "all" : ""), page: "" })}
-          >
-            <option value="">All kinds</option>
-            {data.kinds.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.plural}
-                {data.counts[entry.key] ? ` (${count(data.counts[entry.key] as number)})` : ""}
-              </option>
-            ))}
-          </select>
+        {kindTabs ? (
+          // The kinds the team has none of yet, still a pick away.
+          otherKinds.length > 0 && (
+            <select
+              aria-label="Other kinds of customer"
+              className="select-arrow h-10 w-40 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+              value={otherKinds.some((entry) => entry.key === picked) ? picked : ""}
+              onChange={(event) => set({ kind: event.target.value, page: "" })}
+            >
+              <option value="">Other kinds</option>
+              {otherKinds.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.plural}
+                </option>
+              ))}
+            </select>
+          )
+        ) : (
+          !kind && (
+            <select
+              aria-label="Kind of customer"
+              className="select-arrow h-10 w-44 shrink-0 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700"
+              value={picked ?? ""}
+              onChange={(event) => set({ kind: event.target.value || (hospitalsFirst ? "all" : ""), page: "" })}
+            >
+              <option value="">All kinds</option>
+              {data.kinds.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.plural}
+                  {kindCounts[entry.key] ? ` (${count(kindCounts[entry.key] as number)})` : ""}
+                </option>
+              ))}
+            </select>
+          )
         )}
         {data.can.manage && (
           <button
@@ -338,9 +480,13 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           ))}
         </fieldset>
         {!mine && (data.byRep.length > 1 || medrep) && (
-          <div className="basis-full border-t border-slate-100 pt-2.5">
+          // Never wider than the screen (29 Nov, the full check: the chips row made the page 1,318 px
+          // on a 375 phone, 1,581 px at 1366): the row scrolls inside its own box on a phone, and
+          // wraps onto more lines on a wider screen.
+          <div className="min-w-0 basis-full border-t border-slate-100 pt-2.5 sm:[&_fieldset>div]:flex-wrap">
             <RepStrip
-              reps={data.byRep}
+              // Each person's HQ on hover, never the territory's whole name (28 Nov).
+              reps={data.byRep.map((rep) => ({ ...rep, area: rep.area ? hqName(rep.area, rep.name) : null }))}
               picked={medrep}
               total={data.byRep.reduce((all, rep) => all + rep.count, data.unassigned)}
               noun="customer"
@@ -353,10 +499,16 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       {data.rows.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white">
           {review && !q && !medrep ? (
-            <EmptyState title="Nothing to check: every customer a MedRep added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
-              The next customer a MedRep adds shows here.
+            <EmptyState title="Nothing to check: every customer a seller added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
+              The next customer a seller adds shows here.
             </EmptyState>
-          ) : q || review || picked || medrep ? (
+          ) : medrep && !q && !review && !owes ? (
+            // One person picked who has none of this kind: said by name (28 Nov, the walk: Mary
+            // Jane with Doctors picked read "No customer matches").
+            <NoResults title={`No ${plural} under ${data.byRep.find((rep) => String(rep.id) === medrep)?.name ?? "this seller"}.`}>
+              Pick Every seller to see everyone's.
+            </NoResults>
+          ) : q || review || picked || medrep || ordered || rx || owes ? (
             <NoResults title="No customer matches.">Try other words, or clear the filters.</NoResults>
           ) : (
             <EmptyState title="No customers yet.">Customers show here once one is added.</EmptyState>
@@ -404,21 +556,23 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                 <tr
                   key={row.id}
                   className={`cursor-pointer transition-colors hover:bg-slate-50 ${row.review === "to_review" ? "bg-amber-50/40" : ""}`}
-                  onClick={() => navigate(`/customers/${row.id}`)}
+                  onClick={() => navigate(`/customers/${row.id}`, { state: { from: here } })}
                 >
                   <td className="px-3 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="min-w-0">
                         <Link
                           to={`/customers/${row.id}`}
+                          state={{ from: here }}
                           onClick={(event) => event.stopPropagation()}
                           className="block truncate text-[13px] font-semibold text-slate-900 hover:text-emerald-800"
                         >
                           {row.name}
                         </Link>
                         <div className="truncate text-[11px] text-slate-500">
-                          {[row.code, row.specialty, row.worksAt].filter(Boolean).join(" · ")}
+                          {[row.code, row.prc && `PRC ${row.prc}`, row.specialty, row.worksAt].filter(Boolean).join(" · ")}
                         </div>
+                        {row.kind === "patient" && <PatientDoctor row={row} link />}
                       </div>
                     </div>
                   </td>
@@ -427,28 +581,36 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                   <td className="px-3 py-2 text-slate-700">{row.city ?? "—"}</td>
                   {!mine && (
                     <td className="px-3 py-2">
+                      {/* The HQ first, then who holds it today (28 Nov): "TAFT · Marwin Dy". */}
                       {row.medrep ? (
-                        <>
-                          <div className="font-medium text-slate-800">
-                            {row.medrep}
-                            {row.manager && (
-                              <span className="font-normal text-slate-400"> › {row.manager}</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500">{row.area ?? "No area"}</div>
-                        </>
+                        <div className="font-medium text-slate-800">
+                          {withHq(row.hq, row.medrep)}
+                          {row.manager && (
+                            <span className="font-normal text-slate-400"> › {row.manager}</span>
+                          )}
+                        </div>
                       ) : row.deskOwner ? (
                         <>
                           <div className="font-medium text-slate-800">{row.deskOwner}</div>
                           <div className="text-[11px] text-slate-500">Online desk</div>
                         </>
+                      ) : row.ownLine ? (
+                        // A lead's or head's own customer (no HQ, added by them): their own line.
+                        <div className="font-medium text-slate-800">
+                          {row.ownLine} <span className="font-normal text-slate-400">· own line</span>
+                        </div>
                       ) : (
-                        <span className="text-slate-400">Nobody yet</span>
+                        <span className="text-slate-400">{withHq(row.hq, "Nobody yet")}</span>
                       )}
                     </td>
                   )}
                   <td className="px-3 py-2 text-right font-semibold text-slate-800 tabular-nums">
                     {count(row.orders)}
+                    {row.sent ? (
+                      <div className="text-[11px] font-normal text-slate-500" title="Orders of patients he sent">
+                        +{count(row.sent)} sent
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2 text-slate-500">
                     {row.lastOrderAt ? dayLabel(manilaDay(row.lastOrderAt)) : "—"}
@@ -484,6 +646,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
               row={row}
               kind={!picked ? label(row.kind) : null}
               mine={Boolean(mine)}
+              from={here}
             />
           ))}
         </div>
@@ -528,16 +691,20 @@ function CustomerCard({
   row,
   kind,
   mine,
+  from,
 }: {
   row: CustomerRow;
   /** The kind in words, when the list holds several kinds. */
   kind: string | null;
   mine: boolean;
+  /** The list's address, for the customer page's way back. */
+  from: string;
 }) {
   const toCheck = row.review === "to_review";
   return (
     <Link
       to={`/customers/${row.id}`}
+      state={{ from }}
       className={`group flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 transition-[border-color,box-shadow] ${
         toCheck
           ? "border-amber-200 bg-amber-50/40 hover:border-amber-300"
@@ -560,6 +727,8 @@ function CustomerCard({
             </h3>
             <div className="truncate text-[12.5px] font-medium text-slate-500">
               <span className="font-semibold text-slate-700">{row.code}</span>
+              {/* A doctor is known by their PRC licence number (27-28 Nov). */}
+              {row.prc ? ` · PRC ${row.prc}` : ""}
               {row.specialty ? ` · ${row.specialty}` : ""}
             </div>
           </div>
@@ -589,6 +758,7 @@ function CustomerCard({
         {row.worksAt && (
           <p className="mt-1.5 truncate text-[12.5px] text-slate-600">Works at {row.worksAt}</p>
         )}
+        {row.kind === "patient" && <PatientDoctor row={row} />}
       </div>
       <div className="mt-3 flex items-end justify-between gap-2 border-t border-slate-100 pt-2.5 text-[12.5px]">
         {!mine ? (
@@ -596,7 +766,7 @@ function CustomerCard({
             <div className="text-[11.5px] font-medium text-slate-400">Under</div>
             {row.medrep ? (
               <div className="truncate font-semibold text-slate-800">
-                {row.medrep}
+                {withHq(row.hq, row.medrep)}
                 {row.manager && (
                   <span className="font-normal text-slate-400"> › {row.manager}</span>
                 )}
@@ -605,17 +775,30 @@ function CustomerCard({
               <div className="truncate font-semibold text-slate-800">
                 {row.deskOwner} <span className="font-normal text-slate-400">· Online desk</span>
               </div>
+            ) : row.ownLine ? (
+              <div className="truncate font-semibold text-slate-800">
+                {row.ownLine} <span className="font-normal text-slate-400">· own line</span>
+              </div>
             ) : (
-              <div className="text-slate-400">Nobody yet</div>
+              <div className="text-slate-400">{withHq(row.hq, "Nobody yet")}</div>
             )}
           </div>
         ) : (
           <span />
         )}
         <div className="shrink-0 text-right">
+          {/* Their own orders, here and in Zoho; a doctor's patients' orders beside them, and his
+              last order counts both (Aryan's "count both", 28 Nov; 29 Nov on the list). */}
           <div className="font-semibold text-slate-900 tabular-nums">
             {count(row.orders)} {row.orders === 1 ? "order" : "orders"}
           </div>
+          {row.sent ? (
+            <div className="text-[11.5px] text-slate-500 tabular-nums">
+              {/* Plain words (29 Nov, the office pages' check: "+1 by a patient he sent"): what it counts is
+                  orders, of the patients he sent. */}
+              +{count(row.sent)} {row.sent === 1 ? "order" : "orders"} from patients he sent
+            </div>
+          ) : null}
           <div
             className={`text-[11.5px] ${quietDays(row.lastOrderAt) > 45 ? "font-semibold text-amber-700" : "text-slate-500"}`}
           >
@@ -654,6 +837,70 @@ function CustomerCard({
     </Link>
   );
 }
+
+/** A patient's doctor in words: who sent them or dispensed to them (their latest order through a
+ *  doctor), or "No doctor yet" (Aryan, 30 Nov: the hub's one list of every patient; ours says each
+ *  one's doctor). */
+export function doctorLine(doctor: CustomerRow["doctor"]): string {
+  if (!doctor) return "No doctor yet";
+  const who = /^dr\.?\s/i.test(doctor.name) ? doctor.name : `Dr. ${doctor.name}`;
+  return doctor.way === "referral" ? `Referred by ${who}` : doctor.way === "dispense" ? `Dispensed by ${who}` : who;
+}
+
+/** A patient's doctor and prescription, under their name on the card and the table. */
+function PatientDoctor({ row, link = false }: { row: CustomerRow; link?: boolean }) {
+  const words = doctorLine(row.doctor ?? null);
+  return (
+    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px]">
+      {link && row.doctor?.id ? (
+        <Link
+          to={`/customers/${row.doctor.id}`}
+          onClick={(event) => event.stopPropagation()}
+          className="truncate font-medium text-indigo-700 hover:underline"
+        >
+          {words}
+        </Link>
+      ) : (
+        <span className={`truncate ${row.doctor ? "font-medium text-indigo-700" : "text-slate-400"}`}>{words}</span>
+      )}
+      <span
+        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.rx ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"}`}
+      >
+        {row.rx ? "Prescription on file" : "No prescription yet"}
+      </span>
+      {/* The Directory's Patients (30 Nov): the refill as Patients' refills reads it, the 12 months'
+          buying, the letter's agency. */}
+      {row.refill && (
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${REFILL_TONE[row.refill]}`}>
+          Refill {REFILL_WORD[row.refill]}
+        </span>
+      )}
+      {row.agency && (
+        <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
+          {row.agency} letter
+        </span>
+      )}
+      {row.year ? <span className="shrink-0 text-[11px] text-slate-500">{shortPeso(row.year)} in 12 months</span> : null}
+    </div>
+  );
+}
+
+const REFILL_WORD: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "on time",
+  soon: "soon",
+  due: "due now",
+  late: "late",
+  at_risk: "at risk",
+  lost: "lost",
+};
+const REFILL_TONE: Record<NonNullable<CustomerRow["refill"]>, string> = {
+  ok: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  soon: "bg-sky-50 text-sky-800 ring-sky-200",
+  due: "bg-amber-50 text-amber-800 ring-amber-200",
+  late: "bg-orange-50 text-orange-800 ring-orange-200",
+  at_risk: "bg-rose-50 text-rose-700 ring-rose-200",
+  lost: "bg-slate-100 text-slate-600 ring-slate-200",
+};
 
 /** A customer kind's pill in a bold colour with white words, as the order cards (27 Nov). */
 const KIND_SOLID: Record<string, string> = {

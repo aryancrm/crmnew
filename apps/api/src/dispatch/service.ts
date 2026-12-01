@@ -9,6 +9,8 @@ import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, day, iso, logMove, putIn, type Runner, takeOut } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
+import { letGoOf } from "../finance/dues";
+import { completedLine } from "../finance/rules";
 import { orderActions, STATUS_LABEL } from "../orders/rules";
 import { settleOrderPoints } from "../points/service";
 import type {
@@ -19,6 +21,7 @@ import type {
   OrderStatus,
   PackInput,
   PackPlan,
+  ShipAddress,
   ShipInput,
   ShipmentList,
   ShipmentRow,
@@ -94,12 +97,14 @@ type ItemRow = {
   medicine: string;
   qty: number;
   packSize: number;
+  /** Given free (a promo's free pieces, or Management's free goods). */
+  free: boolean;
 };
 const itemsOf = (db: Runner, orderId: number) =>
   rows<ItemRow>(
     db,
-    sql`select i.id::int as "itemId", i.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
-        i.qty::int as qty, m.pack_size::int as "packSize"
+    sql`select i.id::int as "itemId", i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
+        i.qty::int as qty, m.pack_size::int as "packSize", i.free
       from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId} order by i.id`,
   );
 
@@ -167,6 +172,7 @@ export async function packPlan(db: Database, me: Me, orderId: number): Promise<P
         medicine: item.medicine,
         qty: item.qty,
         packSize: item.packSize,
+        free: item.free,
         batches: batches.map(({ batchId, batchNo, expiresOn, onShelf }) => ({
           batchId,
           batchNo,
@@ -241,7 +247,7 @@ export async function packOrder(
         throw new Refusal(
           400,
           "invalid",
-          `${item.medicine}: pick ${item.qty.toLocaleString("en-PH")} pieces, not ${picked.toLocaleString("en-PH")}.`,
+          `${item.medicine}: pick ${item.qty.toLocaleString("en-PH")} ${item.qty === 1 ? "piece" : "pieces"}, not ${picked.toLocaleString("en-PH")}.`,
           `lines.${index}`,
         );
       for (const pick of chosen) {
@@ -379,7 +385,7 @@ export async function unpackOrder(
       orderId,
       me,
       "status",
-      `Unpacked: ${pieces.toLocaleString("en-PH")} pieces back on the shelf.${why ? ` ${why}` : ""}`,
+      `Unpacked: ${pieces.toLocaleString("en-PH")} ${pieces === 1 ? "piece" : "pieces"} back on the shelf.${why ? ` ${why}` : ""}`,
     );
   });
 }
@@ -389,7 +395,7 @@ export async function unpackOrder(
 async function mustBePicked(tx: Runner, orderId: number): Promise<void> {
   const [short] = await rows<{ medicine: string; ordered: number; picked: number }>(
     tx,
-    sql`select m.name || coalesce(' ' || m.strength, '') as medicine, i.qty::int as ordered,
+    sql`select medicine_label(m.name, m.strength) as medicine, i.qty::int as ordered,
         coalesce((select sum(p.qty) from order_pick p where p.order_item_id = i.id and p.active), 0)::int as picked
       from order_item i join medicine m on m.id = i.medicine_id
       where i.order_id = ${orderId}
@@ -439,9 +445,40 @@ export async function shipOrder(
     const order = await lockOrder(tx, orderId);
     if (!orderActions(me, order).ship) throw notNow(order);
     await mustBePicked(tx, orderId);
+    const [was] = await rows<{ onOrder: string | null }>(
+      tx,
+      sql`select nullif(trim(o.delivery_address), '') as "onOrder" from sales_order o where o.id = ${orderId}`,
+    );
+    // Where it goes: the address in the Ship window (filled from the order, else from the customer's
+    // last address on file; Dispatch may change it, even after the invoice), else the order's own.
+    // A courier and our own rider both need it (29 Nov: a courier was refused without one; Aryan:
+    // "our own rider needs an address too, common sense"). Picked up here needs none.
+    const typed = clean(input.address);
+    const address = typed ?? was?.onOrder ?? null;
+    if (!address)
+      throw new Refusal(
+        409,
+        "no_address",
+        `No delivery address on the order, so ${input.method === "courier" ? "a courier" : "our rider"} can't take it. Type where it goes in the Ship window, or hand it over here (Picked up here).`,
+        "address",
+      );
+    // A changed address is the order's from now on, and its timeline says who changed it, when (the
+    // line's time), what it was and what it is.
+    if (typed && typed !== was?.onOrder) {
+      await tx.execute(
+        sql`update sales_order set delivery_address = ${typed}, updated_at = now() where id = ${orderId}`,
+      );
+      await logEvent(
+        tx,
+        orderId,
+        me,
+        "dispatch",
+        `Delivery address ${was?.onOrder ? "changed" : "put on"} by ${me.name} (Dispatch): ${was?.onOrder ? `was "${was.onOrder}", ` : ""}now "${typed}".`,
+      );
+    }
     const [to] = await rows<{ address: string | null; receiver: string | null; phone: string | null }>(
       tx,
-      sql`select coalesce(o.delivery_address, c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone
+      sql`select coalesce(nullif(trim(o.delivery_address), ''), c.address, c.city) as address, o.receiver, coalesce(o.receiver_phone, c.phone) as phone
         from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
     );
     await tx.execute(
@@ -466,6 +503,30 @@ export async function shipOrder(
       "shipped",
     );
   });
+}
+
+/** The delivery address the Ship window starts from (29 Nov, Aryan: "the address fills itself from
+ *  what was given before, and Dispatch can edit it"): the order's own, else the customer's last
+ *  address on file: the newest earlier order's delivery address, else the address on their file. */
+export async function shipAddress(db: Database, me: Me, orderId: number): Promise<ShipAddress> {
+  allow(me, DISPATCH_READ_ROLES, "see where an order goes");
+  const [found] = await rows<{ onOrder: string | null; lastOrder: string | null; customer: string | null }>(
+    db,
+    sql`select nullif(trim(o.delivery_address), '') as "onOrder",
+        (select nullif(trim(p.delivery_address), '') from sales_order p
+          where p.customer_id = o.customer_id and p.id <> o.id and p.status <> 'cancelled' and nullif(trim(p.delivery_address), '') is not null
+          order by coalesce(p.submitted_at, p.created_at) desc, p.id desc limit 1) as "lastOrder",
+        nullif(concat_ws(', ', nullif(trim(c.address), ''), nullif(trim(c.city), '')), '') as customer
+      from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
+  );
+  if (!found) throw new Refusal(404, "not_found", "No such order.");
+  return found.onOrder
+    ? { onOrder: found.onOrder, address: found.onOrder, from: "order" }
+    : found.lastOrder
+      ? { onOrder: null, address: found.lastOrder, from: "last_order" }
+      : found.customer
+        ? { onOrder: null, address: found.customer, from: "customer" }
+        : { onOrder: null, address: null, from: null };
 }
 
 /** The courier's tracking number, added or corrected after it left. */
@@ -546,17 +607,19 @@ export async function deliverOrder(
           received_by = ${receivedBy}, delivery_method = coalesce(delivery_method, ${pickup ? "pickup" : null}), updated_at = now()
         where id = ${orderId}`,
     );
-    const [invoice] = await rows<{ code: string; status: string; balance: number; terms: string }>(
+    const [invoice] = await rows<{ code: string; status: string; balance: number; terms: string; letGo: number }>(
       tx,
       // Cash on delivery falls due on delivery; credit counts its days from delivery, not from the
-      // invoice (goods not yet received are never late).
+      // invoice (goods not yet received are never late). The order's live invoice only: one taken
+      // back and made again leaves a cancelled one beside it.
       sql`update invoice set due_on = case
           when terms = 'cod' and status = 'open' then ${input.deliveredOn}::date
           when terms = 'days' and status = 'open'
             then coalesce((select o.pay_by from sales_order o where o.id = ${orderId}),
               ${input.deliveredOn}::date + coalesce((select o.payment_days from sales_order o where o.id = ${orderId}), 0))
           else due_on end
-        where order_id = ${orderId} returning code, status, (total - paid)::int as balance, terms`,
+        where order_id = ${orderId} and status <> 'cancelled'
+        returning code, status, (total - paid)::int as balance, terms, ${letGoOf(sql`invoice.id`)}::int as "letGo"`,
     );
     const cash = input.cod ? await noteCash(tx, me, order, await currentInvoice(tx, orderId), input.cod) : "";
     const collect = cash
@@ -573,7 +636,8 @@ export async function deliverOrder(
       "delivered",
     );
     if (invoice?.status === "paid")
-      await logEvent(tx, orderId, me, "status", "Completed: delivered and paid.", "completed");
+      // Paid in full, or settled when a guarantee letter's rest was let go (29 Nov, R5).
+      await logEvent(tx, orderId, me, "status", completedLine(invoice.letGo ?? 0), "completed");
     // Paid before it arrived: the points are earned now.
     await settleOrderPoints(tx, orderId);
   });
@@ -665,24 +729,29 @@ export async function failedDelivery(
 export async function dispatchCounts(
   db: Runner,
   me: Me,
-): Promise<{ toPack: number; toShip: number; onTheWay: number; heldByDispatch: number }> {
+): Promise<{ toPack: number; toShip: number; onTheWay: number; heldByDispatch: number; returnsToCheck: number }> {
   if (!DISPATCH_READ_ROLES.includes(me.role))
-    return { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0 };
+    return { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0, returnsToCheck: 0 };
   const [counted] = await rows<{
     toPack: number;
     toShip: number;
     onTheWay: number;
     heldByDispatch: number;
+    returnsToCheck: number;
   }>(
     db,
     sql`select count(*) filter (where status = 'ready_for_dispatch')::int as "toPack",
         count(*) filter (where status = 'packing')::int as "toShip",
         count(*) filter (where status = 'shipped')::int as "onTheWay",
         count(*) filter (where status in ('on_hold', 'exception')
-          and (held_role = 'dispatch' or held_from in ('ready_for_dispatch', 'packing', 'shipped')))::int as "heldByDispatch"
+          and (held_role = 'dispatch' or held_from in ('ready_for_dispatch', 'packing', 'shipped')))::int as "heldByDispatch",
+        -- Returns Management approved whose goods come back: Dispatch checks them when they come, the
+        -- menu's "Returns to check" (29 Nov, R5: it had no count while one waited), as its page's
+        -- "Goods to check" counts them.
+        (select count(*) from sales_return r where r.status = 'approved')::int as "returnsToCheck"
       from sales_order where status in ('ready_for_dispatch', 'packing', 'shipped', 'on_hold', 'exception')`,
   );
-  return counted ?? { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0 };
+  return counted ?? { toPack: 0, toShip: 0, onTheWay: 0, heldByDispatch: 0, returnsToCheck: 0 };
 }
 
 const SHIPMENT_TABS: Record<ShipmentTab, SQL> = {

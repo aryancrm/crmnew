@@ -19,6 +19,8 @@ const cookies: Record<string, string> = {};
 const ids: Record<string, number> = {};
 /** Working days ahead, and two gone by. */
 const ahead: string[] = [];
+/** My leave for the year the days ahead fall in (from December, next January's). */
+const mineAhead = () => `/api/hr/leave/mine?year=${(ahead[0] ?? "").slice(0, 4)}`;
 let past: string[] = [];
 
 const get = (who: string, path: string) =>
@@ -108,7 +110,7 @@ describe("asking for leave", () => {
     expect(
       (await ask("ryan", { kind: "sl", from: ahead[1] as string, to: ahead[1] as string })).status,
     ).toBe(409);
-    const mine = await read<MyLeave>("ryan", "/api/hr/leave/mine");
+    const mine = await read<MyLeave>("ryan", mineAhead());
     expect(mine.balances.vl).toMatchObject({ allotted: 10, used: 0, asked: 3, left: 7 });
     const tooMany = await ask("ryan", {
       kind: "vl",
@@ -158,7 +160,7 @@ describe("asking for leave", () => {
       `/api/hr/attendance/${ids.ryan}?month=${(ahead[0] as string).slice(0, 7)}`,
     );
     expect(month.leaves.map((one) => one.id)).toContain(id);
-    expect((await read<MyLeave>("ryan", "/api/hr/leave/mine")).balances.vl).toMatchObject({
+    expect((await read<MyLeave>("ryan", mineAhead())).balances.vl).toMatchObject({
       used: 3,
       left: 7,
     });

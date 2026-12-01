@@ -5,8 +5,11 @@
 
 import { areasUnder, peopleUnder, seatsUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
+import { NOT_CASH } from "../finance/rules";
 import { reorders } from "../customers/reorders";
 import { type Database, rows } from "../db/index";
+import { glWaitingSql, notDueSql } from "../finance/dues";
+import { AGENCY_SHORT } from "../online/journey";
 import { DEFAULT_SCHEDULE, isWorkDay } from "../hr/work-time";
 import { Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
@@ -16,6 +19,8 @@ import { careGroups } from "../rx/groups";
 import { salesByPerson } from "../kpis/invoices";
 import { HOSPITAL } from "../scores/recipes";
 import { measure } from "../scores/service";
+import { hqOf } from "../team/hq-name";
+import { agencyMoney, awaitingCheckSql, notOwedYetSql } from "../team/owed";
 import { teamSeats } from "../team/service";
 import type { Collections, Huddle, HuddleInput, Me, Pulse, TeamHuddle } from "../types";
 
@@ -152,34 +157,68 @@ export async function pulse(db: Database, me: Me): Promise<Pulse> {
 
 /** Money to collect, hospital by hospital: what each owes, its oldest unpaid invoice and its age
  *  from the invoice day, flagged at 60, 75 and 90 days. A lead sees the team's. */
-export async function collections(db: Database, me: Me): Promise<Collections> {
-  if (![...SELLERS, ...LEADS, "ceo", "admin", "finance"].includes(me.role))
-    throw new Refusal(403, "not_allowed", "Collections is the sellers' and their heads' list.");
-  const today = todayManila();
-  // A box picked on the team switch: the orders sold from its seats, the customers of its areas.
+/** How many owing customers the list shows unless all are asked: the oldest, the most urgent. The
+ *  total, the age boxes and the count are always every customer's (Aryan, 28 Nov: "Yes, fix it": the
+ *  list stopped at 300 and the total with it, leaving the newest unpaid invoices out; PLAN 267). */
+const LISTED = 300;
+
+/** Who may read Collections: the sellers, their leads and heads, the CEO, the Admin, Finance. */
+const COLLECTIONS_ROLES = [...SELLERS, ...LEADS, "ceo", "admin", "finance"];
+
+/** Whose orders (alias `o`) a person's Collections counts: a box picked on the team switch, the
+ *  orders sold from its seats; the office (CEO, Admin, Finance), every order; a lead, the team's;
+ *  a seller, their own. Javed's Guarantee letters card counts by the same (team/health.ts). */
+export function collectionsWhose(me: Me): SQL {
   const everyone = !me.unit && ["ceo", "admin", "finance"].includes(me.role);
-  const whose = me.unit
+  return me.unit
     ? sql`(o.seat_id in ${seatsUnder(me.unit)} or (o.seat_id is null and o.medrep_id in ${peopleUnder(me.unit)}))`
     : everyone
       ? sql`true`
       : whoseOrders(me);
+}
+
+export async function collections(
+  db: Database,
+  me: Me,
+  asked: { all?: boolean; age?: string | null; gl?: boolean } = {},
+): Promise<Collections> {
+  if (!COLLECTIONS_ROLES.includes(me.role))
+    throw new Refusal(403, "not_allowed", "Collections is the sellers' and their heads' list.");
+  const today = todayManila();
+  // A box picked on the team switch: the orders sold from its seats, the customers of its areas.
+  const everyone = !me.unit && ["ceo", "admin", "finance"].includes(me.role);
+  const whose = collectionsWhose(me);
   // The people whose customers these are: me, or my whole team for a head.
   const team = LEADS.includes(me.role)
     ? sql`(with recursive t as (select id from person where id = ${me.id} union all select p.id from person p join t on p.reports_to = t.id) select id from t)`
     : sql`(select ${me.id}::bigint)`;
   // Unpaid invoices: the CRM's own, and Zoho's still open when Zoho was closed (the books), whose
-  // seller is whoever holds the seat of the customer's area now.
-  const found = await rows<Collections["rows"][number]>(
+  // seller is whoever holds the seat of the customer's area now. Each with the HQ it was sold from
+  // (Aryan's phase 5, PLAN 266): the order's seat's territory; a Zoho invoice's, its customer's; a
+  // lead's own seat is no HQ (a lead shows by name, as on the team's pages).
+  const found = await rows<
+    Omit<Collections["rows"][number], "flag" | "hq" | "glOwed" | "glAgency" | "note"> & { area: string | null; pastDue: number; glOwed: number; glAgency: string | null }
+  >(
     db,
     sql`with inv as (
-        select i.customer_id, i.code, '/orders/' || o.id as href, o.id::int as order_id, i.issued_on, i.due_on, (i.total - i.paid)::bigint as owed,
-          (select p.name from person p where p.id = o.medrep_id) as seller
+        -- Past due only once due (dues.ts, as the board and the CEO's card): credit from delivery.
+        select i.customer_id, i.code, '/orders/' || o.id as href, o.id::int as order_id, i.issued_on,
+          case when ${notDueSql} then null else i.due_on end as due_on, (i.total - i.paid)::bigint as owed,
+          (select p.name from person p where p.id = o.medrep_id) as seller,
+          (select a.name from seat s join area a on a.id = s.area_id where s.id = o.seat_id and not s.lead) as area,
+          -- A guarantee letter's money the agency hasn't paid yet (the dues' own rule): still the
+          -- company's to collect (26 Nov), but the agency's, not the patient's (29 Nov: said so).
+          ${glWaitingSql} as gl,
+          coalesce((select g.agency from lead g where g.order_id = o.id and g.road = 'gl' order by g.id desc limit 1), o.source) as agency
         from invoice i join sales_order o on o.id = i.order_id
-        where i.status = 'open' and i.total > i.paid and not (i.terms = 'cod' and o.status <> 'completed') and ${whose}
+        where i.status = 'open' and i.total > i.paid and not ${notOwedYetSql} and ${whose}
         union all
         select d.customer_id, d.number, '/books/invoices/' || d.id, null::int, d.doc_date, d.due_date, round(d.balance * d.fx_rate)::bigint,
           coalesce((select p.name from seat s join seat_holder h on h.seat_id = s.id and h.ends_on is null and h.kind = 'holder' join person p on p.id = h.person_id
-            where s.area_id = c.area_id order by h.starts_on desc limit 1), d.fields->>'salesperson_name', d.fields->>'Sales Person')
+            where s.area_id = c.area_id order by h.starts_on desc limit 1), d.fields->>'salesperson_name', d.fields->>'Sales Person'),
+          (select a.name from area a where a.id = c.area_id
+            and not exists (select 1 from seat s where s.area_id = a.id and s.active and s.lead)),
+          false, null::text
         from book_doc d join customer c on c.id = d.customer_id
         where d.kind = 'invoice' and d.zoho_id is not null and d.balance > 0 and d.status not in ('void', 'draft')
           and ${
@@ -200,24 +239,79 @@ export async function collections(db: Database, me: Me): Promise<Collections> {
         to_char(min(inv.issued_on), 'YYYY-MM-DD') as "oldestOn",
         (${today}::date - min(inv.issued_on))::int as age,
         coalesce(max(${today}::date - inv.due_on) filter (where inv.due_on < ${today}::date), 0)::int as "daysLate",
-        (array_agg(inv.seller order by inv.issued_on, inv.code))[1] as seller
+        -- What is owed on the invoices whose due date has passed, for the header's past due.
+        coalesce(sum(inv.owed) filter (where inv.due_on < ${today}::date), 0)::float8 as "pastDue",
+        (array_agg(inv.seller order by inv.issued_on, inv.code))[1] as seller,
+        (array_agg(inv.area order by inv.issued_on, inv.code))[1] as area,
+        coalesce(sum(inv.owed) filter (where inv.gl), 0)::float8 as "glOwed",
+        min(inv.agency) filter (where inv.gl) as "glAgency"
       from inv join customer c on c.id = inv.customer_id
       group by c.id, c.name, c.kind, c.phone
-      order by min(inv.issued_on), sum(inv.owed) desc limit 300`,
+      order by min(inv.issued_on), sum(inv.owed) desc`,
   );
+  // Cash on delivery on its way (28 Nov, Aryan's "Yes, start"): invoiced, not delivered yet, so not
+  // owed (15 Nov) and not in the total above; said apart under it, as the CEO's Home keeps it, with
+  // the orders it is on. The same invoices the total leaves out, of the same people.
+  const [onDelivery] = await rows<Collections["onDelivery"]>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where i.status = 'open' and i.total > i.paid and i.terms = 'cod' and o.status <> 'completed' and ${whose}`,
+  );
+  // Paid in advance, the money not checked by Finance yet (29 Nov, the full check): not owed (dues.ts)
+  // and not the seller's to collect: Finance confirms the slip. Said apart, as cash on delivery is.
+  const [awaitingCheck] = await rows<NonNullable<Collections["awaitingCheck"]>>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where i.status = 'open' and i.total > i.paid and ${awaitingCheckSql} and ${whose}`,
+  );
+  // The agencies' money in the total, the same figure as Javed's Guarantee letters card.
+  const agency = await agencyMoney(db, whose);
   const flag = (age: number): Collections["rows"][number]["flag"] => (age >= 90 ? "d90" : age >= 75 ? "d75" : age >= 60 ? "d60" : "ok");
-  const withFlags = found.map((row) => ({ ...row, flag: flag(row.age) }));
+  // How it is paid when it is a guarantee letter: one payment way like the others, named as the
+  // others are ("Guarantee letter · PCSO"; Aryan, 29 Nov: "it is just one way", not a sentence apart).
+  const agencyWord = (agency: string | null) => (agency ? (AGENCY_SHORT[agency.toLowerCase()] ?? agency) : null);
+  const glNote = (owed: number, glOwed: number, agency: string | null) => {
+    if (glOwed <= 0) return null;
+    const way = agencyWord(agency) ? `Guarantee letter · ${agencyWord(agency)}` : "Guarantee letter";
+    return glOwed >= owed ? way : `₱${Math.round(glOwed / 100).toLocaleString("en-PH")} of it: ${way}`;
+  };
+  const withFlags = found.map(({ area, pastDue: _pastDue, glOwed, glAgency, ...row }) => ({
+    ...row,
+    hq: area ? hqOf(area, row.seller) : null,
+    flag: flag(row.age),
+    glOwed,
+    glAgency: agencyWord(glAgency),
+    note: glNote(row.owed, glOwed, glAgency),
+  }));
   const sum = (key: Collections["rows"][number]["flag"]) => withFlags.filter((row) => row.flag === key).reduce((total, row) => total + row.owed, 0);
+  // One age box picked (29 Nov: each box opens the customers it counts; the Home's "To collect" opens
+  // them too): the list shows those, the total and the boxes still count every one.
+  const age = asked.age && ["ok", "d60", "d75", "d90"].includes(asked.age) ? (asked.age as Collections["rows"][number]["flag"]) : null;
+  // The guarantee letters' money alone (?gl=1, 29 Nov: Javed's "still due from the agencies" opened
+  // every customer): the patients whose letters' money the agencies still owe, each with that part.
+  const gl = Boolean(asked.gl);
+  const listed = withFlags.filter((row) => (!age || row.flag === age) && (!gl || (row.glOwed ?? 0) > 0));
   return {
     today,
     total: withFlags.reduce((total, row) => total + row.owed, 0),
+    // Past due, from the same rows as the total: every owing customer's, not only those listed.
+    pastDue: found.reduce((total, row) => total + row.pastDue, 0),
+    customers: withFlags.length,
+    onDelivery: onDelivery ?? { amount: 0, orders: 0 },
+    awaitingCheck: awaitingCheck ?? { amount: 0, orders: 0 },
+    agency: { amount: agency.amount, customers: agency.customers.length },
+    gl,
     buckets: [
       { key: "ok", label: "Under 60 days", amount: sum("ok") },
       { key: "d60", label: "60–74 days", amount: sum("d60") },
       { key: "d75", label: "75–89 days", amount: sum("d75") },
       { key: "d90", label: "90 days and over", amount: sum("d90") },
     ],
-    rows: withFlags,
+    rows: asked.all ? listed : listed.slice(0, LISTED),
+    age,
+    listed: listed.length,
     scope: me.unit
       ? `${(await rows<{ name: string }>(db, sql`select name from org_unit where id = ${me.unit}`))[0]?.name ?? "The team"}'s customers`
       : LEADS.includes(me.role)
@@ -240,7 +334,10 @@ async function actualsOf(db: Database, personIds: number[], day: string) {
         (select count(*) from invoice i join sales_order o on o.id = i.order_id
           where (o.medrep_id = p.id or o.raised_by = p.id) and i.status <> 'cancelled' and i.issued_on = ${day}::date)::int as invoices,
         (coalesce((select sum(pm.amount) from payment pm join invoice i on i.id = pm.invoice_id join sales_order o on o.id = i.order_id
-          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date), 0)
+          -- Money that came in only, as Money received's "Money in" (29 Nov, R6): never a payment taken off,
+          -- nor points, tax withheld, a customer's credit used or a rest let go.
+          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date and pm.active
+            and pm.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})), 0)
           -- And what was taken here on Zoho's unpaid invoices of the customers of the seller's areas.
           + coalesce((select sum(k.amount) from book_doc r join book_link k on k.from_doc = r.id join book_doc i on i.id = k.to_doc and i.kind = 'invoice'
               join customer c on c.id = i.customer_id

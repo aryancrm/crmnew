@@ -16,11 +16,11 @@
 // team's pivots did.
 
 import { seatsUnder } from "../org/scope";
-import { soldFor } from "../org/service";
+import { inForce, soldFor } from "../org/service";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
-import { todayManila } from "../inventory/rules";
+import { medicineLabel, todayManila } from "../inventory/rules";
 import type { Me, SalesPerformance } from "../types";
 import { CALLERS, visiblePeople, WHOLE } from "../calls/service";
 
@@ -39,6 +39,9 @@ export function linesSql(from: string, to: string): SQL {
       select i.issued_on as day, o.seat_id, ${soldFor("o")} as fallback, null::text as zoho_name,
         coalesce((select s.sku from medicine_sku s where s.medicine_id = oi.medicine_id order by s.id limit 1), 'M' || oi.medicine_id) as sku,
         'C' || i.customer_id as cust,
+        -- What it was and who bought it, in words: a MedRep's own report lists his medicines and the
+        -- customers he billed (29 Nov).
+        m.name as item_name, m.strength as item_strength, (select cc.name from customer cc where cc.id = i.customer_id) as cust_name,
         -- Less what came back and was credited, as the invoice's own total (22 Nov).
         round((oi.qty - coalesce((select sum(rl.qty) from sales_return_line rl join sales_return rr on rr.id = rl.return_id where rl.order_item_id = oi.id and rr.credited_at is not null and rl.outcome <> 'missing'), 0))::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end)::bigint as amount,
         coalesce(seat_report_channel(o.seat_id), (select case c.code when 'TS' then 'TELESALES' when 'ONLINE' then 'B2C' else c.code end from channel c where c.id = o.channel_id)) as channel
@@ -49,6 +52,7 @@ export function linesSql(from: string, to: string): SQL {
         coalesce(nullif(l.sku, ''), 'M' || l.medicine_id, lower(l.item_name)),
         -- Zoho's own contact on the invoice (some CRM customers join two Zoho contacts).
         'Z' || lower(trim(coalesce(d.party_name, d.customer_id::text))),
+        l.item_name, null::text, coalesce(d.party_name, (select cc.name from customer cc where cc.id = d.customer_id)),
         round(coalesce(l.amount, 0) * d.fx_rate)::bigint,
         coalesce(seat_report_channel(zs.seat_id),
           nullif(case upper(trim(split_part(replace(coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name', ''), ' I ', ' | '), '|', 1)))
@@ -58,7 +62,7 @@ export function linesSql(from: string, to: string): SQL {
       where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.voided_at is null
         and d.doc_date between ${from}::date and ${to}::date and coalesce(l.qty, 1) > 0
     )
-    select l.day, l.sku, l.cust, l.amount, coalesce(l.channel, 'Not tagged') as channel,
+    select l.day, l.sku, l.cust, l.amount, coalesce(l.channel, 'Not tagged') as channel, l.item_name, l.item_strength, l.cust_name,
       coalesce((select h.person_id from seat_holder h where h.seat_id = l.seat_id and h.kind = 'holder' and h.starts_on <= l.day
           and (h.ends_on is null or h.ends_on >= l.day) order by h.starts_on desc limit 1),
         -- A sale from before the seat was filled in this ERP (Zoho's history): its first holder after.
@@ -192,10 +196,16 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
       weeks: weeks.map((w) => sales(row, (day) => weekKey(day) === w.key)),
       total,
       pct: pct(total, target),
-      btd: target === null ? null : target - total,
+      // The balance to do, never below nothing, as Sales vs target says it (28 Nov: one number).
+      btd: target === null ? null : Math.max(0, target - total),
     };
   });
   const sumOf = <T>(list: T[], pick: (one: T) => number | null) => list.reduce((s, one) => s + (pick(one) ?? 0), 0);
+  // The Grand Total's balance to do is the whole target less everything sold, as Sales vs target
+  // (28 Nov, the walk: a head's own sales, with no target of their own, were left out of it, so it
+  // said ₱12,650,001 beside ₱12,650,527 less ₱693).
+  const totalTarget = revenueRows.some((r) => r.target !== null) ? sumOf(revenueRows, (r) => r.target) : null;
+  const totalSold = sumOf(revenueRows, (r) => r.total);
   const countRows = (what: "skus" | "custs", pick: "tlb" | "billed") =>
     ordered.map((row) => {
       const target = targetOf(row)?.[pick] ?? null;
@@ -249,6 +259,49 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     .map((row) => ({ key: row.key, name: row.name, channel: row.channel, days: showDays ? days.map((day) => sales(rowsByKey.get(row.key) as Row, (d) => d === day)) : [], total: row.total }))
     .sort((a, b) => b.total - a.total);
 
+  // Each person's page, the seat they hold today (28 Nov, Aryan's "Yes, start": a person's row opens
+  // it, as Sales vs target's rows do). For a lead, a head and the office; a seller's own report has
+  // no team page behind it.
+  const scope: SalesPerformance["scope"] = whole && !asked.lead ? "company" : asked.lead ? "team" : CALLERS.includes(me.role) && !["team_lead", "manager"].includes(me.role) ? "self" : "team";
+  const withPerson = [...new Set(ordered.flatMap((row) => (row.personId ? [row.personId] : [])))];
+  const seats =
+    scope !== "self" && withPerson.length
+      ? await rows<{ personId: number; seatId: number }>(
+          db,
+          sql`select distinct on (h.person_id) h.person_id::int as "personId", h.seat_id::int as "seatId"
+            from seat_holder h join seat s on s.id = h.seat_id and s.active
+            where h.person_id in (${sql.join(withPerson.map((id) => sql`${id}`), sql`, `)}) and h.kind = 'holder' and ${inForce("h", todayManila())}
+            order by h.person_id, s.lead desc, h.starts_on, h.id`,
+        )
+      : [];
+  const seatOf: Record<string, number> = {};
+  for (const row of ordered) {
+    const seat = seats.find((one) => one.personId === row.personId);
+    if (seat) seatOf[row.key] = seat.seatId;
+  }
+
+  // A seller's own report (29 Nov, the walk: for one MedRep the Channels, Daily and Grand Total only
+  // repeated his one row): what is behind his two counts instead, the medicines he sold (TLB: each
+  // different SKU once) and the customers he billed (billing efficiency), the most sold first. The
+  // same lines as every figure above, so the lists add up to them.
+  const own =
+    scope === "self"
+      ? await Promise.all([
+          rows<{ sku: string; name: string | null; strength: string | null; amount: number; customers: number }>(
+            db,
+            sql`select x.sku, min(x.item_name) as name, min(x.item_strength) as strength, sum(x.amount)::float8 as amount,
+                count(distinct x.cust)::int as customers
+              from ${base} group by x.sku order by sum(x.amount) desc, min(x.item_name)`,
+          ),
+          rows<{ cust: string; name: string | null; amount: number; skus: number; days: number }>(
+            db,
+            sql`select x.cust, min(x.cust_name) as name, sum(x.amount)::float8 as amount, count(distinct x.sku)::int as skus,
+                count(distinct x.day)::int as days
+              from ${base} group by x.cust order by sum(x.amount) desc, min(x.cust_name)`,
+          ),
+        ])
+      : null;
+
   return {
     from,
     to,
@@ -258,12 +311,12 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     revenue: {
       rows: revenueRows,
       total: {
-        target: revenueRows.some((r) => r.target !== null) ? sumOf(revenueRows, (r) => r.target) : null,
+        target: totalTarget,
         target110: revenueRows.some((r) => r.target110 !== null) ? sumOf(revenueRows, (r) => r.target110) : null,
         weeks: weeks.map((_, at) => sumOf(revenueRows, (r) => r.weeks[at] ?? 0)),
-        total: sumOf(revenueRows, (r) => r.total),
-        pct: pct(sumOf(revenueRows, (r) => r.total), sumOf(revenueRows, (r) => r.target)),
-        btd: revenueRows.some((r) => r.btd !== null) ? sumOf(revenueRows, (r) => r.btd) : null,
+        total: totalSold,
+        pct: pct(totalSold, totalTarget),
+        btd: totalTarget === null ? null : Math.max(0, totalTarget - totalSold),
       },
     },
     tlb: { rows: tlbRows, total: countTotal(tlbRows, "skus") },
@@ -286,6 +339,28 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
     },
     daily: { people: dailyPeople },
     channel,
-    scope: whole && !asked.lead ? "company" : asked.lead ? "team" : CALLERS.includes(me.role) && !["team_lead", "manager"].includes(me.role) ? "self" : "team",
+    scope,
+    seatOf,
+    ...(own
+      ? {
+          mine: {
+            medicines: own[0].map((one) => ({
+              sku: one.sku,
+              name: medicineLabel(one.name ?? one.sku, one.strength),
+              amount: one.amount,
+              customers: one.customers,
+            })),
+            customers: own[1].map((one) => ({
+              key: one.cust,
+              // A customer of this CRM opens their page; Zoho's contact has none.
+              customerId: one.cust.startsWith("C") ? Number(one.cust.slice(1)) || null : null,
+              name: one.name ?? one.cust.slice(1),
+              amount: one.amount,
+              medicines: one.skus,
+              days: one.days,
+            })),
+          },
+        }
+      : {}),
   };
 }

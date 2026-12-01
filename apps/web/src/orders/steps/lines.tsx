@@ -43,8 +43,13 @@ export function Lines({
             {compare && <th className="num">List price</th>}
             <th className="num">Given</th>
             {stock && (
-              <th className="num" title="On the shelf, less what orders placed before this one hold">
-                Free stock
+              // What is on the shelf for this order: the shelf less what orders placed before it hold,
+              // so its own pieces are still in it. Named apart from the medicine page's "Free to sell"
+              // (the shelf less every order's hold, this one's too), which is 30 lower (29 Nov, the walk);
+              // in stock, the inventory's word, as the stock check's "In stock": "Free for this order"
+              // read like free pieces beside a free line (29 Nov, R6).
+              <th className="num" title="In stock for this order: the shelf less what orders placed before this one hold (this order's own pieces are still in it)">
+                In stock for this order
               </th>
             )}
             <th className="num">Amount</th>

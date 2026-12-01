@@ -26,7 +26,7 @@
 import { sql } from "drizzle-orm";
 import { openDatabase, rows } from "../src/db/index";
 import { migrate } from "../src/db/migrate";
-import { addSeat, addUnit, closeUnit, fillSeat, updateSeat, updateUnit } from "../src/org/service";
+import { addSeat, addUnit, closeUnit, fillSeat, updateSeat, updateUnit, asHr } from "../src/org/service";
 import type { Me, Role } from "../src/types";
 
 const apply = process.argv.includes("--apply");
@@ -108,8 +108,8 @@ async function leadBy(box: Unit | null, person: string, title: string, module: R
   }
   say(`${box.name}: a lead seat "${title}" for ${person} (a second seat; their first stays as it is)`);
   if (!apply) return null;
-  const { seatId } = await addSeat(db, me, { unitId: box.id, title, module, lead: true });
-  await fillSeat(db, me, seatId, { personId: id, keepOther: true, reason: `Second seat: ${REASON}` });
+  const { seatId } = await addSeat(db, asHr(me), { unitId: box.id, title, module, lead: true });
+  await fillSeat(db, asHr(me), seatId, { personId: id, keepOther: true, reason: `Second seat: ${REASON}` });
   return leadSeat(box.id);
 }
 
@@ -148,7 +148,7 @@ async function vacantSeat(box: Unit | null, title: string, area: string, who: st
   if (taken?.seat) return;
   if (taken) throw new Error(`The area ${area} is there with no seat: look first.`);
   say(`${box.name}: a vacant seat "${title}", area ${area} (${who}, not yet in the ERP)`);
-  if (apply) await addSeat(db, me, { unitId: box.id, title, module: "medrep", newArea: { name: area, cities: [] } });
+  if (apply) await addSeat(db, asHr(me), { unitId: box.id, title, module: "medrep", newArea: { name: area, cities: [] } });
 }
 
 // ---- Javed: RX Business and MD Telesales, both led by Honey ----
@@ -202,7 +202,7 @@ for (const box of visayas) {
   say("Visayas closes (its three MedReps are in NCR 1 and NCR 2 now)");
   if (apply) {
     if (box.seats || box.units) throw new Error("Visayas still has seats in it.");
-    await closeUnit(db, me, box.id);
+    await closeUnit(db, asHr(me), box.id);
   }
 }
 const mindanao = await unit("Mindanao");
@@ -230,7 +230,7 @@ if (hospital && !hospBox) {
   say("Hospital Division: a HOSP box (the tracker's channel) over its five hospital teams");
   if (apply) {
     const [channel] = await rows<{ id: number }>(db, sql`select id::int as id from channel where code = 'HOSP'`);
-    const { unitId } = await addUnit(db, me, { name: "HOSP", kind: "line", parentId: hospital.id, channelId: channel?.id ?? null });
+    const { unitId } = await addUnit(db, asHr(me), { name: "HOSP", kind: "line", parentId: hospital.id, channelId: channel?.id ?? null });
     hospBox = { id: unitId, name: "HOSP", parentId: hospital.id, sort: 0 };
   }
 }
@@ -256,7 +256,9 @@ const bidLead = bidLeadNow && (await holderOf(bidLeadNow.id)) !== "Subir Dey" ? 
 const subirSeats = await seatsOf("Subir Dey");
 if (bidLead) {
   say(`Government Bidding: "${bidLead.title}" (${await holderOf(bidLead.id)}) is no longer its lead; the seat, its work and its tenders desk stay`);
-  if (apply) await updateSeat(db, me, bidLead.id, { lead: false });
+  // Written as it was on 19 Nov (live has it so): the seat keeps its work. Teams & people now refuses
+  // a lead's work on a seat that leads nothing (checkLeadWork), so the box's lead is unticked here.
+  if (apply) await db.execute(sql`update seat set lead = false where id = ${bidLead.id}`);
 }
 const bidSubir = await leadBy(bidBox, "Subir Dey", "Government Bidding Manager", "manager", bidLead?.id);
 if (bidSubir || !apply) await underTheBox([bidBox], subirSeats.filter((seat) => seat.id !== bidSubir?.id).map((seat) => seat.id));
@@ -274,13 +276,13 @@ const claireHasB2b = claireId
 if (b2bBox && claireId && !claireHasB2b && !claireArea?.seat) {
   say("B2B Telesales: Claire Gallana's own seat (B2B | CLAIRE), a second seat beside her Mindanao one");
   if (apply) {
-    const { seatId } = await addSeat(db, me, {
+    const { seatId } = await addSeat(db, asHr(me), {
       unitId: b2bBox.id,
       title: "B2B District Sales Coach – Mindanao",
       module: "medrep",
       ...(claireArea ? { areaId: claireArea.id } : { newArea: { name: "B2B | CLAIRE", cities: [] } }),
     });
-    await fillSeat(db, me, seatId, { personId: claireId, keepOther: true, reason: `Second seat: ${REASON}` });
+    await fillSeat(db, asHr(me), seatId, { personId: claireId, keepOther: true, reason: `Second seat: ${REASON}` });
   }
 }
 await vacantSeat(b2bBox, "B2B Sales Person", "B2B | DHON", "Dhon");

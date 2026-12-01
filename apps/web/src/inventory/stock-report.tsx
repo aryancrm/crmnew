@@ -89,7 +89,14 @@ const WITHIN: [string, string][] = [
 const signed = (value: number) =>
   value > 0 ? `+${count(value)}` : value < 0 ? `−${count(-value)}` : "—";
 
-export function StockReportPage() {
+export function StockReportPage({
+  title = "Stock report",
+  sub,
+}: {
+  /** Another page's own name for it (Dispatch's Medicines & stock, 29 Nov). */
+  title?: string;
+  sub?: string;
+} = {}) {
   const [params, setParams] = useSearchParams();
   const warehouse = params.get("warehouse") ?? "";
   const within = params.get("within") ?? "";
@@ -144,8 +151,8 @@ export function StockReportPage() {
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
-        title="Stock report"
-        sub={`Every batch in every warehouse, as of ${dayLabel(today)}`}
+        title={title}
+        sub={sub ?? `Every batch in every warehouse, as of ${dayLabel(today)}`}
         actions={
           <a
             href={`/api/inventory/stock-report.xlsx${qs ? `?${qs}` : ""}`}
@@ -320,7 +327,7 @@ export function StockReportPage() {
                               : `In ${count(row.daysToExpiry)} ${row.daysToExpiry === 1 ? "day" : "days"}`}
                           </Pill>
                         ) : (
-                          `in ${count(row.daysToExpiry)} days`
+                          `in ${count(row.daysToExpiry)} ${row.daysToExpiry === 1 ? "day" : "days"}`
                         )}
                       </div>
                     </td>

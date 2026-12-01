@@ -7,11 +7,12 @@
 import { type SQL, sql } from "drizzle-orm";
 import { rows } from "../db/index";
 import { FIELD_READ_ROLES, FIELD_ROLES, LEAD_ROLES, leads, maySeeField, refuseOffice } from "../field/visits";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
 import { teamCte } from "../org/scope";
+import { hqOf } from "../team/hq-name";
 import type { Me } from "../types";
 import type { MrAccess } from "./words";
 
@@ -32,17 +33,18 @@ export async function mustUse(db: Runner, me: Me): Promise<MrAccess> {
 
 /** Working one's own field day, in one's own login. */
 export async function mustWork(_db: Runner, me: Me): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   if (!FIELD_ROLES.includes(me.role))
     throw new Refusal(403, "not_allowed", "The field day is worked by the MedReps and their leads.");
   refuseOffice(me);
 }
 
 /** Deciding for a person (approve, send back, reopen, judge, mark seen): their team lead (anyone
- *  above them in the line); Management and the Admin stand in; the CEO only reads. */
+ *  above them in the line); Management stands in; the CEO only reads; the Admin acts only through an
+ *  account (PLAN 35). */
 export async function mayDecideFor(db: Runner, me: Me, personId: number): Promise<boolean> {
   if (me.viewedBy || me.id === personId) return false;
-  if (me.role === "admin" || me.role === "management") return true;
+  if (me.role === "management") return true;
   return leads(db, me, personId);
 }
 
@@ -115,18 +117,33 @@ export function metresBetween(a: string, b: string): number | null {
   return Math.round(2 * 6_371_000 * Math.asin(Math.sqrt(h)));
 }
 
-/** People a field person may say they work with: whom they report to, their team-mates, and
- *  those who report to them. */
-export async function partnersOf(db: Runner, me: Me): Promise<{ id: number; name: string }[]> {
-  return rows<{ id: number; name: string }>(
+/** People a field person may say they work with: the leads above them (whom they report to, and
+ *  theirs: a head rides along with a MedRep), everyone under them, and their team-mates; each with
+ *  their HQ, named first on the screen ("NCL · Gienel Carlos", 28 Nov, PLAN 31), none for a lead.
+ *  Everyone under them, not only those reporting to them straight (28 Nov: Javed's MedReps report
+ *  to his team lead, so his list had the other heads and none of them, though his card counts the
+ *  days worked beside any of his people). */
+export async function partnersOf(db: Runner, me: Me): Promise<{ id: number; name: string; hq: string | null }[]> {
+  const found = await rows<{ id: number; name: string; area: string | null }>(
     db,
-    sql`select p.id::int as id, p.name from person p
+    sql`with recursive under as (
+          select id from person where reports_to = ${me.id}
+          union select p.id from person p join under u on p.reports_to = u.id),
+        above as (
+          select reports_to as id, 1 as depth from person where id = ${me.id} and reports_to is not null
+          union all select p.reports_to, a.depth + 1 from person p join above a on p.id = a.id
+            where p.reports_to is not null and a.depth < 8)
+      select p.id::int as id, p.name,
+        (select a.name from seat_holder h join seat s on s.id = h.seat_id and s.active and not s.lead join area a on a.id = s.area_id
+          where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", todayManila())} order by h.starts_on, h.id limit 1) as area
+      from person p
       where ${fieldPerson} and p.id <> ${me.id}
-        and (p.id = (select reports_to from person where id = ${me.id})
-          or p.reports_to = (select reports_to from person where id = ${me.id})
-          or p.reports_to = ${me.id})
-      order by p.id = (select reports_to from person where id = ${me.id}) desc, p.name`,
+        and (p.id in (select id from above) or p.id in (select id from under)
+          or p.reports_to = (select reports_to from person where id = ${me.id}))
+      -- The leads above first, the nearest first; then their own people; then their team-mates.
+      order by (select min(depth) from above where above.id = p.id) nulls last, p.id in (select id from under) desc, p.name`,
   );
+  return found.map((one) => ({ id: one.id, name: one.name, hq: one.area ? hqOf(one.area, one.name) : null }));
 }
 
 /** The people a list names (working with), checked: active field people or leads. */

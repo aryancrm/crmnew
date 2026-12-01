@@ -21,19 +21,33 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { headsMenuName } from "../menus";
 import { exactPeso, shortPeso } from "../ceo";
 import { OrgPops, type Pop } from "../org/teams";
 import { lookAs } from "../shell";
+import { hqName, ON_SITE } from "../team/hq-name";
 import { type Tone, toneOf } from "../team/pace";
 import { reportRange } from "../team/range";
 import { PageState } from "../ui";
 import { Notice } from "../notice";
 
 type Unit = TeamBoard["units"][number];
-export type Figures = { sold: number; target: number; today: number; people: number; vacant: number; territories: number };
+export type Figures = {
+  sold: number;
+  target: number;
+  today: number;
+  /** Each person once: someone holding two seats (Honey: RX Business and MD Telesales) is one of
+   *  the people (28 Nov: "Prescription Business · 16 people" beside the 15 everywhere else). */
+  people: number;
+  /** Who they are (person ids), so a box above counts each person once. */
+  who: number[];
+  vacant: number;
+  /** The HQs: the selling seats with a territory, never a lead's seat. */
+  territories: number;
+};
 type Level = "root" | "head" | "channel" | "manager" | "person";
 export type Node = {
   key: string;
@@ -68,6 +82,11 @@ const HUES = ["#0f766e", "#4f46e5", "#9333ea", "#b45309", "#be123c", "#0369a1", 
  *  written: the tree's data (and the pages that share it) is as it was. */
 export function face(node: Node): { big: string; small: string } {
   const unit = node.unit;
+  // A selling seat is its Headquarter: the HQ big, who works it small (Aryan, 27 Nov: "the HQ is the
+  // main thing; Javed sees HQ NCL and who works in it"; PLAN 257). A seat with no territory (office
+  // staff, shown when asked) keeps the person's name.
+  if (node.level === "person" && node.seat?.area)
+    return { big: node.sub === "On site" ? "ON SITE" : node.sub, small: node.seat.person ? node.name : "Vacant" };
   if (!unit || node.level === "person") return { big: node.name, small: node.sub };
   const parts = node.sub.split(" · ").filter(Boolean);
   if (node.level === "root" || node.level === "head")
@@ -106,13 +125,41 @@ function codeOf(name: string): string {
     : name.slice(0, 3).toUpperCase();
 }
 const initialOf = (name: string) => (name.trim()[0] ?? "?").toUpperCase();
+/** Where a person works, in a word: their territory's last part ("RX | NCR 1" → NCR 1). A part
+ *  that is only the person's own name says nothing (Aryan, 27 Nov: "who is in which area"):
+ *  "RX | Blood & Bone Care | Marwin Dy" is Blood & Bone Care; a territory that is only its
+ *  channel and the person ("B2C | Rachelle Upao") is "On site", and so is one the head made on
+ *  site ("B2C | ON SITE | 2", PLAN 264). */
+export function placeOf(seat: { area: { name: string } | null; person: { name: string } | null }): string {
+  const hq = hqName(seat.area?.name ?? null, seat.person?.name ?? null);
+  return hq === ON_SITE ? "On site" : hq;
+}
 
-export function SalesTreePage() {
+/** The frame of the tree on a Home: a card the page scrolls past, the full screen a press away. */
+const FRAME = "relative flex h-[880px] max-h-[88dvh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
+// Its own page sits beside the side bar (30 Nov: the whole-screen cover hid it), filling the height.
+const PAGE = "relative flex h-[calc(100dvh-8.5rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
+
+export function SalesTreePage({
+  embedded = false,
+  inOrg = false,
+  range,
+}: {
+  /** Inside HR's Org chart page (1 Dec: its chart is this tree): changed from here with "Edit
+   *  positions", every seat shown, no title or close of its own. */
+  inOrg?: boolean;
+  /** On a lead's or head's Home (Aryan, 27 Nov: "the team's tree right here, who is in which area,
+   *  who the MedReps are, zooming in and out as the CEO's chart"): their own boxes in a card, the
+   *  Org chart look first; nothing to change from here. */
+  embedded?: boolean;
+  /** The month the Home shows. */
+  range?: { from: string; to: string };
+} = {}) {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const unit = params.get("unit");
-  const look = params.get("look") === "chart" ? "chart" : "tree";
-  const { from, to } = reportRange(params);
+  const unit = embedded || inOrg ? null : params.get("unit");
+  const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">("chart");
+  const look = embedded ? embeddedLook : params.get("look") === "chart" ? "chart" : "tree";
+  const { from, to } = range ?? reportRange(params);
   const qs = new URLSearchParams();
   if (unit) qs.set("unit", unit);
   qs.set("from", from);
@@ -124,9 +171,11 @@ export function SalesTreePage() {
   });
   const [open, setOpen] = useState<Set<string> | "all" | null>(null);
   const [headsOnly, setHeadsOnly] = useState(false);
+  // "See all 13 HQs" (Aryan, 29 Nov): the tree as it was before it was pressed, to go back to.
+  const [seeAll, setSeeAll] = useState<{ open: Set<string> | "all" | null; headsOnly: boolean } | null>(null);
   // The seats that don't sell (Finance, Dispatch, HR, IT…) are on the same tree: shown when asked,
   // and always while positions are edited, so everyone's place is set here (Aryan, 23 Nov).
-  const [everyone, setEveryone] = useState(params.get("all") === "1");
+  const [everyone, setEveryone] = useState(inOrg || (!embedded && params.get("all") === "1"));
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -135,12 +184,14 @@ export function SalesTreePage() {
   // under whom, and the whole software uses it"): the CEO and the Admin change it from a box's
   // panel, with the same windows as the Admin's Teams & people; every other screen reads it.
   const me = useMe().data;
-  const canChange = me?.role === "ceo" || me?.role === "admin";
+  // The chart is changed in one place, HR's Org chart (docs/PLAN.md 34); here the CEO and the Admin
+  // read it, and the Admin opens anyone's screen from a box.
+  const canChange = !embedded && me?.role === "hr";
   const org = useQuery({ queryKey: ["org"], queryFn: () => api<OrgTree>("/api/org"), enabled: canChange });
   const [pop, setPop] = useState<Pop | null>(null);
   // Changing is one button on top (Aryan, 20 Nov: "an Edit button; otherwise the normal data, no
   // clutter"): off, a box's panel is its figures as before; on, it has the changes.
-  const [editing, setEditing] = useState(params.get("edit") === "1");
+  const [editing, setEditing] = useState(!embedded && params.get("edit") === "1");
   const queries = useQueryClient();
   const orgStamp = useRef(0);
   // A change saved: the tree is read again.
@@ -150,20 +201,23 @@ export function SalesTreePage() {
     orgStamp.current = org.dataUpdatedAt;
   }, [org.dataUpdatedAt, queries]);
 
-  // Esc closes the side panel, then the page (a window open on top closes itself).
+  // Esc closes the side panel (a window open on top closes itself).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || pop) return;
       if (picked) setPicked(null);
-      else navigate(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picked, navigate, pop]);
+  }, [picked, pop]);
 
   if (!board.data || !tree)
-    return (
-      <div className="fixed inset-0 z-50 grid place-items-center bg-[#f6f7f9]">
+    return embedded ? (
+      <div className={`${FRAME} grid place-items-center`}>
+        <PageState query={board} what="the team's tree" />
+      </div>
+    ) : (
+      <div className={`${PAGE} grid place-items-center`}>
         <PageState query={board} what="the sales organisation" />
       </div>
     );
@@ -220,6 +274,10 @@ export function SalesTreePage() {
     onHover: (node, event) => setHover(node && event ? { key: node.key, x: event.clientX, y: event.clientY } : null),
   };
   const setLook = (next: "tree" | "chart") => {
+    if (embedded) {
+      setEmbeddedLook(next);
+      return;
+    }
     const nextParams = new URLSearchParams(params);
     if (next === "chart") nextParams.set("look", "chart");
     else nextParams.delete("look");
@@ -227,16 +285,19 @@ export function SalesTreePage() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#f6f7f9]">
+    <div className={embedded || inOrg ? FRAME : PAGE}>
       {/* The bar on top: what it is, find, open all, heads only, the zoom (in the canvas), the look. */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>
+          {/* On a Home the section above names it. */}
+          {!embedded && !inOrg && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
           <p className="text-[13px] text-slate-500">
             Who is under whom{editing ? ": press a box to change it, every screen follows" : ""} · {month} ·{" "}
             {pace < 1 ? `day ${dayOf} of ${data.days}` : "the whole month"} ·{" "}
-            <b className="text-slate-800">{shortPeso(tree.figures.sold)}</b> of{" "}
-            {tree.figures.target ? shortPeso(tree.figures.target) : "no target yet"}
+            <b className="text-slate-800">{shortPeso(tree.figures.sold)}</b>{" "}
+            {/* A month with no target says so as the rest of the Home does (28 Nov: October read
+                "₱0 of no target yet"). */}
+            {tree.figures.target ? `of ${shortPeso(tree.figures.target)}` : `sold · No target set for ${month.split(" ")[0]}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -245,8 +306,8 @@ export function SalesTreePage() {
             <input
               value={find}
               onChange={(event) => setFind(event.target.value)}
-              placeholder="Find a person, territory, team"
-              className="h-10 w-72 rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm focus:border-emerald-500 focus:outline-none"
+              placeholder="Find a person, HQ, team"
+              className="h-10 w-60 rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm focus:border-emerald-500 focus:outline-none"
             />
           </label>
           {canChange && (
@@ -267,9 +328,11 @@ export function SalesTreePage() {
           <Toggle on={headsOnly} onClick={() => setHeadsOnly(!headsOnly)}>
             Heads only
           </Toggle>
-          <Toggle on={everyone} onClick={() => setEveryone(!everyone)} title="The teams that don't sell too (Finance, Dispatch, Inventory, HR, IT…)">
-            Non-sales seats too
-          </Toggle>
+          {!embedded && (
+            <Toggle on={everyone} onClick={() => setEveryone(!everyone)} title="The teams that don't sell too (Finance, Dispatch, Inventory, HR, IT…)">
+              Non-sales seats too
+            </Toggle>
+          )}
           <div className="flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]" role="tablist" aria-label="Look">
             {(
               [
@@ -289,27 +352,32 @@ export function SalesTreePage() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            title="The whole screen"
-            aria-label="The whole screen"
-            onClick={() => {
-              if (document.fullscreenElement) void document.exitFullscreen();
-              else void document.documentElement.requestFullscreen?.();
-            }}
-            className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-          >
-            <Maximize className="size-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Close"
-            title="Close (Esc)"
-            onClick={() => navigate(-1)}
-            className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-          >
-            <X className="size-4" />
-          </button>
+          {embedded ? (
+            // The same tree on its own page, beside the side bar.
+            <Link
+              to={`/company/sales${look === "chart" ? "?look=chart" : ""}`}
+              title="Open on the whole screen"
+              aria-label="Open on the whole screen"
+              className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            >
+              <Maximize className="size-4" />
+            </Link>
+          ) : (
+            <>
+              <button
+                type="button"
+                title="The whole screen"
+                aria-label="The whole screen"
+                onClick={() => {
+                  if (document.fullscreenElement) void document.exitFullscreen();
+                  else void document.documentElement.requestFullscreen?.();
+                }}
+                className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              >
+                <Maximize className="size-4" />
+              </button>
+            </>
+          )}
         </div>
       </header>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-slate-200 bg-white px-5 py-2 text-[13px] text-slate-600">
@@ -324,7 +392,31 @@ export function SalesTreePage() {
       </div>
 
       <div className="relative min-h-0 flex-1">
-        <Canvas key={`${look}:${everyone}`}>
+        <Canvas
+          key={`${look}:${everyone}`}
+          embedded={embedded}
+          // The chart opens readable (28 Nov); this button fits every HQ it holds in view, each box
+          // open down to them, and pressed again puts the tree back as it was (29 Nov).
+          seeAll={
+            tree.figures.territories > 0
+              ? {
+                  count: tree.figures.territories,
+                  on: seeAll !== null,
+                  toggle: () => {
+                    if (seeAll) {
+                      setOpen(seeAll.open);
+                      setHeadsOnly(seeAll.headsOnly);
+                      setSeeAll(null);
+                    } else {
+                      setSeeAll({ open, headsOnly });
+                      setOpen("all");
+                      setHeadsOnly(false);
+                    }
+                  },
+                }
+              : null
+          }
+        >
           {look === "tree" ? <TreeBox node={tree} {...props} /> : <ChartTop node={tree} {...props} />}
         </Canvas>
         {selected && (
@@ -336,6 +428,7 @@ export function SalesTreePage() {
             days={data.days}
             month={month.split(" ")[0] ?? ""}
             unit={unit}
+            rootIds={data.rootIds}
             onPick={(node) => setPicked(node.key)}
             onClose={() => setPicked(null)}
             change={canChange && editing && org.data ? { tree: org.data, open: setPop } : null}
@@ -371,27 +464,59 @@ function Legend({ color, children }: { color: string; children: ReactNode }) {
   );
 }
 
-/** The space the tree sits on: drag to move it, the wheel or − / + to zoom, Fit to see it all. */
-function Canvas({ children }: { children: ReactNode }) {
+/** The space the tree sits on: drag to move it, the wheel or − / + to zoom, Fit to see it all, and
+ *  "See all 13 HQs" (Aryan, 29 Nov: "all 11 should show, or a See all option comes and then the 11
+ *  show"): every box open down to the HQs, all of them in view; pressed again, as it opened. */
+function Canvas({
+  children,
+  embedded = false,
+  seeAll = null,
+}: {
+  children: ReactNode;
+  embedded?: boolean;
+  seeAll?: { count: number; on: boolean; toggle: () => void } | null;
+}) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 40, y: 40, scale: 0.85 });
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
-  const fit = () => {
+  /** All of it in view, never smaller than `floor`. "See all" (`under`) goes smaller, so every HQ
+   *  fits, and starts under the buttons (on a phone they take two rows and covered the top). */
+  const fitAt = (floor: number, under = false) => {
     const box = outer.current?.getBoundingClientRect();
     const content = inner.current;
     if (!box || !content) return;
     const width = content.scrollWidth;
     const height = content.scrollHeight;
-    const scale = Math.max(0.2, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - 80) / height)));
-    setView({ scale, x: (box.width - width * scale) / 2, y: Math.max(24, (box.height - height * scale) / 2) });
+    const top = under ? (bar.current?.offsetHeight ?? 40) + 24 : 40;
+    const scale = Math.max(floor, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - top - 40) / height)));
+    setView({
+      scale,
+      x: (box.width - width * scale) / 2,
+      y: under ? top + Math.max(0, (box.height - top - 16 - height * scale) / 2) : Math.max(24, (box.height - height * scale) / 2),
+    });
   };
-  // Fitted when it opens, once its boxes are drawn.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only once, on opening
+  const fit = () => fitAt(0.2);
+  // On a Home (embedded) it opens readable: as wide as the space, never smaller than half, from the
+  // top, the rest a drag away (it opened at a third to fit every HQ, too small to read, 28 Nov);
+  // Fit still shows it all.
+  const fitWidth = () => {
+    const box = outer.current?.getBoundingClientRect();
+    const content = inner.current;
+    if (!box || !content) return;
+    const width = content.scrollWidth;
+    const scale = Math.max(0.6, Math.min(1, (box.width - 80) / width));
+    setView({ scale, x: Math.max(24, (box.width - width * scale) / 2), y: 24 });
+  };
+  // Fitted when it opens, once its boxes are drawn; and each time "See all" is pressed: every HQ in
+  // view, or back as it opened.
+  const all = Boolean(seeAll?.on);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on opening and when "See all" changes
   useEffect(() => {
-    const timer = setTimeout(fit, 60);
+    const timer = setTimeout(() => (all ? fitAt(0.1, true) : embedded ? fitWidth() : fit()), 60);
     return () => clearTimeout(timer);
-  }, []);
+  }, [all]);
   const zoomAt = (factor: number, cx?: number, cy?: number) =>
     setView((now) => {
       const box = outer.current?.getBoundingClientRect();
@@ -405,6 +530,8 @@ function Canvas({ children }: { children: ReactNode }) {
     const element = outer.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
+      // On a Home the wheel scrolls the page; Ctrl (or ⌘) with it, or a trackpad's pinch, zooms.
+      if (embedded && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       const box = element.getBoundingClientRect();
       zoomAt(event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - box.left, event.clientY - box.top);
@@ -439,7 +566,7 @@ function Canvas({ children }: { children: ReactNode }) {
       >
         {children}
       </div>
-      <div className="absolute top-4 left-4 flex items-center gap-2">
+      <div ref={bar} className="pointer-events-none absolute top-4 right-4 left-4 flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto">
         <div className="flex items-center rounded-xl border border-slate-200 bg-white">
           <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
             <Minus className="size-4" />
@@ -452,6 +579,22 @@ function Canvas({ children }: { children: ReactNode }) {
         <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           Fit
         </button>
+        {seeAll && (
+          // Plain and in sight, with the tree's own count of HQs (29 Nov).
+          <button
+            type="button"
+            aria-pressed={seeAll.on}
+            onClick={seeAll.toggle}
+            className={`h-10 rounded-xl border px-4 text-sm font-semibold whitespace-nowrap shadow-sm ${
+              seeAll.on
+                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+                : "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
+            }`}
+          >
+            {seeAll.on ? "Back to readable size" : `See all ${seeAll.count} HQ${seeAll.count === 1 ? "" : "s"}`}
+          </button>
+        )}
+        {embedded && <span className="hidden text-[12px] text-slate-500 sm:inline">Drag to move · Ctrl + scroll or pinch to zoom</span>}
       </div>
     </div>
   );
@@ -882,6 +1025,7 @@ function Details({
   days,
   month,
   unit,
+  rootIds,
   onPick,
   onClose,
   change,
@@ -893,6 +1037,8 @@ function Details({
   days: number;
   month: string;
   unit: string | null;
+  /** The boxes the tree starts from: the one looking's own (their Whole business). */
+  rootIds: number[];
   onPick: (node: Node) => void;
   onClose: () => void;
   /** The CEO and the Admin change the tree from here; null for anyone else. */
@@ -901,6 +1047,15 @@ function Details({
   const share = pctOf(node.figures);
   const tone = toneOfNode(node, pace);
   const vacant = Boolean(node.seat && !node.seat.person);
+  const me = useMe().data;
+  // A box's own page: the tree's own top box is the one looking's Whole business, any other box
+  // its own page (?unit=).
+  const box =
+    node.level !== "person" && node.unit
+      ? !unit && rootIds.includes(node.unit.id)
+        ? { to: "/my-team", name: headsMenuName(me, "/my-team") ?? node.unit.name }
+        : { to: `/my-team?unit=${node.unit.id}`, name: node.unit.name }
+      : null;
   const under = [...node.children].sort(
     (a, b) => (pctOf(b.figures) ?? -1) - (pctOf(a.figures) ?? -1) || b.figures.sold - a.figures.sold,
   );
@@ -945,7 +1100,8 @@ function Details({
             ["Balance to do", node.figures.target ? exactPeso(Math.max(0, node.figures.target - node.figures.sold)) : "—"],
             ["Today", exactPeso(node.figures.today)],
             ["People under", String(node.figures.people)],
-            ["Territories", String(node.figures.territories)],
+            // Its HQs, by the screens' own word (28 Nov: it said "Territories").
+            ["HQs", String(node.figures.territories)],
           ] as [string, string][]
         ).map(([label, value]) => (
           <div key={label} className="rounded-xl bg-slate-50 px-3.5 py-3">
@@ -954,14 +1110,21 @@ function Details({
           </div>
         ))}
       </dl>
-      {node.seat && (
+      {/* A person opens their own page; a box (a business, a channel, a manager's team) its own
+          Whole business page, the same figures as this panel (28 Nov: Prescription Business opened
+          Javed's own work, ₱167 and no target, beside the panel's ₱693 of ₱12.65M). */}
+      {node.level === "person" && node.seat ? (
         <Link
           to={`/my-team/seat/${node.seat.seatId}${unit ? `?unit=${unit}` : ""}`}
           className="mt-3 inline-block text-[13px] font-semibold text-emerald-700 hover:underline"
         >
           Open their page →
         </Link>
-      )}
+      ) : box ? (
+        <Link to={box.to} className="mt-3 inline-block text-[13px] font-semibold text-emerald-700 hover:underline">
+          Open {box.name} →
+        </Link>
+      ) : null}
       {under.length > 0 && (
         <div className="mt-5">
           <h3 className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">
@@ -993,8 +1156,8 @@ function Details({
         </div>
       )}
       <p className="mt-auto pt-5 text-[12px] text-slate-400">
-        Live: the chart's seats and who sits in them, the targets typed on Targets, and what Finance
-        invoiced (Zoho's history counted for the seat it was sold from).
+        Live: the chart's seats and who sits in them, the targets typed on Targets, and what was
+        invoiced, counted for the seat it was sold from.
       </p>
     </aside>
   );
@@ -1022,24 +1185,33 @@ export function build(board: TeamBoard, everyone: boolean): Node {
   // who is under whom, nobody left out); the teams that don't sell come with "Every team".
   const SELLING = ["MedRep", "Online desk", "Team lead", "Head"];
   const sells = (seat: TeamSeatCard) => everyone || seat.target !== null || seat.sold > 0 || SELLING.includes(seat.moduleLabel);
-  const zero: Figures = { sold: 0, target: 0, today: 0, people: 0, vacant: 0, territories: 0 };
-  const add = (a: Figures, b: Figures): Figures => ({
-    sold: a.sold + b.sold,
-    target: a.target + b.target,
-    today: a.today + b.today,
-    people: a.people + b.people,
-    vacant: a.vacant + b.vacant,
-    territories: a.territories + b.territories,
-  });
+  const zero: Figures = { sold: 0, target: 0, today: 0, people: 0, who: [], vacant: 0, territories: 0 };
+  const add = (a: Figures, b: Figures): Figures => {
+    const who = [...new Set([...a.who, ...b.who])];
+    return {
+      sold: a.sold + b.sold,
+      target: a.target + b.target,
+      today: a.today + b.today,
+      people: who.length,
+      who,
+      vacant: a.vacant + b.vacant,
+      territories: a.territories + b.territories,
+    };
+  };
   const sum = (nodes: Node[], start: Figures = zero) => nodes.reduce((all, node) => add(all, node.figures), start);
   const seatFigures = (seat: TeamSeatCard): Figures => ({
     sold: seat.sold,
     target: seat.target ?? 0,
     today: seat.today,
     people: seat.person ? 1 : 0,
+    who: seat.person ? [seat.person.id] : [],
     vacant: seat.person ? 0 : 1,
-    territories: seat.area ? 1 : 0,
+    // An HQ is a selling seat's territory; a lead's seat is none, territory or not (28 Nov).
+    territories: seat.area && !seat.lead ? 1 : 0,
   });
+  /** A lead counted as one of the people of their box, with no figures of their own. */
+  const personOnly = (seat: TeamSeatCard | null): Figures =>
+    seat?.person ? { ...zero, people: 1, who: [seat.person.id] } : zero;
   const leadOf = (unit: Unit) => (seatsOf.get(unit.id) ?? []).find((seat) => seat.seatId === unit.leadSeatId) ?? null;
   const nameOf = (seat: TeamSeatCard | null) => seat?.person?.name ?? (seat?.acting ? `${seat.acting.name} (covering)` : null);
   const personNode = (seat: TeamSeatCard, hue: string): Node => ({
@@ -1048,7 +1220,7 @@ export function build(board: TeamBoard, everyone: boolean): Node {
     unit: null,
     seat,
     name: seat.person?.name ?? "VACANT",
-    sub: seat.area?.name?.split("|").pop()?.trim() || "On site",
+    sub: placeOf(seat),
     code: initialOf(seat.person?.name ?? "?"),
     hue,
     figures: seatFigures(seat),
@@ -1081,7 +1253,7 @@ export function build(board: TeamBoard, everyone: boolean): Node {
     const { people, managers } = gather(unit, hue);
     const kids = [...managers, ...people];
     if (!kids.length && !sells(lead)) return null;
-    const figures = sum(kids, lead.target !== null || lead.sold > 0 ? seatFigures(lead) : { ...zero, people: lead.person ? 1 : 0 });
+    const figures = sum(kids, lead.target !== null || lead.sold > 0 ? seatFigures(lead) : personOnly(lead));
     const name = nameOf(lead) ?? "No manager";
     return {
       key,
@@ -1206,7 +1378,9 @@ export function build(board: TeamBoard, everyone: boolean): Node {
     // still shows, with every seat in it (Aryan, 20 Nov: "where is Mhalou's department?"): the
     // tree is who is under whom first, the figures second.
     if (!channels.length && !everyone) return unit.kind === "business" ? fromFull(`u:${unit.id}`) : null;
-    const figures = sum(channels, head && (head.target !== null || head.sold > 0) ? seatFigures(head) : zero);
+    // The head is one of their business's people, sold or not, as the business's own page counts
+    // them (28 Nov).
+    const figures = sum(channels, head && (head.target !== null || head.sold > 0) ? seatFigures(head) : personOnly(head));
     const headName = nameOf(head);
     return {
       key: `u:${unit.id}`,

@@ -22,6 +22,10 @@ import type {
 } from "../types";
 import { bindAfterEarning } from "./website";
 
+/** Who adds, takes off and opens a customer's points: the Online desk, whose customers earn them
+ *  (PLAN 35: no longer the Admin as itself; it acts through the desk's account). The program's rates
+ *  stay a company setting. */
+export const POINTS_WRITE_ROLES = ["online"] as const;
 /** Who reads points (to tell a customer their balance). */
 export const POINTS_READ_ROLES = ["online", "admin", "ceo", "management", "finance"] as const;
 
@@ -112,7 +116,7 @@ export async function settleOrderPoints(tx: Runner, orderId: number): Promise<vo
     gl: boolean;
   }>(
     tx,
-    sql`select o.code, o.status, o.total::int as total, o.delivery_fee::int as fee, o.points_used::int as "pointsUsed", c.kind,
+    sql`select o.code, o.status, o.total::float8 as total, o.delivery_fee::float8 as fee, o.points_used::float8 as "pointsUsed", c.kind,
         c.phone_key as "phoneKey", c.id::int as "customerId", c.name, coalesce(l.road = 'gl', false) as gl
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
   );
@@ -143,10 +147,10 @@ export async function settleOrderPoints(tx: Runner, orderId: number): Promise<vo
 
   const [money] = await rows<{ invoiceTotal: number | null; received: number; refunded: number }>(
     tx,
-    sql`select i.total::int as "invoiceTotal",
+    sql`select i.total::float8 as "invoiceTotal",
         coalesce((select sum(p.amount) from payment p where p.invoice_id = i.id and p.active and p.method <> 'points'
-          and p.payer = ${order.gl ? "agency" : "customer"}), 0)::int as received,
-        coalesce((select sum(r.amount) from refund r where r.invoice_id = i.id), 0)::int as refunded
+          and p.payer = ${order.gl ? "agency" : "customer"}), 0)::float8 as received,
+        coalesce((select sum(r.amount) from refund r where r.invoice_id = i.id), 0)::float8 as refunded
       from invoice i where i.order_id = ${orderId} and i.status <> 'cancelled'`,
   );
   const fee = order.gl ? 0 : order.fee;
@@ -204,7 +208,7 @@ export async function spendOnOrder(
     kind: string;
   }>(
     tx,
-    sql`select o.code, o.total::int as total, o.delivery_fee::int as fee, c.phone_key as "phoneKey", c.id::int as "customerId", c.name, c.kind
+    sql`select o.code, o.total::float8 as total, o.delivery_fee::float8 as fee, c.phone_key as "phoneKey", c.id::int as "customerId", c.name, c.kind
       from sales_order o join customer c on c.id = o.customer_id where o.id = ${orderId}`,
   );
   if (!order?.phoneKey || order.kind !== "patient")
@@ -299,7 +303,7 @@ export async function pointsList(db: Database, me: Me, query: { q?: string }): P
     accounts: accounts.map((account) => ({ ...account, phone: masked(account.phoneKey) })),
     totals: totals ?? { accounts: 0, balance: 0, earned: 0 },
     can: {
-      adjust: (SETTING_ROLES as readonly string[]).includes(me.role),
+      adjust: (POINTS_WRITE_ROLES as readonly string[]).includes(me.role),
       program: (SETTING_ROLES as readonly string[]).includes(me.role),
     },
   };
@@ -328,7 +332,7 @@ export async function pointsAccount(
       ...entry,
       kindLabel: KIND_WORDS[entry.kind] ?? entry.kind,
     })),
-    can: { adjust: (SETTING_ROLES as readonly string[]).includes(me.role) },
+    can: { adjust: (POINTS_WRITE_ROLES as readonly string[]).includes(me.role) },
   };
 }
 
@@ -352,7 +356,7 @@ export async function adjustPoints(
   accountId: number,
   input: { points: number; reason: string },
 ): Promise<void> {
-  allow(me, SETTING_ROLES, "adjust a customer's points");
+  allow(me, POINTS_WRITE_ROLES, "adjust a customer's points");
   if (!Number.isInteger(input.points) || input.points === 0)
     throw new Refusal(
       400,
@@ -395,7 +399,7 @@ export async function addPointsByPhone(
   me: Me,
   input: { phone: string; name?: string | null; points: number; reason?: string | null },
 ): Promise<{ id: number; balance: number }> {
-  allow(me, SETTING_ROLES, "add points");
+  allow(me, POINTS_WRITE_ROLES, "add points");
   const key = phoneKeyOf(input.phone);
   if (!key) throw new Refusal(400, "invalid", "Type their mobile number.", "phone");
   if (!Number.isInteger(input.points) || input.points <= 0 || input.points > 1_000_000)
@@ -430,7 +434,7 @@ export async function openAccountFor(
   me: Me,
   customerId: number,
 ): Promise<{ id: number }> {
-  allow(me, SETTING_ROLES, "open a points account");
+  allow(me, POINTS_WRITE_ROLES, "open a points account");
   const [customer] = await rows<{ phoneKey: string | null; name: string; kind: string }>(
     db,
     sql`select phone_key as "phoneKey", name, kind from customer where id = ${customerId}`,

@@ -14,7 +14,8 @@ import { bidDateText, deliveryText } from "./bid-dates";
 import { shortPeso } from "../ceo";
 import { Notice } from "../notice";
 import { Button, CARD, dayLabel, Dialog, Facts, PageHead, PageState, Pill, Problem, peso, Tabs, Tile, useAction } from "../ui";
-import { EmptyState, NoResults } from "../no-results";
+import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const PORTAL = { philgeps: "PhilGEPS", ps: "PS-PhilGEPS" } as const;
 const MODE: Record<TenderMode, string> = {
@@ -43,7 +44,13 @@ function closing(found: Pick<FoundTender, "closingAt" | "open">): { text: string
   };
 }
 
-function Molecules({ names }: { names: string[] }) {
+function Molecules({ names, read = true }: { names: string[]; read?: boolean }) {
+  if (names.length === 0 && !read)
+    return (
+      <span className="text-[12px] text-amber-700" title="The robot has not opened this notice's page yet; the next fetch reads it.">
+        not read yet
+      </span>
+    );
   if (names.length === 0) return <span className="text-[12px] text-slate-400">none of ours</span>;
   return (
     <span className="flex flex-wrap gap-1">
@@ -165,6 +172,34 @@ function FetchStatus({ name, state, runs, stage, onClose }: { name: string; stat
   return null;
 }
 
+/** Whether a portal's status box shows: after a press on this page, and also whenever a Fetch now of that
+ *  portal is running or has just ended, so a page opened later (or after signing in again) still follows
+ *  it (the developer, 28 Nov), until a person closes it. */
+function useFollow(running: PortalFetchState["running"]) {
+  const [pressed, setPressed] = useState(false);
+  const [closed, setClosed] = useState<string | null>(null);
+  return {
+    shown: pressed || (running !== null && running.at !== closed),
+    follow: () => {
+      setPressed(true);
+      setClosed(null);
+    },
+    close: () => {
+      setPressed(false);
+      if (running) setClosed(running.at);
+    },
+  };
+}
+
+/** A fetch is running (a press waiting for its run, PS-PhilGEPS's Sync on), or a run ended in the last 3 minutes. */
+function fetchBusy(robot: FoundList["robot"] | undefined): boolean {
+  if (!robot) return false;
+  if ([robot.fetch.philgeps, robot.fetch.ps].some((one) => one.running && !one.running.done)) return true;
+  if (robot.ps.status === "running") return true;
+  const last = robot.runs[0];
+  return Boolean(last && Date.now() - Date.parse(last.at) < 180_000);
+}
+
 /** What a laptop log-in's last step means for the person who opened it. */
 const LOGIN_STEP: Record<string, { tone: Tone; title: string; said?: string; final?: boolean }> = {
   started: { tone: "work", title: "Chrome is open on this laptop", said: "Tick “I'm not a robot”, then the log-in goes through by itself." },
@@ -192,7 +227,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
   const [since, setSince] = useState<{ server: string; local: number } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [ended, setEnded] = useState<{ tone: Tone; title: string; said: string } | null>(null);
-  const [watching, setWatching] = useState(false);
+  const status = useFollow(state.running);
   const step = since && ps.login && Date.parse(ps.login.at) >= Date.parse(since.server) ? ps.login : null;
   const meaning = step ? LOGIN_STEP[step.outcome] : undefined;
   const loggingIn = since !== null && !connected;
@@ -200,7 +235,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
   const running = state.running;
   const fetching = running !== null && !running.done;
   const fetchPs = async () => {
-    setWatching(true);
+    status.follow();
     await api("/api/tenders/found/robot/fetch", { method: "POST", body: { portal: "ps" } });
     await queries.invalidateQueries({ queryKey: ["tenders", "found"] });
   };
@@ -233,7 +268,6 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
   const press = () =>
     void action.run(async () => {
       setEnded(null);
-      setWatching(false);
       if (connected) return fetchPs();
       const { code, at } = await api<{ code: string; at: string }>("/api/tenders/found/ps/connect", { method: "POST", body: { purpose: "login" } });
       setSince({ server: at, local: Date.now() });
@@ -262,9 +296,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
     ? "PS-PhilGEPS is not connected: this opens its log-in on this laptop first (tick the captcha), then fetches."
     : way === "off"
       ? "The robot can't be started from this server; it still runs by itself every hour."
-      : running?.done
-        ? "Fetched a few minutes ago; it can be pressed again 10 minutes after the last press."
-        : `Reads PS-PhilGEPS now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
+      : `Reads PS-PhilGEPS now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
     <div className="mt-2 space-y-2">
       <span className="flex flex-wrap items-center gap-2">
@@ -272,7 +304,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
           small
           variant="primary"
           title={title}
-          disabled={action.busy || (loggingIn && !quiet) || (connected && (way === "off" || running !== null))}
+          disabled={action.busy || (loggingIn && !quiet) || (connected && (way === "off" || fetching))}
           className="disabled:opacity-50"
           onClick={press}
         >
@@ -314,7 +346,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
           {ended.tone === "bad" && <span className="mt-1 block text-slate-500">Put it right, then press Fetch PS-PhilGEPS now again.</span>}
         </StatusBox>
       )}
-      {watching && !loggingIn && !ended && <FetchStatus name="PS-PhilGEPS" state={state} runs={runs} stage={ps.stage} onClose={() => setWatching(false)} />}
+      {status.shown && !loggingIn && !ended && <FetchStatus name="PS-PhilGEPS" state={state} runs={runs} stage={ps.stage} onClose={status.close} />}
     </div>
   );
 }
@@ -325,7 +357,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
 function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot"]["fetch"]["way"]; portal: "philgeps" | "ps"; state: PortalFetchState; runs: FindRunRow[]; blocked?: string | null }) {
   const queries = useQueryClient();
   const action = useAction();
-  const [watching, setWatching] = useState(false);
+  const status = useFollow(state.running);
   const running = state.running;
   const waiting = running !== null && !running.done;
   const name = PORTAL[portal];
@@ -334,9 +366,7 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
       ? "The robot can't be started from this server; it still runs by itself every hour."
       : blocked
         ? blocked
-        : running?.done
-          ? "Fetched a few minutes ago; it can be pressed again 10 minutes after the last press."
-          : `Reads ${name} now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
+        : `Reads ${name} now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
     <span className="mt-2 flex flex-col items-start">
       <span className="flex flex-wrap items-center gap-2">
@@ -344,11 +374,11 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
           small
           variant="primary"
           title={title}
-          disabled={action.busy || way === "off" || Boolean(blocked) || running !== null}
+          disabled={action.busy || way === "off" || Boolean(blocked) || waiting}
           className="disabled:opacity-50"
           onClick={() =>
             void action.run(async () => {
-              setWatching(true);
+              status.follow();
               await api("/api/tenders/found/robot/fetch", { method: "POST", body: { portal } });
               await queries.invalidateQueries({ queryKey: ["tenders", "found"] });
             })
@@ -368,7 +398,7 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
         </span>
       )}
       <Problem message={action.problem?.message} />
-      {watching && <FetchStatus name={name} state={state} runs={runs} onClose={() => setWatching(false)} />}
+      {status.shown && <FetchStatus name={name} state={state} runs={runs} onClose={status.close} />}
     </span>
   );
 }
@@ -610,12 +640,10 @@ export function TenderFinderPage() {
     queryKey: ["tenders", "found", sent],
     queryFn: () => api<FoundList>(`/api/tenders/found?${new URLSearchParams(Object.entries(sent).filter(([, value]) => value))}`),
     placeholderData: (before) => before,
-    // While Fetch now waits for its run, look again every 15 seconds so the new tenders show by themselves.
-    refetchInterval: (current) => {
-      const fetch = current.state.data?.robot.fetch;
-      const busy = [fetch?.philgeps, fetch?.ps].some((one) => one?.running && !one.running.done);
-      return busy ? 15_000 : false;
-    },
+    // The page keeps itself up to date (the developer, 28 Nov: "after fetching, the screen must reload by
+    // itself"): every 15 seconds while a fetch runs (a person's or the hourly one) and for 3 minutes after a
+    // run ends (the robot hands its tenders and papers in after it says it is done), else every minute.
+    refetchInterval: (current) => (fetchBusy(current.state.data?.robot) ? 15_000 : 60_000),
   });
   const data = query.data;
   if (!data) return <PageState query={query} what="the tenders found" />;
@@ -817,7 +845,7 @@ export function TenderFinderPage() {
                       <span className={`mt-0.5 block text-[11.5px] font-semibold ${close.tone}`}>{close.text}</span>
                     </td>
                     <td className="px-3 py-3">
-                      <Molecules names={found.molecules} />
+                      <Molecules names={found.molecules} read={found.read} />
                     </td>
                     <td className="px-3 py-3 text-right whitespace-nowrap">
                       <Link to={`/tenders/finder/${found.id}`} className="text-[12.5px] font-semibold text-emerald-700 hover:underline">
@@ -1115,7 +1143,7 @@ function MakeTenderDialog({ detail, onClose }: { detail: FoundDetail; onClose: (
         <ul className="mt-1 divide-y divide-slate-100 rounded-xl border border-slate-200">
           {detail.lines.map((line) => {
             const draft = drafts[line.id] as Draft;
-            const options = line.candidates.length ? line.candidates.map((one) => ({ id: one.id, name: one.name })) : (catalogue.data?.rows ?? []).map((m) => ({ id: m.id, name: `${m.name} ${m.strength ?? ""}`.trim() }));
+            const options = line.candidates.length ? line.candidates.map((one) => ({ id: one.id, name: one.name })) : (catalogue.data?.rows ?? []).map((m) => ({ id: m.id, name: medicineLabel(m.name, m.strength) }));
             const above = line.abcUnit !== null && draft.price && toCentavos(draft.price) > line.abcUnit;
             return (
               <li key={line.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_6.5rem_7.5rem] sm:items-start">
@@ -1381,7 +1409,8 @@ export function FoundTenderPage() {
   const queries = useQueryClient();
   const action = useAction();
   const [making, setMaking] = useState(false);
-  const query = useQuery({ queryKey: ["tenders", "found", "one", id], queryFn: () => api<FoundDetail>(`/api/tenders/found/${id}`) });
+  // A notice's papers arrive while a fetch runs: looked at again every minute, so they show by themselves.
+  const query = useQuery({ queryKey: ["tenders", "found", "one", id], queryFn: () => api<FoundDetail>(`/api/tenders/found/${id}`), refetchInterval: 60_000 });
   const data = query.data;
   if (!data) return <PageState query={query} what="the notice" />;
   const { found } = data;

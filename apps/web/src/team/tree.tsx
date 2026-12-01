@@ -4,7 +4,8 @@
 
 import type { TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { Link } from "react-router-dom";
-import { shortPeso } from "../ceo";
+import { counted, shortPeso } from "../ceo";
+import { hqOfSeat } from "./hq-name";
 
 const CSS = `
 .tch{overflow-x:auto;padding-bottom:4px}
@@ -24,6 +25,10 @@ const CSS = `
 type Unit = TeamBoard["units"][number];
 
 function SeatBox({ seat, pace, to }: { seat: TeamSeatCard; pace: number; to: string }) {
+  // A seller's box is their HQ, the person under it (PLAN 265), never the territory's Zoho-era
+  // name ("RX | TAFT"); a lead's box is the person and their title.
+  const hq = hqOfSeat(seat);
+  const who = seat.person?.name ?? (seat.acting ? `Vacant · ${seat.acting.name} covers` : "Vacant");
   const share = seat.target ? seat.sold / seat.target : null;
   const tone =
     share === null
@@ -44,14 +49,14 @@ function SeatBox({ seat, pace, to }: { seat: TeamSeatCard; pace: number; to: str
         <span
           className={`truncate text-[13px] font-semibold ${seat.person ? "text-slate-900" : "text-amber-800"}`}
         >
-          {seat.person?.name ?? (seat.acting ? `Vacant · ${seat.acting.name} covers` : "Vacant")}
+          {hq ?? who}
         </span>
         {seat.login && (
           <span className="shrink-0 font-mono text-[10px] text-slate-400">{seat.login}</span>
         )}
       </span>
       <span className="truncate text-[11px] text-slate-500">
-        {[seat.title, seat.area?.name].filter(Boolean).join(" · ")}
+        {[hq ? who : null, seat.title].filter(Boolean).join(" · ")}
       </span>
       <span className="mt-0.5 h-1.5 rounded-full bg-slate-100">
         <span
@@ -95,8 +100,10 @@ function UnitBox({
         : share >= pace / 2
           ? "bg-amber-400"
           : "bg-rose-500";
-  const people = seats.filter((seat) => seat.person).length;
-  const vacant = seats.length - people;
+  // Each person once (28 Nov: Honey's two seats made "Prescription Business · 16 people" beside the
+  // 15 of every other page); the seats nobody holds are the vacant ones.
+  const people = new Set(seats.flatMap((seat) => (seat.person ? [seat.person.id] : []))).size;
+  const vacant = seats.filter((seat) => !seat.person).length;
   return (
     <Link
       to={to}
@@ -118,7 +125,9 @@ function UnitBox({
       </span>
       <span className="flex justify-between text-[10px] text-slate-500 tabular-nums">
         <span>
-          {people} people{vacant ? ` · ${vacant} vacant` : ""}
+          {/* "1 person" (29 Nov, the re-check: "1 people" four times on the Company chart). */}
+          {counted(people, "person", "people")}
+          {vacant ? ` · ${vacant} vacant` : ""}
         </span>
         <span>{shortPeso(sold)}</span>
       </span>
@@ -131,6 +140,7 @@ export function TeamChart({
   seatHref,
   unitHref,
   compact = false,
+  stacked = 0,
 }: {
   board: TeamBoard;
   seatHref: (seatId: number) => string;
@@ -138,6 +148,10 @@ export function TeamChart({
   unitHref?: (unitId: number) => string;
   /** Boxes only: for the whole company or a whole business. */
   compact?: boolean;
+  /** Each box's HQs in rows of this many under its lead, not all side by side, so every HQ fits in
+   *  view at a size that reads ("See all 13 HQs", Aryan, 29 Nov: a row of 13 fitted the frame at a
+   *  third, too small to read); one a row on a phone. */
+  stacked?: number;
 }) {
   const ids = new Set(board.units.map((unit) => unit.id));
   const tops = board.units.filter((unit) => unit.parentId === null || !ids.has(unit.parentId));
@@ -182,11 +196,25 @@ export function TeamChart({
     const kids = board.units.filter((one) => one.parentId === unit.id && under(one.id).length > 0);
     const below = (
       <>
-        {members.map((seat) => (
-          <li key={seat.seatId}>
-            <SeatBox seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+        {stacked > 0 && members.length > 1 ? (
+          // In rows under the box's lead, as the Home's chart lists a coach's people.
+          <li key="members">
+            <div
+              className="inline-grid gap-1.5 border-l-2 border-slate-200 pl-2"
+              style={{ gridTemplateColumns: `repeat(${Math.min(stacked, Math.ceil(Math.sqrt(members.length)))}, max-content)` }}
+            >
+              {members.map((seat) => (
+                <SeatBox key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+              ))}
+            </div>
           </li>
-        ))}
+        ) : (
+          members.map((seat) => (
+            <li key={seat.seatId}>
+              <SeatBox seat={seat} pace={pace} to={seatHref(seat.seatId)} />
+            </li>
+          ))
+        )}
         {kids.map((kid) => (
           <li key={`u${kid.id}`}>{node(kid)}</li>
         ))}

@@ -8,8 +8,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { exactPeso, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "./switch";
+import { withHq } from "./hq-name";
 
 type Row = TeamAccounts["rows"][number];
 type State = Row["state"];
@@ -71,7 +72,8 @@ export function TeamAccountsCard({ unit = null, division }: { unit?: number | nu
       <header className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
         <h2 className="text-sm font-semibold text-slate-900">{TITLE[division ?? ""] ?? "Customers"}</h2>
         <span className="text-xs text-slate-500">
-          {counts.accounts} accounts · {counts.buying} bought this month · {counts.called} called
+          {/* "1 account" (28 Nov, the walk: it said "1 accounts"). */}
+          {counted(counts.accounts, "account")} · {counts.buying} bought this month · {counts.called} called
         </span>
       </header>
 
@@ -135,10 +137,10 @@ export function TeamAccountsCard({ unit = null, division }: { unit?: number | nu
                     {[row.kind, row.city].filter(Boolean).join(" · ")}
                   </span>
                 </td>
-                <td className="px-3 py-2 whitespace-nowrap text-slate-600">{row.seller ?? "—"}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-slate-600">{row.seller ? withHq(row.hq, row.seller) : (row.hq ?? "—")}</td>
                 <td className="px-3 py-2 whitespace-nowrap text-slate-600">
                   {ago(row.since)}
-                  {row.usual && row.state !== "never" && <span className="block text-[11px] text-slate-400">every ~{row.usual} days</span>}
+                  {row.usual && row.state !== "never" && <span className="block text-[11px] text-slate-400">every ~{row.usual} {row.usual === 1 ? "day" : "days"}</span>}
                 </td>
                 <td className="px-3 py-2 text-right text-slate-800 tabular-nums" title={exactPeso(row.soldMonth)}>
                   {row.soldMonth ? shortPeso(row.soldMonth) : "—"}

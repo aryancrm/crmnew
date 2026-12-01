@@ -4,6 +4,7 @@
 
 import type {
   CustomerCredit,
+  InvoiceDetail,
   MoneyAccounts,
   InvoiceState,
   OrderDetail,
@@ -13,12 +14,16 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, FileText } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
+import { sayNext } from "../toast";
 import { Button, Dialog, Field, INPUT, Problem, peso, Status, useAction } from "../ui";
 import { Notice } from "../notice";
+import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "./no-proof";
 import { rememberConfirm } from "./undo";
+import { OcrScanBar, useOcrScan } from "../ocr/scan-panel";
 
 export const METHODS: { key: PaymentMethod; label: string }[] = [
   { key: "bank", label: "Bank transfer" },
@@ -35,6 +40,13 @@ export const todayManila = () =>
 export function InvoiceStatus({ state }: { state: InvoiceState }) {
   return <Status tone={state.tone === "plain" ? "plain" : state.tone}>{state.word}</Status>;
 }
+
+/** An invoice's state beside its own "Balance due" figure: what is left is that figure, so a part
+ *  payment reads "Part paid" there, not the same amount twice ("Part paid · ₱X left" elsewhere; 29 Nov). */
+export const besideBalance = (state: InvoiceState): InvoiceState => ({
+  ...state,
+  word: (state.word ?? "").replace(/^Part paid · ₱[\d,.]+ left/, "Part paid"),
+});
 
 /** Centavos as the pesos typed in a box: 150000 → "1500.00". */
 export const asTyped = (centavos: number) => (centavos / 100).toFixed(2);
@@ -233,6 +245,11 @@ export function HowFields({
           without one.
         </p>
       )}
+      {/^advances to /i.test(account.value) && (
+        <p className="-mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900">
+          <b>Cross-company collection:</b> Money entered the sister company&apos;s account and is tracked under <b>{account.value}</b> until settled.
+        </p>
+      )}
       <Field
         label={method === "check" ? "Check number and bank" : "Reference (bank or GCash reference)"}
         error={at("reference")}
@@ -317,11 +334,34 @@ export function ConfirmPaymentDialog({
   }, [due, typedByHand]);
   const typed = centavos(amount);
   const short = Number.isFinite(typed) && typed > 0 && typed < due ? due - typed : 0;
+  // As Record payment (29 Nov, R5): more than still owed is said while typing and nothing is saved.
+  const said = paymentSays(due, typed, false);
+  // The amount the last press was made with: a message from it goes once the amount is changed.
+  const [triedWith, setTriedWith] = useState<string | null>(null);
+  const fresh = triedWith === null || triedWith === amount;
+  const path = `/api/finance/orders/${orderId}/confirm-payment`;
+  const slipScan = useOcrScan("payment_slip", (res) => {
+    if (res.totalCentavos) {
+      setTypedByHand(true);
+      setAmount(asTyped(res.totalCentavos));
+    }
+    if (res.paymentMethod) setMethod(res.paymentMethod);
+    if (res.moneyAccountGuess) account.set(res.moneyAccountGuess);
+    if (res.reference) setReference(res.reference);
+    if (res.docDate) setDay(res.docDate);
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (said.kind === "over") return;
     if (typed > 0 && !account.ready()) return;
-    const done = await money.send(`/api/finance/orders/${orderId}/confirm-payment`, {
+    if (slipScan.file && proofs.length === 0) {
+      await uploadPaper(orderId, "payment_proof", slipScan.file).catch(() => {});
+    }
+    setTriedWith(amount);
+    // A part is no confirmed payment: the message says what came in and what is still to come.
+    sayNext(path, short > 0 ? `${peso(typed)} received · ${peso(short)} still to come` : null);
+    const done = await money.send(path, {
       amount: typed,
       method,
       moneyAccount: account.value || null,
@@ -330,6 +370,7 @@ export function ConfirmPaymentDialog({
       checked,
       note,
     });
+    sayNext(path, null);
     if (done) {
       // Only a whole payment sends it on (and offers Undo); a part stays with Finance.
       if (short === 0) rememberConfirm(orderId, code);
@@ -392,9 +433,17 @@ export function ConfirmPaymentDialog({
             setTypedByHand(true);
             setAmount(value);
           }}
-          error={money.at("amount")}
+          error={fresh ? money.at("amount") : undefined}
         />
-        {due === 0 && (
+        <OcrScanBar scan={slipScan} title="Smart Scan Transfer Slip (or Ctrl+V)" compact />
+        {/* More than still owed: said with how much more, and nothing is saved (the server refuses
+            it too), as in Record payment. */}
+        {said.kind === "over" && (
+          <div role="alert" className="-mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-800">
+            {said.words}
+          </div>
+        )}
+        {due === 0 && said.kind !== "over" && (
           <div className="-mt-2 text-[13px] text-good">
             Paid already: confirm with ₱0.00 and it goes to Dispatch.
           </div>
@@ -437,17 +486,17 @@ export function ConfirmPaymentDialog({
             I have checked the proof, and this money is in our account.
           </span>
         </label>
-        {money.at("checked") && (
+        {fresh && money.at("checked") && (
           <div className="-mt-2 text-[13px] text-bad">{money.at("checked")}</div>
         )}
         <Problem
-          message={money.general(["amount", "method", "reference", "paidOn", "note", "moneyAccount", "checked"])}
+          message={fresh ? money.general(["amount", "method", "reference", "paidOn", "note", "moneyAccount", "checked"]) : null}
         />
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={money.busy}>
             Close
           </Button>
-          <Button type="submit" variant="primary" disabled={money.busy || !checked}>
+          <Button type="submit" variant="primary" disabled={money.busy || !checked || said.kind === "over"}>
             {money.busy ? "Confirming…" : short > 0 ? "Record this part" : "Confirm payment"}
           </Button>
         </div>
@@ -459,6 +508,44 @@ export function ConfirmPaymentDialog({
       </form>
     </Dialog>
   );
+}
+
+/** Pesos with their centavos always, as the order's timeline writes them: "₱2,000.00". */
+const pesoCents = (centavos: number) =>
+  `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * What a payment typed in Record payment does to what is still owed (29 Nov, Aryan: "I wrote a
+ * smaller amount than the invoice, and the software asked me nothing, it just took it. This is the
+ * main thing of the whole business"): the whole of it; a part, which is said plainly and asks what
+ * happens to the rest before anything is saved (it stays owed; a guarantee letter's may be let go,
+ * the agency having paid less); or more than still owed, which is refused. A letter with nothing
+ * received now may still have its rest let go (the agency's money recorded before).
+ */
+export function paymentSays(
+  owed: number,
+  settles: number,
+  letter: boolean,
+):
+  | { kind: "none" | "whole"; asks: false }
+  | { kind: "part"; asks: true; left: number; words: string; choices: ("owed" | "let_go")[] }
+  | { kind: "over"; asks: false; more: number; words: string } {
+  if (!Number.isFinite(settles) || settles < 0) return { kind: "none", asks: false };
+  if (settles > owed)
+    return { kind: "over", asks: false, more: settles - owed, words: `${pesoCents(settles - owed)} more than still owed: check the amount.` };
+  if (settles === owed) return { kind: "whole", asks: false };
+  if (settles === 0 && !letter) return { kind: "none", asks: false };
+  return {
+    kind: "part",
+    asks: true,
+    left: owed - settles,
+    words:
+      settles > 0
+        ? `${pesoCents(settles)} of ${pesoCents(owed)} still owed: a part payment.`
+        : `Nothing received now: ${pesoCents(owed)} still owed.`,
+    // Any order's rest stays owed; only a guarantee letter's may be let go (no write-off otherwise).
+    choices: settles > 0 ? (letter ? ["owed", "let_go"] : ["owed"]) : ["let_go"],
+  };
 }
 
 /** Money received against an invoice, with an optional slip. */
@@ -492,6 +579,13 @@ export function RecordPaymentDialog({
   // Tax the customer withheld (EWT) with its BIR Form 2307: it settles the invoice too.
   const [withheld, setWithheld] = useState("");
   const [form2307, setForm2307] = useState("");
+  const [taxAtc, setTaxAtc] = useState("");
+  // 1% hospital / government retention security deposit (Retention Receivable).
+  const [retention, setRetention] = useState("");
+  const [retentionRef, setRetentionRef] = useState("");
+  // Bank fee deducted from deposit + shared slip batch ID for multi-invoice transfers.
+  const [bankCharges, setBankCharges] = useState("");
+  const [paymentGroupId, setPaymentGroupId] = useState("");
   // What the customer deducted (a chain's near-expiry return kept, a listing fee…), why, and their memo.
   const [deducted, setDeducted] = useState("");
   const [deductionKind, setDeductionKind] = useState("");
@@ -500,22 +594,109 @@ export function RecordPaymentDialog({
   // patient pays the rest, or it is let go. Finance says who paid each part.
   const about = useQuery({
     queryKey: ["orders", "kind", orderId],
-    queryFn: () => api<{ order: { type: string | null; glAmount: number | null; glNumber: string | null } }>(`/api/orders/${orderId}`),
+    queryFn: () =>
+      api<{
+        order: Pick<OrderDetail["order"], "code" | "type" | "customerKind" | "paymentTerms" | "paymentDays" | "source" | "glClaim">;
+      }>(`/api/orders/${orderId}`),
   });
+  const invDetail = useQuery({
+    queryKey: ["finance", "invoice-tax-base", invoiceId],
+    queryFn: () => api<InvoiceDetail>(`/api/invoices/${invoiceId}`),
+  });
+  const inv = invDetail.data?.invoice;
+  const customerCredit = useQuery({
+    queryKey: ["finance", "credit", inv?.customerId],
+    enabled: Boolean(inv?.customerId),
+    queryFn: () => api<CustomerCredit>(`/api/customers/${inv!.customerId}/credit`),
+  });
+  const availableCredit = customerCredit.data?.total ?? 0;
+  const deliveryNet = inv ? inv.deliveryFee - Math.round((inv.deliveryFee * 12) / 112) : 0;
+  const goodsNetBase = inv ? Math.max(0, inv.total - inv.vat - deliveryNet) : Math.round(balance / 1.12);
+  const serviceNetBase = inv ? Math.max(0, inv.total - inv.vat) : Math.round(balance / 1.12);
+  const grossInv = inv?.total ?? balance;
+
   const gl = about.data?.order.type === "gl";
-  const letter = about.data?.order.glAmount ?? null;
+  // A patient pays in money (29 Nov, the full check: a patient's cash offered BIR 2307 codes,
+  // retention and deductions): those are a business's, so not shown; a letter's shortfall may
+  // still be let go. The server refuses them for a patient too.
+  const patient = about.data?.order.customerKind === "patient";
+  // How it pays, in the words every screen uses: a guarantee letter is one way among the others (29 Nov).
+  const theOrder = about.data?.order;
+  const way = !theOrder
+    ? null
+    : gl
+      ? letterWay(agencyShort(theOrder.glClaim?.agency ?? theOrder.source))
+      : theOrder.paymentTerms === "cod"
+        ? "Cash on delivery"
+        : theOrder.paymentTerms === "advance"
+          ? "Paid in advance"
+          : `${theOrder.paymentDays ?? 30} days`;
   const [payer, setPayer] = useState<"agency" | "patient">("agency");
   const typed = amount.trim() ? centavos(amount) : 0;
   const withheldTyped = withheld.trim() ? centavos(withheld) : 0;
+  const retentionTyped = retention.trim() ? centavos(retention) : 0;
   const deductedTyped = deducted.trim() ? centavos(deducted) : 0;
+  const bankChargesTyped = bankCharges.trim() ? centavos(bankCharges) : 0;
+  // What this settles of what is still owed (the money, and tax withheld, retention or a deduction
+  // when typed), and what it leaves (29 Nov, Aryan: a smaller amount was taken without a word).
+  const settles = [typed, withheldTyped, retentionTyped, deductedTyped].every(Number.isFinite)
+    ? typed + withheldTyped + retentionTyped + deductedTyped
+    : Number.NaN;
+  const said = paymentSays(balance, settles, gl);
+  // The rest's choice, made for these very figures (typing another amount asks again).
+  const [rest, setRest] = useState<{ choice: "owed" | "let_go"; for: number } | null>(null);
+  const restChosen = rest && rest.for === settles ? rest.choice : null;
+  const slipScan = useOcrScan("payment_slip", async (res, pickedFile) => {
+    if (res.ewtCentavos && res.atcCode) {
+      setTaxAtc(res.atcCode);
+      setWithheld(asTyped(res.ewtCentavos));
+      if (res.reference) setForm2307(res.reference);
+      applyQuickSettlement(res.ewtCentavos, Number.isFinite(retentionTyped) ? retentionTyped : 0);
+    } else if (res.totalCentavos) {
+      setAmount(asTyped(res.totalCentavos));
+    }
+    if (res.paymentMethod) setMethod(res.paymentMethod);
+    if (res.moneyAccountGuess) account.set(res.moneyAccountGuess);
+    if (res.reference && !res.ewtCentavos) setReference(res.reference);
+    if (res.docDate) setDay(res.docDate);
+    if (!added) {
+      try {
+        const upId = await uploadPaper(orderId, "payment_proof", pickedFile);
+        setAdded({ id: upId, name: pickedFile.name });
+        setProofId(String(upId));
+      } catch {}
+    }
+  });
+
+  function applyQuickSettlement(nextWithheld: number, nextRetention: number) {
+    const ded = Number.isFinite(deductedTyped) ? deductedTyped : 0;
+    const cashLeft = Math.max(0, balance - nextWithheld - nextRetention - ded);
+    setAmount(asTyped(cashLeft));
+  }
+
+  function pickAtc(codeKey: string, bp: number, baseCents: number) {
+    if (taxAtc === codeKey) {
+      setTaxAtc("");
+      setWithheld("");
+      applyQuickSettlement(0, Number.isFinite(retentionTyped) ? retentionTyped : 0);
+      return;
+    }
+    const computed = Math.floor((baseCents * bp + 5_000) / 10_000);
+    setTaxAtc(codeKey);
+    setWithheld(asTyped(computed));
+    applyQuickSettlement(computed, Number.isFinite(retentionTyped) ? retentionTyped : 0);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // More than still owed, or a part payment not answered yet: nothing is saved.
+    if (said.kind === "over" || (said.asks && !restChosen)) return;
     // Nothing in cash (a shortfall let go, tax withheld only) went through no account.
     if (typed > 0 && !account.ready()) return;
     const done = await money.send(`/api/invoices/${invoiceId}/payments`, {
       amount: typed,
       payer: gl ? payer : null,
+      rest: said.asks ? restChosen : null,
       method,
       moneyAccount: account.value,
       reference,
@@ -524,6 +705,11 @@ export function RecordPaymentDialog({
       proofId: proofId ? Number(proofId) : null,
       withheld: Number.isFinite(withheldTyped) && withheldTyped > 0 ? withheldTyped : null,
       form2307: form2307.trim() || null,
+      taxAtc: taxAtc || null,
+      retention: Number.isFinite(retentionTyped) && retentionTyped > 0 ? retentionTyped : null,
+      retentionRef: retentionRef.trim() || null,
+      bankCharges: Number.isFinite(bankChargesTyped) && bankChargesTyped > 0 ? bankChargesTyped : null,
+      paymentGroupId: paymentGroupId.trim() || null,
       deducted: Number.isFinite(deductedTyped) && deductedTyped > 0 ? deductedTyped : null,
       deductionKind: deductionKind || null,
       deductionRef: deductionRef.trim() || null,
@@ -531,28 +717,28 @@ export function RecordPaymentDialog({
     if (done) onClose();
   }
 
+  // The order's own number, the one every list shows (29 Nov, Aryan: "order and invoice numbers both
+  // create trouble"); the invoice's until the order is read.
+  const title = `Record payment · ${about.data?.order.code ?? code}`;
   return (
-    <Dialog title={`Record payment · ${code}`} onClose={onClose} busy={money.busy || uploading}>
+    <Dialog title={title} onClose={onClose} busy={money.busy || uploading}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center justify-between rounded-xl border border-line-soft bg-hover px-4 py-3 text-[13px]">
-          <span>Still owed</span>
+          <span>
+            Still owed{way && <span className="text-ink-2"> · {way}</span>}
+          </span>
           <span className="text-lg font-bold tabular-nums">{peso(balance)}</span>
         </div>
         {gl && (
-          <Notice icon={FileText} title={<>Guarantee letter{about.data?.order.glNumber ? ` ${about.data.order.glNumber}` : ""}</>}>
-            <span>
-              {letter != null ? `${peso(letter)} written on the letter.` : "the letter's amount isn't written on the order yet."} If the
-              agency pays less, record what it paid, then the rest as the patient's payment, or let it go below
-              (type 0 as the amount received).
-            </span>
-            <label className="mt-2 flex flex-wrap items-center gap-2 text-slate-900">
+          <div className="flex flex-col gap-2 text-[13px]">
+            <label className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">Who paid this</span>
               <select className={INPUT} style={{ width: "auto" }} value={payer} onChange={(event) => setPayer(event.target.value as "agency" | "patient")}>
                 <option value="agency">The agency</option>
                 <option value="patient">The patient</option>
               </select>
             </label>
-          </Notice>
+          </div>
         )}
         <AmountField
           label="Amount received"
@@ -560,33 +746,165 @@ export function RecordPaymentDialog({
           onChange={setAmount}
           error={money.at("amount")}
         />
+        <OcrScanBar scan={slipScan} title="Smart Scan Slip or Form 2307 (Ctrl+V)" compact />
+        {availableCredit > 0 && (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-tint/50 px-3.5 py-2 text-[12.5px] text-slate-800">
+            <span>
+              <b>Customer credit available:</b> {peso(availableCredit)} unused on file.
+            </span>
+            <Link
+              to={`/invoices/${invoiceId}`}
+              onClick={onClose}
+              className="font-semibold text-brand-dark hover:underline"
+            >
+              Open invoice to apply credit →
+            </Link>
+          </div>
+        )}
+        {/* More than still owed: said with how much more, and nothing is saved (the server refuses
+            it too). */}
+        {said.kind === "over" && (
+          <div role="alert" className="-mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-800">
+            {said.words}
+          </div>
+        )}
+        {/* Less than still owed: a part payment, said plainly, and what happens to the rest is
+            answered before saving (29 Nov). */}
+        {said.kind === "part" && (
+          <fieldset className="-mt-1 rounded-xl border border-amber-300 bg-amber-50/80 px-3.5 py-3 text-[13px] text-amber-950">
+            <legend className="sr-only">What happens to the rest</legend>
+            <p className="font-semibold">
+              {said.words}{" "}
+              {restChosen === "let_go"
+                ? `${pesoCents(said.left)} let go by the company: the invoice is settled.`
+                : said.left < balance
+                  ? `${pesoCents(said.left)} stays owed.`
+                  : ""}
+            </p>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {said.choices.map((choice) => (
+                <label key={choice} className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white/70 px-2.5 py-2 ring-1 ring-amber-200">
+                  <input
+                    type="radio"
+                    name="rest"
+                    className="mt-0.5 size-4 accent-emerald-700"
+                    checked={restChosen === choice}
+                    onChange={() => setRest({ choice, for: settles })}
+                  />
+                  <span>
+                    <b>{choice === "owed" ? "The rest stays owed" : "The agency paid less: let the rest go"}</b>
+                    <span className="block text-[12px] text-amber-900/80">
+                      {choice === "owed"
+                        ? `${gl ? "The patient or the agency" : "The customer"} still owes ${pesoCents(said.left)}; it stays on Money to collect.`
+                        : `${pesoCents(said.left)} let go by the company (Guarantee letter shortfall let go); nothing more is collected.`}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {!restChosen && <p className="mt-2 text-[12px] font-semibold text-amber-900">Pick what happens to the rest to record it.</p>}
+            {money.at("rest") && <p className="mt-2 text-[12px] font-semibold text-rose-700">{money.at("rest")}</p>}
+          </fieldset>
+        )}
+        {!patient && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
+            <span className="font-semibold text-slate-700">Applicable BIR Tax Code (ATC — Form 2307)</span>
+            <span>Goods base (net of VAT &amp; delivery): {peso(goodsNetBase)}</span>
+          </div>
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
+            {[
+              { code: "WC158", label: "WC158 · 1% Goods", bp: 100, base: goodsNetBase },
+              { code: "WC160", label: "WC160 · 2% Services", bp: 200, base: serviceNetBase },
+              { code: "WC640", label: "WC640 · 1% Gov't Goods", bp: 100, base: goodsNetBase },
+              { code: "WV010", label: "WV010 · 5% Gov't VAT (2550Q)", bp: 500, base: goodsNetBase },
+            ].map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => pickAtc(opt.code, opt.bp, opt.base)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  taxAtc === opt.code
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-emerald-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Tax withheld, 2307 (optional)" error={money.at("withheld")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  inputMode="decimal"
+                  placeholder="₱0.00"
+                  value={withheld}
+                  onChange={(event) => setWithheld(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Form 2307 number" error={money.at("form2307")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  disabled={!withheld.trim()}
+                  value={form2307}
+                  onChange={(event) => setForm2307(event.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+        </div>
+        )}
+        {!patient && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Tax withheld, 2307 (optional)" error={money.at("withheld")}>
+          <Field label="Contract retention held (optional — Retention Receivable)" error={money.at("retention")}>
             {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                inputMode="decimal"
-                placeholder="₱0.00"
-                value={withheld}
-                onChange={(event) => setWithheld(event.target.value)}
-              />
+              <div className="flex gap-2">
+                <input
+                  {...field}
+                  className={`${INPUT} flex-1`}
+                  inputMode="decimal"
+                  placeholder="₱0.00"
+                  value={retention}
+                  onChange={(event) => setRetention(event.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const onePct = Math.round(grossInv * 0.01);
+                    setRetention(asTyped(onePct));
+                    applyQuickSettlement(Number.isFinite(withheldTyped) ? withheldTyped : 0, onePct);
+                  }}
+                  className="shrink-0 rounded-[10px] border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  1% Gross
+                </button>
+              </div>
             )}
           </Field>
-          <Field label="Form 2307 number" error={money.at("form2307")}>
+          <Field label="Retention memo / voucher #" error={money.at("retentionRef")}>
             {(field) => (
               <input
                 {...field}
                 className={INPUT}
-                disabled={!withheld.trim()}
-                value={form2307}
-                onChange={(event) => setForm2307(event.target.value)}
+                disabled={!retention.trim()}
+                value={retentionRef}
+                onChange={(event) => setRetentionRef(event.target.value)}
               />
             )}
           </Field>
         </div>
+        )}
+        {/* What a business deducted (a chain's near-expiry goods kept, a listing fee…). A guarantee
+            letter's shortfall is let go by the choice above, never typed here (29 Nov). */}
+        {!patient && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={gl ? "Let go / deducted (optional)" : "Deducted by them (optional)"} error={money.at("deducted")}>
+          <Field label="Deducted by them (optional)" error={money.at("deducted")}>
             {(field) => (
               <input
                 {...field}
@@ -602,11 +920,10 @@ export function RecordPaymentDialog({
             {(field) => (
               <select {...field} className={INPUT} disabled={!deducted.trim()} value={deductionKind} onChange={(event) => setDeductionKind(event.target.value)}>
                 <option value="">Pick…</option>
-                {gl && <option value="gl_waived">Guarantee letter shortfall let go</option>}
+                <option value="penalty">Penalty (late delivery, etc.)</option>
                 <option value="near_expiry">Near-expiry goods kept</option>
                 <option value="listing_fee">Listing fee</option>
                 <option value="promo">Promo / rebate</option>
-                <option value="penalty">Penalty</option>
                 <option value="other">Other</option>
               </select>
             )}
@@ -617,13 +934,19 @@ export function RecordPaymentDialog({
             )}
           </Field>
         </div>
-        {(withheldTyped > 0 || deductedTyped > 0) && Number.isFinite(withheldTyped) && Number.isFinite(deductedTyped) && Number.isFinite(typed) && (
-          <div className="-mt-2 text-[13px] text-ink-2">
-            Settles {peso(typed + withheldTyped + deductedTyped)} of the {peso(balance)} owed (money
-            {withheldTyped > 0 ? ", the tax withheld" : ""}
-            {deductedTyped > 0 ? ", what they deducted" : ""}).
-          </div>
         )}
+        {(withheldTyped > 0 || retentionTyped > 0 || deductedTyped > 0) &&
+          Number.isFinite(withheldTyped) &&
+          Number.isFinite(retentionTyped) &&
+          Number.isFinite(deductedTyped) &&
+          Number.isFinite(typed) && (
+            <div className="-mt-2 text-[13px] text-ink-2">
+              Settles {peso(typed + withheldTyped + retentionTyped + deductedTyped)} of the {peso(balance)} owed (money
+              {withheldTyped > 0 ? ", Form 2307 tax withheld" : ""}
+              {retentionTyped > 0 ? ", 1% retention receivable" : ""}
+              {deductedTyped > 0 ? ", customer deduction/penalty" : ""}).
+            </div>
+          )}
         <HowFields
           method={method}
           setMethod={setMethod}
@@ -635,6 +958,36 @@ export function RecordPaymentDialog({
           at={money.at}
           account={account}
         />
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(method === "bank" || method === "ewallet") && (
+            <Field label="Bank fee deducted from deposit (optional)" error={money.at("bankCharges")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  inputMode="decimal"
+                  placeholder="₱0.00 (net hits bank)"
+                  value={bankCharges}
+                  onChange={(event) => setBankCharges(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
+          {/* A bulk transfer for many invoices is a business's way of paying, not a patient's. */}
+          {!patient && (
+            <Field label="Shared slip / batch ID (bulk transfer, optional)" error={money.at("paymentGroupId")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  placeholder="e.g. BDO-BATCH-1127"
+                  value={paymentGroupId}
+                  onChange={(event) => setPaymentGroupId(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
+        </div>
         <Field label="Slip (optional)" error={money.at("proofId")}>
           {(field) => (
             <div className="flex flex-wrap items-center gap-2">
@@ -702,14 +1055,45 @@ export function RecordPaymentDialog({
           )}
         </Field>
         <Problem
-          message={money.general(["amount", "method", "reference", "paidOn", "note", "moneyAccount", "proofId", "deducted", "deductionKind", "deductionRef"])}
+          message={money.general([
+            "amount",
+            "method",
+            "reference",
+            "paidOn",
+            "note",
+            "moneyAccount",
+            "proofId",
+            "withheld",
+            "form2307",
+            "taxAtc",
+            "retention",
+            "retentionRef",
+            "bankCharges",
+            "paymentGroupId",
+            "deducted",
+            "deductionKind",
+            "deductionRef",
+            "rest",
+          ])}
         />
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={money.busy}>
             Close
           </Button>
-          <Button type="submit" variant="primary" disabled={money.busy || uploading}>
-            {money.busy ? "Saving…" : "Record payment"}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={money.busy || uploading || said.kind === "over" || (said.asks && !restChosen)}
+          >
+            {money.busy
+              ? "Saving…"
+              : said.kind === "part"
+                ? restChosen === "let_go"
+                  ? typed > 0
+                    ? "Record and let the rest go"
+                    : "Let the rest go"
+                  : "Record part payment"
+                : "Record payment"}
           </Button>
         </div>
       </form>

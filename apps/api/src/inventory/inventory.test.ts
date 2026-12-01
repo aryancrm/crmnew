@@ -134,7 +134,7 @@ describe("receiving stock", () => {
     const refused = await post("ryan", "/api/inventory/receive", input);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error.message).toBe(
-      "Only Inventory, Dispatch, Admin can receive stock.",
+      "Only Inventory, Dispatch can receive stock.",
     );
 
     const noBatch = await post("marco", "/api/inventory/receive", { ...input, batchNo: "" });
@@ -498,5 +498,18 @@ describe("medicine not available", () => {
       await get("irene", "/api/inventory/requests")
     ).json()) as MedicineRequests;
     expect(again.rows.find((request) => request.name === "Osimertinib")?.times).toBe(1);
+  });
+});
+
+describe("a medicine's name with its strength (29 Nov)", () => {
+  it("says the strength once, whatever the name already carries", async () => {
+    const { medicineLabel } = await import("./rules");
+    // The walk: "AnnaGet 1mg 1mg", "AzaGet 200 200mg", "zinacef 500mg 500mg".
+    expect(medicineLabel("AnnaGet 1mg", "1mg")).toBe("AnnaGet 1mg");
+    expect(medicineLabel("AzaGet 200", "200mg")).toBe("AzaGet 200mg");
+    expect(medicineLabel("zinacef 500mg", "500mg")).toBe("zinacef 500mg");
+    expect(medicineLabel("AmloGet", "5 mg")).toBe("AmloGet 5 mg");
+    expect(medicineLabel("AmloGet", null)).toBe("AmloGet");
+    expect(medicineLabel("ADFLU-50", "")).toBe("ADFLU-50");
   });
 });

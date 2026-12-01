@@ -714,7 +714,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
           <div className="grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-5">
             {data.owedByAge.map((one) => (
               <div key={one.age} className="bg-white px-4 py-3">
-                <p className="text-[12px] text-slate-500">{one.age === "not due" ? "Not due yet" : `${one.age} days late`}</p>
+                <p className="text-[12px] text-slate-500">{one.age === "not due" ? "Not late" : `${one.age} days late`}</p>
                 <p className={`mt-0.5 text-base font-semibold tabular-nums ${one.age === "over 90" && one.amount ? "text-rose-700" : "text-slate-900"}`}>
                   {one.amount ? shortPeso(one.amount) : "—"}
                 </p>

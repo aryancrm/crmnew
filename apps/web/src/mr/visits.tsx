@@ -1,4 +1,4 @@
-// The field's visits (SEFMED's Visits, docs/PLAN.md 22), on the CRM's own visits: tabs KOLs ·
+// The field's visits (SEFMED's Visits, docs/PLAN.md 22), on the CRM's own visits: tabs All · KOLs ·
 // Hospitals · KBLs, a day or a month, the state (New, At the place, Closed, Skipped, Missed) with
 // counts; each card opens the visit. A MedRep adds visits (on the day itself with why); a team lead
 // picks one of the team or everyone (the team switch narrows it), the head and the CEO the same.
@@ -10,12 +10,17 @@ import { Building2, ChevronLeft, ChevronRight, Plus, Stethoscope, Store } from "
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, PageState, Tabs, peso } from "../ui";
 import { AddVisitsDialog } from "./plan";
-import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMrMe } from "./parts";
+import { useMe } from "../auth";
+import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
 import { EmptyState } from "../no-results";
 
+/** All kinds first, then the three. */
+type KindTab = ClientKind | "all";
+const KIND_TAB_KEYS: KindTab[] = ["all", ...CLIENT_KINDS];
 /** Each kind's line and icon on its card (27 Nov). */
 const KIND_SUB: Record<ClientKind, string> = {
   doctor: "Doctors you call on",
@@ -31,13 +36,21 @@ const KIND_ICON: Record<ClientKind, { icon: typeof Plus; tone: string }> = {
 export function MrVisitsPage() {
   const [params, setParams] = useSearchParams();
   const mr = useMrMe();
-  const kind = (params.get("kind") as ClientKind) ?? "doctor";
+  const me = useMe().data;
+  // Opens on every kind together (28 Nov, the flow): the Home's "Visits closed", a person's row in
+  // Field this month, Team today's Call Champion and a MedRep's own "Visits · N today" each count
+  // every kind, and the list opened on the doctors only (2 of 3 on the copy). KOLs, Hospitals and
+  // KBLs are a press away.
+  const asked = params.get("kind");
+  const kind: KindTab = KIND_TAB_KEYS.includes(asked as KindTab) ? (asked as KindTab) : "all";
   const month = params.get("month");
   const day = params.get("day");
   const person = params.get("person");
   const [state, setState] = useState<VisitState | "all">("all");
   const [adding, setAdding] = useState(false);
   const unit = useTeamUnit();
+  // Each person after their HQ (Aryan's phase 5, PLAN 269).
+  const { named } = useHqNames();
   const query = useQuery({
     queryKey: ["mr", "visits", kind, month, day, person, unit],
     queryFn: () =>
@@ -51,23 +64,23 @@ export function MrVisitsPage() {
     for (const [key, value] of Object.entries(next)) if (value === null) out.delete(key); else out.set(key, value);
     setParams(out, { replace: true });
   };
+  // The page's title is the menu's word for it (29 Nov, the walk: "Visits" under "My doctor calls"):
+  // one's own "My visits" (an Rx CHC's too since 29 Nov: Aryan, "a call is a phone call"), the
+  // team's "Team visits".
+  const own = useMenuLabel("/visits", "My visits");
+  const team = useMenuLabel("/visits?person=all", "Team visits");
   const data = query.data;
   if (!data) return <PageState query={query} what="the visits" />;
   const shown = data.rows.filter((one) => state === "all" || stateOf(one) === state);
+  const mine = data.person?.id === me?.id;
+  const title = mine ? own : data.person ? "Visits" : team;
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   const thisDay = data.day ?? data.today;
   return (
     <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
-        title="Visits"
-        sub={
-          <>
-            {`${data.person ? data.person.name : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
-            <span className="mt-0.5 block text-[13px] text-slate-500">
-              The calls planned, made and closed, for a day or the whole month.
-            </span>
-          </>
-        }
+        title={title}
+        sub={`${data.person ? named(data.person.id, data.person.name) : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
         actions={
           data.can.work && (
             // Black, as Create New Order (Aryan, 27 Nov).
@@ -81,32 +94,17 @@ export function MrVisitsPage() {
           )
         }
       />
-      {/* Three white cards, apart (Aryan, 27 Nov): the name, a short line under it, its picture on
-          the right; the picked one outlined in blue. */}
-      <div role="tablist" aria-label="Who the visits are to" className="grid gap-3 sm:grid-cols-3">
-        {CLIENT_KINDS.map((one) => (
+      {/* Four on a phone's width without breaking a word: each keeps to one line (28 Nov). */}
+      <div className="flex rounded-full bg-sky-600 p-1">
+        {KIND_TAB_KEYS.map((one) => (
           <button
             key={one}
             type="button"
-            role="tab"
-            aria-selected={kind === one}
-            onClick={() => set({ kind: one })}
-            className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors ${
-              kind === one ? "border-transparent ring-2 ring-brand" : "border-slate-200 hover:border-slate-300"
-            }`}
+            onClick={() => set({ kind: one === "all" ? null : one })}
+            className={`flex-1 rounded-full px-2 py-2 text-[13px] font-bold whitespace-nowrap sm:px-3 sm:text-sm ${kind === one ? "bg-white text-sky-800" : "text-white"}`}
           >
-            <span className="min-w-0">
-              <span className="block text-[15px] font-medium text-slate-900">{KIND_TABS[one]}</span>
-              <span className="block truncate text-[12px] font-medium text-slate-500">{KIND_SUB[one]}</span>
-            </span>
-            {(() => {
-              const { icon: Icon, tone } = KIND_ICON[one];
-              return (
-                <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${tone}`}>
-                  <Icon className="size-5" strokeWidth={1.8} />
-                </span>
-              );
-            })()}
+            {one === "all" ? "All" : KIND_TABS[one]}{" "}
+            <span className="text-xs opacity-70">({one === "all" ? data.counts.doctor + data.counts.hospital + data.counts.firm : data.counts[one]})</span>
           </button>
         ))}
       </div>
@@ -136,12 +134,12 @@ export function MrVisitsPage() {
             <option value="">{mr.data?.access === "viewer" ? "Everyone" : "Mine"}</option>
             <option value="all">Everyone</option>
             {data.people.map((one) => (
-              <option key={one.id} value={one.id}>{one.name}</option>
+              <option key={one.id} value={one.id}>{named(one.id, one.name)}</option>
             ))}
           </select>
         )}
       </div>
-      {!data.person && <TeamSwitch />}
+      {!data.person && <TeamSwitch field />}
       <Tabs<VisitState | "all">
         value={state}
         onChange={setState}
@@ -168,7 +166,7 @@ export function MrVisitsPage() {
                   <span className="shrink-0">{dayWords(one.day)}</span>
                 </span>
                 {(!data.person || data.person.id !== one.person.id) && (
-                  <span className="block text-xs text-slate-500">Emp name: {one.person.name}</span>
+                  <span className="block text-xs text-slate-500">{named(one.person.id, one.person.name)}</span>
                 )}
                 {one.unplanned && <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">Added on the day</span>}
                 {one.booked > 0 && <span className="mt-1 ml-1 inline-block rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800">{peso(one.booked)} ordered</span>}
@@ -180,7 +178,8 @@ export function MrVisitsPage() {
       </ul>
       {shown.length === 0 && (
         <div className={CARD}>
-          <EmptyState title={<>No {KIND_TABS[kind]} visits here.</>}>
+          {/* "No visits to hospitals here." (29 Nov, the walk: "No Hospitals visits here.") */}
+          <EmptyState title={kind === "all" ? "No visits here." : `No visits to ${KIND_TABS[kind] === "Hospitals" ? "hospitals" : KIND_TABS[kind]} here.`}>
             Visits on this day or month show here. Try another state or day.{" "}
             {data.can.work && (
               <button type="button" className="font-semibold text-sky-700" onClick={() => setAdding(true)}>Add a visit</button>
@@ -188,7 +187,7 @@ export function MrVisitsPage() {
           </EmptyState>
         </div>
       )}
-      {adding && <AddVisitsDialog day={data.day && data.day >= data.today ? data.day : data.today} kind={params.get("kind") ? kind : undefined} onClose={() => setAdding(false)} />}
+      {adding && <AddVisitsDialog day={data.day && data.day >= data.today ? data.day : data.today} kind={kind === "all" ? undefined : kind} onClose={() => setAdding(false)} />}
     </div>
   );
 }

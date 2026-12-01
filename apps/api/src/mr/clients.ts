@@ -11,14 +11,20 @@ import { owedOf, seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { FIELD_READ_ROLES, LEAD_ROLES, lookedAfterBy } from "../field/visits";
 import { moneyOf } from "../finance/service";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import type { Me } from "../types";
 import { leadOf, mayDecideFor, mustUse, mustWork, textArray, words } from "./access";
 import { clientFrom, clientJson } from "./cards";
+import { notOnlineDesk } from "./team";
 import { customerOrders, lastVisits } from "./visits";
 import { notify } from "../notify/service";
+import { customerCalls } from "../calls/service";
+import { countBothOrders } from "../rx/doctors";
+import { inForce } from "../org/service";
+import { hqOf } from "../team/hq-name";
+import { TIER_VISITS } from "./tiers";
 import {
   CATEGORIES,
   CLIENT_KINDS,
@@ -45,6 +51,27 @@ const kindsOf = (kind: ClientTab): SQL =>
           : sql`('hospital')`;
 const offList = sql`coalesce(f.off_list, false)`;
 
+/** A person's own customers (alias c; inside `team(me)`): a MedRep's are the field's (added,
+ *  their area, their seats') and the customer list's (their PAP cases, their B2B accounts), so the
+ *  one list leaves nobody out. */
+const mineOf = (me: Me, today: string): SQL =>
+  me.role === "medrep"
+    ? sql`(${lookedAfterBy(sql`${me.id}`, today)} or ${seen(me)})`
+    : sql`${lookedAfterBy(sql`${me.id}`, today)}`;
+
+/** How many doctors, hospitals and drugstores or distributors are on a person's own tabs of All my
+ *  customers. My day's tiles show these, so each tile's number is the list it opens (29 Nov, the
+ *  walk: KOLs said 7 doctors over a page that listed another number). */
+export async function myKindCounts(db: Runner, me: Me): Promise<{ doctors: number; hospitals: number; firms: number }> {
+  const [found] = await rows<{ doctors: number; hospitals: number; firms: number }>(
+    db,
+    sql`${team(me)} select count(*) filter (where c.kind = 'doctor')::int as doctors, count(*) filter (where c.kind = 'hospital')::int as hospitals,
+        count(*) filter (where c.kind in ('drugstore', 'distributor'))::int as firms
+      ${clientFrom} where c.active and c.kind in ${kindsOf("all")} and not ${offList} and ${mineOf(me, todayManila())}`,
+  );
+  return found ?? { doctors: 0, hospitals: 0, firms: 0 };
+}
+
 /** The customers in a tab: mine (those I look after) or my team's (a lead's; everyone's for the
  *  CEO, Management and the Admin). */
 export async function clientList(
@@ -66,16 +93,15 @@ export async function clientList(
   const match = find
     ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.city, '')) like ${`%${find}%`}
         or lower(coalesce(c.code, '')) like ${`%${find}%`} or lower(coalesce(c.specialty, '')) like ${`%${find}%`}
+        -- A doctor by his PRC number too (29 Nov: the cards show it).
+        or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`})
         ${digits.length >= 4 ? sql`or regexp_replace(regexp_replace(coalesce(c.phone, ''), '[^0-9]', '', 'g'), '^(63|0)', '') like ${`%${digits}%`}` : sql``}
         or exists (select 1 from customer h where h.id = c.works_at and lower(h.name) like ${`%${find}%`}))`
     : sql``;
-  // A MedRep's own: the field's (added, their area, their seats') and the customer list's (their
-  // PAP cases, their B2B accounts), so the one list leaves nobody out.
-  const mine =
-    me.role === "medrep"
-      ? sql`(${lookedAfterBy(sql`${me.id}`, today)} or ${seen(me)})`
-      : sql`${lookedAfterBy(sql`${me.id}`, today)}`;
-  const theirs = everyone ? sql`true` : seen(me);
+  const mine = mineOf(me, today);
+  // The team's are the field's: not the Online desk's patients (PLAN 32; 28 Nov, the walk: Team
+  // today's Customers counted Mary Jane's Online desk patient).
+  const theirs = sql`${everyone ? sql`true` : seen(me)} and ${notOnlineDesk}`;
   const monthStart = `${today.slice(0, 7)}-01`;
   const [found, counts] = await Promise.all([
     rows<{ row: ClientList["rows"][number] }>(
@@ -85,11 +111,21 @@ export async function clientList(
           'nextVisit', (select to_char(min(v.day), 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'planned' and v.day >= ${today}::date),
           'visitsThisMonth', (select count(*) from visit v where v.customer_id = c.id and v.status = 'done' and v.day >= ${monthStart}::date),
           'patient', c.kind = 'patient',
-          'orders', (select count(*)::int from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled')),
-          'lastOrderAt', ${iso("(select max(o.created_at) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))")},
+          -- The orders as the customer list and the customer's page count them (29 Nov, C2): their own
+          -- here and in Zoho, a doctor's patients' orders beside them, and his last order counting
+          -- both (Aryan's "count both", 28 Nov), through B's one helper (rx/doctors.ts).
+          'orders', coalesce(ob.own, 0), 'sent', coalesce(ob.sent, 0),
+          'lastOrderAt', ${iso("ob.last_at")},
+          'prc', case when c.kind = 'doctor' then nullif(trim(c.licence_no), '') end,
+          -- A patient already with PAP (an open guarantee-letter case): no second hand-over.
+          'papOpen', c.kind = 'patient' and exists (select 1 from lead l where l.customer_id = c.id and l.road = 'gl' and l.state = 'open'),
           'owed', ${owedOf(today)})
           || case when c.kind = 'patient' then jsonb_build_object('detail', 'Patient', 'assignedTo', null) else '{}'::jsonb end as row
-        ${clientFrom} where c.active and c.kind in ${kindsOf(kind)} and not ${offList}
+        ${clientFrom}
+          left join (select x.cid, count(*) filter (where not x.sent)::int as own, count(*) filter (where x.sent)::int as sent, max(x.at) as last_at
+            from ${countBothOrders(sql`select c.id from customer c where c.active and c.kind in ${kindsOf(kind)} and ${scope === "mine" ? mine : theirs}`)} x
+            group by x.cid) ob on ob.cid = c.id
+        where c.active and c.kind in ${kindsOf(kind)} and not ${offList}
           and ${scope === "mine" ? mine : theirs} ${match}
         order by c.name limit 401`,
     ),
@@ -105,7 +141,7 @@ export async function clientList(
     counts: counts[0] ?? { mine: 0, team: 0 },
     rows: found.slice(0, 400).map((one) => one.row),
     more: found.length > 400,
-    can: { add: access !== "viewer" && !me.viewedBy, team: teamOk },
+    can: { add: access !== "viewer" && !lookingOnly(me), team: teamOk },
   };
 }
 
@@ -129,10 +165,20 @@ export async function clientsIn(
     sql`${team(me)} select (${clientJson})::jsonb || jsonb_build_object(
         'lastVisit', (select to_char(max(v.day), 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'done'),
         'nextVisit', (select to_char(min(v.day), 'YYYY-MM-DD') from visit v where v.customer_id = c.id and v.status = 'planned' and v.day >= ${today}::date),
-        'visitsThisMonth', 0) as row
+        -- The person's own visits closed this month, as My doctors and the route count them (29 Nov:
+        -- it was always 0, so the picker could not say "1/4 visits").
+        'visitsThisMonth', (select count(*) from visit v where v.customer_id = c.id and v.person_id = ${me.id} and v.status = 'done'
+          and v.day >= ${`${today.slice(0, 7)}-01`}::date)) as row
       ${clientFrom} where c.active and c.kind in ${kindsOf(kind)} and not ${offList} and ${seen(me)}
         ${cities.length ? sql`and ${TOWN_KEY} in (${sql.join(cities.map((one) => sql`${one}`), sql`, `)})` : sql``}
-        ${find ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`})` : sql``}
+        ${
+          // A doctor by his PRC number too, as All my customers finds him (29 Nov: typed before adding
+          // him as a new doctor, the one already on the list shows).
+          find
+            ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`}
+                or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`}))`
+            : sql``
+        }
       order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit 300`,
   );
   return found.map((one) => one.row);
@@ -179,14 +225,33 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
       ${clientFrom} where c.id = ${id}`,
   );
   if (!found) throw new Refusal(404, "not_found", "No such customer.");
-  const [history, orders, owed, calls] = await Promise.all([
+  const today = todayManila();
+  const [history, orders, owed, calls, phone, tiers] = await Promise.all([
     lastVisits(db, id),
     customerOrders(db, id, 10),
     moneyOf(db, [id]),
     rows<{ n: number }>(db, sql`select count(*)::int as n from visit where customer_id = ${id} and status = 'done'`),
+    // The phone calls logged on this customer count as calls too (29 Nov, C2: calls/service.ts).
+    customerCalls(db, me, id),
+    // A doctor's tier on each Rx CHC list holding him: it decides his visits a month (29 Nov,
+    // decision 10), with what the list's holder closed this month (as My doctors counts it).
+    known.kind === "doctor"
+      ? rows<{ seatId: number; tier: 1 | 2 | 3; area: string | null; person: string | null; done: number; mine: boolean }>(
+          db,
+          sql`select l.seat_id::int as "seatId", l.tier::int as tier, a.name as area, hp.name as person,
+              (select count(*)::int from visit v where v.customer_id = ${id} and v.person_id = hp.id and v.status = 'done'
+                and v.day >= ${`${today.slice(0, 7)}-01`}::date) as done,
+              exists (select 1 from seat_holder h where h.seat_id = l.seat_id and h.person_id = ${me.id} and ${inForce("h", today)}) as mine
+            from doctor_list l join seat s on s.id = l.seat_id left join area a on a.id = s.area_id
+              left join lateral (select p.id, p.name from seat_holder h join person p on p.id = h.person_id
+                where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", today)} order by h.starts_on desc, h.id desc limit 1) hp on true
+            where l.customer_id = ${id} and l.ended_at is null
+            order by 6 desc, l.tier, l.seat_id`,
+        )
+      : Promise.resolve([]),
   ]);
-  const member = (access === "mr" || access === "lead") && !me.viewedBy;
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const member = (access === "mr" || access === "lead") && !lookingOnly(me);
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   const money = owed.get(id);
   const client = found.row;
   return {
@@ -194,14 +259,16 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
     history,
     orders,
     owed: { total: money?.owed ?? 0, overdue: money?.overdue ?? 0 },
-    calls: calls[0]?.n ?? 0,
+    calls: (calls[0]?.n ?? 0) + phone.count,
+    phoneCalls: phone.count,
+    tiers: tiers.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.person) : null, visits: TIER_VISITS[one.tier] })),
     can: {
-      profile: member || (lead && !me.viewedBy),
-      category: lead && !me.viewedBy,
+      profile: member || (lead && !lookingOnly(me)),
+      category: lead && !lookingOnly(me),
       visit: member && client.active && !client.offList,
       order: member && client.active,
       askOff: member && known.mine && !client.offList && !client.offAsked,
-      answerOff: lead && !me.viewedBy && Boolean(client.offAsked),
+      answerOff: lead && !lookingOnly(me) && Boolean(client.offAsked),
     },
   };
 }
@@ -209,7 +276,7 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
 /** Saves a customer's field profile; the category (the visit class A–D) by a team lead (or
  *  Management, the Admin), as the field has always set it. */
 export async function saveProfile(db: Database, me: Me, id: number, input: Partial<FieldProfile>): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   await mustUse(db, me);
   if (me.role === "ceo") throw new Refusal(403, "not_allowed", "The CEO reads the field; the team edits it.");
   const known = await seenCustomer(db, me, id);
@@ -233,7 +300,7 @@ export async function saveProfile(db: Database, me: Me, id: number, input: Parti
     if (!firm) throw new Refusal(400, "invalid", "Pick the firm from the list.", "firmId");
     firmId = firm.id;
   }
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   if (input.category !== undefined && input.category !== null) {
     const category = String(input.category).toUpperCase();
     if (!(CATEGORIES as readonly string[]).includes(category) || category === "E")
@@ -316,6 +383,13 @@ export async function offRequests(db: Database, me: Me) {
         and ${FIELD_READ_ROLES.includes(me.role) ? sql`true` : sql`p.id in (select id from team)`}
       order by f.off_asked_at`,
   );
+}
+
+/** The phone calls logged on a customer, for its Call history beside the visits (29 Nov). */
+export async function phoneHistory(db: Database, me: Me, id: number) {
+  await mustUse(db, me);
+  await seenCustomer(db, me, id);
+  return (await customerCalls(db, me, id)).rows;
 }
 
 /** The whole visit history of a customer (SEFMED's Call history), newest first. */

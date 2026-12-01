@@ -5,6 +5,7 @@ import { countQueries, type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
+import { seedPapRep } from "./seed-team";
 import { shelfBack, shelfUp, ticked } from "../testing/approve";
 import type {
   Catalogue,
@@ -14,8 +15,10 @@ import type {
   OrderBoard,
   OrderDashboard,
   OrderDetail,
+  OrderHistory,
   OrderList,
   OrderRow,
+  OrderUsual,
   TargetList,
 } from "../types";
 
@@ -63,6 +66,13 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
+  // A PAP MedRep (Paula), who writes the letters, and a second person in Management (Mila), who takes
+  // an order over (the Admin does neither as itself, PLAN 35).
+  expect(await seedPapRep(db, PASSWORD)).toBe(true);
+  await db.execute(
+    sql`insert into person (name, email, role, title, password_hash)
+      select 'Mila', 'mila@2mg.test', 'management', 'Operations management', password_hash from person where email = 'sarla@2mg.test'`,
+  );
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of [
     "ryan",
@@ -74,6 +84,8 @@ beforeAll(async () => {
     "naresh",
     "marco",
     "admin",
+    "paula",
+    "mila",
   ]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
@@ -132,9 +144,9 @@ describe("placing an order", () => {
     expect(detail.stages[0]).toMatchObject({ key: "created" });
     expect(detail.stages[0]?.at).not.toBeNull();
     expect(detail.stages[1]?.at).toBeNull();
-    // The customer pays in advance and no proof is attached yet: Management is told; and it
-    // reads the MedRep's note.
-    expect(detail.findings.map((finding) => finding.kind)).toEqual(["note", "papers"]);
+    // The customer pays in advance and no proof is attached yet: Management is told. The customer
+    // remarks are on the order as written, no finding (29 Nov, R5).
+    expect(detail.findings.map((finding) => finding.kind)).toEqual(["papers"]);
     // Ryan may not approve his own order; Management may.
     expect(detail.can.approve).toBe(false);
     expect((await order("sarla", made.body.id)).can).toMatchObject({
@@ -206,12 +218,16 @@ describe("placing an order", () => {
     ).toBe(400);
   });
 
-  it("Management places no orders (19 Nov); the Admin's own order waits for Management too (22 Nov)", async () => {
-    // Management checks and approves orders; it doesn't raise them (Aryan, 19 Nov).
+  it("Management and the Admin place no orders (19 Nov; PLAN 35); a lead's order for his MedRep waits for Management", async () => {
+    // Management checks and approves orders; it doesn't raise them (Aryan, 19 Nov). The Admin places
+    // one only by acting through a seller's account (PLAN 35).
     expect((await post("sarla", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
-    const made = await place("admin", { customerId: hospital, items: [line()] });
+    expect((await post("admin", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const made = await place("daniel", { customerId: hospital, items: [line()], medrepId: ryan?.id });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
     const detail = await order("sarla", made.body.id);
-    expect(detail.order).toMatchObject({ status: "pending_approval", raisedBy: "Admin", medrep: "Ryan" });
+    expect(detail.order).toMatchObject({ status: "pending_approval", raisedBy: "Daniel", medrep: "Ryan" });
     expect((await queue("sarla")).some((row) => row.id === made.body.id)).toBe(true);
   });
 
@@ -269,10 +285,11 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
     const noPo = await place("ryan", { customerId: hospital, items: [line()], type: "no_po" });
     detail = await order("ryan", noPo.body.id);
     expect(detail.paperList.find((row) => row.kind === "po")?.needed).toBe(false);
-    // A patient's type for a hospital: an order for one patient, their prescription and ID asked.
+    // A patient's type for a hospital: an order for one patient, their prescription and ID asked;
+    // the patient's price (29 Nov, decision 11).
     const forPatient = await place("ryan", {
       customerId: hospital,
-      items: [line()],
+      items: [line({ priceKind: "patient" })],
       type: "patient",
       patientName: "Lito Ramos",
     });
@@ -304,26 +321,38 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
   });
 });
 
-describe("a guarantee letter's amount (Aryan, 19 Nov)", () => {
-  it("is written when the letter is in, by the order's MedRep, Management or Finance", async () => {
-    const gl = { customerId: hospital, items: [line()], type: "gl", patientName: "Lito Ramos", source: "DSWD" };
+describe("a guarantee letter's amount (Aryan, 19 Nov; only PAP writes it, 29 Nov)", () => {
+  it("is written when the letter is in, by PAP, never the Admin as itself (PLAN 35); the order's MedRep sees it", async () => {
+    // A guarantee letter's order is a patient's: the patient's price (29 Nov, decision 11).
+    const gl = { customerId: hospital, items: [line({ priceKind: "patient" })], type: "gl", patientName: "Lito Ramos", source: "DSWD" };
     // A seller doesn't place it himself: a guarantee letter is PAP's work (22 Nov), and the server
-    // says so as the form does. (Here the Admin places it for him, so the letter's amount is tried.)
+    // says so as the form does. Nor the Admin as itself (PLAN 35).
     expect((await place("ryan", gl)).status).toBe(403);
     const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
-    const made = await place("admin", { ...gl, medrepId: ryan?.id });
+    expect((await place("admin", { ...gl, medrepId: ryan?.id })).status).toBe(403);
+    // PAP raises it from its case: here a plain order made into Paula's letter order.
+    const made = await place("ryan", { customerId: hospital, items: [line()] });
     expect(made.status, JSON.stringify(made.body)).toBe(200);
     const id = made.body.id;
+    await db.execute(
+      sql`update sales_order set order_type = 'gl', patient_name = 'Lito Ramos', source = 'DSWD',
+        raised_by = (select id from person where email = 'paula@2mg.test') where id = ${id}`,
+    );
     expect((await order("ryan", id)).order.glAmount).toBeNull();
     expect((await post("jane", `/api/orders/${id}/gl`, { amount: 100 })).status).not.toBe(200);
-    const wrote = await post("ryan", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
+    // The seller sees it and can't change it (decision 12, 29 Nov: it was his to write).
+    expect((await post("ryan", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 })).status).toBe(403);
+    expect((await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 })).status).toBe(403);
+    const wrote = await post("paula", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
     const detail = await order("fiona", id);
-    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Ryan" });
+    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Paula" });
     expect(detail.events.some((event) => event.message.includes("DSWD-2026-0042"))).toBe(true);
     // Not on another kind of order.
     const other = await place("ryan", { customerId: hospital, items: [line()], type: "no_po" });
-    expect((await post("ryan", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
+    // Even one PAP raised (it reads it): no letter on a no-PO order.
+    await db.execute(sql`update sales_order set raised_by = (select id from person where email = 'paula@2mg.test') where id = ${other.body.id}`);
+    expect((await post("paula", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
   });
 });
 
@@ -358,7 +387,7 @@ describe("what Management does with an order", () => {
     detail = await order("sarla", id);
     expect(detail.order.status).toBe("finance_check");
     expect(detail.order.approvedBy).toBe("Sarla");
-    expect(detail.events.some((event) => event.message === "Customer & licence: approved by Sarla.")).toBe(true);
+    expect(detail.events.some((event) => event.message === "Customer & papers: approved by Sarla.")).toBe(true);
     // Gone on: nothing left to approve here.
     expect((await post("sarla", `/api/orders/${id}/checks/price`, {})).status).toBe(409);
     // Undone: back with Management, its checks looked at afresh.
@@ -411,6 +440,8 @@ describe("what Management does with an order", () => {
     const back = await order("ryan", made.body.id);
     expect(back.order).toMatchObject({ status: "draft", flagReason: "Wrong delivery address" });
     expect(back.can.resubmit).toBe(true);
+    const placedAt = back.order.submittedAt;
+    expect(placedAt).toBeTruthy();
     expect(back.order).toMatchObject({
       sentBackCount: 1,
       sentBackReason: "Wrong delivery address",
@@ -430,6 +461,8 @@ describe("what Management does with an order", () => {
       flagReason: null,
       sentBackReason: "Wrong delivery address",
       reply: "The address is right: their new branch",
+      // The first placed time stays (29 Nov, the walk: a send-again moved "Placed" and the day's count).
+      submittedAt: placedAt,
     });
     // Management sees both on the card.
     const card = (await read<OrderBoard>("sarla", "/api/orders/board")).cards.find(
@@ -471,6 +504,8 @@ describe("what Management does with an order", () => {
     expect(after.order).toMatchObject({
       status: "pending_approval",
       reply: "Lowered to 4 as they asked",
+      // Fixed and sent again, it keeps the day it was first placed (29 Nov).
+      submittedAt: before.order.submittedAt,
     });
     expect(after.items.map((item) => item.qty)).toEqual([4]);
     expect(after.order.total).toBe(4 * (before.items[0]?.unitPrice ?? 0));
@@ -592,20 +627,22 @@ describe("what Management does with an order", () => {
       );
     expect((await post("ryan", `/api/orders/${made.body.id}/handle`)).status).toBe(403);
     // Nobody has started on Management's common screen: nobody has it until someone says so.
-    expect((await card("admin"))?.handledBy).toBeNull();
+    expect((await card("sarla"))?.handledBy).toBeNull();
     expect((await post("sarla", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
-    expect((await card("admin"))?.handledBy).toBe("Sarla");
-    // Another takes it over; the one who no longer has it can't let it go for them.
-    expect((await post("admin", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
+    expect((await card("mila"))?.handledBy).toBe("Sarla");
+    // Another takes it over; the one who no longer has it can't let it go for them. Not the Admin as
+    // itself (PLAN 35).
+    expect((await post("admin", `/api/orders/${made.body.id}/handle`)).status).toBe(403);
+    expect((await post("mila", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
     expect(
       (await post("sarla", `/api/orders/${made.body.id}/handle`, { release: true })).status,
     ).toBe(200);
-    expect((await card("sarla"))?.handledBy).toBe("Admin");
+    expect((await card("sarla"))?.handledBy).toBe("Mila");
     const events = (await order("sarla", made.body.id)).events.map((one) => one.message);
     expect(events).toContain("Sarla is handling it.");
-    expect(events).toContain("Admin took it over from Sarla.");
+    expect(events).toContain("Mila took it over from Sarla.");
     expect(
-      (await post("admin", `/api/orders/${made.body.id}/handle`, { release: true })).status,
+      (await post("mila", `/api/orders/${made.body.id}/handle`, { release: true })).status,
     ).toBe(200);
     expect((await card("sarla"))?.handledBy).toBeNull();
     await act("sarla", made.body.id, "approve");
@@ -625,7 +662,14 @@ describe("what Management does with an order", () => {
       label: "Pending Management Approval",
     });
     expect(waiting?.leftAt).not.toBeNull();
-    expect(waiting?.minutes).toBeGreaterThanOrEqual(24);
+    // In office hours, as Speed counts a desk's time (29 Nov): the 25 minutes count as much of them as
+    // fell in office hours, whatever day the test runs.
+    const [office] = await rows<{ minutes: number }>(
+      db,
+      sql`select round(work_minutes(entered_at, left_at))::int as minutes from order_step
+        where order_id = ${made.body.id} and status = 'pending_approval'`,
+    );
+    expect(waiting?.minutes).toBe(office?.minutes);
     expect(next).toMatchObject({ leftAt: null });
     expect(next?.status).toBe(after.order.status);
     // The card's clock starts again at Finance.
@@ -912,6 +956,43 @@ describe("the MedRep's own view", () => {
     expect(detail.customer.lastOrderOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(detail.customer.inMyArea).toBe(true);
   });
+
+  // 29 Nov, the walk's flow ideas: a new order starts from the customer's last order (its terms,
+  // source and doctor) and lists the seller's own usual terms first; another desk reads nothing.
+  it("starts a new order from the customer's last order and the seller's usual terms", async () => {
+    const doctor = (await (
+      await post("sarla", "/api/customers", { kind: "doctor", name: "Dr. Usual Test", city: "Pasay", licenceNo: "0567099" })
+    ).json()) as { id: number };
+    const placed = await place("ryan", {
+      customerId: creditHospital,
+      items: [line()],
+      paymentTerm: "NET 45",
+      source: "Hospital PO",
+      doctorId: doctor?.id,
+    });
+    expect(placed.status).toBe(200);
+    const usual = await read<OrderUsual>("ryan", `/api/orders/usual?customerId=${creditHospital}`);
+    expect(usual.last).toMatchObject({
+      paymentTerm: "NET 45",
+      terms: "days",
+      source: "Hospital PO",
+      doctor: { id: doctor?.id, name: "Dr. Usual Test" },
+    });
+    expect(usual.myTerms).toContain("NET 45");
+    // The card names the doctor and the source.
+    const card = (await read<MyOrders>("ryan", "/api/orders/mine")).cards.find((item) => item.id === placed.body.id);
+    expect(card).toMatchObject({ doctor: "Dr. Usual Test", source: "Hospital PO" });
+    // A cancelled order is never the one a new order starts from.
+    await act("sarla", placed.body.id, "cancel", { reason: "Test: cancelled" });
+    const after = await read<OrderUsual>("ryan", `/api/orders/usual?customerId=${creditHospital}`);
+    expect(after.last?.code).not.toBe((await order("ryan", placed.body.id)).order.code);
+    // Someone who can't see the customer's orders reads no last order.
+    expect((await read<OrderUsual>("jane", `/api/orders/usual?customerId=${creditHospital}`)).last).toBeNull();
+    // The customer's orders on an order's page count the cancelled apart, as their page does (29 Nov).
+    const history = await read<OrderHistory>("ryan", `/api/orders/${placed.body.id}/history`);
+    expect(history.cancelledTotal).toBe(history.orders.filter((one) => one.status === "cancelled").length);
+    expect(history.cancelledTotal).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe("papers, the billing company, the doctor and order numbers", () => {
@@ -975,10 +1056,75 @@ describe("papers, the billing company, the doctor and order numbers", () => {
     expect((await get("sarla", `/api/papers/${paperId}`)).status).toBe(404);
   });
 
+  it("a business's papers on an order go on its own file too, and count on the next order", async () => {
+    const made = await place("ryan", { customerId: hospital, items: [line()] });
+    const before = await read<CustomerDetail>("ryan", `/api/customers/${hospital}`);
+    expect(before.papers.some((paper) => paper.kind === "lto_permit")).toBe(false);
+    const added = await upload("ryan", made.body.id, "lto_permit", png());
+    expect(added.status).toBe(200);
+    const paperId = ((await added.json()) as { id: number }).id;
+    // The PO stays with the order.
+    expect((await upload("ryan", made.body.id, "po", png())).status).toBe(200);
+
+    const after = await read<CustomerDetail>("ryan", `/api/customers/${hospital}`);
+    expect(after.papers.filter((paper) => paper.kind === "lto_permit")).toMatchObject([
+      { kindLabel: "LTO permit", name: "slip.png", by: "Ryan" },
+    ]);
+    expect(after.papers.some((paper) => paper.kind === ("po" as string))).toBe(false);
+    expect(after.missing).not.toContain("LTO permit");
+    // Its Files list it once, as theirs, with the order it came on.
+    const files = await read<{ files: { source: string; kind: string; record: string | null }[] }>(
+      "ryan",
+      `/api/customers/${hospital}/files`,
+    );
+    const lto = files.files.filter((file) => file.kind === "lto_permit");
+    expect(lto).toMatchObject([{ source: "customer", record: (await order("ryan", made.body.id)).order.code }]);
+    expect(files.files.some((file) => file.kind === "po" && file.source === "order")).toBe(true);
+    // The customer's file opens with the same bytes.
+    const theirs = after.papers.find((paper) => paper.kind === "lto_permit");
+    expect(new Uint8Array(await (await get("ryan", `/api/customer-papers/${theirs?.id}`)).arrayBuffer())).toHaveLength(11);
+
+    // The next order finds it on their file.
+    const next = await place("ryan", { customerId: hospital, items: [line()] });
+    expect((await order("ryan", next.body.id)).paperList.find((row) => row.kind === "lto_permit")).toMatchObject({
+      onFile: true,
+      onCustomer: true,
+    });
+
+    // Taken off the order as the wrong file: off their file too.
+    expect((await post("ryan", `/api/papers/${paperId}/remove`)).status).toBe(200);
+    const gone = await read<CustomerDetail>("ryan", `/api/customers/${hospital}`);
+    expect(gone.papers.some((paper) => paper.kind === "lto_permit")).toBe(false);
+  });
+
+  it("a patient's ID on their order goes on their file; a prescription is asked again", async () => {
+    const patient = (
+      (await (
+        await post("sarla", "/api/customers", {
+          kind: "patient",
+          name: "Lito Cruz",
+          phone: "0917 555 0177",
+          city: "Pasay",
+          paymentTerms: "cod",
+        })
+      ).json()) as { id: number }
+    ).id;
+    const made = await place("ryan", { customerId: patient, items: [line({ priceKind: "patient" })], type: "patient" });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect((await upload("ryan", made.body.id, "valid_id", png())).status).toBe(200);
+    expect((await upload("ryan", made.body.id, "prescription", png())).status).toBe(200);
+    const detail = await read<CustomerDetail>("ryan", `/api/customers/${patient}`);
+    expect(detail.papers.map((paper) => paper.kind).sort()).toEqual(["prescription", "valid_id"]);
+    const next = await place("ryan", { customerId: patient, items: [line({ priceKind: "patient" })], type: "patient" });
+    const list = (await order("ryan", next.body.id)).paperList;
+    expect(list.find((row) => row.kind === "valid_id")).toMatchObject({ onFile: true, onCustomer: true });
+    expect(list.find((row) => row.kind === "prescription")).toMatchObject({ onFile: false });
+  });
+
   it("bills as the company itself, keeps the doctor, and numbers orders one after another", async () => {
     const doctor = (
       (await (
-        await post("sarla", "/api/customers", { kind: "doctor", name: "Ana Reyes", city: "Pasay" })
+        await post("sarla", "/api/customers", { kind: "doctor", name: "Ana Reyes", city: "Pasay", licenceNo: "0567001" })
       ).json()) as { id: number }
     ).id;
     expect(

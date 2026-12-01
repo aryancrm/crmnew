@@ -11,12 +11,14 @@ import type {
   SpeedReport,
   TeamBoard,
 } from "@2mg/api/types";
+import { AGENCY_SHORT } from "@2mg/api/journey";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { counted, shortPeso } from "../ceo";
+import { counted, exactPeso, shortPeso } from "../ceo";
 import { StepCard, took } from "../desk/speed";
+import { type ReceivedDays, receivedRead } from "../finance/received";
 import { span } from "../orders/parts";
 import { count, dayLabel } from "../ui";
 import { Bars, Donut } from "./charts";
@@ -135,11 +137,14 @@ export function OrdersNowCard({
   to = "/orders",
   title = "Orders right now",
   head,
+  desks,
 }: {
   board: TeamBoard;
   to?: string;
   title?: string;
   head?: ReactNode;
+  /** Each desk's count opens its own orders (a head's Home, 28 Nov). */
+  desks?: Partial<Record<keyof TeamBoard["stagesNow"], string>>;
 }) {
   const now = board.stagesNow;
   return (
@@ -153,34 +158,53 @@ export function OrdersNowCard({
         label={head ? "Orders by where they stand" : "open"}
         middle={head ? "" : String(board.totals.waiting + board.totals.stopped)}
         slices={[
-          { label: "At Management", value: now.management, color: "#8b5cf6" },
-          { label: "With Finance", value: now.finance, color: "#f59e0b" },
-          { label: "Packing", value: now.dispatch, color: "#0ea5e9" },
-          { label: "On the road", value: now.road, color: "#14b8a6" },
-          { label: "On hold", value: now.held, color: "#f43f5e" },
-          { label: "Sent back", value: now.sentBack, color: "#fbbf24" },
+          { label: "At Management", value: now.management, color: "#8b5cf6", to: desks?.management },
+          { label: "With Finance", value: now.finance, color: "#f59e0b", to: desks?.finance },
+          { label: "Packing", value: now.dispatch, color: "#0ea5e9", to: desks?.dispatch },
+          { label: "On the road", value: now.road, color: "#14b8a6", to: desks?.road },
+          { label: "On hold", value: now.held, color: "#f43f5e", to: desks?.held },
+          { label: "Sent back", value: now.sentBack, color: "#fbbf24", to: desks?.sentBack },
         ]}
       />
       {/* The CEO's box: how long each desk takes, under where orders stand (Aryan, 19 Nov: no
           empty space under it; one story with the boxes beside it). */}
       {head && board.stepTimes.length > 0 && (
         <div className="mt-5 border-t border-slate-100 pt-4">
-          <div className="mb-2 text-xs font-semibold text-slate-600">Time at each desk · average, orders that moved on</div>
-          <Bars
-            rows={(["management", "finance", "dispatch", "road"] as const)
-              .map((step) => board.stepTimes.find((one) => one.step === step))
-              .filter((one): one is NonNullable<typeof one> => Boolean(one))
-              .map((one) => ({
-                key: one.step,
-                label: DESK_NAME[one.step],
-                sub: counted(one.orders, "order"),
-                value: Math.round(one.minutes),
-              }))}
-            format={(minutes) => (minutes < 1 ? "<1m" : span(minutes))}
-            color="bg-amber-500"
-          />
+          <div className="mb-2 text-xs font-semibold text-slate-600">Time at each desk · average in office hours, orders that moved on</div>
+          <DeskTimes board={board} />
         </div>
       )}
+    </GlanceCard>
+  );
+}
+
+/** How long each desk keeps an order, on average, of the orders that moved on in the days shown. */
+function DeskTimes({ board }: { board: TeamBoard }) {
+  return (
+    <Bars
+      rows={(["management", "finance", "dispatch", "road"] as const)
+        .map((step) => board.stepTimes.find((one) => one.step === step))
+        .filter((one): one is NonNullable<typeof one> => Boolean(one))
+        .map((one) => ({
+          key: one.step,
+          label: DESK_NAME[one.step],
+          sub: counted(one.orders, "order"),
+          value: Math.round(one.minutes),
+        }))}
+      format={(minutes) => (minutes < 1 ? "<1m" : span(minutes))}
+      color="bg-amber-500"
+    />
+  );
+}
+
+/** Time at each desk in a card of its own: Javed's Home has it in his Sales tab, the orders now in
+ *  their box at the top (28 Nov, the design); the CEO's Orders right now keeps it under its ring.
+ *  In office hours, each order once, as Speed counts (Aryan, 29 Nov): the road's on the clock. */
+export function DeskTimesCard({ board }: { board: TeamBoard }) {
+  if (board.stepTimes.length === 0) return null;
+  return (
+    <GlanceCard title="Time at each desk" note="average in office hours, as Speed · orders that moved on" to={`/speed?from=${board.from}&to=${board.to}`}>
+      <DeskTimes board={board} />
     </GlanceCard>
   );
 }
@@ -188,7 +212,7 @@ export function OrdersNowCard({
 export function MedicinesCard({ board }: { board: TeamBoard }) {
   const { shown, seeAll } = useSeeAll(board.topMedicines, 6);
   return (
-    <GlanceCard title="Medicines sold" note="Placed, by value" to="/medicines" seeAll={seeAll}>
+    <GlanceCard title="Medicines sold" note="Sold, by value without VAT" to="/medicines" seeAll={seeAll}>
       {board.topMedicines.length ? (
         <Bars
           rows={shown.map((one) => ({
@@ -504,7 +528,8 @@ export function ChannelSalesCard({
             label: row.code ? `${row.code} · ${row.name}` : row.name,
             sub: [
               row.head ?? "No head named",
-              more ? `${more.people} people · ${count(more.customers)} customers` : null,
+              // "1 person" (29 Nov: Javed's own line said "1 people").
+              more ? `${counted(more.people, "person", "people")} · ${counted(more.customers, "customer")}` : null,
               row.today ? `today ${shortPeso(row.today)}` : null,
               row.pct != null ? `${row.pct}% of ${shortPeso(row.target ?? 0)}` : "No target",
             ]
@@ -525,7 +550,7 @@ const _AGE: {
   label: string;
   color: string;
 }[] = [
-  { key: "current", label: "Not due yet", color: "bg-emerald-500" },
+  { key: "current", label: "Not late", color: "bg-emerald-500" },
   { key: "d30", label: "1–30 days late", color: "bg-amber-400" },
   { key: "d60", label: "31–60 days", color: "bg-orange-500" },
   { key: "d90", label: "61–90 days", color: "bg-rose-500" },
@@ -533,9 +558,27 @@ const _AGE: {
   { key: "onDelivery", label: "Due on delivery", color: "bg-sky-400" },
 ];
 
+/** A guarantee letter is one way of paying, like cash on delivery or paid in advance (Aryan, 29 Nov:
+ *  "why do you treat the guarantee letter so separately? It is just one way"): said as the way,
+ *  "Guarantee letter · PCSO", never as a figure or a sentence of its own. */
+export function letterWay(agency: string | null | undefined): string {
+  const name = agency?.trim() ? (AGENCY_SHORT[agency.trim().toLowerCase()] ?? agency.trim()) : null;
+  return name ? `Guarantee letter · ${name}` : "Guarantee letter";
+}
+
 /** What customers owe, big: how late it is and who owes most, from the same report as its page;
- *  cash on delivery not delivered yet is said apart, not in the total. */
-export function OwedCard() {
+ *  cash on delivery not delivered yet is said apart, not in the total. `apart` (the CEO's Home, 29
+ *  Nov): what else waits, named, by the one rule (finance/dues.ts): paid in advance and not checked
+ *  by Finance yet (not owed till then). The owed figure is one: a guarantee letter's money is in it
+ *  with no figure of its own, its patients' rows saying their way ("Guarantee letter · PCSO"). */
+export function OwedCard({
+  apart,
+}: {
+  apart?: {
+    awaitingCheck?: { amount: number; orders: number };
+    agency?: { amount: number; customers: { customerId: number; amount: number; agency: string | null }[] };
+  };
+} = {}) {
   // Added up on the server from the same invoices as the page (22 Nov: the card downloaded every
   // invoice, 800 KB, to show five names).
   const query = useQuery({
@@ -547,8 +590,11 @@ export function OwedCard() {
   const { shown, seeAll } = useSeeAll(customers, 5);
   if (!data) return null;
   const total = data.totals.owed;
+  // Whose rows are paid by a guarantee letter: the row says its way, nothing more.
+  const agencyOf = new Map((apart?.agency?.customers ?? []).map((one) => [one.customerId, one]));
+  const awaiting = apart?.awaitingCheck;
   const ages = [
-    { label: "Not due yet", color: "bg-emerald-500", amount: data.ages.notDue },
+    { label: "Not late", color: "bg-emerald-500", amount: data.ages.notDue },
     { label: "1–30 days late", color: "bg-amber-400", amount: data.ages.d30 },
     { label: "31–60 days", color: "bg-orange-500", amount: data.ages.d60 },
     { label: "Over 60 days", color: "bg-rose-600", amount: data.ages.older },
@@ -574,6 +620,12 @@ export function OwedCard() {
               <span className="font-normal text-sky-700">
                 {" "}
                 · cash on delivery to come {shortPeso(data.totals.onDelivery)}, apart
+              </span>
+            )}
+            {awaiting && awaiting.orders > 0 && (
+              <span className="font-normal text-sky-700" title={exactPeso(awaiting.amount)}>
+                {" "}
+                · paid in advance {shortPeso(awaiting.amount)}, Finance checking it, apart
               </span>
             )}
           </div>
@@ -618,7 +670,13 @@ export function OwedCard() {
                   {row.name}
                 </span>
                 <span className="block truncate text-[11px] text-slate-500">
-                  {[row.medrep, row.team, counted(row.invoices, "invoice")]
+                  {[
+                    row.medrep,
+                    row.team,
+                    // The way they pay, as any other way is said (29 Nov: one way, not a line apart).
+                    agencyOf.has(row.id) ? letterWay(agencyOf.get(row.id)?.agency) : null,
+                    counted(row.invoices, "invoice"),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -641,73 +699,123 @@ export function OwedCard() {
   );
 }
 
-/** The month's money in: how it came (bank, cash, check…) and day by day. */
-export function CollectedCard({ head, all = false }: { head?: ReactNode; all?: boolean }) {
+/** The days' money in drawn as bars: day by day, or month by month over more than two months of days
+ *  (a year picked would be 300 bars too thin to read). */
+export function collectedBars(byDay: PaymentList["byDay"]) {
+  const byMonth = byDay.length > 62;
+  const totals = new Map<string, number>();
+  for (const one of byDay) {
+    const key = byMonth ? one.day.slice(0, 7) : one.day;
+    totals.set(key, (totals.get(key) ?? 0) + one.amount);
+  }
+  return { byMonth, bars: [...totals].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, amount]) => ({ key, amount })) };
+}
+
+/** The money that came in over the days the Home picked (a month, or days), as Money received's
+ *  "Money in" counts it (29 Nov, R6: its bars held a customer's credit used and a letter's rest let
+ *  go beside its head's money in): its head, how it came, day by day, the payments newest first, and
+ *  what settled bills without money said apart. The days picked rule the whole card (R6: with Last
+ *  month its title, bars and payments stayed November's). Added up on the server, five payments
+ *  read (22 Nov: a card never downloads a whole list to show five); See all reads and opens every
+ *  payment of those days in the card, Open ↗ the same days on Money received. */
+export function CollectedCard({ head, days }: { head?: ReactNode; days: ReceivedDays }) {
+  const read = receivedRead(days);
+  const asked = days.range ? `from=${days.range.from}&to=${days.range.to}` : `month=${days.month}`;
   const query = useQuery({
-    queryKey: ["payments", "glance"],
-    queryFn: () => api<PaymentList>("/api/payments"),
+    queryKey: ["payments", "collected", asked],
+    queryFn: () => api<PaymentList>(`/api/payments?money=1&${asked}`),
+    placeholderData: (previous) => previous,
+  });
+  // Five payments, then See all: on the CEO's Home it stays as tall as Sales this month beside it
+  // (Aryan, 20 Nov: "it runs far down the page"); every one opens in place, or on Money received.
+  const [open, setOpen] = useState(false);
+  const every = useQuery({
+    queryKey: ["payments", "collected", asked, "all"],
+    queryFn: () => api<PaymentList>(`/api/payments?money=1&all=1&${asked}`),
+    enabled: open,
   });
   const data = query.data;
-  // Five payments, then See more: on the CEO's Home it stays as tall as Sales this month beside it
-  // (Aryan, 20 Nov: "it runs far down the page"); the whole list opens in place or on Payments.
-  const { shown, seeAll } = useSeeAll(data?.rows ?? [], 5);
   if (!data) return null;
-  const top = Math.max(1, ...data.byDay.map((one) => one.amount));
-  // Money only, as Finance's Home and Payments received count it.
-  const notMoney = data.byMethod
-    .filter((one) => ["points", "withholding", "credit", "deduction"].includes(one.method))
-    .reduce((sum, one) => sum + one.amount, 0);
+  const shown = open ? (every.data?.rows ?? data.rows) : data.rows.slice(0, 5);
+  const seeAll: SeeAll = { hidden: Math.max(0, data.total - 5), open, toggle: () => setOpen((now) => !now) };
+  const { bars, byMonth } = collectedBars(data.byDay);
+  const top = Math.max(1, ...bars.map((one) => one.amount));
+  const without = data.without ?? { n: 0, amount: 0 };
   return (
-    <GlanceCard title="Collected" note={data.monthLabel} to="/payments" seeAll={seeAll} head={head}>
+    <GlanceCard title="Collected" note={data.range?.label ?? data.monthLabel} to={read.page} seeAll={seeAll} head={head}>
       {!head && (
         <>
           <div className="text-3xl font-semibold tracking-tight text-emerald-700 tabular-nums">
-            {shortPeso(data.sum - notMoney)}
+            {shortPeso(data.sum)}
           </div>
           <div className="mb-3 text-xs text-slate-500">
             {counted(data.total, "payment")} received
           </div>
         </>
       )}
-      {data.byDay.length > 0 && (
+      {bars.length > 0 && (
         <div
           className="mb-4 flex h-16 items-end gap-1"
           role="img"
-          aria-label="Collected day by day"
+          aria-label={byMonth ? "Collected month by month" : "Collected day by day"}
         >
-          {data.byDay.map((one) => (
+          {bars.map((one) => (
             <span
-              key={one.day}
+              key={one.key}
               className="min-w-1 max-w-6 flex-1 rounded-t bg-emerald-400/80"
               style={{ height: `${Math.max(6, (one.amount / top) * 100)}%` }}
-              title={`${one.day}: ${shortPeso(one.amount)}`}
+              title={`${byMonth ? one.key : dayLabel(one.key)}: ${shortPeso(one.amount)}`}
             />
           ))}
         </div>
       )}
-      <Bars
-        rows={data.byMethod.map((one) => ({
-          key: one.method,
-          label: one.label,
-          sub: counted(one.count, "payment"),
-          value: one.amount,
-        }))}
-        color="bg-emerald-500"
-      />
+      {data.total ? (
+        <Bars
+          rows={data.byMethod.map((one) => ({
+            key: one.method,
+            label: one.label,
+            sub: counted(one.count, "payment"),
+            value: one.amount,
+          }))}
+          color="bg-emerald-500"
+        />
+      ) : (
+        <EmptyState small title="No money came in these days.">
+          The payments received show here, by how they came.
+        </EmptyState>
+      )}
+      {/* What settled bills without money (a customer's credit used, a letter's rest let go, tax
+          withheld, points): not collected, said apart with Money received's own words and tab. */}
+      {without.n > 0 && (
+        <Link
+          to={`${read.page}&tab=none`}
+          title={exactPeso(without.amount)}
+          className="mt-3 block text-[11px] text-slate-500 hover:text-emerald-700"
+        >
+          Without money, apart: {shortPeso(without.amount)} · {counted(without.n, "payment")} (a customer's
+          credit, a letter's rest let go, tax withheld, points)
+        </Link>
+      )}
       {shown.length > 0 && (
         <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
           {shown.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-3 py-2 text-[13px]">
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-slate-800">{row.customer}</span>
-                <span className="block text-[11px] text-slate-500">
-                  {dayLabel(row.paidOn)} · {row.methodLabel}
-                  {row.reference ? ` · ${row.reference}` : ""}
+            <li key={row.id}>
+              {/* The whole row opens its order, as Money received's rows do. */}
+              <Link
+                to={`/orders/${row.orderId}`}
+                className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-[13px] hover:bg-slate-50"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-slate-800">{row.customer}</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {dayLabel(row.paidOn)} · {row.orderCode} · {row.methodLabel}
+                    {row.reference ? ` · ${row.reference}` : ""}
+                  </span>
                 </span>
-              </span>
-              <span className="shrink-0 font-semibold tabular-nums text-emerald-700">
-                {shortPeso(row.amount)}
-              </span>
+                <span className="shrink-0 font-semibold tabular-nums text-emerald-700">
+                  {shortPeso(row.amount)}
+                </span>
+              </Link>
             </li>
           ))}
         </ul>

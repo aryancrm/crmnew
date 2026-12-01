@@ -38,16 +38,18 @@ const KIND_ICON = {
   direct: { icon: User, tone: "bg-emerald-50 text-emerald-700" },
 } as const;
 
-/** "9:41", "Yesterday", "Nov 12". */
+/** "9:41", "Yesterday", "Nov 12", on Manila's clock as the orders are (29 Nov, the walk: a phone
+ *  set to another country showed its own time beside orders in Manila time). */
+const MANILA = "Asia/Manila";
+const manilaDate = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: MANILA }).format(at);
 function when(iso: string): string {
   const at = new Date(iso);
-  const today = new Date();
-  const days = Math.floor(
-    (today.setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000,
+  const days = Math.round(
+    (Date.parse(`${manilaDate(new Date())}T00:00:00Z`) - Date.parse(`${manilaDate(at)}T00:00:00Z`)) / 86_400_000,
   );
-  if (days <= 0) return at.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+  if (days <= 0) return at.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: MANILA });
   if (days === 1) return "Yesterday";
-  return at.toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+  return at.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: MANILA });
 }
 
 /** The three boxes of Messages: what needs you, the news, and the conversations. */
@@ -73,6 +75,24 @@ export function MessagesPage() {
     queryFn: () => api<MessageThreads>("/api/messages"),
     refetchInterval: () => (document.visibilityState === "visible" ? 20_000 : false),
   });
+  // "/messages?to=<person>" (29 Nov: the top search sends a MedRep here to write to someone): their
+  // chat when there is one, else a new message to them, ready to type.
+  const toPerson = Number(params.get("to")) || null;
+  const [writeTo, setWriteTo] = useState<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the list is read for that person
+  useEffect(() => {
+    if (!toPerson || !list.data) return;
+    const chat = list.data.threads.find((thread) => thread.kind === "direct" && thread.withId === toPerson);
+    if (chat) {
+      navigate(`/messages/${chat.id}`, { replace: true });
+      return;
+    }
+    setWriteTo(toPerson);
+    setWriting(true);
+    const next = new URLSearchParams(params);
+    next.delete("to");
+    setParams(next, { replace: true });
+  }, [toPerson, list.data]);
   if (!list.data) return <PageState query={list} what="your messages" />;
   const words = find.trim().toLowerCase();
   const threads = list.data.threads.filter(
@@ -83,7 +103,9 @@ export function MessagesPage() {
   );
 
   return (
-    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-3.5rem)] md:-mx-8 md:-mb-10">
+    // On a phone the page ends above the bottom bar and its raised New order button (29 Nov, the
+    // walk: the reply box sat under the bar, and a tap on it opened Home, New order or Doctors).
+    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-8.5rem-env(safe-area-inset-bottom))] md:-mx-8 md:-mb-10 md:h-[calc(100dvh-3.5rem)]">
       <aside
         className={`flex w-full flex-col border-r border-slate-200 bg-white md:w-80 md:shrink-0 lg:w-96 ${id ? "hidden md:flex" : "flex"}`}
       >
@@ -153,7 +175,7 @@ export function MessagesPage() {
                 </button>
               ))}
             </div>
-            <ul className="min-h-0 flex-1 overflow-y-auto pb-24 md:pb-4">
+            <ul className="min-h-0 flex-1 overflow-y-auto pb-4">
               {threads.length === 0 && (
                 <li>
                   {list.data.threads.length ? (
@@ -188,7 +210,11 @@ export function MessagesPage() {
       </section>
       {writing && (
         <NewMessage
-          onClose={() => setWriting(false)}
+          to={writeTo}
+          onClose={() => {
+            setWriting(false);
+            setWriteTo(null);
+          }}
           onSent={(threadId) => {
             setWriting(false);
             navigate(`/messages/${threadId}`);
@@ -366,7 +392,7 @@ function ThreadView({ id }: { id: string }) {
                       ? "rounded-br-md bg-emerald-600 text-white"
                       : "rounded-bl-md bg-white text-slate-800"
                   }`}
-                  title={new Date(message.at).toLocaleString("en-PH")}
+                  title={new Date(message.at).toLocaleString("en-PH", { timeZone: MANILA })}
                 >
                   {message.body}
                   <span
@@ -420,9 +446,12 @@ function ThreadView({ id }: { id: string }) {
 type To = "person" | "unit" | "people" | "everyone";
 
 function NewMessage({
+  to: startTo = null,
   onClose,
   onSent,
 }: {
+  /** The person it starts addressed to ("/messages?to=<person>"). */
+  to?: number | null;
   onClose: () => void;
   onSent: (threadId: number) => void;
 }) {
@@ -432,7 +461,7 @@ function NewMessage({
     queryFn: () => api<MessageAddressBook>("/api/messages/people"),
   });
   const [to, setTo] = useState<To>("person");
-  const [personId, setPersonId] = useState("");
+  const [personId, setPersonId] = useState(startTo ? String(startTo) : "");
   const [unitId, setUnitId] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
   const [find, setFind] = useState("");

@@ -15,6 +15,7 @@ import { seedDemoFinance } from "../finance/seed";
 import { ensureCompanyTree, makeFirstAdmin } from "../first-admin";
 import { seedDemoAttendance } from "../hr/seed";
 import { seedDemoInventory } from "../inventory/seed";
+import { endDaysLeftOpen } from "../mr/day-end";
 import { seedModernTrade } from "../mt/seed";
 import { seedDemoOnline } from "../online/seed";
 import { seedDemoOrders } from "../orders/seed";
@@ -31,6 +32,7 @@ import { closeLocalAsks } from "../tenders/fetch-now";
 import { seedBidding, seedFound } from "../tenders/seed";
 import { seedDemoPast } from "../zoho/seed";
 import { seedOfficeStaff } from "../worklog/seed";
+import { runDataSteps } from "../db/data-steps";
 
 export type CompanyStart = {
   /** The first company (the server's own database): the environment's first Admin, the demo, the
@@ -58,6 +60,14 @@ const lockScores = (db: Database, start: CompanyStart) =>
     .then((locked) => locked && sayer(start.label)(`scores: ${locked} monthly cards locked`))
     .catch((error) => console.error("scores: couldn't lock the month", error));
 
+// A day left open ends by itself at midnight (Aryan, 29 Nov: "no telling anyone, it simply turns off
+// by itself at midnight"): a field day nobody stopped and a desk start left open, closed by this
+// timer with no one pressing anything; nobody is told.
+const endOpenDays = (db: Database, start: CompanyStart) =>
+  endDaysLeftOpen(db)
+    .then((ended) => (ended.fieldDays || ended.deskStarts) && sayer(start.label)(`days left open: ${ended.fieldDays} field days and ${ended.deskStarts} desk starts ended by themselves at midnight`))
+    .catch((error) => console.error("days left open: couldn't end them", error));
+
 // The CRM tells the right person what needs them (stuck orders, expiring licences and stock, late
 // customers, samples to count, the CEO's morning): only messages, each told once.
 const automate = (db: Database, start: CompanyStart) =>
@@ -84,6 +94,8 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
     if (stopped) say(`tender finder: ${stopped} Fetch now press(es) closed (their robot ended with the last API)`);
   }
   if (await ensureCompanyTree(db)) say("database: the company's tree made (one box per channel)");
+  // The data's one-time steps: what the local copy got, every server gets (Aryan, 29 Nov).
+  await runDataSteps(db, say);
 
   if (start.home && process.env.SEED_DEMO === "1") {
     const password = process.env.SEED_PASSWORD;
@@ -118,13 +130,15 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   await projectOrg(db);
   await fillOrderSeats(db);
   await lockScores(db, start);
+  await endOpenDays(db, start);
   void automate(db, start);
 }
 
-/** Every quarter of an hour: the tree, the month's scorecards, the planner's sizes, the messages. */
+/** Every quarter of an hour: the tree, the month's scorecards, the days left open, the planner's sizes, the messages. */
 export function companyTick(db: Database, start: CompanyStart): void {
   projectOrg(db).catch((error) => console.error("org: couldn't bring the tree up to date", error));
   void lockScores(db, start);
+  void endOpenDays(db, start);
   void freshen(db, start);
   void automate(db, start);
 }

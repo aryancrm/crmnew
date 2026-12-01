@@ -4,7 +4,7 @@
 import type { InventoryList, MedicineRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Megaphone, PackagePlus, Plus, Search, ShoppingCart } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { MedicineDialog, NewsDialog, ReceiveDialog } from "./dialogs";
@@ -22,6 +22,7 @@ import {
   Tabs,
 } from "../ui";
 import { NoResults } from "../no-results";
+import { medicineLabel } from "./names";
 
 type Show = "all" | "out" | "low" | "expiring" | "expired";
 
@@ -44,13 +45,26 @@ export function Inventory() {
   const show = (params.get("show") ?? "all") as Show;
   // One warehouse picked: only its column, and only what it holds.
   const place = Number(params.get("wh")) || 0;
-  const search = params.get("q") ?? "";
-  const set = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
+  // The box keeps what is typed and the address follows a moment later (29 Nov: read back from the
+  // address after every letter, a quick typist lost letters; Medicines & stock had the same).
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const set = (key: string, value: string) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the typed words start the timer
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search !== (params.get("q") ?? "")) set("q", search);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const data = query.data;
   const shown = useMemo(() => {
@@ -157,7 +171,7 @@ export function Inventory() {
           aria-label="Search a medicine"
           placeholder="Search a medicine"
           value={search}
-          onChange={(event) => set("q", event.target.value)}
+          onChange={(event) => setSearch(event.target.value)}
           className="field pl-10"
         />
       </div>
@@ -218,7 +232,7 @@ export function Inventory() {
                     className="font-semibold hover:text-brand"
                     onClick={(event) => event.stopPropagation()}
                   >
-                    {row.name} {row.strength}
+                    {medicineLabel(row.name, row.strength)}
                   </Link>
                   <div className="text-xs text-ink-2">
                     {row.code}
@@ -291,7 +305,7 @@ export function Inventory() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-semibold">
-                  {row.name} {row.strength}
+                  {medicineLabel(row.name, row.strength)}
                 </div>
                 <div className="text-xs text-ink-2">{row.pack ?? row.code}</div>
               </div>
@@ -341,7 +355,7 @@ export function Inventory() {
 
       <div className="text-[13px] text-ink-2">
         {shown.length === data.medicines.length
-          ? `${count(shown.length)} medicines`
+          ? `${count(shown.length)} ${shown.length === 1 ? "medicine" : "medicines"}`
           : `${count(shown.length)} of ${count(data.medicines.length)} medicines`}
       </div>
 

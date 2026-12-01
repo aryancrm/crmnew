@@ -11,7 +11,7 @@ import { type Database, rows } from "../db/index";
 import { EXPENSE_KINDS } from "../field/expenses";
 import { FIELD_READ_ROLES, LEAD_ROLES } from "../field/visits";
 import { bytesOf, type IncomingFile, keepFile } from "../files/store";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -71,7 +71,10 @@ export async function expenseMonth(
     ),
     rows<ExpenseMonth["heads"][number]>(
       db,
-      sql`select code, name, allowance, needs_bill as "needsBill", active from field_expense_head order by sort`,
+      // Offered to the one looking: "Country Mentor" is no MedRep's head (29 Nov, decision 14).
+      sql`select code, name, allowance, needs_bill as "needsBill", active,
+          (active and (for_medreps or ${me.role} <> 'medrep')) as offered
+        from field_expense_head order by sort`,
     ),
     access === "mr"
       ? Promise.resolve([] as { id: number; name: string }[])
@@ -87,7 +90,7 @@ export async function expenseMonth(
     personId === null
       ? Promise.resolve([] as { id: number; name: string }[])
       : rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
-    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management") : mayDecideFor(db, me, personId),
+    personId === null ? Promise.resolve(LEAD_ROLES.includes(me.role) || me.role === "management") : mayDecideFor(db, me, personId),
   ]);
   const rowsOut: ExpenseRow[] = found.map(({ kind, ...one }) => ({ ...one, headName: one.headName ?? KIND_NAMES[kind ?? ""] ?? "Other" }));
   const sum = (pick: (one: ExpenseRow) => number) => rowsOut.reduce((total, one) => total + pick(one), 0);
@@ -99,16 +102,19 @@ export async function expenseMonth(
     rows: rowsOut,
     totals: {
       generated: sum((one) => one.generated),
-      claimed: sum((one) => (one.status === "open" ? 0 : one.claimed)),
+      // A line the lead rejected (sent back) is no longer claimed: shown apart (29 Nov, the walk:
+      // "Claimed amount ₱350" counted ₱200 rejected). Put right and claimed again, it counts again.
+      claimed: sum((one) => (one.status === "pending" || one.status === "approved" ? one.claimed : 0)),
+      rejected: sum((one) => (one.status === "sent_back" ? one.claimed : 0)),
       approved: sum((one) => (one.status === "approved" ? (one.approved ?? 0) : 0)),
       waiting: sum((one) => (one.status === "pending" ? one.claimed : 0)),
     },
     people,
     allowances: WORK_TYPES.map((workType) => allowances.find((one) => one.workType === workType) ?? { workType, perDiem: 0, ta: 0 }),
     can: {
-      add: personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy,
-      decide: decide && !me.viewedBy && me.role !== "ceo",
-      setRates: RATE_ROLES.includes(me.role) && !me.viewedBy,
+      add: personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me),
+      decide: decide && !lookingOnly(me) && me.role !== "ceo",
+      setRates: RATE_ROLES.includes(me.role) && !lookingOnly(me),
     },
   };
 }
@@ -152,8 +158,10 @@ export async function addExpense(
   checkFile(file);
   const [head] = await rows<{ code: string; name: string; allowance: string | null; needsBill: boolean }>(
     db,
-    sql`select code, name, allowance, needs_bill as "needsBill" from field_expense_head where code = ${input.head} and active`,
+    sql`select code, name, allowance, needs_bill as "needsBill" from field_expense_head where code = ${input.head} and active
+      and (for_medreps or ${me.role} <> 'medrep')`,
   );
+  // A head the person isn't offered ("Country Mentor" for a MedRep, 29 Nov) is refused as none.
   if (!head) throw new Refusal(400, "invalid", "Pick the expense head.", "head");
   if (head.allowance) throw new Refusal(400, "invalid", `${head.name} comes with the day worked: claim it on its line.`, "head");
   if (head.needsBill && !file) throw new Refusal(400, "invalid", "Attach the photo of the bill.", "file");
@@ -244,8 +252,9 @@ export async function decideExpense(
 }
 
 /** Who sets the day's allowance rates: they are the company's, the same for every field person
- *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management or the Admin. */
-export const RATE_ROLES = ["admin", "management"];
+ *  (docs/PLAN.md question 29 asks Aryan for the amounts), so Management; the Admin only by acting
+ *  through its account (PLAN 35). */
+export const RATE_ROLES = ["management"];
 
 /** The day's allowances by work place (centavos). */
 export async function setRates(db: Database, me: Me, input: { workType: WorkType; perDiem: number; ta: number }[]): Promise<void> {

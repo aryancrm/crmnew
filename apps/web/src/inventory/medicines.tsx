@@ -1,13 +1,18 @@
 // All medicines: one row per medicine with everything known about it: what it is, who makes
 // it, every price, the running promo, what is in stock and (for those who may see it) its cost.
+// Dispatch's own view of the same page is what the warehouse needs (29 Nov, the office pages'
+// check: it had seven price columns): each medicine's batches on the shelf, their expiry and the
+// warehouse they are in, as the stock report lists them.
 
 import type { Catalogue, CatalogueRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquarePlus, Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { MedicineDialog } from "./dialogs";
+import { StockReportPage } from "./stock-report";
 import { MedicineRequestDialog, MyRequests } from "./requests";
 import {
   Button,
@@ -25,8 +30,27 @@ import {
 import { STRIP } from "../home/figures";
 import { StatusPill } from "./inventory";
 import { NoResults } from "../no-results";
+import { medicineLabel } from "./names";
 
 const VAT = { exempt: "Exempt", vat12: "12%", zero: "Zero-rated" };
+
+/** A promo or an offer (Buy X Take Y, a special price) running today on the medicine (28 Nov: the
+ *  tile counted the promos alone and said none while offers ran). */
+const onOffer = (row: CatalogueRow) => Boolean(row.promo) || row.offers.length > 0;
+
+/** The small tag on a medicine with an offer running: its name, every one on hover. */
+function OfferTag({ row }: { row: CatalogueRow }) {
+  const first = row.offers[0];
+  if (!first) return null;
+  return (
+    <span title={row.offers.map((offer) => offer.name).join(" · ")}>
+      <Pill tone="violet">
+        {first.name}
+        {row.offers.length > 1 ? ` +${row.offers.length - 1}` : ""}
+      </Pill>
+    </span>
+  );
+}
 
 /** A cell of a set width that wraps to two lines: one long molecule or maker must not stretch
  *  the whole table (Aryan, 18 Nov). The full text is on hover. */
@@ -40,6 +64,19 @@ function Wrap({ width, text }: { width: string; text: string | null | undefined 
 }
 
 export function Medicines() {
+  const me = useMe().data;
+  if (me?.role === "dispatch")
+    return (
+      <StockReportPage
+        title="Medicines & stock"
+        sub="What is on the shelf, batch by batch: each batch's expiry and the warehouse it is in"
+      />
+    );
+  return <AllMedicines />;
+}
+
+/** Every medicine with its prices, promos, stock and what it is (all but Dispatch). */
+function AllMedicines() {
   const query = useQuery({
     queryKey: ["inventory", "catalogue"],
     queryFn: () => api<Catalogue>("/api/inventory/medicines"),
@@ -47,17 +84,32 @@ export function Medicines() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
-  const search = params.get("q") ?? "";
+  // The box keeps what is typed itself and the address follows a moment later (29 Nov, the walk: the
+  // box read its words back from the address after every letter, so a quick typist lost letters,
+  // "AmloGet" became "mloGet"). The list filters on what is typed, at once.
+  const [search, setSearch] = useState(params.get("q") ?? "");
   const category = params.get("category") ?? "";
   const stock = params.get("stock") ?? "";
   const letter = params.get("letter") ?? "";
   const [asking, setAsking] = useState(false);
-  const set = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
+  /** One filter changed in the address, on the address as it is now (never an older copy of it). */
+  const set = (key: string, value: string) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the typed words start the timer
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search !== (params.get("q") ?? "")) set("q", search);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const data = query.data;
   const shown = useMemo(() => {
@@ -65,9 +117,11 @@ export function Medicines() {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return data.rows.filter((row) => {
       if (category && row.category !== category) return false;
-      if (stock === "low" && row.status === "ok") return false;
+      // Low on stock lists what the tile counts (28 Nov, the walk: "Low on stock 0" opened the 71
+      // out of stock, which have their own tile).
+      if (stock === "low" && row.status !== "low") return false;
       if (stock === "out" && row.status !== "out") return false;
-      if (stock === "promo" && !row.promo) return false;
+      if (stock === "promo" && !onOffer(row)) return false;
       if (letter && !row.name.toUpperCase().startsWith(letter)) return false;
       const text = [
         row.name,
@@ -89,9 +143,20 @@ export function Medicines() {
 
   if (!data) return <PageState query={query} what="the medicines" />;
   const { can, buyerTypes } = data;
+  // Why the list is empty, in the words of what was picked (29 Nov, the walk: an empty Low on stock
+  // said "check the spelling of the search" with no search typed).
+  const empty = search.trim()
+    ? { title: `No medicine matches “${search.trim()}”.`, sub: "Check the spelling, or search by the molecule, SKU or maker." }
+    : stock === "low"
+      ? { title: "Nothing is low on stock.", sub: "A medicine shows here when its stock is at or under its low-stock level." }
+      : stock === "out"
+        ? { title: "Nothing is out of stock.", sub: "A medicine shows here when no piece is left to sell." }
+        : stock === "promo"
+          ? { title: "No promo or offer runs today.", sub: "Medicines with a promo price or an offer show here." }
+          : { title: "No medicine here.", sub: "Pick another category or letter, or show all." };
   const low = data.rows.filter((row) => row.status === "low").length;
   const out = data.rows.filter((row) => row.status === "out").length;
-  const promos = data.rows.filter((row) => row.promo).length;
+  const promos = data.rows.filter(onOffer).length;
   const head =
     "border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase";
 
@@ -148,7 +213,7 @@ export function Medicines() {
             aria-label="Search a medicine"
             placeholder="Search by name, molecule, SKU or maker"
             value={search}
-            onChange={(event) => set("q", event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             className="field pl-10"
           />
         </div>
@@ -173,7 +238,7 @@ export function Medicines() {
             onClick={() => set("stock", "")}
             className="h-10 shrink-0 rounded-lg px-3 text-xs font-semibold text-emerald-700 ring-1 ring-slate-200 hover:bg-slate-50"
           >
-            {stock === "promo" ? "Promos only" : stock === "out" ? "Out of stock only" : "Low and out only"} · Show all
+            {stock === "promo" ? "Promos only" : stock === "out" ? "Out of stock only" : "Low on stock only"} · Show all
           </button>
         )}
       </div>
@@ -229,7 +294,7 @@ export function Medicines() {
                   {type.label}
                 </th>
               ))}
-              <th className={`${head} text-right`}>Promo</th>
+              <th className={`${head} text-right`}>Promo · offers</th>
               {can.cost && <th className={`${head} text-right`}>Cost</th>}
             </tr>
           </thead>
@@ -247,11 +312,16 @@ export function Medicines() {
                       to={`/medicines/${row.id}`}
                       className="line-clamp-2 font-semibold hover:text-brand"
                       onClick={(event) => event.stopPropagation()}
-                      title={`${row.name} ${row.strength ?? ""}`.trim()}
+                      title={medicineLabel(row.name, row.strength)}
                     >
-                      {row.name} {row.strength}
+                      {medicineLabel(row.name, row.strength)}
                     </Link>
                     <div className="truncate text-xs text-ink-2">{row.sku ?? row.code}</div>
+                    {row.offers.length > 0 && (
+                      <div className="mt-1">
+                        <OfferTag row={row} />
+                      </div>
+                    )}
                   </div>
                 </td>
                 <td className="px-3 py-3 text-right font-semibold tabular-nums">
@@ -315,6 +385,12 @@ export function Medicines() {
                         to {dayLabel(row.promo.endsOn, data.today)}
                       </div>
                     </>
+                  ) : row.offers.length > 0 ? (
+                    // An offer running is a promo too (29 Nov, the walk: "—" here beside the tag
+                    // "Christmas offer · Special price +2").
+                    <span className="font-semibold text-brand-dark" title={row.offers.map((offer) => offer.name).join(" · ")}>
+                      {row.offers.length === 1 ? "1 offer" : `${count(row.offers.length)} offers`}
+                    </span>
                   ) : (
                     <Blank />
                   )}
@@ -328,9 +404,7 @@ export function Medicines() {
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && (
-          <NoResults title="No medicine matches.">Try another filter, or check the spelling of the search.</NoResults>
-        )}
+        {shown.length === 0 && <NoResults title={empty.title}>{empty.sub}</NoResults>}
       </div>
 
       <div className="flex flex-col gap-3 lg:hidden">
@@ -339,14 +413,14 @@ export function Medicines() {
         ))}
         {shown.length === 0 && (
           <Card>
-            <NoResults title="No medicine matches.">Try another filter, or check the spelling of the search.</NoResults>
+            <NoResults title={empty.title}>{empty.sub}</NoResults>
           </Card>
         )}
       </div>
 
       <div className="text-[13px] text-ink-2">
         {shown.length === data.rows.length
-          ? `${count(shown.length)} medicines`
+          ? `${count(shown.length)} ${shown.length === 1 ? "medicine" : "medicines"}`
           : `${count(shown.length)} of ${count(data.rows.length)} medicines`}
         {" · every price is for one piece (a tablet, a vial); the pack price is under it"}
       </div>
@@ -375,16 +449,17 @@ function MedicineCard({ row, data }: { row: CatalogueRow; data: Catalogue }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-semibold">
-            {row.name} {row.strength}
-          </div>
-          <div className="text-xs text-ink-2">
+          <div className="font-semibold break-words">{medicineLabel(row.name, row.strength)}</div>
+          <div className="text-xs break-words text-ink-2">
             {[row.sku ?? row.code, row.generic].filter(Boolean).join(" · ")}
           </div>
         </div>
         <StatusPill row={{ status: row.status, expiringSoon: false }} />
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      {/* The pills wrap inside the card: a long maker's name ("Novartis Singapore Pharmaceutical
+          Manufacturing Pte. Ltd.") no longer pushes the page sideways on a phone (29 Nov). */}
+      <div className="flex min-w-0 flex-wrap gap-1.5 [&_span]:max-w-full [&_span]:whitespace-normal [&_span]:break-words">
+        <OfferTag row={row} />
         {row.form && <Pill>{row.form}</Pill>}
         {row.pack && <Pill>{row.pack}</Pill>}
         {row.category && <Pill>{row.category}</Pill>}

@@ -68,9 +68,21 @@ describe("what's next with them", () => {
     );
     expect(steps.map((step) => step.key)).toEqual(["overdue", "order-2", "reorder", "visit", "moving"]);
     // The same name as the button on top.
-    expect(steps[0]).toMatchObject({ text: "Overdue ₱7,800", go: { label: "Log a call", action: "call" } });
+    expect(steps[0]).toMatchObject({ text: "Overdue ₱7,800", go: { label: "Log a phone call", action: "call" } });
     expect(steps[1]).toMatchObject({ text: "Order 2MG-2 is on hold", go: { to: "/orders/2" } });
     expect(steps[3]).toMatchObject({ go: { to: "/visits/9" }, sub: "Best tue · AM" });
+  });
+
+  it("names every order it counts on the way; past three, how many more (28 Nov: 3 said, 2 named)", () => {
+    const moving = (n: number) =>
+      nextSteps(page({ orders: Array.from({ length: n }, (_, at) => order(at + 1, "pending_approval")) as unknown as CustomerPage["orders"] }), null, can, TODAY)[0];
+    expect(moving(3)).toMatchObject({
+      key: "moving",
+      text: "3 orders on the way",
+      sub: "2MG-1: Pending Management Approval · 2MG-2: Pending Management Approval · 2MG-3: Pending Management Approval",
+    });
+    expect(moving(1)).toMatchObject({ text: "1 order on the way", sub: "2MG-1: Pending Management Approval" });
+    expect(moving(5)?.sub).toBe("2MG-1: Pending Management Approval · 2MG-2: Pending Management Approval · 2MG-3: Pending Management Approval · and 2 more");
   });
 
   it("no call allowed: the statement instead", () => {

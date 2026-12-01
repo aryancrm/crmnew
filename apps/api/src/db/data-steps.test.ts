@@ -1,0 +1,79 @@
+// The one-time data steps (29 Nov): each runs once on a database, a failed one is kept with why and
+// tried again, and the old chart's removal finds nothing to do where there is none of it.
+
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { seedDemo } from "../seed";
+import { runDataSteps } from "./data-steps";
+import { type Database, openDatabase, rows } from "./index";
+import { migrate } from "./migrate";
+
+let db: Database;
+beforeAll(async () => {
+  db = openDatabase({ dir: "memory" });
+  await migrate(db);
+  await seedDemo(db, "test-password-1");
+});
+
+const outcome = async (name: string) =>
+  (await rows<{ outcome: string }>(db, sql`select outcome from data_step where name = ${name}`))[0]?.outcome ?? null;
+
+describe("one-time data steps", () => {
+  it("runs a step once, keeps a failed one with why and tries it again at the next start", async () => {
+    let runs = 0;
+    let fail = true;
+    const said: string[] = [];
+    const steps = [
+      { name: "test once", run: async () => void runs++ },
+      {
+        name: "test fails first",
+        run: async () => {
+          if (fail) throw new Error("not yet");
+        },
+      },
+    ];
+    await runDataSteps(db, (line) => said.push(line), steps);
+    await runDataSteps(db, (line) => said.push(line), steps);
+    expect(runs).toBe(1);
+    expect(await outcome("test once")).toBe("done");
+    expect(await outcome("test fails first")).toBe("failed: not yet");
+    fail = false;
+    await runDataSteps(db, (line) => said.push(line), steps);
+    expect(await outcome("test fails first")).toBe("done");
+    expect(said.some((line) => line.includes("test fails first: failed: not yet"))).toBe(true);
+  });
+
+  it("the old chart's removal changes nothing where there is none of it", async () => {
+    const before = await rows<{ n: number }>(db, sql`select (select count(*) from org_unit) + (select count(*) from person) + (select count(*) from seat) as n`);
+    await runDataSteps(db, () => {});
+    expect(await outcome("2026-11-28 hq-phase1")).toBe("done");
+    const after = await rows<{ n: number }>(db, sql`select (select count(*) from org_unit) + (select count(*) from person) + (select count(*) from seat) as n`);
+    expect(after[0]?.n).toBe(before[0]?.n);
+  });
+
+  it("gives live the 30 Nov places once, only where nothing is given yet (1 Dec)", async () => {
+    // The two businesses as live has them (the demo company names its own differently).
+    for (const name of ["Hospital Division", "Prescription Business"])
+      await db.execute(sql`insert into org_unit (name, kind, parent_id)
+        select ${name}, 'business', (select id from org_unit where kind = 'company')
+        where not exists (select 1 from org_unit where name = ${name} and kind = 'business')`);
+    await db.execute(sql`delete from data_step where name = '2026-12-01 places-given'`);
+    await runDataSteps(db, () => {});
+    expect(await outcome("2026-12-01 places-given")).toBe("done");
+    const given = await rows<{ unit: string; n: number }>(
+      db,
+      sql`select u.name as unit, count(*)::int as n from place_grant g join org_unit u on u.id = g.unit_id where g.ended_at is null group by u.name`,
+    );
+    const units = await rows<{ name: string }>(db, sql`select name from org_unit where active and kind = 'business' and name in ('Hospital Division', 'Prescription Business')`);
+    expect(units.length).toBe(2);
+    expect(given.find((one) => one.unit === "Hospital Division")?.n).toBe(18);
+    expect(given.find((one) => one.unit === "Prescription Business")?.n).toBe(12);
+    // A CRM where places are given already keeps its own: the step changes nothing there.
+    const step = (await import("./data-steps")).DATA_STEPS.find((one) => one.name === "2026-12-01 places-given");
+    const before = await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant`);
+    const said: string[] = [];
+    await step?.run(db, (line) => said.push(line));
+    expect(said.join(" ")).toContain("nothing changed");
+    expect((await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant`))[0]?.n).toBe(before[0]?.n);
+  });
+});

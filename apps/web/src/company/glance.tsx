@@ -8,7 +8,7 @@ import type { CompanyGlance as Data } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { shortPeso } from "../ceo";
+import { counted, shortPeso } from "../ceo";
 
 const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4";
 const PALETTE = ["#1f9d55", "#1d9fda", "#f59e0b", "#e11d48", "#7c3aed", "#0d9488", "#ea580c", "#0891b2", "#65a30d", "#db2777"];
@@ -97,7 +97,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
   if (!data) return null;
-  const people = data.departments.reduce((sum, one) => sum + one.people, 0);
+  // Each person once (29 Nov: the departments added up counted someone in two of them twice).
+  const people = data.people ?? data.departments.reduce((sum, one) => sum + one.people, 0);
   const daysInMonth = new Date(Number(data.today.slice(0, 4)), Number(data.today.slice(5, 7)), 0).getDate();
   const byDay = new Map(data.days.map((one) => [one.day, one.amount]));
   const dayTop = Math.max(1, ...data.days.map((one) => one.amount));
@@ -111,7 +112,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
         </h2>
         <div className="grid grid-cols-2 gap-3">
           {[
-            ["People", people.toLocaleString("en-PH"), `${data.departments.length} departments`, "#1f9d55", "/company"],
+            // "1 department", "1 day with sales" (28 Nov: a count of one said "1 days").
+            ["People", people.toLocaleString("en-PH"), counted(data.departments.length, "department"), "#1f9d55", "/company"],
             ["Working today", `${data.working.in} of ${data.working.all}`, "signed in for the day", "#1d9fda", "/hr/attendance"],
           ].map(([label, value, sub, colour, to]) => (
             <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
@@ -138,10 +140,18 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
       {/* Big numbers, each its colour. */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          ["Sold this month", shortPeso(monthSold), `${data.days.length} days with sales`, "#f59e0b", "/sales-performance"],
-          ["Enquiries this month", data.enquiries.month.toLocaleString("en-PH"), `${data.enquiries.waiting} waiting for a reply`, "#e11d48", "/leads"],
-          ["Stock value", shortPeso(stockValue), `${data.stock.length} warehouses`, "#7c3aed", "/inventory/overview"],
-          ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), `${data.kinds.length} kinds`, "#0d9488", "/customers"],
+          ["Sold this month", shortPeso(monthSold), `${counted(data.days.length, "day")} with sales`, "#f59e0b", "/sales-performance"],
+          // The Online desk's enquiries, the ones its list shows (all of them, this month's); PAP's
+          // cases apart, with their own list below (29 Nov: "16" opened a list of 9).
+          [
+            "Enquiries this month",
+            data.enquiries.month.toLocaleString("en-PH"),
+            `${data.enquiries.waiting} waiting for a reply${data.enquiries.pap ? ` · ${counted(data.enquiries.pap, "PAP case")} apart` : ""}`,
+            "#e11d48",
+            `/leads?queue=all&month=${data.today.slice(0, 7)}`,
+          ],
+          ["Stock value", shortPeso(stockValue), counted(data.stock.length, "warehouse"), "#7c3aed", "/inventory/overview"],
+          ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), counted(data.kinds.length, "kind"), "#0d9488", "/customers"],
         ].map(([label, value, sub, colour, to]) => (
           <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
             <span className="absolute inset-x-0 top-0 h-1" style={{ background: colour }} />
@@ -182,6 +192,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
         </div>
         <div className={CARD}>
           <Head title="Top medicines this month" to="/medicines" />
+          {/* Not the heads' "Medicines sold" (what was invoiced, without VAT): said so (29 Nov). */}
+          <p className="-mt-2 mb-3 text-[11px] text-slate-400">What was ordered this month, with VAT</p>
           <Bars rows={data.medicines.map((one) => ({ label: one.name, value: one.amount }))} money />
         </div>
       </div>
@@ -229,11 +241,17 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           <Bars rows={data.customers.map((one) => ({ label: one.name, value: one.amount }))} money />
         </div>
         <div className={CARD}>
-          <Head title="Online enquiries this month" to="/leads" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
+          <Head title="Online enquiries this month" to="/leads?queue=all" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
           <Stack rows={data.enquiries.bySource.map((one) => ({ label: SOURCE[one.source] ?? one.source, value: one.count }))} />
           <p className="mt-3 text-[12px] text-slate-500">
-            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} became orders
+            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} of this month's became orders
           </p>
+          {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
+          {data.enquiries.pap ? (
+            <Link to={`/pap?queue=all&only=apart&month=${data.today.slice(0, 7)}`} className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
+              + {counted(data.enquiries.pap, "PAP case")} this month →
+            </Link>
+          ) : null}
         </div>
         <div className={CARD}>
           <Head title="Stock by warehouse" to="/inventory" sub="Stock" />

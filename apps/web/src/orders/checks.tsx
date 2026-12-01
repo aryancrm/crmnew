@@ -5,6 +5,62 @@
 // needs a look, grey when it is only for information; the full words are on hover.
 
 import type { CustomerKind, OrderFinding, PaperKind } from "@2mg/api/types";
+import { count, dayLabel, peso } from "../ui";
+
+/** The papers a buyer is checked by, in a word each: a patient's prescription and ID (and the
+ *  senior / PWD ID or the agency's letter when the order's road asks for it), a business's PO when
+ *  it came with one, a prescription Division's prescription. */
+const PAPER_WORD: Partial<Record<PaperKind, string>> = {
+  prescription: "Prescription",
+  valid_id: "ID",
+  senior_id: "Senior / PWD ID",
+  gl: "Guarantee letter",
+  po: "Their PO",
+  med_cert: "Medical certificate",
+};
+/** The papers an order needs, in those words ("Prescription · ID"); the slip and the receipt are
+ *  Finance's and Dispatch's. */
+export const paperWordsOf = (needed: { kind: PaperKind; label: string }[]): string =>
+  needed
+    .filter((row) => row.kind !== "payment_proof" && row.kind !== "dr")
+    .map((row) => PAPER_WORD[row.kind] ?? row.label)
+    .join(" · ");
+
+/** What "Customer & papers" checks of the customer, said for who they are (Aryan, 29 Nov: "a customer
+ *  doesn't have a licence"): a patient what they owe; a doctor his PRC licence; a hospital, drugstore
+ *  or business its licence and BIR papers; then what they owe. The order's page and the cards both
+ *  say it this way. */
+export function customerWordsOf(facts: {
+  /** A patient's own order, or one for a patient through a hospital or a doctor. */
+  patient: boolean;
+  kind: CustomerKind;
+  licenceNo: string | null;
+  licenceExpires: string | null;
+  /** Their BIR 2303 on file (the order's or their own). */
+  bir: boolean;
+  /** What they owed before this order (centavos). */
+  owed: number;
+}): string {
+  const owes = facts.owed > 0 ? `owes ${peso(facts.owed)}, nothing overdue` : "owes nothing";
+  if (facts.patient) return owes;
+  if (facts.kind === "doctor") return `${facts.licenceNo ? "PRC licence" : "No PRC licence on file"} · ${owes}`;
+  return [
+    facts.licenceExpires
+      ? `Licence till ${dayLabel(facts.licenceExpires)}`
+      : facts.licenceNo
+        ? "Licence on file"
+        : "No licence on file",
+    facts.bir ? "BIR papers" : "No BIR papers",
+    owes,
+  ].join(" · ");
+}
+
+/** "Medicines & price" when fine: how many medicines, at the list price or not, and the total. */
+export function priceWordsOf(items: { qty: number; listPrice: number; unitPrice: number; free: boolean }[], total: number): string {
+  const paid = items.filter((item) => !item.free);
+  const atList = paid.every((item) => item.unitPrice >= item.listPrice);
+  return `${count(paid.length)} ${paid.length === 1 ? "medicine" : "medicines"}${atList ? " at list price" : ""} · ${peso(total)}`;
+}
 
 /** The paper each kind of buyer sends with an order. */
 const PAPER_FOR: Partial<Record<CustomerKind, { kind: PaperKind; label: string }>> = {
@@ -31,6 +87,10 @@ export function checksOf(card: {
   manual?: boolean;
   papersCheckedAt?: string | null;
   papersCheckedBy?: string | null;
+  /** The papers the order's page says are missing, from the API's paper list (a card's): said the
+   *  same here (29 Nov, the full check: a card read "4 of 4 fine" or "Rx & ID attached" where the
+   *  order's page said "No Prescription", "No patient ID"). */
+  missingPapers?: string[];
 }): Checked[] {
   const found = (kinds: OrderFinding["kind"][]) =>
     card.findings.filter((one) => kinds.includes(one.kind));
@@ -117,6 +177,18 @@ export function checksOf(card: {
               title: "No prescription attached yet",
             },
     );
+  // What the order's page says is missing comes first, in its words ("No Prescription").
+  if (card.missingPapers?.length) {
+    const said: Checked = {
+      key: "paper",
+      tone: "warn",
+      label: `No ${card.missingPapers.join(", ")}`,
+      title: `Not on file yet: ${card.missingPapers.join(", ")}`,
+    };
+    const at = out.findIndex((item) => item.key === "paper");
+    if (at >= 0) out[at] = said;
+    else out.push(said);
+  }
   // Management's reading: a paper on file is never fine by itself; a person reads it and says so.
   const readable = card.papers.filter((kind) => kind !== "payment_proof" && kind !== "dr");
   if (card.manual && readable.length) {
@@ -141,7 +213,8 @@ export function checksOf(card: {
       "customer",
       ["customer", "licence", "owes", "credit"],
       "Customer OK",
-      "Checked customer, licence in date, nothing overdue",
+      // Never a licence for a patient (Aryan, 29 Nov).
+      patient ? "Checked customer, nothing overdue" : "Checked customer, licence in date, nothing overdue",
     ),
   );
   return out;
@@ -152,10 +225,14 @@ const DOT = { ok: "bg-good-fill", warn: "bg-amber-400", info: "bg-slate-300" };
 export function Checks({
   card,
   small = false,
+  wrap = false,
 }: {
   card: Parameters<typeof checksOf>[0];
   /** The table's: only what needs a look, on one line ("All fine" when nothing does). */
   small?: boolean;
+  /** A card's: what needs a look goes on as many lines as it takes (29 Nov, the walk: on a phone the
+   *  row ran off the card, "No payment proof • N…"). */
+  wrap?: boolean;
 }) {
   const all = checksOf(card);
   // The card shows what is fine and what needs a look; information only (no PO from a hospital)
@@ -172,12 +249,12 @@ export function Checks({
         },
       ];
   return (
-    <span className={`flex gap-x-3 gap-y-0.5 ${small ? "flex-nowrap" : "flex-wrap"}`}>
+    <span className={`flex min-w-0 gap-x-3 gap-y-0.5 ${small && !wrap ? "flex-nowrap" : "flex-wrap"}`}>
       {list.map((one) => (
         <span
           key={one.key}
           title={one.title}
-          className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${small ? "text-[11px]" : "text-[11.5px]"} ${
+          className={`inline-flex items-center gap-1.5 font-semibold ${wrap ? "" : "whitespace-nowrap"} ${small ? "text-[11px]" : "text-[11.5px]"} ${
             one.tone === "info" ? "text-slate-500" : "text-slate-800"
           }`}
         >

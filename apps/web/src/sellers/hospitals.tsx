@@ -16,6 +16,7 @@ import { withUnit } from "../team/switch";
 import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
 import { NoResults } from "../no-results";
 import { STRIP } from "../home/figures";
+import { medicineLabel } from "../inventory/names";
 
 type Row = HospitalBoard["rows"][number];
 type Filter = "all" | "papers" | "ending" | "formulary" | "due" | "late" | "stopped" | "owing" | "open";
@@ -478,7 +479,7 @@ function FormularyDialog({ row, onClose }: { row: Row; onClose: () => void }) {
             <option value="">Pick</option>
             {(medicines.data?.rows ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.strength ?? ""}
+                {medicineLabel(m.name, m.strength)}
               </option>
             ))}
           </select>

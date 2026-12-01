@@ -107,7 +107,9 @@ export const B2C: Recipe = {
       ],
     },
     {
-      key: "nbd", label: "NBD · enquiries turned into first orders", how: "New customers with a first paid order ÷ new enquiries this month", weight: 15, unit: "%", better: "high",
+      // "New customers" are a first order invoiced (Aryan, 29 Nov, decision 7), each once; an
+      // enquiry from someone who ordered before (a refill, a returning patient) isn't new.
+      key: "nbd", label: "NBD · enquiries turned into new customers", how: "New customers (a first order invoiced) ÷ new enquiries this month, each customer once; an enquiry from someone who ordered before is not new", weight: 15, unit: "%", better: "high",
       bands: [
         { from: 81, points: 15, label: "Full" },
         { from: 66, points: 13, label: "Excellent" },
@@ -149,7 +151,7 @@ export const RX: Recipe = {
   source: "Rx CHC Play Book",
   kpis: [
     {
-      key: "nbd", label: "NBD · new prescribing doctors", how: "Doctors invoiced for the first time this month", weight: 30, unit: "count", better: "high",
+      key: "nbd", label: "NBD · new prescribing doctors", how: "Doctors whose first order with us came this month: one who bought (dispense) or sent a patient (referral)", weight: 30, unit: "count", better: "high",
       bands: [
         { from: 9, points: 30, label: "GetMeds Best" },
         { from: 7, points: 27, label: "Elite" },
@@ -160,7 +162,7 @@ export const RX: Recipe = {
       ],
     },
     {
-      key: "crr", label: "CRR · doctors prescribing again", how: "Doctors invoiced last month and again this month ÷ invoiced last month", weight: 30, unit: "%", better: "high",
+      key: "crr", label: "CRR · doctors prescribing again", how: "Doctors with an order last month (bought or sent a patient) who had one again this month ÷ last month's", weight: 30, unit: "%", better: "high",
       bands: [
         { from: 90, points: 30, label: "GetMeds Best" },
         { from: 80, points: 27, label: "Elite" },
@@ -171,7 +173,7 @@ export const RX: Recipe = {
       ],
     },
     {
-      key: "pap", label: "PAP · assistance approved", how: "Guarantee letters received this month on the person's PAP cases", weight: 25, unit: "count", better: "high",
+      key: "pap", label: "PAP · assistance approved", how: "Guarantee letters received this month: on the person's PAP cases, and their orders paid by an agency's letter", weight: 25, unit: "count", better: "high",
       bands: [
         { from: 11, points: 25, label: "GetMeds Best" },
         { from: 8, points: 23, label: "Elite" },
@@ -219,7 +221,8 @@ export const TEAM: Recipe = {
 // interim weights, marked"; docs/PLAN.md 23, question 32). No playbook publishes these yet: the
 // weights and bands below stand until HR or Aryan gives the real ones. Every card says "interim".
 
-const INTERIM = "Interim, until HR publishes this card (PLAN 23)";
+// Shown on the card: the plan's number stays here, not on the screen (28 Nov, the MedReps' walk).
+const INTERIM = "Interim, until HR publishes this card";
 
 /** A percentage KPI's bands for its weight: 90% and up full, then 75, 60, 40. */
 const pctBands = (weight: number): Band[] => [
@@ -284,12 +287,14 @@ export const FIELD: Recipe = {
       key: "calls", label: "Calls a field day", how: "Calls closed ÷ field days (days with Start working)", weight: 30, unit: "count", better: "high",
       bands: countBands(30, [8, 6, 4, 2]),
     },
+    // An Rx CHC's doctors on their list count by their tier, the tier winning over a class (Aryan,
+    // 29 Nov, decision 10: one doctor reads the same here and on My doctors).
     {
-      key: "coverage", label: "Coverage · classed customers seen", how: "Customers with a visit class (A–D) seen at least once this month ÷ all of them", weight: 25, unit: "%", better: "high",
+      key: "coverage", label: "Coverage · customers seen (tier or class)", how: "Customers with a visit class (A–D), and the doctors on an Rx CHC's list, seen at least once this month ÷ all of them", weight: 25, unit: "%", better: "high",
       bands: pctBands(25),
     },
     {
-      key: "frequency", label: "Frequency · seen as often as the class asks", how: "Classed customers seen A 4, B 2, C and D once this month ÷ all of them", weight: 20, unit: "%", better: "high",
+      key: "frequency", label: "Frequency · seen as often as the tier or class asks", how: "Seen this month as often as asked: class A 4, B 2, C and D once; a listed doctor by his tier (Tier 1 four, Tier 2 twice, Tier 3 once) ÷ all of them", weight: 20, unit: "%", better: "high",
       bands: pctBands(20),
     },
     {
@@ -360,18 +365,35 @@ export const BIDDING: Recipe = {
   ],
 };
 
+// PAP brings orders by a guarantee letter; the orders are credited to the seller who sent the patient
+// (the MedRep or the Online desk), so sales, invoices and cancellations never measure PAP's own work
+// (Aryan, 29 Nov: "Fhaye's score needs another measure: how many"). Her card counts her own work, each
+// of her cases' steps this month, on equal interim weights until HR publishes PAP's card.
 export const PAP: Recipe = {
   key: "pap",
   label: "PAP",
   source: INTERIM,
   kpis: [
     {
-      key: "pap", label: "Guarantee letters received", how: "Guarantee letters received this month on my PAP cases", weight: 40, unit: "count", better: "high",
-      bands: countBands(40, [10, 6, 3, 1]),
+      key: "cases", label: "Cases worked", how: "My PAP cases I worked on this month: a note or a step of mine (applied, the letter, the order, the claim, the money marked)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [20, 12, 6, 2]),
     },
-    ist(30),
-    ocr(15),
-    nzsd(15),
+    {
+      key: "pap", label: "Guarantee letters received", how: "Guarantee letters received this month on my PAP cases", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "orders", label: "Letter orders placed", how: "Orders placed this month from my PAP cases (not cancelled)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "claims", label: "Claims sent", how: "Claims sent to the agency this month on my PAP cases", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
+    {
+      key: "paid", label: "Claims paid", how: "My PAP cases whose agency paid this month (its money recorded by Finance)", weight: 20, unit: "count", better: "high",
+      bands: countBands(20, [10, 6, 3, 1]),
+    },
   ],
 };
 
@@ -393,7 +415,7 @@ export const LEAD: Recipe = {
       ],
     },
     {
-      key: "teamist", label: "Team sales vs target", how: "Invoiced by the team this month ÷ the team's targets (on the working-day pace)", weight: 30, unit: "%", better: "high",
+      key: "teamist", label: "Team sales vs target", how: "The team's sales this month, as My KPIs counts them ÷ the team's targets (on the working-day pace)", weight: 30, unit: "%", better: "high",
       bands: istBands(30),
     },
     {

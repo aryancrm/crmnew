@@ -131,7 +131,8 @@ describe("a business buying through the Online desk", () => {
 
 describe("the next refill", () => {
   it("is set by the agent after the order, counts until the next order, and shows in Refills due", async () => {
-    const made = await post("jane", "/api/leads", { source: "messenger", name: "Refill Patient", phone: "0917 555 9911", city: "Pasay" });
+    // A city no HQ names: the patient joins no field HQ (Jane, here, has none of her own).
+    const made = await post("jane", "/api/leads", { source: "messenger", name: "Refill Patient", phone: "0917 555 9911", city: "Iloilo City" });
     const id = ((await made.json()) as { id: number }).id;
     expect((await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 2 }] })).status).toBe(200);
     // Not before the order: the refill is kept on the customer.
@@ -161,5 +162,57 @@ describe("the next refill", () => {
     // Cleared: the usual gap counts again.
     expect((await post("jane", `/api/customers/${after.lead.customerId}/refill`, { on: null })).status).toBe(200);
     expect((await read<CustomerPage>("jane", `/api/customers/${after.lead.customerId}/page`)).refill).toMatchObject({ setOn: null, nextOn: plus(28) });
+  });
+});
+
+describe("a patient made from an enquiry", () => {
+  it("joins the agent's HQ (the Online desk's ON SITE), as a customer added by hand does", async () => {
+    // Codex's review for Aryan, 28 Nov: the patient had no HQ at all (PLAN 258: a new customer joins
+    // the HQ of whoever adds it).
+    const [onSite] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name) values ((select id from channel where code = 'ONLINE'), 'B2C | ON SITE') returning id::int as id`,
+    );
+    await db.execute(sql`update person set area_id = ${onSite?.id} where name = 'Jane'`);
+    const made = await post("jane", "/api/leads", { source: "messenger", name: "Site Patient", phone: "0917 555 7788", city: "Pasay" });
+    const id = ((await made.json()) as { id: number }).id;
+    expect((await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] })).status).toBe(200);
+    expect(await file(id, "rx")).toHaveProperty("status", 200);
+    const placed = await post("jane", `/api/leads/${id}/order`, { pay: "cod" });
+    expect(placed.status, await placed.clone().text()).toBe(200);
+    const [customer] = await rows<{ area: number | null }>(
+      db,
+      sql`select c.area_id::int as area from lead l join customer c on c.id = l.customer_id where l.id = ${id}`,
+    );
+    expect(customer?.area).toBe(onSite?.id);
+    await db.execute(sql`update person set area_id = null where name = 'Jane'`);
+  });
+
+  it("stays in no HQ when a team lead or a head handed the case over: their own line", async () => {
+    // Aryan, 28 Nov: "His own line": a head's own patient is in no town's HQ, as a customer the
+    // head adds by hand.
+    const [town] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name, cities) values ((select id from channel where code = 'RX'), 'RX | Own Line Town', '{Taguig}')
+        returning id::int as id`,
+    );
+    const areaOf = async (id: number) =>
+      (await rows<{ area: number | null }>(db, sql`select c.area_id::int as area from lead l join customer c on c.id = l.customer_id where l.id = ${id}`))[0]
+        ?.area;
+    const ordered = async (name: string, phone: string, origin: string | null) => {
+      const made = await post("jane", "/api/leads", { source: "messenger", name, phone, city: "Taguig" });
+      const id = ((await made.json()) as { id: number }).id;
+      if (origin) await db.execute(sql`update lead set origin_person_id = (select id from person where name = ${origin}) where id = ${id}`);
+      expect((await post("jane", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] })).status).toBe(200);
+      expect(await file(id, "rx")).toHaveProperty("status", 200);
+      const placed = await post("jane", `/api/leads/${id}/order`, { pay: "cod" });
+      expect(placed.status, await placed.clone().text()).toBe(200);
+      return id;
+    };
+    // No one handed it over: the one HQ whose towns name the city, as before.
+    expect(await areaOf(await ordered("Town Patient", "0917 555 7801", null))).toBe(town?.id);
+    // Handed over by a head (Vanessa) or a team lead (Daniel): their own, in no HQ.
+    expect(await areaOf(await ordered("Head Patient", "0917 555 7802", "Vanessa"))).toBeNull();
+    expect(await areaOf(await ordered("Lead Patient", "0917 555 7803", "Daniel"))).toBeNull();
   });
 });

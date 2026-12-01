@@ -8,8 +8,9 @@ import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Dialog, PageState, useAction } from "../ui";
+import { Dialog, dayLabel, PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "../inventory/names";
 
 const BTN = "h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 const PRIMARY = "h-9 rounded-lg bg-brand px-3 text-sm font-semibold text-white disabled:opacity-40";
@@ -89,7 +90,7 @@ function ReportDialog({ onClose, customerId }: { onClose: () => void; customerId
               <option value="">{kind === "side_effect" ? "Pick the medicine…" : "None"}</option>
               {(catalogue.data?.rows ?? []).map((row) => (
                 <option key={row.id} value={row.id}>
-                  {row.name} {row.strength ?? ""}
+                  {medicineLabel(row.name, row.strength)}
                 </option>
               ))}
             </select>
@@ -218,7 +219,7 @@ export function ComplaintsPage() {
               </span>
               <span className="min-w-0 flex-1 truncate text-sm text-slate-700">{row.description}</span>
               <span className={`text-xs ${row.late ? "font-semibold text-rose-700" : "text-slate-500"}`}>
-                {row.status === "closed" ? "Closed" : `${row.status === "investigating" ? "Looking into it" : "Open"} · due ${row.dueOn}`}
+                {row.status === "closed" ? "Closed" : `${row.status === "investigating" ? "Looking into it" : "Open"} · due ${dayLabel(row.dueOn)}`}
               </span>
             </summary>
             <div className="mt-3 grid gap-1 text-sm text-slate-700 sm:grid-cols-2">

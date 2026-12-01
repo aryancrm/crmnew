@@ -4,8 +4,8 @@ import { sql } from "drizzle-orm";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { CustomerDetail, CustomerList, CustomerMatch, Me, MyArea } from "../types";
-import { phoneKey } from "./service";
+import type { CustomerDetail, CustomerList, CustomerMatch, CustomerPage, Me, MyArea, SearchResult } from "../types";
+import { phoneKey, phoneSearchKey, typedPhone } from "./service";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -140,6 +140,48 @@ describe("who sees which customers", () => {
     expect(his.rows.every((row) => row.medrep === "Ryan")).toBe(true);
     expect(his.byRep).toEqual(all.byRep);
   });
+
+  it("still names a MedRep picked who has none of the kind picked, at 0 (28 Nov: a nameless chip)", async () => {
+    const all = await list("sarla");
+    const ryan = all.byRep.find((rep) => rep.name === "Ryan");
+    let none: string | undefined;
+    for (const kind of all.kinds.map((one) => one.key))
+      if (!(await list("sarla", `?kind=${kind}`)).byRep.some((rep) => rep.id === ryan?.id)) {
+        none = kind;
+        break;
+      }
+    expect(none).toBeDefined();
+    const picked = await list("sarla", `?kind=${none}&medrep=${ryan?.id}`);
+    expect(picked.total).toBe(0);
+    expect(picked.byRep.find((rep) => rep.id === ryan?.id)).toEqual({ id: ryan?.id, name: "Ryan", channel: "HOSP", area: "HOS | Pasay", count: 0 });
+    // The strip's whole is still what the kind holds.
+    const kindAll = await list("sarla", `?kind=${none}`);
+    expect(picked.byRep.reduce((sum, rep) => sum + rep.count, picked.unassigned)).toBe(kindAll.total);
+  });
+
+  it("opens from the tiles the very customers they count: ordered this month, never ordered (28 Nov)", async () => {
+    // San Juan de Dios (Ryan's area) orders this month, so the tile has someone to open.
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    await db.execute(
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${ids.sanjuan}, ${ryan?.id}, ${ryan?.id}, 'pending_approval', 'cod', 1000, now())`,
+    );
+    for (const who of ["sarla", "daniel", "ryan"])
+      for (const kind of ["", "hospital", "patient"]) {
+        const all = await list(who, `?kind=${kind}`);
+        const month = await list(who, `?kind=${kind}&ordered=month`);
+        const never = await list(who, `?kind=${kind}&ordered=never`);
+        expect(month.total, `${who} ${kind} this month`).toBe(all.summary.orderedThisMonth);
+        expect(never.total, `${who} ${kind} never`).toBe(all.summary.neverOrdered);
+        // The tiles themselves stay what they were.
+        expect(month.summary).toEqual(all.summary);
+        expect(never.summary).toEqual(all.summary);
+      }
+    const office = await list("sarla", "?ordered=month");
+    expect(office.total).toBeGreaterThan(0);
+    expect(office.rows.every((row) => row.orders > 0)).toBe(true);
+    expect((await list("sarla", "?ordered=never")).rows.every((row) => row.orders === 0)).toBe(true);
+  });
 });
 
 describe("adding a customer", () => {
@@ -151,6 +193,7 @@ describe("adding a customer", () => {
       specialty: "Oncology",
       worksAt: ids.sanjuan,
       phone: "0918 222 3344",
+      licenceNo: "0456789",
       // A MedRep can't set terms or credit: these are ignored.
       paymentTerms: "days",
       paymentDays: 60,
@@ -179,6 +222,32 @@ describe("adding a customer", () => {
       // The doctor he just added, and the patient the Online desk added.
       toReview: 2,
     });
+  });
+
+  it("knows a doctor by their PRC licence number: one doctor, one entry (27 Nov)", async () => {
+    const doctor = (body: Record<string, unknown>) => post("ryan", "/api/customers", { kind: "doctor", city: "Pasay", ...body });
+    // No PRC number: not added.
+    const none = await doctor({ name: "Dr. Lea Uy" });
+    expect(none.status).toBe(400);
+    expect((await none.json()).error.field).toBe("licenceNo");
+    // Dr. Marco Reyes's number typed another way ("PRC 0456789" is 456789): refused, named.
+    const again = await doctor({ name: "Dr. M. Reyes", licenceNo: "PRC 456789" });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatchObject({ field: "licenceNo", message: expect.stringMatching(/^That PRC licence number is already Dr\. Marco Reyes \(CUS-\d{5}\)/) });
+    // "Dr." is a title: "Marco Reyes" in Makati is the doctor already there.
+    const title = await doctor({ name: "Marco Reyes", city: "Makati", licenceNo: "0999111" });
+    expect(title.status).toBe(409);
+    expect((await title.json()).error.field).toBe("name");
+    // The form shows the doctor already on file as soon as the number is typed.
+    const found = (await (await get("ryan", "/api/customers/check?kind=doctor&licence=0456789")).json()) as { matches: CustomerMatch[] };
+    expect(found.matches[0]).toMatchObject({ name: "Dr. Marco Reyes", why: "licence" });
+    // Another doctor's number can't be given to a doctor already on file either (Management adds
+    // this one, so nothing is left waiting for review).
+    const other = await post("sarla", "/api/customers", { kind: "doctor", name: "Dr. Lea Uy", city: "Pasay", licenceNo: "0777123" });
+    expect(other.status).toBe(200);
+    const id = (await other.json()).id as number;
+    const taken = await post("sarla", `/api/customers/${id}`, { kind: "doctor", name: "Dr. Lea Uy", city: "Pasay", licenceNo: "456789" });
+    expect(taken.status).toBe(409);
   });
 
   it("takes a hospital from the field only with its licence, then its three papers (the hub's form)", async () => {
@@ -270,6 +339,7 @@ describe("adding a customer", () => {
     const notHospital = await post("ryan", "/api/customers", {
       kind: "doctor",
       name: "Dr. Other",
+      licenceNo: "0456790",
       worksAt: ids.rosario,
     });
     expect((await notHospital.json()).error.field).toBe("worksAt");
@@ -348,5 +418,224 @@ describe("changing and reviewing", () => {
     expect((await page("sarla", id)).customer).toMatchObject({ review: "ok", reviewedBy: "Sarla" });
     expect((await post("sarla", `/api/customers/${id}/review`)).status).toBe(409);
     expect(names(await list("sarla", "?review=1"))).toEqual(["Rosario Santos"]);
+  });
+});
+
+describe("who looks after a customer (28 Nov)", () => {
+  it("is whoever holds the seat of their territory today; a territory no seat holds keeps its MedRep", async () => {
+    // Abe is still marked with Ryan's territory but holds no seat of it, as after a handover; before,
+    // being first by name, he was the one shown.
+    const [abe] = await rows<{ id: number }>(
+      db,
+      sql`insert into person (name, email, role, password_hash, area_id, channel_id)
+        select 'Abe Former', 'abe.former@2mg.test', 'medrep', 'x', area_id, channel_id from person where email = 'ryan@2mg.test'
+        returning id::int as id`,
+    );
+    const row = async (id: number, q: string) => (await list("sarla", `?q=${q}`)).rows.find((one) => one.id === id);
+    // The list: Ryan holds the seat of "HOS | Pasay", under his lead, and the customer's HQ is Pasay.
+    expect(await row(ids.sanjuan as number, "san%20juan")).toMatchObject({ medrep: "Ryan", manager: "Daniel", hq: "Pasay" });
+    const all = await list("sarla");
+    expect(all.byRep.map((rep) => rep.name)).not.toContain("Abe Former");
+    const ryan = all.byRep.find((rep) => rep.name === "Ryan");
+    expect((await list("sarla", `?medrep=${ryan?.id}`)).rows.every((one) => one.medrep === "Ryan")).toBe(true);
+    // The page: looked after by Ryan and up his line; its HQ, the territory's name kept underneath.
+    const shown = (await (await get("sarla", `/api/customers/${ids.sanjuan}/page`)).json()) as CustomerPage;
+    expect(shown.line[0]?.name).toBe("Ryan");
+    expect(shown.customer).toMatchObject({ medrep: "Ryan", hq: "Pasay", area: "HOS | Pasay" });
+
+    // A territory no seat holds goes by its MedRep, as before.
+    const [davao] = await rows<{ id: number }>(
+      db,
+      sql`insert into area (channel_id, name) select id, 'HOS | Davao' from channel where code = 'HOSP' returning id::int as id`,
+    );
+    await db.execute(sql`update person set area_id = ${davao?.id} where id = ${abe?.id}`);
+    await db.execute(sql`update customer set area_id = ${davao?.id} where id = ${ids.davao}`);
+    expect(await row(ids.davao as number, "davao")).toMatchObject({ medrep: "Abe Former", hq: "Davao" });
+    const far = (await (await get("sarla", `/api/customers/${ids.davao}/page`)).json()) as CustomerPage;
+    expect(far.line[0]?.name).toBe("Abe Former");
+    // Put back as it was.
+    await db.execute(sql`update customer set area_id = null where id = ${ids.davao}`);
+    await db.execute(sql`update person set active = false where id = ${abe?.id}`);
+  });
+});
+
+describe("a doctor's PRC licence number (28 Nov)", () => {
+  it("finds the doctor in the list, typed with or without the zeros in front, and shows on their card", async () => {
+    // Dr. Lea Uy, added above with PRC 0777123.
+    for (const typed of ["0777123", "777123", "PRC-0777123"]) {
+      const found = await list("sarla", `?kind=doctor&q=${encodeURIComponent(typed)}`);
+      expect(names(found), typed).toEqual(["Dr. Lea Uy"]);
+      expect(found.rows[0]?.prc).toBe("0777123");
+    }
+    // Only a doctor's: a hospital's licence number isn't searched or shown as one.
+    expect((await list("sarla", "?q=3000001")).total).toBe(0);
+    expect((await list("sarla", "?kind=hospital")).rows.every((one) => one.prc === null)).toBe(true);
+  });
+});
+
+describe("what a customer owes, on their own page (28 Nov)", () => {
+  it("is what the list says: cash on delivery counts once delivered, as on Collections and the Home", async () => {
+    // The walk: Dr. Walk Test's page said "Owed now ₱35.10" for a cash-on-delivery invoice not
+    // delivered yet, which the list, Collections and the Home leave out (15 Nov).
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const customer = ids.sanjuan as number;
+    const [order] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${customer}, ${ryan?.id}, ${ryan?.id}, 'shipped', 'cod', 3510, now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('INV-PAGE-COD', ${order?.id}, ${customer}, '2mg', 'cod', current_date, current_date, 3510, 'open', ${ryan?.id})`,
+    );
+    const onPage = async () => ((await (await get("sarla", `/api/customers/${customer}/page`)).json()) as CustomerPage).totals.owed;
+    const inList = async () => (await list("sarla", "?kind=hospital")).rows.find((row) => row.id === customer)?.owed;
+    const before = await onPage();
+    expect(before).toBe(await inList());
+    // On the road: not owed yet. Delivered: owed, on both.
+    await db.execute(sql`update sales_order set status = 'completed' where id = ${order?.id}`);
+    expect(await onPage()).toBe(before + 3510);
+    expect(await onPage()).toBe(await inList());
+  });
+});
+
+
+describe("a doctor's orders on the list, his page and where he works (29 Nov)", () => {
+  it("counts Zoho's history and the patients he sent, his last order counting both", async () => {
+    // The walk: Dr. Mr2 Unlisted (Zoho 15 Oct) read "0 orders · no order yet" on the list but "1
+    // order" on his own page; Dr. Mr2 Tier Three, who sent a patient, read "no order yet".
+    const doctor = await post("ryan", "/api/customers", { kind: "doctor", name: "Dr. Count Both", city: "Pasay", phone: "0917 700 2901", licenceNo: "2900101" });
+    expect(doctor.status).toBe(200);
+    const doctorId = (await doctor.json()).id as number;
+    const patient = await post("ryan", "/api/customers", { kind: "patient", name: "Count Both Patient", city: "Pasay", phone: "0917 700 2902" });
+    const patientId = (await patient.json()).id as number;
+    await db.execute(
+      sql`insert into past_order (zoho_id, code, customer_id, ordered_on, status, total)
+        values ('z-count-both', 'SO-COUNT-BOTH', ${doctorId}, '2026-10-15', 'closed', 100000)`,
+    );
+    const zohoOnly = (await list("ryan", "?kind=doctor&q=Count%20Both")).rows[0];
+    expect(zohoOnly).toMatchObject({ name: "Dr. Count Both", orders: 1, sent: 0 });
+    expect(zohoOnly?.lastOrderAt?.slice(0, 10)).toBe("2026-10-14"); // 15 Oct, 00:00 in Manila
+    // His own page counts the same order: this CRM's none and the old system's one.
+    const shown = (await (await get("ryan", `/api/customers/${doctorId}/page`)).json()) as CustomerPage;
+    const before = (await (await get("ryan", `/api/customers/${doctorId}/prices`)).json()) as { past: { orders: number } };
+    expect(shown.totals.orders + before.past.orders).toBe(1);
+
+    // A patient he sent orders today: one more for him, not his own, and his last order now.
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    await db.execute(
+      sql`insert into sales_order (customer_id, doctor_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${patientId}, ${doctorId}, ${ryan?.id}, ${ryan?.id}, 'pending_approval', 'advance', 7500, now())`,
+    );
+    const both = (await list("ryan", "?kind=doctor&q=Count%20Both")).rows[0];
+    expect(both).toMatchObject({ orders: 1, sent: 1 });
+    expect(Date.parse(both?.lastOrderAt as string)).toBeGreaterThan(Date.now() - 60_000);
+    // The tiles agree: ordered this month, so never "No order yet".
+    expect(names(await list("ryan", "?kind=doctor&ordered=month"))).toContain("Dr. Count Both");
+    expect(names(await list("ryan", "?kind=doctor&ordered=never"))).not.toContain("Dr. Count Both");
+    // Nor among those who haven't ordered in 60 days; the Home's count is the list it opens.
+    const quiet = await list("ryan", "?ordered=quiet");
+    expect(names(quiet)).not.toContain("Dr. Count Both");
+    expect(quiet.rows.every((one) => one.kind !== "patient")).toBe(true);
+    expect(((await (await get("ryan", "/api/my/area")).json()) as MyArea).quiet).toBe(quiet.total);
+    // The patient's page names the doctor who sent them.
+    const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+    expect(theirs.sentBy).toEqual({ id: doctorId, name: "Dr. Count Both" });
+    expect(theirs.sellers.field).toBeNull(); // a patient is never visited
+    ids.countDoctor = doctorId;
+    ids.countPatient = patientId;
+  });
+
+  it("ties a doctor to his hospital from the hospital's page, and only a doctor to a hospital", async () => {
+    const doctorId = ids.countDoctor as number;
+    const tie = await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.sanjuan });
+    expect(tie.status).toBe(200);
+    expect((await page("ryan", doctorId)).customer.worksAtId).toBe(ids.sanjuan);
+    expect((await page("sarla", ids.sanjuan as number)).doctors.map((one) => one.name)).toContain("Dr. Count Both");
+    expect((await post("ryan", `/api/customers/${ids.countPatient}/works-at`, { hospitalId: ids.sanjuan })).status).toBe(400);
+    expect((await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.countPatient })).status).toBe(400);
+    // Someone who doesn't see the doctor (the Online desk) can't tie him.
+    expect([403, 404]).toContain((await post("jane", `/api/customers/${doctorId}/works-at`, { hospitalId: ids.sanjuan })).status);
+    // Taken off again.
+    expect((await post("ryan", `/api/customers/${doctorId}/works-at`, { hospitalId: null })).status).toBe(200);
+    expect((await page("ryan", doctorId)).customer.worksAtId).toBeNull();
+  });
+
+  it("shows the calls logged with them, and a patient's PAP case to whoever handed it over", async () => {
+    const doctorId = ids.countDoctor as number;
+    const patientId = ids.countPatient as number;
+    expect((await post("ryan", "/api/calls", { customerId: doctorId, outcome: "reached", note: "Asked about stock" })).status).toBe(200);
+    const shown = (await (await get("ryan", `/api/customers/${doctorId}/page`)).json()) as CustomerPage;
+    expect(shown.calls?.count).toBe(1);
+    expect(shown.calls?.rows[0]).toMatchObject({ outcome: "reached", note: "Asked about stock", person: "Ryan" });
+
+    // Handed to PAP with the doctor named: the patient's page shows the case, its step and the doctor.
+    const handed = await post("ryan", "/api/leads/hand-to-pap", { name: "Count Both Patient", phone: "0917 700 2902", agency: "pcso", doctorId });
+    if (handed.status === 200) {
+      const leadId = (await handed.json()).id as number;
+      await db.execute(sql`update lead set customer_id = ${patientId} where id = ${leadId}`);
+      const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+      expect(theirs.papCases?.[0]).toMatchObject({ id: leadId, doctor: "Dr. Count Both", handedBy: "Ryan", state: "open" });
+      expect(theirs.papCases?.[0]?.step).toBeTruthy();
+    } else {
+      // No PAP person in the demo company: the case can't be made; the page shows none.
+      const theirs = (await (await get("ryan", `/api/customers/${patientId}/page`)).json()) as CustomerPage;
+      expect(theirs.papCases).toEqual([]);
+    }
+  });
+});
+
+describe("a phone number typed as the screens show it (29 Nov, the full check)", () => {
+  it("is one number: every digit of it, spaces, dashes and +63 or not", () => {
+    expect(typedPhone("0917 000 4411")).toBe("09170004411");
+    expect(typedPhone("0917-000-4411")).toBe("09170004411");
+    expect(typedPhone("+63 917 000 4411")).toBe("639170004411");
+    expect(typedPhone("(02) 8123 4567")).toBe("0281234567");
+    // Anything else is words: a code, a name with a number, a few digits.
+    expect(typedPhone("2MG-500056")).toBeNull();
+    expect(typedPhone("Rosario 0917")).toBeNull();
+    expect(typedPhone("0142")).toBeNull();
+    // A whole number is its last ten digits, as kept; part of one without the 0 or +63 in front.
+    expect(phoneSearchKey("639170004411")).toBe("9170004411");
+    expect(phoneSearchKey("0917000")).toBe("917000");
+    expect(phoneSearchKey("63917000")).toBe("917000");
+  });
+
+  it("finds the customer however the number is typed, and not by another number's groups", async () => {
+    for (const typed of ["0917 555 0142", "0917-555-0142", "+63 917 555 0142", "09175550142", "(0917) 555-0142", "0917 555"])
+      expect(names(await list("sarla", `?q=${encodeURIComponent(typed)}`)), typed).toContain("Rosario Santos");
+    expect(names(await list("sarla", `?q=${encodeURIComponent("0917 000 0142")}`))).not.toContain("Rosario Santos");
+    // The words of a name still each find it.
+    expect(names(await list("sarla", `?q=${encodeURIComponent("rosario 0142")}`))).toEqual(["Rosario Santos"]);
+    // The top bar's search reads the same list.
+    const found = (await (await get("sarla", `/api/search?q=${encodeURIComponent("0917 555 0142")}`)).json()) as SearchResult;
+    expect(found.customers.map((one) => one.name)).toContain("Rosario Santos");
+  });
+});
+
+describe("a lead's own customer on the list (29 Nov, the full check)", () => {
+  it("is under him, his own line, on Management's Customers to check and in the pick, which adds up", async () => {
+    const response = await post("daniel", "/api/customers", { kind: "patient", name: "Own Line Test Patient", city: "Pasay", phone: "0917 700 7001" });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const own = ((await response.json()) as { id: number }).id;
+    // His own line: in no HQ (28 Nov), waiting for Management's check.
+    const [kept] = await rows<{ area: number | null; review: string }>(db, sql`select area_id::int as area, review from customer where id = ${own}`);
+    expect(kept).toEqual({ area: null, review: "to_review" });
+    for (const query of ["?review=1", ""]) {
+      const all = await list("sarla", query);
+      const row = all.rows.find((one) => one.id === own);
+      expect(row, query).toMatchObject({ medrep: null, deskOwner: null, ownLine: "Daniel" });
+      const daniel = all.byRep.find((rep) => rep.name === "Daniel");
+      expect(daniel?.count, query).toBeGreaterThanOrEqual(1);
+      // The chips and those under nobody add up to the list.
+      expect(all.byRep.reduce((sum, rep) => sum + rep.count, all.unassigned), query).toBe(all.total);
+      const his = await list("sarla", `${query ? `${query}&` : "?"}medrep=${daniel?.id}`);
+      expect(his.total).toBe(daniel?.count);
+      expect(his.rows.map((one) => one.id)).toContain(own);
+    }
+    // His own list names him too.
+    expect((await list("daniel")).rows.find((one) => one.id === own)?.ownLine).toBe("Daniel");
+    // A customer in an HQ isn't anyone's own line.
+    expect((await list("sarla")).rows.find((one) => one.id === ids.sanjuan)?.ownLine ?? null).toBeNull();
   });
 });

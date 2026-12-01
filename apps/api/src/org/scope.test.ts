@@ -56,7 +56,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
+  for (const name of ["helen", "naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
   const [medicine] = await rows<{ id: number }>(
     db,
     sql`select m.id::int as id from medicine m join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'hospital' limit 1`,
@@ -69,7 +69,7 @@ beforeAll(async () => {
   rx = unit("Prescription Business");
   // Daniel, NCR 1's lead, takes Mindanao's empty lead seat too: he leads two teams.
   const mindanaoLead = tree.units.find((one) => one.id === mindanao)?.seats.find((seat) => seat.lead);
-  await send("naresh", `/api/org/seats/${mindanaoLead?.id}/fill`, { personId: await personId("Daniel"), keepOther: true });
+  await send("helen", `/api/org/seats/${mindanaoLead?.id}/fill`, { personId: await personId("Daniel"), keepOther: true });
   // Ryan (NCR 1) sells one order.
   const customer = await send("sarla", "/api/customers", { kind: "hospital", name: "Scope Pasay Hospital", city: "Pasay" });
   ryanOrder = (await send("ryan", "/api/orders", { customerId: customer.id, items: [{ medicineId, qty: 5, priceKind: "hospital" }] })).id as number;
@@ -114,9 +114,9 @@ describe("a lead's pages follow the tree", () => {
   });
 
   it("makes someone whose second seat leads a team that team's lead", async () => {
-    const team = await send("naresh", "/api/org/units", { name: "Scope Telesales", kind: "team", parentId: (await read<OrgTree>("naresh", "/api/org")).units.find((one) => one.name === "Hospital Division")?.id });
-    const seat = await send("naresh", "/api/org/seats", { unitId: team.unitId, title: "Sales Coach – Scope Telesales", module: "team_lead", lead: true });
-    await send("naresh", `/api/org/seats/${seat.seatId}/fill`, { personId: await personId("Ryan"), keepOther: true });
+    const team = await send("helen", "/api/org/units", { name: "Scope Telesales", kind: "team", parentId: (await read<OrgTree>("naresh", "/api/org")).units.find((one) => one.name === "Hospital Division")?.id });
+    const seat = await send("helen", "/api/org/seats", { unitId: team.unitId, title: "Sales Coach – Scope Telesales", module: "team_lead", lead: true });
+    await send("helen", `/api/org/seats/${seat.seatId}/fill`, { personId: await personId("Ryan"), keepOther: true });
     const me = await read<{ me: { role: string; business: string | null } }>("ryan", "/api/me");
     expect(me.me.role).toBe("team_lead");
     expect(me.me.business).toBe("HOSP");

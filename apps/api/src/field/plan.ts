@@ -1,15 +1,17 @@
 // A MedRep's month of visits as one plan: every customer they look after visited as often as its
-// class asks (A 4, B 2, C 1, D 1; no class yet, once), spread over the month's working days left
+// class asks (A 4, B 2, C 1, D 1; no class yet, once), an Rx CHC's listed doctor as his tier asks
+// (Tier 1 four, Tier 2 twice, Tier 3 once; 29 Nov, decision 10), spread over the month's working days left
 // (leave and holidays off). The MedRep makes it and sends it to their team lead, who approves it
 // or sends it back with a word; the plan never stops the day's work. The team lead sets each
 // customer's class; the MedRep pins a clinic from a check-in there.
 
 import { decidePlan as decideTourPlan, sendPlan as sendTourPlan } from "../mr/plan";
+import { listedDoctors, TIER_VISITS } from "../mr/tiers";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -92,20 +94,24 @@ export async function fieldPlan(
   const [plan, days, customers, perDay, isLead] = await Promise.all([
     planOf(db, personId, month),
     monthDays(db, personId, month),
+    // An Rx CHC's doctors on their list come first, by tier, each asked for as his tier says (29
+    // Nov, decision 10: one doctor reads the same here as on My doctors); every doctor on the list
+    // is here, also one outside the area.
     rows<Omit<VisitPlanPage["customers"][number], "needed">>(
       db,
-      sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city, c.visit_class as "visitClass",
+      sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city, c.visit_class as "visitClass", t.tier,
           count(v.id) filter (where v.status = 'planned')::int as planned,
           count(v.id) filter (where v.status = 'done')::int as done,
           count(v.id) filter (where v.status in ('skipped', 'missed'))::int as skipped,
           (select to_char(max(d.day), 'YYYY-MM-DD') from visit d where d.customer_id = c.id and d.status = 'done') as "lastVisit"
         from customer c
+        left join ${listedDoctors(sql`${personId}`, first, last)} t on t.customer_id = c.id
         left join visit v on v.customer_id = c.id and v.person_id = ${personId}
           and v.day between ${first}::date and ${last}::date
         where c.active and c.kind in ('doctor', 'hospital', 'drugstore', 'distributor')
-          and ${lookedAfterBy(sql`${personId}`, today)}
-        group by c.id
-        order by coalesce(c.visit_class, 'E'), c.name`,
+          and (${lookedAfterBy(sql`${personId}`, today)} or t.customer_id is not null)
+        group by c.id, t.tier
+        order by coalesce(t.tier, 9), coalesce(c.visit_class, 'E'), c.name`,
     ),
     rows<{ day: string; planned: number; done: number }>(
       db,
@@ -115,8 +121,8 @@ export async function fieldPlan(
     ),
     leads(db, me, personId),
   ]);
-  const withNeeds = customers.map((one) => ({ ...one, needed: visitsNeeded(one.visitClass) }));
-  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !me.viewedBy;
+  const withNeeds = customers.map((one) => ({ ...one, needed: one.tier ? TIER_VISITS[one.tier] : visitsNeeded(one.visitClass) }));
+  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !lookingOnly(me);
   const open = !plan || plan.status === "draft" || plan.status === "sent_back";
   const current = month >= today.slice(0, 7);
   return {
@@ -141,9 +147,9 @@ export async function fieldPlan(
       decide:
         plan?.status === "sent" &&
         me.id !== personId &&
-        !me.viewedBy &&
-        (isLead || ["admin", "management"].includes(me.role)),
-      setClass: !me.viewedBy && (isLead || ["admin", "management"].includes(me.role)),
+        !lookingOnly(me) &&
+        (isLead || me.role === "management"),
+      setClass: !lookingOnly(me) && (isLead || me.role === "management"),
     },
   };
 }
@@ -155,7 +161,7 @@ export async function fieldPlan(
  * planned moves. Answers how many visits were added.
  */
 export async function makePlan(db: Database, me: Me, month: string): Promise<{ added: number }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Plans are made by the person who visits.");
   const today = todayManila();
   if (!MONTH.test(month) || month < today.slice(0, 7))
@@ -224,7 +230,7 @@ export async function makePlan(db: Database, me: Me, month: string): Promise<{ a
 
 /** Sends the month's plan to the team lead. */
 export async function sendPlan(db: Database, me: Me, month: string): Promise<void> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Plans are sent by the person who visits.");
   if (!MONTH.test(month)) throw new Refusal(400, "invalid", "Pick the month.", "month");
   // One way to send a month, the tour plan's (docs/PLAN.md 22): a new revision, the lead told.
@@ -239,7 +245,7 @@ export async function decidePlan(
   input: { month: string; approve: boolean; note?: string | null },
 ): Promise<void> {
   const isLead = await leads(db, me, personId);
-  if (me.viewedBy || (!isLead && !["admin", "management"].includes(me.role)) || me.id === personId)
+  if (lookingOnly(me) || (!isLead && me.role !== "management") || me.id === personId)
     throw new Refusal(403, "not_allowed", "A plan is approved by the person's team lead.");
   // One way to decide a month, the tour plan's: the plan as it was is kept, the person told.
   await decideTourPlan(db, me, { person: personId, ...input });
@@ -254,7 +260,7 @@ export async function setVisitClass(
 ): Promise<void> {
   if (visitClass !== null && !CLASSES.includes(visitClass))
     throw new Refusal(400, "invalid", "Pick A, B, C or D.", "visitClass");
-  if (me.viewedBy || (!LEAD_ROLES.includes(me.role) && !["admin", "management"].includes(me.role)))
+  if (lookingOnly(me) || (!LEAD_ROLES.includes(me.role) && me.role !== "management"))
     throw new Refusal(403, "not_allowed", "A customer's class is set by the team lead.");
   const today = todayManila();
   // A team lead sets it for the customers their team looks after.
@@ -296,7 +302,7 @@ export async function pinClinic(db: Database, me: Me, visitId: number): Promise<
     const boss =
       (await leads(tx, me, visit.personId)) ||
       (FIELD_READ_ROLES.includes(me.role) && me.role !== "ceo");
-    if (me.viewedBy || (!own && !boss))
+    if (lookingOnly(me) || (!own && !boss))
       throw new Refusal(
         403,
         "not_allowed",

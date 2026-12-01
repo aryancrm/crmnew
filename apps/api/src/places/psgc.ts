@@ -23,6 +23,8 @@
 // elsewhere (Taft, Sampaloc) are never read. Anything else ("Quezon" alone, "San
 // Jose", "Cebu North") is left for a person to set on the map.
 import { readFileSync } from "node:fs";
+import { Refusal } from "../http";
+import { barangayByCode } from "./barangays";
 
 export type PlaceLevel = "region" | "province" | "city" | "municipality" | "other";
 export type Place = {
@@ -472,6 +474,25 @@ export function searchPlaces(text: string, limit = 20): Place[] {
     )
     .slice(0, limit)
     .map((x) => x.p);
+}
+
+/** A picked town and barangay (PLACES-PLAN.md phase B): the town must be a city or municipality on
+ *  the PSA's list, the barangay one of its own. Throws a refusal naming the field. */
+export function pickedPlace(
+  townCode: string | null | undefined,
+  barangayCode: string | null | undefined,
+): { town: Place; barangay: { code: string; name: string } | null } | null {
+  if (!townCode) {
+    if (barangayCode) throw new Refusal(400, "invalid", "Pick the town first, then its barangay.", "townCode");
+    return null;
+  }
+  const town = placeByCode(townCode);
+  if (!town || (town.level !== "city" && town.level !== "municipality"))
+    throw new Refusal(400, "invalid", "Pick a city or town from the list.", "townCode");
+  if (!barangayCode) return { town, barangay: null };
+  const barangay = barangayByCode(barangayCode);
+  if (!barangay || barangay.town !== town.code) throw new Refusal(400, "invalid", `Pick one of ${town.name}'s barangays.`, "barangayCode");
+  return { town, barangay: { code: barangay.code, name: barangay.name } };
 }
 
 /**

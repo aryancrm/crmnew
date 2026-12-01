@@ -8,6 +8,7 @@ import { Package } from "lucide-react";
 import { api } from "../api";
 import { Notice } from "../notice";
 import { Button, count, Dialog, dayLabel, Field, INPUT, Problem, useAction } from "../ui";
+import { medicineLabel } from "./names";
 
 type MedicineChoice = { id: number; name: string; strength: string | null };
 
@@ -76,7 +77,7 @@ const whole = (text: string) => (text.trim() === "" ? Number.NaN : Number(text.r
 const centavos = (text: string) =>
   text.trim() === "" ? null : Math.round(Number(text.replace(/,/g, "")) * 100);
 const medicineName = (medicine: MedicineChoice) =>
-  `${medicine.name}${medicine.strength ? ` ${medicine.strength}` : ""}`;
+  medicineLabel(medicine.name, medicine.strength);
 
 // ---------------------------------------------------------------- receive
 

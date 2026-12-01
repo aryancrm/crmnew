@@ -2,9 +2,12 @@
 // (sold against target), a sparkline, bars by day, a donut (orders by where they stand) and
 // labelled horizontal bars.
 
+import { Link } from "react-router-dom";
 import { shortPeso } from "../ceo";
+import { useOpenOnPress } from "../ui";
 
-export type Slice = { label: string; value: number; color: string };
+/** A donut's part; with `to`, its line in the legend opens the list it counts (28 Nov). */
+export type Slice = { label: string; value: number; color: string; to?: string };
 
 /** A ring filled to a share (0–1), the pace marked; its figure in the middle. */
 export function Ring({
@@ -154,71 +157,97 @@ export function Donut({
   middle,
   label,
   centred = false,
+  size,
+  legend = true,
 }: {
   slices: Slice[];
   middle: string;
   label: string;
   /** The circle centred on its own line, the list under it (a narrow card). */
   centred?: boolean;
+  /** The circle this many pixels wide, not 144 (a Home box's small ring, 28 Nov). */
+  size?: number;
+  /** The list beside the circle; off when the card names each part itself (a box's chips). */
+  legend?: boolean;
 }) {
   const total = slices.reduce((sum, one) => sum + one.value, 0);
   const r = 40;
   const c = 2 * Math.PI * r;
+  // A small ring a little thicker, so its parts still read (as the design draws it).
+  const stroke = size && size < 100 ? 16 : 14;
   let at = 0;
+  const ring = (
+    <div className={size ? "relative shrink-0" : "relative size-36 shrink-0"} style={size ? { width: size, height: size } : undefined}>
+      <svg viewBox="0 0 100 100" className={size ? "size-full" : "size-36"} role="img" aria-label={label}>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+        {total > 0 &&
+          slices
+            .filter((one) => one.value > 0)
+            .map((one) => {
+              const length = (one.value / total) * c;
+              const dash = (
+                <circle
+                  key={one.label}
+                  cx="50"
+                  cy="50"
+                  r={r}
+                  fill="none"
+                  stroke={one.color}
+                  strokeWidth={stroke}
+                  strokeDasharray={`${length} ${c - length}`}
+                  strokeDashoffset={-at}
+                  transform="rotate(-90 50 50)"
+                />
+              );
+              at += length;
+              return dash;
+            })}
+      </svg>
+      {middle && (
+        // No middle when the card already says the number above (never twice).
+        <div className="absolute inset-0 grid place-items-center text-center">
+          <div>
+            <div className="text-2xl font-semibold text-slate-900 tabular-nums">{middle}</div>
+            <div className="text-[11px] text-slate-500">{label}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+  if (!legend) return ring;
   return (
     <div className={centred ? "flex flex-col items-center gap-4" : "flex flex-wrap items-center gap-5"}>
-      <div className="relative size-36 shrink-0">
-        <svg viewBox="0 0 100 100" className="size-36" role="img" aria-label={label}>
-          <circle cx="50" cy="50" r={r} fill="none" stroke="#f1f5f9" strokeWidth="14" />
-          {total > 0 &&
-            slices
-              .filter((one) => one.value > 0)
-              .map((one) => {
-                const length = (one.value / total) * c;
-                const dash = (
-                  <circle
-                    key={one.label}
-                    cx="50"
-                    cy="50"
-                    r={r}
-                    fill="none"
-                    stroke={one.color}
-                    strokeWidth="14"
-                    strokeDasharray={`${length} ${c - length}`}
-                    strokeDashoffset={-at}
-                    transform="rotate(-90 50 50)"
-                  />
-                );
-                at += length;
-                return dash;
-              })}
-        </svg>
-        {middle && (
-          // No middle when the card already says the number above (never twice).
-          <div className="absolute inset-0 grid place-items-center text-center">
-            <div>
-              <div className="text-2xl font-semibold text-slate-900 tabular-nums">{middle}</div>
-              <div className="text-[11px] text-slate-500">{label}</div>
-            </div>
-          </div>
-        )}
-      </div>
+      {ring}
       {/* minmax(0, 1fr): the list takes the room there is, the long labels shorten, and the numbers
           stay inside the card (they ran past its edge, Aryan 26 Nov). */}
       <ul className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 text-[13px] ${centred ? "w-full" : "flex-1 basis-40"}`}>
-        {slices.map((one) => (
-          <li key={one.label} className="flex min-w-0 items-center gap-2">
-            <span className="size-2.5 shrink-0 rounded-sm" style={{ background: one.color }} />
-            <span className="min-w-0 flex-1 truncate text-slate-600">{one.label}</span>
-            <span className="shrink-0 pl-2 font-semibold text-slate-900 tabular-nums">{one.value}</span>
-          </li>
-        ))}
+        {slices.map((one) => {
+          const line = (
+            <>
+              <span className="size-2.5 shrink-0 rounded-sm" style={{ background: one.color }} />
+              <span className="min-w-0 flex-1 truncate text-slate-600">{one.label}</span>
+              <span className="shrink-0 pl-2 font-semibold text-slate-900 tabular-nums">{one.value}</span>
+            </>
+          );
+          return (
+            <li key={one.label} className="min-w-0">
+              {one.to ? (
+                <Link to={one.to} className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 hover:bg-slate-50">
+                  {line}
+                </Link>
+              ) : (
+                <span className="flex min-w-0 items-center gap-2">{line}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
 }
 
-/** Labelled bars, longest first: a value against an optional mark (a target). */
+/** Labelled bars, longest first: a value against an optional mark (a target). A row with a page
+ *  behind it (`to`) opens it when pressed anywhere on it. */
 export function Bars({
   rows,
   format = shortPeso,
@@ -231,22 +260,36 @@ export function Bars({
     value: number;
     mark?: number | null;
     tone?: string;
+    /** The page the row opens (a person's page), when it has one. */
+    to?: string;
   }[];
   format?: (value: number) => string;
   color?: string;
 }) {
+  const open = useOpenOnPress();
   const top = Math.max(1, ...rows.map((row) => Math.max(row.value, row.mark ?? 0)));
   return (
     <ul className="grid gap-2.5">
       {rows.map((row) => (
         <li
           key={row.key}
-          className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-3 text-[13px]"
+          onClick={row.to ? open(row.to) : undefined}
+          className={`grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-3 text-[13px] ${
+            row.to ? "-mx-2 -my-1 cursor-pointer rounded-lg px-2 py-1 hover:bg-slate-50" : ""
+          }`}
         >
           <span className="min-w-0">
-            <span className="block truncate font-medium text-slate-800">{row.label}</span>
+            {row.to ? (
+              // The name stays a link, for the keyboard.
+              <Link to={row.to} className="block truncate font-medium text-slate-800 hover:underline">
+                {row.label}
+              </Link>
+            ) : (
+              <span className="block truncate font-medium text-slate-800">{row.label}</span>
+            )}
             {row.sub && (
-              <span className="block truncate text-[11px] text-slate-400">{row.sub}</span>
+              // Two lines at most, never cut short (28 Nov: Who sold most's lines were cut).
+              <span className="line-clamp-2 text-[11px] leading-snug text-slate-400">{row.sub}</span>
             )}
           </span>
           <span className="relative h-3 rounded-full bg-slate-100">

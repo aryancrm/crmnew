@@ -1,7 +1,8 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
-import { companyKey, companyNow } from "./companies/context";
+import { companyKey, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
@@ -17,7 +18,9 @@ import { z } from "zod";
 import { accountEvent } from "./account/events";
 import { accountRoutes } from "./account/routes";
 import { signUpRoutes } from "./account/sign-up-routes";
+import { ACT_MAX_HOURS, logActivity, whereFrom } from "./audit/activity";
 import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
+import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
 import { hashPassword, passwordProblem } from "./auth/password";
 import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./auth/workspaces";
@@ -69,10 +72,13 @@ import { mtRoutes } from "./mt/routes";
 import { workLogRoutes } from "./worklog/routes";
 import { regulatoryRoutes } from "./regulatory/routes";
 import { bookRoutes } from "./books/routes";
+import { birRoutes } from "./bir/routes";
+import { ocrRoutes } from "./ocr/routes";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
 import { rxRoutes } from "./rx/routes";
+import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
 import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
@@ -86,6 +92,10 @@ import type { ApiError, Me } from "./types";
 export type AppOptions = {
   /** The web app's address: allowed to call with the cookie; https makes the cookie Secure. */
   webUrl: string;
+  /** A developer's own computer: the sign-in page's list of people to fill the login ID (auth/local-open.ts). */
+  localOpen?: boolean;
+  /** A one-time data step working as the people (demo/ceo-demo.ts): nobody is marked as in today. */
+  quiet?: boolean;
 };
 
 
@@ -175,7 +185,7 @@ export function createApp(db: Database, options: AppOptions) {
 
   // Every signed-in request notes who is working (their day starts with the first one).
   // A desk's shared screen marks nobody present: it is nobody's own day.
-  const signedInOnly = signedInWith(db, (me) => (me.deskScreen ? Promise.resolve() : markSeen(db, me)));
+  const signedInOnly = signedInWith(db, (me) => (me.deskScreen || options.quiet ? Promise.resolve() : markSeen(db, me)));
   // A lead's page reading one box of the team switch (?unit=): checked once here, then every
   // service's team is that box and what is under it (org/scope.ts).
   const signedIn = createMiddleware<Env>((c, next) =>
@@ -202,6 +212,12 @@ export function createApp(db: Database, options: AppOptions) {
   app.get("/api/health", (c) => c.json({ ok: true, commit }));
   // Management's and Finance's waiting orders, each given to one of the desk's people: after
   // anything that may have moved an order, the new ones are shared out; the team on the screen.
+  // Areas named by their map places in map mode (the HQ switch, 30 Nov): this company's names in
+  // memory before the request names any area.
+  app.use("/api/*", async (_c, next) => {
+    await keepAreaNames(db).catch((error) => console.error("[area names]", error));
+    await next();
+  });
   app.use("/api/*", async (c, next) => {
     await next();
     const me = c.get("me");
@@ -240,7 +256,7 @@ export function createApp(db: Database, options: AppOptions) {
     const desk = deskParam(c.req.param("desk"));
     // A person starts themselves, on their own login (the Admin may start anyone); anyone at the
     // desk may stop someone.
-    if (input.on && (c.get("me").deskScreen || (c.get("me").role !== "admin" && c.get("me").id !== idParam(c))))
+    if (input.on && (c.get("me").deskScreen || c.get("me").id !== idParam(c)))
       throw new Refusal(403, "not_allowed", "Each person starts themselves, on their own login.");
     await startPerson(db, c.get("me"), desk, idParam(c), input.on);
     return c.json(await deskTeam(db, c.get("me"), desk));
@@ -284,11 +300,21 @@ export function createApp(db: Database, options: AppOptions) {
   // (httpOnly, read only under /api/auth). Each was opened with its own login ID and password;
   // signing out signs every one of them out (a shared computer keeps nobody's). ----
   const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
-  const moreOf = (c: Context<Env>) =>
-    (getCookie(c, MORE_COOKIE) ?? "").split(",").filter((one) => TOKEN.test(one));
-  const keepMore = (c: Context<Env>, tokens: string[]) =>
-    tokens.length
-      ? setCookie(c, MORE_COOKIE, tokens.join(","), {
+  // With several companies each kept session says whose it is ("<Org ID>~<token>", 27 Nov: an account
+  // of another company added): it is asked about in that company's database (companies/context.ts).
+  type Kept = { org: string | null; token: string };
+  const ENTRY = /^(?:(\d{6})~)?([A-Za-z0-9_-]{20,100})$/;
+  const myOrg = () => companyNow()?.orgId ?? null;
+  const mine = (one: Kept) => one.org === myOrg();
+  const moreOf = (c: Context<Env>): Kept[] =>
+    (getCookie(c, MORE_COOKIE) ?? "")
+      .split(",")
+      .map((one) => ENTRY.exec(one))
+      .filter((one): one is RegExpExecArray => Boolean(one))
+      .map((one) => ({ org: one[1] ?? myOrg(), token: one[2] as string }));
+  const keepMore = (c: Context<Env>, kept: Kept[]) =>
+    kept.length
+      ? setCookie(c, MORE_COOKIE, kept.map((one) => (one.org ? `${one.org}~${one.token}` : one.token)).join(","), {
           httpOnly: true,
           secure,
           sameSite: "Lax",
@@ -298,6 +324,24 @@ export function createApp(db: Database, options: AppOptions) {
       : deleteCookie(c, MORE_COOKIE, { path: "/api/auth" });
   const useSession = (c: Context<Env>, token: string) =>
     setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: SESSION_DAYS * 24 * 60 * 60 });
+  /** This browser becomes that company's (switching to an account of another company). */
+  const useOrg = (c: Context<Env>, org: string | null) => {
+    if (org) setCookie(c, ORG_COOKIE, org, { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: 365 * 24 * 60 * 60 });
+  };
+  const endKept = async (one: Kept) => {
+    if (mine(one)) await endSession(db, one.token);
+    else if (one.org) await otherCompanies()?.end(one.org, one.token);
+  };
+  const whoKept = async (one: Kept): Promise<Me | null> =>
+    mine(one) ? whoIs(db, one.token) : one.org ? ((await otherCompanies()?.whoIs(one.org, one.token)) ?? null) : null;
+  /** The session in use, and whose it is: a sign-in on this company may come from a browser whose
+   *  account in use was another company's. */
+  const currentKept = (c: Context<Env>): Kept | null => {
+    const token = getCookie(c, SESSION_COOKIE);
+    if (!token || !TOKEN.test(token)) return null;
+    const remembered = getCookie(c, ORG_COOKIE) ?? null;
+    return { org: myOrg() && remembered && /^\d{6}$/.test(remembered) ? remembered : myOrg(), token };
+  };
 
   /** The end of every sign-in, with or without a code. `add`: kept beside the account in use. */
   async function letIn(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
@@ -315,18 +359,28 @@ export function createApp(db: Database, options: AppOptions) {
       )
       .returning({ id: person.id });
     if (!still.length) throw new Refusal(401, "wrong_login", "Wrong login ID or password.");
+    return openFor(c, found, workspace, add);
+  }
 
+  /** The session itself, the accounts kept beside it when added, and the cookies: a sign-in's end. */
+  async function openFor(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
     const role = found.role as Role;
     // The accounts already on this browser: kept beside the new one when it is added (each still
     // good, never twice), else signed out, so a plain sign-in starts this browser afresh.
-    const current = getCookie(c, SESSION_COOKIE);
-    const earlier = [...(current && TOKEN.test(current) ? [current] : []), ...moreOf(c)];
-    const kept: string[] = [];
+    const current = currentKept(c);
+    const earlier = [...(current ? [current] : []), ...moreOf(c)];
+    const kept: Kept[] = [];
     for (const one of earlier) {
-      const held = add ? await sessionOf(db, one) : null;
-      if (held && !held.viewedBy && held.personId !== found.id && !kept.includes(one) && kept.length < MAX_ACCOUNTS - 1)
-        kept.push(one);
-      else await endSession(db, one);
+      const room = kept.length < MAX_ACCOUNTS - 1 && !kept.some((other) => other.token === one.token);
+      // Another company's account: kept as it is (its own company tells whether it is still good).
+      if (add && !mine(one)) {
+        if (room) kept.push(one);
+        else await endKept(one);
+        continue;
+      }
+      const held = add ? await sessionOf(db, one.token) : null;
+      if (held && !held.viewedBy && held.personId !== found.id && room) kept.push(one);
+      else await endKept(one);
     }
     const until = DAY_SESSION_ROLES.includes(role) ? endOfWorkingDay() : undefined;
     const token = await startSession(db, found.id, undefined, workspace ?? ownWorkspace(role)?.key ?? null, until);
@@ -341,8 +395,14 @@ export function createApp(db: Database, options: AppOptions) {
     deleteCookie(c, BACK_COOKIE, { path: "/" });
     keepMore(c, kept);
     rememberDevice(c, found);
-    return c.json({ me: await whoIs(db, token) });
+    const me = await whoIs(db, token);
+    await logActivity(db, { kind: "sign_in", what: `Signed in as ${found.name}`, doerId: found.id, sessionId: me?.sessionId, ...whereFrom(c) });
+    return c.json({ me });
   }
+
+  /** A sign-in refused, written with the login typed (never the password). */
+  const refusedSignIn = (c: Context<Env>, who: number | null, typed: string, why: string) =>
+    logActivity(db, { kind: "sign_in_failed", what: `${why} (login "${typed.slice(0, 120)}")`, doerId: who, ...whereFrom(c) });
 
   // ---- A desk's shared screen (Aryan, 19 Nov; back on 27 Nov: "Management, Finance and Dispatch had
   // a common password only, bring it back"). The desks' password, set by the company's Admin in the
@@ -388,8 +448,8 @@ export function createApp(db: Database, options: AppOptions) {
     );
     if (!found) throw new Refusal(409, "no_seat", `Nobody works at ${words} yet. Ask the administrator.`, "password");
     // A desk's screen starts this browser afresh, as a plain sign-in does.
-    const current = getCookie(c, SESSION_COOKIE);
-    for (const one of [...(current && TOKEN.test(current) ? [current] : []), ...moreOf(c)]) await endSession(db, one);
+    const current = currentKept(c);
+    for (const one of [...(current ? [current] : []), ...moreOf(c)]) await endKept(one);
     const until = endOfWorkingDay();
     const token = await startSession(db, found.personId, undefined, input.desk, until, input.desk);
     setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "Lax", path: "/", expires: until });
@@ -428,7 +488,10 @@ export function createApp(db: Database, options: AppOptions) {
           : eq(sql`lower(${person.email})`, input.email.toLowerCase()),
       )
       .limit(1);
-    if (!found?.active) throw wrong;
+    if (!found?.active) {
+      await refusedSignIn(c, null, input.email, "Unknown or closed login");
+      throw wrong;
+    }
     // Said before any password is checked, so this is no way to test the company's old one.
     if (found.passwordPending)
       throw new Refusal(
@@ -437,13 +500,19 @@ export function createApp(db: Database, options: AppOptions) {
         "This login has no password yet. Use the link in your acceptance email, or ask your administrator for a one-time password.",
         "email",
       );
-    if (!(await passwordRight(found, input.password, getCookie(c, deviceCookie(found.id))))) throw wrong;
+    if (!(await passwordRight(found, input.password, getCookie(c, deviceCookie(found.id))))) {
+      await refusedSignIn(c, found.id, input.email, "Wrong password");
+      throw wrong;
+    }
 
     // Checked only after the password is right, so a wrong page never tells a stranger whose login
     // it is. A right password on the wrong department isn't a wrong try: it opens nothing.
     const role = found.role as Role;
     const own = ownWorkspace(role);
-    const workspace = input.workspace;
+    // Another account added beside the one in use (the avatar menu's Add another account) opens in
+    // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
+    // page was refused as "no access to CEO" (1 Dec).
+    const workspace = input.add && input.workspace && !workspaceAllows(input.workspace, role) ? own?.key : input.workspace;
     if (workspace && !workspaceAllows(workspace, role))
       throw new Refusal(
         403,
@@ -485,8 +554,18 @@ export function createApp(db: Database, options: AppOptions) {
   // Signing out signs out every account on this browser.
   app.post("/api/auth/logout", async (c) => {
     const token = getCookie(c, SESSION_COOKIE);
+    const leaving = token ? await whoIs(db, token) : null;
+    if (leaving)
+      await logActivity(db, {
+        kind: "sign_out",
+        what: leaving.viewedBy ? `Signed out while looking as ${leaving.name}` : "Signed out",
+        doerId: leaving.viewedBy?.id ?? leaving.id,
+        throughId: leaving.viewedBy ? leaving.id : null,
+        sessionId: leaving.sessionId,
+        ...whereFrom(c),
+      });
     if (token) await endSession(db, token);
-    for (const one of moreOf(c)) await endSession(db, one);
+    for (const one of moreOf(c)) await endKept(one);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     deleteCookie(c, MORE_COOKIE, { path: "/api/auth" });
     return c.json({ ok: true });
@@ -497,32 +576,48 @@ export function createApp(db: Database, options: AppOptions) {
   app.post("/api/auth/leave-company", async (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     if (token) await endSession(db, token);
-    for (const one of moreOf(c)) await endSession(db, one);
+    for (const one of moreOf(c)) await endKept(one);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     deleteCookie(c, MORE_COOKIE, { path: "/api/auth" });
     deleteCookie(c, ORG_COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
 
-  // The accounts on this browser: the one in use first, then the others still signed in.
+  // The accounts on this browser: the one in use first, then the others still signed in, whichever
+  // company each is (27 Nov). Each is known by its key: "<Org ID>:<person>" (a person's number is
+  // only theirs inside their own company).
+  const keyOf = (org: string | null, personId: number) => `${org ?? ""}:${personId}`;
+  const accountsBody = z.object({ key: z.string().max(40).optional(), personId: z.number().int().positive().optional() });
+  /** The key asked about: the key, else (the screen before 27 Nov) a person of this company. */
+  const askedKey = (body: z.infer<typeof accountsBody>) => body.key ?? (body.personId ? keyOf(myOrg(), body.personId) : "");
+  const keptWithWho = async (c: Context<Env>, me: Me) => {
+    const out: { kept: Kept; who: Me }[] = [];
+    for (const one of moreOf(c)) {
+      const who = await whoKept(one);
+      if (who && !who.viewedBy && !(mine(one) && who.id === me.id)) out.push({ kept: one, who });
+    }
+    return out;
+  };
+
   app.get("/api/auth/accounts", signedIn, async (c) => {
     const me = c.get("me");
-    const others: { token: string; who: Me }[] = [];
-    for (const one of moreOf(c)) {
-      const who = await whoIs(db, one);
-      if (who && !who.viewedBy && who.id !== me.id) others.push({ token: one, who });
-    }
-    keepMore(c, others.map((one) => one.token));
-    const row = (who: Me, current: boolean) => ({
+    const others = await keptWithWho(c, me);
+    keepMore(c, others.map((one) => one.kept));
+    const row = (who: Me, org: string | null, current: boolean) => ({
+      key: keyOf(org, who.id),
       id: who.id,
       name: who.name,
       email: who.email,
       title: who.title,
       roleLabel: who.roleLabel,
       photo: who.photo ?? null,
+      company: org ? (mine({ org, token: "" }) ? (companyNow()?.code ?? null) : (otherCompanies()?.code(org) ?? null)) : null,
       current,
     });
-    return c.json({ accounts: [row(me, true), ...others.map((one) => row(one.who, false))], max: MAX_ACCOUNTS });
+    return c.json({
+      accounts: [row(me, myOrg(), true), ...others.map((one) => row(one.who, one.kept.org, false))],
+      max: MAX_ACCOUNTS,
+    });
   });
 
   // Remove one account from this browser (27 Nov: "be able to remove them also"): it is signed out
@@ -530,56 +625,40 @@ export function createApp(db: Database, options: AppOptions) {
   app.post("/api/auth/accounts/remove", signedIn, async (c) => {
     const me = c.get("me");
     if (me.viewedBy) throw new Refusal(400, "invalid", "Go back to your own screens first.");
-    const { personId } = await readBody(c, z.object({ personId: z.number().int().positive() }));
-    const more = moreOf(c);
-    if (personId === me.id) {
+    const key = askedKey(await readBody(c, accountsBody));
+    const others = await keptWithWho(c, me);
+    if (key === keyOf(myOrg(), me.id)) {
       await endSession(db, c.get("token"));
-      for (const one of more) {
-        const who = await whoIs(db, one);
-        if (!who || who.viewedBy) {
-          await endSession(db, one);
-          continue;
-        }
-        keepMore(c, more.filter((other) => other !== one));
-        useSession(c, one);
-        return c.json({ me: who });
+      const [next, ...rest] = others;
+      if (next) {
+        keepMore(c, rest.map((one) => one.kept));
+        useSession(c, next.kept.token);
+        useOrg(c, next.kept.org);
+        return c.json({ me: next.who });
       }
       deleteCookie(c, SESSION_COOKIE, { path: "/" });
       keepMore(c, []);
       return c.json({ me: null });
     }
-    const left: string[] = [];
-    let found = false;
-    for (const one of more) {
-      const held = await sessionOf(db, one);
-      if (held && held.personId === personId) {
-        await endSession(db, one);
-        found = true;
-      } else left.push(one);
-    }
-    if (!found) throw new Refusal(404, "not_found", "That account isn't signed in on this browser.");
-    keepMore(c, left);
+    const gone = others.find((one) => keyOf(one.kept.org, one.who.id) === key);
+    if (!gone) throw new Refusal(404, "not_found", "That account isn't signed in on this browser.");
+    await endKept(gone.kept);
+    keepMore(c, others.filter((one) => one !== gone).map((one) => one.kept));
     return c.json({ me });
   });
 
-  // Switch to another account on this browser; the one in use waits beside it.
+  // Switch to another account on this browser, whichever company it is; the one in use waits beside it.
   app.post("/api/auth/switch", signedIn, async (c) => {
     const me = c.get("me");
     if (me.viewedBy) throw new Refusal(400, "invalid", "Go back to your own screens first.");
-    const { personId } = await readBody(c, z.object({ personId: z.number().int().positive() }));
-    const more = moreOf(c);
-    let chosen: string | null = null;
-    for (const one of more) {
-      const held = await sessionOf(db, one);
-      if (held && !held.viewedBy && held.personId === personId) {
-        chosen = one;
-        break;
-      }
-    }
+    const key = askedKey(await readBody(c, accountsBody));
+    const others = await keptWithWho(c, me);
+    const chosen = others.find((one) => keyOf(one.kept.org, one.who.id) === key);
     if (!chosen) throw new Refusal(404, "not_found", "That account isn't signed in on this browser any more. Add it again.");
-    keepMore(c, [c.get("token"), ...more.filter((one) => one !== chosen)]);
-    useSession(c, chosen);
-    return c.json({ me: await whoIs(db, chosen) });
+    keepMore(c, [{ org: myOrg(), token: c.get("token") }, ...others.filter((one) => one !== chosen).map((one) => one.kept)]);
+    useSession(c, chosen.kept.token);
+    useOrg(c, chosen.kept.org);
+    return c.json({ me: chosen.who });
   });
 
   app.get("/api/me", signedIn, (c) => c.json({ me: c.get("me") }));
@@ -589,6 +668,14 @@ export function createApp(db: Database, options: AppOptions) {
   app.post("/api/auth/view/back", signedIn, async (c) => {
     const me = c.get("me");
     if (!me.viewedBy) throw new Refusal(400, "invalid", "You are already yourself.");
+    await logActivity(db, {
+      kind: me.acting ? "act_end" : "look_end",
+      what: me.acting ? `Stopped acting through ${me.name}: went back` : `Stopped looking as ${me.name}`,
+      doerId: me.viewedBy.id,
+      throughId: me.id,
+      sessionId: me.sessionId,
+      ...whereFrom(c),
+    });
     await endSession(db, c.get("token"));
     const back = getCookie(c, BACK_COOKIE);
     const mine = back ? await sessionOf(db, back) : null;
@@ -642,8 +729,87 @@ export function createApp(db: Database, options: AppOptions) {
       path: "/",
       maxAge: 2 * 60 * 60,
     });
-    return c.json({ me: await whoIs(db, token) });
+    const looking = await whoIs(db, token);
+    await logActivity(db, {
+      kind: "look_start",
+      what: `Started looking as ${found.name}`,
+      doerId: me.id,
+      throughId: found.id,
+      sessionId: looking?.sessionId,
+      ...whereFrom(c),
+    });
+    return c.json({ me: looking });
   });
+
+  // ---- Acting through an account (docs/PLAN.md 34, 29 Nov): the Admin, looking as an account, types
+  // its own password again (and its two-step code when it has one on) and may then change things
+  // through it, for a day at most, ended by 15 minutes without a press, a key or a scroll, by going
+  // back or by signing out. The account's own password is never asked. Every change is written in
+  // the activity log with both names: done by the Admin, through the account. ----
+  app.post("/api/auth/act", signedIn, async (c) => {
+    const me = c.get("me");
+    const viewer = me.viewedBy;
+    if (!viewer) throw new Refusal(400, "invalid", "Open the account's screen first.");
+    if (viewer.role !== "admin")
+      throw new Refusal(403, "not_allowed", "Only the Admin acts through an account; everyone else looks.");
+    const input = await readBody(
+      c,
+      z.object({
+        password: z.string().min(1, "Type your own password.").max(200),
+        code: z.string().trim().max(24).optional(),
+      }),
+    );
+    const [row] = await db.select().from(person).where(eq(person.id, viewer.id)).limit(1);
+    if (!row?.active) throw new Refusal(401, "signed_out", "Sign in first.");
+    const where = whereFrom(c);
+    if (!(await passwordRight(row, input.password, getCookie(c, deviceCookie(row.id))))) {
+      await logActivity(db, { kind: "act_refused", what: `Wrong password to act through ${me.name}`, doerId: viewer.id, throughId: me.id, sessionId: me.sessionId, ...where });
+      throw new Refusal(400, "invalid", "That isn't your password.", "password");
+    }
+    if (await twoStepOn(db, row.id)) {
+      if (!input.code) throw new Refusal(400, "invalid", "Enter the code from your authenticator app.", "code");
+      await useCode(db, row.id, input.code);
+    }
+    const until = new Date(Date.now() + ACT_MAX_HOURS * 60 * 60 * 1000);
+    await db.execute(
+      sql`update session set acting_since = now(), acting_seen = now(), expires_at = ${until.toISOString()}::timestamptz where id = ${me.sessionId ?? 0}`,
+    );
+    // The two cookies last as long as the acting may.
+    const back = getCookie(c, BACK_COOKIE);
+    if (back) setCookie(c, BACK_COOKIE, back, { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: ACT_MAX_HOURS * 60 * 60 });
+    setCookie(c, SESSION_COOKIE, c.get("token"), { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: ACT_MAX_HOURS * 60 * 60 });
+    await logActivity(db, { kind: "act_start", what: `Started acting through ${me.name} (${me.roleLabel})`, doerId: viewer.id, throughId: me.id, sessionId: me.sessionId, ...where });
+    return c.json({ me: await whoIs(db, c.get("token")) });
+  });
+
+  /** A press, a key or a scroll while acting keeps it alive; one that came too late says it ended. */
+  app.post("/api/auth/act/alive", signedIn, async (c) => {
+    const me = c.get("me");
+    if (!me.viewedBy || !me.sessionId) return c.json({ acting: null });
+    if (me.acting) {
+      await db.execute(sql`update session set acting_seen = now() where id = ${me.sessionId}`);
+      return c.json({ acting: (await whoIs(db, c.get("token")))?.acting ?? null });
+    }
+    await endActing(c, me, "ended by itself: 15 minutes idle or a day passed");
+    return c.json({ acting: null });
+  });
+
+  app.post("/api/auth/act/stop", signedIn, async (c) => {
+    const me = c.get("me");
+    if (!me.viewedBy) throw new Refusal(400, "invalid", "You are not looking as anyone.");
+    await endActing(c, me, "stopped");
+    return c.json({ me: await whoIs(db, c.get("token")) });
+  });
+
+  /** Back to looking only; written once, when there was acting to end. */
+  async function endActing(c: Context<Env>, me: Me, why: string) {
+    const ended = await rows<{ id: number }>(
+      db,
+      sql`update session set acting_since = null, acting_seen = null where id = ${me.sessionId ?? 0} and acting_since is not null returning id::int as id`,
+    );
+    if (ended.length && me.viewedBy)
+      await logActivity(db, { kind: "act_end", what: `Stopped acting through ${me.name}: ${why}`, doerId: me.viewedBy.id, throughId: me.id, sessionId: me.sessionId, ...whereFrom(c) });
+  }
 
   app.post("/api/auth/password", signedIn, async (c) => {
     const input = await readBody(c, z.object({ current: z.string().max(200), next: z.string() }));
@@ -676,6 +842,7 @@ export function createApp(db: Database, options: AppOptions) {
   });
   accountRoutes(app, db, signedIn, passwordRight);
   signUpRoutes(app, db, signedIn, options.webUrl);
+  if (options.localOpen) localOpenRoutes(app, db);
 
   inventoryRoutes(app, db, signedIn);
   notifyRoutes(app, db, signedIn);
@@ -703,6 +870,7 @@ export function createApp(db: Database, options: AppOptions) {
   kpiRoutes(app, db, signedIn);
   sellerRoutes(app, db, signedIn);
   rxRoutes(app, db, signedIn);
+  placeRoutes(app, db, signedIn);
   b2cRoutes(app, db, signedIn);
   b2bRoutes(app, db, signedIn);
   clidpRoutes(app, db, signedIn);
@@ -713,6 +881,8 @@ export function createApp(db: Database, options: AppOptions) {
   mtRoutes(app, db, signedIn);
   workLogRoutes(app, db, signedIn);
   regulatoryRoutes(app, db, signedIn);
+  birRoutes(app, db, signedIn);
+  ocrRoutes(app, db, signedIn);
   bookRoutes(app, db, signedIn);
   decisionRoutes(app, db, signedIn);
   sampleRoutes(app, db, signedIn);

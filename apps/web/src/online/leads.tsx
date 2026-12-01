@@ -8,6 +8,7 @@
 import type { DeskStep, LeadCard, LeadDesk, LeadQueue } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCheck,
   ChevronDown,
@@ -22,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
 import { api } from "../api";
 import { avatarTone, dayHeading, initials, PRIMARY_SM } from "../look";
@@ -62,10 +63,30 @@ const STEP_LINE: { key: DeskStep; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 
+/** The Home's figures that open the desk, in their words. */
+const ONLY: Record<string, string> = {
+  waiting: "Waiting for a reply (yours or nobody's)",
+  prospects: "New prospects waiting for a reply",
+  quoted: "Quoted, not ordered",
+  // A head's Home's "Guarantee letters" card (29 Nov): each count opens the cases it counted.
+  gl: "Guarantee letters: the open ones and the last year's",
+  gl_preparing: "Guarantee letters: papers being readied",
+  gl_applied: "Guarantee letters: waiting for the letter",
+  gl_letter: "Guarantee letters: letter in, to order",
+  gl_ordered: "Guarantee letters: ordered",
+  // The CEO's "PAP cases apart": PAP's own cases, not the enquiries the Online desk handed over
+  // (those count with the desk's enquiries, 29 Nov).
+  apart: "PAP's own cases (the Online desk's enquiries count with the desk)",
+};
+
 export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const pap = desk === "pap";
   const me = useMe().data;
   const [params, setParams] = useSearchParams();
+  // A head or a team lead reads their people's guarantee-letter cases (Aryan, 29 Nov), opened from
+  // their Home's card: the list says whose they are, and has its way back.
+  const head = pap && (me?.role === "manager" || me?.role === "team_lead");
+  const cameFrom = (useLocation().state as { from?: string } | null)?.from ?? null;
   const queue = (params.get("queue") ?? HOME) as LeadQueue;
   const step = params.get("at") ?? "";
   const source = params.get("source") ?? "";
@@ -73,6 +94,11 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
   const who = params.get("who") ?? "";
   const type = params.get("type") ?? "";
   const q = params.get("q") ?? "";
+  // What a Home figure counted, when it opened the desk (Codex's review, 28 Nov).
+  const only = Object.hasOwn(ONLY, params.get("only") ?? "") ? (params.get("only") as string) : "";
+  // One month's enquiries (by first contact), as the CEO's "Enquiries this month" counts them (29 Nov,
+  // the full check: its figure opened every month's). The desk's address already took it.
+  const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : "";
   const view: DeskView =
     params.get("view") === "table" ? "table" : params.get("view") === "board" ? "board" : "cards";
   const sort = deskSortOf(params.get("sort"));
@@ -115,6 +141,8 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
     q,
     shown: shown ? String(shown) : "",
     desk: pap ? "pap" : "",
+    only,
+    month,
   }).toString();
   const query = useQuery({
     queryKey: ["leads", "desk", search],
@@ -161,15 +189,27 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
 
   return (
     <div className="mx-auto max-w-screen-2xl">
+      {cameFrom && (
+        <Link to={cameFrom} className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800">
+          <ArrowLeft className="size-3.5" /> {cameFrom === "/" || cameFrom.startsWith("/?") ? "Back to Home" : "Back"}
+        </Link>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
-            {pap ? (me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP" ? "My patients with PAP" : "PAP cases") : "Leads & enquiries"}
+            {pap
+              ? head
+                ? "Guarantee letters"
+                : me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP"
+                  ? "My patients with PAP"
+                  : "PAP cases"
+              : "Leads & enquiries"}
           </h1>
           <span className="rounded-full bg-stone-200/75 px-2.5 py-0.5 text-xs font-semibold text-stone-600 tabular-nums">
             {count(data.counts.active)}
           </span>
         </div>
+        {head && <p className="w-full text-[13px] text-slate-500">Your team's patients with PAP: PAP works each case, you can open and read it.</p>}
         {data.can.add && (
           <button type="button" className={PRIMARY_SM} onClick={() => setAdding(true)}>
             <Plus className="size-4" /> {pap ? "New PAP case" : "New lead"}
@@ -178,6 +218,28 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
       </div>
 
       <div className="mt-4 space-y-4">
+        {/* One month's, as the figure that opened it counted them, with the way back to every month. */}
+        {month && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+            <span>
+              Came in {data.months.find((one) => one.key === month)?.label ?? month} · {count(data.total)}
+            </span>
+            <button type="button" onClick={() => set({ month: "" })} className="font-semibold underline underline-offset-2">
+              Show every month
+            </button>
+          </div>
+        )}
+        {/* Only what the Home's figure counted, with the way back to every enquiry. */}
+        {only && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
+            <span>
+              {ONLY[only]} · {count(data.total)}
+            </span>
+            <button type="button" onClick={() => set({ only: "", queue: "" })} className="font-semibold underline underline-offset-2">
+              {pap ? "Show all cases" : "Show all enquiries"}
+            </button>
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 bg-white p-3">
           <div
             role="tablist"
@@ -222,7 +284,10 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
           {data.queue !== "lost" && (
             <fieldset className="-mx-1 mt-2 flex min-w-0 items-center gap-0.5 overflow-x-auto border-t border-slate-100 px-1 pt-2 [scrollbar-width:none]">
               <legend className="sr-only">Enquiries by step</legend>
-              {STEP_LINE.map((item, index) => {
+              {/* The chips count the tab's own cards: a tab that can't hold a step's cards shows
+                  no chip for it (the re-check, 29 Nov: under Active, "Done 0" opened "No enquiry
+                  matches" beside the tab "Completed 9"). */}
+              {STEP_LINE.filter((item) => item.key !== "done" || data.queue === "all" || data.queue === "done").map((item, index) => {
                 const n = data.steps[item.key] ?? 0;
                 const on = (view === "board" ? step : data.step) === item.key;
                 return (
@@ -250,19 +315,25 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   </Fragment>
                 );
               })}
-              <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-slate-200" />
-              <button
-                type="button"
-                onClick={() => set({ queue: "lost", at: "" })}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              >
-                <span>Lost</span>
-                <span
-                  className={`font-bold tabular-nums ${data.counts.lost ? "text-rose-700" : "text-slate-400"}`}
-                >
-                  {data.counts.lost}
-                </span>
-              </button>
+              {/* Lost cards are in All alone (and their own tab): the chip counts All's, as its
+                  other chips do (it counted every lost case under any tab). */}
+              {data.queue === "all" && (
+                <>
+                  <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => set({ queue: "lost", at: "" })}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <span>Lost</span>
+                    <span
+                      className={`font-bold tabular-nums ${data.steps.lost ? "text-rose-700" : "text-slate-400"}`}
+                    >
+                      {data.steps.lost ?? 0}
+                    </span>
+                  </button>
+                </>
+              )}
             </fieldset>
           )}
 
@@ -320,7 +391,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   <strong className="font-semibold text-slate-800 tabular-nums">
                     {data.cards.length}
                   </strong>{" "}
-                  of {count(data.total)} enquiries
+                  of {count(data.total)} {data.total === 1 ? "enquiry" : "enquiries"}
                   {q && <span className="ml-1">matching “{q}”</span>}
                 </span>
               )}
@@ -366,9 +437,18 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
               </NoResults>
             ) : data.queue === "active" ? (
               pap ? (
-                <EmptyState title="No open PAP case.">
-                  Add one with New PAP case: the patient, the agency (DSWD, PCSO…), then the guarantee letter's papers.
-                </EmptyState>
+                // Only PAP opens a case itself; a seller hands the patient over (28 Nov: it told
+                // everyone to press a New PAP case they don't have).
+                data.can.add ? (
+                  <EmptyState title="No open PAP case.">
+                    Add one with New PAP case: the patient, the agency (DSWD, PCSO…), then the guarantee letter's papers.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No patient with PAP now.">
+                    A patient paying by a guarantee letter goes to PAP: pick Guarantee letter on the enquiry, or Hand to PAP on a new
+                    order. They show here while PAP works them; the sale stays yours.
+                  </EmptyState>
+                )
               ) : (
                 <EmptyState title="No open enquiry.">Add one with New lead.</EmptyState>
               )
@@ -428,7 +508,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                       className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}
                     >
                       {cards.map((card) => (
-                        <LeadCardItem key={card.id} card={card} />
+                        <LeadCardItem key={card.id} card={card} pap={pap} />
                       ))}
                     </div>
                   </section>
@@ -457,7 +537,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
 }
 
 /** One enquiry, as the old desk's card. */
-function LeadCardItem({ card }: { card: LeadCard }) {
+function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
   const { lost, finished } = card;
   const unopened = card.unopened && !lost && !finished;
   const track = ROAD_TRACK[card.road];
@@ -580,10 +660,11 @@ function LeadCardItem({ card }: { card: LeadCard }) {
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${roadStyle.bg} ${roadStyle.text} ${roadStyle.border}`}
           >
+            {/* A guarantee letter is one way to pay, named as the others: "Guarantee letter · PCSO" (29 Nov). */}
             {card.road === "gl" ? (
               <>
-                <span>GL</span>
-                {agency && <span className="font-bold">({agency})</span>}
+                <span>Guarantee letter</span>
+                {agency && <span className="font-bold">· {agency}</span>}
               </>
             ) : (
               roadStyle.label
@@ -618,9 +699,21 @@ function LeadCardItem({ card }: { card: LeadCard }) {
             <UserRound className="size-3 shrink-0 text-slate-400" />
             <span className="truncate">{card.owner || "Unassigned"}</span>
           </span>
+          {/* On the Online desk's list, an enquiry it handed to PAP: still the desk's, PAP works it (29 Nov). */}
+          {!pap && card.desk === "pap" && (
+            <span className="inline-flex items-center rounded bg-purple-50 px-1.5 py-0.5 font-semibold text-purple-800" title="Handed to PAP: PAP works the case, it stays the desk's enquiry">
+              With PAP
+            </span>
+          )}
           {card.cameFrom && (
             <span className="inline-flex min-w-0 items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="Who the case came from: the sale counts there">
               <span className="truncate">From {card.cameFrom}</span>
+            </span>
+          )}
+          {/* The doctor who sent the patient (29 Nov: the cards didn't say which doctor). */}
+          {card.doctor && (
+            <span className="inline-flex min-w-0 items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700" title="The doctor who sent the patient: the order names them">
+              <span className="truncate">Sent by {/^dr\.?\s/i.test(card.doctor) ? card.doctor : `Dr. ${card.doctor}`}</span>
             </span>
           )}
           {card.order && (

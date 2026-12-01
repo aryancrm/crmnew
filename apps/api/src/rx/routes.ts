@@ -2,9 +2,11 @@
 
 import { rxBusiness } from "./business";
 import type { Hono, MiddlewareHandler } from "hono";
+import { myKpiLists } from "../orders/my-kpis";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, readBody } from "../http";
+import { rxDoctorList } from "./doctor-list";
 import { careGroups, closeGroup, contactGroup, enrolGroup, groupActivity } from "./groups";
 import { rxDay, rxField, setTier } from "./service";
 
@@ -12,6 +14,11 @@ export function rxRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.use("/api/rx/*", signedIn);
   app.use("/api/care-groups", signedIn);
   app.use("/api/care-groups/*", signedIn);
+  app.use("/api/my/kpi-lists", signedIn);
+
+  // The rows behind My Own KPI's figures (29 Nov, walk-mr1 #13): every seller's Home card, kept
+  // here beside the MedRep's Home work (orders/my-kpis.ts); a figure pressed lists what it counts.
+  app.get("/api/my/kpi-lists", async (c) => c.json(await myKpiLists(db, c.get("me"), { month: c.req.query("month"), day: c.req.query("day") })));
 
   app.get("/api/care-groups", async (c) => c.json(await careGroups(db, c.get("me"))));
   // The prescription business: each person's day and month, the doctors prescribing, the letters.
@@ -43,6 +50,8 @@ export function rxRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     return c.json({ ok: true });
   });
   app.get("/api/rx/day", async (c) => c.json(await rxDay(db, c.get("me"))));
+  // My doctors, the list (the doctor master, 29 Nov): one bar a doctor, each with Headquarters' figures.
+  app.get("/api/rx/doctors/list", async (c) => c.json(await rxDoctorList(db, c.get("me"))));
   app.get("/api/rx/field", async (c) => c.json(await rxField(db, c.get("me"))));
   app.post("/api/rx/doctors", async (c) => {
     const input = await readBody(

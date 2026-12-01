@@ -36,7 +36,13 @@ const ok = async (who: string, path: string, body: unknown = {}) => {
 const onShelf = async () =>
   (await rows<{ n: number }>(db, sql`select coalesce(sum(s.qty), 0)::int as n from stock s join batch b on b.id = s.batch_id where b.medicine_id = ${medicine}`))[0]?.n ?? 0;
 async function visitWith(kind: "doctor" | "hospital"): Promise<number> {
-  const added = await post("sarla", "/api/customers", { kind, name: `Sample ${kind} ${Math.random().toString(36).slice(2, 7)}`, city: "Pasay" });
+  const added = await post("sarla", "/api/customers", {
+    kind,
+    name: `Sample ${kind} ${Math.random().toString(36).slice(2, 7)}`,
+    city: "Pasay",
+    // A doctor is known by their PRC licence number (27 Nov).
+    ...(kind === "doctor" ? { licenceNo: String(1_000_000 + Math.floor(Math.random() * 8_999_999)) } : {}),
+  });
   const customer = (await added.json()) as { id: number };
   const [visit] = await rows<{ id: number }>(
     db,
@@ -79,9 +85,10 @@ describe("samples and gifts", () => {
     expect((await post("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 0 }] })).status).toBe(400);
     const asked = (await ok("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 30 }], note: "For the oncology launch" })) as { id: number; code: string };
     expect(asked.code).toMatch(/^SRQ-/);
-    // Only the rep's lead (or the CEO, the Admin) decides; the stock desk can't issue before.
+    // Only the rep's lead (or Management, standing in) decides; the CEO looks and the Admin acts only
+    // through an account (PLAN 35); the stock desk can't issue before.
     expect((await post("ryan", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
-    expect((await post("sarla", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
+    expect((await post("naresh", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
     expect((await post("marco", `/api/samples/requests/${asked.id}/issue`)).status).toBe(409);
     expect((await post("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: false })).status).toBe(400);
     await ok("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: true });

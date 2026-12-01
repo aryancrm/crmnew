@@ -6,11 +6,13 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
+import { salesByPerson } from "../kpis/invoices";
 import { creditedTo, inForce } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { Me, TargetList } from "../types";
 
-const EVERYONE: readonly Role[] = ["admin", "ceo"];
+// Targets are the business's: the CEO's for everyone (not the Admin's since 1 Dec, docs/PLAN.md 34).
+const EVERYONE: readonly Role[] = ["ceo"];
 const LEADS: readonly Role[] = ["manager", "team_lead"];
 /** Roles that sell and so can have a target. */
 const SELLERS: readonly Role[] = ["medrep", "team_lead", "manager", "online"];
@@ -37,13 +39,21 @@ const inScope = (me: Me) =>
 
 export async function listTargets(db: Database, me: Me, asked?: string): Promise<TargetList> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   const month = monthOf(asked);
   const first = `${month}-01`;
+  // A lead's own line (28 Nov, Aryan: "His own line"): what they sold themselves is a row "Own
+  // work" in the page's totals, as Sales vs target and the Home count it (Targets said ₱526 sold
+  // beside their ₱693), with no target: a lead doesn't set their own (setTarget refuses it).
+  const ownLine = !EVERYONE.includes(me.role);
+  const own = ownLine ? sql`or (p.id = ${me.id} ${me.unit ? sql`and p.id in ${peopleUnder(me.unit)}` : sql``})` : sql``;
   const found = await rows<Omit<TargetList["rows"][number], "roleLabel"> & { role: Role }>(
     db,
-    sql`select p.id::int as "personId", p.name, p.role, p.title, ch.code as channel, a.name as area,
+    // A lead's seat has no HQ (28 Nov: Honey, a Sales Coach, read "tl6 · ON SITE": her lead seat and
+    // her own record carry a territory named after her, which reads as ON SITE).
+    sql`select p.id::int as "personId", p.name, p.role, p.title, ch.code as channel, case when seat.lead then null else a.name end as area,
         t.amount::float8 as target, t.tlb::int as "tlbTarget", t.billed::int as "billedTarget", setter.name as "setBy", seat.unit_id::int as "unitId", seat.login,
+        seat.id::int as "seatId",
         (select l.amount::float8 from sales_target l where l.person_id = p.id
           and l.month = (${first}::date - interval '1 month')::date) as "lastTarget",
         coalesce((select sum(o.total) from sales_order o where ${creditedTo(todayManila())} = p.id and o.status not in ('draft', 'cancelled')
@@ -55,19 +65,20 @@ export async function listTargets(db: Database, me: Me, asked?: string): Promise
       left join area a on a.id = p.area_id
       left join sales_target t on t.person_id = p.id and t.month = ${first}::date
       left join person setter on setter.id = t.set_by
-      left join lateral (select s.unit_id, s.login from seat_holder h join seat s on s.id = h.seat_id and s.active
+      left join lateral (select s.id, s.unit_id, s.login, s.lead from seat_holder h join seat s on s.id = h.seat_id and s.active
         where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", todayManila())} order by h.starts_on, h.id limit 1) seat on true
       where p.active and p.role in (${sql.join(
         SELLERS.map((role) => sql`${role}`),
         sql`, `,
-      )}) and ${inScope(me)}
+      )}) and ((${inScope(me)}) ${own})
       order by ch.code nulls last, p.name`,
   );
   const units = await rows<{ id: number; name: string; parentId: number | null; sort: number }>(
     db,
     sql`select id::int as id, name, parent_id::int as "parentId", sort::int as sort from org_unit where active order by sort, id`,
   );
-  const used = new Set(found.map((row) => row.unitId));
+  const isOwn = (row: { personId: number }) => ownLine && row.personId === me.id;
+  const used = new Set(found.filter((row) => !isOwn(row)).map((row) => row.unitId));
   const ordered: { id: number; name: string }[] = [];
   const walk = (parentId: number | null) => {
     for (const unit of units.filter((one) => one.parentId === parentId)) {
@@ -96,6 +107,10 @@ export async function listTargets(db: Database, me: Me, asked?: string): Promise
         and not exists (select 1 from seat_holder h where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", todayManila())})
       order by u.sort, u.id, s.sort`,
   );
+  // What each one sold is what My KPIs, Sales performance and Sales vs target count: this CRM's
+  // invoices and Zoho's, without VAT (Aryan, 28 Nov: "one number everywhere"; it counted this CRM's
+  // own invoices only, with VAT, and said ₱0 of ₱12.7M while the company bills in Zoho; PLAN 272).
+  const sales = await salesByPerson(db, first, `${month}-${String(daysInMonth).padStart(2, "0")}`);
   return {
     emptySeats,
     month,
@@ -108,7 +123,13 @@ export async function listTargets(db: Database, me: Me, asked?: string): Promise
       timeZone: "Asia/Manila",
     }),
     can: { set: true },
-    rows: found.map(({ role, ...row }) => ({ ...row, roleLabel: ROLE_LABEL[role] })),
+    rows: found.flatMap(({ role, ...row }) => {
+      const sold = sales.get(row.personId)?.sales ?? 0;
+      if (!isOwn(row)) return [{ ...row, sold, roleLabel: ROLE_LABEL[role] }];
+      // Their own line only when they sold or placed something themselves this month.
+      if (!sold && !row.placed) return [];
+      return [{ ...row, sold, roleLabel: ROLE_LABEL[role], target: null, tlbTarget: null, billedTarget: null, lastTarget: null, setBy: null, own: true }];
+    }),
   };
 }
 
@@ -119,7 +140,7 @@ export async function setTarget(
   input: { personId: number; month: string; amount: number | null; tlb?: number | null; billed?: number | null },
 ): Promise<void> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const [person] = await rows<{ id: number }>(
@@ -185,7 +206,7 @@ export async function setSeatTarget(
   input: { seatId: number; month: string; amount: number | null },
 ): Promise<void> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const [seat] = await rows<{ id: number }>(
@@ -212,7 +233,7 @@ export async function copyLastTargets(
   month: string,
 ): Promise<{ copied: number }> {
   if (!mayListTargets(me))
-    throw new Refusal(403, "not_allowed", "Only the Admin, the CEO and team heads set targets.");
+    throw new Refusal(403, "not_allowed", "Only the CEO and team heads set targets.");
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Refusal(400, "invalid", "Pick the month.", "month");
   const first = `${month}-01`;

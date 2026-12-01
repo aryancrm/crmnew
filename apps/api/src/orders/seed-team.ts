@@ -7,7 +7,7 @@
 import { sql } from "drizzle-orm";
 import { addCustomer } from "../customers/service";
 import { type Database, rows } from "../db/index";
-import { addPerson, addSeat, projectOrg } from "../org/service";
+import { addPerson, addSeat, projectOrg, asHr } from "../org/service";
 import type { BuyerType, Me, OrderItemInput } from "../types";
 import { alignDemoMoneyDates, spreadDemoStepTimes } from "./seed-times";
 import { actOnOrder,
@@ -41,7 +41,7 @@ export async function seedDemoTeam(db: Database, password: string): Promise<bool
     place: { name: string; cities: string[] },
   ): Promise<Me> => {
     const unitId = await unitOf(unit);
-    const added = await addPerson(db, ceo, {
+    const added = await addPerson(db, asHr(ceo), {
       name,
       email: `${name.toLowerCase()}@2mg.test`,
       password,
@@ -84,7 +84,7 @@ export async function seedDemoTeam(db: Database, password: string): Promise<bool
   // A MedRep's seat nobody sits in yet: its customers wait with the team lead.
   const ncr1 = await unitOf("NCR 1");
   if (ncr1)
-    await addSeat(db, ceo, {
+    await addSeat(db, asHr(ceo), {
       unitId: ncr1,
       title: "MedRep",
       module: "medrep",
@@ -147,6 +147,7 @@ export async function seedDemoTeam(db: Database, password: string): Promise<bool
     city: "Cebu City",
     specialty: "Medical oncology",
     phone: "0917 812 4410",
+    licenceNo: "0223344",
   });
   const tan = await addCustomer(db, joy, {
     kind: "doctor",
@@ -154,6 +155,7 @@ export async function seedDemoTeam(db: Database, password: string): Promise<bool
     city: "Mandaue",
     specialty: "Hematology",
     phone: "0919 330 2287",
+    licenceNo: "0334455",
   });
   const davaoDoctors = await rows<{ id: number }>(
     db,
@@ -239,7 +241,7 @@ export async function seedPapRep(db: Database, password: string): Promise<boolea
   );
   let made = false;
   if (!pia) {
-    const head = await addPerson(db, ceo, {
+    const head = await addPerson(db, asHr(ceo), {
       name: "Pia",
       email: "pia@2mg.test",
       password,
@@ -258,7 +260,7 @@ export async function seedPapRep(db: Database, password: string): Promise<boolea
     if (made) await projectOrg(db);
     return made;
   }
-  const added = await addPerson(db, ceo, {
+  const added = await addPerson(db, asHr(ceo), {
     name: "Paula",
     email: "paula@2mg.test",
     password,

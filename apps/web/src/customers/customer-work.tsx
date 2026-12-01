@@ -5,6 +5,7 @@
 import type { ClientPage } from "@2mg/api/mr";
 import type { CustomerPage, Me } from "@2mg/api/types";
 import { CalendarPlus, ClipboardPlus, Ellipsis, MapPin, MessageSquareWarning, PhoneCall, Plus, SlidersHorizontal } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMrMe } from "../mr/parts";
@@ -14,7 +15,7 @@ import { AddVisitsDialog } from "../mr/plan";
 import { LogCall } from "../sellers/calls";
 import { manilaToday } from "../team/range";
 import { CARD, Dialog } from "../ui";
-import { placesOrders } from "../auth";
+import { placesOrders, lookingOnly } from "../auth";
 import { ACTION_WORDS, type ActionKey, actionsFor, type NextStep, nextSteps, sellerKind } from "./work";
 
 /** The customer kinds the field visits (doctors, hospitals, firms). */
@@ -25,12 +26,13 @@ const CALL_ROLES = ["medrep", "team_lead", "manager", "online"];
 /** Everything the page needs to guide this seller on this customer. */
 export function useCustomerWork(me: Me | undefined, page: CustomerPage | undefined, id: number) {
   const navigate = useNavigate();
+  const queries = useQueryClient();
   const mr = useMrMe();
   const kind = page?.customer.kind ?? "";
   const field = useFieldClient(id, Boolean(mr.data?.access) && FIELD_KINDS.includes(kind)).data;
   const [doing, setDoing] = useState<"call" | "visit" | null>(null);
   const seller = me ? sellerKind(me) : "desk";
-  const looking = Boolean(me?.viewedBy);
+  const looking = lookingOnly(me);
   const customer = page?.customer;
   const where = customer ? { pin: field?.client.pin ?? null, name: customer.name, city: customer.city, address: customer.address } : null;
   const can = {
@@ -50,7 +52,14 @@ export function useCustomerWork(me: Me | undefined, page: CustomerPage | undefin
     <>
       {doing === "call" && (
         <Dialog title={`Log a call with ${customer.name}`} sub="What came of it, and when to call next." onClose={close}>
-          <LogCall customer={{ id: customer.id, name: customer.name }} onSaved={close} />
+          <LogCall
+            customer={{ id: customer.id, name: customer.name }}
+            onSaved={() => {
+              close();
+              // The call shows on this page at once, in its Phone calls (29 Nov, the walk).
+              void queries.invalidateQueries({ queryKey: ["customers", "one", customer.id] });
+            }}
+          />
         </Dialog>
       )}
       {doing === "visit" && field && <AddVisitsDialog day={manilaToday()} kind={field.client.kind} preset={[customer.id]} onClose={close} />}
@@ -150,7 +159,19 @@ const TONE: Record<NextStep["tone"], string> = {
 
 /** What waits with this customer now, the most urgent first, each with what to press. Inside
  *  the head card, right under the name (`flat`): the first thing read (26 Nov). */
-export function NextCard({ steps, run, flat }: { steps: NextStep[]; run: (key: ActionKey) => void; flat?: boolean }) {
+export function NextCard({
+  steps,
+  run,
+  flat,
+  bar = [],
+}: {
+  steps: NextStep[];
+  run: (key: ActionKey) => void;
+  flat?: boolean;
+  /** The buttons already on the bar above: a step doesn't repeat one (29 Nov, the walk: "Add visit"
+   *  showed twice). */
+  bar?: ActionKey[];
+}) {
   return (
     <section className={flat ? "mt-4 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3" : `${CARD} p-4`} aria-labelledby="whats-next">
       <h2 id="whats-next" className="mb-2 text-sm font-bold text-slate-900">
@@ -168,6 +189,7 @@ export function NextCard({ steps, run, flat }: { steps: NextStep[]; run: (key: A
                 {step.sub && <span className="block truncate text-xs text-slate-500">{step.sub}</span>}
               </span>
               {step.go &&
+                !("action" in step.go && bar.includes(step.go.action)) &&
                 ("action" in step.go ? (
                   <button type="button" onClick={() => run((step.go as { action: ActionKey }).action)} className={GO}>
                     {step.go.label}

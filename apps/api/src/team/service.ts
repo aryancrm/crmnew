@@ -7,12 +7,14 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
+import { notDueSql } from "../finance/dues";
+import { NOT_CASH } from "../finance/rules";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
-import { lateNow } from "../orders/clock";
+import { lateNow, notTheDesksStay, passMinutes, waitedAt } from "../orders/clock";
 import { STATUS_LABEL } from "../orders/rules";
-import { inForce, ledUnits } from "../org/service";
+import { inForce, ledUnits, menuUnits } from "../org/service";
 import { VACANT_LEAD_DAYS, vacantSince } from "../org/vacancies";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { mapAreasOf, readPlaces } from "../places/psgc";
@@ -20,14 +22,23 @@ import type {
   Me,
   OrderStatus,
   OrgUnitKind,
+  SeatCustomers,
+  SeatOwed,
+  SeatSold,
+  TeamActivity,
   TeamBoard,
   TeamNeed,
   TeamSeatCard,
   TeamTerritories,
 } from "../types";
+import { hqOf } from "./hq-name";
+import { AGENCY_SHORT } from "../online/journey";
+import { agencyOfOrderSql, agencyOwedSql, awaitingCheckSql, notOwedYetSql } from "./owed";
 
 const LEADS: Role[] = ["team_lead", "manager"];
-const WHOLE: Role[] = ["ceo", "admin"];
+// HR builds the chart, so it reads the whole company's tree too (1 Dec: its Org chart is the
+// Company tree, changed with "Edit positions").
+const WHOLE: Role[] = ["ceo", "admin", "hr"];
 
 const OPEN = sql`o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped')`;
 
@@ -39,13 +50,15 @@ const ids = (values: number[]): SQL =>
       )
     : sql`0`;
 
-/** "6h", "2d": how long since a moment. */
-function waited(since: string, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(since)) / 60000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+/** Minutes in Speed's words ("<1m", "45m", "3h 20m", "2d 4h"), so a late order's wait reads the same
+ *  here as on Speed (29 Nov: it read the plain clock's "2d" for an order 5 working hours late). */
+export function took(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 1) return "<1m";
+  if (whole < 60) return `${whole}m`;
+  if (whole < 1440) return `${Math.floor(whole / 60)}h${whole % 60 ? ` ${whole % 60}m` : ""}`;
+  const hours = Math.floor((whole % 1440) / 60);
+  return `${Math.floor(whole / 1440)}d${hours ? ` ${hours}h` : ""}`;
 }
 
 const HELD_BY: Record<string, string> = {
@@ -178,6 +191,126 @@ function prorated(
   return Math.round(total);
 }
 
+/** A lead's own line's customers (28 Nov, Aryan: "His own line"), for a seat with no HQ (a lead's):
+ *  those its holder added, who sit in no HQ, and those ordered for from the seat. Javed's own page
+ *  said "Customers 0" though he ordered for a new hospital. */
+const ownCustomerIds = (seat: SQL, holder: SQL): SQL =>
+  sql`(select c2.id from customer c2 where c2.area_id is null and c2.added_by = ${holder}
+      union select o2.customer_id from sales_order o2 where o2.seat_id = ${seat} and o2.status not in ('draft', 'cancelled'))`;
+
+/** A lead's own work's customers, for their own page's Customers tab (28 Nov, "His own line"); a
+ *  seat with an HQ lists its HQ's customers elsewhere (/api/customers?seat=). */
+export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Promise<SeatCustomers> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const holder = sql`(select x.person_id from seat_holder x where x.seat_id = ${seatId} and x.kind = 'holder'
+    and ${inForce("x", todayManila())} order by x.starts_on desc, x.id desc limit 1)`;
+  const found = await rows<SeatCustomers["rows"][number]>(
+    db,
+    sql`select c.id::int as id, c.name, c.kind, c.specialty, c.city,
+        (select count(*) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))::int as orders,
+        ${iso("(select max(o.created_at) from sales_order o where o.customer_id = c.id and o.status not in ('draft', 'cancelled'))")} as "lastOrderAt"
+      from seat s join customer c on c.active and c.id in ${ownCustomerIds(sql`s.id`, holder)}
+      where s.id = ${seatId} and s.lead and s.area_id is null
+      order by c.name limit 200`,
+  );
+  return { rows: found };
+}
+
+/** What one seat's customers owe, customer by customer (28 Nov, the flow: "They owe" on a person's
+ *  page opens what it counts): the very invoices the board counts on the seat (teamBoard's owed),
+ *  so the rows add up to its figure: this CRM's open invoices of the seat's orders, cash on delivery
+ *  once delivered, past due by the due day (credit from delivery); and Zoho's unpaid invoices of the
+ *  customers of the seat's HQ. */
+/** The team's orders' latest moves (TeamActivity), for the seats the viewer reads (the same seats as
+ *  the board, a team picked or all of theirs): 30 lines, newest first. */
+export async function teamActivity(db: Database, me: Me, unitId: number | null): Promise<TeamActivity> {
+  const { seatIds } = await viewOf(db, me, unitId);
+  if (seatIds.length === 0) return { rows: [] };
+  const found = await rows<TeamActivity["rows"][number] & { area: string | null }>(
+    db,
+    sql`select e.id::int as id, o.id::int as "orderId", coalesce(o.code, '') as code, c.name as customer,
+        rep.name as seller, a.name as area, e.stage, e.message, p.name as by, ${iso("e.at")} as at
+      from order_event e
+        join sales_order o on o.id = e.order_id
+        join customer c on c.id = o.customer_id
+        join person rep on rep.id = o.medrep_id
+        join person p on p.id = e.by_person
+        left join seat s on s.id = o.seat_id left join area a on a.id = s.area_id
+      where o.seat_id in (${ids(seatIds)}) and o.status <> 'draft'
+        and (e.stage is not null or e.kind in ('status', 'payment', 'dispatch'))
+      order by e.at desc, e.id desc limit 30`,
+  );
+  return { rows: found.map(({ area, ...row }) => ({ ...row, hq: area ? hqOf(area, row.seller) : null })) };
+}
+
+/** The invoices behind a seat's "Sold" in the days asked (Aryan, 30 Nov): the very rows the board
+ *  adds up for it (sale_invoice by the seat, not cancelled, issued in the days), each with its number,
+ *  customer, day and value without VAT, so the list's total is the tile's figure. */
+export async function seatSold(db: Database, me: Me, seatId: number, asked: { from?: string; to?: string }): Promise<SeatSold> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const today = todayManila();
+  const isDay = (value?: string) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
+  const from = isDay(asked.from) ? (asked.from as string) : `${today.slice(0, 7)}-01`;
+  const to = isDay(asked.to) ? (asked.to as string) : today;
+  if (from > to) throw new Refusal(400, "bad_days", "The first day is after the last.");
+  const found = await rows<SeatSold["rows"][number]>(
+    db,
+    sql`select i.source, coalesce(ci.code, d.number, '') as invoice,
+        case when i.source = 'crm' then i.order_id::int end as "orderId", o.code as "orderCode",
+        i.customer_id::int as "customerId", coalesce(c.name, d.party_name, '') as customer,
+        to_char(i.issued_on, 'YYYY-MM-DD') as day, i.net::float8 as sales
+      from sale_invoice i
+        left join invoice ci on i.source = 'crm' and ci.id = i.id
+        left join book_doc d on i.source = 'zoho' and d.id = i.id
+        left join sales_order o on i.source = 'crm' and o.id = i.order_id
+        left join customer c on c.id = i.customer_id
+      where i.seat_id = ${seatId} and i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
+      order by i.issued_on desc, i.net desc, invoice`,
+  );
+  return { from, to, rows: found, total: found.reduce((sum, one) => sum + one.sales, 0) };
+}
+
+export async function seatOwed(db: Database, me: Me, seatId: number): Promise<SeatOwed> {
+  const { seatIds } = await viewOf(db, me, null);
+  if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  const today = todayManila();
+  const zohoOwed = sql`(round(d.total * d.fx_rate)::bigint - round((d.total - d.balance) * d.fx_rate)::bigint)`;
+  const found = await rows<SeatOwed["rows"][number]>(
+    db,
+    // Of what each owes, the guarantee letters' money the agencies haven't paid (team/owed.ts, as
+    // Collections names it; 29 Nov, the re-check: Rachelle's ₱25.9K was all PCSO's letter money).
+    sql`select c.id::int as "customerId", c.name, c.kind, sum(x.owed)::float8 as owed, sum(x.overdue)::float8 as overdue,
+        count(*)::int as invoices, to_char(min(x.issued_on), 'YYYY-MM-DD') as "oldestOn",
+        coalesce(sum(x.agency), 0)::float8 as "agencyOwed", min(x.agency_name) filter (where x.agency > 0) as agency
+      from (
+        select o.customer_id, (i.total - i.paid)::float8 as owed,
+          (case when not ${notDueSql} and i.due_on < ${today}::date
+            then i.total - i.paid else 0 end)::float8 as overdue,
+          i.issued_on,
+          (case when ${agencyOwedSql} then i.total - i.paid else 0 end)::float8 as agency, ${agencyOfOrderSql} as agency_name
+        from invoice i join sales_order o on o.id = i.order_id
+        where o.seat_id = ${seatId} and i.status = 'open' and not ${notOwedYetSql}
+        union all
+        select d.customer_id, ${zohoOwed}::float8, (case when d.due_date < ${today}::date then ${zohoOwed} else 0 end)::float8, d.doc_date,
+          0::float8, null::text
+        from book_doc d join customer zc on zc.id = d.customer_id join seat s on s.area_id = zc.area_id and s.active
+        where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.balance > 0 and s.id = ${seatId}
+      ) x join customer c on c.id = x.customer_id
+      group by c.id, c.name, c.kind
+      having sum(x.owed) <> 0 or sum(x.overdue) <> 0
+      order by sum(x.owed) desc, c.name`,
+  );
+  const named = found.map((row) => ({ ...row, agency: row.agency ? (AGENCY_SHORT[row.agency.toLowerCase()] ?? row.agency) : null }));
+  return {
+    rows: named,
+    owed: found.reduce((sum, one) => sum + one.owed, 0),
+    overdue: found.reduce((sum, one) => sum + one.overdue, 0),
+    agencyOwed: found.reduce((sum, one) => sum + (one.agencyOwed ?? 0), 0),
+  };
+}
+
 const STEP_OF = sql`case when st.status = 'pending_approval' then 'management'
   when st.status in ('finance_check', 'ready_for_invoice') then 'finance'
   when st.status in ('ready_for_dispatch', 'packing') then 'dispatch'
@@ -190,13 +323,21 @@ export async function teamBoard(
 ): Promise<TeamBoard> {
   const today = todayManila();
   const { from, to, days } = rangeOf(asked, today);
+  // This month so far (the 1st to today): the month's whole target against how much of the month
+  // is gone, as My KPIs and Sales vs target show it (one number everywhere, 28 Nov, PLAN 273); any
+  // other days picked share their months' targets out over those days.
+  const [year, number] = to.split("-").map(Number) as [number, number];
+  const monthEnd = `${to.slice(0, 7)}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, "0")}`;
+  const wholeMonth = from === `${to.slice(0, 7)}-01` && to === today && today < monthEnd;
+  const targetTo = wholeMonth ? monthEnd : to;
   const view = await viewOf(db, me, asked.unitId ?? null);
   const { seatIds } = view;
   const list = ids(seatIds);
   const placedDay = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
   const inRange = (column: SQL) => sql`${column} between ${from}::date and ${to}::date`;
-  // Cash on delivery isn't owed until the goods arrive.
-  const due = sql`not (i.terms in ('cod', 'days') and o.status <> 'completed')`;
+  // Past due only once due (dues.ts): credit and cash on delivery from delivery, advance pay once
+  // Finance has checked the money.
+  const due = sql`not ${notDueSql}`;
 
   const [
     seats,
@@ -212,6 +353,7 @@ export async function teamBoard(
     medicines,
     kinds,
     steps,
+    oldestOpen,
   ] = await Promise.all([
     rows<{
       seatId: number;
@@ -235,7 +377,9 @@ export async function teamBoard(
       sql`select s.id::int as "seatId", s.login, s.unit_id::int as "unitId", s.title, s.module, s.lead,
             a.name as "areaName", a.cities, p.id::int as "personId", p.name, p.phone, p.email, ${day("h.starts_on")} as since,
             ap.name as "actingName", ${day("ah.ends_on")} as "actingUntil",
-            (select count(*) from customer c where c.active and s.area_id is not null and c.area_id = s.area_id)::int as customers
+            (case when s.area_id is not null then (select count(*) from customer c where c.active and c.area_id = s.area_id)
+              when s.lead then (select count(*) from customer c where c.active and c.id in ${ownCustomerIds(sql`s.id`, sql`h.person_id`)})
+              else 0 end)::int as customers
           from seat s left join area a on a.id = s.area_id
             left join lateral (select x.person_id, x.starts_on from seat_holder x join person q on q.id = x.person_id and q.active
               where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)} order by x.starts_on desc, x.id desc limit 1) h on true
@@ -258,48 +402,66 @@ export async function teamBoard(
             ${iso("(max(coalesce(o.submitted_at, o.created_at)) filter (where o.status <> 'draft'))")} as "lastOrderAt"
           from sales_order o where o.seat_id in (${list}) group by o.seat_id`,
     ),
-    rows<{ seatId: number; status: OrderStatus; since: string }>(
+    // The open order waiting longest at its step, in the minutes Speed counts (a desk's in working
+    // hours, the road's on the clock: Aryan, 29 Nov, "as Speed does"), so its "oldest" is Speed's.
+    rows<{ seatId: number; status: OrderStatus; since: string; minutes: number }>(
       db,
-      sql`select distinct on (o.seat_id) o.seat_id::int as "seatId", o.status, ${iso("o.status_since")} as since
+      sql`select distinct on (o.seat_id) o.seat_id::int as "seatId", o.status, ${iso("o.status_since")} as since,
+            ${waitedAt(sql`o.status`, sql`o.status_since`)}::float8 as minutes
           from sales_order o where o.seat_id in (${list})
             and (${OPEN} or o.status in ('on_hold', 'exception') or (o.status = 'draft' and o.sent_back_at is not null))
-          order by o.seat_id, o.status_since, o.id`,
+          order by o.seat_id, ${waitedAt(sql`o.status`, sql`o.status_since`)} desc, o.status_since, o.id`,
     ),
     rows<{ seatId: number; owed: number; overdue: number }>(
       db,
       sql`select o.seat_id::int as "seatId",
-            coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not (i.terms = 'cod' and o.status <> 'completed')), 0)::float8 as owed,
+            -- Owed by dues.ts's rule, as Collections and the CEO's card (29 Nov: not cash on delivery
+            -- before delivery, not advance pay before Finance has checked the money).
+            coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and not ${notOwedYetSql}), 0)::float8 as owed,
             coalesce(sum(i.total - i.paid) filter (where i.status = 'open' and ${due} and i.due_on < ${today}::date), 0)::float8 as overdue
           from invoice i join sales_order o on o.id = i.order_id where o.seat_id in (${list}) group by o.seat_id
           union all
-          -- Zoho's unpaid invoices of the seat's Zoho salesperson: the sales view's Zoho half asked
-          -- directly (the same documents, amounts and day: unpaid = a balance, not void, not a
-          -- draft), so the database reads only the invoices with a balance, not every invoice the
-          -- seats ever had (1.2 seconds of the board, 22 Nov).
-          select zs.seat_id::int,
+          -- Zoho's unpaid invoices by the HQ the customer belongs to (its territory's seat), as
+          -- Collections and the Home count them (one number everywhere, 28 Nov, PLAN 272: ₱10.2M
+          -- here beside their ₱11.8M); asked directly, so the database reads only the invoices
+          -- with a balance (1.2 seconds of the board, 22 Nov).
+          select s.id::int,
             sum(round(d.total * d.fx_rate)::bigint - round((d.total - d.balance) * d.fx_rate)::bigint)::float8,
             coalesce(sum(round(d.total * d.fx_rate)::bigint - round((d.total - d.balance) * d.fx_rate)::bigint) filter (where d.due_date < ${today}::date), 0)::float8
-          from book_doc d join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
+          from book_doc d join customer c on c.id = d.customer_id join seat s on s.area_id = c.area_id and s.active
           where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.balance > 0
-            and zs.seat_id in (${list}) group by zs.seat_id`,
+            and s.id in (${list}) group by s.id`,
     ),
     rows<{ seatId: number; day: string; amount: number }>(
       db,
-      sql`select i.seat_id::int as "seatId", ${day("i.issued_on")} as day, sum(i.total)::float8 as amount
+      // Sold without VAT, as My KPIs and the targets count it (28 Nov, PLAN 272).
+      sql`select i.seat_id::int as "seatId", ${day("i.issued_on")} as day, sum(i.net)::float8 as amount
           from sale_invoice i
           where i.seat_id in (${list}) and i.status <> 'cancelled' and ${inRange(sql`i.issued_on`)} group by 1, 2`,
     ),
     rows<{ seatId: number; day: string; amount: number }>(
       db,
+      // Money collected is money that came in, as Money received's "Money in" and the CEO's Collected
+      // count it (29 Nov, R6: the board counted a letter's ₱15.59 let go as money in): points, tax
+      // withheld, a customer's credit used and deductions settle a bill without money.
       sql`select o.seat_id::int as "seatId", ${day("p.paid_on")} as day, sum(p.amount)::float8 as amount
           from payment p join invoice i on i.id = p.invoice_id join sales_order o on o.id = i.order_id
-          where o.seat_id in (${list}) and p.active and p.method not in ('points', 'credit') and ${inRange(sql`p.paid_on`)} group by 1, 2`,
+          where o.seat_id in (${list}) and p.active
+            and p.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})
+            and ${inRange(sql`p.paid_on`)} group by 1, 2`,
     ),
     rows<{ seatId: number; day: string; count: number; amount: number }>(
       db,
+      // This CRM's orders and Zoho's, by the seat they came under, as the Home's "How the orders
+      // came" counts them (one number everywhere, 28 Nov, PLAN 272: it said 0 beside the Home's 328).
       sql`select o.seat_id::int as "seatId", to_char(${placedDay}, 'YYYY-MM-DD') as day, count(*)::int as count,
             sum(o.total)::float8 as amount
           from sales_order o where o.seat_id in (${list}) and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
+          group by 1, 2
+          union all
+          select zs.seat_id::int, to_char(p.ordered_on, 'YYYY-MM-DD'), count(*)::int, sum(p.total)::float8
+          from past_order p join zoho_seller zs on zs.name = p.seller
+          where zs.seat_id in (${list}) and p.status <> 'void' and ${inRange(sql`p.ordered_on`)}
           group by 1, 2`,
     ),
     rows<{ seatId: number; delivered: number; newCustomers: number }>(
@@ -307,8 +469,14 @@ export async function teamBoard(
       sql`select s.id::int as "seatId",
             (select count(*) from sales_order o where o.seat_id = s.id and o.status = 'completed'
               and ${inRange(sql`o.delivered_on`)})::int as delivered,
-            (select count(*) from customer c where s.area_id is not null and c.area_id = s.area_id
-              and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})::int as "newCustomers"
+            (case when s.area_id is not null then (select count(*) from customer c where c.area_id = s.area_id
+                and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})
+              when s.lead then (select count(*) from customer c where c.id in ${ownCustomerIds(
+                sql`s.id`,
+                sql`(select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)}
+                  order by x.starts_on desc, x.id desc limit 1)`,
+              )} and ${inRange(sql`(c.created_at at time zone 'Asia/Manila')::date`)})
+              else 0 end)::int as "newCustomers"
           from seat s where s.id in (${list})`,
     ),
     rows<{
@@ -348,28 +516,76 @@ export async function teamBoard(
     ),
     rows<TeamBoard["topMedicines"][number]>(
       db,
-      sql`select m.name || coalesce(' ' || m.strength, '') as name, sum(i.qty)::int as qty,
-            sum(i.qty * i.unit_price)::float8 as value
-          from order_item i join sales_order o on o.id = i.order_id join medicine m on m.id = i.medicine_id
-          where o.seat_id in (${list}) and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
-          group by 1 order by value desc, qty desc limit 8`,
+      // The medicines sold: what was invoiced in the days picked, by value without VAT, this CRM's
+      // invoiced lines and Zoho's, as Sales vs target counts them (one number everywhere; it counted
+      // the orders placed, with VAT, and left Zoho's out).
+      sql`select name, sum(qty)::float8 as qty, sum(value)::float8 as value from (
+            select medicine_label(m.name, m.strength) as name, oi.qty::numeric as qty,
+              round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end) as value
+            from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
+            where i.status <> 'cancelled' and ${inRange(sql`i.issued_on`)} and o.seat_id in (${list})
+            union all
+            select coalesce(medicine_label(m.name, m.strength), nullif(trim(l.item_name), ''), 'Not named'), coalesce(l.qty, 0), round(coalesce(l.amount, 0) * d.fx_rate)
+            from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
+              join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
+            where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.voided_at is null
+              and ${inRange(sql`d.doc_date`)} and coalesce(l.qty, 1) > 0 and zs.seat_id in (${list})
+          ) x group by name order by value desc, qty desc limit 8`,
     ),
     rows<TeamBoard["byKind"][number]>(
       db,
-      sql`select c.kind, count(distinct c.id)::int as customers,
-            count(distinct o.id) filter (where o.id is not null)::int as orders, coalesce(sum(o.total), 0)::float8 as value
-          from customer c join seat s on s.area_id = c.area_id and s.id in (${list})
-            left join sales_order o on o.customer_id = c.id and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
-          where c.active group by c.kind order by customers desc`,
+      // The customers by kind with the orders the team placed for them, this CRM's and Zoho's, the
+      // same orders as the days' "placed" above, so the kinds add up to it (28 Nov, the walk:
+      // "Patients 4, Doctors 3" beside 8 placed: a head's own hospital, in no HQ of the team, was
+      // left out). A customer counts when in a territory of the team, a lead's own (as the seat
+      // cards count them), or bought from it.
+      sql`with placed as (
+            select o.customer_id, o.total from sales_order o
+            where o.seat_id in (${list}) and o.status not in ('draft', 'cancelled') and ${inRange(placedDay)}
+            union all
+            select p.customer_id, p.total from past_order p join zoho_seller zs on zs.name = p.seller
+            where zs.seat_id in (${list}) and p.status <> 'void' and ${inRange(sql`p.ordered_on`)}
+          ),
+          bought as (select customer_id, count(*)::int as orders, sum(total)::float8 as value from placed group by customer_id),
+          theirs as (
+            select c.id from customer c join seat s on s.area_id = c.area_id and s.id in (${list}) where c.active
+            union
+            select c.id from seat s
+              left join lateral (select x.person_id from seat_holder x where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)}
+                order by x.starts_on desc, x.id desc limit 1) h on true
+              join customer c on c.active and c.id in ${ownCustomerIds(sql`s.id`, sql`h.person_id`)}
+            where s.id in (${list}) and s.lead and s.area_id is null
+            union
+            select customer_id from bought
+          )
+          select c.kind, count(*)::int as customers, coalesce(sum(b.orders), 0)::int as orders, coalesce(sum(b.value), 0)::float8 as value
+          from theirs t join customer c on c.id = t.id left join bought b on b.customer_id = c.id
+          group by c.kind order by customers desc`,
     ),
+    // Time at each desk as Speed counts it (Aryan, 29 Nov: "as Speed does", one rule on both): each
+    // order's time at a step in working minutes (the road's on the clock), its passes added up,
+    // then the average over the orders. It was the plain clock, pass by pass.
     rows<{ step: TeamBoard["stepTimes"][number]["step"]; minutes: number; orders: number }>(
       db,
-      sql`select ${STEP_OF} as step, avg(extract(epoch from st.left_at - st.entered_at) / 60)::float8 as minutes,
-            count(distinct st.order_id)::int as orders
-          from order_step st join sales_order o on o.id = st.order_id
-          where o.seat_id in (${list}) and st.left_at is not null
-            and ${inRange(sql`(st.left_at at time zone 'Asia/Manila')::date`)} and ${STEP_OF} is not null
-          group by 1`,
+      sql`select x.step, avg(x.minutes)::float8 as minutes, count(*)::int as orders
+          from (
+            select st.order_id, ${STEP_OF} as step, sum(${passMinutes(sql`st.status`, sql`st.entered_at`, sql`st.left_at`)}) as minutes
+            from order_step st join sales_order o on o.id = st.order_id
+            where o.seat_id in (${list}) and st.left_at is not null
+              and ${inRange(sql`(st.left_at at time zone 'Asia/Manila')::date`)} and ${STEP_OF} is not null
+              -- A stay its desk didn't end (a withdrawal, a take-back) isn't counted, as on Speed.
+              and not ${notTheDesksStay(sql`st`)}
+            group by st.order_id, 2
+          ) x
+          group by x.step`,
+    ),
+    // The team's open order (at a desk or on the road) waiting longest now, in Speed's minutes: the
+    // Home's "oldest" (Aryan, 29 Nov). An order on hold or sent back is stopped, not at a step.
+    rows<{ status: OrderStatus; since: string; minutes: number }>(
+      db,
+      sql`select o.status, ${iso("o.status_since")} as since, ${waitedAt(sql`o.status`, sql`o.status_since`)}::float8 as minutes
+          from sales_order o where o.seat_id in (${list}) and ${OPEN}
+          order by ${waitedAt(sql`o.status`, sql`o.status_since`)} desc, o.status_since, o.id limit 1`,
     ),
   ]);
   const holders = seats.flatMap((seat) => (seat.personId ? [seat.personId] : []));
@@ -397,6 +613,28 @@ export async function teamBoard(
     ),
     teamNeeds(db, seatIds, today),
   ]);
+  // Paid in advance, the money Finance hasn't checked yet, on the seats' orders: not in what is owed
+  // (dues.ts), said apart and named beside it (29 Nov, the re-check: only Collections, Finance and
+  // the CEO's card named it; Whole business and a head's Money tab kept quiet).
+  const [awaitingCheck] = await rows<{ amount: number; orders: number }>(
+    db,
+    sql`select coalesce(sum(i.total - i.paid), 0)::float8 as amount, count(distinct o.id)::int as orders
+      from invoice i join sales_order o on o.id = i.order_id
+      where o.seat_id in (${list}) and i.status = 'open' and i.total > i.paid and ${awaitingCheckSql}`,
+  );
+  // Of what each seat's customers owe, the guarantee letters' money the agencies haven't paid
+  // (team/owed.ts): named apart beside it (29 Nov, the re-check: Rachelle's seat page said "₱25.9K
+  // owed by their customers", all of it PCSO's letter money).
+  const agencyBySeat = new Map(
+    (
+      await rows<{ seatId: number; amount: number }>(
+        db,
+        sql`select o.seat_id::int as "seatId", sum(i.total - i.paid)::float8 as amount
+          from invoice i join sales_order o on o.id = i.order_id
+          where o.seat_id in (${list}) and ${agencyOwedSql} group by 1`,
+      )
+    ).map((one) => [one.seatId, one.amount]),
+  );
 
   const dayNames = dayList(from, days);
   const sumOf = <T extends { seatId: number }>(
@@ -438,13 +676,13 @@ export async function teamBoard(
         ? prorated(
             seatTargets.filter((row) => row.seatId === seat.seatId),
             from,
-            to,
+            targetTo,
           )
         : seat.personId && !seatedTargets.some((row) => row.personId === seat.personId)
           ? prorated(
               targets.filter((row) => row.personId === seat.personId),
               from,
-              to,
+              targetTo,
             )
           : null,
       sold: sumOf(sold, seat.seatId, (row) => row.amount),
@@ -463,8 +701,9 @@ export async function teamBoard(
         held: n?.held ?? 0,
         sentBack: n?.sentBack ?? 0,
       },
-      oldest: old ? { status: old.status, since: old.since } : null,
+      oldest: old ? { status: old.status, since: old.since, minutes: old.minutes } : null,
       owed: m?.owed ?? 0,
+      agencyOwed: agencyBySeat.get(seat.seatId) ?? 0,
       overdue: m?.overdue ?? 0,
       customers: seat.customers,
       lastOrderAt: n?.lastOrderAt ?? null,
@@ -515,7 +754,8 @@ export async function teamBoard(
     from,
     to,
     days,
-    pace: days ? elapsed / days : 1,
+    pace: wholeMonth ? Number(today.slice(8, 10)) / Number(monthEnd.slice(8, 10)) : days ? elapsed / days : 1,
+    targetTo,
     lead: {
       name: mine[0]?.name ?? me.name,
       title: mine[0]?.title ?? me.title,
@@ -548,6 +788,8 @@ export async function teamBoard(
       stopped: stage("held") + stage("sentBack"),
       owed: total((card) => card.owed),
       overdue: total((card) => card.overdue),
+      awaitingCheck: awaitingCheck ?? { amount: 0, orders: 0 },
+      agencyOwed: total((card) => card.agencyOwed ?? 0),
       vacant: cards.filter((card) => !card.person).length,
       people: new Set(cards.flatMap((card) => (card.person ? [card.person.id] : []))).size,
     },
@@ -568,6 +810,7 @@ export async function teamBoard(
     topMedicines: medicines,
     byKind: kinds,
     stepTimes: steps,
+    oldestOpen: oldestOpen[0] ?? null,
   };
 }
 
@@ -589,11 +832,15 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
       heldBy: string | null;
       since: string;
       amount: number;
+      minutes: number;
     }>(
       db,
+      // How long it has waited, as Speed counts it (a desk's and a fix's in working hours, the road's
+      // on the clock: Aryan, 29 Nov), the clock it is late by.
       sql`select o.id::int as "orderId", o.code, c.name as customer, c.id::int as "customerId", ${who} as who,
           o.seat_id::int as "seatId", o.status, coalesce(o.sent_back_reason, o.flag_reason) as reason, o.held_role as "heldBy",
-          ${iso("(case when o.status = 'draft' then o.sent_back_at else o.status_since end)")} as since, o.total::float8 as amount
+          ${iso("(case when o.status = 'draft' then o.sent_back_at else o.status_since end)")} as since, o.total::float8 as amount,
+          ${waitedAt(sql`o.status`, sql`(case when o.status = 'draft' then o.sent_back_at else o.status_since end)`)}::float8 as minutes
         from sales_order o join customer c on c.id = o.customer_id join seat s on s.id = o.seat_id
           left join area a on a.id = s.area_id
           left join lateral (select q.name from seat_holder h join person q on q.id = h.person_id and q.active
@@ -624,7 +871,7 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
           left join lateral (select q.name from seat_holder h join person q on q.id = h.person_id and q.active
             where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", today)} order by h.starts_on desc, h.id desc limit 1) rep on true
         where o.seat_id in (${list}) and i.status = 'open' and i.total > i.paid and i.due_on < ${today}::date
-          and not (i.terms in ('cod', 'days') and o.status <> 'completed')
+          and not ${notDueSql}
         order by i.due_on, i.id limit 20`,
     ),
     rows<{
@@ -664,7 +911,7 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
         ? `Management sent it back to ${row.who}${row.reason ? `: ${row.reason}` : ""}`
         : kind === "held"
           ? `${desk} put it on hold${row.reason ? `: ${row.reason}` : ""}`
-          : `${STEP_WORD[row.status] ?? STATUS_LABEL[row.status]} for ${waited(row.since)}`;
+          : `${STEP_WORD[row.status] ?? STATUS_LABEL[row.status]} for ${took(row.minutes)}${row.status === "shipped" ? "" : " in office hours"}`;
     return {
       kind,
       orderId: row.orderId,
@@ -676,6 +923,8 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
       why,
       since: row.since,
       amount: row.amount,
+      // On hold has no desk's clock: how long since it was held is the plain clock's.
+      minutes: kind === "held" ? null : row.minutes,
     };
   });
   for (const row of overdue)
@@ -701,7 +950,8 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
         code: null,
         customer: null,
         customerId: null,
-        who: `${row.title}${row.area ? ` · ${row.area}` : ""}`,
+        // Its HQ, never the territory's Zoho-era name (PLAN 264).
+        who: `${row.title}${row.area ? ` · ${hqOf(row.area, null)}` : ""}`,
         seatId: row.seatId,
         why: row.acting
           ? `Nobody sits here; ${row.acting} covers it. ${row.customers} customer${row.customers === 1 ? "" : "s"}, ${row.open} open order${row.open === 1 ? "" : "s"}.`
@@ -719,6 +969,37 @@ async function teamNeeds(db: Database, seatIds: number[], today: string): Promis
 
 /** The seats a person's team view covers (for the scorecards). */
 export const teamSeats = viewOf;
+
+/** How many people each box on the team switch holds, as the team board counts them when the box is
+ *  picked (each seat's holder today, someone in two seats once), and the whole view's, the board's
+ *  "people" with nothing picked (the CEO's and the Admin's own seats left out of the company's).
+ *  29 Nov, the full check: "All · my 2 teams (15)" added Honey's two teams and counted her twice
+ *  beside Whole business's 14; the company's All said 112 beside its 110. */
+export async function switchPeople(db: Database, me: Me): Promise<{ whole: number; units: { id: number; people: number }[] }> {
+  const today = todayManila();
+  const { units } = await menuUnits(db, me);
+  if (!units.length) return { whole: 0, units: [] };
+  const { seatIds } = await viewOf(db, me, null);
+  // A seat's holder today, the board's own way (the latest in force, someone still working here).
+  const holder = sql`join lateral (select x.person_id from seat_holder x join person q on q.id = x.person_id and q.active
+      where x.seat_id = s.id and x.kind = 'holder' and ${inForce("x", today)} order by x.starts_on desc, x.id desc limit 1) h on true`;
+  const [whole, each] = await Promise.all([
+    seatIds.length
+      ? rows<{ people: number }>(db, sql`select count(distinct h.person_id)::int as people from seat s ${holder} where s.id in (${ids(seatIds)})`)
+      : Promise.resolve([]),
+    rows<{ id: number; people: number }>(
+      db,
+      sql`with recursive down as (
+          select u.id as top, u.id from org_unit u where u.id in (${ids(units.map((one) => one.id))}) and u.active
+          union all select d.top, u.id from org_unit u join down d on u.parent_id = d.id where u.active)
+        select d.top::int as id, count(distinct h.person_id)::int as people
+        from down d join seat s on s.unit_id = d.id and s.active ${holder}
+        group by d.top`,
+    ),
+  ]);
+  const counted = new Map(each.map((one) => [one.id, one.people]));
+  return { whole: whole[0]?.people ?? 0, units: units.map((one) => ({ id: one.id, people: counted.get(one.id) ?? 0 })) };
+}
 
 /**
  * The map's territories (the old CRM's Company → Map, brought back live): each area of the seats

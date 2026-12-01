@@ -100,7 +100,15 @@ describe("PAP cases", () => {
     const online = await read<LeadDesk>("jane", "/api/leads?queue=all");
     expect(online.cards.map((card) => card.id)).not.toContain(id);
     expect((await get("jane", `/api/leads/${id}`)).status).toBe(404);
-    expect((await get("ryan", `/api/leads/${id}`)).status).toBe(403);
+    // A MedRep reads the cases he handed over; another's says so, as every other refusal does (the
+    // re-check, 29 Nov: "Your role can't see a case." to a MedRep opening another's letter case).
+    const ryans = await get("ryan", `/api/leads/${id}`);
+    expect(ryans.status).toBe(403);
+    expect(((await ryans.json()) as { error: { message: string } }).error.message).toBe("That case isn't one of yours.");
+    // Finance reads no case at all: its role is said.
+    expect(((await (await get("fiona", `/api/leads/${id}`)).json()) as { error: { message: string } }).error.message).toBe(
+      "Your role can't see a case.",
+    );
     // A seller reads only the cases they handed to PAP (22 Nov): none yet. Finance reads none.
     expect((await read<LeadDesk>("ryan", "/api/leads?desk=pap&queue=all")).cards).toHaveLength(0);
     expect((await get("fiona", "/api/leads?desk=pap")).status).toBe(403);
@@ -369,10 +377,12 @@ describe("PAP cases", () => {
     const moved = await lead("jane", id);
     expect(moved.lead.desk).toBe("pap");
     expect(moved.lead.cameFrom?.name).toBe("Jane");
-    // Jane reads it to the end, and can't work it; it left the Online desk's list for hers "with PAP".
+    // Jane reads it to the end, and can't work it; it is on her list "with PAP", and still on the
+    // Online desk's list, marked PAP's: the desk's enquiry still (Aryan, 29 Nov: "PAP is only a way
+    // orders come").
     expect(moved.can.work).toBe(false);
     expect((await post("jane", `/api/leads/${id}/note`, { message: "hi" })).status).toBe(403);
-    expect((await read<LeadDesk>("jane", "/api/leads?queue=all")).cards.map((card) => card.id)).not.toContain(id);
+    expect((await read<LeadDesk>("jane", "/api/leads?queue=all")).cards.find((card) => card.id === id)?.desk).toBe("pap");
     const withPap = await read<LeadDesk>("jane", "/api/leads?desk=pap&queue=all");
     expect(withPap.cards.map((card) => card.id)).toContain(id);
     expect(withPap.can.add).toBe(false);
@@ -442,5 +452,66 @@ describe("PAP cases", () => {
     // Not Finance's to hand over, and PAP starts its own case.
     expect((await post("fiona", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(403);
     expect((await post("paula", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(400);
+  });
+
+  it("the doctor who sent a guarantee-letter patient goes with the case to PAP's order", async () => {
+    // Codex's review for Aryan, 28 Nov: a guarantee letter is a referral's, and a referral names its
+    // doctor. An Rx CHC can't hand the patient over without them (here Ryan, moved to RX for it).
+    const [doctor] = await rows<{ id: number; name: string }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Dr. Nilo Ramos', 'doctor', 'Pasay', (select id from person where name = 'Ryan'))
+        returning id::int as id, name`,
+    );
+    const [ryan] = await rows<{ id: number; channelId: number }>(
+      db,
+      sql`select id::int as id, channel_id::int as "channelId" from person where name = 'Ryan'`,
+    );
+    await db.execute(sql`update person set channel_id = (select id from channel where code = 'RX') where id = ${ryan?.id}`);
+    const without = await post("ryan", "/api/leads/hand-to-pap", { name: "Lito Cruz", agency: "dswd" });
+    expect(without.status).toBe(400);
+    expect(((await without.json()) as { error: { field?: string } }).error.field).toBe("doctorId");
+    const handed = await post("ryan", "/api/leads/hand-to-pap", { name: "Lito Cruz", phone: "0918 222 3333", agency: "dswd", doctorId: doctor?.id });
+    expect(handed.status, await handed.clone().text()).toBe(200);
+    const id = ((await handed.json()) as { id: number }).id;
+    // On the Rx CHC's Home: their patient with PAP, waiting for the letter (it read 0: only cases
+    // assigned to them counted, and every one is PAP's since 22 Nov).
+    const day = await read<{ pap: { pending: number; rows: { leadId: number }[] } }>("ryan", "/api/rx/day");
+    expect(day.pap.rows.map((row) => row.leadId)).toContain(id);
+    expect(day.pap.pending).toBeGreaterThanOrEqual(1);
+    await db.execute(sql`update person set channel_id = ${ryan?.channelId} where id = ${ryan?.id}`);
+    expect((await lead("paula", id)).lead.doctor).toBe(doctor?.name);
+
+    // PAP works it to the order: the order names the doctor and counts for Ryan.
+    await post("paula", `/api/leads/${id}/quote`, { lines: [{ medicineId: medicine.id, qty: 1 }] });
+    for (const kind of ["gl_letter", "rx", "valid_id", "med_cert"]) await file("paula", id, kind);
+    await post("paula", `/api/leads/${id}/gl`, {
+      appliedOn: todayManila(),
+      letterNo: "DSWD-202",
+      amount: medicine.price,
+      letterOn: todayManila(),
+      expiresOn: shift(30),
+      verify: true,
+    });
+    const placed = await post("paula", `/api/leads/${id}/order`);
+    expect(placed.status, await placed.clone().text()).toBe(200);
+    const orderId = ((await placed.json()) as { id: number }).id;
+    const order = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);
+    expect(order.order).toMatchObject({ medrep: "Ryan", doctorId: doctor?.id, doctor: doctor?.name });
+    // An order's note is what its seller wrote: Ryan wrote nothing, so Management isn't told "The
+    // MedRep wrote: PAP case ENQ-…" (the full check, 29 Nov, I3 #16). Where it came from, its case
+    // and its letter, is on the order's timeline.
+    const code = (await lead("paula", id)).lead.code;
+    expect(order.order.note).toBeNull();
+    expect(order.findings.map((finding) => finding.kind)).not.toContain("note");
+    expect(order.events.map((event) => event.message)).toContain(
+      `From the PAP case ${code} (Referral) · GL DSWD-202 (DSWD): its papers came with it.`,
+    );
+    // The guarantee letter's new patient is filed as the letter's order is: 60 days (it was "Pays
+    // in advance", I3 #12).
+    const [filed] = await rows<{ terms: string; days: number | null }>(
+      db,
+      sql`select payment_terms as terms, payment_days::int as days from customer where id = ${order.order.customerId}`,
+    );
+    expect(filed).toEqual({ terms: "days", days: 60 });
   });
 });

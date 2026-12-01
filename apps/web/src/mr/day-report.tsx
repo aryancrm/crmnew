@@ -4,13 +4,14 @@
 // reason, then the remark and "Send the day report and stop working". The team lead marks it seen.
 
 import type { DayReport, MissReason } from "@2mg/api/mr";
-import { MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
+import { ENDED_BY_ITSELF, MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Clock } from "lucide-react";
 import { api } from "../api";
 import { Notice } from "../notice";
+import { useHqNames } from "../team/hq-name";
 import { Button, CARD, PageState, Problem, peso, useAction } from "../ui";
 import { clockOf, dayWords, FIELD, Label, minutesWords, MrHead, PlaceLink, StatePill, whereAmI } from "./parts";
 
@@ -28,6 +29,8 @@ export function MrDayReportPage() {
   const [reasons, setReasons] = useState<Record<number, { reason: MissReason | ""; note: string }>>({});
   const [note, setNote] = useState("");
   const [seenNote, setSeenNote] = useState("");
+  // Whose day, after their HQ (Aryan's phase 5, PLAN 269).
+  const { named } = useHqNames();
   const data = query.data;
   if (!data) return <PageState query={query} what="the day report" />;
   const s = data.state;
@@ -48,16 +51,23 @@ export function MrDayReportPage() {
     });
   const allGiven = data.open.every((one) => reasons[one.id]?.reason && (reasons[one.id]?.reason !== "other" || reasons[one.id]?.note.trim()));
   return (
-    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-10">
-      <MrHead title="Day report" back="/field" sub={`${data.person.name} · ${dayWords(data.day)}`} />
+    <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-10">
+      <MrHead title="Day report" back="/field" sub={`${named(data.person.id, data.person.name)} · ${dayWords(data.day)}`} />
       {!s ? (
         <div className={`${CARD} px-4 py-8 text-center text-sm text-slate-500`}>The day hasn't started (no Start working).</div>
       ) : (
         <Box title="Attendance">
           <Grid>
             <Item label="Start">{clockOf(s.startedAt)} <PlaceLink place={s.startPlace} /></Item>
-            <Item label="End">{s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}</Item>
-            <Item label="Hours worked">{minutesWords(data.workedMinutes)}{s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}</Item>
+            {/* Not stopped: it ended by itself at midnight, its hours to the last thing done that day
+                (Aryan, 29 Nov: "it simply turns off by itself at midnight"). */}
+            <Item label="End">
+              {s.endedByItself ? ENDED_BY_ITSELF : s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}
+            </Item>
+            <Item label="Hours worked">
+              {minutesWords(data.workedMinutes)}
+              {data.workedTo ? ` (to the last thing done, ${clockOf(data.workedTo)})` : s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}
+            </Item>
             <Item label="Working location">{WORK_WORDS[s.workType]}{s.workNote ? ` (${s.workNote})` : ""}{s.cities.length ? ` · ${s.cities.join(", ")}` : ""}</Item>
             {s.workingWith.length > 0 && <Item label="Working with">{s.workingWith.map((one) => one.name).join(", ")}</Item>}
           </Grid>
@@ -87,6 +97,8 @@ export function MrDayReportPage() {
         <Grid>
           <Item label="Allowances worked out">{peso(data.expenses.generated)}</Item>
           <Item label="Claimed">{peso(data.expenses.claimed)}</Item>
+          {/* Rejected apart, no longer claimed (29 Nov), as My expenses and My day's tile count it. */}
+          {(data.expenses.rejected ?? 0) > 0 && <Item label="Rejected">{peso(data.expenses.rejected)}</Item>}
         </Grid>
         <Link to="/visits/expenses" className="mt-2 inline-block text-xs font-semibold text-sky-700">Open expenses</Link>
       </Box>

@@ -7,16 +7,20 @@
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { refillOf, setRefill } from "../customers/reorders";
-import { phoneKey } from "../customers/service";
+import { areaFor, areaOfCity, phoneKey } from "../customers/service";
 import { type Database, rows } from "../db/index";
+import { letGoSql } from "../finance/dues";
 import { invoiceState } from "../finance/rules";
 import { orderMoney } from "../finance/service";
 import { allow, may, onlineDesk, Refusal } from "../http";
-import { todayManila } from "../inventory/rules";
+import { addDays, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
 import { STATUS_LABEL } from "../orders/rules";
 import { caseOrderChecks, placeOrder } from "../orders/service";
+import { barangayByCode } from "../places/barangays";
+import { followMap } from "../places/follow";
+import { describePlace, pickedPlace } from "../places/psgc";
 import { formatPhone } from "../phone";
 import { pointsByPhone, spendOnOrder } from "../points/service";
 import { useWebsiteReservation } from "../points/website";
@@ -45,6 +49,7 @@ import type {
   Vat,
 } from "../types";
 import { caseHistory } from "./case-history";
+import { deskAgentSql, deskEnquirySql, deskPersonSql, waitsForAnswerSql } from "./desk";
 import {
   type CaseFacts,
   deskStepOf,
@@ -88,6 +93,8 @@ type LeadRow = {
   phone: string | null;
   email: string | null;
   city: string | null;
+  townCode: string | null;
+  barangayCode: string | null;
   address: string | null;
   customerId: number | null;
   assignedTo: number | null;
@@ -120,6 +127,9 @@ type LeadRow = {
   originPersonId: number | null;
   originName: string | null;
   originChannel: string | null;
+  originDesk: boolean;
+  doctorId: number | null;
+  doctorName: string | null;
   state: "open" | "lost";
   lostReason: string | null;
   orderId: number | null;
@@ -143,6 +153,8 @@ type LeadRow = {
   invoiceDue: string | null;
   invoicePaid: number | null;
   invoiceTotal: number | null;
+  /** A guarantee letter's rest the company let go on the order's invoice (centavos). */
+  invoiceLetGo: number | null;
   kinds: LeadPaperKind[];
   chatChannel: "messenger" | "email" | null;
   chatAccount: string | null;
@@ -158,7 +170,7 @@ type LeadRow = {
 };
 
 const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l.patient_name as "patientName", l.phone, l.email, l.city,
-  l.address, l.customer_id::int as "customerId", l.assigned_to::int as "assignedTo", who.name as "assignedName", l.road, l.agency, l.request,
+  l.town_code as "townCode", l.barangay_code as "barangayCode", l.address, l.customer_id::int as "customerId", l.assigned_to::int as "assignedTo", who.name as "assignedName", l.road, l.agency, l.request,
   l.buyer_kind as "buyerKind", l.quote_buyer as "quoteBuyer",
   (select bc.name from customer bc where bc.id = l.customer_id and bc.kind <> 'patient') as "buyerName",
   (select case bc.payment_terms when 'days' then coalesce(bc.payment_days, 30) || ' days' when 'cod' then 'on delivery' else 'in advance' end
@@ -173,6 +185,11 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
     where oh.person_id = l.origin_person_id and oh.starts_on <= (now() at time zone 'Asia/Manila')::date
       and (oh.ends_on is null or oh.ends_on >= (now() at time zone 'Asia/Manila')::date)
     order by (oh.kind = 'holder') desc, os.lead desc, oh.starts_on, oh.id limit 1) as "originChannel",
+  -- Whether they are on the Online desk (else a MedRep): the case names them so (29 Nov, R6).
+  (l.origin_person_id is not null and ${deskPersonSql(sql`l.origin_person_id`)}) as "originDesk",
+  -- The doctor who sent the patient (a guarantee letter handed to PAP): their order names them.
+  (select d.id from customer d where d.id = l.doctor_id and d.kind = 'doctor' and d.active)::int as "doctorId",
+  (select d.name from customer d where d.id = l.doctor_id) as "doctorName",
   l.state, l.lost_reason as "lostReason", l.order_id::int as "orderId", ${iso("l.first_contact_at")} as "firstContactAt",
   to_char(l.first_contact_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "firstDay", (l.opened_at is null) as unopened,
   coalesce(maker.name, case l.chat_channel when 'messenger' then 'Messenger' when 'email' then 'Email' else 'System' end) as "createdBy",
@@ -183,7 +200,7 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
   o.code as "orderCode", o.status as "orderStatus", o.total::int as "orderTotal", o.payment_terms as "orderTerms",
   exists (select 1 from order_file pf where pf.order_id = o.id and pf.kind = 'payment_proof' and pf.active) as "orderProof", o.flag_reason as "flagReason", o.courier, o.tracking, o.rider,
   o.delivery_method as method, i.code as "invoiceCode", i.status as "invoiceStatus", i.terms as "invoiceTerms", ${day("i.due_on")} as "invoiceDue",
-  i.paid::int as "invoicePaid", i.total::int as "invoiceTotal",
+  i.paid::int as "invoicePaid", i.total::int as "invoiceTotal", ${letGoSql}::int as "invoiceLetGo",
   (select coalesce(array_agg(distinct f.kind), '{}'::text[]) from lead_file f where f.lead_id = l.id and f.active) as kinds`;
 const leadFrom = sql`from lead l left join person maker on maker.id = l.created_by left join person who on who.id = l.assigned_to
   left join channel_account ca on ca.id = l.chat_account_id left join channel_account site on site.id = l.site_account_id
@@ -248,6 +265,7 @@ function factsOf(row: LeadRow): CaseFacts {
           rider: row.rider,
           method: row.method,
           paid: row.invoiceStatus === "paid",
+          letGo: row.invoiceLetGo ?? 0,
           advance: row.orderTerms === "advance",
           proof: row.orderProof,
         }
@@ -265,7 +283,7 @@ const interestOf = (row: LeadRow) =>
 function cardOf(row: LeadRow): LeadCard {
   const facts = factsOf(row);
   const step = roadStepOf(facts);
-  const { steps, index, words } = stepsOf(row.road, step);
+  const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
   const needed = papersFor(row.road, facts.rxNeeded);
   return {
     id: row.id,
@@ -282,7 +300,10 @@ function cardOf(row: LeadRow): LeadCard {
     city: row.city,
     interest: interestOf(row),
     owner: row.assignedName,
-    cameFrom: row.originName ? [row.originName, row.originChannel].filter(Boolean).join(" · ") : null,
+    desk: row.desk,
+    // Named by what they are, as the case names them (29 Nov, R6): "MedRep Marwin Dy · RX Business".
+    cameFrom: row.originName ? [`${row.originDesk ? "Online desk agent" : "MedRep"} ${row.originName}`, row.originChannel].filter(Boolean).join(" · ") : null,
+    doctor: row.doctorName,
     step: words,
     stepIndex: index,
     steps,
@@ -311,10 +332,13 @@ function cardOf(row: LeadRow): LeadCard {
   };
 }
 
-const agentsOf = (db: Runner) =>
+/** Who may own an Online desk enquiry: the desk's people (Aryan, 29 Nov: the Admin is not offered
+ *  as an owner). A case the Admin already owns keeps it (`keep`: its owner, listed too). */
+const agentsOf = (db: Runner, keep: number | null = null) =>
   rows<{ id: number; name: string }>(
     db,
-    sql`select id::int as id, name from person where active and (role in ('online', 'admin') or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE'))) order by role = 'admin', name`,
+    sql`select id::int as id, name from person where active and (role = 'online' or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE'))
+        ${keep ? sql`or id = ${keep}` : sql``}) order by role = 'admin', name`,
   );
 
 // ---------------------------------------------------------------- the desk
@@ -333,11 +357,13 @@ const DESK_STEPS: DeskStep[] = [
 ];
 
 /** The queues a card is in: by its step, and Attention when it waits on the agent's word (an
- *  unanswered message, an order held or sent back). */
-function queuesOfCard(card: LeadCard): LeadQueue[] {
+ *  unanswered message, an order held or sent back). On the Online desk's list an enquiry it handed
+ *  to PAP waits on PAP's word, not the desk's. */
+function queuesOfCard(card: LeadCard, view: "online" | "pap"): LeadQueue[] {
   const by = queuesOf(stepValue(card));
   const attention =
     by.includes("active") &&
+    !(view === "online" && card.desk === "pap") &&
     (card.awaitingReply ||
       card.next.startsWith("Order on hold") ||
       card.next.startsWith("Order sent back"));
@@ -368,6 +394,10 @@ export async function leadDesk(
     shown?: number;
     /** online (the default): the Online desk's cases; pap: the patient-assistance cases. */
     desk?: string;
+    /** What a B2C CHC's Home counted, when one of its figures opened the desk (Codex's review,
+     *  28 Nov): waiting (for a reply, theirs or nobody's), prospects (of those, not yet a
+     *  customer), quoted (theirs, quoted and not ordered). */
+    only?: string;
   },
 ): Promise<LeadDesk> {
   const desk = filter.desk === "pap" ? "pap" : "online";
@@ -390,11 +420,42 @@ export async function leadDesk(
     : null;
   const type = filter.type === "enquiry" || filter.type === "website_order" ? filter.type : null;
   const month = /^\d{4}-\d{2}$/.test(filter.month ?? "") ? (filter.month as string) : null;
-  const where: SQL[] = [sql`l.desk = ${desk}`];
+  // The Online desk's list holds its enquiries handed to PAP too (Aryan, 29 Nov: "PAP is only a way
+  // orders come: those enquiries and orders count"), so its counts, and the CEO's "Enquiries this
+  // month" that opens it, count them; PAP works them (desk.ts).
+  const where: SQL[] = [desk === "online" ? deskEnquirySql("l") : sql`l.desk = 'pap'`];
   if (desk === "pap" && isPapRep(me)) where.push(sql`l.assigned_to = ${me.id}`);
-  if (handedOnly) where.push(sql`l.origin_person_id = ${me.id}`);
+  // A head or a team lead reads their people's guarantee-letter cases too (Aryan, 29 Nov), their
+  // own among them; anyone else who sells, the ones they handed.
+  if (handedOnly)
+    where.push(me.role === "manager" || me.role === "team_lead" ? headsTeamCase(me) : sql`l.origin_person_id = ${me.id}`);
+  // PAP's own cases, apart from the enquiries the Online desk handed over (the CEO's "PAP cases
+  // apart" beside the desk's enquiries opens these).
+  if (desk === "pap" && filter.only === "apart") where.push(sql`not ${deskEnquirySql("l")}`);
+  // What a head's Home's "Guarantee letters" card counted (team/health.ts teamLetters), so each of
+  // its figures opens the very cases (29 Nov): the letters of the last year and the open ones.
+  const letters = sql`l.road = 'gl' and (l.state = 'open' or l.first_contact_at >= ${addDays(todayManila(), -365)}::date)`;
+  if (desk === "pap" && filter.only === "gl") where.push(letters);
+  if (desk === "pap" && filter.only === "gl_preparing")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_applied_on is null and l.gl_letter_on is null and l.order_id is null`);
+  if (desk === "pap" && filter.only === "gl_applied")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_applied_on is not null and l.gl_letter_on is null`);
+  if (desk === "pap" && filter.only === "gl_letter")
+    where.push(sql`${letters} and l.state = 'open' and l.gl_letter_on is not null and l.order_id is null`);
+  if (desk === "pap" && filter.only === "gl_ordered") where.push(sql`${letters} and l.order_id is not null`);
   if (filter.source && filter.source in SOURCE_LABEL) where.push(sql`l.source = ${filter.source}`);
-  if (filter.who === "mine") where.push(sql`l.assigned_to = ${me.id}`);
+  // Mine: the cases that count for me (an enquiry I handed to PAP among them).
+  if (filter.who === "mine") where.push(desk === "online" ? sql`${deskAgentSql("l")} = ${me.id}` : sql`l.assigned_to = ${me.id}`);
+  // The same words as the Home's figures (b2c/service), so the list is what the figure said: on
+  // the desk now and waiting for its answer (a case typed by hand and left at New too, 29 Nov).
+  const waiting = sql`l.desk = 'online' and ${waitsForAnswerSql("l")} and (l.assigned_to = ${me.id} or l.assigned_to is null)`;
+  if (filter.only === "waiting") where.push(waiting);
+  if (filter.only === "prospects") where.push(sql`${waiting} and l.customer_id is null`);
+  if (filter.only === "quoted")
+    where.push(
+      sql`l.assigned_to = ${me.id} and l.state = 'open' and l.quote_lines <> '[]'::jsonb
+        and not exists (select 1 from sales_order o where o.lead_id = l.id and o.status <> 'cancelled')`,
+    );
   for (const word of (filter.q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5)) {
     const like = `%${word.replace(/[%_\\]/g, "\\$&")}%`;
     const digits = word.replace(/\D/g, "");
@@ -417,10 +478,10 @@ export async function leadDesk(
   const ofType = (card: LeadCard) => !type || card.caseType === type;
   const ofRoad = (card: LeadCard) =>
     !road || (road === "senior_pwd" ? roadOf(card) === road : card.road === road);
-  const inQueueOf = (card: LeadCard) => queuesOfCard(card).includes(queue);
+  const inQueueOf = (card: LeadCard) => queuesOfCard(card, desk).includes(queue);
   const all = every.filter((card) => ofType(card) && ofRoad(card));
   const counts = Object.fromEntries(QUEUES.map((key) => [key, 0])) as Record<LeadQueue, number>;
-  for (const card of all) for (const key of queuesOfCard(card)) counts[key] += 1;
+  for (const card of all) for (const key of queuesOfCard(card, desk)) counts[key] += 1;
   const types = { all: 0, enquiry: 0, website_order: 0 };
   for (const card of every.filter((one) => ofRoad(one) && inQueueOf(one))) {
     types.all += 1;
@@ -469,8 +530,19 @@ async function readLead(db: Runner, id: number): Promise<LeadRow> {
   return row;
 }
 
+// Where a case's order stands, in the journey's words (29 Nov, the walk: an order waiting for
+// Management drew "Packed" as the case's step). "placed", "held" and "approved" are still in the
+// office (Management, a hold, Finance): the journey keeps the case at its Order stop until Dispatch
+// has it.
 const ORDER_FOR_JOURNEY: Partial<Record<OrderStatus, string>> = {
   draft: "draft",
+  pending_approval: "placed",
+  on_hold: "held",
+  exception: "held",
+  finance_check: "approved",
+  ready_for_invoice: "approved",
+  ready_for_dispatch: "confirmed",
+  packing: "confirmed",
   shipped: "shipped",
   completed: "delivered",
   cancelled: "cancelled",
@@ -515,6 +587,11 @@ function journeyOf(row: LeadRow, facts: CaseFacts, step: string): LeadCase["jour
             // The chart's "Photo sent" stop: the pick-up photo on file (or the claim already sent).
             claim_sent_on:
               row.claimSentOn ?? (facts.files.has("pickup_photo") ? todayManila() : null),
+            // What the letter approves, for the "Letter approved" stop (29 Nov, the walk: it said ₱0
+            // while the order said ₱215.59; the chart read an amount it was never given).
+            amount: row.glAmount,
+            // The rest the company let go: the last stop reads "Settled", not "Paid" (29 Nov, R5).
+            let_go: row.invoiceLetGo ?? 0,
           }
         : null,
     order:
@@ -522,6 +599,8 @@ function journeyOf(row: LeadRow, facts: CaseFacts, step: string): LeadCase["jour
         ? {
             state: ORDER_FOR_JOURNEY[row.orderStatus] ?? "confirmed",
             packed_at: row.orderStatus === "packing" ? row.firstContactAt : null,
+            // Its number, for the Order stop's line (29 Nov).
+            code: row.orderCode,
           }
         : null,
     approved: row.kinds,
@@ -536,7 +615,7 @@ export async function caseProgress(db: Database, leadId: number) {
   return {
     road: row.road,
     agency: row.agency,
-    step: stepsOf(row.road, step).words,
+    step: stepsOf(row.road, step, facts.order?.letGo ?? 0).words,
     next: nextOf(facts, step),
     journey: journeyOf(row, facts, step),
   };
@@ -649,7 +728,7 @@ async function orderTrail(db: Runner, orderId: number): Promise<CaseOrderTrail> 
   const [picks, money, checks] = await Promise.all([
     rows<{ medicine: string; batchNo: string; expiresOn: string; qty: number }>(
       db,
-      sql`select m.name || coalesce(' ' || m.strength, '') as medicine, b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
+      sql`select medicine_label(m.name, m.strength) as medicine, b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id where p.order_id = ${orderId} and p.active order by p.id`,
     ),
     orderMoney(db, orderId),
@@ -658,9 +737,11 @@ async function orderTrail(db: Runner, orderId: number): Promise<CaseOrderTrail> 
   const held =
     (order.status === "on_hold" || order.status === "exception") &&
     (order.heldRole ?? "management") === "management";
+  // The proof of an advance payment is Finance's check, not Management's (the re-check, 29 Nov: the
+  // case put "no proof of payment" under Management check): the case shows it on Finance's line.
   const check: CaseOrderTrail["check"] =
     order.status === "pending_approval"
-      ? { state: "waiting", by: null, at: null, reasons: checks.map((found) => found.text) }
+      ? { state: "waiting", by: null, at: null, reasons: checks.filter((found) => found.kind !== "papers").map((found) => found.text) }
       : held
         ? { state: "held", by: null, at: null, reasons: order.flagReason ? [order.flagReason] : [] }
         : order.status === "draft"
@@ -803,20 +884,27 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       sql`select e.id::int as id, e.kind, e.message, coalesce(p.name, 'System') as by, ${iso("e.at")} as at
         from lead_event e left join person p on p.id = e.by_person where e.lead_id = ${id} order by e.at desc, e.id desc`,
     ),
-    agentsOf(db),
+    agentsOf(db, row.assignedTo),
     row.caseType === "website_order" || row.siteName
       ? webOrderOfCase(db, id)
       : Promise.resolve(null),
     pointsByPhone(db, row.phoneKey),
     pointsProgram(db),
     row.orderId && row.orderStatus ? orderTrail(db, row.orderId) : Promise.resolve(null),
-    caseHistory(db, { id, phoneKey: row.phoneKey, customerId: row.customerId }),
+    // Before the order, the patient the number finds is the case's customer too (the full check,
+    // I3 #6); a business buying is picked from the list, never found by number.
+    caseHistory(db, {
+      id,
+      phoneKey: row.phoneKey,
+      customerId: row.customerId,
+      patientName: row.buyerKind ? null : (row.patientName ?? row.name),
+    }, me),
     // When they need their medicines again: kept on the customer once the order is placed.
     row.customerId ? refillOf(db, me, row.customerId) : Promise.resolve(null),
   ]);
   const facts = factsOf(row);
   const step = roadStepOf(facts);
-  const { steps, index, words } = stepsOf(row.road, step);
+  const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
   const needed = papersFor(row.road, facts.rxNeeded);
   // Senior / PWD is one road with one ID (18 Nov): its slot holds either card, each file saying
   // which it is; the PWD ID's own slot is left out there.
@@ -857,6 +945,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
               paid: row.invoicePaid ?? 0,
               total: row.invoiceTotal ?? 0,
               delivered: row.orderStatus === "completed",
+              // Settled, not "Paid", when a letter's rest was let go (29 Nov, R5).
+              letGo: row.invoiceLetGo ?? 0,
             },
             todayManila(),
           ),
@@ -879,6 +969,9 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       phone: row.phone,
       email: row.email,
       city: row.city,
+      townCode: row.townCode,
+      barangayCode: row.barangayCode,
+      barangay: barangayByCode(row.barangayCode)?.name ?? null,
       address: row.address,
       customerId: row.customerId,
       assignedTo: row.assignedTo,
@@ -901,7 +994,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       claimRef: row.claimRef,
       canvass: row.canvass,
       desk: row.desk,
-      cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel } : null,
+      cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel, desk: Boolean(row.originDesk) } : null,
+      doctor: row.doctorName ? row.doctorName : null,
       state: row.state,
       lostReason: row.lostReason,
       firstContactAt: row.firstContactAt,
@@ -953,10 +1047,13 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
           }
         : null,
     journey: journeyOf(row, facts, step),
-    events,
+    events: events.map((one) => (one.kind === "quote" ? { ...one, message: sentLineNow(one.message) } : one.kind === "gl" ? { ...one, message: glLineNow(one.message) } : one)),
     agents,
     history,
-    refill,
+    // The day of the next refill is set from the case by whoever works it (caseRefill's gate): a head
+    // reading his people's case, or Management, sees it without "Set the day" (29 Nov, R6: Javed and
+    // Honey picked a day and Save was refused, "That case isn't one of yours").
+    refill: refill ? { ...refill, canSet: refill.canSet && work } : null,
     buyers: BUYER_BUSINESSES,
     can: {
       work: work && row.state === "open",
@@ -973,23 +1070,43 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
 
 // ---------------------------------------------------------------- who
 
-/** Who may read or work one case. The Online desk its own desk's cases; a PAP MedRep only the
- *  patient-assistance cases they opened; Management and the CEO read every case; the admin
- *  works any. */
+/** Who may read or work one case. The Online desk its own desk's cases, and reads the ones it
+ *  handed to PAP (`fromDesk`: still the desk's enquiries, 29 Nov); a PAP MedRep only the
+ *  patient-assistance cases they opened; Management and the CEO read every case; the admin works
+ *  any. A head's or a team lead's read of their people's cases is `headsTeamCase`. */
 export function mayOnCase(
   me: Me,
-  lead: { desk: "online" | "pap"; assignedTo: number | null; originPersonId?: number | null },
+  lead: { desk: "online" | "pap"; assignedTo: number | null; originPersonId?: number | null; fromDesk?: boolean },
   need: "read" | "work",
 ): boolean {
-  if (me.role === "admin") return true;
+  // The Admin reads every case; it works one only by acting through the desk's account (PLAN 35).
+  if (me.role === "admin") return need === "read";
   // Whoever the case came to PAP from reads it to the end: the sale is theirs (22 Nov).
   if (need === "read" && lead.originPersonId && lead.originPersonId === me.id) return true;
   if (lead.desk === "pap") {
     if (isPapRep(me)) return lead.assignedTo === me.id;
+    // An enquiry the desk handed to PAP is still the desk's (Aryan, 29 Nov: "PAP is only a way
+    // orders come"): the desk reads it, PAP works it.
+    if (need === "read" && lead.fromDesk && onlineDesk(me)) return true;
     return need === "read" && (me.role === "ceo" || me.role === "management");
   }
   return may(me, need === "read" ? LEAD_READ_ROLES : LEAD_WORK_ROLES);
 }
+
+/** A head or a team lead reads every case of the people under them (Aryan, 29 Nov: "Javed reads
+ *  his team's Online desk cases, obviously; Honey reads her team's guarantee-letter cases, she is
+ *  their head"; a team lead reads cases too): the Online desk's cases one of their people works,
+ *  and the PAP cases one of their people (or they) handed to PAP, an enquiry the desk handed over
+ *  among them. Read only: the desk and PAP still work them. Their people are everyone who reports
+ *  up to them, whatever box their page shows. The cases PAP works for other teams stay PAP's (a
+ *  head over the PAP person reads no more). */
+export const headsTeamCase = (me: Me, alias = "l"): SQL => {
+  if (me.role !== "manager" && me.role !== "team_lead") return sql`false`;
+  const people = sql`(with recursive team as (select id from person where id = ${me.id}
+      union all select p.id from person p join team t on p.reports_to = t.id) select id from team)`;
+  const l = sql.raw(alias);
+  return sql`((${l}.desk = 'pap' and ${l}.origin_person_id in ${people}) or (${l}.desk = 'online' and ${l}.assigned_to in ${people}))`;
+};
 
 /** Refuses a case the person may not read or work (as "not one of yours"). */
 export async function leadGate(
@@ -999,15 +1116,22 @@ export async function leadGate(
   need: "read" | "work",
   what: string,
 ): Promise<void> {
-  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null }>(
+  const [lead] = await rows<{ desk: "online" | "pap"; assignedTo: number | null; originPersonId: number | null; fromDesk: boolean; team: boolean }>(
     db,
-    sql`select desk, assigned_to::int as "assignedTo", origin_person_id::int as "originPersonId" from lead where id = ${id}`,
+    sql`select l.desk, l.assigned_to::int as "assignedTo", l.origin_person_id::int as "originPersonId",
+        ${deskEnquirySql("l")} as "fromDesk", ${headsTeamCase(me)} as team
+      from lead l where l.id = ${id}`,
   );
   const handed = Boolean(lead?.originPersonId && lead.originPersonId === me.id);
-  if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed))
-    throw new Refusal(403, "forbidden", `Your role can't ${what}.`);
+  // A head or a team lead reads their people's cases, never works them (29 Nov).
+  const team = Boolean(lead?.team) && need === "read";
+  if (!(me.role === "admin" || may(me, LEAD_READ_ROLES) || isPapRep(me) || handed || team))
+    // Whoever hands patients over reads the cases they handed: another's case isn't theirs, as
+    // every other refusal says (the re-check, 29 Nov: a MedRep opening another's guarantee-letter
+    // case read "Your role can't see a case").
+    throw new Refusal(403, "forbidden", may(me, HAND_OVER_ROLES) ? "That case isn't one of yours." : `Your role can't ${what}.`);
   if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
-  if (!mayOnCase(me, lead, "read"))
+  if (!team && !mayOnCase(me, lead, "read"))
     throw new Refusal(404, "not_found", "That case isn't one of yours.");
   if (need === "work" && !mayOnCase(me, lead, "work"))
     throw new Refusal(403, "forbidden", `Your role can't ${what}.`);
@@ -1154,7 +1278,7 @@ export async function caseRefill(
     me,
     "status",
     input.on
-      ? `Next refill set for ${new Date(`${input.on}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}${said ? ` (${said.slice(0, 200)})` : ""}.`
+      ? `Next refill set for ${plainDay(input.on)}${said ? ` (${said.slice(0, 200)})` : ""}.`
       : "Next refill taken off: their usual gap counts.",
   );
 }
@@ -1166,11 +1290,14 @@ async function note(tx: Runner, leadId: number, me: Me, kind: string, message: s
   await tx.execute(sql`update lead set last_activity_at = now() where id = ${leadId}`);
 }
 
-async function agentOrNull(tx: Runner, id: number | null | undefined): Promise<number | null> {
+/** The owner asked for: one of the desk's people (agentsOf), or the owner the case already has
+ *  (`kept`: the Admin keeps a case it owned, 29 Nov). */
+async function agentOrNull(tx: Runner, id: number | null | undefined, kept: number | null = null): Promise<number | null> {
   if (!id) return null;
+  if (kept && id === kept) return id;
   const [agent] = await rows<{ id: number }>(
     tx,
-    sql`select id::int as id from person where id = ${id} and active and (role in ('online', 'admin') or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE')))`,
+    sql`select id::int as id from person where id = ${id} and active and (role = 'online' or (role = 'medrep' and channel_id = (select id from channel where code = 'ONLINE')))`,
   );
   if (!agent) throw new Refusal(400, "invalid", "Pick someone on the Online desk.", "assignedTo");
   return agent.id;
@@ -1221,21 +1348,40 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
 export async function handToPap(
   db: Database,
   me: Me,
-  input: { name: string; phone?: string | null; patientName?: string | null; agency: string; request?: string | null; city?: string | null; address?: string | null },
+  input: {
+    name: string;
+    phone?: string | null;
+    patientName?: string | null;
+    agency: string;
+    request?: string | null;
+    city?: string | null;
+    address?: string | null;
+    doctorId?: number | null;
+  },
 ): Promise<number> {
   allow(me, HAND_OVER_ROLES, "hand a patient to PAP");
   if (isPapRep(me)) throw new Refusal(400, "invalid", "You are PAP: start the PAP case yourself.");
   const name = input.name.trim();
   if (!name) throw new Refusal(400, "invalid", "Type the patient's name.", "name");
   if (!input.agency) throw new Refusal(400, "invalid", "Pick the agency that gives the letter.", "agency");
+  // The doctor who sent the patient goes with the case to its order (Codex's review, 28 Nov): an Rx
+  // CHC's guarantee-letter patient is a doctor's referral, and a referral names its doctor (PLAN 31).
+  // The Online desk's patients are no doctor's (PLAN 32); anyone else may name one.
+  const doctorId = me.role === "online" ? null : (input.doctorId ?? null);
+  if (!doctorId && me.role === "medrep" && me.channel?.code === "RX")
+    throw new Refusal(400, "invalid", "Name the doctor who sent them: a guarantee letter's patient is a doctor's referral.", "doctorId");
   return db.transaction(async (tx) => {
+    const [doctor] = doctorId
+      ? await rows<{ name: string }>(tx, sql`select name from customer where id = ${doctorId} and kind = 'doctor' and active`)
+      : [];
+    if (doctorId && !doctor) throw new Refusal(400, "invalid", "Pick a doctor from your doctors.", "doctorId");
     const pap = await papPerson(tx);
     if (!pap) throw new Refusal(409, "not_now", "Nobody is on PAP yet. Ask the Admin to seat the PAP person.");
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into lead (desk, source, name, patient_name, phone, phone_key, city, address, road, agency, request, assigned_to, origin_person_id, created_by, opened_at)
+      sql`insert into lead (desk, source, name, patient_name, phone, phone_key, city, address, road, agency, request, assigned_to, origin_person_id, created_by, opened_at, doctor_id)
         values ('pap', 'referral', ${name}, ${clean(input.patientName) ?? name}, ${formatPhone(input.phone ?? "")}, ${phoneKey(input.phone ?? "")},
-          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${clean(input.request)}, ${pap.id}, ${me.id}, ${me.id}, null)
+          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${clean(input.request)}, ${pap.id}, ${me.id}, ${me.id}, null, ${doctorId})
         returning id::int as id`,
     );
     const id = made?.id as number;
@@ -1243,7 +1389,13 @@ export async function handToPap(
       sql`with next as (update counter set value = value + 1 where name = 'lead' returning value)
         update lead set code = 'ENQ-' || lpad(next.value::text, 5, '0') from next where lead.id = ${id}`,
     );
-    await note(tx, id, me, "status", `Handed to PAP by ${me.name}: ${pap.name} works it, the sale stays with ${me.name}.`);
+    await note(
+      tx,
+      id,
+      me,
+      "status",
+      `Handed to PAP by ${me.name}${doctor ? `, sent by ${doctor.name}` : ""}: ${pap.name} works it, the sale stays with ${me.name}.`,
+    );
     return id;
   });
 }
@@ -1273,11 +1425,12 @@ export async function addLead(db: Database, me: Me, input: LeadInput): Promise<n
           : null
         : await agentOrNull(tx, input.assignedTo);
     const self = !clean(input.relation) || clean(input.relation)?.toLowerCase() === "self";
+    const picked = pickedPlace(input.townCode, input.barangayCode);
     const [made] = await rows<{ id: number }>(
       tx,
-      sql`insert into lead (desk, source, name, relation, patient_name, phone, phone_key, email, city, address, road, agency, request, assigned_to, created_by, opened_at)
+      sql`insert into lead (desk, source, name, relation, patient_name, phone, phone_key, email, city, town_code, barangay_code, address, road, agency, request, assigned_to, created_by, opened_at)
         values (${pap ? "pap" : "online"}, ${input.source}, ${name}, ${clean(input.relation)}, ${self ? name : (clean(input.patientName) ?? name)}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)},
-          ${clean(input.email)}, ${clean(input.city)}, ${clean(input.address)}, ${input.road ?? "regular"}, ${input.road === "gl" ? (input.agency ?? null) : null},
+          ${clean(input.email)}, ${picked ? describePlace(picked.town) : clean(input.city)}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${clean(input.address)}, ${input.road ?? "regular"}, ${input.road === "gl" ? (input.agency ?? null) : null},
           ${clean(input.request)}, ${assigned}, ${me.id}, now())
         returning id::int as id`,
     );
@@ -1340,16 +1493,20 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
         "A business buys at its own price: senior / PWD and guarantee letters are a patient's.",
         "road",
       );
-    const assigned = pap ? (kept?.assignedTo ?? null) : await agentOrNull(tx, input.assignedTo);
+    const assigned = pap ? (kept?.assignedTo ?? null) : await agentOrNull(tx, input.assignedTo, kept?.assignedTo ?? null);
     const self = !clean(input.relation) || clean(input.relation)?.toLowerCase() === "self";
+    const picked = pickedPlace(input.townCode, input.barangayCode);
     await tx.execute(
       sql`update lead set source = ${input.source}, name = ${name}, relation = ${clean(input.relation)},
           patient_name = ${self ? name : (clean(input.patientName) ?? name)}, phone = ${formatPhone(input.phone)}, phone_key = ${phoneKey(input.phone)},
-          email = ${clean(input.email)}, city = ${clean(input.city)}, address = ${clean(input.address)}, road = ${road},
+          email = ${clean(input.email)}, city = ${picked ? describePlace(picked.town) : clean(input.city)}, address = ${clean(input.address)}, road = ${road},
           agency = ${road === "gl" ? (input.agency ?? null) : null}, request = ${clean(input.request)}, assigned_to = ${assigned},
           points_to_use = case when ${road} = 'regular' then points_to_use else 0 end
         where id = ${id}`,
     );
+    // The town and barangay, when the form sends them (a picked town, or taken off with null).
+    if (input.townCode !== undefined)
+      await tx.execute(sql`update lead set town_code = ${picked?.town.code ?? null}, barangay_code = ${picked?.barangay?.code ?? null} where id = ${id}`);
     const roadWords = {
       regular: "Regular",
       senior: "Senior citizen / PWD",
@@ -1409,7 +1566,8 @@ export async function saveQuote(
     price: number | null;
   }>(
     db,
-    sql`select m.id::int as id, m.name || coalesce(' ' || m.strength, '') as name, m.vat, m.rx, m.pack_size::int as "packSize",
+    // The medicine said once (medicine_label, the full check: "AnnaGet 1mg 1mg" on the quotation).
+    sql`select m.id::int as id, medicine_label(m.name, m.strength) as name, m.vat, m.rx, m.pack_size::int as "packSize",
         (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list}) as price
       from medicine m where m.active and m.id in (${sql.join(
         ids.map((value) => sql`${value}`),
@@ -1489,7 +1647,34 @@ export async function saveQuote(
   });
 }
 
-const SENT_VIA = ["messenger", "sms", "viber", "whatsapp", "email", "printed"];
+/** How a quotation went, in the case's words (the full check, 29 Nov, I1b #12: the activity said
+ *  "Quotation sent by messenger."). */
+const SENT_VIA_LABEL: Record<string, string> = {
+  messenger: "Messenger",
+  sms: "SMS",
+  viber: "Viber",
+  whatsapp: "WhatsApp",
+  email: "Email",
+  printed: "Printed",
+};
+const SENT_VIA = Object.keys(SENT_VIA_LABEL);
+const sentWords = (via: string) => (via === "printed" ? "Quotation printed." : `Quotation sent by ${SENT_VIA_LABEL[via] ?? via}.`);
+/** An activity line written before 29 Nov ("Quotation sent by messenger.") in today's words. */
+const sentLineNow = (message: string) =>
+  message.replace(/^Quotation sent by (messenger|sms|viber|whatsapp|email|printed)\./, (_, via: string) => sentWords(via));
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day in the case's activity as the screens write one: "2026-11-29" → "29 Nov 2026" (29 Nov, R6:
+ *  "Guarantee letter: applied on 2026-11-29"). */
+export const plainDay = (day: string) => {
+  const [year, month, date] = day.split("-");
+  return `${Number(date)} ${MONTHS[Number(month) - 1]} ${year}`;
+};
+/** A guarantee letter's or a claim's line written before 29 Nov ("applied on 2026-11-29") with its
+ *  days in today's words. */
+const glLineNow = (message: string) =>
+  message.replace(/\b(applied on|valid until|sent to the agency on) (\d{4}-\d{2}-\d{2})\b/g, (_, words: string, day: string) => `${words} ${plainDay(day)}`);
+
 export async function quoteSent(db: Database, me: Me, id: number, via: string): Promise<void> {
   await leadGate(db, me, id, "work", "send a quotation");
   if (!SENT_VIA.includes(via)) throw new Refusal(400, "invalid", "Say how it was sent.", "via");
@@ -1503,13 +1688,7 @@ export async function quoteSent(db: Database, me: Me, id: number, via: string): 
     await tx.execute(
       sql`update lead set quote_sent_via = ${via}, quote_sent_at = now() where id = ${id}`,
     );
-    await note(
-      tx,
-      id,
-      me,
-      "quote",
-      `Quotation sent by ${via === "sms" ? "SMS" : via}. (${lead.code})`,
-    );
+    await note(tx, id, me, "quote", `${sentWords(via)} (${lead.code})`);
   });
 }
 
@@ -1559,10 +1738,10 @@ export async function saveGl(db: Database, me: Me, id: number, input: GlInput): 
         where id = ${id}`,
     );
     const said = [
-      input.appliedOn ? `applied on ${input.appliedOn}` : null,
+      input.appliedOn ? `applied on ${plainDay(input.appliedOn)}` : null,
       clean(input.letterNo) ? `letter ${clean(input.letterNo)}` : null,
       input.amount ? `for ${peso(input.amount)}` : null,
-      input.expiresOn ? `valid until ${input.expiresOn}` : null,
+      input.expiresOn ? `valid until ${plainDay(input.expiresOn)}` : null,
       input.verify ? "verified" : before?.verified ? "no longer verified" : null,
     ].filter(Boolean);
     await note(tx, id, me, "gl", `Guarantee letter: ${said.join(", ") || "cleared"}.`);
@@ -1579,12 +1758,12 @@ export async function saveClaim(
 ): Promise<void> {
   // Finance's (22 Nov), or the PAP person's on her own case: she follows the money up after the
   // delivery (Aryan, 26 Nov). What the agency pays Finance still confirms (finance/gl.ts).
-  if (!may(me, ["finance", "admin"])) {
+  if (!may(me, ["finance"])) {
     const [own] = await rows<{ one: number }>(
       db,
       sql`select 1 as one from lead where id = ${id} and desk = 'pap' and assigned_to = ${me.id}`,
     );
-    if (!isPapRep(me) || !own) allow(me, ["finance", "admin"], "record the claim");
+    if (!isPapRep(me) || !own) allow(me, ["finance"], "record the claim");
   }
   if (input.sentOn && input.sentOn > todayManila())
     throw new Refusal(400, "invalid", "That day hasn't come yet.", "sentOn");
@@ -1603,7 +1782,7 @@ export async function saveClaim(
       me,
       "gl",
       input.sentOn
-        ? `Claim sent to the agency on ${input.sentOn}${clean(input.ref) ? ` (ref. ${clean(input.ref)})` : ""}.`
+        ? `Claim sent to the agency on ${plainDay(input.sentOn)}${clean(input.ref) ? ` (ref. ${clean(input.ref)})` : ""}.`
         : "Claim not sent yet.",
     );
   });
@@ -1791,6 +1970,9 @@ const ORDER_PAPER: Record<LeadPaperKind, string> = {
   unsorted: "other",
 };
 
+/** A guarantee letter's order: billed to the agency, paid on its claim, 60 days (PLAN 7.1). */
+const GL_TERMS = { terms: "days", days: 60 } as const;
+
 /** The customer on file for a case: linked, else (a patient) found by the number, else added now.
  *  A business buyer not picked from the file is added as that kind, for Management to check. */
 async function patientOf(
@@ -1810,21 +1992,41 @@ async function patientOf(
       city: string | null;
       address: string | null;
       buyer: BuyerBusiness | null;
+      originArea: number | null;
+      originRole: string | null;
+      origin: number | null;
+      road: LeadRoad;
+      townCode: string | null;
+      barangayCode: string | null;
     }>(
       tx,
       sql`select customer_id::int as "customerId", name, patient_name as patient, phone, phone_key as key, email, city, address,
-          buyer_kind as buyer from lead where id = ${id} for update`,
+          town_code as "townCode", barangay_code as "barangayCode",
+          buyer_kind as buyer, origin_person_id::int as origin, road,
+          (select p.area_id from person p where p.id = lead.origin_person_id)::int as "originArea",
+          (select p.role from person p where p.id = lead.origin_person_id) as "originRole"
+        from lead where id = ${id} for update`,
     );
     if (!lead) throw new Refusal(404, "not_found", "That enquiry doesn't exist.");
     if (lead.customerId) return lead.customerId;
+    // A new customer joins its seller's HQ, as one added by hand does (PLAN 258; Codex's review,
+    // 28 Nov: a patient made from an enquiry had no HQ): whoever handed the case to PAP (their sale),
+    // else the agent working it (the Online desk's ON SITE), else the one HQ naming its city. A case a
+    // team lead or a head handed over is their own line, in no town's HQ ("His own line", 28 Nov).
+    const ownLine = lead.originRole === "team_lead" || lead.originRole === "manager";
+    const areaId = lead.origin
+      ? (lead.originArea ?? (ownLine ? null : await areaOfCity(tx, lead.city)))
+      : await areaFor(tx, me, lead.city);
     if (lead.buyer) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, payment_terms, review, added_by)
-          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city},
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, payment_terms, review, added_by)
+          values (${lead.buyer}, ${lead.name}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${lead.townCode}, ${lead.barangayCode}, ${areaId},
             ${pays === "advance" ? "advance" : "cod"}, 'to_review', ${me.id})
           returning id::int as id`,
       );
+      // A hospital buyer whose town lies in a territory is that territory's (30 Nov, the map).
+      if (made) await followMap(tx, me.id, { customerId: made.id, why: "town", added: true });
       const business = made?.id as number;
       await tx.execute(sql`update customer set code = 'CUS-' || lpad(id::text, 5, '0') where id = ${business}`);
       await tx.execute(sql`update lead set customer_id = ${business} where id = ${id}`);
@@ -1853,10 +2055,17 @@ async function patientOf(
         `This number is ${found.name}'s in the CRM: the case and its order are under that name, not ${patient}. If it is another person, tell Management before the order goes on.`,
       );
     if (!customerId) {
+      // Filed with how the order is paid (the full check, 29 Nov, I1b #11, I3 #12: every new patient
+      // was filed "Pays in advance", so his page, his statement and the order form's "As on their
+      // file" said so though he paid cash on delivery): cash on delivery as cash on delivery; a
+      // guarantee letter's as its order is filed (billed to the agency, 60 days); in advance only
+      // when paid in advance.
+      const terms = lead.road === "gl" ? GL_TERMS : pays === "cod" ? { terms: "cod", days: null } : { terms: "advance", days: null };
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into customer (kind, name, phone, phone_key, email, address, city, payment_terms, review, added_by)
-          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, 'advance', 'to_review', ${me.id})
+        sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, payment_terms, payment_days, review, added_by)
+          values ('patient', ${patient}, ${lead.phone}, ${lead.key}, ${lead.email}, ${lead.address}, ${lead.city}, ${lead.townCode}, ${lead.barangayCode}, ${areaId},
+            ${terms.terms}, ${terms.days}, 'to_review', ${me.id})
           returning id::int as id`,
       );
       customerId = made?.id as number;
@@ -1915,6 +2124,8 @@ export async function orderFromLead(
   // Every case's order goes Management → Finance → Dispatch, like any MedRep order (Aryan, 18 Nov:
   // the Online desk's work goes to Management and to Finance too; its agent keeps the money's proof).
   const pap = row.desk === "pap";
+  // Where the order came from, in a line: "PAP case ENQ-00023 (Phone) · GL PCSO-0001 (PCSO)".
+  const caseLine = `${pap ? "PAP case" : "Online enquiry"} ${row.code} (${SOURCE_LABEL[row.source]})${row.buyerKind ? ` · B2B ${buyerWord(row.buyerKind)}` : ""}${row.road === "gl" && row.glLetterNo ? ` · GL ${row.glLetterNo}${row.agency ? ` (${row.agency.toUpperCase()})` : ""}` : ""}`;
   const customerId = await patientOf(db, me, id, paying);
   // A senior's or PWD's case: the order works the relief out on every line (the law's 20% and no
   // VAT, or a lower quoted price or promo without VAT, never both); their ID is on the case's papers.
@@ -1942,6 +2153,8 @@ export async function orderFromLead(
       type: row.buyerKind ? null : row.road === "gl" ? "gl" : relief ? "senior_pwd" : "patient",
       // A guarantee letter's number and amount, as the case has them.
       ...(row.road === "gl" ? { glNumber: row.glLetterNo ?? null, glAmount: row.glAmount ?? null } : {}),
+      // The doctor who sent the patient, when the case was handed over with one (Codex's review, 28 Nov).
+      ...(row.doctorId ? { doctorId: row.doctorId } : {}),
       items: row.quoteLines.map((line) => ({
         medicineId: line.medicineId,
         qty: line.qty,
@@ -1952,13 +2165,18 @@ export async function orderFromLead(
       deliveryAddress: [row.address, row.city].filter(Boolean).join(", ") || null,
       receiver: row.buyerKind ? row.name : (row.patientName ?? row.name),
       receiverPhone: row.phone,
-      note: `${pap ? "PAP case" : "Online enquiry"} ${row.code} (${SOURCE_LABEL[row.source]})${row.buyerKind ? ` · B2B ${buyerWord(row.buyerKind)}` : ""}${row.road === "gl" && row.glLetterNo ? ` · GL ${row.glLetterNo}${row.agency ? ` (${row.agency.toUpperCase()})` : ""}` : ""}`,
+      // A PAP order's note is left empty: an order's note is what its seller wrote, and Management
+      // reads it as "The MedRep wrote: …" (the full check, 29 Nov, I3 #16: "The MedRep wrote: PAP
+      // case ENQ-00023…" though Marwin wrote nothing). Where it came from goes on the order's
+      // timeline below instead. The Online desk's orders keep theirs (read as the case's, not the
+      // seller's words, since they carry their case).
+      note: pap ? null : caseLine,
     },
     {
       // A guarantee letter's order is paid by the agency on its claim: billed, not paid first.
       terms:
         row.road === "gl"
-          ? { terms: "days", days: 60 }
+          ? { ...GL_TERMS }
           : paying === "terms"
             ? undefined
             : { terms: paying === "cod" ? "cod" : "advance", days: null },
@@ -1995,7 +2213,7 @@ export async function orderFromLead(
           orderId,
           me,
           "paper",
-          `From the ${pap ? "PAP case" : "Online enquiry"} ${row.code}: its papers came with it.`,
+          pap ? `From the ${caseLine}: its papers came with it.` : `From the Online enquiry ${row.code}: its papers came with it.`,
         );
         if (pap) {
           await tx.execute(

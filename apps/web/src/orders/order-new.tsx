@@ -10,6 +10,7 @@ import {
   divisionOf,
   divisionRule,
   isPatientType,
+  NO_SUB_DIVISION,
   ORDER_SOURCES,
   ORDER_TYPE_HINT,
   ORDER_TYPE_LABEL,
@@ -18,14 +19,19 @@ import {
   PAP_DIVISIONS,
   PAP_PROGRAMS,
   PAYMENT_TERMS,
+  REFERRAL_SOURCE,
   RX_DIVISIONS,
   SUB_DIVISIONS,
   subDivisionOfArea,
+  termsOfLabel,
 } from "@2mg/api/divisions";
+import { DEFAULT_SCHEDULE, type WorkSchedule } from "@2mg/api/work-time";
 import { formatPhone } from "@2mg/api/phone";
+import { hqName } from "../team/hq-name";
 import type {
   BuyerType,
   Catalogue,
+  DoctorHq,
   CatalogueRow,
   CustomerDetail,
   CustomerKind,
@@ -36,6 +42,7 @@ import type {
   OrderDetail,
   OrderForList,
   OrderInput,
+  OrderUsual,
   PaperKind,
   OrderAssignment,
 } from "@2mg/api/types";
@@ -71,7 +78,8 @@ import { Notice } from "../notice";
 import { AssignmentPicker, assignmentKey } from "./assignment-picker";
 import { AGENCIES } from "../online/parts";
 import { VAT_WORDS } from "../inventory/vat";
-import { MedicineFinder } from "./medicine-finder";
+import { MedicineFinder, packWord } from "./medicine-finder";
+import { nextDeliveryDay, packStep, papersAskedIn } from "./form-helps";
 import { useMe } from "../auth";
 import { shownChannel } from "../seat-words";
 import { shortPeso } from "../ceo";
@@ -82,9 +90,18 @@ import { initials } from "../look";
 import { OrderChecksBox } from "./parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
-import { EmptyState } from "../no-results";
+import { medicineLabel } from "../inventory/names";
+import { EmptyState, NoInvoicesArt } from "../no-results";
 
 /** The price a kind of customer usually gets. */
+
+/** The doctor's two ways an RX Business order comes by, as Javed's Home and Headquarters name them
+ *  (28 Nov, PLAN 31): the doctor buys (dispense) or sends a patient (referral). */
+const DOCTOR_WAYS: [source: string, words: string][] = [
+  ["Doctor order", "Doctor dispense: the doctor buys"],
+  ["Patient order referred by doctor", "Doctor referral: a patient the doctor sent"],
+];
+
 const USUAL: Record<CustomerKind, string> = {
   hospital: "hospital",
   doctor: "doctor",
@@ -117,7 +134,7 @@ const PARTS = [
 const partOf = (missing: string): number =>
   missing === "Division"
     ? 1
-    : ["Customer", "Delivery address", "Source", "Customer remarks", "Date needed"].includes(missing)
+    : ["Customer", "Delivery address", "Source", "The doctor who sent them", "Customer remarks", "Date needed"].includes(missing)
       ? 2
       : ["At least one medicine", "Why the price is different", "SC / PWD ID number"].includes(missing)
         ? 3
@@ -250,6 +267,10 @@ function Label({ text, needed }: { text: string; needed?: boolean }) {
   );
 }
 const HELP = "text-[11px] text-ink-2";
+/** A customer's own number (CUS-00012) when the row carries one. */
+const codeOf = (row: object): string | null =>
+  "code" in row && typeof row.code === "string" && row.code ? row.code : null;
+
 /** A kind of customer in the plural, for "HOS orders are usually for hospitals and doctors". */
 const BUYER_WORDS: Record<string, string> = {
   hospital: "hospitals",
@@ -326,7 +347,10 @@ const PAPERS: { kind: PaperKind; label: string; patient?: boolean; business?: bo
   { kind: "senior_id", label: "Senior citizen / PWD ID", patient: true },
   { kind: "gl", label: "Guarantee letter", patient: true },
   { kind: "po", label: "Customer's PO", business: true },
-  { kind: "hospital_doc", label: "Their papers (LTO, accreditation…)", business: true },
+  // A business's three papers, picked one by one (27 Nov): each goes on their file too.
+  { kind: "bir_2303", label: "BIR 2303", business: true },
+  { kind: "lto_permit", label: "LTO permit", business: true },
+  { kind: "business_permit", label: "Business permit", business: true },
   { kind: "payment_proof", label: "Proof of payment" },
 ];
 
@@ -334,12 +358,19 @@ const PAPERS: { kind: PaperKind; label: string; patient?: boolean; business?: bo
 const paperRank = (kind: PaperKind, patient: boolean) =>
   (patient
     ? ["prescription", "valid_id", "senior_id", "gl", "po", "payment_proof"]
-    : ["po", "hospital_doc", "prescription", "payment_proof"]
+    : ["po", "bir_2303", "lto_permit", "business_permit", "prescription", "payment_proof"]
   ).indexOf(kind);
 
 /** Today's date in Manila, as the API counts days. */
 const manilaToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+/** The next refill's quick days, as the Online desk's case offers them (customers/refill.tsx). */
+const REFILL_DAYS = [15, 30, 60, 90] as const;
+const plusDays = (day: string, days: number) => {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 const centavos = (text: string) => Math.round(Number(text.replace(/[,₱\s]/g, "")) * 100);
 const monthYear = (day: string) =>
   new Intl.DateTimeFormat("en-PH", {
@@ -390,17 +421,28 @@ export function OrderNew({
   const [findCustomer, setFindCustomer] = useState("");
   // A team lead (or Management) places the order in one of their MedReps' names: the MedRep of
   // the customer's area unless they pick another; nobody picked = their own (an empty seat's).
+  // Opened from a person's page (?for=, 28 Nov, the walk: New order on TAFT · Marwin Dy opened the
+  // head's own form, his Division and no HQ): that person, when this account may order for them.
+  const forPerson = fixId ? null : Number(params.get("for")) || null;
   const [medrepId, setMedrepId] = useState<number | null>(null);
   const [medrepTouched, setMedrepTouched] = useState(false);
   const forWhom = useQuery({
     queryKey: ["orders", "for", customerId],
-    queryFn: () => api<OrderForList>(`/api/orders/for?customerId=${customerId}`),
+    queryFn: () => api<OrderForList>(`/api/orders/for${customerId ? `?customerId=${customerId}` : ""}`),
+    // A new order asks whose it is first, before the customer (28 Nov, Aryan's "Yes, start": the
+    // lead set the customer, then scrolled down for the person, then back up to see the Division
+    // and HQ follow): read at once for a lead or head. A MedRep's and the Online desk's never.
     enabled:
-      Boolean(customerId) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+      (Boolean(customerId) || Boolean(forPerson) || !fixId) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+    // The person picked stays while the customer's own MedRep is read (the list is the same), so
+    // the Division and HQ don't jump back to the lead's own for a moment.
+    placeholderData: (previous) => previous,
   });
   useEffect(() => {
-    if (!medrepTouched) setMedrepId(forWhom.data?.suggested ?? null);
-  }, [forWhom.data, medrepTouched]);
+    if (medrepTouched) return;
+    if (forPerson && forWhom.data?.medreps.some((rep) => rep.id === forPerson)) setMedrepId(forPerson);
+    else if (!forPerson || forWhom.data) setMedrepId(forWhom.data?.suggested ?? null);
+  }, [forWhom.data, medrepTouched, forPerson]);
   const [askedCustomer, setAskedCustomer] = useState("");
   const [adding, setAdding] = useState(false);
   // The customer list opens on the Division's usual buyers; every customer is one click away.
@@ -420,6 +462,22 @@ export function OrderNew({
     enabled: Boolean(customerId),
   });
   const picked = customer.data?.customer;
+  // What a new order for this customer starts with (29 Nov, the walk's flow ideas): their last order's
+  // payment terms, source and doctor, and this seller's own usual terms at the top of the list.
+  const usual = useQuery({
+    queryKey: ["orders", "usual", customerId ?? 0],
+    queryFn: () => api<OrderUsual>(`/api/orders/usual${customerId ? `?customerId=${customerId}` : ""}`),
+    enabled: Boolean(me) && !fixId,
+    staleTime: 60_000,
+  });
+  const lastOrder = usual.data?.last ?? null;
+  // The company's working days and holidays: "Date needed" starts on the next delivery day.
+  const calendar = useQuery({
+    queryKey: ["work-calendar"],
+    queryFn: () => api<{ schedule: WorkSchedule; holidays: string[] }>("/api/hr/calendar"),
+    staleTime: 60 * 60_000,
+    enabled: !fixId,
+  });
   // The Documents part lists only the papers the order asks for; "Another paper" opens the rest.
   const [morePapers, setMorePapers] = useState(false);
   const standing = customer.data?.standing;
@@ -436,8 +494,13 @@ export function OrderNew({
   const [tenderId, setTenderId] = useState<number | null>(null);
   // The hub's "Customer remarks": what Management reads with the order (needed, as in the hub).
   const [note, setNote] = useState("");
-  // Where the order came from: the hub's Source list (needed).
-  const [source, setSource] = useState("");
+  // Where the order came from: the hub's Source list (needed). Opened from a doctor's page's "New
+  // order ▾" (?source=, 29 Nov, the doctor master): the way picked there, his clinic's or a patient's
+  // he sent, changed as any other choice.
+  const [source, setSource] = useState(() => {
+    const asked = !fix && !management ? params.get("source") : null;
+    return asked && (ORDER_SOURCES as readonly string[]).includes(asked) ? asked : "";
+  });
   // The hub's last step: a Confirm window, and "why are you proceeding?" when a medicine is short.
   const [confirming, setConfirming] = useState(false);
   // The "Hand to PAP" window (a guarantee-letter patient, 22 Nov).
@@ -445,6 +508,22 @@ export function OrderNew({
   const [stockReason, setStockReason] = useState("");
   const [invoiceFrom, setInvoiceFrom] = useState<InvoiceFrom>("2mg");
   const [doctor, setDoctor] = useState<{ id: number; name: string } | null>(null);
+  // Where the doctor saw the patient, when he sits in more than one HQ (Aryan, 30 Nov: the HQ is the
+  // base; the order counts for that HQ's person). Empty: the rule picks (yours when it is one of his,
+  // else his own).
+  const [doctorAreaId, setDoctorAreaId] = useState<number | null>(null);
+  const doctorHqs = useQuery({
+    queryKey: ["customers", doctor?.id ?? 0, "hqs"],
+    queryFn: () => api<{ hqs: DoctorHq[] }>(`/api/customers/${doctor?.id}/hqs`),
+    enabled: Boolean(doctor?.id),
+  });
+  // Another doctor starts with no pick; an order opened to fix keeps the HQ it named.
+  const keptDoctorArea = useRef<{ doctor: number; area: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only another doctor resets the pick
+  useEffect(() => {
+    const kept = keptDoctorArea.current;
+    setDoctorAreaId(kept && kept.doctor === doctor?.id ? kept.area : null);
+  }, [doctor?.id]);
   const [findDoctor, setFindDoctor] = useState("");
   const [papers, setPapers] = useState<Partial<Record<PaperKind, File>>>({});
   // The order's type, picked first (Aryan, 19 Nov: "the MedRep knows whose order it is; pick it
@@ -452,7 +531,10 @@ export function OrderNew({
   // the SC/PWD price and the PO follow it. A patient's type with a hospital or a doctor as the
   // customer is an order for one patient: its prescription and the patient's ID go with it, and
   // Management checks them as on a patient's own order.
-  const [orderType, setOrderType] = useState<OrderTypeKey | null>(null);
+  // Opened as a hand-over (a patient's page's "Hand to PAP": ?pap=1, 29 Nov): a guarantee letter.
+  const [orderType, setOrderType] = useState<OrderTypeKey | null>(() =>
+    !fix && !management && params.get("pap") === "1" ? "gl" : null,
+  );
   const patientOrder = Boolean(picked && picked.kind !== "patient" && isPatientType(orderType));
   const [patientName, setPatientName] = useState("");
   // A senior citizen's or PWD's ID shown (RA 9994, RA 10754), on any order: 20% off and no VAT,
@@ -483,6 +565,10 @@ export function OrderNew({
   const [glNumber, setGlNumber] = useState("");
   const [glAmount, setGlAmount] = useState("");
   const [paymentTerm, setPaymentTerm] = useState("");
+  // "Next refill" (Aryan, 29 Nov, decision 17: "keep it manual, no system rhythm"): the day typed by
+  // the seller, never suggested, and a note; on placing it is the customer's refill set by hand.
+  const [refillOn, setRefillOn] = useState("");
+  const [refillNote, setRefillNote] = useState("");
   // How the terms are given: from the list, as a number of days, or as a date to pay by.
   const [termMode, setTermMode] = useState<"list" | "__days" | "__date">("list");
   // A lead ordering in a MedRep's name books it under that MedRep's channel and area.
@@ -545,10 +631,16 @@ export function OrderNew({
   // Sub-division shows as it is, B2B's is CRR or NBD; the Headquarter starts as the Division's.
   const pap = orderType === "gl" && PAP_DIVISIONS.includes(pickedDivision);
   const rule = divisionRule(pickedDivision, pap);
-  const sentSub =
-    rule?.sub ??
-    (rule?.subOptions ? (rule.subOptions.includes(pickedSubDivision) ? pickedSubDivision : "") : pickedSubDivision);
-  const shownHq = headquarter ?? rule?.hq ?? "";
+  // RX Business has no Sub-division, and its Headquarter is the MedRep's own HQ, filled by itself
+  // (Aryan, 28 Nov: "the hierarchy is built on the Headquarters"; PLAN 31): TAFT for Marwin.
+  const noSub = NO_SUB_DIVISION.includes(pickedDivision);
+  const sentSub = noSub
+    ? ""
+    : (rule?.sub ??
+      (rule?.subOptions ? (rule.subOptions.includes(pickedSubDivision) ? pickedSubDivision : "") : pickedSubDivision));
+  const ownArea = forRep ? forRep.area : (me?.area?.name ?? null);
+  const ownHq = rule?.ownHq && ownArea ? hqName(ownArea, forRep ? forRep.name : (me?.name ?? null)) : null;
+  const shownHq = ownHq ?? headquarter ?? rule?.hq ?? "";
   // A prescription Division's order (RX Business, MD Telesales) carries the prescription, or says why.
   const rxDivision = RX_DIVISIONS.includes(pickedDivision);
   /** Another Division (or type) picked: its own Sub-division and Headquarter, as the hub does. */
@@ -590,7 +682,9 @@ export function OrderNew({
   // A draft saved on this device comes back when the form is opened again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only once, when the person is known
   useEffect(() => {
-    if (!me || params.get("customer") || fix) return;
+    // Not on an order started for one person either (28 Nov): a saved draft is someone else's order;
+    // nor on one started for a doctor's patient (?doctor=, the doctor master's "A patient he sent").
+    if (!me || params.get("customer") || params.get("doctor") || forPerson || fix) return;
     const draft = readDraft(me.id);
     if (!draft) return;
     setCustomerId(draft.customerId);
@@ -654,6 +748,7 @@ export function OrderNew({
     setCustomerPo(order.customerPo ?? "");
     setNote(order.note ?? "");
     setInvoiceFrom(order.invoiceFrom);
+    keptDoctorArea.current = order.doctorId && order.doctorAreaId ? { doctor: order.doctorId, area: order.doctorAreaId } : null;
     setDoctor(order.doctorId && order.doctor ? { id: order.doctorId, name: order.doctor } : null);
     if (order.division) setDivision(order.division);
     if (order.subDivision) setSubDivision(order.subDivision);
@@ -682,8 +777,10 @@ export function OrderNew({
               : "no_po"),
     );
     setPatientName(order.patientName ?? "");
-    setNoProof(order.noProofReason ?? "");
-    setNoProofNote(order.noProofNote ?? "");
+    // Cash on delivery's "on payment terms" is what the form fills by itself now: left to it, so the
+    // fix form says "Not needed · pays on delivery" as the new form does (29 Nov).
+    setNoProof(order.noProofReason === "on_terms" && order.paymentTerms === "cod" ? "" : (order.noProofReason ?? ""));
+    setNoProofNote(order.noProofNote === "Pays on delivery" ? "" : (order.noProofNote ?? ""));
   }, [fixing.data]);
 
   function saveDraft() {
@@ -731,6 +828,10 @@ export function OrderNew({
     setInvoiceFrom("2mg");
     setDoctor(null);
     setPapers({});
+    // A fresh form fills again from the next customer's last order and the next delivery day.
+    autoFilled.current = { customer: null, paymentTerm: "", source: "", doctorId: null };
+    setFilledFrom(null);
+    dateFilled.current = false;
   }
   // The delivery address starts as the customer's own (or the draft's).
   useEffect(() => {
@@ -744,21 +845,123 @@ export function OrderNew({
           : [picked.address, picked.city].filter(Boolean).join(", ")),
     );
     restoredAddress.current = null;
-    // On credit or cash on delivery there is no slip yet: the hub's first reason says so.
-    if (picked.paymentTerms !== "advance") setNoProof((now) => now || "on_terms");
+    // No proof of payment is asked by the order's own terms now, not the customer's file (29 Nov,
+    // the walk): see `proofReason` below.
   }, [picked]);
+
+  // The doctor who sent the patient, when the page that opened the form knows him (a patient's
+  // page's "Hand to PAP": ?doctor=<id>, 29 Nov): read by his record, filled in over the last
+  // order's doctor.
+  const doctorParam = fix || management ? null : Number(params.get("doctor")) || null;
+  const askedDoctor = useQuery({
+    queryKey: ["customers", "one", doctorParam],
+    queryFn: () => api<CustomerDetail>(`/api/customers/${doctorParam}`),
+    enabled: Boolean(doctorParam),
+  });
+  const doctorFromParam = useRef(false);
+  useEffect(() => {
+    if (doctorFromParam.current || !askedDoctor.data) return;
+    doctorFromParam.current = true;
+    const one = askedDoctor.data.customer;
+    if (one.kind === "doctor") setDoctor({ id: one.id, name: one.name });
+  }, [askedDoctor.data]);
+
+  // The customer's last order fills what the form would ask again (29 Nov, the walk's flow ideas:
+  // about six presses an order): its payment terms, its source and the doctor named on it, each
+  // only where nothing is chosen yet, and each one changed as any other choice. Picking another
+  // customer fills from theirs, over what the first one's filled and nobody changed.
+  const autoFilled = useRef<{ customer: number | null; paymentTerm: string; source: string; doctorId: number | null }>({
+    customer: null,
+    paymentTerm: "",
+    source: "",
+    doctorId: null,
+  });
+  const [filledFrom, setFilledFrom] = useState<{ code: string; on: string; what: string[] } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once each customer's last order is read
+  useEffect(() => {
+    if (fixId || management || !picked || !usual.data || usual.isFetching) return;
+    if (autoFilled.current.customer === picked.id) return;
+    const before = autoFilled.current;
+    const last = usual.data.last;
+    const free = <T,>(now: T, auto: T, empty: T) => now === empty || (before.customer !== null && now === auto);
+    const what: string[] = [];
+    const next = { customer: picked.id, paymentTerm: "", source: "", doctorId: null as number | null };
+    if (last?.paymentTerm && free(paymentTerm, before.paymentTerm, "")) {
+      setPaymentTerm(last.paymentTerm);
+      setTermMode(
+        last.paymentTerm.startsWith("Pays by ")
+          ? "__date"
+          : /^\d+ days$/.test(last.paymentTerm) && !PAYMENT_TERMS.includes(last.paymentTerm as (typeof PAYMENT_TERMS)[number])
+            ? "__days"
+            : "list",
+      );
+      next.paymentTerm = last.paymentTerm;
+      what.push("payment terms");
+    } else if (!last && before.customer !== null && paymentTerm === before.paymentTerm && before.paymentTerm) {
+      setPaymentTerm("");
+      setTermMode("list");
+    }
+    // Not on an order from a visit: how a visit's order starts (dispense or not) waits for Aryan.
+    if (!visitId && last?.source && (ORDER_SOURCES as readonly string[]).includes(last.source) && free(source, before.source, "")) {
+      setSource(last.source);
+      next.source = last.source;
+      what.push("source");
+    }
+    // The doctor who sent the patient (a referral), never the doctor buying for himself.
+    if (last?.doctor && !doctorParam && picked.kind !== "doctor" && free(doctor?.id ?? null, before.doctorId, null)) {
+      setDoctor(last.doctor);
+      next.doctorId = last.doctor.id;
+      what.push("doctor");
+    }
+    autoFilled.current = next;
+    setFilledFrom(last && what.length ? { code: last.code, on: last.placedOn, what } : null);
+  }, [picked?.id, usual.data, usual.isFetching]);
+
+  // From a patient's page's "Hand to PAP" (?pap=1): the hand-over window opens by itself, the
+  // patient filled in, once they are read (29 Nov; the card's button stays for a second try). Who
+  // hands over is as `handsToPap` below says (before the page's early returns, as hooks must be).
+  const papAsked = useRef(params.get("pap") === "1");
+  useEffect(() => {
+    if (!papAsked.current || !picked || orderType !== "gl" || fix || management) return;
+    if (!me || !["medrep", "team_lead", "manager", "online"].includes(me.role) || me.channel?.code === "PAP") return;
+    // After their last order is read, so the doctor who sent them comes filled in too (and the
+    // doctor the page named, when it named one).
+    if (!usual.isFetched && !usual.isError) return;
+    if (doctorParam && !askedDoctor.isFetched && !askedDoctor.isError) return;
+    papAsked.current = false;
+    setHanding(true);
+  }, [picked, orderType, me, fix, management, usual.isFetched, usual.isError, doctorParam, askedDoctor.isFetched, askedDoctor.isError]);
+
+  // "Date needed" starts on the next delivery day (29 Nov, the walk's flow ideas); changed as before.
+  const dateFilled = useRef(false);
+  useEffect(() => {
+    if (fixId || management || dateFilled.current || expectedOn) return;
+    if (!calendar.data && !calendar.isError) return;
+    dateFilled.current = true;
+    setExpectedOn(
+      nextDeliveryDay(manilaToday(), calendar.data?.schedule ?? DEFAULT_SCHEDULE, new Set(calendar.data?.holidays ?? [])),
+    );
+  }, [calendar.data, calendar.isError, expectedOn, fixId, management]);
 
   const medicines = catalogue.data?.rows ?? [];
   const byId = useMemo(() => new Map(medicines.map((row) => [row.id, row])), [medicines]);
   const stockOf = (id: number) => stock.data?.medicines.find((row) => row.id === id);
+  // A patient buys (their own order, or one for one patient through a hospital or a doctor): the
+  // patient's price, or "Other price" with its reason (Aryan, 29 Nov, decision 11: "why say the
+  // distributor price separately? We give the patient some other price: it goes in Other price, and
+  // only there a reason must be written"). The Distributor, Doctor, Hospital and Drugstore prices
+  // aren't offered; the patients' offers and a running promo stay. The API keeps the same rule.
+  const patientPrices = isPatientType(orderType) || picked?.kind === "patient" || patientOrder;
+  /** Whose prices and offers the lines take: the patient's on a patient's order. */
+  const buyerKind: string | null = patientPrices ? "patient" : (picked?.kind ?? null);
   /** The offer running for this buyer on a medicine: one for their kind first, else every
    *  buyer's (the server picks the same). */
   const offerOf = (row: CatalogueRow) =>
-    (row.offers ?? []).find((one) => picked && one.buyerKind === picked.kind) ??
+    (row.offers ?? []).find((one) => buyerKind && one.buyerKind === buyerKind) ??
     (row.offers ?? []).find((one) => one.buyerKind === null) ??
     null;
   const pricesOf = (row: CatalogueRow) => {
-    const usual = picked ? USUAL[picked.kind] : "";
+    const usual = patientPrices ? "patient" : picked ? USUAL[picked.kind] : "";
     const offer = offerOf(row);
     const options = [
       // An offer's own price (the Christmas offers' "customer pays") comes first.
@@ -766,7 +969,7 @@ export function OrderNew({
         ? [{ kind: "offer", label: offer.name, amount: offer.price }]
         : []),
       ...(catalogue.data?.buyerTypes ?? [])
-        .filter((type) => row.prices[type.key] !== undefined)
+        .filter((type) => row.prices[type.key] !== undefined && (!patientPrices || type.key === "patient"))
         .map((type) => ({
           kind: type.key as string,
           label: type.label,
@@ -794,6 +997,23 @@ export function OrderNew({
     const row = byId.get(line.medicineId);
     return row ? (pricesOf(row).find((option) => option.kind === line.priceKind)?.amount ?? 0) : 0;
   };
+  // A line at a price no longer offered (the order became a patient's after its medicines were
+  // added): it moves to the first one offered, the patient's price (29 Nov, decision 11).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when whose prices they are changes
+  useEffect(() => {
+    if (!catalogue.data) return;
+    setLines((all) => {
+      let moved = false;
+      const now = all.map((line) => {
+        const row = byId.get(line.medicineId);
+        const options = row ? pricesOf(row) : [];
+        if (!row || !options.length || options.some((option) => option.kind === line.priceKind)) return line;
+        moved = true;
+        return { ...line, priceKind: options[0]?.kind ?? line.priceKind };
+      });
+      return moved ? now : all;
+    });
+  }, [patientPrices, buyerKind, catalogue.data, lines.length]);
   // Any order whose buyer shows a senior citizen's or PWD's ID takes their price (Aryan, 17 Nov).
   const withRelief = Boolean(relief);
   // An SC/PWD line: the lowest of the law's price (the patient price less VAT and 20%), a promo
@@ -861,13 +1081,22 @@ export function OrderNew({
     setFindMedicine("");
   }
 
+  // A guarantee-letter patient's file carries his letter's terms: his own plain order starts on cash
+  // on delivery (29 Nov, Aryan's answers), as the API places it.
+  const letterPatient = usual.data?.letter != null && orderType !== "gl" && !fixId && !management;
+  // How this order is paid, as its payment terms say (picked, or else the customer's file).
+  const orderTerms: "advance" | "cod" | "days" | null = paymentTerm.trim()
+    ? termsOfLabel(paymentTerm).terms
+    : letterPatient
+      ? "cod"
+      : (picked?.paymentTerms ?? null);
   const listTotal = lines.reduce((sum, line) => sum + line.qty * listOf(line), 0);
   const total = lines.reduce((sum, line) => sum + line.qty * eachOf(line), 0);
   const warnings: string[] = [];
   for (const line of lines) {
     const row = byId.get(line.medicineId);
     if (!row) continue;
-    const name = [row.name, row.strength].filter(Boolean).join(" ");
+    const name = medicineLabel(row.name, row.strength);
     if (line.free)
       warnings.push(`${name} × ${count(line.qty)} given free (${line.reason.trim() || "promo"})`);
     if (line.qty > row.free)
@@ -886,8 +1115,10 @@ export function OrderNew({
   if (picked?.review === "to_review")
     warnings.push("This customer is new: Management hasn't checked its details yet");
   if (picked?.licenceState === "expired") warnings.push("The customer's licence has expired");
-  if (picked?.paymentTerms === "advance" && !papers.payment_proof)
-    warnings.push("No proof of payment yet, and this customer pays in advance");
+  // The order's own terms (picked on the form, else the customer's file), not only the file (29 Nov,
+  // the walk: with cash on delivery picked, the review said "this customer pays in advance").
+  if (orderTerms === "advance" && !papers.payment_proof)
+    warnings.push("No proof of payment yet, and this order is paid in advance");
   // What sends it to Management whatever the switch says (short stock is Dispatch's).
   const checkReasons = warnings.filter(
     (warning) =>
@@ -896,6 +1127,18 @@ export function OrderNew({
   );
 
   if (fixId && !fixing.data) return <PageState query={fixing} what="the order" />;
+  // PAP brings orders by a guarantee letter, from its PAP case (Aryan, 29 Nov: "Fhaye can't place
+  // orders: she is only a way to bring letter orders"): the form isn't offered (the API refuses a
+  // plain order too). Fixing her letter order sent back stays.
+  if (!fixId && !management && me?.role === "medrep" && me.channel?.code === "PAP")
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-700 shadow-2xs">
+        PAP brings orders by a guarantee letter: start a PAP case.{" "}
+        <Link to="/pap?new=1" className="font-semibold text-emerald-700 hover:underline">
+          New PAP case
+        </Link>
+      </div>
+    );
   if (changing && changing.status !== "pending_approval")
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
@@ -926,19 +1169,54 @@ export function OrderNew({
 
   // The field says why there is no proof of payment on any order (the hub's rule; Management
   // doesn't). A customer on credit or cash on delivery starts as "on payment terms".
-  const asksProof = !management && !(me && ["management", "admin"].includes(me.role));
+  const asksProof = !management && me?.role !== "management";
   const proofMissing = asksProof && !papers.payment_proof;
+  // Why there is no slip, by the order's own terms unless the seller says otherwise (29 Nov, the walk:
+  // a cash-on-delivery order still asked for a proof of payment or a reason; Finance's step says it
+  // isn't needed). Cash on delivery: "Pays on delivery", asked of nobody; credit: on payment terms.
+  // Only a prefill: the seller can pick another reason, and attach a slip when there is one.
+  const autoReason: NoProofReason | "" = orderTerms === "cod" || orderTerms === "days" ? "on_terms" : "";
+  const proofReason: NoProofReason | "" = noProof || autoReason;
+  const proofNote = noProofNote.trim() || (!noProof && orderTerms === "cod" ? "Pays on delivery" : "");
+  const paysOnDelivery = !noProof && orderTerms === "cod";
   const forPatient = isPatientType(orderType) || picked?.kind === "patient" || patientOrder;
+  // "Next refill" is asked on a patient's order and a doctor's own buying (29 Nov, decision 17), on a
+  // new order (not a fix, nor Management's change).
+  const refillAsked = !fixId && !management && Boolean(picked && (picked.kind === "patient" || picked.kind === "doctor"));
   // What a sent-back order already has on file counts (its prescription stays on the order).
   const onFile = new Set((fixing.data?.papers ?? []).map((paper) => paper.kind));
+  // The papers Management named when it sent the order back, not on the order yet.
+  const sentBackFor = sentBack
+    ? papersAskedIn(sentBack.sentBackReason ?? sentBack.flagReason).filter((kind) => !onFile.has(kind))
+    : [];
+  // What the customer has on their own file and lasts (27 Nov): an ID, a business's papers. A
+  // prescription is for one order's medicines, so it is asked each time.
+  const lasting: PaperKind[] =
+    picked?.kind === "patient"
+      ? ["valid_id", "senior_id", "bir_2303", "lto_permit", "business_permit"]
+      : ["bir_2303", "lto_permit", "business_permit"];
+  const onTheirFile = new Set(
+    (customer.data?.papers ?? [])
+      .map((paper) => paper.kind as string as PaperKind)
+      .filter((kind) => lasting.includes(kind)),
+  );
+  // A business's paper still missing from their file (the hub's list): offered on the order.
+  const theyLack = (paper: { kind: PaperKind; label: string; business?: boolean }) =>
+    Boolean(paper.business) && paper.kind !== "po" && Boolean(customer.data?.missing.includes(paper.label));
   // Whenever a patient buys, the prescription is needed (Aryan, 17 Nov). The type's own papers
   // are asked for too (19 Nov): Management's Documents check reads them; only the prescription
   // keeps the order from going.
   const paperNeeded = (kind: PaperKind) =>
     (kind === "prescription" && (forPatient || rxDivision)) ||
+    // A patient's order carries the patient's ID, as its type says ("Prescription and the patient's
+    // ID"): its own slot, not under "+ Another paper" (29 Nov, the walk: Management sent one back
+    // for the ID the form never showed).
+    (kind === "valid_id" && orderType === "patient") ||
     (kind === "senior_id" && orderType === "senior_pwd") ||
     (kind === "gl" && orderType === "gl") ||
-    (kind === "po" && orderType === "po");
+    (kind === "po" && orderType === "po") ||
+    // What Management sent the order back for shows first on the fix form (29 Nov, the walk's ideas).
+    sentBackFor.includes(kind);
   // The papers the Documents part lists without being asked: the needed ones, and the proof of
   // payment (or why there is none), which the field says on every order.
   const paperAsked = (kind: PaperKind) => paperNeeded(kind) || (kind === "payment_proof" && asksProof);
@@ -948,6 +1226,13 @@ export function OrderNew({
   });
   // What still keeps the order from going (the hub's "Missing: …"): Management changing an
   // order isn't held by it.
+  /** The delivery address is only the customer's town (or its words), no house or street. */
+  const townOnlyAddress = (() => {
+    const typed = address.trim().toLowerCase().replace(/[\s,.]+/g, " ").trim();
+    if (!typed) return false;
+    const town = (picked?.city ?? "").toLowerCase().replace(/[\s,.]+/g, " ").trim();
+    return Boolean(town) && (typed === town || town.startsWith(typed));
+  })();
   const missing: string[] = management
     ? []
     : [
@@ -963,8 +1248,12 @@ export function OrderNew({
         // A guarantee letter's order: its programme and the letter itself (the hub's PAP rule).
         ...(pap && !program ? ["Programme (DSWD, PCSO…)"] : []),
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
-        ...(address.trim() ? [] : ["Delivery address"]),
+        // Only the town is no address a courier delivers to (1 Dec, the order walk: "City of Tarlac,
+        // Tarlac" went to Dispatch with no street).
+        ...(address.trim() && !townOnlyAddress ? [] : ["Delivery address"]),
         ...(source ? [] : ["Source"]),
+        // A referral names its doctor (Aryan, 28 Nov, PLAN 31).
+        ...(source === REFERRAL_SOURCE && !doctor ? ["The doctor who sent them"] : []),
         ...(note.trim() ? [] : ["Customer remarks"]),
         ...(expectedOn ? [] : ["Date needed"]),
         ...(lines.length ? [] : ["At least one medicine"]),
@@ -979,13 +1268,18 @@ export function OrderNew({
         ...(forPatient && !papers.prescription && !onFile.has("prescription")
           ? ["Prescription"]
           : []),
+        // And the patient's ID on a patient's order, unless it is on their file already (29 Nov, the
+        // walk: Management sends the order back without it; the form now says so first).
+        ...(orderType === "patient" && !papers.valid_id && !onFile.has("valid_id") && !onTheirFile.has("valid_id")
+          ? ["Patient's ID"]
+          : []),
         // A prescription Division's order (the hub's rule): the prescription, or why there is none.
         ...(rxDivision && !forPatient && !papers.prescription && !onFile.has("prescription") && !noRxReason.trim()
           ? ["Prescription (or why there is none)"]
           : []),
         ...(proofMissing &&
         !onFile.has("payment_proof") &&
-        (!noProof || (noProof === "other" && !noProofNote.trim()))
+        (!proofReason || (proofReason === "other" && !noProofNote.trim()))
           ? ["Proof of payment (or why there is none)"]
           : []),
         ...(fixId && !answer.trim() ? ["Your answer to Management"] : []),
@@ -1024,6 +1318,8 @@ export function OrderNew({
     let id = 0;
     const body: OrderInput = {
       customerId: customerId ?? 0,
+      // The day the seller typed for their next refill (decision 17), on a new order only.
+      nextRefill: refillAsked && refillOn ? { on: refillOn, note: refillNote.trim() || null } : null,
       ...(forWhom.data?.can ? { medrepId } : {}),
       items: lines.filter((line) => !(line.free && offerTakes(line.medicineId))).map((line) => ({
         medicineId: line.medicineId,
@@ -1045,6 +1341,7 @@ export function OrderNew({
       note,
       invoiceFrom,
       doctorId: doctor?.id ?? null,
+      doctorAreaId: doctor ? doctorAreaId : null,
       tenderId: (customer.data?.standing.awards ?? []).some((award) => award.id === tenderId) ? tenderId : null,
       // The field sends no choice: Management checks it and decides about Finance on approving.
       // Only the Admin's switch is read (the API's ORDER_MANAGE_ROLES; Management places none).
@@ -1066,8 +1363,8 @@ export function OrderNew({
       type: orderType,
       patientOrder,
       patientName: patientOrder ? patientName.trim() || null : null,
-      noProofReason: proofMissing && noProof ? noProof : null,
-      noProofNote: proofMissing && noProof ? noProofNote.trim() || null : null,
+      noProofReason: proofMissing && proofReason ? proofReason : null,
+      noProofNote: proofMissing && proofReason ? proofNote || null : null,
       source: source || null,
       stockReason: shortLines.length ? stockReason.trim() || null : null,
     };
@@ -1120,43 +1417,42 @@ export function OrderNew({
     ? customer.data?.kinds.find((kind) => kind.key === picked.kind)?.label
     : "";
   const terms = picked
-    ? picked.paymentTerms === "days"
-      ? `${picked.paymentDays} days after delivery`
-      : picked.paymentTerms === "cod"
-        ? "Cash on delivery"
-        : "Pays in advance"
+    ? letterPatient
+      ? "Cash on delivery"
+      : picked.paymentTerms === "days"
+        ? `${picked.paymentDays} days after delivery`
+        : picked.paymentTerms === "cod"
+          ? "Cash on delivery"
+          : "Pays in advance"
     : "";
+  // The terms first in the list: the customer's last order's, then the seller's most used (29 Nov).
+  const usualTerms = [
+    ...new Set(
+      [lastOrder?.paymentTerm, ...(usual.data?.myTerms ?? [])].filter(
+        (one): one is string => Boolean(one?.trim()) && !one?.startsWith("Pays by "),
+      ),
+    ),
+  ].slice(0, 5);
   const lineError = (index: number, name: string) => action.at(`items.${index}.${name}`);
 
   return (
     <>
     <form onSubmit={submit} className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
-      {handsToPap && (
-        <Notice
-          icon={FileText}
-          title="A guarantee letter is PAP's work"
-          actions={
-            <span className="flex items-center gap-3 text-[13px]">
-              <Link to="/pap" className="text-sky-800 hover:underline">
-                My patients with PAP
-              </Link>
-              <button type="button" onClick={() => setHanding(true)} className="font-semibold text-emerald-700 hover:underline">
-                Hand to PAP
-              </button>
-            </span>
-          }
-        >
-          hand the patient over. The sale stays yours.
-        </Notice>
-      )}
+      {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
+          a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
         <HandToPapDialog
           name={picked?.name ?? ""}
           phone={picked?.phone ?? ""}
           city={picked?.city ?? ""}
           address={picked?.address ?? ""}
+          doctor={doctor}
+          // An Rx CHC's guarantee-letter patient is a doctor's referral: it names the doctor (Codex's
+          // review, 28 Nov); the Online desk's patients are no doctor's (PLAN 32).
+          doctorWay={me?.role === "online" ? "none" : me?.role === "medrep" && me.channel?.code === "RX" ? "needed" : "optional"}
           onClose={() => setHanding(false)}
-          onDone={(id) => navigate(`/leads/${id}`)}
+          // The case opens in the form's place, so its Back goes where the form was opened from.
+          onDone={(id) => navigate(`/leads/${id}`, { replace: true })}
         />
       )}
       {papPatient && !fixId && (
@@ -1183,7 +1479,9 @@ export function OrderNew({
           <p className="text-sm text-ink-2">
             {changing
               ? "Change the medicines or details before you approve it."
-              : visitId
+              : handsToPap
+                ? "A guarantee letter goes to PAP: hand the patient over below."
+                : visitId
                 ? "Placed at your visit: it joins the call. Management approves it, then Finance and Dispatch take it on."
                 : "Fill the five parts. Management approves it, then Finance and Dispatch take it on."}
           </p>
@@ -1224,6 +1522,22 @@ export function OrderNew({
           <div className="mt-1.5 text-xs">
             Change what is needed below, write your answer at the bottom, and send it to
             Management again.
+            {/* The paper it was sent back for, one press away (29 Nov, the walk's flow ideas). */}
+            {sentBackFor.length > 0 && (
+              <button
+                type="button"
+                onClick={() => document.getElementById("part-4")?.scrollIntoView({ block: "start" })}
+                className="mt-2 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
+              >
+                Add the{" "}
+                {sentBackFor
+                  .map((kind) => PAPERS.find((paper) => paper.kind === kind)?.label ?? kind)
+                  // "Patient's ID" reads "patient's ID"; "BIR 2303" stays as it is.
+                  .map((label) => (/^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1)))
+                  .join(" and ")}{" "}
+                under Documents
+              </button>
+            )}
           </div>
         </Notice>
       )}
@@ -1247,7 +1561,7 @@ export function OrderNew({
       )}
 
       {/* 1 · General: whose order, the day, the Division (the hub's first part) */}
-      <PartSteps missing={missing} show={!management} />
+      <PartSteps missing={missing} show={!management && !handsToPap} />
 
       {/* Short as the hub's (Aryan, 23 Nov: "he went to take an order, not to sit an exam"): the
           day and the MedRep on the part's header, the Division one small list. */}
@@ -1260,11 +1574,49 @@ export function OrderNew({
           <span className="min-w-0 shrink text-right text-[11px] leading-tight text-slate-500">
             <span className="block">{dayLabel(manilaToday())}</span>
             <span className="block truncate font-medium text-slate-700">
-              {changing || sentBack ? (changing ?? sentBack)?.medrep : [me?.name, me?.area?.name].filter(Boolean).join(" · ")}
+              {changing || sentBack
+                ? (changing ?? sentBack)?.medrep
+                : forRep
+                  ? // Whose order it is, when it is one of the lead's people's (28 Nov): "TAFT · Marwin Dy".
+                    [forRep.area ? hqName(forRep.area, forRep.name) : null, forRep.name].filter(Boolean).join(" · ")
+                  : // The HQ first, then the person (28 Nov): "TAFT · Marwin Dy", never the Zoho-era "RX | TAFT".
+                    [me?.area?.name ? hqName(me.area.name, me.name) : null, me?.name].filter(Boolean).join(" · ")}
             </span>
           </span>
         }
       >
+        {/* Whose order it is, first (28 Nov, Aryan's "Yes, start"): a lead or head sets the person
+            before anything else and the Division and HQ below follow at once; it was asked in
+            part 2 only once a customer was picked, so he scrolled down for it and back up. Left
+            alone it still becomes the customer's own MedRep once the customer is picked, as before;
+            from a person's page (?for=) it starts as theirs. A MedRep's form never shows it. */}
+        {forWhom.data?.can && !fixId && (
+          <label className="flex flex-col gap-1">
+            <Label text="Whose order is it?" />
+            <select
+              aria-label="Whose order is it?"
+              value={medrepId ?? ""}
+              onChange={(event) => {
+                setMedrepTouched(true);
+                setMedrepId(event.target.value ? Number(event.target.value) : null);
+              }}
+              className={FIELD}
+            >
+              <option value="">Mine (no MedRep: an empty seat's customer)</option>
+              {forWhom.data.medreps.map((rep) => (
+                <option key={rep.id} value={rep.id}>
+                  {rep.name}
+                  {rep.login ? ` · ${rep.login}` : ""}
+                  {rep.area ? ` · ${rep.area}` : ""}
+                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
+                </option>
+              ))}
+            </select>
+            <span className={HELP}>
+              The order counts for this MedRep's sales and target, and they follow it like their own.
+            </span>
+          </label>
+        )}
         {/* The order's Division: the sales tracker's eight channels (Aryan, 19 Nov: "we have 8
             channels"), their own marked, any other one pick away; the sub-division, the order
             types, the customer list and the papers follow it. */}
@@ -1308,6 +1660,7 @@ export function OrderNew({
               </select>
             )}
           </label>
+            {!noSub && (
             <label className="flex flex-col gap-1">
               <Label text="Sub-division" />
               {rule?.sub ? (
@@ -1355,9 +1708,16 @@ export function OrderNew({
                 />
               )}
             </label>
+            )}
             <label className="flex flex-col gap-1">
               <Label text="Headquarter" />
-              {rule?.hqOptions ? (
+              {ownHq ? (
+                // The MedRep's own HQ: it follows where the head puts them (Headquarters).
+                <div className={FIXED} title={forRep ? "Their HQ: the order counts for it." : "Your HQ: the order counts for it."}>
+                  {ownHq}
+                  {forRep ? " · theirs" : " · yours"}
+                </div>
+              ) : rule?.hqOptions ? (
                 <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={SELECT}>
                   <option value="">-- Pick the location --</option>
                   {[...(shownHq && !rule.hqOptions.includes(shownHq) ? [shownHq] : []), ...rule.hqOptions].map((name) => (
@@ -1426,7 +1786,7 @@ export function OrderNew({
         </div>
         {/* A guarantee letter's order: its programme, as the hub's Patient Assistance Program; it
             is the order's Source, and the Sub-division and Headquarter become Telesales. */}
-        {pap && (
+        {pap && !handsToPap && (
           <div className="flex flex-col gap-1.5">
             <Label text="Programme" needed />
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Programme">
@@ -1455,7 +1815,8 @@ export function OrderNew({
               })}
             </div>
             <span className={HELP}>
-              Sub-division and Headquarter are Telesales; attach the guarantee letter under Documents.
+              {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
+              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
             </span>
             {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
                 here when the letter is already in, else on the order when it comes. */}
@@ -1495,6 +1856,8 @@ export function OrderNew({
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {[
+                    // A business's own number tells two of the same name apart (27 Nov).
+                    picked.kind !== "patient" ? picked.code : null,
                     kindLabel,
                     picked.city,
                     picked.lastOrderOn
@@ -1540,7 +1903,7 @@ export function OrderNew({
               ) : null}
               {picked.review === "to_review" && (
                 <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                  New customer, not checked yet
+                  Not checked yet
                 </span>
               )}
               {/* What the customer's channel keeps on it (19 Nov: "as the MedRep picks, the relevant
@@ -1660,7 +2023,7 @@ export function OrderNew({
                   picked.overdue > 0 ? (
                     <>
                       <span className="font-semibold">{shortPeso(picked.overdue)} past due</span>, the oldest {picked.overdueDays}{" "}
-                      days late (owes {shortPeso(picked.owed)} in all).
+                      {picked.overdueDays === 1 ? "day" : "days"} late (owes {shortPeso(picked.owed)} in all).
                     </>
                   ) : (
                     picked.creditLimit != null && (
@@ -1687,33 +2050,7 @@ export function OrderNew({
             )}
           </div>
         ) : null}
-        {picked && forWhom.data?.can && !fixId && (
-          <label className={`${BOX} flex flex-col gap-1.5`}>
-            <span className="text-xs font-semibold text-slate-700">Whose order is it?</span>
-            <select
-              value={medrepId ?? ""}
-              onChange={(event) => {
-                setMedrepTouched(true);
-                setMedrepId(event.target.value ? Number(event.target.value) : null);
-              }}
-              className="h-11 rounded-lg border border-slate-300 bg-white select-arrow pl-3 pr-9 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Mine (no MedRep: an empty seat's customer)</option>
-              {forWhom.data.medreps.map((rep) => (
-                <option key={rep.id} value={rep.id}>
-                  {rep.name}
-                  {rep.login ? ` · ${rep.login}` : ""}
-                  {rep.area ? ` · ${rep.area}` : ""}
-                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
-                </option>
-              ))}
-            </select>
-            <span className="text-[11px] text-slate-500">
-              The order counts for this MedRep's sales and target, and they follow it like their
-              own.
-            </span>
-          </label>
-        )}
+        {/* "Whose order is it?" is asked first now, in part 1 (28 Nov). */}
         {picked ? null : customerId ? (
           <PageState query={customer} what="the customer" />
         ) : (
@@ -1805,6 +2142,7 @@ export function OrderNew({
                       </span>
                       <span className="block truncate text-[11px] text-slate-500">
                         {[
+                          row.kind !== "patient" ? row.code : null,
                           customers.data?.kinds.find((kind) => kind.key === row.kind)?.label,
                           row.city,
                           row.phone,
@@ -1841,6 +2179,7 @@ export function OrderNew({
             </ul>
           </div>
         )}
+        {!handsToPap && (
         <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
           <label className="col-span-2 flex flex-col gap-1">
             <Label text="Delivery address" needed />
@@ -1851,6 +2190,9 @@ export function OrderNew({
               className={`${FIELD} h-auto py-2`}
               placeholder="Filled from the customer: change it if it goes elsewhere"
             />
+            {townOnlyAddress && (
+              <span className="text-[12px] text-amber-800">Only the town: add the house number, street and barangay, so the courier finds them.</span>
+            )}
           </label>
           <label className="flex flex-col gap-1">
             <Label text="Receiver name" />
@@ -1889,19 +2231,33 @@ export function OrderNew({
               }}
               className={SELECT}
             >
+              {/* Left empty, the order goes on the customer's file's terms: said as theirs (29 Nov,
+                  the walk: "Usual: Pays in advance" read as his usual, while his last order was COD). */}
               <option value="">
-                {picked ? `Usual: ${terms}` : "-- Not set --"}
+                {picked ? (letterPatient ? `${terms}: their own order, not the letter's` : `As on their file: ${terms}`) : "-- Not set --"}
               </option>
-              {PAYMENT_TERMS.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {/* His few usual terms first (29 Nov, the walk's flow ideas: a long scroll each time):
+                  the customer's last order's and the ones he uses most; then every term. */}
+              {usualTerms.length > 0 && (
+                <optgroup label="Your usual">
+                  {usualTerms.map((name) => (
+                    <option key={`usual-${name}`} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={usualTerms.length > 0 ? "Every term" : "Terms"}>
+                {PAYMENT_TERMS.filter((name) => !usualTerms.includes(name)).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
               {termMode === "list" &&
                 paymentTerm &&
-                !PAYMENT_TERMS.includes(paymentTerm as (typeof PAYMENT_TERMS)[number]) && (
-                  <option value={paymentTerm}>{paymentTerm}</option>
-                )}
+                !PAYMENT_TERMS.includes(paymentTerm as (typeof PAYMENT_TERMS)[number]) &&
+                !usualTerms.includes(paymentTerm) && <option value={paymentTerm}>{paymentTerm}</option>}
               <option value="__days">Other: number of days…</option>
               <option value="__date">By a date…</option>
             </select>
@@ -1934,6 +2290,12 @@ export function OrderNew({
                 />
               </label>
             )}
+            {filledFrom && (
+              <span className={HELP}>
+                Filled from their last order, {filledFrom.code} ({dayLabel(filledFrom.on)}): {filledFrom.what.join(", ")}.
+                Change any.
+              </span>
+            )}
           </div>
           <label className="flex flex-col gap-1">
             <Label text="Source" needed />
@@ -1943,11 +2305,32 @@ export function OrderNew({
               className={SELECT}
             >
               <option value="">-- Pick the source --</option>
-              {ORDER_SOURCES.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {pickedDivision === "RX Business" ? (
+                // The doctor's two ways first, in the words of Javed's screens (28 Nov, PLAN 31); every
+                // other source still one pick away.
+                <>
+                  <optgroup label="The doctor's two ways">
+                    {DOCTOR_WAYS.map(([name, words]) => (
+                      <option key={name} value={name}>
+                        {words}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other sources">
+                    {ORDER_SOURCES.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                ORDER_SOURCES.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))
+              )}
             </select>
             {action.at("source") && <span className="text-xs text-rose-700">{action.at("source")}</span>}
           </label>
@@ -1982,7 +2365,7 @@ export function OrderNew({
             )}
           </label>
           <div className="col-span-2 flex flex-col gap-1">
-            <Label text="Doctor (if any)" />
+            <Label text={source === REFERRAL_SOURCE ? "Doctor who sent them" : "Doctor (if any)"} needed={source === REFERRAL_SOURCE} />
             {doctor ? (
               <div className="flex items-center justify-between gap-2 rounded-[10px] border border-slate-200 bg-slate-50 px-3 py-2 text-[13px]">
                 <span className="font-medium text-slate-900">{doctor.name}</span>
@@ -2032,6 +2415,10 @@ export function OrderNew({
                               {row.specialty && (
                                 <span className="text-slate-500"> · {row.specialty}</span>
                               )}
+                              {/* The doctor's own number: which doctor it is (one doctor, one entry). */}
+                              {codeOf(row) && (
+                                <span className="ml-1.5 font-mono text-[11px] text-slate-400">{codeOf(row)}</span>
+                              )}
                             </button>
                           </li>
                         ))}
@@ -2041,6 +2428,11 @@ export function OrderNew({
             )}
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
+            )}
+            {doctor && me?.role !== "online" && <DoctorHqPick hqs={doctorHqs.data?.hqs ?? []} picked={doctorAreaId} onPick={setDoctorAreaId} />}
+            {/* A referral names its doctor (Aryan, 28 Nov, PLAN 31): it counts on the HQ's doctor list. */}
+            {source === REFERRAL_SOURCE && !doctor && !action.at("doctorId") && (
+              <span className="text-xs text-amber-700">A referral order names the doctor who sent them.</span>
             )}
           </div>
           <label className="col-span-2 flex flex-col gap-1">
@@ -2054,8 +2446,19 @@ export function OrderNew({
             />
           </label>
         </div>
+        )}
       </Part>
 
+      {handsToPap && (
+        <HandOverCard
+          patient={picked?.kind === "patient" ? picked.name : null}
+          hq={shownHq}
+          onHand={() => setHanding(true)}
+        />
+      )}
+
+      {!handsToPap && (
+      <>
       {/* 3 · Medicines: price from Inventory by the buyer's kind, VAT shown (the hub's third part) */}
       <Part
         number={3}
@@ -2065,8 +2468,9 @@ export function OrderNew({
         aside={
           picked ? (
             <span className="text-[11px] text-ink-2">
-              {catalogue.data.buyerTypes.find((type) => type.key === USUAL[picked.kind])?.label}{" "}
-              prices first
+              {patientPrices
+                ? "The patient's price, or Other price with why"
+                : `${catalogue.data.buyerTypes.find((type) => type.key === USUAL[picked.kind])?.label ?? ""} prices first`}
             </span>
           ) : undefined
         }
@@ -2079,7 +2483,7 @@ export function OrderNew({
 
         <MedicineFinder
           id="order-medicine"
-          buyer={(picked ? USUAL[picked.kind] : "patient") as BuyerType}
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : "patient") as BuyerType}
           catalogue={{ ...catalogue.data, rows: medicines }}
           taken={lines.map((line) => line.medicineId)}
           takenWhy="Already on the order"
@@ -2232,7 +2636,7 @@ export function OrderNew({
                       Free
                     </span>
                     <span className="text-sm font-semibold text-slate-900">
-                      {[row.name, row.strength].filter(Boolean).join(" ")}
+                      {medicineLabel(row.name, row.strength)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
@@ -2285,12 +2689,14 @@ export function OrderNew({
           const each = eachOf(line);
           const below = line.lower && each < list;
           const option = pricesOf(row).find((item) => item.kind === line.priceKind);
+          // A patient's order (not SC/PWD's: the law sets that price) offers "Other price" (decision 11).
+          const otherTile = patientPrices && !withRelief;
           return (
             <div key={line.key} className={`${BOX} flex flex-col gap-3`}>
               <div className="flex justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="text-sm font-semibold tracking-tight text-slate-900">
-                    {[row.name, row.strength].filter(Boolean).join(" ")}
+                    {medicineLabel(row.name, row.strength)}
                     {row.pack ? (
                       <span className="font-normal text-slate-500">, {row.pack.toLowerCase()}</span>
                     ) : null}
@@ -2358,13 +2764,17 @@ export function OrderNew({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {pricesOf(row).map((item) => {
-                    const on = line.priceKind === item.kind;
+                    // A patient's "Other price" is a choice of its own (decision 11): while it is
+                    // picked, the list price under it isn't.
+                    const on = line.priceKind === item.kind && !(otherTile && line.lower);
                     return (
                       <button
                         key={item.kind}
                         type="button"
                         aria-pressed={on}
-                        onClick={() => change(line.key, { priceKind: item.kind })}
+                        onClick={() =>
+                          change(line.key, { priceKind: item.kind, ...(otherTile ? { lower: false, given: "", reason: "" } : {}) })
+                        }
                         className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${on ? "border-2 border-brand bg-emerald-50" : "border border-slate-200 bg-white hover:border-slate-300"}`}
                       >
                         <span
@@ -2378,6 +2788,26 @@ export function OrderNew({
                       </button>
                     );
                   })}
+                  {/* A patient's order: the patient's price, or Other price with its reason (Aryan,
+                      29 Nov, decision 11), in place of the other kinds' lists. */}
+                  {otherTile && pricesOf(row).length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={line.lower}
+                      onClick={() =>
+                        change(line.key, {
+                          lower: true,
+                          given: line.given || String(listOf(line) / 100),
+                        })
+                      }
+                      className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${line.lower ? "border-2 border-amber-500 bg-amber-50" : "border border-dashed border-slate-300 bg-white hover:border-slate-400"}`}
+                    >
+                      <span className={`block text-[10px] ${line.lower ? "font-semibold text-amber-900" : "text-slate-500"}`}>Other price</span>
+                      <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
+                        {line.lower && line.given.trim() ? peso(centavos(line.given)) : "Type it"}
+                      </span>
+                    </button>
+                  )}
                   {pricesOf(row).length === 0 && (
                     <span className="text-xs text-rose-700">
                       No price set for this medicine yet. Ask Management.
@@ -2398,11 +2828,13 @@ export function OrderNew({
                     </span>
                   )}
                 </div>
+                {/* + and − move by the pack (29 Nov, the walk's flow ideas: a box of 30 went to 31);
+                    below one pack, by a piece. Any number can still be typed. */}
                 <div className="flex items-center rounded-[10px] border border-slate-200 bg-white">
                   <button
                     type="button"
-                    aria-label={`One less ${row.name}`}
-                    onClick={() => change(line.key, { qty: Math.max(1, line.qty - 1) })}
+                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} less of ${row.name}`}
+                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, false) })}
                     className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
                   >
                     <Minus className="size-4" />
@@ -2420,8 +2852,8 @@ export function OrderNew({
                   />
                   <button
                     type="button"
-                    aria-label={`One more ${row.name}`}
-                    onClick={() => change(line.key, { qty: line.qty + 1 })}
+                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} more of ${row.name}`}
+                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, true) })}
                     className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
                   >
                     <Plus className="size-4" />
@@ -2436,20 +2868,26 @@ export function OrderNew({
                 <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-amber-900">
-                      {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
-                      {option ? `the ${option.label.toLowerCase()} price` : "these"}
+                      {otherTile
+                        ? `Other price · the patient's price is ${peso(list)}`
+                        : (
+                          <>
+                            {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
+                            {option ? `the ${option.label.toLowerCase()} price` : "these"}
+                          </>
+                        )}
                     </span>
                     <button
                       type="button"
                       onClick={() => change(line.key, { lower: false, given: "", reason: "" })}
                       className="text-[11px] font-medium text-amber-800 hover:underline"
                     >
-                      Use the price
+                      {otherTile ? "Use the patient's price" : "Use the price"}
                     </button>
                   </div>
                   <label className="flex flex-col gap-1">
                     <span className="text-[11px] text-amber-900">
-                      {orderType === "po" ? "Their PO price (₱ each)" : "You gave it at (₱ each)"}
+                      {orderType === "po" ? "Their PO price (₱ each)" : otherTile ? "The patient pays (₱ each)" : "You gave it at (₱ each)"}
                     </span>
                     <input
                       inputMode="decimal"
@@ -2462,12 +2900,12 @@ export function OrderNew({
                     <div className="text-xs text-rose-700">{lineError(index, "unitPrice")}</div>
                   )}
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-amber-900">Why</span>
+                    <span className="text-[11px] text-amber-900">{otherTile ? "Why (needed)" : "Why"}</span>
                     <input
                       value={line.reason}
                       onChange={(event) => change(line.key, { reason: event.target.value })}
                       className={FIELD}
-                      placeholder="e.g. Hospital asked to match their last order"
+                      placeholder={otherTile ? "e.g. the price the doctor promised the patient" : "e.g. Hospital asked to match their last order"}
                     />
                   </label>
                   {lineError(index, "reason") && (
@@ -2493,7 +2931,7 @@ export function OrderNew({
                       {relief?.kind === "pwd" ? "PWD" : "Senior citizen"} price {peso(each)}{" "}
                       (patient price {peso(reliefBase(line))}, no VAT, 20% off)
                     </span>
-                  ) : (
+                  ) : otherTile ? null : (
                     <button
                       type="button"
                       onClick={() =>
@@ -2534,6 +2972,68 @@ export function OrderNew({
             </div>
           );
         })}
+        {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
+            the order; keep it manual in the MedRep's order too"): the case's own question, in its
+            words, empty until the seller types it. Optional. */}
+        {refillAsked && (
+          <div className={`${BOX} flex flex-col gap-2`}>
+            <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
+            <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
+            <div className="flex flex-wrap gap-1.5">
+              {REFILL_DAYS.map((days) => {
+                const day = plusDays(manilaToday(), days);
+                return (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => setRefillOn(day)}
+                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${refillOn === day ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100"}`}
+                  >
+                    {days} days
+                  </button>
+                );
+              })}
+            </div>
+            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
+              Day
+              <input
+                type="date"
+                aria-label="Next refill day"
+                // The case's own fields (customers/refill.tsx), so both questions look alike.
+                className="field h-9 w-auto"
+                min={manilaToday()}
+                value={refillOn}
+                onChange={(event) => setRefillOn(event.target.value)}
+              />
+              {refillOn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefillOn("");
+                    setRefillNote("");
+                  }}
+                  className="text-[12px] font-medium text-slate-500 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </label>
+            {action.at("nextRefill.on") && <div className="text-xs text-rose-700">{action.at("nextRefill.on")}</div>}
+            <input
+              className="field h-9"
+              aria-label="Next refill note"
+              placeholder="Note (optional), e.g. 30 tablets, 1 a day"
+              maxLength={200}
+              value={refillNote}
+              onChange={(event) => setRefillNote(event.target.value)}
+            />
+            <div className="text-[11px] text-slate-500">
+              {refillOn
+                ? `Their next refill: ${dayLabel(refillOn)}. It is kept on ${picked?.name ?? "the customer"} once the order is placed, and shows on your refills.`
+                : "Optional. Set it and it shows on your refills, their page and My doctors."}
+            </div>
+          </div>
+        )}
       </Part>
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
@@ -2591,10 +3091,18 @@ export function OrderNew({
             )
             // Only the papers this order asks for, and those already attached; the others one
             // press away (Aryan, 23 Nov: a short form).
-            .filter((paper) => morePapers || paperAsked(paper.kind) || Boolean(papers[paper.kind]) || onFile.has(paper.kind))
+            .filter(
+              (paper) =>
+                morePapers ||
+                paperAsked(paper.kind) ||
+                theyLack(paper) ||
+                Boolean(papers[paper.kind]) ||
+                onFile.has(paper.kind),
+            )
             .map((paper) => {
               const file = papers[paper.kind];
-              const already = onFile.has(paper.kind);
+              const theirs = !onFile.has(paper.kind) && onTheirFile.has(paper.kind);
+              const already = onFile.has(paper.kind) || theirs;
               // Whenever a patient buys, the prescription is needed (Aryan, 17 Nov).
               // The type's own papers are asked for too (19 Nov): Management's Documents check
               // reads them; only the prescription keeps the order from going.
@@ -2604,34 +3112,46 @@ export function OrderNew({
                   key={paper.kind}
                   className="flex min-h-13 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="text-[13px] text-slate-900">
                       {paper.label}
                       {needed && !file && !already && (
                         <span className="ml-2 rounded bg-bad-tint px-1.5 py-0.5 text-[10px] font-semibold text-bad">
-                          Needed
+                          {sentBackFor.includes(paper.kind) ? "Management asked for it" : "Needed"}
                         </span>
                       )}
                       {already && !file && (
-                        <span className="ml-2 text-[11px] text-good">On the order already</span>
+                        <span className="ml-2 text-[11px] text-good">
+                          {theirs ? "On their file already" : "On the order already"}
+                        </span>
+                      )}
+                      {theyLack(paper) && !file && (
+                        <span className="ml-2 text-[11px] text-ink-2">Missing from their file</span>
                       )}
                     </div>
+                    {paper.kind === "payment_proof" && asksProof && !file && !already && paysOnDelivery && (
+                        // Cash on delivery: nothing to ask (29 Nov), in Finance's own words; a slip
+                        // can still be added when they paid first.
+                        <div id="no-proof" className="mt-0.5 text-[12px] text-ink-2">
+                          <span className="font-semibold text-good">Not needed</span> · pays on delivery
+                        </div>
+                      )}
                     {/* The reason's note and the warning stay under the name; the reason itself is
                         on the right, beside Add photo (Aryan, 1 Dec). */}
-                    {paper.kind === "payment_proof" && asksProof && !file && !already && (noProof || noProofAsk) && (
+                    {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (proofReason || noProofAsk) && (
                         <div className="mt-1 flex flex-wrap items-center gap-2">
-                          {noProof && (
+                          {proofReason && (
                             <input
                               aria-label="A word for Finance"
                               value={noProofNote}
                               maxLength={300}
                               onChange={(event) => setNoProofNote(event.target.value)}
                               placeholder={
-                                noProof === "other"
+                                proofReason === "other"
                                   ? "Say what (needed)"
                                   : "A word for Finance (optional)"
                               }
-                              className={`h-8 min-w-40 flex-1 rounded-lg border bg-white px-2 text-xs ${noProofAsk && noProof === "other" && !noProofNote.trim() ? "border-rose-400" : "border-slate-200"}`}
+                              className={`h-8 min-w-40 flex-1 rounded-lg border bg-white px-2 text-xs ${noProofAsk && proofReason === "other" && !noProofNote.trim() ? "border-rose-400" : "border-slate-200"}`}
                             />
                           )}
                           {noProofAsk && (
@@ -2643,18 +3163,18 @@ export function OrderNew({
                       )}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                  {paper.kind === "payment_proof" && asksProof && !file && !already && (
+                  {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (
                     <select
                       id="no-proof"
                       aria-label="Why there is no proof yet"
-                      value={noProof}
+                      value={proofReason}
                       onChange={(event) => {
                         setNoProof(event.target.value as NoProofReason | "");
                         setNoProofAsk(false);
                       }}
-                      className={`h-8 max-w-48 rounded-lg border bg-white select-arrow pl-2 pr-8 text-xs ${noProofAsk && !noProof ? "border-rose-400" : "border-slate-200"}`}
+                      className={`h-8 max-w-48 rounded-lg border bg-white select-arrow pl-2 pr-8 text-xs ${noProofAsk && !proofReason ? "border-rose-400" : "border-slate-200"}`}
                     >
-                      <option value="">No proof of payment? Say why…</option>
+                      <option value="">Why no proof yet?</option>
                       {NO_PROOF_REASONS.map((one) => (
                         <option key={one.value} value={one.value}>
                           {one.label}
@@ -2838,6 +3358,9 @@ export function OrderNew({
         </button>
       </div>
 
+      </>
+      )}
+
       {confirming && (
         // The hub's Confirm window: what goes, before it goes. A medicine short on the shelf asks
         // "why are you proceeding?" (Management and Dispatch read the answer).
@@ -2854,8 +3377,15 @@ export function OrderNew({
                   ["Customer", picked ? `${picked.name}${kindLabel ? ` · ${kindLabel}` : ""}` : ""],
                   ["Division", [pickedDivision, pickedSubDivision].filter(Boolean).join(" · ")],
                   ["Pays", paymentTerm || terms],
-                  ["Source", source],
+                  // In the form's own words (29 Nov, the walk: the form said "Doctor referral", the
+                  // window "Patient order referred by doctor").
+                  ["Source", DOCTOR_WAYS.find(([way]) => way === source)?.[1] ?? source],
+                  // The doctor who sent them, or who is named on it (28 Nov: the window left it out).
+                  ...(doctor ? ([[source === REFERRAL_SOURCE ? "Sent by" : "Doctor", doctor.name]] as const) : []),
                   ["Date needed", expectedOn ? dayLabel(expectedOn) : ""],
+                  ...(refillAsked && refillOn
+                    ? ([["Next refill", `${dayLabel(refillOn)}${refillNote.trim() ? ` · ${refillNote.trim()}` : ""}`]] as const)
+                    : []),
                   ["Deliver to", address],
                   [
                     "Documents",
@@ -2863,8 +3393,15 @@ export function OrderNew({
                       ...Object.entries(papers)
                         .filter(([, file]) => file)
                         .map(([kind]) => PAPERS.find((paper) => paper.kind === kind)?.label ?? kind),
-                      ...(proofMissing && noProof && !papers.payment_proof
-                        ? [`no proof: ${NO_PROOF_REASONS.find((one) => one.value === noProof)?.label}`]
+                      ...(rxDivision && !forPatient && !papers.prescription && !onFile.has("prescription") && noRxReason.trim()
+                        ? [`no prescription: ${noRxReason.trim()}`]
+                        : []),
+                      ...(proofMissing && proofReason && !papers.payment_proof
+                        ? [
+                            paysOnDelivery
+                              ? "no proof needed: pays on delivery"
+                              : `no proof: ${NO_PROOF_REASONS.find((one) => one.value === proofReason)?.label}`,
+                          ]
                         : []),
                     ].join(", ") || "None",
                   ],
@@ -2962,6 +3499,49 @@ export function OrderNew({
   );
 }
 
+/** The guarantee letter's one path for a seller (29 Nov, the walk: the whole order form stayed open
+ *  with a second, greyed "Hand to PAP" at its foot, and asked the programme, the letter's number and
+ *  amount, which are PAP's): who the patient is, what PAP does, and the one button. */
+function HandOverCard({ patient, hq, onHand }: { patient: string | null; hq: string; onHand: () => void }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-[13px] text-amber-950 shadow-2xs sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-amber-700 ring-1 ring-amber-200">
+          <FileCheck2 className="size-[18px]" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-ink">Hand the patient to PAP</h2>
+          <p className="mt-0.5">
+            A guarantee letter is PAP's work: PAP gets the quotations and the letter from the agency, then places the
+            order. The sale stays yours{hq ? ` (${hq})` : ""}.
+          </p>
+        </div>
+      </div>
+      <p className="rounded-xl bg-white/70 px-3 py-2 text-[12px] text-slate-700">
+        {patient ? (
+          <>
+            Patient: <b className="text-ink">{patient}</b>. Next: the agency, the doctor who sent them and what they need.
+          </>
+        ) : (
+          "Pick the patient above (or add them), or type their name in the next step."
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onHand}
+          className="h-12 flex-1 rounded-2xl bg-brand px-5 text-base font-semibold text-white shadow-sm hover:bg-brand-dark sm:flex-none"
+        >
+          Hand to PAP
+        </button>
+        <Link to="/pap" className="text-[13px] font-semibold text-amber-900 hover:underline">
+          My patients with PAP
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 /** A seller's guarantee-letter patient goes to PAP: who, which agency, what they need. PAP sends
  *  the three quotations and gets the letter; the order it places counts for the seller. */
 function HandToPapDialog({
@@ -2969,6 +3549,8 @@ function HandToPapDialog({
   phone: firstPhone,
   city,
   address,
+  doctor: firstDoctor,
+  doctorWay,
   onClose,
   onDone,
 }: {
@@ -2976,6 +3558,8 @@ function HandToPapDialog({
   phone: string;
   city: string;
   address: string;
+  doctor: { id: number; name: string } | null;
+  doctorWay: "needed" | "optional" | "none";
   onClose: () => void;
   onDone: (id: number) => void;
 }) {
@@ -2984,6 +3568,15 @@ function HandToPapDialog({
   const [phone, setPhone] = useState(firstPhone);
   const [agency, setAgency] = useState("");
   const [request, setRequest] = useState("");
+  // The doctor who sent the patient: their order names them (Codex's review, 28 Nov).
+  const [doctor, setDoctor] = useState(firstDoctor);
+  const [findDoctor, setFindDoctor] = useState("");
+  const doctors = useQuery({
+    queryKey: ["customers", "doctors", findDoctor.trim()],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(findDoctor.trim())}`),
+    enabled: doctorWay !== "none" && !doctor && findDoctor.trim().length >= 1,
+  });
+  const doctorMissing = doctorWay === "needed" && !doctor;
   const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
   const label = "mb-1 block text-xs font-semibold text-slate-600";
   return (
@@ -3008,6 +3601,55 @@ function HandToPapDialog({
             ))}
           </select>
         </label>
+        {doctorWay !== "none" && (
+          <div>
+            <span className={label}>{doctorWay === "needed" ? "Doctor who sent them *" : "Doctor who sent them (if any)"}</span>
+            {doctor ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                <span className="font-medium text-slate-900">{doctor.name}</span>
+                <button
+                  type="button"
+                  aria-label="Take the doctor off"
+                  onClick={() => setDoctor(null)}
+                  className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  className={field}
+                  value={findDoctor}
+                  onChange={(event) => setFindDoctor(event.target.value)}
+                  placeholder="Search a doctor"
+                  aria-label="Search a doctor"
+                />
+                {findDoctor.trim() && (doctors.data?.rows ?? []).length > 0 && (
+                  <ul className="mt-1 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    {(doctors.data?.rows ?? []).slice(0, 6).map((row) => (
+                      <li key={row.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDoctor({ id: row.id, name: row.name });
+                            setFindDoctor("");
+                          }}
+                          className="w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                        >
+                          <span className="font-semibold text-slate-900">{row.name}</span>
+                          {row.specialty && <span className="text-slate-500"> · {row.specialty}</span>}
+                          {codeOf(row) && <span className="ml-1.5 font-mono text-[11px] text-slate-400">{codeOf(row)}</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+            {doctorMissing && <span className="mt-1 block text-xs text-amber-700">A guarantee letter's patient is a doctor's referral: name the doctor.</span>}
+          </div>
+        )}
         <label>
           <span className={label}>Medicines and how many</span>
           <textarea className={field} rows={3} value={request} onChange={(event) => setRequest(event.target.value)} />
@@ -3019,11 +3661,19 @@ function HandToPapDialog({
           </button>
           <button
             type="button"
-            disabled={action.busy || !name.trim() || !agency}
+            disabled={action.busy || !name.trim() || !agency || doctorMissing}
             onClick={() =>
               void action.run(async () => {
                 const made = await api<{ id: number }>("/api/leads/hand-to-pap", {
-                  body: { name: name.trim(), phone: phone.trim() || null, agency, request: request.trim() || null, city: city || null, address: address || null },
+                  body: {
+                    name: name.trim(),
+                    phone: phone.trim() || null,
+                    agency,
+                    request: request.trim() || null,
+                    city: city || null,
+                    address: address || null,
+                    doctorId: doctorWay === "none" ? null : (doctor?.id ?? null),
+                  },
                 });
                 onDone(made.id);
               })
@@ -3035,5 +3685,38 @@ function HandToPapDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** Whose sale an order through a doctor is (Aryan, 30 Nov: the HQ is the base): his HQ's person,
+ *  whoever takes it. When he sits in more than one HQ, where he saw the patient decides. */
+function DoctorHqPick({ hqs, picked, onPick }: { hqs: DoctorHq[]; picked: number | null; onPick: (areaId: number | null) => void }) {
+  if (hqs.length === 0) return null;
+  const words = (one: DoctorHq) => `${one.hq} · ${one.holder ?? "vacant"}`;
+  if (hqs.length === 1)
+    return (
+      <span className="text-xs text-slate-500">
+        Counts for the doctor's HQ: <b className="font-semibold text-slate-700">{words(hqs[0] as DoctorHq)}</b>
+      </span>
+    );
+  return (
+    <label className="mt-1 flex flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-600">Where he saw the patient (he sits in {hqs.length} HQs)</span>
+      <select
+        aria-label="Where he saw the patient"
+        value={picked ?? ""}
+        onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)}
+        className={FIELD}
+      >
+        <option value="">Your HQ when it is one of his, else his own</option>
+        {hqs.map((one) => (
+          <option key={one.areaId} value={one.areaId}>
+            {words(one)}
+            {one.own ? " (his own)" : ""}
+          </option>
+        ))}
+      </select>
+      <span className="text-xs text-slate-500">The order counts for that HQ's person.</span>
+    </label>
   );
 }

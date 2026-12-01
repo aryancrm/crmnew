@@ -79,4 +79,33 @@ describe("the telesales team", () => {
     // Management sells nothing: not theirs to read.
     expect((await get("sarla", "/api/telesales/team")).status).toBe(403);
   });
+
+  it("counts a new customer when their first order is invoiced, as My KPIs does (29 Nov, decision 7)", async () => {
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const row = async () =>
+      ((await (await get("ryan", "/api/telesales/team")).json()) as TelesalesTeam).rows.find((one) => one.personId === ryan?.id);
+    const was = await row();
+    const [made] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by) values ('Decision Seven Pharmacy', 'drugstore', 'Pasay', ${ryan?.id}) returning id::int as id`,
+    );
+    const [order] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${made?.id}, ${ryan?.id}, ${ryan?.id}, 'pending_approval', 'advance', 50000, now()) returning id::int as id`,
+    );
+    // Placed, not invoiced: an order and a customer this month, not a new customer yet.
+    const placed = await row();
+    expect(placed?.orders).toBe((was?.orders ?? 0) + 1);
+    expect(placed?.newCustomers).toBe(was?.newCustomers ?? 0);
+    expect(placed?.repeatCustomers).toBe(was?.repeatCustomers ?? 0);
+    // Invoiced: their first order with us, so a new customer.
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, by_person)
+        values ('INV-DEC7-1', ${order?.id}, ${made?.id}, '2mg', 'advance', ${todayManila()}::date, ${todayManila()}::date, 50000, ${ryan?.id})`,
+    );
+    const invoiced = await row();
+    expect(invoiced?.newCustomers).toBe((was?.newCustomers ?? 0) + 1);
+    expect(invoiced?.repeatCustomers).toBe(was?.repeatCustomers ?? 0);
+  });
 });

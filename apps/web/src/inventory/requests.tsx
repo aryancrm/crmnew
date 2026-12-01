@@ -10,6 +10,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, count, Dialog, PageHead, PageState, timeLabel, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "./names";
+
+/** "1 piece", "12 pieces" (28 Nov, the walk: "1 pcs"). */
+const pieces = (n: number) => `${count(n)} ${n === 1 ? "piece" : "pieces"}`;
 
 const FIELD =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 focus:outline-none";
@@ -133,7 +137,7 @@ export function MedicineRequestDialog({
           </div>
           {ours && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              We list {ours.name} {ours.strength}:{" "}
+              We list {medicineLabel(ours.name, ours.strength)}:{" "}
               <b>{ours.total ? `${count(ours.total)} in stock now` : "out of stock"}</b>.
             </div>
           )}
@@ -245,12 +249,12 @@ export function MyRequests() {
           >
             <div className="min-w-0">
               <div className="font-semibold text-slate-900">
-                {row.name} {row.strength}
+                {medicineLabel(row.name, row.strength)}
               </div>
               <div className="text-xs text-slate-500">
                 {row.asks
                   .map((ask) =>
-                    [ask.customer, ask.qty ? `${count(ask.qty)} pcs` : null, timeLabel(ask.at)]
+                    [ask.customer, ask.qty ? pieces(ask.qty) : null, timeLabel(ask.at)]
                       .filter(Boolean)
                       .join(" · "),
                   )
@@ -329,7 +333,7 @@ export function MedicineRequestsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-semibold tracking-tight text-slate-900">
-                    {row.name} {row.strength}
+                    {medicineLabel(row.name, row.strength)}
                   </h2>
                   <div className="text-[11px] text-slate-500">
                     {row.code} ·{" "}
@@ -347,7 +351,7 @@ export function MedicineRequestsPage() {
                     {count(row.times)}×
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {row.qty ? `${count(row.qty)} pcs` : "asked"}
+                    {row.qty ? pieces(row.qty) : "asked"}
                   </div>
                 </div>
               </div>
@@ -363,7 +367,7 @@ export function MedicineRequestsPage() {
                     </div>
                     {(ask.qty || ask.note) && (
                       <div className="text-slate-600">
-                        {[ask.qty ? `${count(ask.qty)} pcs` : null, ask.note]
+                        {[ask.qty ? pieces(ask.qty) : null, ask.note]
                           .filter(Boolean)
                           .join(" · ")}
                       </div>

@@ -3,6 +3,7 @@
 // by class, check-ins away from the clinic, and what they spent. A team lead's for the team (with
 // the plans and expenses waiting for them), the CEO's for everyone. A person opens their day.
 
+import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import type { FieldReport } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ import { EmptyState, NoResults } from "../no-results";
 import { Notice } from "../notice";
 import { Ring } from "../team/charts";
 import { manilaToday, RangePicker, short } from "../team/range";
-import { CARD, PageHead, PageState, peso } from "../ui";
+import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 import { PLAN_WORDS } from "./visit-plan";
 
 type Sort = "done" | "least" | "skipped" | "name";
@@ -35,6 +36,10 @@ export function FieldReportPage() {
   const to = params.get("to") ?? today;
   const sort = (params.get("sort") as Sort | null) ?? "done";
   const unit = useTeamUnit();
+  // Each person after their HQ (Aryan's phase 5, PLAN 269); found by it too.
+  const { named } = useHqNames();
+  // A press anywhere on a person's row opens their visits, not only their name (28 Nov, PLAN 271).
+  const open = useOpenOnPress();
   const query = useQuery({
     queryKey: ["field", "report", from, to, unit],
     queryFn: () => api<FieldReport>(withUnit(`/api/field/report?from=${from}&to=${to}`, unit)),
@@ -48,7 +53,7 @@ export function FieldReportPage() {
   const order = SORTS.find((one) => one.key === sort) ?? (SORTS[0] as (typeof SORTS)[number]);
   const words = q.trim().toLowerCase();
   const rows = data.people
-    .filter((one) => !words || `${one.name} ${one.team ?? ""}`.toLowerCase().includes(words))
+    .filter((one) => !words || `${named(one.personId, one.name)} ${one.team ?? ""}`.toLowerCase().includes(words))
     .sort(order.by);
   const setSort = (next: Sort) => {
     const out = new URLSearchParams(params);
@@ -58,6 +63,11 @@ export function FieldReportPage() {
   };
   const visitsOn = me && ["team_lead", "manager"].includes(me.role);
   const plansWaiting = data.people.filter((one) => one.plan === "sent");
+  // A person's visits for the range shown (the visits page shows a day or a month): the month when
+  // the range is days of one month, else its first day.
+  const oneMonth = data.from !== data.to && data.from.slice(0, 7) === data.to.slice(0, 7);
+  const visitsOf = (personId: number) =>
+    `/visits?person=${personId}&${oneMonth ? `month=${data.from.slice(0, 7)}` : `day=${data.from}`}`;
 
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
@@ -77,7 +87,7 @@ export function FieldReportPage() {
       >
         <RangePicker />
       </PageHead>
-      <TeamSwitch />
+      <TeamSwitch field />
 
       {visitsOn && plansWaiting.length > 0 && (
         <Notice icon={Clock} title="Plans waiting for you">
@@ -85,10 +95,10 @@ export function FieldReportPage() {
             <span key={one.personId}>
               {at > 0 && ", "}
               <Link
-                to={`/visits/plan?person=${one.personId}&month=${data.month}`}
+                to={`/field/plan?view=customers&person=${one.personId}&month=${data.month}`}
                 className="font-semibold underline-offset-2 hover:underline"
               >
-                {one.name}
+                {named(one.personId, one.name)}
               </Link>
             </span>
           ))}
@@ -122,7 +132,8 @@ export function FieldReportPage() {
           <div className="mt-1 text-xs text-slate-500">over {t.fieldDays} days in the field</div>
         </div>
         <div className={`${CARD} p-4`}>
-          <div className="text-xs font-semibold text-slate-500">Seen as their class asks</div>
+          {/* An Rx CHC's listed doctor as his tier asks, any other by the class (29 Nov, decision 10). */}
+          <div className="text-xs font-semibold text-slate-500">Seen as their tier or class asks</div>
           <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">
             {t.seenEnough}
             <span className="text-sm font-medium text-slate-500"> of {t.customers}</span>
@@ -187,13 +198,13 @@ export function FieldReportPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((one) => (
-                <tr key={one.personId} className="hover:bg-slate-50/70">
+                <tr key={one.personId} onClick={open(visitsOf(one.personId))} className="cursor-pointer hover:bg-slate-50/70">
                   <td className="px-4 py-2.5">
                     <Link
-                      to={`/visits?person=${one.personId}&day=${data.to}`}
+                      to={visitsOf(one.personId)}
                       className="font-semibold text-slate-900 hover:text-emerald-700"
                     >
-                      {one.name}
+                      {named(one.personId, one.name)}
                     </Link>
                     <div className="text-xs text-slate-500">
                       {[one.title, one.team].filter(Boolean).join(" · ")}
@@ -224,10 +235,11 @@ export function FieldReportPage() {
                   </td>
                   <td className="px-3 py-2.5">
                     <Link
-                      to={`/visits/plan?person=${one.personId}&month=${data.month}`}
+                      to={`/field/plan?view=customers&person=${one.personId}&month=${data.month}`}
                       className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${one.plan ? PLAN_WORDS[one.plan].tone : "bg-white text-slate-400 ring-slate-200"}`}
                     >
-                      {one.plan ? PLAN_WORDS[one.plan].word : "No plan"}
+                      {/* The word Field this month uses (29 Nov, the walk: "Not made" there, "No plan" here). */}
+                      {one.plan ? PLAN_WORDS[one.plan].word : "Not made"}
                     </Link>
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">

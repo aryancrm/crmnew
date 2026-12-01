@@ -9,8 +9,9 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
+import { holidayNamesOf, holidaysOf } from "../hr/holidays";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
@@ -44,13 +45,12 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
   const access = await mustSee(db, me, personId);
   const first = `${month}-01`;
   const last = lastOf(month);
-  const [{ schedule, holidays }, holidayNames, leave, planDays, counts, plan, cities, revisions, deviations, person, lead] =
+  const [{ schedule }, ownHolidays, leave, planDays, counts, plan, cities, revisions, deviations, person, lead] =
     await Promise.all([
       workCalendar(db),
-      rows<{ day: string; name: string }>(
-        db,
-        sql`select to_char(day, 'YYYY-MM-DD') as day, name from holiday where active and day between ${first}::date and ${last}::date`,
-      ),
+      // The person's own holidays, their town's too, as attendance counts them (29 Nov, the walk:
+      // Metro Manila's 17–18 Nov counted as holidays in attendance, as working days here).
+      holidayNamesOf(db, personId, first, last),
       rows<{ from: string; to: string; status: "approved" | "asked" | "refused" }>(
         db,
         sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to", status from person_leave
@@ -86,8 +86,9 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
       rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where id = ${personId}`),
       mayDecideFor(db, me, personId),
     ]);
-  const own = personId === me.id && (access === "mr" || access === "lead") && !me.viewedBy;
+  const own = personId === me.id && (access === "mr" || access === "lead") && !lookingOnly(me);
   const status = plan[0]?.status ?? null;
+  const holidays = new Set(ownHolidays.keys());
   const days: PlanMonth["days"] = [];
   for (let at = first; at <= last; at = addDays(at, 1)) {
     const onLeave = leave.find((one) => one.from <= at && one.to >= at);
@@ -96,7 +97,7 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
     days.push({
       day: at,
       work: isWorkDay(at, schedule, holidays),
-      holiday: holidayNames.find((one) => one.day === at)?.name ?? null,
+      holiday: ownHolidays.get(at) ?? null,
       leave: onLeave?.status ?? null,
       plan: planned ? { workType: planned.workType, cities: planned.cities, workingWith: planned.workingWith, note: planned.note } : null,
       planned: counted?.planned ?? 0,
@@ -116,7 +117,13 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
     deviations,
     can: {
       edit: own && month >= today.slice(0, 7) && status !== "sent",
-      send: own && month >= today.slice(0, 7) && (status === null || status === "draft" || status === "sent_back"),
+      // Not a month with no working day left to plan (29 Nov, the walk: November, its working days
+      // gone, still offered "Send the month to my team lead").
+      send:
+        own &&
+        month >= today.slice(0, 7) &&
+        (status === null || status === "draft" || status === "sent_back") &&
+        days.some((one) => one.work && one.day >= today),
       decide: lead && personId !== me.id && status === "sent",
     },
   };
@@ -275,10 +282,17 @@ export async function teamPlans(db: Database, me: Me, month: string | null | und
   if (!LEAD_ROLES.includes(me.role) && !FIELD_READ_ROLES.includes(me.role))
     throw new Refusal(403, "not_allowed", "Tour plans are approved by team leads.");
   const today = todayManila();
-  const asked = month && MONTH.test(month) ? month : today.slice(0, 7);
+  // The months with a plan waiting for this lead, oldest first: with no month asked, the page
+  // opens on the oldest of them (29 Nov, the walk: it opened on November with nothing waiting).
+  const waiting = await rows<{ month: string; n: number }>(
+    db,
+    sql`${teamSql(me)} select to_char(month, 'YYYY-MM') as month, count(*)::int as n from visit_plan
+      where status = 'sent' and person_id <> ${me.id} and ${inTeam(me, "person_id")} group by month order by month`,
+  );
+  const asked = month && MONTH.test(month) ? month : (waiting[0]?.month ?? today.slice(0, 7));
   const first = `${asked}-01`;
   const last = lastOf(asked);
-  const { schedule, holidays } = await workCalendar(db);
+  const { schedule } = await workCalendar(db);
   const people = await rows<{ id: number; name: string; status: PlanStatus | null; revision: number; decidedBy: string | null; days: string[] }>(
     db,
     sql`${teamSql(me)} select p.id::int as id, p.name, pl.status, coalesce(pl.revision, 0)::int as revision, d.name as "decidedBy",
@@ -295,11 +309,17 @@ export async function teamPlans(db: Database, me: Me, month: string | null | und
     sql`select person_id::int as "personId", to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
       from person_leave where status = 'approved' and from_day <= ${last}::date and to_day >= ${first}::date`,
   );
+  // Each person's own holidays (their town's too), as their own tour plan and attendance count them.
+  const holidaysBy = await holidaysOf(db, people.map((one) => one.id), first, last);
   return {
     month: asked,
+    waiting,
     people: people.map((one) => {
       const missing: string[] = [];
-      for (let at = first; at <= last; at = addDays(at, 1)) {
+      const holidays = new Set((holidaysBy.get(one.id) ?? new Map()).keys());
+      // Only the days still ahead: a day gone can't be planned any more (29 Nov, the walk: every
+      // MedRep read "missing 3, 4, 5 … 28" on the 29th).
+      for (let at = first < today ? today : first; at <= last; at = addDays(at, 1)) {
         if (!isWorkDay(at, schedule, holidays) || one.days.includes(at)) continue;
         if (leave.some((l) => l.personId === one.id && l.from <= at && l.to >= at)) continue;
         missing.push(at);

@@ -6,6 +6,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
+import { advanceAtCheckSql } from "../finance/dues";
 import { Refusal } from "../http";
 import { iso, type Runner } from "../inventory/service";
 import { STATUS_LABEL } from "../orders/rules";
@@ -230,12 +231,51 @@ export async function tellAboutOrder(
   }
 }
 
+/** A stop that has ended waits on nobody (the full check, 29 Nov, I3 #8: "On hold: 2MG-500056"
+ *  stayed under Needs you after Finance lifted the hold and the order was delivered): a hold's
+ *  line (the seller's, the lead's) once its order is no longer on hold, a sent-back line once the
+ *  order is sent again. Its line moves from Needs you to the news ("stop_over"), kept as written.
+ *
+ *  A desk's own work the same way (29 Nov, the structure check: Finance's Needs you held 28 lines
+ *  and Dispatch's 30 while one order waited to be packed, one order's line up to four times): an
+ *  order's "Payment to check", "Invoice to make" or "New order to pack" waits on the desk only while
+ *  the order is still at that step (its key says which: "arrived:<step>:<order>:<second>"), and
+ *  only its newest line (an order back from a hold or a take-back arrives again). Finance's
+ *  morning reminder of the advance payments waits while one still waits for its money check
+ *  (finance/dues.ts, as its Home counts them), its newest only. Such a line moves to the news
+ *  ("moved_on"), nothing new to read in it. Read off `desk_latest` and `reminder_latest` (below). */
+const kindNow = sql`case
+    when (n.kind = 'held' or (n.kind = 'team_stop' and n.key like 'team:held:%'))
+      and not exists (select 1 from sales_order o where o.id = n.order_id and o.status in ('on_hold', 'exception')) then 'stop_over'
+    when (n.kind = 'sent_back' or (n.kind = 'team_stop' and n.key like 'team:sent_back:%'))
+      and not exists (select 1 from sales_order o where o.id = n.order_id and o.status = 'draft') then 'stop_over'
+    when n.kind in ('to_finance', 'to_pack') and n.key like 'arrived:%'
+      and (not n.desk_latest
+        or not exists (select 1 from sales_order o where o.id = n.order_id and o.status = split_part(n.key, ':', 2))) then 'moved_on'
+    when n.kind = 'to_finance' and n.key like 'auto:advance-check:%'
+      and (not n.reminder_latest
+        or not exists (select 1 from invoice i join sales_order o on o.id = i.order_id where ${advanceAtCheckSql})) then 'moved_on'
+    else n.kind end`;
+
 export async function myNotifications(db: Database, me: Me): Promise<NotificationList> {
   const [found, counted] = await Promise.all([
     rows<NotificationList["rows"][number]>(
       db,
-      sql`select id::int as id, kind, title, body, link, ${iso("at")} as at, read_at is not null as read
-        from notification where person_id = ${me.id} order by at desc, id desc limit 30`,
+      // The person's latest 30 lines; whether each desk line is its order's newest is read among
+      // them (a newer line of the same order is always among the latest when an older one is).
+      sql`with latest as (
+          select n.* from notification n where n.person_id = ${me.id} order by n.at desc, n.id desc limit 30
+        ), marked as (
+          select l.*,
+            l.id = max(l.id) filter (where l.key like 'arrived:%') over (partition by l.order_id, l.kind) as desk_latest,
+            l.id = max(l.id) filter (where l.key like 'auto:advance-check:%') over () as reminder_latest
+          from latest l
+        ), shown as (
+          select n.id, ${kindNow} as kind, n.title, n.body, n.link, n.at, n.read_at from marked n
+        )
+        select n.id::int as id, n.kind, n.title, n.body, n.link, ${iso("n.at")} as at,
+          (n.read_at is not null or n.kind = 'moved_on') as read
+        from shown n order by n.at desc, n.id desc`,
     ),
     rows<{ unread: number }>(
       db,

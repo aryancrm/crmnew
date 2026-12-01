@@ -1,10 +1,11 @@
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
-import { countQueries, type Database, openDatabase } from "../db/index";
+import { countQueries, type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
-import type { ChannelReport, InventoryList, MoveList, Overview, SearchResult } from "../types";
+import type { ChannelReport, CompanyGlance, InventoryList, MoveList, Overview, SearchResult } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -27,7 +28,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "irene", "naresh"]) {
+  for (const name of ["ryan", "sarla", "irene", "naresh", "jane"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -113,6 +114,44 @@ describe("search", () => {
     expect((await read<SearchResult>("ryan", "/api/search?q=chong")).customers).toHaveLength(0);
     expect((await read<SearchResult>("ryan", "/api/search?q=c")).medicines).toHaveLength(0);
   });
+
+  it("finds people for everyone and invoices by their number (29 Nov, the walk)", async () => {
+    // A MedRep finds anyone by name; pressing them opens a chat (no person page of his own team).
+    const people = (await read<SearchResult>("ryan", "/api/search?q=Sarla")).people;
+    expect(people.map((one) => [one.name, one.opens])).toEqual([["Sarla", "chat"]]);
+    // Not himself, never the Admin.
+    expect((await read<SearchResult>("ryan", "/api/search?q=Ryan")).people).toEqual([]);
+    expect((await read<SearchResult>("ryan", "/api/search?q=Admin")).people).toEqual([]);
+    // The CEO opens a person's page.
+    expect((await read<SearchResult>("naresh", "/api/search?q=Ryan")).people.find((one) => one.name === "Ryan")?.opens).toBe("page");
+
+    // An invoice by its number, among the customers the person may see; it opens its order.
+    const { rows } = await import("../db/index");
+    const { sql } = await import("drizzle-orm");
+    const [ryan] = await rows<{ id: number; area: number }>(
+      db,
+      sql`select p.id::int as id, p.area_id::int as area from person p where p.email = 'ryan@2mg.test'`,
+    );
+    const [customer] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, area_id, added_by) values ('Invoice Search Clinic', 'hospital', ${ryan?.area}, ${ryan?.id}) returning id::int as id`,
+    );
+    const [order] = await rows<{ id: number; code: string }>(
+      db,
+      sql`insert into sales_order (customer_id, medrep_id, raised_by, status, payment_terms, total, submitted_at)
+        values (${customer?.id}, ${ryan?.id}, ${ryan?.id}, 'completed', 'cod', 3510, now()) returning id::int as id, code`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, status, by_person)
+        values ('2MG-SI-SEARCH1', ${order?.id}, ${customer?.id}, '2mg', 'cod', current_date, current_date, 3510, 'open', ${ryan?.id})`,
+    );
+    const found = (await read<SearchResult>("ryan", "/api/search?q=SI-SEARCH1")).invoices;
+    expect(found).toEqual([
+      expect.objectContaining({ code: "2MG-SI-SEARCH1", orderId: order?.id, orderCode: order?.code, customer: "Invoice Search Clinic", status: "Not paid yet" }),
+    ]);
+    // Someone who doesn't see the customer (the Online desk) finds no invoice of theirs.
+    expect((await read<SearchResult>("jane", "/api/search?q=SI-SEARCH1")).invoices).toEqual([]);
+  });
 });
 
 describe("the channels report", () => {
@@ -144,5 +183,68 @@ describe("the channels report", () => {
     expect((await get("sarla", "/api/reports/channels")).status).toBe(403);
     expect((await read<Overview>("naresh", "/api/overview")).apps?.channels).toBe(8);
     expect((await read<Overview>("sarla", "/api/overview")).apps).toBeNull();
+  });
+});
+
+describe("the company at a glance on the CEO's Home (29 Nov, the full check)", () => {
+  it("counts the Online desk's enquiries its list shows, PAP's cases apart, and each person once", async () => {
+    // "Enquiries this month 16" opened a list of 9: it counted 7 PAP referral cases too.
+    const [jane] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'jane@2mg.test'`);
+    const lead = (name: string, desk: string, daysAgo = 0) =>
+      db.execute(
+        sql`insert into lead (source, name, created_by, assigned_to, desk, state, first_contact_at)
+          values ('messenger', ${name}, ${jane?.id}, ${jane?.id}, ${desk}, 'open', now() - make_interval(days => ${daysAgo}))`,
+      );
+    const before = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    await lead("Glance desk enquiry", "online");
+    await lead("Glance referral case", "pap");
+    await lead("Glance old enquiry", "online", 70);
+    const after = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(after.enquiries.month).toBe(before.enquiries.month + 1);
+    expect(after.enquiries.pap).toBe((before.enquiries.pap ?? 0) + 1);
+    // "In all" is the desk's list's All: every Online desk case, never PAP's.
+    expect(after.enquiries.all).toBe(before.enquiries.all + 2);
+    const [desk] = await rows<{ month: number; all: number }>(
+      db,
+      sql`select count(*) filter (where (first_contact_at at time zone 'Asia/Manila')::date >= date_trunc('month', (now() at time zone 'Asia/Manila'))::date)::int as month,
+          count(*)::int as all from lead where desk = 'online'`,
+    );
+    expect(after.enquiries).toMatchObject({ month: desk?.month, all: desk?.all });
+    expect(after.enquiries.bySource.reduce((sum, one) => sum + one.count, 0)).toBe(after.enquiries.month);
+    // People: someone in two departments is one person (the departments' bars count them in each;
+    // "People 112" added them up). Ryan takes a second seat in another department.
+    const sum = (glance: CompanyGlance) => glance.departments.reduce((total, one) => total + one.people, 0);
+    expect(after.people).toBe(sum(after));
+    // "Working today x of N" counts the same people (29 Nov, the re-check: "6 of 111" beside "People
+    // 110", the 111 the CEO too): the CEO signing in today is not one of them.
+    expect(after.working.all).toBe(after.people);
+    await db.execute(
+      sql`insert into attendance (person_id, day, time_in, in_source, last_seen)
+        select id, (now() at time zone 'Asia/Manila')::date, now(), 'button', now() from person where email = 'naresh@2mg.test'
+        on conflict do nothing`,
+    );
+    const ceoIn = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(ceoIn.working.in).toBe(after.working.in);
+    expect(ceoIn.working.in).toBeLessThanOrEqual(ceoIn.working.all);
+    const [other] = await rows<{ id: number }>(
+      db,
+      sql`select u.id::int as id from org_unit u join org_unit c on c.id = u.parent_id and c.kind = 'company'
+        where u.active and u.id not in (
+          with recursive up as (select s.unit_id as id from seat s join seat_holder h on h.seat_id = s.id and h.ends_on is null
+              join person p on p.id = h.person_id where p.email = 'ryan@2mg.test'
+            union all select o.parent_id from org_unit o join up on o.id = up.id where o.parent_id is not null)
+          select id from up)
+        order by u.id limit 1`,
+    );
+    const [seat] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat (unit_id, title, module) values (${other?.id}, 'Second seat (test)', 'medrep') returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into seat_holder (seat_id, person_id, kind, starts_on) select ${seat?.id}, id, 'holder', current_date - 1 from person where email = 'ryan@2mg.test'`,
+    );
+    const twice = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(sum(twice)).toBe(sum(after) + 1);
+    expect(twice.people).toBe(after.people);
   });
 });

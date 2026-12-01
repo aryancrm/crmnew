@@ -92,6 +92,41 @@ describe("My KPIs", () => {
     expect(company.team?.sales).toBeGreaterThanOrEqual(team.sales);
   });
 
+  // 29 Nov, the full check: the CEO's Home said "Sales this month of ₱57.6M" (the target sheet) and
+  // "Company KPI of ₱58,092,166": the KPI added ₱450,000 of two people gone since 16 Nov.
+  it("the company's target is the target sheet's (the seats' targets), not a target left on someone gone", async () => {
+    const first = `${todayManila().slice(0, 7)}-01`;
+    const [gone] = await rows<{ id: number }>(
+      db,
+      sql`insert into person (name, email, role, password_hash, active) values ('Gone Demo Rep', 'gone-demo@2mg.test', 'medrep', 'x', false)
+        returning id::int as id`,
+    );
+    await db.execute(sql`insert into sales_target (person_id, month, amount, set_by) values (${gone?.id}, ${first}::date, 25000000, ${ids.daniel})`);
+    const [ryanSeat] = await rows<{ id: number }>(
+      db,
+      sql`select seat_id::int as id from seat_holder where person_id = ${ids.ryan} and kind = 'holder' and ends_on is null limit 1`,
+    );
+    await db.execute(
+      sql`insert into seat_target (seat_id, month, amount, set_by) values (${ryanSeat?.id}, ${first}::date, 50000000, ${ids.daniel})
+        on conflict (seat_id, month) do update set amount = excluded.amount`,
+    );
+    const [sheet] = await rows<{ amount: number }>(db, sql`select sum(amount)::float8 as amount from seat_target where month = ${first}::date`);
+    const company = (await panel("naresh")).team as NonNullable<KpiPanel["team"]>;
+    expect(company.target).toBe(sheet?.amount);
+    // The same figure as the CEO's Home's "Sales this month of".
+    const home = (await (await app.request("/api/ceo/home", { headers: { cookie: cookies.naresh as string } })).json()) as { sales: { target: number } };
+    expect(company.target).toBe(home.sales.target);
+    // Whoever is gone isn't one of the people with a target.
+    const [holders] = await rows<{ n: number }>(
+      db,
+      sql`select count(distinct t.person_id)::int as n from sales_target t join seat_holder h on h.person_id = t.person_id and h.kind = 'holder'
+        and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+        join seat s on s.id = h.seat_id and s.active and s.module not in ('ceo', 'admin')
+        where t.month = ${first}::date and t.amount > 0`,
+    );
+    expect(company.peopleWithTarget).toBe(holders?.n);
+  });
+
   it("a day adds that day's sales and the invoices behind them", async () => {
     const [last] = await rows<{ day: string }>(
       db,
@@ -107,5 +142,23 @@ describe("My KPIs", () => {
     // A month not yet started is refused.
     const response = await app.request("/api/kpis/me?month=2999-01", { headers: { cookie: cookies.ryan as string } });
     expect(response.status).toBe(400);
+  });
+
+  // 28 Nov, the walk on Javed's Home: October's card said November's "3 orders waiting for approval",
+  // and "3 people" (the seats' holders on 31 Oct) beside the team's tree, which names 15.
+  it("a month gone by shows no orders waiting (they are now's) and names the people in the team's seats today", async () => {
+    const now = (await panel("daniel")).team as NonNullable<KpiPanel["team"]>;
+    expect(now.waitingOrders).toBeGreaterThan(0);
+    // Ryan came into his seat this month: last month's card still names him, as the tree does.
+    const first = `${todayManila().slice(0, 7)}-01`;
+    await db.execute(sql`update seat_holder set starts_on = ${first}::date where person_id = ${ids.ryan} and kind = 'holder' and ends_on is null`);
+    const [y, m] = first.split("-").map(Number) as [number, number];
+    const lastMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+    const before = (await panel("daniel", `?month=${lastMonth}`)).team as NonNullable<KpiPanel["team"]>;
+    expect(before.waitingOrders).toBe(0);
+    expect(before.waitingSales).toBe(0);
+    expect(before.people).toBe(now.people);
+    // This month's card still shows what waits now.
+    expect(((await panel("daniel")).team as NonNullable<KpiPanel["team"]>).waitingOrders).toBe(now.waitingOrders);
   });
 });

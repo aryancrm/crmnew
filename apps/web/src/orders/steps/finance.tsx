@@ -7,7 +7,9 @@ import type { OrderDetail, PaperKind } from "@2mg/api/types";
 import { CheckCircle2, FileText, Receipt, TriangleAlert, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "../../finance/no-proof";
+import { agencyOf } from "../order-head";
 import { UseCreditDialog, type useMoney } from "../../finance/parts";
 import { Notice } from "../../notice";
 import { dayLabel, peso } from "../../ui";
@@ -95,7 +97,9 @@ function CreditFacts({ data }: { data: OrderDetail }) {
         rows={[
           [
             "How they pay",
-            order.paymentTerms === "days"
+            order.type === "gl"
+              ? letterWay(agencyOf(order))
+              : order.paymentTerms === "days"
               ? `On credit, ${order.paymentDays ?? 30} days after delivery`
               : order.paymentTerms === "cod"
                 ? "Cash on delivery"
@@ -193,7 +197,9 @@ export function FinanceStep({
           ) : order.status === "ready_for_invoice" ? (
             <Fact shape="now">
               <b>
-                {order.paymentTerms === "days"
+                {order.type === "gl"
+                  ? letterWay(agencyOf(order))
+                  : order.paymentTerms === "days"
                   ? `On credit: pays ${order.paymentDays ?? 30} days after delivery`
                   : `Cash on delivery: ${peso(order.total)} at the door`}
               </b>{" "}
@@ -204,9 +210,9 @@ export function FinanceStep({
               <b>After Management's approval</b>
             </Fact>
           )}
-          {/* A guarantee letter's order: the agency pays what its letter approves (19 Nov). */}
+          {/* A guarantee letter's order: what its letter approves (19 Nov), under its way's name. */}
           {order.type === "gl" && (
-            <Notice icon={FileText} title={<>Paid by the agency's guarantee letter{order.source ? ` (${order.source})` : ""}</>}>
+            <Notice icon={FileText} title={<>{letterWay(agencyOf(order))}</>}>
               {order.glAmount != null
                 ? `${peso(order.glAmount)} approved${order.glNumber ? `, letter ${order.glNumber}` : ""}${
                     order.total !== order.glAmount
@@ -262,20 +268,12 @@ export function FinanceStep({
               ))}
             />
           )}
+          {/* The invoice opens from the page's head, once (29 Nov, R5: "Open the invoice" was there
+              and here again): here when it was made and when it is due. */}
           {invoice && (
             <Facts
               rows={[
-                [
-                  "Invoice",
-                  <Link
-                    key="i"
-                    to={`/invoices/${invoice.id}`}
-                    className="font-semibold text-emerald-700 hover:underline"
-                  >
-                    {invoice.code}
-                  </Link>,
-                ],
-                ["Made", `${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
+                ["Invoice", `Made ${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
                 ["Due", invoice.terms === "cod" ? "Collected on delivery" : dayLabel(invoice.dueOn)],
               ]}
             />
@@ -326,7 +324,10 @@ export function financeChecks(
         : { key: "payment", label: label.payment, tone: "warn", note: why ? `Paid first, no slip: ${why}` : "Paid first: no slip yet" }
       : order.paymentTerms === "cod"
         ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(order.total)} at the door` }
-        : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
+        : order.type === "gl"
+          ? // A letter is one way of paying, named as the others are (29 Nov).
+            { key: "payment", label: label.payment, tone: "ok", note: letterWay(agencyOf(order)) }
+          : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
     missing.length
       ? { key: "papers", label: label.papers, tone: "warn", note: `No ${missing.map((row) => row.label).join(", ")}` }
       : {

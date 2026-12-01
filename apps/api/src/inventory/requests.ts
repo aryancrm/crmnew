@@ -12,8 +12,10 @@ import type { Role } from "../people/roles";
 import type { Me, MedicineRequest, MedicineRequestInput, MedicineRequests } from "../types";
 import { clean, iso } from "./service";
 
-/** Who answers the requests: they see every request and every ask. */
-export const REQUEST_ANSWER_ROLES: readonly Role[] = ["inventory", "admin", "ceo"];
+/** Who answers the requests: Inventory; the Admin only by acting through its account (PLAN 35). */
+export const REQUEST_ANSWER_ROLES: readonly Role[] = ["inventory"];
+/** Who sees every request and every ask: those who answer, and the CEO and the Admin, who look. */
+const REQUEST_READ_ROLES: readonly Role[] = [...REQUEST_ANSWER_ROLES, "ceo", "admin"];
 
 export async function askForMedicine(
   db: Database,
@@ -56,11 +58,12 @@ export async function askForMedicine(
     await notify(tx, {
       to: await peopleIn(
         tx,
-        [...REQUEST_ANSWER_ROLES].filter((role) => role === "inventory"),
+        [...REQUEST_ANSWER_ROLES],
       ),
       kind: "medicine_request",
       title: `Medicine asked for: ${name}${strength ? ` ${strength}` : ""}${(ask?.times ?? 1) > 1 ? ` (${ask?.times} times now)` : ""}`,
-      body: `${me.name}${qty ? ` · ${qty} pcs` : ""}${clean(input.note) ? ` · ${clean(input.note)}` : ""}`,
+      // "1 piece", not "1 pcs" (28 Nov, the walk).
+      body: `${me.name}${qty ? ` · ${qty} ${qty === 1 ? "piece" : "pieces"}` : ""}${clean(input.note) ? ` · ${clean(input.note)}` : ""}`,
       link: "/inventory/requests",
       key: `medicine_request:${ask?.id}`,
     });
@@ -73,7 +76,7 @@ export async function medicineRequests(
   me: Me,
   filter: { show?: string },
 ): Promise<MedicineRequests> {
-  const answers = REQUEST_ANSWER_ROLES.includes(me.role);
+  const answers = REQUEST_READ_ROLES.includes(me.role);
   const show = filter.show === "answered" ? "answered" : "open";
   // Inventory sees every request; anyone else only the ones they asked for.
   const mine = answers
@@ -110,7 +113,7 @@ export async function medicineRequests(
   ]);
   return {
     show,
-    can: { answer: answers },
+    can: { answer: REQUEST_ANSWER_ROLES.includes(me.role) },
     counts: counts[0] ?? { open: 0, answered: 0 },
     rows: found.map((row) => ({
       ...row,

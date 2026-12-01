@@ -9,6 +9,7 @@ import { allow } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
 import type { DispatchBoard, DispatchCard, Me, PaperKind } from "../types";
+import { glAgencySql, glOrderSql } from "../finance/dues";
 import { DISPATCH_READ_ROLES, DISPATCH_ROLES } from "./rules";
 
 const LANE_SIZE = 100;
@@ -32,7 +33,9 @@ export async function dispatchBoard(db: Database, me: Me): Promise<DispatchBoard
       and i.total > i.paid limit 1) as collect,
     -- How it is paid (Aryan, 19 Nov: Dispatch sees which are COD, prepaid or on terms): the invoice as it stands.
     (select json_build_object('terms', i.terms, 'days', o.payment_days, 'payBy', to_char(o.pay_by, 'YYYY-MM-DD'),
-        'total', i.total, 'balance', i.total - i.paid, 'paid', i.status = 'paid', 'dueOn', to_char(i.due_on, 'YYYY-MM-DD'))
+        'total', i.total, 'balance', i.total - i.paid, 'paid', i.status = 'paid', 'dueOn', to_char(i.due_on, 'YYYY-MM-DD'),
+        -- A guarantee letter: one way of paying (29 Nov), its agency's code ("" unnamed), never late.
+        'letter', case when ${glOrderSql} then coalesce(${glAgencySql}, '') end)
       from invoice i where i.order_id = o.id and i.status <> 'cancelled' order by i.id desc limit 1) as pay,
     -- The cash on delivery Dispatch noted: how much and who has it.
     case when o.cod_collected is not null then json_build_object('amount', o.cod_collected, 'by', o.cod_collected_by,
@@ -86,13 +89,13 @@ export async function dispatchBoard(db: Database, me: Me): Promise<DispatchBoard
   const [items, picks, papers] = await Promise.all([
     rows<DispatchCard["items"][number] & { orderId: number }>(
       db,
-      sql`select i.order_id::int as "orderId", m.name || coalesce(' ' || m.strength, '') as name, i.qty::int as qty,
+      sql`select i.order_id::int as "orderId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
           m.pack_size::int as "packSize", m.unit, i.free, m.cold_chain as cold
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id in (${list}) order by i.id`,
     ),
     rows<DispatchCard["picks"][number] & { orderId: number }>(
       db,
-      sql`select p.order_id::int as "orderId", m.name || coalesce(' ' || m.strength, '') as medicine, b.batch_no as "batchNo",
+      sql`select p.order_id::int as "orderId", medicine_label(m.name, m.strength) as medicine, b.batch_no as "batchNo",
           ${day("b.expires_on")} as "expiresOn", p.qty::int as qty
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id
         where p.active and p.order_id in (${list}) order by p.order_item_id, b.expires_on, p.id`,

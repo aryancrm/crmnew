@@ -48,7 +48,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "daniel", "vanessa", "admin"]) {
+  for (const name of ["ryan", "sarla", "daniel", "vanessa", "admin", "naresh", "helen"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -107,17 +107,21 @@ describe("who approves what", () => {
   it("keeps an order out of a Management person's piles and approval when its division isn't theirs", async () => {
     const id = await placed();
     const division = (await order("sarla", id)).order.division as string;
-    const list = await read<Approvers>("admin", "/api/org/approvers");
+    const list = await read<Approvers>("naresh", "/api/org/approvers");
     const sarla = list.people.find((one) => one.name === "Sarla");
     expect(sarla?.approves).toBeNull();
     expect((await post("sarla", `/api/org/approvers/${sarla?.id}`, { approves: [] })).status).toBe(403);
+    // HR sets it; the CEO reads it; the Admin neither (PLAN 35).
+    for (const who of ["admin", "naresh"])
+      expect((await post(who, `/api/org/approvers/${sarla?.id}`, { approves: [] })).status, who).toBe(403);
+    expect(list.can.change).toBe(false);
     const other = list.divisions.find((one) => one !== division) as string;
-    await ok("admin", `/api/org/approvers/${sarla?.id}`, { approves: [other] });
+    await ok("helen", `/api/org/approvers/${sarla?.id}`, { approves: [other] });
     const needs = await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=needs");
     expect(needs.cards.some((card) => card.id === id)).toBe(false);
     expect((await post("sarla", await ticked(db, `/api/orders/${id}/approve`))).status).toBe(403);
-    await ok("admin", `/api/org/approvers/${sarla?.id}`, { approves: [division] });
+    await ok("helen", `/api/org/approvers/${sarla?.id}`, { approves: [division] });
     await ok("sarla", await ticked(db, `/api/orders/${id}/approve`));
-    await ok("admin", `/api/org/approvers/${sarla?.id}`, { approves: null });
+    await ok("helen", `/api/org/approvers/${sarla?.id}`, { approves: null });
   });
 });

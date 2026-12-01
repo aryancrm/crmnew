@@ -5,7 +5,8 @@ import { peopleUnder, seatsUnder } from "../org/scope";
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { OWN } from "../companies";
-import { customerDetail, missingOf } from "../customers/service";
+import { checkRefillDay, keepRefill } from "../customers/reorders";
+import { CUSTOMER_MANAGE_ROLES, customerDetail, missingOf } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { dispatchCounts, putBack } from "../dispatch/service";
 import {
@@ -14,16 +15,18 @@ import {
   invoiceOnApproval,
   refreshInvoice,
   financeCounts,
+  advanceToCheck,
   moneyOf,
   ownDues,
   orderMoney,
 } from "../finance/service";
-import { Refusal } from "../http";
+import { allow, Refusal } from "../http";
 import { buyerLabel, todayManila } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner, warehouses } from "../inventory/service";
 import { notify } from "../notify/service";
-import { reliefPrice, SOURCE_LABEL } from "../online/rules";
-import { inForce, loginDomain } from "../org/service";
+import { PAP_CHANNEL, reliefPrice, SOURCE_LABEL } from "../online/rules";
+import { creditedTo, inForce, loginDomain } from "../org/service";
+import { doctorHqs, orderDoctorHq } from "../customers/doctor-hqs";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { releaseOrderPoints } from "../points/service";
 import { releaseReservationOf } from "../points/website";
@@ -47,6 +50,7 @@ import type {
   OrderDetailsInput,
   OrderFinding,
   OrderForList,
+  OrderHistory,
   OrderInput,
   OrderList,
   OrderPaper,
@@ -57,12 +61,28 @@ import type {
   OrderRow,
   OrderStage,
   OrderStatus,
+  OrderType,
+  OrderUsual,
   PaperKind,
   PaymentTerms,
   Vat,
 } from "../types";
-import { stuckNow } from "./clock";
-import { DIVISIONS, divisionOf, divisionRule, divisionsOf, isPatientType, subDivisionOfArea, termsOfLabel } from "./divisions";
+import { passMinutes, stuckNow } from "./clock";
+import {
+  CHANNEL_DIVISION,
+  DIVISIONS,
+  divisionOf,
+  divisionRule,
+  divisionsOf,
+  isPatientType,
+  NO_SUB_DIVISION,
+  REFERRAL_SOURCE,
+  subDivisionOfArea,
+  termsOfLabel,
+  agencyShort,
+  letterWay,
+  tidyReason,
+} from "./divisions";
 import { logEvent, peso } from "./events";
 import {
   DESK_HOME,
@@ -81,19 +101,25 @@ import {
   orderCan,
   PAPER_KINDS,
   PAPER_LABEL,
+  customerPaperOf,
+  lastingPapersOf,
   paperList,
+  proofHold,
   STAGES,
   STATUS_GROUPS,
   STATUS_LABEL,
   STATUSES,
   STEP_OF,
+  WHERE_NOW,
+  WITHDRAWN_BY,
 } from "./rules";
 import { customerCredit } from "../finance/credit";
-import { FINANCE_ROLES } from "../finance/rules";
+import { completedLineNow, FINANCE_ROLES } from "../finance/rules";
 import { asksOf, leadsUp } from "./asks";
-import { duesSql } from "../finance/dues";
+import { duesSql, letGoOf } from "../finance/dues";
 import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
+import { hqOf } from "../team/hq-name";
 
 const PAGE = 25;
 const list = (values: readonly string[]): SQL =>
@@ -135,13 +161,24 @@ function seen(me: Me): SQL {
   if (me.role === "team_lead" || me.role === "manager")
     return sql`(o.medrep_id in (select id from team) or o.raised_by in (select id from team)
       or o.seat_id in (select s.id from seat s where s.boss_id in (select id from team)))`;
-  // The Online desk works every case's order, whoever on it placed it.
+  // The Online desk works every case's order, whoever on it placed it; and, as a MedRep, what was
+  // sold from the seat it sits in, before its time too (an order credited to her is one she opens).
   if (me.role === "online")
-    return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.lead_id is not null)`;
+    return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.lead_id is not null
+      or o.seat_id in (select h.seat_id from seat_holder h where h.person_id = ${me.id} and ${inForce("h", todayManila())}))`;
   // A MedRep also sees what was sold from the seat they sit in or cover, before their time too.
   return sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id} or o.seat_id in (select h.seat_id from seat_holder h
     where h.person_id = ${me.id} and ${inForce("h", todayManila())}))`;
 }
+
+/** An order (alias `o`) that is this person's own: an Online desk agent's are the ones credited to
+ *  her seat (whoever holds it today, creditedTo), as her Home's order boxes count them, never the
+ *  desk's other cases' orders (29 Nov, the full check); anyone else's, the ones they sold or placed
+ *  themselves, as Collections counts a seller's own. */
+export const ownOrderSql = (me: Me): SQL =>
+  me.role === "online"
+    ? sql`(${creditedTo(todayManila())} = ${me.id})`
+    : sql`(o.medrep_id = ${me.id} or o.raised_by = ${me.id})`;
 
 /** May this person read this order (their own, their team's, a case's for the Online desk, any for
  *  the desks that see every order)? Used to open an order's invoice from the order. */
@@ -151,6 +188,61 @@ export async function mayReadOrder(db: Database, me: Me, orderId: number): Promi
     sql`${team(me)} select o.id::int as id from sales_order o where o.id = ${orderId} and ${seen(me)}`,
   );
   return Boolean(found);
+}
+
+/** The customer behind an order, as the Online case's "Orders on <number>" bar shows them (Aryan,
+ *  27 Nov: the case page's pieces on every order): the orders of the customer on file and, for a
+ *  patient, every order on the same mobile number (the number is who they are, as on the case
+ *  page; names are never matched). Newest first, and only the orders this person may open. */
+export async function orderHistory(db: Database, me: Me, id: number): Promise<OrderHistory> {
+  await visibleOrder(db, me, id);
+  const [base] = await rows<{ customerId: number; customer: string; code: string | null; number: string | null }>(
+    db,
+    sql`select o.customer_id::int as "customerId", c.name as customer, c.code,
+        coalesce(l.phone_key, case when c.kind = 'patient' then c.phone_key end) as number
+      from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id
+      where o.id = ${id}`,
+  );
+  if (!base) throw new Refusal(404, "not_found", "That order isn't one of yours, or it doesn't exist.");
+  const same = base.number
+    ? sql`(o.customer_id = ${base.customerId}
+        or o.customer_id in (select c.id from customer c where c.kind = 'patient' and c.phone_key = ${base.number})
+        or o.lead_id in (select l.id from lead l where l.phone_key = ${base.number}))`
+    : sql`o.customer_id = ${base.customerId}`;
+  const [orders, totals] = await Promise.all([
+    rows<Omit<OrderHistory["orders"][number], "statusLabel">>(
+      db,
+      sql`${team(me)} select o.id::int as id, o.code, o.total::int as total, o.status, ${iso("o.created_at")} as at,
+          o.lead_id::int as "leadId",
+          -- Each medicine with its strength, by the one label (29 Nov, the re-check: "AmloGet × 30"
+          -- for AmloGet 10 mg, while the case's own list kept it).
+          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
+             join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
+          (select (v.total - v.paid)::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
+             order by v.id desc limit 1) as "invoiceBalance",
+          -- A letter's rest let go: nothing owed reads "Settled", not "Paid" (29 Nov, R5).
+          (select ${letGoOf(sql`v.id`)}::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
+             order by v.id desc limit 1) as "invoiceLetGo"
+        from sales_order o
+        where o.status <> 'draft' and ${same} and ${seen(me)}
+        order by o.created_at desc, o.id desc limit 50`,
+    ),
+    rows<{ n: number; cancelled: number }>(
+      db,
+      sql`${team(me)} select count(*)::int as n, count(*) filter (where o.status = 'cancelled')::int as cancelled
+        from sales_order o where o.status <> 'draft' and ${same} and ${seen(me)}`,
+    ),
+  ]);
+  return {
+    number: base.number,
+    customerId: base.customerId,
+    customer: base.customer,
+    code: base.code,
+    orders: orders.map((order) => ({ ...order, statusLabel: STATUS_LABEL[order.status] })),
+    ordersTotal: totals[0]?.n ?? 0,
+    // The cancelled apart (29 Nov, the walk: "4 orders" here, "Orders · 3" on the customer's page).
+    cancelledTotal: totals[0]?.cancelled ?? 0,
+  };
 }
 
 /** Orders this person may read whose code or customer PO holds the text (the search box). */
@@ -181,9 +273,9 @@ const viaSql = sql.raw(`(select jsonb_build_object('code', l.code, 'source', coa
 /** A guarantee letter's order is PAP's (alias `o`; Aryan, 26 Nov: "write everywhere that it is
  *  PAP's", as an order says its channel): its PAP case and who works it, when it has one. */
 const papSql = sql`(case when o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl')
-  then coalesce((select jsonb_build_object('code', l.code, 'leadId', l.id::int, 'by', p.name)
+  then coalesce((select jsonb_build_object('code', l.code, 'leadId', l.id::int, 'by', p.name, 'agency', coalesce(l.agency, nullif(o.source, '')))
     from lead l left join person p on p.id = l.assigned_to where l.order_id = o.id and l.road = 'gl' order by l.id desc limit 1),
-    jsonb_build_object('code', null, 'leadId', null, 'by', null)) end)`;
+    jsonb_build_object('code', null, 'leadId', null, 'by', null, 'agency', nullif(o.source, ''))) end)`;
 
 const rowColumns = sql`
   o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, rep.name as medrep,
@@ -228,6 +320,15 @@ const restorableSql = sql`(o.status = 'cancelled' and o.lead_id is null and coal
   and not exists (select 1 from sales_return r where r.order_id = o.id)
   and not exists (select 1 from lead l where l.order_id = o.id)
   and not exists (select 1 from channel ch where ch.id = o.channel_id and ch.code = 'PAP'))`;
+/** Management has acted on an order (alias `o`) that waits for it (Aryan, 29 Nov, decision 13: the
+ *  MedRep withdraws his own order "before Management acts"): a check approved, its papers read by
+ *  hand, changed by Management, asked about up the line, held, or approved before. */
+const actedSql = sql`(exists (select 1 from order_check k where k.order_id = o.id)
+  or o.papers_checked_at is not null
+  or exists (select 1 from order_version v where v.order_id = o.id and v.kind = 'changed')
+  or exists (select 1 from order_ask a where a.order_id = o.id)
+  or exists (select 1 from order_step st where st.order_id = o.id and st.status in ('on_hold', 'exception'))
+  or exists (select 1 from order_event e where e.order_id = o.id and e.stage = 'approved'))`;
 /** Not yet with Dispatch: waiting for Management or Finance, or stopped before Dispatch. */
 const beforeDispatch = (order: { status: OrderStatus; heldFrom: OrderStatus | null }) =>
   ["pending_approval", "finance_check", "ready_for_invoice"].includes(order.status) ||
@@ -292,10 +393,12 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
       sql`${team(me)} select count(*)::int as total, coalesce(sum(o.total), 0)::float8 as value
         from sales_order o ${rowJoins} where ${where}`,
     ),
+    // The sellers to pick from: whoever sold the orders, the Admin left out (an order he placed while
+    // setting things up is no one's sale to filter by; 29 Nov, the review).
     rows<{ id: number; name: string }>(
       db,
       sql`${team(me)} select distinct rep.id::int as id, rep.name from sales_order o ${rowJoins}
-        where ${seen(me)} order by rep.name`,
+        where ${seen(me)} and rep.role <> 'admin' order by rep.name`,
     ),
   ]);
   return {
@@ -311,7 +414,7 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
 }
 
 export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboard> {
-  const [counts, figures, unchecked, money, dispatch, requests] = await Promise.all([
+  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked] = await Promise.all([
     rows<{ status: OrderStatus; n: number }>(
       db,
       sql`${team(me)} select o.status, count(*)::int as n from sales_order o where ${seen(me)} group by o.status`,
@@ -340,6 +443,17 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
           sql`select count(*)::int as n from medicine_request where status = 'open'`,
         )
       : Promise.resolve([]),
+    // Returns waiting for Management's word: the menu's "Returns to approve", as its page's "Waiting
+    // for Management" counts them (29 Nov, R5: Dispatch's "Returns to check" had no count while one
+    // waited; Management's link was the same). Read by those who read every return. And the ones
+    // whose goods Dispatch has checked, for Management to credit: the menu's "Returns to credit", as
+    // the page's "Checked: to credit" (29 Nov, R6: only To decide counted them).
+    ORDER_MANAGE_ROLES.includes(me.role) || me.role === "ceo"
+      ? rows<{ n: number; checked: number }>(
+          db,
+          sql`select count(*) filter (where status = 'requested')::int as n, count(*) filter (where status = 'checked')::int as checked from sales_return`,
+        )
+      : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
     counts.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.n, 0);
@@ -353,6 +467,8 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       customers: unchecked[0]?.n ?? 0,
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
+      returnsToApprove: returnsAsked[0]?.n ?? 0,
+      returnsToCredit: returnsAsked[0]?.checked ?? 0,
       ...money,
       ...dispatch,
     },
@@ -391,7 +507,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
     : rows<ItemRow>(
         db,
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
-            m.name || coalesce(' ' || m.strength, '') as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
+            medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
             i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
             i.unit_price::int as "unitPrice", i.price_reason as reason, (i.qty * i.unit_price)::int as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", m.cold_chain as cold, m.cold_box as "coldBox",
@@ -445,6 +561,13 @@ async function papersOf(db: Runner, orderIds: number[]): Promise<Map<number, Pap
 
 type Money = { owed: number; overdue: number; days: number };
 
+/** The customer of an order (alias `o`) bought before it: an earlier order placed here (not
+ *  cancelled), or an invoice in Zoho's history. Such a customer isn't new, whether checked or not. */
+const returningSql = sql`(exists (select 1 from sales_order p where p.customer_id = o.customer_id and p.id <> o.id
+    and p.status not in ('draft', 'cancelled') and coalesce(p.submitted_at, p.created_at) < coalesce(o.submitted_at, o.created_at))
+  or exists (select 1 from book_doc d where d.customer_id = o.customer_id and d.kind = 'invoice' and d.zoho_id is not null
+    and d.status not in ('void', 'draft') and d.voided_at is null))`;
+
 /** What the system found on an order: lower prices, short stock, a customer to look at, money
  *  the customer owes. `money` is left out once the order has its own invoice. */
 function findingsOf(
@@ -457,20 +580,17 @@ function findingsOf(
     papers: PaperKind[];
     /** An order for one patient through a hospital or a doctor. */
     patientOrder?: boolean;
-    /** What the MedRep wrote on the order: Management reads it before approving. */
-    note?: string | null;
+    /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
+    returning?: boolean;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
 ): OrderFinding[] {
   const found: OrderFinding[] = [];
-  const note = customer.note?.trim();
-  if (note)
-    found.push({
-      kind: "note",
-      short: "MedRep's note",
-      decide: `read the MedRep's note: "${note.length > 80 ? `${note.slice(0, 80)}…` : note}"`,
-      text: `The MedRep wrote: ${note}`,
-    });
+  // The order form's "Customer remarks" (needed on every order: what the customer asked, anything
+  // Management should know) is no finding (29 Nov, R5: every MedRep order read "MedRep's note" on
+  // Medicines & price, so none was ever "nothing found"): the cards and the order's page show the
+  // remarks as they are. The form has no other note to Management; its answer to a send-back is the
+  // order's reply, said on the card ("Sent again: …").
   // Stock is counted per medicine: a paid line and its free line come off the same shelf.
   const wanted = new Map<number, number>();
   for (const item of items) wanted.set(item.medicineId, (wanted.get(item.medicineId) ?? 0) + item.qty);
@@ -604,12 +724,21 @@ function findingsOf(
       decide: `${cold.join(", ")} kept cold: add the styro box and its price`,
       text: `${cold.join(", ")} must be kept cold: no styro box on the order yet. Add the box and what the cold chain costs.`,
     });
+  // What it means is "not checked yet" (29 Nov, the full check: a returning patient's order read
+  // "New customer", while "New customers" counts a first invoiced order, decision 7): said so;
+  // only a customer who never bought before is also called new.
   if (customer.review === "to_review")
     found.push({
       kind: "customer",
-      short: "New customer",
-      decide: "a new customer, details not checked yet",
-      text: "New customer: Management hasn't checked its details yet",
+      // Says whose check it is (1 Dec, the order walk: "Prescription · ID · Not checked yet" read
+      // as if the papers were waiting after they were checked).
+      short: "Customer not checked",
+      decide: customer.returning
+        ? "the customer's details, not checked yet"
+        : "a new customer, details not checked yet",
+      text: customer.returning
+        ? "Not checked yet: Management hasn't checked this customer's details"
+        : "New customer: Management hasn't checked its details yet",
     });
   if (customer.licenceExpired)
     found.push({
@@ -661,10 +790,9 @@ async function findingsOfOrder(db: Runner, orderId: number) {
     gl: boolean;
     leadId: number | null;
     patientOrder: boolean;
-    note: string | null;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", o.note,
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder",
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
@@ -684,8 +812,6 @@ async function findingsOfOrder(db: Runner, orderId: number) {
       terms: order.terms,
       papers: papers.get(orderId) ?? [],
       patientOrder: order.patientOrder,
-      // An Online case's order carries the case's label as its note, not anyone's words.
-      note: order.leadId ? null : order.note,
     },
     { owes: money.get(order.customerId), creditLimit: order.creditLimit, total: order.total },
   );
@@ -775,8 +901,6 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         terms,
         papers: papers.get(row.id) ?? [],
         patientOrder: row.patientOrder,
-        // An Online case's order carries the case's label as its note, not anyone's words.
-        note: leadId ? null : row.note,
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
     );
@@ -793,12 +917,22 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
   });
 }
 
-type CardRow = Omit<OrderCard, "statusLabel" | "lines" | "items" | "findings" | "step" | "next"> & {
+type CardRow = Omit<OrderCard, "statusLabel" | "lines" | "items" | "findings" | "step" | "next" | "hq" | "missingPapers"> & {
+  /** The territory of the seat it was placed from (none for a lead's seat), for its HQ. */
+  seatArea: string | null;
   review: string;
   licenceExpired: boolean;
   creditLimit: number | null;
   leadId: number | null;
   gl: boolean;
+  /** Why a prescription Division's order has none (the order form's words). */
+  noRxReason: string | null;
+  /** The customer's own lasting papers (an ID, a business's permits), as the order's page counts them. */
+  customerPapers: CustomerPaperKind[];
+  /** A medicine on it needs a prescription. */
+  rx: boolean;
+  /** The customer bought before: not a new customer. */
+  returning: boolean;
 };
 
 /** An order's Online case (alias `o`), and whether it rides on a guarantee letter. */
@@ -827,7 +961,20 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
   c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
   o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.rider,
-  coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns}`;
+  coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns},
+  -- The licence "Customer & papers" names, as the order's page does (29 Nov).
+  c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires",
+  (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea",
+  -- The doctor named on it and where it came from: a referral's card names who sent the patient (29 Nov).
+  (select dr.name from customer dr where dr.id = o.doctor_id) as doctor, o.source,
+  -- What the order's page reads its papers from (29 Nov, the full check: the cards said "4 of 4 fine"
+  -- and "Papers on file" where the page said "No Prescription"): the same paper list, worked out below.
+  o.no_rx_reason as "noRxReason",
+  (select coalesce(array_agg(distinct f.kind), '{}') from customer_file f where f.customer_id = c.id and f.active) as "customerPapers",
+  exists (select 1 from order_item i join medicine m on m.id = i.medicine_id where i.order_id = o.id and m.rx) as rx,
+  -- Delivered and paid is complete (the order's page and its road); delivered alone isn't.
+  exists (select 1 from invoice i where i.order_id = o.id and i.status = 'paid') as paid,
+  ${returningSql} as returning`;
 
 const cardFrom = sql`from sales_order o ${rowJoins}
   left join channel ch on ch.id = o.channel_id
@@ -845,7 +992,20 @@ function viewerOf(me: Me, desk?: Desk): Viewer {
 }
 
 /** What happens to an order next, worded for who reads it. */
-function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[]): string {
+function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[], me: Me, looks: string[] = []): string {
+  // Sent back to its seller: "you" only for the seller; anyone else reads whose it is (29 Nov, the
+  // re-check: Javed read "Sent back to you … Fix it" on his people's orders).
+  if (row.status === "draft" && row.medrepId !== me.id) {
+    const why = row.flagReason ? `: ${row.flagReason.replace(/[.\s]+$/, "")}` : "";
+    return `Sent back to ${row.medrep}${why}. They fix it and place it again.`;
+  }
+  // Waiting for Management, read by anyone who doesn't decide it (the CEO, Finance and Dispatch on
+  // All orders): what Management looks at, as the order's page says it (29 Nov, the re-check:
+  // "Nothing found: approve" under "No Prescription · No payment proof").
+  if (row.status === "pending_approval" && (viewer === "other" || viewer === "finance" || viewer === "dispatch"))
+    return looks.length
+      ? `Management looks at ${looks.join(" · ")}, then approves`
+      : "Waiting for Management to read it and approve";
   if (row.status === "on_hold" || row.status === "exception") {
     const by = holder(row);
     const fix =
@@ -889,17 +1049,21 @@ function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[]): strin
   if (viewer === "other") return row.status === "shipped" ? road : NEXT_OF[row.status];
   switch (row.status) {
     case "draft":
-      return `Sent back to you${row.flagReason ? `: ${row.flagReason}` : ""}. Fix it and place it again.`;
+      // One full stop after Management's words (29 Nov: "…send it again.. Fix it" read twice).
+      return `Sent back to you${row.flagReason ? `: ${row.flagReason.replace(/[.\s]+$/, "")}` : ""}. Fix it and place it again.`;
     case "pending_approval": {
       const who = row.approverName ?? "Management";
+      // Each finding in small letters, but a name keeps its capitals ("MedRep's note", 29 Nov: it read
+      // "medrep's note").
       return findings.length
-        ? `${who} is checking it: ${findings.map((finding) => finding.short.toLowerCase()).join(", ")}`
+        ? `${who} is checking it: ${findings.map((finding) => (/^[A-Z][a-z]+[A-Z]|^[A-Z]{2}/.test(finding.short) ? finding.short : finding.short.charAt(0).toLowerCase() + finding.short.slice(1))).join(", ")}`
         : `${who} is checking it`;
     }
     case "finance_check":
       return "Finance is checking the payment";
     case "ready_for_invoice":
-      return "Finance is making the invoice";
+      // The invoice is made when Management approves; Finance checks what is owed, then Dispatch (28 Nov).
+      return "Finance is checking it, then Dispatch";
     case "ready_for_dispatch":
       return "Dispatch is packing it";
     case "packing":
@@ -940,7 +1104,7 @@ async function toCards(
       : all;
   };
   return found.map((row) => {
-    const { review, licenceExpired, gl, ...shown } = row;
+    const { review, licenceExpired, gl, seatArea, noRxReason, customerPapers, rx, returning, ...shown } = row;
     const { heldFrom, creditLimit } = row;
     const own = items.filter((item) => item.orderId === row.id);
     const onFile = papers.get(row.id) ?? [];
@@ -952,6 +1116,31 @@ async function toCards(
       atFinance ||
       (row.status === "on_hold" &&
         (!heldFrom || heldFrom === "pending_approval" || FINANCE_STATUSES.includes(heldFrom)));
+    // The papers its page says are missing, by the very list the page reads (paperList): the card
+    // says what the page says (29 Nov, the full check), at every step, a delivered order's too (the
+    // re-check: delivered patients' orders with no ID read "All fine" on All orders while their pages
+    // said "No Patient's ID"). The slip and the delivery receipt are the money's and Dispatch's, said
+    // on their own steps; a cancelled order has nothing to send.
+    const list = paperList(
+      {
+        kind: row.customerKind,
+        terms: row.paymentTerms,
+        days: row.paymentDays,
+        patient: row.customerKind === "patient" || row.patientOrder,
+        rx,
+        source: row.source ?? null,
+        type: row.orderType,
+        division: row.division,
+        noRxReason,
+      },
+      onFile,
+      lastingPapersOf(row.customerKind, customerPapers ?? []),
+    );
+    const missingPapers = row.status !== "cancelled"
+      ? list
+          .filter((paper) => paper.needed && !paper.onFile && paper.kind !== "payment_proof" && paper.kind !== "dr")
+          .map((paper) => paper.label)
+      : [];
     const found = before
       ? findingsOf(
           own,
@@ -962,8 +1151,7 @@ async function toCards(
             terms: row.paymentTerms,
             papers: onFile,
             patientOrder: row.patientOrder,
-            // An Online case's order carries the case's label as its note, not anyone's words.
-            note: row.leadId ? null : row.note,
+            returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
         )
@@ -975,8 +1163,28 @@ async function toCards(
       ? all.filter((finding) => MONEY_FINDINGS.includes(finding.kind))
       : all;
     const flagged = row.status === "on_hold" || row.status === "exception";
+    // What Management looks at on an order waiting for it, check by check as the order's page says
+    // it ("Management looks at no Prescription · below hospital price, then approves"): what the papers
+    // lack (or the papers to read), the price, the stock, the customer. The payment proof is Finance's.
+    const first = (kinds: OrderFinding["kind"][]) => found.find((finding) => kinds.includes(finding.kind))?.short ?? null;
+    const unread = onFile.some((kind) => kind !== "payment_proof" && kind !== "dr") && !row.papersCheckedAt;
+    const looks =
+      row.status === "pending_approval"
+        ? [
+            missingPapers.length ? `No ${missingPapers.join(", ")}` : (first(["rx"]) ?? (unread ? "the papers" : null)),
+            first(["price"]),
+            first(["stock"]),
+            first(["customer", "licence", "owes", "credit"]),
+          ]
+            .filter((note): note is string => Boolean(note))
+            .map((note) =>
+              /^[A-Z][a-z]+[A-Z]|^[A-Z]{2}/.test(note) ? note : note.charAt(0).toLowerCase() + note.slice(1),
+            )
+        : [];
     return {
       ...labelled(shown),
+      // The HQ it was placed from, before the seller's name on every desk (Aryan's phase 5, PLAN 268).
+      hq: seatArea ? hqOf(seatArea, row.medrep) : null,
       lines: own
         .map(
           (item) =>
@@ -996,10 +1204,47 @@ async function toCards(
       })),
       findings,
       papers: onFile,
+      missingPapers,
+      // What "Customer & papers" names on Management's card, as the order's page names it (29 Nov):
+      // the papers it needs, their BIR 2303 on file, what they owed before this order.
+      neededPapers: list
+        .filter((paper) => paper.needed && paper.kind !== "payment_proof" && paper.kind !== "dr")
+        .map((paper) => ({ kind: paper.kind, label: paper.label })),
+      birOnFile: list.some((paper) => paper.kind === "bir_2303" && paper.onFile),
+      owedBefore: owedBefore(row)?.owed ?? 0,
       step: flagged ? STEP_OF[heldFrom ?? "pending_approval"] : STEP_OF[row.status],
-      next: nextLine(viewer, row, findings),
+      next: nextLine(viewer, row, findings, me, looks),
     };
   });
+}
+
+/** Finance's "Send on the N with nothing found" (29 Nov, R5: it took 2MG-500081, whose card said
+ *  "3 of 4 fine · Papers: No Prescription", the screen reading only the order's own findings): an
+ *  order goes on with the others only when its card has nothing on any of Finance's four checks,
+ *  read as the card reads them (the money's findings, and the papers its page says are missing).
+ *  One with something found is refused: Finance opens it and sends it on by itself (its card's or
+ *  page's "Check & send to Dispatch"). An order no longer at Finance's credit check is left to the
+ *  invoice's own refusal. */
+export async function refuseIfFoundAtFinance(db: Database, me: Me, orderId: number): Promise<void> {
+  allow(me, FINANCE_ROLES, "send orders on together");
+  const found = await rows<CardRow>(
+    db,
+    sql`${team(me)} select ${cardColumns} ${cardFrom} where o.id = ${orderId} and ${seen(me)}`,
+  );
+  if (!found[0]) throw new Refusal(404, "not_found", "That order doesn't exist.");
+  if (found[0].status !== "ready_for_invoice") return;
+  const [card] = await toCards(db, me, found, "finance");
+  if (!card) return;
+  const marks = [
+    ...card.findings.map((finding) => finding.short),
+    ...(card.missingPapers.length ? [`No ${card.missingPapers.join(", ")}`] : []),
+  ];
+  if (marks.length)
+    throw new Refusal(
+      409,
+      "not_now",
+      `${card.code} has something found (${marks.join(" · ")}): it doesn't go on with the others. Open it, look, and send it on by itself.`,
+    );
 }
 
 /** Management's board: the orders of one tab as cards, and how many each tab holds. */
@@ -1019,7 +1264,6 @@ export async function orderBoard(
     shown?: number;
   },
 ): Promise<OrderBoard> {
-  const limit = Math.min(600, 60 + Math.max(0, Math.floor(filter.shown ?? 0)));
   const asked: Desk | undefined =
     filter.desk === "finance" || filter.desk === "dispatch" || filter.desk === "management"
       ? filter.desk
@@ -1043,6 +1287,13 @@ export async function orderBoard(
   const status = STATUSES.includes(filter.status as OrderStatus)
     ? (filter.status as OrderStatus)
     : null;
+  // Management's and Finance's Needs you comes whole (up to 600 at once): the screen counts each of
+  // its check filters ("Medicines & price", "Papers"…) from these cards, so a filter's figure is
+  // every order's and its list is all of them (29 Nov, R5: "Medicines & price 4" read "4 of 5" with
+  // a "Load more · 1 more" that loaded nothing). Every other list comes 60 at a time, Load more
+  // asking for the next ones.
+  const whole = (desk === "management" || desk === "finance") && tab === "needs" && !status;
+  const limit = whole ? 600 : Math.min(600, 60 + Math.max(0, Math.floor(filter.shown ?? 0)));
   const today = sql`(now() at time zone 'Asia/Manila')::date`;
   const narrowed: SQL[] = [seen(me)];
   // The sheet's channel as the board shows it; an old link's first-channel code still works.
@@ -1067,10 +1318,17 @@ export async function orderBoard(
       ? sql` and not (o.status = 'pending_approval' and ${approverSql} is not null and ${approverSql} <> ${me.id})
           and ${inApprovalScopeSql(me)}`
       : sql``;
+  // All orders and Open now are every order of theirs, whoever decides it (not narrowed as a desk's
+  // own piles are).
+  // Stuck over 2 days too: every order of theirs stuck, as its menu link counts them.
   const inTab = (key: BoardTab): SQL =>
-    key === "all" ? inTabOf(key) : sql`(${inTabOf(key)})${notMine}`;
+    key === "all" || key === "open" || key === "stuck" ? inTabOf(key) : sql`(${inTabOf(key)})${notMine}`;
   const inTabOf = (key: BoardTab): SQL =>
-    // Dispatch's holds are the warehouse's own: held by Dispatch, or stopped at one of its steps.
+    // Open now: the very rule of My orders' "Open now" (MY_STAGES.open), so the CEO's "Orders right
+    // now" opens what it counts, as Javed's does (29 Nov, the re-check).
+    key === "open"
+      ? MY_STAGES.open
+      : // Dispatch's holds are the warehouse's own: held by Dispatch, or stopped at one of its steps.
     desk === "dispatch" && key === "hold"
       ? sql`o.status in ('on_hold', 'exception') and (o.held_role = 'dispatch' or o.held_from in ('ready_for_dispatch', 'packing', 'shipped'))`
       : // Finance's holds are its own too: held by Finance, or stopped at one of its steps.
@@ -1082,7 +1340,13 @@ export async function orderBoard(
                 and (e.at at time zone 'Asia/Manila')::date = ${today})`
             : sql`o.approved_at is not null and (o.approved_at at time zone 'Asia/Manila')::date = ${today}`
           : key === "done"
-          ? sql`o.status = 'completed' and o.delivered_on = ${today}::date`
+          ? // All orders' Delivered is every delivered order; a desk's own Delivered is today's (29 Nov).
+            desk === "management"
+            ? sql`o.status = 'completed'`
+            : sql`o.status = 'completed' and o.delivered_on = ${today}::date`
+          : key === "stuck"
+          ? // The Stuck over 2 days link's rule (the orders list's `stuck`), as a tab of All orders (29 Nov).
+            sql`o.status not in (${list(NEVER_STUCK)}) and ${stuckNow()}`
           : key === "sent"
             ? sql`o.status = 'draft' and o.sent_back_at is not null`
             : key === "to_ship"
@@ -1094,14 +1358,20 @@ export async function orderBoard(
 
   const picked = status ? sql`o.status = ${status}` : inTab(tab);
   const [counts, statusCounts, found, choices, byRep] = await Promise.all([
-    rows<Partial<Record<BoardTab, number>>>(
+    rows<Partial<Record<BoardTab, number>> & { boardPrepaid: number; boardSum: number }>(
       db,
       sql`${team(me)} select ${sql.join(
         keys.map(
           (key) => sql`count(*) filter (where ${inTab(key)})::int as ${sql.raw(`"${key}"`)}`,
         ),
         sql`, `,
-      )} ${from} where ${scope}`,
+      )},
+        -- The list shown (the tab or step picked, every filter): how many of it are paid in advance
+        -- (Finance's "Paid in advance" chip, once its Prepaid orders page) and its money, for the
+        -- queue's one summary line (29 Nov, Finance rebuilt).
+        count(*) filter (where ${picked} and o.payment_terms = 'advance')::int as "boardPrepaid",
+        coalesce(sum(o.total) filter (where ${picked}), 0)::float8 as "boardSum"
+        ${from} where ${scope}`,
     ),
     rows<{ status: OrderStatus; n: number }>(
       db,
@@ -1120,8 +1390,9 @@ export async function orderBoard(
     ),
     rows<{ channel: string | null; id: number; name: string }>(
       db,
+      // The sellers to pick from, the Admin left out (29 Nov, the review), as the orders' list does.
       sql`${team(me)} select distinct ch.code as channel, rep.id::int as id, rep.name
-        from sales_order o ${rowJoins} left join channel ch on ch.id = o.channel_id where ${seen(me)}`,
+        from sales_order o ${rowJoins} left join channel ch on ch.id = o.channel_id where ${seen(me)} and rep.role <> 'admin'`,
     ),
     rows<BoardRep>(
       db,
@@ -1135,11 +1406,14 @@ export async function orderBoard(
         order by count(*) desc, sum(o.total) desc, rep.name`,
     ),
   ]);
+  const { boardPrepaid = 0, boardSum = 0, ...tabCounts } = counts[0] ?? { boardPrepaid: 0, boardSum: 0 };
   return {
     desk,
     tab,
     status,
-    counts: counts[0] ?? {},
+    counts: tabCounts,
+    prepaid: boardPrepaid,
+    sum: Math.round(boardSum),
     byStatus: Object.fromEntries(statusCounts.map((row) => [row.status, row.n])),
     cards: await toCards(db, me, found, desk === "management" ? viewerOf(me) : desk),
     // Every channel, in the company's order (Aryan, 19 Nov: the list showed only the channels with
@@ -1151,6 +1425,8 @@ export async function orderBoard(
     ].sort((x, y) => x.name.localeCompare(y.name)),
     byRep,
     can: orderCan(me),
+    // Finance's Home: the advance payments waiting for its money check, each opening its order (29 Nov).
+    advance: desk === "finance" ? await advanceToCheck(db) : null,
   };
 }
 
@@ -1161,27 +1437,81 @@ const MY_STAGES: Record<Exclude<MyOrderStage, "all">, SQL> = {
   dispatch: sql`o.status in ('ready_for_dispatch', 'packing', 'shipped')`,
   held: sql`o.status in ('on_hold', 'exception')`,
   delivered: sql`o.status = 'completed' and date_trunc('month', o.delivered_on) = date_trunc('month', (now() at time zone 'Asia/Manila')::date)`,
+  // The Home's Cancelled tile opens these (28 Nov, PLAN 31; it opened every order).
+  cancelled: sql`o.status = 'cancelled'`,
+  // Every order still open: not delivered, cancelled or returned (28 Nov, Aryan's "Yes, start": a
+  // lead's "Open now" tab). The statuses the Home's "Orders right now" counts open (its desks, on
+  // hold, sent back), so the tab's count is the Home's.
+  open: sql`(o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped', 'on_hold', 'exception')
+    or (o.status = 'draft' and o.sent_back_at is not null))`,
 };
 
 /** A person's own orders (a team lead's: the team's), where they stand, and this month's sales. */
 export async function myOrders(
   db: Database,
   me: Me,
-  filter: { stage?: string; page?: number; seat?: number; division?: string },
+  filter: { stage?: string; page?: number; seat?: number; person?: number; division?: string; from?: string; to?: string; statuses?: string; own?: boolean; cod?: boolean },
 ): Promise<MyOrders> {
   const stage: MyOrderStage =
     filter.stage && filter.stage in MY_STAGES ? (filter.stage as MyOrderStage) : "all";
   const page = Math.max(1, Math.floor(filter.page ?? 1) || 1);
   const pageSize = 20;
+  // An Online desk agent's own orders are the ones she sold (credited to her seat), as her Home
+  // counts them (29 Nov, the full check: Mary Jane's "All 7" held Rachelle's 500056 and 500070
+  // beside her Home's 5). The desk's other orders, every case's, which she may open, are the desk's
+  // own tab (the order list, /api/orders), never counted as hers.
+  const reader = me.role === "online" && !me.unit ? sql`${seen(me)} and ${ownOrderSql(me)}` : seen(me);
   // One seat of the team (a lead's person page): everything below reads only its orders.
-  const scope = filter.seat ? sql`${seen(me)} and o.seat_id = ${filter.seat}` : seen(me);
+  const seatScope = filter.seat ? sql`${reader} and o.seat_id = ${filter.seat}` : reader;
+  // One person of the team (28 Nov, the walk: Team today → Marwin → his orders opened all eight of
+  // the business): only the orders they sold, the counts and the Divisions too. Still within what
+  // the reader may see.
+  const scope = filter.person ? sql`${seatScope} and o.medrep_id = ${filter.person}` : seatScope;
   // One Division picked (the split by Division on top): the list and its counts read only it.
   const division = divisionOf(filter.division);
-  const scoped = division ? sql`${scope} and o.division = ${division}` : scope;
-  const where = stage === "all" ? scoped : sql`${scoped} and ${MY_STAGES[stage]}`;
+  // The days the orders were placed, when a Home's figure opens them (28 Nov, review: a tile counted
+  // the day's orders and opened every order): the counts and the list read only those days.
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  const from = DAY.test(filter.from ?? "") ? (filter.from as string) : null;
+  const to = DAY.test(filter.to ?? "") ? (filter.to as string) : null;
+  const placedOn = sql`(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila')::date`;
+  // The statuses a Home's figure counted (Pending validation: Management or Finance), else the tab's.
+  const statuses = (filter.statuses ?? "")
+    .split(",")
+    .map((one) => one.trim())
+    .filter((one): one is OrderStatus => one in STATUS_LABEL);
+  // The list's own narrowing, on a scope: with the one person picked (the list and its tabs), and
+  // without (28 Nov: the "Whose" pick's counts, each what picking that person shows).
+  const narrowed = (base: SQL) => {
+    // Only the orders they sold or placed themselves, as a B2C CHC's Home counts "My orders now" (the
+    // Online desk otherwise works every case's order, 28 Nov, Codex's review).
+    const ownScope = filter.own ? sql`${base} and ${ownOrderSql(me)}` : base;
+    const byDivisionScope = division ? sql`${ownScope} and o.division = ${division}` : ownScope;
+    // Cash on delivery on its way, as Collections' "On delivery" line counts it (28 Nov): an open
+    // cash-on-delivery invoice on an order not delivered yet.
+    const codScope = filter.cod
+      ? sql`${byDivisionScope} and o.status <> 'completed' and exists (select 1 from invoice i where i.order_id = o.id
+          and i.status = 'open' and i.total > i.paid and i.terms = 'cod')`
+      : byDivisionScope;
+    const inDays =
+      from || to
+        ? sql`${codScope} ${from ? sql`and ${placedOn} >= ${from}::date` : sql``} ${to ? sql`and ${placedOn} <= ${to}::date` : sql``}`
+        : codScope;
+    const listed = filter.statuses === "placed"
+      ? sql`${inDays} and o.status <> 'draft'`
+      : statuses.length
+      ? sql`${inDays} and o.status in (${sql.join(statuses.map((one) => sql`${one}`), sql`, `)})`
+      : stage === "all"
+        ? inDays
+        : sql`${inDays} and ${MY_STAGES[stage]}`;
+    return { scoped: inDays, where: listed };
+  };
+  const { scoped, where } = narrowed(scope);
+  // A lead's or head's whole list (not one seat's): each person's count for the "Whose" pick.
+  const leads = (me.role === "team_lead" || me.role === "manager") && !filter.seat;
   const thisMonth = sql`date_trunc('month', o.created_at at time zone 'Asia/Manila') = date_trunc('month', now() at time zone 'Asia/Manila')`;
   const placed = sql`o.status not in ('draft', 'cancelled')`;
-  const [counts, held, sales, found, byDivision] = await Promise.all([
+  const [counts, held, sales, found, byDivision, listed, byPerson] = await Promise.all([
     rows<Record<MyOrderStage, number>>(
       db,
       sql`${team(me)} select count(*)::int as "all",
@@ -1190,7 +1520,9 @@ export async function myOrders(
           count(*) filter (where ${MY_STAGES.finance})::int as finance,
           count(*) filter (where ${MY_STAGES.dispatch})::int as dispatch,
           count(*) filter (where ${MY_STAGES.held})::int as held,
-          count(*) filter (where ${MY_STAGES.delivered})::int as delivered
+          count(*) filter (where ${MY_STAGES.delivered})::int as delivered,
+          count(*) filter (where ${MY_STAGES.cancelled})::int as cancelled,
+          count(*) filter (where ${MY_STAGES.open})::int as open
         from sales_order o where ${scoped}`,
     ),
     rows<MyOrders["held"][number]>(
@@ -1227,7 +1559,33 @@ export async function myOrders(
       sql`${team(me)} select coalesce(o.division, 'No Division') as division, count(*)::int as orders, coalesce(sum(o.total), 0)::float8 as value
         from sales_order o where ${scope} and ${placed} and ${thisMonth} group by 1 order by 3 desc, 1`,
     ),
+    // What the list itself holds when a Home's statuses opened it (28 Nov, the Home's "Orders right
+    // now": Management 3 opened a bar that said the whole tab's 8).
+    filter.statuses
+      ? rows<{ n: number }>(db, sql`${team(me)} select count(*)::int as n from sales_order o where ${where}`)
+      : Promise.resolve(null),
+    // Whose orders the list holds (28 Nov, the "Whose" pick beside the Divisions): each seller's count
+    // in the list as it stands (its tab, Division, days), not narrowed to the one person, so each
+    // count is what picking them shows.
+    leads
+      ? rows<MyOrders["byPerson"][number]>(
+          db,
+          sql`${team(me)} select o.medrep_id::int as id, p.name, count(*)::int as orders
+            from sales_order o join person p on p.id = o.medrep_id where ${narrowed(seatScope).where}
+            group by o.medrep_id, p.name order by count(*) desc, p.name`,
+        )
+      : Promise.resolve([]),
   ]);
+  // The one person picked stays in the pick at 0 (none in this tab), so the pick says whose list it
+  // is and can be undone: someone of the reader's team, or whose orders the reader sees.
+  const pickedPerson =
+    leads && filter.person && !byPerson.some((one) => one.id === filter.person)
+      ? await rows<MyOrders["byPerson"][number]>(
+          db,
+          sql`${team(me)} select p.id::int as id, p.name, 0 as orders from person p where p.id = ${filter.person}
+            and (p.id in (select id from team) or exists (select 1 from sales_order o where o.medrep_id = p.id and ${seatScope}))`,
+        )
+      : [];
   const counted = counts[0] ?? {
     all: 0,
     sent_back: 0,
@@ -1236,6 +1594,8 @@ export async function myOrders(
     dispatch: 0,
     held: 0,
     delivered: 0,
+    cancelled: 0,
+    open: 0,
   };
   return {
     stage,
@@ -1253,8 +1613,9 @@ export async function myOrders(
     },
     byDivision,
     division,
+    byPerson: [...byPerson, ...pickedPerson],
     cards: await toCards(db, me, found),
-    total: counted[stage],
+    total: listed ? (listed[0]?.n ?? 0) : counted[stage],
     page,
     pageSize,
   };
@@ -1277,7 +1638,7 @@ async function warehouseFill(db: Runner, orderId: number): Promise<OrderDetail["
           select medicine_id, sum(qty)::int as qty from order_item where order_id = ${orderId} group by 1
         )
         select w.id::int as id, w.name, w.is_default as "isDefault",
-          m.name || coalesce(' ' || m.strength, '') as medicine, n.qty as need,
+          medicine_label(m.name, m.strength) as medicine, n.qty as need,
           greatest(0,
             coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
               where s.warehouse_id = w.id and b.medicine_id = n.medicine_id and s.qty > 0
@@ -1307,9 +1668,17 @@ async function warehouseFill(db: Runner, orderId: number): Promise<OrderDetail["
   return [...out.values()];
 }
 
+/** Who did a step of an order, as its timeline names them: the guarantee-letter desk is PAP, not a
+ *  MedRep (28 Nov, the walk: a letter's order read "Fhaye Norella (MedRep)"), as the seat words
+ *  name the PAP officer's desk. */
+const roleWord = (role: Role, channel: string | null): string =>
+  role === "medrep" && channel === "PAP" ? "PAP" : ROLE_LABEL[role];
+
 export async function orderDetail(db: Database, me: Me, id: number): Promise<OrderDetail> {
   const [order] = await rows<
-    Omit<OrderDetail["order"], "statusLabel" | "invoiceFromLabel"> & {
+    Omit<OrderDetail["order"], "statusLabel" | "invoiceFromLabel" | "hq"> & {
+      /** The territory of the seat it was placed from (none for a lead's seat), for its HQ. */
+      seatArea: string | null;
       raisedById: number;
       medrepId: number;
       licenceExpired: boolean;
@@ -1320,16 +1689,20 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       restorable: boolean;
       paidIn: boolean;
       team: boolean;
+      /** Management has acted on it (decision 13: no withdrawing then). */
+      acted: boolean;
       waitingSince: string | null;
       waitingBy: string | null;
       licenceOwner: string | null;
       ltoType: string | null;
       licenceIssued: string | null;
       customerPapers: CustomerPaperKind[];
+      /** The customer bought before: not a new customer (29 Nov). */
+      returning: boolean;
     }
   >(
     db,
-    sql`${team(me)} select ${rowColumns}, ${caseColumns}, c.kind as "customerKind", c.city as "customerCity", c.review as "customerReview",
+    sql`${team(me)} select ${rowColumns}, ${caseColumns}, ${returningSql} as returning, c.kind as "customerKind", c.code as "customerCode", c.city as "customerCity", c.review as "customerReview",
         -- Who the customer is, for Management's check of a new one (23 Nov): its phone, who added it and when.
         c.phone as "customerPhone", (select ap.name from person ap where ap.id = c.added_by) as "customerAddedBy",
         to_char(c.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "customerAddedOn",
@@ -1347,12 +1720,13 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
             and o.status in ('on_hold', 'exception')
             and f.hold_event_id = (select max(g.hold_event_id) from order_file g where g.order_id = o.id and g.active))
           as "holdProofs",
-        raiser.name as "raisedBy", o.raised_by::int as "raisedById", o.medrep_id::int as "medrepId",
+        raiser.name as "raisedBy", o.raised_by::int as "raisedById", o.medrep_id::int as "medrepId", rep.role as "sellerRole",
         case when o.sold_as like '%@%' then o.sold_as else o.sold_as || '@' || ${loginDomain()} end as "soldAs", o.covered,
+        (select sa.name from seat ss join area sa on sa.id = ss.area_id where ss.id = o.seat_id and not ss.lead) as "seatArea",
         ${SHOWN_CHANNEL} as channel, a.name as area,
         o.payment_terms as "paymentTerms", o.payment_days::int as "paymentDays",
         o.delivery_address as "deliveryAddress", o.receiver, o.receiver_phone as "receiverPhone", o.note,
-        o.customer_po as "customerPo", o.invoice_from as "invoiceFrom", o.doctor_id::int as "doctorId", doc.name as doctor,
+        o.customer_po as "customerPo", o.invoice_from as "invoiceFrom", o.doctor_id::int as "doctorId", doc.name as doctor, o.doctor_area_id::int as "doctorAreaId",
         ${day("o.expected_on")} as "expectedOn", o.warehouse_id::int as "warehouseId", w.name as warehouse,
         o.held_from as "heldFrom", ${iso("o.submitted_at")} as "submittedAt", ${iso("o.approved_at")} as "approvedAt",
         approver.name as "approvedBy", c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
@@ -1369,7 +1743,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           from lead gc where gc.order_id = o.id and gc.road = 'gl' order by gc.id desc limit 1) as "glClaim",
         o.gl_number as "glNumber", o.gl_amount::int as "glAmount", (select gp.name from person gp where gp.id = o.gl_set_by) as "glSetBy",
         ${restorableSql} as restorable, ${paidInSql} as "paidIn", ${iso("o.waiting_stock_at")} as "waitingSince",
-        (select wp.name from person wp where wp.id = o.waiting_stock_by) as "waitingBy"
+        (select wp.name from person wp where wp.id = o.waiting_stock_by) as "waitingBy", ${actedSql} as acted
       from sales_order o ${rowJoins}
       join person raiser on raiser.id = o.raised_by
       left join channel ch on ch.id = o.channel_id
@@ -1393,10 +1767,12 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       message: string;
       by: string;
       role: Role;
+      channel: string | null;
       at: string;
     }>(
       db,
-      sql`select e.id::int as id, e.kind, e.stage, e.message, p.name as by, p.role, ${iso("e.at")} as at
+      sql`select e.id::int as id, e.kind, e.stage, e.message, p.name as by, p.role,
+          (select ch.code from channel ch where ch.id = p.channel_id) as channel, ${iso("e.at")} as at
         from order_event e join person p on p.id = e.by_person
         where e.order_id = ${id} order by e.at, e.id`,
     ),
@@ -1411,7 +1787,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     moneyOf(db, [order.customerId], id),
     rows<OrderPick>(
       db,
-      sql`select p.id::int as id, p.order_item_id::int as "itemId", m.name || coalesce(' ' || m.strength, '') as medicine,
+      sql`select p.id::int as id, p.order_item_id::int as "itemId", medicine_label(m.name, m.strength) as medicine,
           p.batch_id::int as "batchId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn", w.name as warehouse,
           p.qty::int as qty, m.pack_size::int as "packSize"
         from order_pick p join batch b on b.id = p.batch_id join medicine m on m.id = b.medicine_id join warehouse w on w.id = p.warehouse_id
@@ -1419,18 +1795,22 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     ),
     rows<{ status: OrderStatus; enteredAt: string; leftAt: string | null; minutes: number }>(
       db,
+      // A desk's time in office hours, the road's on the clock: Speed's rule, which the Homes count
+      // with too (29 Nov, the full check: 2MG-500043 read "waiting 5h" on a Sunday).
       sql`select s.status, ${iso("s.entered_at")} as "enteredAt", ${iso("s.left_at")} as "leftAt",
-          round(extract(epoch from (coalesce(s.left_at, now()) - s.entered_at)) / 60)::int as minutes
+          round(${passMinutes(sql`s.status`, sql`s.entered_at`, sql`coalesce(s.left_at, now())`)})::int as minutes
         from order_step s where s.order_id = ${id} order by s.entered_at, s.id`,
     ),
-    rows<Omit<OrderVersion, "kindLabel" | "byRole"> & { role: Role | null }>(
+    rows<Omit<OrderVersion, "kindLabel" | "byRole"> & { role: Role | null; channel: string | null }>(
       db,
-      sql`select v.n, v.kind, p.name as by, p.role, ${iso("v.at")} as at, v.why, v.total::float8 as total, v.lines
+      sql`select v.n, v.kind, p.name as by, p.role, (select ch.code from channel ch where ch.id = p.channel_id) as channel,
+          ${iso("v.at")} as at, v.why, v.total::float8 as total, v.lines
         from order_version v left join person p on p.id = v.by_person
         where v.order_id = ${id} order by v.n`,
     ),
   ]);
   const {
+    seatArea,
     raisedById,
     medrepId,
     licenceExpired,
@@ -1441,12 +1821,14 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     restorable,
     paidIn,
     team: inTeam,
+    acted,
     waitingSince,
     waitingBy,
     licenceOwner,
     ltoType,
     licenceIssued,
     customerPapers,
+    returning,
     ...shown
   } = order;
   const onFile = [...new Set(papers.map((paper) => paper.kind))];
@@ -1461,6 +1843,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     approverId,
     restorable,
     team: inTeam,
+    acted,
     gl: order.type === "gl",
   };
   const can = orderActions(me, who);
@@ -1474,8 +1857,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       terms: order.paymentTerms,
       papers: onFile,
       patientOrder: order.patientOrder,
-      // An Online case's order carries the case's label as its note, not anyone's words.
-      note: order.leadId ? null : order.note,
+      returning,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
     // Management approved it, left out).
@@ -1491,6 +1873,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         ? { statusLabel: "Completed" }
         : {}),
       invoiceFromLabel: invoiceFromLabel(order.invoiceFrom),
+      // The HQ it was placed from, before the MedRep's name, as on the order cards (PLAN 268).
+      hq: seatArea ? hqOf(seatArea, order.medrep) : null,
       customerMissing: missingOf(
         {
           kind: order.customerKind,
@@ -1510,10 +1894,10 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       ORDER_MANAGE_ROLES.includes(me.role) && !["cancelled", "completed"].includes(order.status)
         ? await leadsUp(db, medrepId)
         : null,
-    versions: versions.map(({ role, ...version }) => ({
+    versions: versions.map(({ role, channel, ...version }) => ({
       ...version,
       kindLabel: VERSION_LABEL[version.kind],
-      byRole: role ? ROLE_LABEL[role] : null,
+      byRole: role ? roleWord(role, channel) : null,
     })),
     papers: papers.map((paper) => ({ ...paper, kindLabel: PAPER_LABEL[paper.kind] })),
     paperList: paperList(
@@ -1529,6 +1913,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         noRxReason: order.noRxReason,
       },
       onFile,
+      lastingPapersOf(order.customerKind, customerPapers),
     ),
     findings: found,
     // "Paid" counts only while the invoice is paid: a payment taken off un-pays it.
@@ -1540,7 +1925,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
           ? null
           : (events.findLast((event) => event.stage === stage.key)?.at ?? null),
     })),
-    events: events.map(({ role, ...event }) => ({ ...event, byRole: ROLE_LABEL[role] })),
+    // The completed line in today's words: "settled: ₱X let go" where a letter's rest was let go (29 Nov).
+    events: events.map(({ role, channel, ...event }) => ({ ...event, message: completedLineNow(event.message, money.invoice?.letGo ?? 0), byRole: roleWord(role, channel) })),
     steps: steps.map((step) => ({ ...step, label: STATUS_LABEL[step.status] })),
     warehouses: places,
     // The checks Management has approved one by one (19 Nov), with who and when.
@@ -1595,6 +1981,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         !(held && order.heldFrom === "finance_check"),
       waitStock: can.hold && (await shortLines(db, id)).length > 0,
       undoConfirm: orderCan(me).finance && Boolean(undoable),
+      // Only PAP writes a guarantee letter's number and amount (29 Nov, decision 12).
+      glLetter: order.type === "gl" && order.status !== "cancelled" && writesGl(me),
     },
   };
 }
@@ -1642,6 +2030,9 @@ async function checkedLines(
   keptRelief?: Map<number, KeptRelief>,
   /** The buyer's kind: the offers running for it (Buy X Take Y, a special price) apply. */
   buyer: CustomerKind | null = null,
+  /** A patient buys (their own order, or one for one patient through a hospital or a doctor): a
+   *  line is the patient's price, or another price with its reason (29 Nov, decision 11). */
+  patient = false,
 ) {
   if (input.items.length === 0)
     throw new Refusal(400, "invalid", "Add at least one medicine.", "items");
@@ -1775,6 +2166,35 @@ async function checkedLines(
         reason: best.why,
         free: false,
         relief: true,
+      };
+    }
+    // A patient's order takes the patient's price, or another price with its reason (Aryan, 29 Nov,
+    // decision 11: "why say the distributor price separately? We give the patient some other price:
+    // it goes in Other price, and only there a reason must be written"). The Distributor, Doctor,
+    // Hospital and Drugstore lists aren't a patient's: a line sent at one of them is read against
+    // the patient's price, as an other price, and needs its reason. A running promo or offer
+    // carries its own reason, as before.
+    if (patient && !["patient", "promo", "offer"].includes(item.priceKind)) {
+      const patientList = prices.find((row) => row.medicineId === item.medicineId && row.kind === "patient")?.amount;
+      const given = item.unitPrice ?? listPrice;
+      const other = patientList === undefined || given !== patientList;
+      if (other && !reason)
+        throw new Refusal(
+          400,
+          "invalid",
+          patientList === undefined
+            ? `${medicine.name} has no patient price: say why it is given at ${peso(given)} (Other price).`
+            : `${medicine.name}: a patient pays the patient's price, ${peso(patientList)}. For ${peso(given)}, use Other price and say why.`,
+          `items.${index}.reason`,
+        );
+      return {
+        ...item,
+        priceKind: patientList === undefined ? item.priceKind : "patient",
+        listPrice: patientList ?? listPrice,
+        unitPrice: given,
+        reason: other ? reason : null,
+        free: false,
+        relief: false,
       };
     }
     const unitPrice = item.unitPrice ?? listPrice;
@@ -1949,6 +2369,69 @@ export async function orderForList(
   };
 }
 
+/** What a new order for a customer starts with (29 Nov, the walk's flow ideas: the form asked again
+ *  what the last order said, about six presses, and its "Usual" terms read the customer's file while
+ *  the last order said cash on delivery): the customer's last order this person may see (its payment
+ *  terms, source, doctor and type), and the payment terms this person uses most, for the top of the
+ *  list. Only read: every one of them can be changed on the form. */
+export async function orderUsual(db: Database, me: Me, customerId: number | null): Promise<OrderUsual> {
+  const [last] = customerId
+    ? await rows<{
+        code: string;
+        placedOn: string;
+        paymentTerm: string | null;
+        terms: "advance" | "cod" | "days";
+        source: string | null;
+        type: OrderType | null;
+        doctorId: number | null;
+        doctorName: string | null;
+      }>(
+        db,
+        sql`${team(me)} select o.code, to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
+            o.payment_term as "paymentTerm", o.payment_terms as terms, o.source, o.order_type as type,
+            d.id::int as "doctorId", d.name as "doctorName"
+          from sales_order o left join customer d on d.id = o.doctor_id and d.kind = 'doctor' and d.active
+          where o.customer_id = ${customerId} and o.status not in ('draft', 'cancelled') and ${seen(me)}
+          order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1`,
+      )
+    : [];
+  const mine = await rows<{ term: string }>(
+    db,
+    sql`select o.payment_term as term from sales_order o
+      where (o.medrep_id = ${me.id} or o.raised_by = ${me.id}) and coalesce(o.payment_term, '') <> ''
+        and o.status not in ('draft', 'cancelled') and o.created_at > now() - interval '180 days'
+      group by o.payment_term order by count(*) desc, max(o.created_at) desc limit 4`,
+  );
+  // Read only by someone who may see the customer (anyone else: nothing to say).
+  const letter = customerId
+    ? await customerDetail(db, me, customerId).then(
+        ({ customer }) => letterTermsOnFile(customer),
+        () => null,
+      )
+    : null;
+  return {
+    last: last
+      ? {
+          code: last.code,
+          placedOn: last.placedOn,
+          paymentTerm: last.paymentTerm,
+          terms: last.terms,
+          source: last.source,
+          type: last.type,
+          doctor: last.doctorId && last.doctorName ? { id: last.doctorId, name: last.doctorName } : null,
+        }
+      : null,
+    myTerms: mine.map((row) => row.term),
+    letter,
+  };
+}
+
+/** A guarantee-letter patient whose file carries his letter's terms (some days, as a PAP case files
+ *  him; the customer's `letter`, customers/service.ts): his own plain order starts on cash on
+ *  delivery, not on the letter's terms (29 Nov, Aryan's answers). His way's words, or null. */
+export const letterTermsOnFile = (customer: { paymentTerms: PaymentTerms; letter?: string | null }): string | null =>
+  customer.paymentTerms === "days" ? (customer.letter ?? null) : null;
+
 /** Keeps the order's lines as they stand now as its next version (1 = as placed). */
 const VERSION_LABEL: Record<OrderVersion["kind"], string> = {
   placed: "Placed",
@@ -1967,13 +2450,16 @@ async function saveVersion(
     sql`insert into order_version (order_id, n, kind, by_person, why, lines, total)
       select ${orderId}, coalesce((select max(n) from order_version where order_id = ${orderId}), 0) + 1, ${kind}, ${me.id}, ${why},
         coalesce((select jsonb_agg(jsonb_build_object(
-            'medicineId', i.medicine_id, 'name', m.name || coalesce(' ' || m.strength, ''), 'qty', i.qty,
+            'medicineId', i.medicine_id, 'name', medicine_label(m.name, m.strength), 'qty', i.qty,
             'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price, 'reason', i.price_reason,
             'free', i.free, 'relief', i.relief) order by i.id)
           from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId}), '[]'::jsonb),
         (select total from sales_order where id = ${orderId})`,
   );
 }
+
+/** A referral without its doctor (28 Nov, PLAN 31). */
+const NAME_THE_DOCTOR = "Name the doctor who sent them: a referral order always names its doctor.";
 
 export async function placeOrder(
   db: Database,
@@ -1993,9 +2479,19 @@ export async function placeOrder(
     if (doctor?.kind !== "doctor")
       throw new Refusal(400, "invalid", "Pick a doctor from your doctors.", "doctorId");
   }
+  if (input.source === REFERRAL_SOURCE && !input.doctorId) throw new Refusal(400, "invalid", NAME_THE_DOCTOR, "doctorId");
 
+  // "Next refill" (29 Nov, decision 17): optional; a day from today, within a year, checked first.
+  const nextRefill = input.nextRefill?.on
+    ? { on: input.nextRefill.on, note: clean(input.nextRefill.note)?.slice(0, 200) ?? null }
+    : null;
+  if (nextRefill) checkRefillDay(nextRefill.on, "nextRefill.on");
   // A senior's or PWD's own order: its ID is typed on the form (a case's is on its papers).
   const relief = await checkedRelief(input, !options.reliefFromCase);
+  // A patient buys (their own order, or one for one patient through a hospital or a doctor): the
+  // patient's price, or another with its reason; the patients' offers (29 Nov, decision 11).
+  const patientPrices =
+    customer.kind === "patient" || (input.type ? isPatientType(input.type) : Boolean(input.patientOrder));
   const lines = await checkedLines(
     db,
     input,
@@ -2003,7 +2499,8 @@ export async function placeOrder(
     relief,
     Boolean(options.reliefFromCase),
     undefined,
-    customer.kind,
+    patientPrices ? "patient" : customer.kind,
+    patientPrices,
   );
   const division = divisionPicked(input.division);
   const deliveryFee = Math.max(0, Math.round(options.deliveryFee ?? 0));
@@ -2076,38 +2573,78 @@ export async function placeOrder(
         sql`select id::int as id from warehouse where active order by is_default desc, id limit 1`,
       )
     : [];
-  // The Payment Terms the MedRep agreed with the customer ("PDC 30"), else the customer's own.
+  // The Payment Terms the MedRep agreed with the customer ("PDC 30"), else the customer's own. A
+  // guarantee-letter patient's file carries his letter's terms (the agency pays, on its claim): his
+  // own plain order starts on cash on delivery (29 Nov, Aryan's answers), never on the letter's days.
   const paymentTerm = clean(input.paymentTerm);
+  const letterPatient =
+    !options.terms &&
+    !paymentTerm &&
+    type !== "gl" &&
+    letterTermsOnFile(customer) !== null;
   const terms =
     options.terms ??
     (paymentTerm
       ? termsOfLabel(paymentTerm)
-      : { terms: customer.paymentTerms, days: customer.paymentDays });
-  const [placer] = await rows<{ division: string | null; area: string | null; title: string | null; seatDivisions: string[] | null }>(
-    db,
-    // The division and area are the MedRep's whose order it is (a team lead ordering for Ryan
-    // books it under Ryan's channel and area), else the placer's own.
-    sql`select ch.division, a.name as area, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
-      from person p left join channel ch on ch.id = p.channel_id left join area a on a.id = p.area_id where p.id = ${holder?.id ?? me.id}`,
-  );
+      : letterPatient
+        ? { terms: "cod" as PaymentTerms, days: null }
+        : { terms: customer.paymentTerms, days: customer.paymentDays });
+  const personOf = async (personId: number) =>
+    (
+      await rows<{
+        name: string;
+        division: string | null;
+        channelCode: string | null;
+        channelId: number | null;
+        area: string | null;
+        areaId: number | null;
+        role: string;
+        title: string | null;
+        seatDivisions: string[] | null;
+      }>(
+        db,
+        // The division and area are the MedRep's whose order it is (a team lead ordering for Ryan
+        // books it under Ryan's channel and area), else the placer's own.
+        sql`select p.name, ch.division, ch.code as "channelCode", p.channel_id::int as "channelId", a.name as area,
+            p.area_id::int as "areaId", p.role, p.title, ${seatDivisionsSql(sql`p.id`, today)} as "seatDivisions"
+          from person p left join channel ch on ch.id = p.channel_id left join area a on a.id = p.area_id where p.id = ${personId}`,
+      )
+    )[0];
+  const taker = await personOf(holder?.id ?? me.id);
+  // The doctor's HQ (Aryan, 30 Nov: the HQ is the base): an order through a doctor counts for the
+  // person who holds the HQ he sat in (one of his; the placer's when it is one of his, else his own),
+  // whichever MedRep takes it; the Online desk keeps its own sales. The database's order_seat() gives
+  // the order that HQ's seat.
+  const doctorFor = input.doctorId ?? (customer.kind === "doctor" ? customer.id : null);
+  const doctorArea =
+    doctorFor && taker?.role !== "online" ? await orderDoctorHq(db, doctorFor, input.doctorAreaId, taker?.areaId ?? null) : null;
+  const doctorHq = doctorArea && doctorFor ? ((await doctorHqs(db, doctorFor)).find((one) => one.areaId === doctorArea) ?? null) : null;
+  // The order is the HQ person's (whose order it is); whoever took it stays as who placed it. An HQ
+  // nobody holds keeps the taker, and the sale goes to the lead above the seat (order_seat()).
+  const whoseId = doctorHq?.holderId ?? holder?.id ?? me.id;
+  const placer = whoseId === (holder?.id ?? me.id) ? taker : await personOf(whoseId);
+  const whoseChannel = doctorHq?.holderId ? (placer?.channelId ?? null) : (holder?.channelId ?? own?.channelId ?? null);
   // The order's Division starts as its person's own and may be any (Aryan, 19 Nov, evening: "the
   // MedRep's screen universal, as the hub's: a hospital MedRep who gets a prescription order
   // picks that Division and its fields follow"). Whatever its Division, the order counts for its
   // MedRep: their own lead and head, their channel, their target.
-  const ownDivisions = divisionsOf(placer?.seatDivisions ?? null, placer?.division ?? null);
+  // The doctors' channel (RX) names no Division: it is RX Business, as the sign-in reads it (28 Nov).
+  const ownDivisions = divisionsOf(placer?.seatDivisions ?? null, placer?.division ?? CHANNEL_DIVISION[placer?.channelCode ?? ""] ?? null);
   // The order counts for the account it is placed from (26 Nov, the backend developer: "the General
   // part is the account's"; it replaces Aryan's 19 Nov "any other Division a pick away"): a seller,
   // or a lead for one of their people, orders in that account's Divisions; another Division's order
   // is placed from an account of that Division (Add another account, then switch). Management, the
   // Admin and the CEO still pick any.
-  if (division && ownDivisions.length && !["management", "admin", "ceo"].includes(me.role) && !ownDivisions.includes(division))
+  // An order through a doctor is his HQ person's, in their Division (30 Nov), whatever account took it.
+  const hqPerson = Boolean(doctorHq?.holderId) && whoseId !== (holder?.id ?? me.id);
+  if (!hqPerson && division && ownDivisions.length && !["management", "admin", "ceo"].includes(me.role) && !ownDivisions.includes(division))
     throw new Refusal(
       400,
       "invalid",
       `This account's orders count for ${ownDivisions.join(" or ")}. For ${division}, switch to an account of that Division.`,
       "division",
     );
-  const orderDivision = division ?? ownDivisions[0] ?? null;
+  const orderDivision = hqPerson ? (ownDivisions[0] ?? division ?? null) : (division ?? ownDivisions[0] ?? null);
   // The Sub-division and Headquarter as the form sent them (the hub's rule, 19 Nov), else: their
   // own Division's from where they sit, as before; another Division's by the hub's rule (never the
   // person's own place on another Division's order, the hub's slip).
@@ -2118,7 +2655,7 @@ export async function placeOrder(
   // its first; a guarantee letter's fixed one. A place-less account's pick, and Management's, the
   // Admin's and the CEO's, stay as sent.
   const seller = !["management", "admin", "ceo"].includes(me.role) && orderDivision !== null && ownDivisions.includes(orderDivision);
-  const mine = seller ? (await assignmentsOf(db, holder?.id ?? me.id, today)).filter((one) => one.division === orderDivision) : [];
+  const mine = seller ? (await assignmentsOf(db, whoseId, today)).filter((one) => one.division === orderDivision) : [];
   const asked = clean(input.subDivision);
   const accountSub = !seller
     ? ""
@@ -2128,13 +2665,23 @@ export async function placeOrder(
         mine.find((one) => one.subDivision)?.subDivision ??
         rule?.sub ??
         "");
-  const subDivision =
-    accountSub ||
-    (clean(input.subDivision) ??
-      (orderDivision && orderDivision === ownDivisions[0] && (placer?.area || placer?.title)
-        ? subDivisionOfArea(orderDivision, placer?.area, placer?.title)
-        : (rule?.sub ?? null)));
-  const headquarter = clean(input.headquarter) ?? (rule?.hq || null);
+  // RX Business has no Sub-division; its Headquarter is the MedRep's own HQ (28 Nov, PLAN 31): the
+  // order's MedRep's ("RX | TAFT" is TAFT), whatever the form sent, when RX Business is their own
+  // Division; another Division's MedRep (an order the Admin books across) keeps what was sent.
+  const subDivision = NO_SUB_DIVISION.includes(orderDivision ?? "")
+    ? null
+    : accountSub ||
+      (clean(input.subDivision) ??
+        (orderDivision && orderDivision === ownDivisions[0] && (placer?.area || placer?.title)
+          ? subDivisionOfArea(orderDivision, placer?.area, placer?.title)
+          : (rule?.sub ?? null)));
+  const ownHq = rule?.ownHq && placer?.area && orderDivision !== null && ownDivisions.includes(orderDivision);
+  // An order through a doctor names his HQ, whose person it counts for (30 Nov).
+  const headquarter = doctorHq
+    ? hqOf(doctorHq.area, doctorHq.holder)
+    : ownHq && placer?.area
+      ? hqOf(placer.area, placer.name)
+      : (clean(input.headquarter) ?? (rule?.hq || null));
   const status: OrderStatus = manages ? afterApproval(terms.terms) : "pending_approval";
 
   return db.transaction(async (tx) => {
@@ -2144,8 +2691,8 @@ export async function placeOrder(
           delivery_address, receiver, receiver_phone, note, expected_on, customer_po, invoice_from, doctor_id, total, submitted_at,
           approved_at, approved_by, warehouse_id, lead_id, delivery_fee, division, sub_division, payment_term,
           no_proof_reason, no_proof_note, patient_order, patient_name, relief_kind, relief_id_no, relief_name,
-          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at)
-        values (${customer.id}, ${holder?.id ?? me.id}, ${me.id}, ${holder?.channelId ?? own?.channelId ?? null}, ${status},
+          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at, doctor_area_id)
+        values (${customer.id}, ${whoseId}, ${me.id}, ${whoseChannel}, ${status},
           ${terms.terms}, ${terms.days}, ${("payBy" in terms ? terms.payBy : null) ?? null},
           ${clean(input.deliveryAddress) ?? withCity(customer.address, customer.city)},
           ${clean(input.receiver)}, ${clean(input.receiverPhone)}, ${clean(input.note)}, ${input.expectedOn || null}, ${clean(input.customerPo)}, ${OWN}, ${input.doctorId ?? null}, ${total}, now(),
@@ -2156,7 +2703,8 @@ export async function placeOrder(
           ${relief?.kind ?? null}, ${relief?.idNo ?? null}, ${relief?.name ?? null},
           ${input.source ?? null}, ${clean(input.stockReason)}, ${type}, ${headquarter}, ${clean(input.noRxReason)},
           ${clean(input.glNumber)}, ${input.glAmount ?? null},
-          ${clean(input.glNumber) || input.glAmount != null ? me.id : null}, ${clean(input.glNumber) || input.glAmount != null ? sql`now()` : null})
+          ${clean(input.glNumber) || input.glAmount != null ? me.id : null}, ${clean(input.glNumber) || input.glAmount != null ? sql`now()` : null},
+          ${doctorArea})
         returning id::int as id`,
     );
     const id = made?.id as number;
@@ -2184,6 +2732,19 @@ export async function placeOrder(
       "created",
     );
     if (manages) await logEvent(tx, id, me, "status", "Approved when placed.", "approved");
+    // "Next refill" typed on the form (Aryan, 29 Nov, decision 17): the customer's refill, set by
+    // hand by the one who placed it (never suggested); it shows on their page, My doctors, the route
+    // and the seller's refills (decision 9: whoever sold the last order).
+    if (nextRefill) {
+      await keepRefill(tx, me, customer.id, nextRefill, "nextRefill.on");
+      await logEvent(
+        tx,
+        id,
+        me,
+        "note",
+        `Next refill: ${new Date(`${nextRefill.on}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}${nextRefill.note ? ` (${nextRefill.note})` : ""}, set by ${me.name}.`,
+      );
+    }
     // A bidding order may say which award it delivers (19 Nov): the tender keeps it as its order.
     if (input.tenderId) {
       const [linked] = await rows<{ step: string; code: string }>(
@@ -2234,6 +2795,8 @@ export async function actOnOrder(
     stock?: boolean;
     /** Taking it off hold: the step it goes on from (Management may pick an earlier one). */
     to?: OrderStatus;
+    /** Where the page that pressed it showed the order: refused if it has moved on since. */
+    seen?: string;
   },
 ): Promise<OrderStatus> {
   const reason = clean(input.reason);
@@ -2258,17 +2821,28 @@ export async function actOnOrder(
       paidIn: boolean;
       team: boolean;
       inScope: boolean;
+      acted: boolean;
+      letterAgency: string | null;
     }>(
       tx,
       sql`select o.id::int as id, o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", ${approverSql} as "approverId", o.held_from as "heldFrom",
           o.held_role as "heldRole", o.payment_terms as terms, o.code, o.lead_id::int as "leadId", o.finance_check as "financeCheck",
           ${takeBackSql} as "takeBack", (select p.name from person p where p.id = o.approved_by) as "approvedBy",
           o.approved_at is not null as approved, ${restorableSql} as restorable, ${paidInSql} as "paidIn",
-          ${inTeamSql(me)} as team, ${inApprovalScopeSql(me)} as "inScope"
+          ${inTeamSql(me)} as team, ${inApprovalScopeSql(me)} as "inScope", ${actedSql} as acted,
+          -- A guarantee letter's order: the agency that pays it ("" when not named), else null.
+          case when o.order_type = 'gl' or exists (select 1 from lead g where g.order_id = o.id and g.road = 'gl')
+            then coalesce((select g.agency from lead g where g.order_id = o.id and g.road = 'gl' order by g.id desc limit 1),
+              nullif(o.source, ''), '') end as "letterAgency"
         from sales_order o where o.id = ${id} for update of o`,
     );
     if (!order) throw new Refusal(404, "not_found", "That order doesn't exist.");
     before = order.status;
+    // The page showed it at another step: it moved since (another person approved it, Finance sent
+    // it on), so the press isn't done on top of that (29 Nov, the re-check: a hold pressed seven
+    // seconds after another's approval held it at Finance's step, without a word).
+    if (input.seen && STATUSES.includes(input.seen as OrderStatus) && input.seen !== order.status)
+      throw new Refusal(409, "moved", `${order.code} has moved on: it is now ${WHERE_NOW[order.status]}. Look again.`);
     // Approving is for those whose divisions it is in (Admin → Who approves what).
     if (["approve", "send_back", "reject"].includes(action) && !order.inScope)
       throw new Refusal(
@@ -2282,7 +2856,9 @@ export async function actOnOrder(
         "not_now",
         action === "take_back"
           ? `${order.code}'s approval can't be taken back now: it is past ${TAKE_BACK_MINUTES} minutes, or Finance or Dispatch has already worked on it. Put it on hold instead.`
-          : `${order.code} is ${STATUS_LABEL[order.status]} now, so that can't be done. Reload it.`,
+          : action === "withdraw" && order.status === "pending_approval" && order.acted
+            ? `Management is already working on ${order.code}, so it can't be withdrawn now. Ask Management to cancel it.`
+            : `${order.code} is ${STATUS_LABEL[order.status]} now, so that can't be done. Reload it.`,
       );
     const needsReason: OrderAction[] = [
       "answer",
@@ -2293,6 +2869,7 @@ export async function actOnOrder(
       "cancel",
       "take_back",
       "restore",
+      "withdraw",
     ];
     if (needsReason.includes(action) && !reason && !(action === "hold" && input.stock))
       throw new Refusal(400, "invalid", "Say why.", "reason");
@@ -2344,7 +2921,7 @@ export async function actOnOrder(
           throw new Refusal(
             409,
             "checks_open",
-            `Check first: ${open.map((key) => CHECK_LABEL[key]).join(", ")}. Open the order and approve each.`,
+            `Check first: ${[...new Set(open.map((key) => CHECK_LABEL[key]))].join(", ")}. Open the order and approve each.`,
           );
         const [place] = input.warehouseId
           ? await rows<{ id: number; name: string }>(
@@ -2393,22 +2970,33 @@ export async function actOnOrder(
         await set(
           sql`status = ${next}, warehouse_id = ${place.id}, approved_at = now(), approved_by = ${me.id}, flag_reason = null`,
         );
+        // A guarantee letter's order names its way as any other (29 Nov, the re-check: it said "Credit
+        // customer: Finance checks what the customer owes"; Aryan: "it is just one way").
         await logEvent(
           tx,
           id,
           me,
           "status",
-          `Approved. Ships from ${place.name.replace(/\.$/, "")}. ${next === "ready_for_invoice" ? `${order.terms === "cod" ? "Cash on delivery" : "Credit customer"}: Finance checks what the customer owes and lets it go.` : "It goes to Finance to check the payment."}`,
+          `Approved. Ships from ${place.name.replace(/\.$/, "")}. ${
+            next === "ready_for_invoice"
+              ? order.letterAgency !== null
+                ? `${letterWay(agencyShort(order.letterAgency))}: Finance checks it and lets it go.`
+                : `${order.terms === "cod" ? "Cash on delivery" : "Credit customer"}: Finance checks what the customer owes and lets it go.`
+              : "It goes to Finance to check the payment."
+          }`,
           "approved",
         );
         // The invoice is made as Management approves (Aryan, 17 Nov).
         await invoiceOnApproval(tx, me, id);
         return;
       }
-      case "send_back":
+      case "send_back": {
+        // The check's name first, never glued after the words (29 Nov, the re-check: 2MG-500074 read
+        // "…unchanged.RX & documents:").
+        const why = reason ? tidyReason(reason) : reason;
         await clearChecks(tx, id);
         await set(
-          sql`status = 'draft', flag_reason = ${reason}, sent_back_count = sent_back_count + 1, sent_back_reason = ${reason},
+          sql`status = 'draft', flag_reason = ${why}, sent_back_count = sent_back_count + 1, sent_back_reason = ${why},
             sent_back_at = now(), sent_back_by = ${me.id}, reply = null`,
         );
         return logEvent(
@@ -2416,8 +3004,9 @@ export async function actOnOrder(
           id,
           me,
           "status",
-          `Sent back to the MedRep to fix and place again. Reason: ${reason}`,
+          `Sent back to the MedRep to fix and place again. Reason: ${why}`,
         );
+      }
       // No longer offered (Aryan, 23 Nov: "Reject and Put on hold do the same: keep one"); kept
       // for an old page still open, where it does what it always did: a hold with its reason.
       case "reject":
@@ -2532,9 +3121,19 @@ export async function actOnOrder(
         // desk's card and page show it (it was only a line on the timeline, 23 Nov).
         await set(sql`reply = ${reason}`);
         return logEvent(tx, id, me, "note", `Answer to the hold, from ${me.name}: ${reason}`);
+      case "withdraw":
       case "cancel": {
         await set(sql`status = 'cancelled', flag_reason = ${reason ?? "Cancelled by the MedRep"}`);
-        await logEvent(tx, id, me, "status", `Cancelled.${reason ? ` Reason: ${reason}` : ""}`);
+        await logEvent(
+          tx,
+          id,
+          me,
+          "status",
+          // A withdrawal is a cancel (29 Nov, decision 13), said as what it was.
+          action === "withdraw"
+            ? `${WITHDRAWN_BY}${me.name} before Management acted on it: cancelled.${reason ? ` Reason: ${reason}` : ""}`
+            : `Cancelled.${reason ? ` Reason: ${reason}` : ""}`,
+        );
         // Packed and not gone: the pieces go back on the shelf.
         const pieces = await putBack(
           tx,
@@ -2564,8 +3163,10 @@ export async function actOnOrder(
         return;
       }
       case "resubmit":
+        // The first placed time stays (29 Nov, the walk: a fix and send-again moved "Placed" to the
+        // resend and the order left its day's count); the step's own clock (status_since) restarts.
         await set(
-          sql`status = 'pending_approval', flag_reason = null, submitted_at = now(), reply = ${reason}`,
+          sql`status = 'pending_approval', flag_reason = null, submitted_at = coalesce(submitted_at, now()), reply = ${reason}`,
         );
         await logEvent(
           tx,
@@ -2589,7 +3190,8 @@ export async function actOnOrder(
           id,
           me,
           "status",
-          `Approval taken back by ${me.name}${order.approvedBy && order.approvedBy !== me.name ? ` (approved by ${order.approvedBy})` : ""}. Reason: ${reason}. It waits for Management again; Finance and Dispatch don't see it until it is approved.`,
+          // One full stop after the reason, whatever it ends with (29 Nov, the re-check: "queue..").
+          `Approval taken back by ${me.name}${order.approvedBy && order.approvedBy !== me.name ? ` (approved by ${order.approvedBy})` : ""}. Reason: ${(reason ?? "").replace(/[.\s]+$/, "")}. It waits for Management again; Finance and Dispatch don't see it until it is approved.`,
         );
       }
       case "confirm_payment":
@@ -2642,10 +3244,11 @@ export async function reviseOrder(
     name: string | null;
     lead: number | null;
     buyer: CustomerKind | null;
+    type: OrderType | null;
   }>(
     db,
     sql`select relief_kind as kind, relief_id_no as "idNo", relief_name as name, lead_id::int as lead,
-        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer
+        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer, order_type as type
       from sales_order where id = ${id}`,
   );
   const relief =
@@ -2662,6 +3265,9 @@ export async function reviseOrder(
         list_price::int as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
+  // A patient's order keeps to the patient's price, or another with its reason (29 Nov, decision 11).
+  const typeNow = input.type ?? stored?.type ?? null;
+  const patientPrices = stored?.buyer === "patient" || (typeNow ? isPatientType(typeNow) : Boolean(input.patientOrder));
   const lines = await checkedLines(
     db,
     input,
@@ -2669,7 +3275,8 @@ export async function reviseOrder(
     relief,
     false,
     new Map(kept.map(({ medicineId, ...line }) => [medicineId, line])),
-    stored?.buyer ?? null,
+    patientPrices ? "patient" : (stored?.buyer ?? null),
+    patientPrices,
   );
   await db.transaction(async (tx) => {
     // Changed: its checks are looked at afresh (19 Nov).
@@ -2692,10 +3299,11 @@ export async function reviseOrder(
       note: string | null;
       division: string | null;
       subDivision: string | null;
+      source: string | null;
       team: boolean;
     }>(
       tx,
-      sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId",
+      sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId", o.source,
           o.code, o.delivery_fee::int as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
           o.payment_days::int as "paymentDays", ${day("o.expected_on")} as "expectedOn", o.delivery_address as "deliveryAddress",
           o.receiver, o.receiver_phone as "receiverPhone", o.customer_po as "customerPo", o.note, o.division, o.sub_division as "subDivision",
@@ -2703,6 +3311,10 @@ export async function reviseOrder(
         from sales_order o where o.id = ${id} for update of o`,
     );
     if (!order) throw new Refusal(404, "not_found", "That order doesn't exist.");
+    // A referral names its doctor when its MedRep fixes it too (28 Nov, PLAN 31); Management's change of
+    // the lines keeps the order's doctor as it is (an older referral may have none).
+    if (by !== "management" && (input.source ?? order.source) === REFERRAL_SOURCE && !input.doctorId)
+      throw new Refusal(400, "invalid", NAME_THE_DOCTOR, "doctorId");
     if (by === "management" ? !orderActions(me, order).approve : !orderActions(me, order).resubmit)
       throw new Refusal(
         409,
@@ -2728,7 +3340,7 @@ export async function reviseOrder(
       free: boolean;
     }>(
       tx,
-      sql`select i.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as name, i.qty::int as qty,
+      sql`select i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
           i.unit_price::int as "unitPrice", i.price_kind as "priceKind", i.free
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${id} order by i.id`,
     );
@@ -2787,7 +3399,7 @@ export async function reviseOrder(
       customerPo: clean(input.customerPo),
       note: clean(input.note),
       division: division ?? order.division,
-      subDivision: clean(input.subDivision) ?? order.subDivision,
+      subDivision: NO_SUB_DIVISION.includes(division ?? order.division ?? "") ? null : (clean(input.subDivision) ?? order.subDivision),
     };
     const WORDS: Record<keyof typeof next, string> = {
       paymentTerm: "payment terms",
@@ -2826,7 +3438,8 @@ export async function reviseOrder(
           ${
             by === "management"
               ? sql``
-              : sql`status = 'pending_approval', flag_reason = null, submitted_at = now(), reply = ${answer},
+              : // The first placed time stays (29 Nov): the order keeps its day on every count.
+                sql`status = 'pending_approval', flag_reason = null, submitted_at = coalesce(submitted_at, now()), reply = ${answer},
             no_proof_reason = ${input.noProofReason ?? null}, no_proof_note = ${clean(input.noProofNote)},
             source = coalesce(${input.source ?? null}, source), stock_reason = ${clean(input.stockReason)},
             patient_order = ${Boolean(input.patientOrder)}, patient_name = ${input.patientOrder ? clean(input.patientName) : null},
@@ -2836,6 +3449,30 @@ export async function reviseOrder(
           updated_at = now()
         where id = ${id}`,
     );
+    // Fixed and placed again with its doctor (or where he sat) changed: it counts for the HQ he sat
+    // in, as a new order does (30 Nov, the HQ is the base); the Online desk keeps its own sales.
+    if (by === "medrep") {
+      const [placed] = await rows<{ doctor: number | null; role: string; areaId: number | null }>(
+        tx,
+        sql`select coalesce(o.doctor_id, case when c.kind = 'doctor' then c.id end)::int as doctor, p.role, p.area_id::int as "areaId"
+          from sales_order o join customer c on c.id = o.customer_id join person p on p.id = o.medrep_id where o.id = ${id}`,
+      );
+      const area =
+        placed?.doctor && placed.role !== "online" ? await orderDoctorHq(tx, placed.doctor, input.doctorAreaId, placed.areaId) : null;
+      if (area && placed?.doctor) {
+        const hq = (await doctorHqs(tx, placed.doctor)).find((one) => one.areaId === area);
+        await tx.execute(
+          sql`update sales_order set doctor_area_id = ${area},
+              seat_id = coalesce((select s.id from seat s where s.area_id = ${area} and s.active order by s.id limit 1), seat_id),
+              medrep_id = coalesce(${hq?.holderId ?? null}::bigint, medrep_id),
+              channel_id = coalesce((select p.channel_id from person p where p.id = ${hq?.holderId ?? null}::bigint), channel_id),
+              covered = ${!hq?.holderId},
+              cover_lead_id = case when ${!hq?.holderId} then (select s.boss_id from seat s where s.area_id = ${area} and s.active order by s.id limit 1) end,
+              headquarter = coalesce(${hq ? hqOf(hq.area, hq.holder) : null}, headquarter)
+            where id = ${id}`,
+        );
+      }
+    }
     if (by === "management") {
       if (!changes.length) throw new Refusal(400, "invalid", "Nothing was changed.", "answer");
       await saveVersion(tx, id, "changed", me, answer);
@@ -2928,7 +3565,7 @@ export async function saveOrderDetails(
       );
     const next = {
       division,
-      subDivision: clean(input.subDivision),
+      subDivision: NO_SUB_DIVISION.includes(division ?? "") ? null : clean(input.subDivision),
       paymentTerm: clean(input.paymentTerm),
       receiver: clean(input.receiver),
       receiverPhone: clean(input.receiverPhone),
@@ -3008,10 +3645,13 @@ async function visibleOrder(db: Runner, me: Me, id: number) {
     leadId: number | null;
     team: boolean;
     gl: boolean;
+    customerId: number;
+    customerKind: string;
   }>(
     db,
     sql`${team(me)} select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.code, o.held_from as "heldFrom", o.held_role as "heldRole",
-        o.lead_id::int as "leadId", ${inTeamSql(me)} as team, o.order_type = 'gl' as gl
+        o.lead_id::int as "leadId", ${inTeamSql(me)} as team, o.order_type = 'gl' as gl,
+        o.customer_id::int as "customerId", (select c.kind from customer c where c.id = o.customer_id) as "customerKind"
       from sales_order o where o.id = ${id} and ${seen(me)}`,
   );
   if (!order)
@@ -3025,11 +3665,14 @@ export const CHECK_KEYS = ["papers", "price", "stock", "customer"] as const;
  *  check is Confirm payment or sending the order on, as before. */
 export const FINANCE_CHECK_KEYS = ["finance_papers", "finance_dues", "finance_credit"] as const;
 export type OrderCheckKey = (typeof CHECK_KEYS)[number] | (typeof FINANCE_CHECK_KEYS)[number];
+/** The papers and the customer are one check on the order's page, "Customer & papers" (Aryan, 29 Nov:
+ *  "they belong together"; "a customer doesn't have a licence"): either key approves both. */
+const CUSTOMER_AND_PAPERS: readonly OrderCheckKey[] = ["papers", "customer"];
 const CHECK_LABEL: Record<OrderCheckKey, string> = {
-  papers: "Documents",
+  papers: "Customer & papers",
   price: "Medicines & price",
   stock: "Stock & warehouse",
-  customer: "Customer & licence",
+  customer: "Customer & papers",
   finance_papers: "Papers (Finance)",
   finance_dues: "Owed from before",
   finance_credit: "Credit limit",
@@ -3048,7 +3691,7 @@ export async function openChecks(tx: Runner, orderId: number): Promise<OrderChec
   const approved = new Set(done?.keys ?? []);
   const open: OrderCheckKey[] = [];
   if (!approved.has("papers") && !done?.papers) open.push("papers");
-  if ((kinds.has("price") || kinds.has("note")) && !approved.has("price")) open.push("price");
+  if (kinds.has("price") && !approved.has("price")) open.push("price");
   if (kinds.has("stock") && !approved.has("stock")) open.push("stock");
   if ((["customer", "licence", "owes", "credit"] as const).some((kind) => kinds.has(kind)) && !approved.has("customer"))
     open.push("customer");
@@ -3075,8 +3718,8 @@ export async function clearChecks(tx: Runner, orderId: number, key?: OrderCheckK
 }
 
 /** Management approves one check of an order that the system found something on (Aryan, 19 Nov:
- *  "each with its own approve; what the system finds fine is ticked by itself"); Documents also
- *  marks its papers read by hand. The order itself is approved with the Approve action, once
+ *  "each with its own approve; what the system finds fine is ticked by itself"); Customer & papers
+ *  also marks its papers read by hand. The order itself is approved with the Approve action, once
  *  every check is fine or approved. */
 export async function approveCheck(db: Database, me: Me, orderId: number, key: string): Promise<void> {
   const finance = (FINANCE_CHECK_KEYS as readonly string[]).includes(key);
@@ -3105,22 +3748,48 @@ export async function approveCheck(db: Database, me: Me, orderId: number, key: s
         throw new Refusal(409, "short_stock", `Not in stock: ${shortWords(short)}. Press Wait for stock, or change the medicines.`);
     }
   }
+  // "Customer & papers" is one press for both (29 Nov): the papers read and the customer checked.
+  const keys: readonly OrderCheckKey[] = CUSTOMER_AND_PAPERS.includes(check) ? CUSTOMER_AND_PAPERS : [check];
   await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`insert into order_check (order_id, check_key, by_person) values (${orderId}, ${check}, ${me.id})
-        on conflict (order_id, check_key) do update set by_person = excluded.by_person, at = now()`,
-    );
-    if (check === "papers")
+    for (const one of keys)
+      await tx.execute(
+        sql`insert into order_check (order_id, check_key, by_person) values (${orderId}, ${one}, ${me.id})
+          on conflict (order_id, check_key) do update set by_person = excluded.by_person, at = now()`,
+      );
+    if (keys.includes("papers"))
       await tx.execute(
         sql`update sales_order set papers_checked_by = ${me.id}, papers_checked_at = now() where id = ${orderId} and papers_checked_at is null`,
       );
-    await logEvent(tx, orderId, me, "check", `${CHECK_LABEL[check]}: approved by ${me.name}.`);
+    // Management's "Customer & papers" on a new customer's order checks the customer too, as "Mark
+    // checked" on their page does (Aryan, 29 Nov, decision 1): it leaves "New: Management checks it"
+    // everywhere, and their other orders no longer ask for it.
+    const marked =
+      keys.includes("customer") && CUSTOMER_MANAGE_ROLES.includes(me.role)
+        ? await rows<{ id: number }>(
+            tx,
+            sql`update customer set review = 'ok', reviewed_by = ${me.id}, reviewed_at = now()
+              where id = ${order.customerId} and active and review = 'to_review' returning id::int as id`,
+          )
+        : [];
+    await logEvent(
+      tx,
+      orderId,
+      me,
+      "check",
+      `${CHECK_LABEL[check]}: approved by ${me.name}.${marked.length ? " The customer is marked checked." : ""}`,
+    );
   });
 }
 
+/** Who writes a guarantee letter's number and the amount it grants: PAP, whose work the letter is
+ *  (Aryan, 29 Nov, decision 12: "only PAP changes it; a seller sees it, can't change it"); the Admin
+ *  only by acting through a PAP account (PLAN 35). The order page shows its Change to them only. */
+const writesGl = (me: Me) => me.channel?.code === PAP_CHANNEL;
+
 /** A guarantee letter's number and the amount the agency approves for our quotation (Aryan, 19 Nov:
- *  "we don't know it before; at the end we write what we got"). Written by the order's MedRep,
- *  Management or Finance once the letter is in, on a guarantee letter's order not cancelled. */
+ *  "we don't know it before; at the end we write what we got"). Written by PAP once the letter is in
+ *  (29 Nov, decision 12: it was the order's MedRep, Management or Finance), on a guarantee letter's
+ *  order not cancelled; the seller sees it. */
 export async function setOrderGl(
   db: Database,
   me: Me,
@@ -3128,16 +3797,11 @@ export async function setOrderGl(
   input: { number?: string | null; amount?: number | null },
 ): Promise<void> {
   const order = await visibleOrder(db, me, orderId);
-  const [row] = await rows<{ type: string | null; status: string; medrepId: number; raisedBy: number }>(
+  const [row] = await rows<{ type: string | null; status: string }>(
     db,
-    sql`select order_type as type, status, medrep_id::int as "medrepId", raised_by::int as "raisedBy" from sales_order where id = ${orderId}`,
+    sql`select order_type as type, status from sales_order where id = ${orderId}`,
   );
-  const writes =
-    ORDER_MANAGE_ROLES.includes(me.role) ||
-    FINANCE_ROLES.includes(me.role) ||
-    row?.medrepId === me.id ||
-    row?.raisedBy === me.id;
-  if (!writes) throw new Refusal(403, "not_allowed", "The order's MedRep, Management or Finance writes the letter's amount.");
+  if (!writesGl(me)) throw new Refusal(403, "not_allowed", "PAP writes the letter's number and amount: it is their work.");
   if (row?.type !== "gl") throw new Refusal(409, "not_now", `${order.code} isn't a guarantee letter's order.`);
   if (row.status === "cancelled") throw new Refusal(409, "not_now", `${order.code} is cancelled.`);
   const number = clean(input.number);
@@ -3220,12 +3884,25 @@ export async function addPaper(
       "paper",
       `${PAPER_LABEL[paper.kind as PaperKind]} attached (${name}).`,
     );
+    // The customer's own paper (an ID, a business's permit…) goes on their file too, as the same
+    // file (27 Nov), so their page has it and the next order finds it.
+    const theirs = customerPaperOf(paper.kind as PaperKind, order.customerKind);
+    if (theirs)
+      await tx.execute(
+        sql`insert into customer_file (customer_id, kind, name, mime, size, data, store_key, by_person, order_file_id)
+          values (${order.customerId}, ${theirs}, ${name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, ${me.id}, ${made?.id})`,
+      );
     // A new paper (not Finance's proof, not Dispatch's receipt) is Management's to look at again.
     if (paper.kind !== "payment_proof" && paper.kind !== "dr") {
       await tx.execute(sql`update sales_order set papers_checked_by = null, papers_checked_at = null where id = ${orderId} and papers_checked_at is not null`);
       await clearChecks(tx, orderId, "papers");
     }
-    // Finance held it for want of the proof: the proof sends it back to Finance by itself.
+    // Finance held it for want of the proof: the proof sends it back to Finance by itself. Only such
+    // a hold (29 Nov, the re-check: a hold for any reason ended when a slip came in, its reason
+    // wiped). A hold keeps no reason code, so it is the proof's when the code can tell: placed with
+    // no proof on the order (Finance's "no proof" finding stood), and its reason speaks of the proof
+    // or the slip (as the one-press "No proof of payment yet" does). Any other hold stays until
+    // Finance lifts it; the proof is filed either way.
     if (
       paper.kind === "payment_proof" &&
       order.status === "on_hold" &&
@@ -3233,16 +3910,32 @@ export async function addPaper(
       // Only Finance's own hold: one Management placed at this step stays until Management lifts it.
       order.heldRole !== "management"
     ) {
-      await tx.execute(
-        sql`update sales_order set status = 'finance_check', held_from = null, flag_reason = null, updated_at = now() where id = ${orderId}`,
-      );
-      await logEvent(
+      const [hold] = await rows<{ reason: string | null; proofBefore: boolean }>(
         tx,
-        orderId,
-        me,
-        "status",
-        "Proof of payment added: back with Finance to check.",
+        sql`select o.flag_reason as reason,
+            exists (select 1 from order_file f where f.order_id = o.id and f.kind = 'payment_proof' and f.active
+              and f.hold_event_id is null and f.id <> ${made?.id ?? 0} and f.at <= o.status_since) as "proofBefore"
+          from sales_order o where o.id = ${orderId}`,
       );
+      if (proofHold(hold?.reason ?? null, hold?.proofBefore ?? false)) {
+        await tx.execute(
+          sql`update sales_order set status = 'finance_check', held_from = null, flag_reason = null, updated_at = now() where id = ${orderId}`,
+        );
+        await logEvent(
+          tx,
+          orderId,
+          me,
+          "status",
+          "Proof of payment added: back with Finance to check.",
+        );
+      } else
+        await logEvent(
+          tx,
+          orderId,
+          me,
+          "note",
+          "Proof of payment added. The hold stays until Finance takes it off: it was held for another reason.",
+        );
     }
     return made?.id as number;
   });
@@ -3281,6 +3974,8 @@ export async function removePaper(db: Database, me: Me, paperId: number): Promis
     throw new Refusal(403, "not_allowed", `Papers on ${order.code} can't be changed now.`);
   await db.transaction(async (tx) => {
     await tx.execute(sql`update order_file set active = false where id = ${paperId}`);
+    // Taken off as the wrong file: off the customer's file too, where it went with it.
+    await tx.execute(sql`update customer_file set active = false where order_file_id = ${paperId}`);
     await logEvent(
       tx,
       paper.orderId,

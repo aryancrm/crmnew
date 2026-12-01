@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -79,7 +79,7 @@ describe("office or field (docs/PLAN.md 29)", () => {
     expect(plain(as(MEDREPS["B2B CRR"] as Seat, "office"))).toEqual(plain(spaceFor(medrep(MEDREPS["B2B CRR"] as Seat), "/")));
   });
 
-  it("an office seat has no visits, tour plan, field expenses or samples, and no Log a call", () => {
+  it("an office seat has no visits, tour plan, field expenses or samples, and no Visit a doctor", () => {
     for (const kind of ["Hospital CHC", "Rx CHC", "PAP MedRep"]) {
       const space = as(MEDREPS[kind] as Seat, "office");
       for (const page of ["/field", "/visits", "/field/plan", "/visits/expenses", "/me/samples"])
@@ -95,6 +95,151 @@ describe("office or field (docs/PLAN.md 29)", () => {
     expect(pages(space)).toEqual(expect.arrayContaining(["/visits", "/field/plan", "/visits/expenses"]));
     const labels = space.groups[0]?.items.map((one) => one.label) ?? [];
     expect(labels.indexOf("Visits")).toBe(labels.indexOf("My numbers") - 1);
+  });
+});
+
+describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
+  const space = spaceFor(medrep(MEDREPS["Rx CHC"] as Seat), "/");
+  const items = space.groups[0]?.items ?? [];
+
+  it("has his doctors and all his customers in Doctors, and no My prescriptions link", () => {
+    const doctors = items.find((one) => one.label === "Doctors");
+    expect(doctors?.children?.map((one) => [one.label, one.to])).toEqual([
+      ["My doctors", "/rx/doctors"],
+      ["All my customers", "/field/clients"],
+    ]);
+    expect(pages(space)).not.toContain("/rx/business");
+  });
+
+  it("names his doctor visits visits, and his patients with PAP have a line of their own after his refills", () => {
+    // The Territory Map right after Home (30 Nov: "most things are managed from here").
+    expect(items.map((one) => one.label)).toEqual(["Home", "My territory", "My orders", "Doctors", "Visits", "Refills due", "My patients with PAP", "My numbers"]);
+    const visits = items.find((one) => one.label === "Visits");
+    expect(visits?.children?.find((one) => one.to === "/visits")?.label).toBe("My visits");
+    expect(allItems(items).some((one) => /call/i.test(one.label) && one.to !== "/calls")).toBe(false);
+    // The second top button still opens My day.
+    expect(space.cta2).toEqual({ to: "/field", label: "Visit a doctor" });
+    // The phone's bottom bar: Home, Orders, Doctors, Visits.
+    expect((space.tabs ?? items).slice(0, 4).map((one) => one.short ?? one.label)).toEqual(["Home", "Orders", "Doctors", "Visits"]);
+  });
+
+  it("names the field's reports visit reports on the heads' and the CEO's menus too", () => {
+    const as = (role: "team_lead" | "manager" | "ceo") =>
+      spaceFor({ ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me, "/");
+    for (const role of ["team_lead", "manager", "ceo"] as const) {
+      const links = allItems(as(role).groups.flatMap((group) => group.items));
+      // The Country Mentor's field folder is three pages (PLAN 270): his reports open from Team today.
+      if (role !== "manager")
+        expect(links.filter((one) => one.to === "/field/reports").map((one) => one.label), role).toEqual(
+          expect.arrayContaining(["Visit reports"]),
+        );
+      expect(links.some((one) => /call reports/i.test(one.label)), role).toBe(false);
+    }
+  });
+});
+
+describe("the office desks' menus (29 Nov, the office pages' check)", () => {
+  const office = (role: "management" | "finance" | "dispatch", roleLabel: string) =>
+    spaceFor({ ...medrep({ channel: null, title: roleLabel }), role, roleLabel } as unknown as Me, "/");
+  const desks = { Management: office("management", "Management"), Dispatch: office("dispatch", "Dispatch") };
+  const links = (space: Space) => allItems(space.groups.flatMap((group) => group.items));
+
+  it("has Team figures in the same place on Management's and Dispatch's: at the foot of Look up, beside Speed", () => {
+    for (const [name, space] of Object.entries(desks)) {
+      const lookUp = space.groups.find((group) => group.title === "Look up")?.items.map((one) => one.label) ?? [];
+      expect(lookUp.slice(-2), name).toEqual(["Team figures", "Speed"]);
+      // Once on the menu.
+      expect(links(space).filter((one) => one.to === "/desk/team").length, name).toBe(1);
+    }
+  });
+
+  it("keeps Finance's Team figures once, in its own work (its menu rebuilt on its own: finance/finance-menus.test.ts)", () => {
+    const finance = office("finance", "Finance");
+    expect(links(finance).filter((one) => one.to === "/desk/team").length).toBe(1);
+    expect(finance.groups[0]?.items.some((one) => one.to === "/desk/team")).toBe(true);
+    expect(links(finance).find((one) => one.to === "/finance/collect" && !one.children)?.label).toBe("Money to collect");
+  });
+
+  it("names Medicines & stock as its page does", () => {
+    for (const [name, space] of Object.entries(desks))
+      expect(links(space).find((one) => one.to === "/medicines" && !one.children)?.label, name).toBe("Medicines & stock");
+  });
+
+  it("counts the returns waiting beside their links, as To pack & ship counts its orders (29 Nov, R5)", () => {
+    expect(links(desks.Dispatch).find((one) => one.label === "Returns to check")).toMatchObject({
+      to: "/returns?status=approved",
+      badge: "returnsToCheck",
+    });
+    expect(links(desks.Management).find((one) => one.label === "Returns to approve")).toMatchObject({
+      to: "/returns?status=requested",
+      badge: "returnsToApprove",
+    });
+    // The goods Dispatch has checked, for Management to credit: counted on its menu as the page's
+    // "Checked: to credit" tab and To decide's "Returns to credit" (29 Nov, R6: it had no count).
+    expect(links(desks.Management).find((one) => one.label === "Returns to credit")).toMatchObject({
+      to: "/returns?status=checked",
+      badge: "returnsToCredit",
+    });
+    // The CEO's and the Admin's Dispatch and Orders apps, the same links with the same counts.
+    const ceo = (path: string) =>
+      allItems(spaceFor({ ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me, path).groups.flatMap((group) => group.items));
+    expect(ceo("/dispatch").find((one) => one.label === "Returns to check")?.badge).toBe("returnsToCheck");
+    const orders = appsFor({ ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me).find((one) => one.key === "orders");
+    const theirs = allItems(orders?.groups.flatMap((group) => group.items) ?? []);
+    expect(theirs.find((one) => one.label === "Returns to approve")?.badge).toBe("returnsToApprove");
+    expect(theirs.find((one) => one.label === "Returns to credit")).toMatchObject({ to: "/returns?status=checked", badge: "returnsToCredit" });
+  });
+
+  it("gives Management every customer in one list, first in its Customers folder", () => {
+    const space = desks.Management;
+    const folderOf = space.groups.flatMap((group) => group.items).find((one) => one.label === "Customers");
+    expect(folderOf?.children?.map((one) => [one.label, one.to])).toEqual([
+      ["All customers", "/customers"],
+      ["Hospitals", "/hospitals"],
+      ["Doctors", "/doctors"],
+      ["Patients", "/patients"],
+    ]);
+    // Customers to check lights alone on its page; All customers lights the folder on its own.
+    expect(litFolders(space, "/customers?review=1")).toEqual([]);
+    expect(litFolders(space, "/customers")).toEqual(["Customers"]);
+  });
+});
+
+describe("the Country Mentor's menu (28 Nov, the flow)", () => {
+  const head = (role: "manager" | "team_lead", seat: Seat): Me => ({ ...medrep(seat), role, roleLabel: role }) as unknown as Me;
+  const mentor = head("manager", { channel: "RX", title: "PH Country Mentor", business: "RX" });
+
+  it("has his team's patients' refills beside his customers, with no count of another list", () => {
+    const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
+    // Named as the page and his Home's card name them (29 Nov, the full check).
+    // The Directory's Doctors first (30 Nov), then his customers and the refills.
+    expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
+      ["Doctors", "/rx/doctors"],
+      ["Patients", "/customers?kind=patient"],
+      ["Doctors & patients", "/customers"],
+      ["Patients' refills", "/to-call?kind=patient"],
+    ]);
+    // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
+    // The Territory Map right after Home (30 Nov), not under Look up.
+    expect(spaceFor(mentor, "/").groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
+    expect(lookUp?.items[3]?.badge).toBeUndefined();
+    // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
+    expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
+  });
+
+  it("leaves the phone's tabs and every other lead's call list where they were", () => {
+    expect(spaceFor(mentor, "/").tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
+    const coach = spaceFor(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }), "/");
+    expect(coach.groups[0]?.items.some((one) => one.to === "/to-call" && one.label === "Refills due")).toBe(true);
+    // And the coach over the Online desk has her teams' patients' refills beside her customers, as he
+    // has (29 Nov, the full check: only typing the address opened them).
+    const coachLookUp = coach.groups.find((group) => group.title === "Look up");
+    expect(coachLookUp?.items.map((one) => [one.label, one.to])).toEqual(
+      expect.arrayContaining([
+        ["Patients & doctors", "/customers"],
+        ["Patients' refills", "/to-call?kind=patient"],
+      ]),
+    );
   });
 });
 
@@ -125,4 +270,32 @@ describe("the sidebar lights one folder at a time", () => {
         expect(lit.length, `${link.label} (${link.to}) lights ${lit.join(", ")}`).toBeLessThanOrEqual(1);
       }
     });
+});
+
+describe("PAP's menu (Aryan, 29 Nov: PAP only brings orders by a guarantee letter)", () => {
+  it("has no plain Create New Order: its button starts a PAP case, in the field and in the office", () => {
+    for (const works of [undefined, "field", "office"] as const) {
+      const space = spaceFor({ ...medrep(MEDREPS["PAP MedRep"] as Seat), ...(works ? { works } : {}) } as Me, "/");
+      expect(space.cta, String(works)).toEqual({ to: "/pap?new=1", label: "New PAP case", short: "New case" });
+      expect(space.cta2, String(works)).toBeUndefined();
+      // The letter orders she placed from her cases stay a press away.
+      expect(pages(space), String(works)).toContain("/orders");
+    }
+  });
+
+  it("keeps Holidays HR's to mark (1 Dec: HR only; the Admin acts through HR's account)", () => {
+    const linksOf = (role: "ceo" | "admin" | "hr") =>
+      allItems(spaceFor({ ...medrep({ channel: null, title: role }), role, roleLabel: role } as unknown as Me, "/").groups.flatMap((group) => group.items))
+        .filter((one) => one.to === "/hr/holidays")
+        .map((one) => one.label);
+    expect(linksOf("hr")).toEqual(["Holidays"]);
+    expect(linksOf("admin")).toEqual([]);
+  });
+
+  it("leaves every other MedRep's Create New Order where it was", () => {
+    for (const [kind, seat] of Object.entries(MEDREPS)) {
+      if (kind === "PAP MedRep" || kind === "Online B2C") continue;
+      expect(spaceFor(medrep(seat), "/").cta?.to, kind).toBe("/orders/new");
+    }
+  });
 });
