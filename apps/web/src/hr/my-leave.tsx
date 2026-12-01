@@ -183,8 +183,8 @@ export function MyLeavePage() {
         }
       />
       <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
-        {card("Vacation leave", b.vl, STRIP[0])}
-        {card("Sick leave", b.sl, STRIP[3])}
+        {card("Vacation leave", b.vl, STRIP[0] ?? "")}
+        {card("Sick leave", b.sl, STRIP[3] ?? "")}
         <div className={`flex flex-col justify-center p-4 ${STRIP[4]}`}>
           <div className="text-xs font-medium opacity-85">Leave without pay</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">
