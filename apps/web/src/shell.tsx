@@ -46,6 +46,7 @@ import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
 import { SignedOut } from "./account/signed-out";
+import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
@@ -57,7 +58,7 @@ import { THEMES, useAppliedTheme, useTheme } from "./theme";
 import { Toasts } from "./toast";
 
 /** The accounts signed in on this browser (GET /api/auth/accounts), the one in use first. */
-type AccountsOnBrowser = {
+export type AccountsOnBrowser = {
   /** `key`: "<Org ID>:<person>", whichever company the account is (27 Nov); `company` its code. */
   accounts: {
     key: string;
@@ -1087,6 +1088,9 @@ function Account({ me, role }: { me: Me; role: string }) {
   // Accounts of more than one company here: each says whose it is.
   const companies = new Set(accounts?.accounts.map((one) => one.company)).size > 1;
   const [switching, setSwitching] = useState<string | null>(null);
+  // Switch shows the other accounts to open (1 Dec); Sign out asks first, in a box.
+  const [showOthers, setShowOthers] = useState(false);
+  const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
   async function remove(key: string) {
     setSwitching(key);
@@ -1161,13 +1165,20 @@ function Account({ me, role }: { me: Me; role: string }) {
                 <button
                   type="button"
                   role="menuitem"
+                  aria-expanded={others.length ? showOthers : undefined}
                   disabled={switching !== null}
-                  // With other accounts here: this one only, the next opens; alone: signed out.
-                  onClick={() => (others.length && mine ? void remove(mine.key) : void signOut())}
-                  title={others.length ? `Sign out of ${me.name} only` : "Sign out"}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
+                  // Other accounts here: they show below to press; none yet: add one.
+                  onClick={() => {
+                    if (others.length) setShowOthers((now) => !now);
+                    else {
+                      setOpen(false);
+                      navigate("/login?add=1");
+                    }
+                  }}
+                  title={others.length ? "Switch to another account" : "Add an account to switch to"}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold hover:bg-hover disabled:opacity-60 ${showOthers ? "border-brand text-brand" : "border-line-soft text-ink-2"}`}
                 >
-                  <LogOut size={14} aria-hidden="true" /> Sign out
+                  <ArrowLeftRight size={14} aria-hidden="true" /> Switch
                 </button>
               )}
             </div>
@@ -1250,10 +1261,10 @@ function Account({ me, role }: { me: Me; role: string }) {
 
           {!me.viewedBy && (
             <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
-              {others.length > 0 && (
-                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Other accounts</div>
+              {showOthers && others.length > 0 && (
+                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>
               )}
-              {others.map((one) => (
+              {(showOthers ? others : []).map((one) => (
                 <div key={one.key} className="group flex items-center hover:bg-hover">
                   <button
                     type="button"
@@ -1297,7 +1308,7 @@ function Account({ me, role }: { me: Me; role: string }) {
                     // The departments first: the account added may be another department's (1 Dec).
                     navigate("/login?add=1");
                   }}
-                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
+                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${showOthers && others.length ? "border-t border-line-soft" : ""}`}
                 >
                   <span className="grid size-9 place-items-center rounded-full bg-slate-100">
                     <UserPlus size={16} aria-hidden="true" />
@@ -1305,19 +1316,29 @@ function Account({ me, role }: { me: Me; role: string }) {
                   Add another account
                 </button>
               )}
-              {others.length > 0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={signOut}
-                  className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
-                >
-                  <LogOut size={15} aria-hidden="true" /> Sign out of all accounts
-                </button>
-              )}
+              {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  setAskingOut(true);
+                }}
+                className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
+              >
+                <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
+              </button>
             </div>
           )}
         </div>
+      )}
+      {askingOut && (
+        <SignOutDialog
+          accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
+          onClose={() => setAskingOut(false)}
+          signOutAll={signOut}
+          remove={remove}
+        />
       )}
     </div>
   );
