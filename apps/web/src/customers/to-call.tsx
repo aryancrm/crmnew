@@ -4,7 +4,7 @@
 
 import type { Reorders, ReorderState } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Phone } from "lucide-react";
+import { CheckCircle2, Phone } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { inRefills, STATE_LABEL } from "./refill-flow";
 import { api } from "../api";
@@ -13,6 +13,7 @@ import { seatWords } from "../seat-words";
 import { shortPeso } from "../ceo";
 import { CARD, count, dayLabel, PageHead, PageState, Tabs } from "../ui";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 const STATE_SUB: Record<ReorderState, string> = {
   soon: "Their refill falls in the next two days: reach them before they run out.",
@@ -60,7 +61,7 @@ export function ToCallPage() {
   const areaName = area ? data.areas.find((one) => String(one.areaId) === area)?.area : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title={words.toCall}
         tags={
@@ -84,13 +85,12 @@ export function ToCallPage() {
       />
       <p className="mt-2 mb-3 text-[12.5px] text-slate-500">{STATE_SUB[state]}</p>
       {placed && (
-        <p className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
-          Order placed.{" "}
+        <Notice className="mb-3" icon={CheckCircle2} title="Order placed.">
           <Link to={`/orders/${placed.orderId}`} className="font-semibold underline">
             Open it
           </Link>{" "}
           · on to the next one below.
-        </p>
+        </Notice>
       )}
       <div className={`${CARD} mb-5 overflow-x-auto`}>
         <table className="w-full text-[13px]">
@@ -106,13 +106,6 @@ export function ToCallPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {data.rows.length === 0 && (
-              <tr>
-                <td colSpan={own ? 6 : 7}>
-                  <EmptyState title="No one here.">{EMPTY_SUB[state]}</EmptyState>
-                </td>
-              </tr>
-            )}
             {data.rows.map((row) => (
               <tr key={row.customerId} className="hover:bg-slate-50/60">
                 <td className="px-4 py-2.5">
@@ -174,6 +167,12 @@ export function ToCallPage() {
             ))}
           </tbody>
         </table>
+        {/* Under the table, not in it: centred on the box the phone shows, not the wide table (Aryan, 1 Dec). */}
+        {data.rows.length === 0 && (
+          <div className="sticky left-0">
+            <EmptyState title="No one here.">{EMPTY_SUB[state]}</EmptyState>
+          </div>
+        )}
       </div>
       {data.areas.length > 0 && !area && (
         <section className={`${CARD} overflow-x-auto`}>

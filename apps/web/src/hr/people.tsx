@@ -60,6 +60,7 @@ import {
   useAction,
 } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 
 
 const CLASS: Record<Classification, string> = {
@@ -795,7 +796,7 @@ export function HrPersonPage() {
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-balance text-slate-900">
+            <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-balance text-slate-900">
               {data.name}
             </h1>
             <StagePill stage={data.stage} hireDate={r.hireDate} />
@@ -829,9 +830,9 @@ export function HrPersonPage() {
             ))}
           </dl>
           {data.missing.length > 0 && data.stage !== "left" && (
-            <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-              Missing on the record: {data.missing.join(", ")}.
-            </p>
+            <Notice className="mt-5" icon={FileText} title="Missing on the record">
+              {data.missing.join(", ")}.
+            </Notice>
           )}
           <div className="divide-y divide-slate-100">
             {section(

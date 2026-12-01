@@ -8,7 +8,7 @@ import { CheckCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { waited } from "./orders/parts";
-import { EmptyState, NoInvoicesArt } from "./no-results";
+import { EmptyState } from "./no-results";
 
 /** News that waits on the person: something to do, decide or look at now. */
 const NEEDS_YOU = new Set([
@@ -131,11 +131,11 @@ export function UpdatesList({ box }: { box: UpdatesBox }) {
         {rows.length === 0 && (
           <li>
             {box === "important" ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing waits on you.">
+              <EmptyState small title="Nothing waits on you.">
                 What needs you comes here.
               </EmptyState>
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No news yet.">
+              <EmptyState small title="No news yet.">
                 What moves on your orders and team comes here.
               </EmptyState>
             )}

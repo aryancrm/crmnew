@@ -67,7 +67,7 @@ export function VendorsPage() {
       </div>
       <PageState query={query} what="the vendors" />
       {data && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className={TABLE}>
               <thead>
@@ -160,11 +160,11 @@ export function VendorPage() {
       <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
         <div className="flex flex-col gap-4">
           <section className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="text-[12px] font-semibold text-slate-500">We owe them</div>
               <div className={`mt-1.5 text-[17px] leading-tight font-bold break-all tabular-nums ${vendor.payables > 0 ? "text-slate-900" : "text-slate-400"}`}>{money(vendor.payables)}</div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="text-[12px] font-semibold text-slate-500">Their credits</div>
               <div className={`mt-1.5 text-[17px] leading-tight font-bold break-all tabular-nums ${vendor.credits > 0 ? "text-violet-700" : "text-slate-400"}`}>{money(vendor.credits)}</div>
             </div>

@@ -74,7 +74,7 @@ export function ZoomBox({ children, height = 520 }: { children: ReactNode; heigh
   const button = "grid size-8 place-items-center rounded-lg text-slate-600 hover:bg-slate-100";
   return (
     <div className="relative">
-      <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm">
+      <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white/95 p-1">
         <button
           type="button"
           className={button}

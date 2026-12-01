@@ -10,7 +10,7 @@ import { AlertTriangle, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { useMe } from "../auth";
 import { LEDGER_ROLES, zMoney } from "./kinds";
 import { useOwnCompanyName } from "../companies";
@@ -320,7 +320,7 @@ export function BooksHome() {
               ))}
             </ul>
             {!d.banks.length && (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No bank, cash or card accounts in the chart yet.">
+              <EmptyState small title="No bank, cash or card accounts in the chart yet.">
                 Once they are in the chart of accounts, each shows here with its balance.
               </EmptyState>
             )}

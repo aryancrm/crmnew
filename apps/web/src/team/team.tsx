@@ -111,14 +111,14 @@ export function TeamSalesPage() {
 
   return (
     <div
-      className={`mx-auto w-full max-w-6xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
+      className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-sm text-slate-500">
             {whole ? "Every seller in the company" : todayWords()}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
             {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
           </h1>
           {data.lead && (

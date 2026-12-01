@@ -52,7 +52,7 @@ export function ClidpRoadPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="CLIDP's road" />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead title="Pharmacies and distributors" sub="CLIDP's road: who we went to, who agreed, at what rate, their listings and orders" />
       <Road data={data} />
     </div>

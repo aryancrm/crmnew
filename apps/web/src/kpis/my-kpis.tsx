@@ -7,11 +7,12 @@
 
 import type { KpiFigures, KpiPanel } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 /** Centavos as "₱1,234.56", as the hub prints them. */
 const peso = (centavos: number) =>
@@ -191,10 +192,18 @@ export function KpiBlock({ title, sub, k, extra }: { title: string; sub?: string
         ))}
       </dl>
       {k.waitingOrders > 0 && (
-        <p className="mt-2 rounded-xl bg-sky-50 px-3 py-1.5 text-[11px] text-sky-900">
-          {int(k.waitingOrders)} order{k.waitingOrders === 1 ? "" : "s"} ({peso(k.waitingSales)}) waiting for approval, not invoiced
-          yet: not counted yet
-        </p>
+        <Notice
+          className="mt-2"
+          icon={Clock}
+          title={
+            <>
+              {int(k.waitingOrders)} order{k.waitingOrders === 1 ? "" : "s"} ({peso(k.waitingSales)}) waiting for approval, not invoiced
+              yet
+            </>
+          }
+        >
+          not counted yet
+        </Notice>
       )}
       {extra}
     </div>
@@ -208,7 +217,7 @@ function DayCard({ label, sales, orders, month, note }: { label: string; sales: 
   const share = month > 0 ? Math.min(sales / month, 1) : 0;
   const lit = Math.round(share * dots);
   return (
-    <div className="flex flex-col rounded-[22px] bg-[linear-gradient(155deg,#1784b5_0%,#1d9fda_45%,#38bdf8_100%)] p-4 text-white">
+    <div className="on-color flex flex-col rounded-[22px] bg-[linear-gradient(155deg,#1784b5_0%,#1d9fda_45%,#38bdf8_100%)] p-4 text-white">
       <p className="text-[15px] font-medium">{label}</p>
       <p className="mt-0.5 text-xs text-white/75">{note}</p>
       <p className="mt-3 text-[32px] leading-none font-medium tracking-[-0.03em] tabular-nums">{peso(sales)}</p>
@@ -256,12 +265,10 @@ export function MyKpis({ company = false }: { company?: boolean }) {
           <PeriodPicker period={period} onChange={setPeriod} />
           {period === "month" && (
             <>
-              <button type="button" aria-label="Month before" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-md border border-slate-300 bg-white p-1">
+              <button type="button" aria-label="Month before" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-md p-1 hover:bg-slate-100">
                 <ChevronLeft className="size-4" />
               </button>
-              <span
-                className={`rounded-full border px-2.5 py-1 font-semibold ${data?.running ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-300 bg-slate-50 text-slate-600"}`}
-              >
+              <span className="px-1 font-semibold text-slate-900">
                 {monthLabel(month)} · {data?.running ? "so far" : "final"}
               </span>
               <button
@@ -269,7 +276,7 @@ export function MyKpis({ company = false }: { company?: boolean }) {
                 aria-label="Month after"
                 disabled={month >= today.slice(0, 7)}
                 onClick={() => setMonth(shiftMonth(month, 1))}
-                className="rounded-md border border-slate-300 bg-white p-1 disabled:opacity-40"
+                className="rounded-md p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
               >
                 <ChevronRight className="size-4" />
               </button>
@@ -355,9 +362,35 @@ const DAY_ROWS = 5;
 function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: boolean }) {
   const [open, setOpen] = useState(false);
   const rows = open ? all : all.slice(0, DAY_ROWS);
+  // Nothing yet: the picture alone, without column heads cut off on a phone (Aryan, 28 Nov).
+  if (!all.length)
+    return (
+      <div className="rounded-md border border-slate-200 bg-white">
+        <EmptyState title="No invoiced orders on this day">
+          An order shows here once Management approves it and its invoice is made.
+        </EmptyState>
+      </div>
+    );
   return (
-    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-      <table className="w-full min-w-[560px] text-sm">
+    <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+      {/* On a phone each invoice is two short lines, so nothing is cut off; the table from sm up. */}
+      <ul className="divide-y divide-slate-100 sm:hidden">
+        {rows.map((row) => (
+          <li key={`${row.code}-${row.invoice}`} className="px-3 py-2.5 text-sm">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-semibold text-slate-900">
+                {row.orderId ? <Link to={`/orders/${row.orderId}`} className="hover:underline">{row.code}</Link> : row.code}
+              </span>
+              <span className="font-semibold tabular-nums">{peso(row.sales)}</span>
+            </div>
+            <div className="mt-0.5 truncate text-[12px] text-slate-500">
+              {[row.customer || "—", `Invoice ${row.invoice}`, names ? row.person : null].filter(Boolean).join(" · ")}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
+      <table className="w-full text-sm">
         <thead className="border-b border-slate-200 bg-slate-50">
           <tr className="text-left text-[12px] text-slate-400 [&>th]:font-medium">
             <th className="px-3 py-2">Order</th>
@@ -368,29 +401,20 @@ function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: b
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {rows.length ? (
-            rows.map((row) => (
-              <tr key={`${row.code}-${row.invoice}`}>
-                <td className="px-3 py-2 font-semibold text-slate-900">
-                  {row.orderId ? <Link to={`/orders/${row.orderId}`} className="hover:underline">{row.code}</Link> : row.code}
-                </td>
-                {names && <td className="px-3 py-2 text-slate-600">{row.person ?? "—"}</td>}
-                <td className="px-3 py-2 text-slate-600">{row.invoice}</td>
-                <td className="px-3 py-2 text-slate-600">{row.customer || "—"}</td>
-                <td className="px-3 py-2 text-right font-semibold tabular-nums">{peso(row.sales)}</td>
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td colSpan={names ? 5 : 4}>
-                <EmptyState title="No invoiced orders on this day">
-                  An order shows here once Management approves it and its invoice is made.
-                </EmptyState>
+          {rows.map((row) => (
+            <tr key={`${row.code}-${row.invoice}`}>
+              <td className="px-3 py-2 font-semibold text-slate-900">
+                {row.orderId ? <Link to={`/orders/${row.orderId}`} className="hover:underline">{row.code}</Link> : row.code}
               </td>
+              {names && <td className="px-3 py-2 text-slate-600">{row.person ?? "—"}</td>}
+              <td className="px-3 py-2 text-slate-600">{row.invoice}</td>
+              <td className="px-3 py-2 text-slate-600">{row.customer || "—"}</td>
+              <td className="px-3 py-2 text-right font-semibold tabular-nums">{peso(row.sales)}</td>
             </tr>
-          )}
+          ))}
         </tbody>
       </table>
+      </div>
       {all.length > DAY_ROWS && (
         <button
           type="button"

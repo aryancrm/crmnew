@@ -217,7 +217,7 @@ function Box({ node, hit, unfolded, onFold, open }: { node: Node; hit: boolean; 
     });
   return (
     <div
-      className={`relative w-52 rounded-xl border bg-white px-3 pt-2.5 pb-2 text-left shadow-sm ${
+      className={`relative w-52 rounded-xl border bg-white px-3 pt-2.5 pb-2 text-left ${
         hit ? "border-emerald-500 ring-2 ring-emerald-200" : holder ? "border-slate-200" : "border-dashed border-amber-300 bg-amber-50/50"
       }`}
     >

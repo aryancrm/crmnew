@@ -28,7 +28,7 @@ export function OrgChartPage() {
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Company chart</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Company chart</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {data.viewing ?? "Your team"} · {people} people · {data.seats.length - people} empty
             seats · click a team for its page, a person for theirs
@@ -75,7 +75,7 @@ export function OrgChartPage() {
           <span className="h-3 w-5 rounded border border-amber-300 bg-amber-50" /> Empty seat
         </span>
       </div>
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-3">
         <ZoomBox key={String(all)} height={Math.max(480, window.innerHeight - 260)}>
           <TeamChart board={data} seatHref={seatHref} unitHref={unitHref} compact={!all} />
         </ZoomBox>

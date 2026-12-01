@@ -8,7 +8,9 @@ import { MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Clock } from "lucide-react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, CARD, PageState, Problem, peso, useAction } from "../ui";
 import { clockOf, dayWords, FIELD, Label, minutesWords, MrHead, PlaceLink, StatePill, whereAmI } from "./parts";
 
@@ -46,7 +48,7 @@ export function MrDayReportPage() {
     });
   const allGiven = data.open.every((one) => reasons[one.id]?.reason && (reasons[one.id]?.reason !== "other" || reasons[one.id]?.note.trim()));
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-10">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-10">
       <MrHead title="Day report" back="/field" sub={`${data.person.name} · ${dayWords(data.day)}`} />
       {!s ? (
         <div className={`${CARD} px-4 py-8 text-center text-sm text-slate-500`}>The day hasn't started (no Start working).</div>
@@ -128,9 +130,7 @@ export function MrDayReportPage() {
               <textarea className={`${FIELD} h-20 py-2`} value={note} onChange={(event) => setNote(event.target.value)} />
             </Label>
             <Problem message={action.problem?.message} />
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-              The system will mark the end of today's work for you. To keep working, don't send yet.
-            </div>
+            <Notice icon={Clock} title="The system will mark the end of today's work for you.">To keep working, don't send yet.</Notice>
             <Button variant="primary" className="w-full bg-rose-600 hover:bg-rose-700" disabled={action.busy || !allGiven} onClick={send}>
               {action.busy ? "Sending…" : "Send the day report and stop working"}
             </Button>

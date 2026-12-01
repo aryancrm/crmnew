@@ -295,7 +295,7 @@ function Tag({ tone, children }: { tone: "green" | "sky" | "amber" | "rose"; chi
     rose: "bg-rose-100 text-rose-700",
   }[tone];
   return (
-    <span className={`shrink-0 rounded px-1 text-[10px] font-bold ${look}`}>{children}</span>
+    <span className={`shrink-0 rounded px-1 text-[10px] font-semibold ${look}`}>{children}</span>
   );
 }
 

@@ -41,7 +41,7 @@ export function MrReportsPage() {
   if (view === "day-reports" || view === "judge") return <LeadLists judge={view === "judge"} />;
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title="Reports" back="/field" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Tile to="/field/reports?view=calls" icon={BarChart3} label="Call reports" tone="bg-sky-50 text-sky-700" />
@@ -84,7 +84,7 @@ function CallReports({ missed }: { missed: boolean }) {
   const data = query.data;
   if (!data) return <PageState query={query} what="the call report" />;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title={missed ? "Missed call report" : "Call reports"} />
       {data.people.length > 0 && <TeamSwitch />}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -221,7 +221,7 @@ function LeadLists({ judge }: { judge: boolean }) {
   const query = useQuery({ queryKey: ["mr", "queue", unit], queryFn: () => api<LeadQueue>(withUnit("/api/mr/team/queue", unit)) });
   if (!query.data) return <PageState query={query} what="the list" />;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title={judge ? "Calls to judge" : "Day reports to see"} />
       <TeamSwitch />
       <ul className="flex flex-col gap-2">
@@ -261,7 +261,7 @@ export function MrFollowUpsPage() {
   const today = manilaToday();
   if (!query.data) return <PageState query={query} what="the follow-ups" />;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title="Follow-ups" back="/field" actions={<Button small variant="quiet" onClick={() => setDone(!done)}>{done ? "Open ones" : "Done ones"}</Button>} />
       <ul className="flex flex-col gap-2">
         {query.data.rows.map((one) => (

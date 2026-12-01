@@ -62,7 +62,7 @@ import {
   StatePill,
   whereAmI,
 } from "./parts";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 const NEAR = 300;
 const objectiveWords = (list: string[]) =>
@@ -77,7 +77,7 @@ export function MrVisitPage() {
   const c = data.client;
   const planned = v.status === "planned";
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-10">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-10">
       <MrHead
         title={c.name}
         back="/visits"
@@ -778,7 +778,7 @@ function History({ data }: { data: VisitPage }) {
       <section className={`${CARD} p-4`}>
         <h2 className="mb-2 text-sm font-bold text-slate-900">Last five visits</h2>
         {data.history.length === 0 && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="First visit.">
+          <EmptyState small title="First visit.">
             Earlier visits to this customer show here, the last five.
           </EmptyState>
         )}

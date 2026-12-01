@@ -11,9 +11,10 @@ import type {
   OrderVersionLine,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gift, Search, Trash2 } from "lucide-react";
+import { ClipboardCheck, Gift, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, count, Problem, peso, useAction } from "../ui";
 import { changesBetween } from "./versions";
 
@@ -444,8 +445,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
         )}
       </label>
       {confirming && (
-        <div className="rounded-lg border border-brand/30 bg-brand-tint/40 px-3.5 py-3 text-[13px]">
-          <div className="font-semibold text-ink">Confirm changes</div>
+        <Notice icon={ClipboardCheck} title="Confirm changes">
           {changes.length === 0 ? (
             <div className="mt-1 text-ink-2">Nothing on the lines changed.</div>
           ) : (
@@ -470,7 +470,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
           <div className="mt-1 text-ink-2">
             {order.medrep} is told what changed and why. Every version stays on the order.
           </div>
-        </div>
+        </Notice>
       )}
       <Problem message={action.problem?.message} />
       <div className="flex justify-end gap-2">

@@ -9,6 +9,7 @@ import { ApiFailure, api } from "../api";
 import { AmountField, asTyped, centavos, todayManila } from "../finance/parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { Button, count, Dialog, Field, INPUT, inPacks, peso, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 /** Why a courier's parcel has no tracking number yet (the hub's "Not ready yet"). */
 export const TRACKING_WAITS = [
@@ -246,12 +247,9 @@ export function PackDialog({
             expires first is filled in; change it if the customer needs a longer expiry.
           </div>
           {cold.length > 0 && (
-            <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[13px] text-sky-900">
-              <Snowflake size={16} aria-hidden="true" />
-              <span>
-                <b>Keep cold:</b> {cold.join(", ")} — into a styro box with ice packs.
-              </span>
-            </div>
+            <Notice icon={Snowflake} title="Keep cold">
+              {cold.join(", ")} — into a styro box with ice packs.
+            </Notice>
           )}
           {data.lines.map((line, index) => {
             const rows = picks[line.itemId] ?? [];

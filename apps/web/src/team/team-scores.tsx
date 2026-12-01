@@ -25,7 +25,7 @@ export function TeamScoresPage() {
   const average = filled.length ? Math.round(filled.reduce((sum, row) => sum + (row.card?.percent ?? 0), 0) / filled.length) : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Scorecards"
         sub={`${filled.length} of ${data.rows.length} scored seats with a card${average === null ? "" : ` · team average ${average}`}`}

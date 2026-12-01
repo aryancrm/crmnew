@@ -16,7 +16,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Button, count, Dialog, Field, INPUT, Problem, peso, timeLabel, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 export const REASONS: { value: ReturnReason; label: string }[] = [
   { value: "expired", label: "Expired" },
@@ -469,7 +469,7 @@ export function OrderReturnsBox({ orderId }: { orderId: number }) {
   const data = query.data;
   if (!data || (!data.returns.length && !data.can.ask)) return null;
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">Returns</h2>
         {data.can.ask && (
@@ -484,7 +484,7 @@ export function OrderReturnsBox({ orderId }: { orderId: number }) {
           <ReturnCard key={row.id} row={row} />
         ))}
         {!data.returns.length && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing has come back.">
+          <EmptyState small title="Nothing has come back.">
             Returns and refunds asked for on this order show here.
           </EmptyState>
         )}

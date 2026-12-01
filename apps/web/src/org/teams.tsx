@@ -40,6 +40,7 @@ import {
   WORK_ORDER,
 } from "./dialogs";
 import { lookAs } from "../shell";
+import { Notice } from "../notice";
 import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { NoResults } from "../no-results";
 
@@ -207,14 +208,15 @@ function Org({ tree }: { tree: OrgTree }) {
         ))}
       </div>
       {pending && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">
-          <span className="min-w-0 flex-1">
-            Move <b>{pending.item.label}</b> {pending.item.kind === "seat" ? "into" : "under"} <b>{pending.to.name}</b>?{" "}
-            <span className="text-slate-600">
-              {pending.item.kind === "seat" ? "The seat keeps its person, customers and orders; its work follows the team's channel." : "The team moves with all its seats and people."}
-            </span>
-            {moveAction.problem && <span className="block text-rose-700">{moveAction.problem.message}</span>}
-          </span>
+        <Notice
+          icon={FolderTree}
+          title={
+            <>
+              Move <b>{pending.item.label}</b> {pending.item.kind === "seat" ? "into" : "under"} <b>{pending.to.name}</b>?
+            </>
+          }
+          actions={
+            <>
           <Button
             variant="primary"
             small
@@ -235,7 +237,12 @@ function Org({ tree }: { tree: OrgTree }) {
           <Button small onClick={() => setPending(null)}>
             Cancel
           </Button>
-        </div>
+            </>
+          }
+        >
+          {pending.item.kind === "seat" ? "The seat keeps its person, customers and orders; its work follows the team's channel." : "The team moves with all its seats and people."}
+          {moveAction.problem && <span className="block text-rose-700">{moveAction.problem.message}</span>}
+        </Notice>
       )}
       {tab === "chart" && <OrgChart tree={tree} open={setPop} />}
       {tab === "areas" && <AreasTab tree={tree} />}

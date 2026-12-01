@@ -31,7 +31,7 @@ export function MrMapPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the places" />;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title={person ? "Location on map" : "Team on the map"} sub={`${dayWords(data.day)} · places taken at start, I'm here, close and stop`} />
       {!person && <TeamSwitch />}
       {data.people.map((one) => {

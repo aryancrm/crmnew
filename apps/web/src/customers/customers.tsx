@@ -103,7 +103,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       <section className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
-            <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-ink">
+            <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">
               {review && !mine ? "New customers to check" : title}
             </h1>
             {review ? (
@@ -351,7 +351,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       </div>
 
       {data.rows.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 bg-white">
           {review && !q && !medrep ? (
             <EmptyState title="Nothing to check: every customer a MedRep added has been checked. A new one waits here until Management looks at its details (name, address, licence) and marks it checked.">
               The next customer a MedRep adds shows here.
@@ -364,7 +364,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
         </div>
       ) : view === "table" ? (
         <div
-          className={`hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs sm:block ${query.isPlaceholderData ? "opacity-60" : ""}`}
+          className={`hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white sm:block ${query.isPlaceholderData ? "opacity-60" : ""}`}
         >
           <table className="w-full min-w-[960px] text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-500">
@@ -538,7 +538,7 @@ function CustomerCard({
   return (
     <Link
       to={`/customers/${row.id}`}
-      className={`group flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition-[border-color,box-shadow] hover:shadow-sm ${
+      className={`group flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 transition-[border-color,box-shadow] ${
         toCheck
           ? "border-amber-200 bg-amber-50/40 hover:border-amber-300"
           : "border-slate-200/90 bg-white hover:border-[#7ccbee]"

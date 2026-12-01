@@ -16,7 +16,7 @@ export function MoneyCard({ data }: { data: OrderDetail }) {
   const free = data.items.filter((item) => item.free).length;
   const row = "flex items-baseline justify-between gap-3";
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white">
       <h2 className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5 text-sm font-semibold text-ink">
         Money
         <span className="text-xs font-normal text-slate-500">
@@ -102,7 +102,7 @@ export function Activity({ data }: { data: OrderDetail }) {
   const events = [...data.events].reverse();
   const shown = all ? events : events.slice(0, 8);
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white p-3.5">
       <h2 className="mb-2 text-sm font-semibold text-ink">Timeline</h2>
       <ul className="flex flex-col gap-2.5 text-sm">
         {shown.map((event) => (

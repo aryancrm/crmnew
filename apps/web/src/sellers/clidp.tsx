@@ -13,7 +13,7 @@ import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
 import { withUnit } from "../team/switch";
 import { ClidpRoadCard } from "./clidp-road";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 const useClidp = () => useQuery({ queryKey: ["clidp", "day"], queryFn: () => api<ClidpDay>("/api/clidp/day") });
 
@@ -172,7 +172,7 @@ export function ClidpHome() {
         <section className={`${CARD} min-w-0`}>
           <h3 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Money owed, biggest first</h3>
           {data.owed.rows.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing owed.">Money owed by the accounts shows here, the biggest first.</EmptyState>
+            <EmptyState small title="Nothing owed.">Money owed by the accounts shows here, the biggest first.</EmptyState>
           ) : (
             <ul className="divide-y divide-slate-100">
               {data.owed.rows.map((row) => (
@@ -194,7 +194,7 @@ export function ClidpHome() {
             </Button>
           </header>
           {ending.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No listing ends within 60 days.">Listings coming to the end of their validity show here.</EmptyState>
+            <EmptyState small title="No listing ends within 60 days.">Listings coming to the end of their validity show here.</EmptyState>
           ) : (
             <ListingRows listings={ending} />
           )}
@@ -211,7 +211,7 @@ export function ClidpListingsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the listings" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title="Listings"
         sub="Each distributor's own brand of our medicines (CLIDP certificates), with how long each is valid; a renewal is added as a new line"
@@ -277,7 +277,7 @@ export function ClidpTeamCard({ unit = null }: { unit?: number | null } = {}) {
 
 export function ClidpTeamPage() {
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead title="CLIDP" sub="Each CLIDP Sales Coach: volume on pace, money owed, accounts, listings ending" />
       <ClidpTeamCard />
     </div>

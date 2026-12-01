@@ -9,17 +9,18 @@
 import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatus, VisitList, WorkType } from "@2mg/api/mr";
 import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, List, Plus, Send } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Plus, Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { useMe } from "../auth";
 import { manilaToday } from "../team/range";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, Dialog, PageState, Problem, useAction } from "../ui";
 import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, StatePill, useMrMe } from "./parts";
 import { TownPicker } from "./towns";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState, NoVisitsArt } from "../no-results";
 
 const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -60,41 +61,69 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
   const ahead = data.days.filter((one) => one.work && one.leave !== "approved" && one.day >= data.today);
   const filled = ahead.length - missing.filter((one) => one.leave !== "approved").length;
   return (
-    <div className={`mx-auto flex max-w-3xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
+    <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
         title="Tour plan calendar"
         back="/field"
-        sub={`${mine ? "" : `${data.person.name} · `}${status ? `${PLAN_WORDS[status]}${data.plan.revision ? ` · revision ${data.plan.revision}` : ""}` : "Not made yet"}`}
+        sub={
+          <>
+            {`${mine ? "" : `${data.person.name} · `}${status ? `${PLAN_WORDS[status]}${data.plan.revision ? ` · revision ${data.plan.revision}` : ""}` : "Not made yet"}`}
+            <span className="mt-0.5 block text-[13px] text-slate-500">
+              Each working day's town and whom to visit, sent to the team lead for the month.
+            </span>
+          </>
+        }
         actions={
-          <span className="flex items-center gap-1">
-            {/* The same plan seen by customer: how many visits each one's class asks for, and "Make my plan". */}
+          // Our tabs (Aryan, 27 Nov): Calendar and List switch the view here; By customer opens the
+          // same plan by customer (how many visits each one's class asks for, and "Make my plan").
+          <span role="tablist" aria-label="View" className="inline-flex gap-0.5 rounded-lg bg-slate-100 p-1 text-[13px]">
+            {(
+              [
+                [false, "Calendar"],
+                [true, "List"],
+              ] as const
+            ).map(([isList, word]) => (
+              <button
+                key={word}
+                type="button"
+                role="tab"
+                aria-selected={list === isList}
+                onClick={() => setList(isList)}
+                className={`rounded-md px-3.5 py-1.5 transition-colors ${list === isList ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {word}
+              </button>
+            ))}
             <Link
               to={`/visits/plan?${new URLSearchParams({ ...(person ? { person } : {}), month: data.month.slice(0, 7) })}`}
-              className="rounded-lg px-2 py-1 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50"
+              className="rounded-md px-3.5 py-1.5 text-slate-500 transition-colors hover:text-slate-800"
             >
               By customer
             </Link>
-            <Button small variant="quiet" onClick={() => setList(!list)}><List size={15} /> {list ? "Calendar view" : "List view"}</Button>
           </span>
         }
       />
       {mine && data.can.edit && status !== "approved" && (
         <ol className={`${CARD} flex flex-col gap-1 px-4 py-3 text-[13px] text-slate-700`}>
-          <li><b className="text-slate-900">1.</b> Tap a day.</li>
-          <li><b className="text-slate-900">2.</b> Say which town you work in that day and add whom you will visit.</li>
+          <li><b className="font-medium text-slate-900">1.</b> Tap a day.</li>
+          <li><b className="font-medium text-slate-900">2.</b> Say which town you work in that day and add whom you will visit.</li>
           <li>
-            <b className="text-slate-900">3.</b> When every working day is filled, send the month to your team lead.{" "}
-            <span className={`font-semibold ${filled === ahead.length ? "text-emerald-700" : "text-amber-700"}`}>
+            <b className="font-medium text-slate-900">3.</b> When every working day is filled, send the month to your team lead.{" "}
+            <span className={`font-medium ${filled === ahead.length ? "text-emerald-700" : "text-amber-700"}`}>
               {filled} of {ahead.length} working days filled.
             </span>
           </li>
         </ol>
       )}
-      {data.plan.note && <div className={`rounded-xl px-3 py-2 text-sm ${status === "sent_back" ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-800"}`}>{data.plan.decidedBy}: {data.plan.note}</div>}
+      {data.plan.note && (
+        <Notice icon={status === "sent_back" ? TriangleAlert : CheckCircle2} title={data.plan.decidedBy}>
+          {data.plan.note}
+        </Notice>
+      )}
       <div className={`${CARD} overflow-hidden`}>
         <div className="flex items-center justify-between bg-sky-200/70 px-3 py-2">
           <Button small variant="quiet" aria-label="Month before" onClick={() => onMonth(shiftMonth(data.month, -1))}><ChevronLeft size={16} /></Button>
-          <span className="font-semibold text-sky-900">{monthWords(data.month)}</span>
+          <span className="font-medium text-sky-900">{monthWords(data.month)}</span>
           <Button small variant="quiet" aria-label="Month after" onClick={() => onMonth(shiftMonth(data.month, 1))}><ChevronRight size={16} /></Button>
         </div>
         {list ? (
@@ -103,7 +132,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
               <li key={one.day}>
                 <button type="button" onClick={() => setPickedDay(one.day)} className="flex w-full justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50">
                   <span>
-                    <b>{dayWords(one.day)}</b>{" "}
+                    <b className="font-medium">{dayWords(one.day)}</b>{" "}
                     {one.plan ? `${WORK_WORDS[one.plan.workType]} · ${one.plan.cities.join(", ")}` : ""}
                     {one.holiday ? ` · ${one.holiday}` : ""}
                     {one.leave ? ` · leave ${one.leave}` : ""}
@@ -116,7 +145,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         ) : (
           <div className="grid grid-cols-7 text-center">
             {WEEK.map((one) => (
-              <div key={one} className="bg-sky-100/60 py-1.5 text-xs font-semibold text-sky-900">{one}</div>
+              <div key={one} className="bg-sky-100/60 py-1.5 text-xs font-medium text-sky-900">{one}</div>
             ))}
             {Array.from({ length: blank }, (_, at) => <div key={`b${at}`} />)}
             {data.days.map((one) => (
@@ -124,7 +153,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
                 key={one.day}
                 type="button"
                 onClick={() => setPickedDay(one.day)}
-                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-bold" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
+                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-medium" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
               >
                 <span className="absolute top-1 left-1 flex gap-0.5">
                   {(one.plan || one.planned > 0) && <Dot tone="bg-emerald-500" />}
@@ -150,9 +179,9 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         <li className="flex items-center gap-1.5"><Dot tone="bg-cyan-400" /> Back-dated visit</li>
       </ul>
       {mine && missing.length > 0 && status !== "approved" && (
-        <div className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Days still empty: {missing.map((one) => Number(one.day.slice(8))).join(", ")}. Tap one to fill it.
-        </div>
+        <Notice icon={CalendarDays} title={<>Days still empty: {missing.map((one) => Number(one.day.slice(8))).join(", ")}.</>}>
+          Tap one to fill it.
+        </Notice>
       )}
       <Problem message={action.problem?.message} />
       {data.can.send && (
@@ -168,7 +197,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
       )}
       {data.revisions.length > 0 && (
         <section className={`${CARD} p-4`}>
-          <h2 className="mb-2 text-sm font-bold">Revisions</h2>
+          <h2 className="mb-2 text-sm font-medium">Revisions</h2>
           <ul className="text-[13px] text-slate-700">
             {data.revisions.map((one) => (
               <li key={one.revision}>Revision {one.revision}: {one.status === "approved" ? "approved" : "sent back"} by {one.by} · {one.visits} visits{one.note ? ` · ${one.note}` : ""}</li>
@@ -226,7 +255,13 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
     });
   const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : null);
   return (
-    <Dialog title={dayWords(day)} sub={note ?? undefined} onClose={onClose} busy={action.busy}>
+    // The day in full words, as "Friday, November 27" (Aryan, 27 Nov).
+    <Dialog
+      title={new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
+      sub={note ?? undefined}
+      onClose={onClose}
+      busy={action.busy}
+    >
       <div className="flex flex-col gap-5">
         <Ask n={1} text="Where do you work that day?" done={Boolean(known) && !changing}>
           {known && !changing ? (
@@ -284,7 +319,7 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
             ))}
             {visits.length === 0 && (
               <li>
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No visits on this day yet.">
+                <EmptyState art={<NoVisitsArt size={150} />} medium title="No visits on this day yet.">
                   The customers planned for this day show here.
                 </EmptyState>
               </li>
@@ -538,7 +573,7 @@ function Deviations() {
   const role = useMe().data?.role;
   if (!query.data) return <PageState query={query} what="the deviations" />;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title="Tour plan changes (deviations)" sub={`${query.data.rows.filter((one) => one.status === "waiting").length} waiting`} />
       {mr.data?.access !== "mr" && <TeamSwitch />}
       <DeviationList rows={query.data.rows} decide={mr.data?.access === "lead" || role === "admin" || role === "management"} />
@@ -568,7 +603,7 @@ function TeamPlans() {
   });
   if (!query.data) return <PageState query={query} what="the team" />;
   return (
-    <div className={`mx-auto flex max-w-4xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
+    <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead title="Approve tour plan" sub={monthWords(month)} actions={
         <>
           <Button small variant="quiet" aria-label="Month before" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></Button>

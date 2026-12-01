@@ -197,7 +197,7 @@ export function RxDoctorsPage() {
       await queries.invalidateQueries({ queryKey: ["rx"] });
     });
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="My doctors"
         sub={`${listed.length} doctor${listed.length === 1 ? "" : "s"} on my list · Tier 1 seen four times a month, Tier 2 twice, Tier 3 once · the list stays with the seat`}
@@ -372,7 +372,7 @@ export function RxFieldPage() {
   const query = useQuery({ queryKey: ["rx", "field"], queryFn: () => api<RxField>("/api/rx/field") });
   if (!query.data) return <PageState query={query} what="the field team" />;
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Field team" sub="The Rx CHCs: doctors on their lists, coverage against the 80% gate, visits, new prescribing doctors, PAP letters, care groups" />
       <RxFieldTable data={query.data} />
     </div>

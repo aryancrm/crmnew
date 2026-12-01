@@ -11,7 +11,7 @@ import { shortPeso } from "../ceo";
 import { METHODS, RefundDialog } from "./parts";
 import { Bars } from "../team/charts";
 import { Button, Card, count, dayLabel, PageHead, PageState, peso, Tile, timeLabel } from "../ui";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
 
 /** The address's own filters, with a box that types into `q`. */
 function useFilters() {
@@ -123,7 +123,7 @@ export function Payments() {
         aria-label="The month"
         className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
       >
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="text-xs text-slate-500">Collected in {data.monthLabel}</div>
           {/* Money only, as Finance's Home counts it: a bill settled with the customer's credit,
               a deduction, tax withheld or points brought no money in. */}
@@ -153,7 +153,7 @@ export function Payments() {
             </div>
           )}
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 text-sm font-semibold text-slate-900">How it was paid</div>
           {data.byMethod.length ? (
             <Bars
@@ -166,7 +166,7 @@ export function Payments() {
               color="bg-emerald-500"
             />
           ) : (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing came in this month.">
+            <EmptyState small title="Nothing came in this month.">
               Payments received this month show here, by how they were paid.
             </EmptyState>
           )}

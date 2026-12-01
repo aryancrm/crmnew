@@ -37,7 +37,7 @@ import {
   useAction,
 } from "../ui";
 import { StatusPill } from "./inventory";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 type Line = MedicineDetail["batches"][number];
 type Open =
@@ -473,7 +473,7 @@ export function Medicine() {
                 )}
               </div>
               {data.promos.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No promo.">
+                <EmptyState small title="No promo.">
                   Promos on this medicine show here.
                 </EmptyState>
               )}
@@ -525,7 +525,7 @@ export function Medicine() {
                 )}
               </div>
               {data.offers.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No offer.">
+                <EmptyState small title="No offer.">
                   Offers on this medicine show here.
                 </EmptyState>
               )}

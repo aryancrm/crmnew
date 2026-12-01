@@ -63,7 +63,7 @@ export function AdminZohoSellers() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Old customers to seats"
         sub={`From the old system's orders, once: ${tied} of ${data.sellers.length} sellers placed · placing one puts the customers it last sold to under that seat`}
@@ -82,7 +82,7 @@ export function AdminZohoSellers() {
         <Compare data={data} />
       ) : (
       <>
-      <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 text-[13px] text-slate-700">
             <b className="text-slate-900">The 2026 chart's selling teams and seats.</b> Hospital, Prescription, Sales and Marketing, Modern Trade: every
@@ -114,7 +114,7 @@ export function AdminZohoSellers() {
         </label>
         <span className="text-slate-500">{count(shown.length)} shown</span>
       </div>
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
@@ -205,7 +205,7 @@ function Compare({ data }: { data: ZohoSellers }) {
   const ordered = [...groups].sort((a, b) => (a[0].startsWith("Not in") ? 1 : b[0].startsWith("Not in") ? -1 : a[0].localeCompare(b[0])));
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-[13px] text-slate-700 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-[13px] text-slate-700">
         <span>
           Left: the old hub's sheet (Sep 2026) — the channel, its head, the manager and the person on each Zoho name. Right: where that
           person sits in this CRM's org chart today. Nothing is tied from here.
@@ -219,7 +219,7 @@ function Compare({ data }: { data: ZohoSellers }) {
         const head = sellers.find((one) => one.hub)?.hub?.head;
         const sorted = [...sellers].sort((a, b) => (a.hub?.manager ?? "").localeCompare(b.hub?.manager ?? "") || b.year - a.year);
         return (
-          <section key={group} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <section key={group} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
               <h2 className="text-[14px] font-semibold text-slate-900">
                 {group}

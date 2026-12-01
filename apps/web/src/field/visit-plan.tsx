@@ -5,11 +5,12 @@
 
 import type { VisitPlanPage as PlanData, PlanStatus, VisitClass } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Send, Sparkles, Undo2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Send, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { FIELD } from "../org/dialogs";
 import { Ring } from "../team/charts";
 import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
@@ -200,16 +201,15 @@ export function VisitPlanPage() {
         }
       />
       {status === "sent_back" && data.plan.note && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
-          {data.plan.decidedBy} sent it back: {data.plan.note}
-        </div>
+        <Notice icon={TriangleAlert} title={<>{data.plan.decidedBy} sent it back</>}>
+          {data.plan.note}
+        </Notice>
       )}
       {made !== null && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
-          {made
-            ? `${made} visits added to the month.`
-            : "Every customer already has the visits its class asks for."}
-        </div>
+        <Notice
+          icon={CalendarDays}
+          title={made ? `${made} visits added to the month.` : "Every customer already has the visits its class asks for."}
+        />
       )}
       <Problem message={action.problem?.message} />
 

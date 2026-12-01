@@ -28,14 +28,17 @@ import {
   Phone,
   Pill as PillIcon,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Stethoscope,
   UserRound,
+  Wallet,
 } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { placesOrders, useMe } from "../auth";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
@@ -773,7 +776,7 @@ function Doctors({ data }: { data: CustomerPage }) {
       {data.doctors.length === 0 ? (
         <div className="p-4 sm:p-5">
           <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No doctors linked to this hospital yet.">Doctors linked to this hospital show here.</EmptyState>
+            <EmptyState small title="No doctors linked to this hospital yet.">Doctors linked to this hospital show here.</EmptyState>
           </div>
         </div>
       ) : (
@@ -818,9 +821,9 @@ function LicencePapers({ data }: { data: CustomerPage }) {
   return (
     <SectionPanel icon={Paperclip} title="Licence and papers">
       {data.missing.length > 0 ? (
-        <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          <b>Missing:</b> {data.missing.join(", ")}
-        </div>
+        <Notice className="mb-2" icon={ShieldCheck} title="Missing">
+          {data.missing.join(", ")}
+        </Notice>
       ) : (
         <div className="mb-2 text-xs text-good">Licence and papers complete.</div>
       )}
@@ -929,7 +932,7 @@ function Activity({ data }: { data: CustomerPage }) {
     <SectionPanel icon={ActivityIcon} title="Activity on their orders">
       {data.events.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing yet.">What happens on their orders shows here.</EmptyState>
+            <EmptyState small title="Nothing yet.">What happens on their orders shows here.</EmptyState>
           </div>
       ) : (
         <ol className="flex flex-col gap-3">
@@ -1061,12 +1064,9 @@ function CreditCard({ customerId }: { customerId: number }) {
   const credit = query.data;
   if (!credit || credit.total === 0) return null;
   return (
-    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
-      <h2 className="text-sm font-semibold text-slate-900">Credit · {peso(credit.total)}</h2>
-      <p className="mt-0.5 text-[12px] text-slate-600">
-        Theirs to use on an invoice (Finance, on the order's Paid step).
-      </p>
-      <ul className="mt-2 flex flex-col gap-1 text-[13px]">
+    <Notice icon={Wallet} title={<>Credit · {peso(credit.total)}</>}>
+      Theirs to use on an invoice (Finance, on the order's Paid step).
+      <ul className="mt-2 flex flex-col gap-1 text-[13px] text-slate-900">
         {credit.sources.map((one) => (
           <li key={`${one.kind}:${one.id}`} className="flex justify-between gap-2">
             <span>
@@ -1077,7 +1077,7 @@ function CreditCard({ customerId }: { customerId: number }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Notice>
   );
 }
 
@@ -1163,7 +1163,7 @@ function FilesPanel({ customerId, kind, canAdd }: { customerId: number; kind: st
         (query.isPending ? (
           <p className="text-sm text-slate-500">Reading…</p>
         ) : (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="No file yet.">
+          <EmptyState small title="No file yet.">
             Their papers, their orders' and cases' files and sample acknowledgements show here.
           </EmptyState>
         ))}

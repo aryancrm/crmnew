@@ -66,7 +66,7 @@ export function GlMoneyPage() {
       {shown.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">Nothing here.</div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="w-full min-w-[64rem] text-[13px]">
             <thead className="bg-slate-50 text-left text-[11px] font-semibold text-slate-600">
               <tr>

@@ -5,15 +5,16 @@
 
 import type { Catalogue, CustomerList, FoundDetail, FoundDocs, FoundLine, FoundList, FoundPapers, FoundSort, FoundTender, FoundView, TenderMode } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ExternalLink, Loader2, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock, ExternalLink, Loader2, Search, TriangleAlert, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { bidDateText, deliveryText } from "./bid-dates";
 import { shortPeso } from "../ceo";
+import { Notice } from "../notice";
 import { Button, CARD, dayLabel, Dialog, Facts, PageHead, PageState, Pill, Problem, peso, Tabs, Tile, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
 
 const PORTAL = { philgeps: "PhilGEPS", ps: "PS-PhilGEPS" } as const;
 const MODE: Record<TenderMode, string> = {
@@ -486,10 +487,17 @@ function PhilgepsCard({ runs, login, fetch }: { runs: FindRunRow[]; login: Found
     <PortalCard name="PhilGEPS" pill={pill} runs={runs}>
       <p className="mt-1 text-[12px] text-slate-500">The old site: its public list needs no log-in. No new tenders since 1 Nov; its last ones close on 2 Dec.</p>
       {login.state === "refused" && (
-        <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-900">
-          <b>PhilGEPS refused the robot's log-in</b>
-          {login.at ? ` (${when(login.at)})` : ""}
-          {login.said ? `: ${login.said}` : "."} The papers of screened tenders wait. The robot does not send a refused password again by
+        <Notice
+          className="mt-2"
+          icon={TriangleAlert}
+          title={
+            <>
+              PhilGEPS refused the robot's log-in
+              {login.at ? ` (${when(login.at)})` : ""}
+            </>
+          }
+        >
+          {login.said ? `${login.said} ` : ""}The papers of screened tenders wait. The robot does not send a refused password again by
           itself (that locks the account): once the password is put right where the robot keeps it,{" "}
           <button
             type="button"
@@ -506,7 +514,7 @@ function PhilgepsCard({ runs, login, fetch }: { runs: FindRunRow[]; login: Found
           </button>
           .
           <Problem message={action.problem?.message} />
-        </div>
+        </Notice>
       )}
       {login.state === "busy" && (
         <p className="mt-1 text-[12px] text-amber-700">
@@ -614,7 +622,7 @@ export function TenderFinderPage() {
   const filtering = Boolean(sent.source || sent.molecule || sent.type || sent.from || sent.to);
   const stats = data.stats;
   return (
-    <div className="mx-auto max-w-6xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title="Tender finder"
         sub="Found on PhilGEPS and PS-PhilGEPS for our medicines → screened by the team → made a tender"
@@ -1100,7 +1108,7 @@ function MakeTenderDialog({ detail, onClose }: { detail: FoundDetail; onClose: (
       </p>
       <h4 className="mt-4 text-[12.5px] font-bold text-slate-900">Our bid, medicine by medicine</h4>
       {detail.lines.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No line was read on this notice">
+        <EmptyState small title="No line was read on this notice">
           Add the medicines on the tender's page.
         </EmptyState>
       ) : (
@@ -1385,7 +1393,7 @@ export function FoundTenderPage() {
       await queries.invalidateQueries({ queryKey: ["tenders", "found"] });
     });
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title={found.title}
         sub={
@@ -1432,7 +1440,7 @@ export function FoundTenderPage() {
       />
       <Problem message={action.problem?.message} />
       {!found.open && !found.tenderId && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-900">The bids for this one have closed ({found.closingAt ? when(found.closingAt) : ""}).</p>
+        <Notice icon={Clock} title={<>The bids for this one have closed ({found.closingAt ? when(found.closingAt) : ""}).</>} />
       )}
       <Facts
         rows={[

@@ -7,11 +7,22 @@
 import { ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, PencilLine, Phone, Play, RotateCcw, TriangleAlert, Undo2, UserRound } from "lucide-react";
+import { Banknote, Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, FileText, Hourglass, MapPin, MessageCircle, PackageCheck, PencilLine, Phone, Play, ReceiptText, RotateCcw, ShieldCheck, ShoppingCart, TriangleAlert, Truck, Undo2, UserRound } from "lucide-react";
+
+/** Each step's icon in its circle on the steps rail (Aryan, 28 Nov). */
+const STEP_ICON: Record<string, typeof Check> = {
+  placed: ShoppingCart,
+  management: ShieldCheck,
+  finance: ReceiptText,
+  dispatch: Truck,
+  delivered: PackageCheck,
+  paid: Banknote,
+};
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { Notice } from "../notice";
 import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
 import { ConfirmPaymentDialog, InvoiceStatus, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
@@ -430,7 +441,7 @@ export function Order() {
 
   // The order's road, each stop with who and when.
   const journey = (
-      <section className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 pt-3 pb-4 shadow-sm">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 pt-3 pb-4">
         <div className="text-xs font-semibold tracking-[0.06em] text-slate-500">
           ORDER JOURNEY
         </div>
@@ -726,7 +737,7 @@ export function Order() {
     (desk === "management" && (order.status === "pending_approval" || order.heldRole === "management")) ||
     (desk === "finance" && (["finance_check", "ready_for_invoice"].includes(order.status) || order.heldRole === "finance"));
   const tabsBox = (
-      <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div role="tablist" aria-label="About this order" className="mx-3 mt-3 flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
           {tabs.map(([key, label]) => (
             <button
@@ -794,12 +805,12 @@ export function Order() {
   return (
     // The page's type, five sizes with one job each: 24 the order and its total, 18 whom it is for,
     // 16 the open step's title, 14 what is read and pressed, 12 the label or note on it.
-    <div className="mx-auto max-w-screen-xl [--button-small:14px] [&_b]:font-semibold">
+    <div className="mx-auto max-w-screen-2xl [--button-small:14px] [&_b]:font-semibold">
       <div className="grid grid-cols-[minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)]">
         <button
           type="button"
           onClick={() => navigate(-1)}
-          className="mb-3 inline-flex items-center gap-1 justify-self-start text-sm text-ink-2 hover:text-brand pointer-coarse:min-h-11"
+          className="mb-3 inline-flex items-center gap-1 justify-self-start text-sm text-ink-2 hover:text-brand max-md:hidden pointer-coarse:min-h-11"
         >
           <ChevronLeft className="size-4" aria-hidden="true" /> Back
         </button>
@@ -822,13 +833,13 @@ export function Order() {
           <SendToCustomer orderId={order.id} small />
           <RefundButton orderId={order.id} />
         </div>
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-2 sm:p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:col-span-2 sm:p-5">
           {/* Read in this order: which order and where it stands, whom it is for and how much, what
               stops it, then its facts and papers. Colour is kept for the state and for what is pressed. */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-ink">
+                <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-ink">
                   <span className="sr-only">Order </span>
                   {order.code}
                 </h1>
@@ -883,19 +894,13 @@ export function Order() {
           {/* 2. What stops it or needs someone, straight under whose order it is. */}
           {order.status === "draft" && (order.sentBackReason ?? order.flagReason) ? (
             // Sent back: Management's reason in the hub's yellow band, and the MedRep's two answers.
-            <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <div>
-                  <b>What to fix:</b> {order.sentBackReason ?? order.flagReason}
-                </div>
-                <div className="mt-0.5 text-xs text-amber-900">
-                  Sent back{order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
-                  {order.sentBackAt ? ` · ${timeLabel(order.sentBackAt)}` : ""}
-                  {order.sentBackCount > 1 ? ` · ${order.sentBackCount} times` : ""}
-                </div>
-              </div>
-              {can.resubmit && (
-                <div className="flex shrink-0 flex-wrap gap-2">
+            <Notice
+              className="mt-3"
+              icon={TriangleAlert}
+              title="What to fix"
+              actions={
+                can.resubmit && (
+                <>
                   <Link
                     to={`/orders/${order.id}/fix`}
                     className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
@@ -909,15 +914,47 @@ export function Order() {
                   >
                     ↩ Resubmit as it is
                   </button>
-                </div>
-              )}
-            </div>
+                </>
+                )
+              }
+            >
+              <div>{order.sentBackReason ?? order.flagReason}</div>
+              <div className="mt-0.5 text-xs">
+                Sent back{order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
+                {order.sentBackAt ? ` · ${timeLabel(order.sentBackAt)}` : ""}
+                {order.sentBackCount > 1 ? ` · ${order.sentBackCount} times` : ""}
+              </div>
+            </Notice>
           ) : order.flagReason ? (
-            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 sm:flex-row sm:items-center">
-              <span className="flex flex-1 gap-2">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <Notice
+              className="mt-3"
+              icon={TriangleAlert}
+              title={order.statusLabel}
+              actions={
+                can.answer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAsking("answer")}
+                    className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
+                  >
+                    ↩ Re-submit
+                  </button>
+                  {can.cancel && (
+                    <button
+                      type="button"
+                      onClick={() => setAsking("cancel")}
+                      className="inline-flex items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      Cancel order
+                    </button>
+                  )}
+                </>
+                )
+              }
+            >
                 <span>
-                  <b>{order.statusLabel}:</b> {order.flagReason}
+                  {order.flagReason}
                   {data.waitingStock && (
                     // Waiting for stock: crmnew watches the shelf and tells whoever held it.
                     <span className="mt-1 block text-xs">
@@ -954,52 +991,31 @@ export function Order() {
                     </span>
                   )}
                 </span>
-              </span>
-              {can.answer && (
-                <span className="flex shrink-0 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAsking("answer")}
-                    className="inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
-                  >
-                    ↩ Re-submit
-                  </button>
-                  {can.cancel && (
-                    <button
-                      type="button"
-                      onClick={() => setAsking("cancel")}
-                      className="inline-flex items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
-                    >
-                      Cancel order
-                    </button>
-                  )}
-                </span>
-              )}
-            </div>
+            </Notice>
           ) : null}
           {waitsOnManagement && (
-            <div
-              className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3.5 py-2.5 text-sm ${toLookAt.length ? "bg-amber-50 text-amber-950" : "bg-slate-50 text-ink"}`}
+            <Notice
+              className="mt-3"
+              icon={toLookAt.length > 0 ? TriangleAlert : Hourglass}
+              title={
+                toLookAt.length > 0
+                  ? `${toLookAt.map((item) => states[item.key].note).join(" · ")}.`
+                  : "Waiting for Management to read it and approve."
+              }
+              actions={
+                opened !== "management" && (
+                  <button
+                    type="button"
+                    onClick={() => open("management")}
+                    className="text-sm font-semibold text-brand-dark hover:underline pointer-coarse:min-h-11"
+                  >
+                    See the check
+                  </button>
+                )
+              }
             >
-              {toLookAt.length > 0 ? (
-                <TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden="true" />
-              ) : (
-                <Hourglass className="size-4 shrink-0 text-ink-2" aria-hidden="true" />
-              )}
-              <span className="min-w-0 flex-1">
-                {toLookAt.length > 0 && <b>{toLookAt.map((item) => states[item.key].note).join(" · ")}. </b>}
-                Waiting for Management to read it and approve.
-              </span>
-              {opened !== "management" && (
-                <button
-                  type="button"
-                  onClick={() => open("management")}
-                  className="font-semibold text-brand-dark hover:underline pointer-coarse:min-h-11"
-                >
-                  See the check
-                </button>
-              )}
-            </div>
+              {toLookAt.length > 0 && "Waiting for Management to read it and approve."}
+            </Notice>
           )}
           {/* A guarantee letter's order: what the agency approves for our quotation, written when
               the letter is in (Aryan, 19 Nov). */}
@@ -1009,9 +1025,8 @@ export function Order() {
           {order.type === "po" &&
             !data.papers.some((paper) => paper.kind === "po") &&
             !["cancelled", "completed"].includes(order.status) && (
-              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-sm text-amber-950">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">Their signed PO isn't on the order yet.</span>
+              <Notice className="mt-3" icon={FileText} title="Their signed PO isn't on the order yet.">
+                <span className="flex flex-wrap items-center gap-2">
                   <Link
                     to={`/orders/${order.id}/purchase-order`}
                     className="font-semibold text-brand-dark underline"
@@ -1019,18 +1034,18 @@ export function Order() {
                     Print the purchase order
                   </Link>
                   <span>for them to sign and stamp, then add its photo:</span>
-                </div>
+                </span>
                 {can.addPaper && (
                   <div className="mt-2">
                     <Papers data={data} kinds={["po"]} />
                   </div>
                 )}
-              </div>
+              </Notice>
             )}
           {order.note && (
-            <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
-              <b>Customer remarks:</b> {order.note}
-            </div>
+            <Notice className="mt-3" icon={MessageCircle} title="Customer remarks">
+              {order.note}
+            </Notice>
           )}
 
           {shortTop && (
@@ -1156,40 +1171,49 @@ export function Order() {
           <OrderVersions versions={data.versions} />
           {changedBy && !data.versions.some((version) => version.kind === "changed") && (
             // Changed before versions were kept: Management's words from the order's history.
-            <div className="mt-3 flex gap-2.5 rounded-lg bg-slate-50 px-3.5 py-3 text-sm text-ink">
-              <PencilLine className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
-              <div className="min-w-0">
-                <b>Changed by {changedBy.by}</b> <span className="text-ink-2">· {short(changedBy.at)}</span>
-                <div className="mt-0.5">{changedBy.what}</div>
-              </div>
-            </div>
+            <Notice
+              className="mt-3"
+              icon={PencilLine}
+              title={
+                <>
+                  Changed by {changedBy.by} <span className="font-normal text-ink-2">· {short(changedBy.at)}</span>
+                </>
+              }
+            >
+              {changedBy.what}
+            </Notice>
           )}
           {/* The MedRep's answer to a hold, where the desk decides (it was only a line on the timeline). */}
           {(order.status === "on_hold" || order.status === "exception") && order.reply && (
-            <div className="mt-3 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
-              <b>{order.medrep}'s answer:</b> {order.reply}
-            </div>
+            <Notice className="mt-3" icon={MessageCircle} title={<>{order.medrep}'s answer</>}>
+              {order.reply}
+            </Notice>
           )}
           {order.status !== "draft" && order.sentBackCount > 0 && order.sentBackReason && (
-            <div className="mt-3 rounded-lg bg-slate-50 px-3.5 py-2.5 text-sm text-ink">
-              <b>
-                Sent back{order.sentBackCount > 1 ? ` ${order.sentBackCount} times` : ""}
-                {order.sentBackBy ? ` by ${order.sentBackBy}` : ""}:
-              </b>{" "}
+            <Notice
+              className="mt-3"
+              icon={Undo2}
+              title={
+                <>
+                  Sent back{order.sentBackCount > 1 ? ` ${order.sentBackCount} times` : ""}
+                  {order.sentBackBy ? ` by ${order.sentBackBy}` : ""}
+                </>
+              }
+            >
               {order.sentBackReason}
               {order.reply && (
                 <div className="mt-1">
                   <b>{order.medrep}'s answer:</b> {order.reply}
                 </div>
               )}
-            </div>
+            </Notice>
           )}
         </section>
       </div>
 
       {deskView && (
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
-          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1">
+          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 lg:col-start-1 lg:row-start-1">
             <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
               {desk === "management" ? "Management checks" : "Finance checks"}
             </h2>
@@ -1382,22 +1406,32 @@ export function Order() {
       )}
       {roadView && (
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[21rem_minmax(0,1fr)]">
-          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:col-start-1 lg:row-start-1">
+          <nav aria-label="Steps" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2 lg:col-start-1 lg:row-start-1">
             <h2 className="px-2.5 pt-1.5 pb-2 text-sm font-semibold text-ink">
               {desk === "dispatch" ? "Dispatch steps" : "Where the order is"}
             </h2>
-            {railSteps.map((item) => {
+            {railSteps.map((item, index) => {
               const on = item.key === opened;
+              const passed = item.shape === "done" || item.shape === "skipped";
+              const Icon = STEP_ICON[item.key];
               return (
+                // A line from each step's circle down to the next one's, coloured once the step is
+                // done (Aryan, 28 Nov); the circle sits on top of it.
+                <div key={item.key} className="relative">
+                  {index < railSteps.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-1/2 left-[27px] h-full w-0.5 -translate-x-1/2 ${passed ? "bg-emerald-500" : "bg-slate-200"}`}
+                    />
+                  )}
                 <button
-                  key={item.key}
                   type="button"
                   aria-current={on ? "step" : undefined}
                   onClick={() => open(item.key)}
                   className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-left text-sm transition-colors ${on ? "border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-950" : "border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"}`}
                 >
                   <span
-                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                    className={`relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
                       item.shape === "done" || item.shape === "skipped"
                         ? "bg-emerald-600 text-white"
                         : item.shape === "stopped"
@@ -1407,7 +1441,7 @@ export function Order() {
                             : "bg-slate-100 text-slate-500"
                     }`}
                   >
-                    {item.shape === "done" || item.shape === "skipped" ? <Check className="size-3.5" /> : item.number}
+                    {Icon ? <Icon className="size-4" strokeWidth={2} /> : passed ? <Check className="size-3.5" /> : item.number}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{item.label}</span>
@@ -1418,6 +1452,7 @@ export function Order() {
                     </span>
                   </span>
                 </button>
+                </div>
               );
             })}
             {otherButtons && (
@@ -1571,13 +1606,25 @@ function GlLetter({ data }: { data: OrderDetail }) {
     }
   }
   return (
-    <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2.5 text-sm text-sky-950">
+    <Notice
+      className="mt-3"
+      icon={ShieldCheck}
+      title={
+        <>
+          Guarantee letter{order.source ? ` · ${order.source}` : ""}
+          {order.glNumber ? ` · No. ${order.glNumber}` : ""}
+        </>
+      }
+      actions={
+        !editing && (
+          <button type="button" onClick={() => setEditing(true)} className="text-sm font-semibold text-sky-800 underline">
+            {order.glAmount != null ? "Change" : "Write the letter's amount"}
+          </button>
+        )
+      }
+    >
       {!editing ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">
-            Guarantee letter{order.source ? ` · ${order.source}` : ""}
-            {order.glNumber ? ` · No. ${order.glNumber}` : ""}:
-          </span>
           {order.glAmount != null ? (
             <span>
               <b>{peso(order.glAmount)}</b> approved
@@ -1587,9 +1634,6 @@ function GlLetter({ data }: { data: OrderDetail }) {
           ) : (
             <span>the amount isn't in yet: the agency writes it on the letter.</span>
           )}
-          <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-800 underline">
-            {order.glAmount != null ? "Change" : "Write the letter's amount"}
-          </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
@@ -1620,6 +1664,6 @@ function GlLetter({ data }: { data: OrderDetail }) {
           {action.problem && <span className="w-full text-xs text-rose-700">{action.problem.message}</span>}
         </div>
       )}
-    </div>
+    </Notice>
   );
 }

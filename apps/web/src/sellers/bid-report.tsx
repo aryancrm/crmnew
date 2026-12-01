@@ -12,7 +12,7 @@ import { exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState } from "../ui";
 import { REASON } from "./tender-words";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 const RESULT: Record<BidReport["rows"][number]["result"], { word: string; pill: string }> = {
   won: { word: "Won", pill: "bg-emerald-50 text-emerald-800" },
@@ -49,7 +49,7 @@ export function BidReportPage() {
     setParams(next, { replace: true });
   };
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead
         title="Bid report"
         sub={`Where we bid, every price read, won or lost and why · ${day(data.from)} to ${day(data.to)}`}
@@ -236,7 +236,7 @@ function ByAgency({ data }: { data: BidReport }) {
     <section className={`${CARD} min-w-0 overflow-x-auto`}>
       <h3 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">By agency</h3>
       {data.byAgency.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No bid yet.">The bids by agency show here.</EmptyState>
+        <EmptyState small title="No bid yet.">The bids by agency show here.</EmptyState>
       ) : (
         <table className="w-full text-[12.5px]">
           <thead>
@@ -274,7 +274,7 @@ function Reasons({ data }: { data: BidReport }) {
     <section className={`${CARD} p-4`}>
       <h3 className="text-sm font-bold text-slate-900">Why we lost</h3>
       {data.byReason.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No bid lost in these days.">Why bids were lost shows here.</EmptyState>
+        <EmptyState small title="No bid lost in these days.">Why bids were lost shows here.</EmptyState>
       ) : (
         <ul className="mt-2 space-y-2">
           {data.byReason.map((one) => (
@@ -302,7 +302,7 @@ function Securities({ data }: { data: BidReport }) {
         Securities still out <span className="font-normal text-slate-400">· {shortPeso(data.securities.reduce((sum, one) => sum + one.amount, 0))}</span>
       </h3>
       {data.securities.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="None waiting to come back.">Bid securities still out show here until they come back.</EmptyState>
+        <EmptyState small title="None waiting to come back.">Bid securities still out show here until they come back.</EmptyState>
       ) : (
         <ul className="divide-y divide-slate-100 text-[12.5px]">
           {data.securities.map((one) => (
@@ -333,7 +333,7 @@ function Late({ data }: { data: BidReport }) {
         Late in delivery <span className="font-normal text-slate-400">· 0.1% of the late goods a day; cancellable at 10%</span>
       </h3>
       {data.late.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="Every award is on time.">Awards late in delivery show here.</EmptyState>
+        <EmptyState small title="Every award is on time.">Awards late in delivery show here.</EmptyState>
       ) : (
         <ul className="divide-y divide-slate-100 text-[12.5px]">
           {data.late.map((one) => (

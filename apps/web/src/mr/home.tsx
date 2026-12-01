@@ -31,9 +31,11 @@ import {
 import { type ReactNode, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
 import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, StatePill, useFieldRep, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
+import { type TileArt, TilePicture } from "./tile-art";
 import { TownPicker } from "./towns";
 
 export function MrHomePage() {
@@ -47,7 +49,7 @@ export function MrHomePage() {
 function NotInField() {
   return (
     <div className={`${CARD} mx-auto mt-10 max-w-md px-6 py-10 text-center`}>
-      <h1 className="text-[28px] font-semibold text-slate-900 tracking-tight">The field</h1>
+      <h1 className="text-[22px] sm:text-[28px] font-semibold text-slate-900 tracking-tight">The field</h1>
       <p className="mt-2 text-sm text-slate-600">The field's day is the MedReps' and their team leads'.</p>
     </div>
   );
@@ -73,32 +75,50 @@ export function MrDay() {
   const c = data.counts;
   const left = c.open;
   return (
-    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-sky-50 px-4 pt-5 pb-8 text-center">
-        <div className="flex items-center justify-between text-left">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
+      {/* My day (Aryan, 28 Nov): no photo; Start working (or where the day stands) in a strip above
+          the cards; the cards wide, each with its picture slanted on its right. */}
+      <div className="relative">
+        <div className="relative flex items-center justify-between text-left">
           <div>
-            <div className="text-lg font-bold text-sky-900">My day</div>
-            <div className="text-xs text-sky-800/80">
+            <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">My day</h1>
+            <div className="mt-0.5 text-[13px] text-slate-500">
               {data.person.name}
               {mr.data?.lead && mr.data.lead.id !== data.person.id ? ` · Team lead ${mr.data.lead.name}` : ""}
             </div>
           </div>
-          <div className="text-right text-xs font-semibold text-sky-900">
+          <div className="text-right text-[13px] font-medium text-slate-700">
             {new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
           </div>
         </div>
-        <Circle data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
-      </div>
-
-      <Steps data={data} />
-
-      {!day && data.can.work && (
-        <div className={`${CARD} px-4 py-3 text-sm text-slate-600`}>
-          Tap <b className="text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
-          after another.
-          {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
+        <div className="relative mt-3 flex flex-col gap-3">
+          <DayStrip data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
+          {/* The day's steps and what to do, above the cards (Aryan, 28 Nov). */}
+          <Steps data={data} />
+          {!day && data.can.work && (
+            <div className="px-1 text-sm text-slate-600">
+              Tap <b className="font-semibold text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
+              after another.
+              {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-4">
+            <Tile to="/visits" art="visits" label="Visits" sub={`${data.visits.length} today`} />
+            <Tile to="/field/clients?kind=doctor" art="kols" label="KOLs" sub={`${data.tiles.doctors} doctor${data.tiles.doctors === 1 ? "" : "s"}`} />
+            <Tile to="/field/clients?kind=firm" art="kbls" label="KBLs" sub={`${data.tiles.firms} firm${data.tiles.firms === 1 ? "" : "s"}`} />
+            <Tile to="/field/clients?kind=hospital" art="hospitals" label="Hospitals" sub={`${data.tiles.hospitals} hospital${data.tiles.hospitals === 1 ? "" : "s"}`} />
+            <Tile to="/field/plan" art="plan" label="Tour plan" />
+            <Tile to="/orders" art="orders" label="My orders" />
+            <Tile to="/visits/expenses" art="expenses" label="Expenses" sub={data.tiles.claimed ? `${peso(data.tiles.claimed)} this month` : undefined} />
+            <Tile to="/me/leave" art="leaves" label="Leaves" />
+            <Tile to="/field/holidays" art="holidays" label="Holidays" />
+            <Tile to="/field/follow-ups" art="followups" label="Follow-ups" sub={data.tiles.followUpsDue ? `${data.tiles.followUpsDue} due` : undefined} />
+            <Tile to="/field/day-report" art="dayreport" label="Day report" />
+            <Tile to="/field/reports" art="reports" label="Reports" />
+            <Tile to="/my/score" art="kpis" label="My KPIs" />
+          </div>
         </div>
-      )}
+      </div>
 
       {day && !day.endedAt && data.can.work && <Now data={data} />}
 
@@ -111,21 +131,6 @@ export function MrDay() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile to="/visits" icon={MapPin} label="Visits" tone="bg-indigo-50 text-indigo-700" sub={`${data.visits.length} today`} />
-        <Tile to="/field/clients?kind=doctor" icon={Stethoscope} label="KOLs" tone="bg-pink-50 text-pink-700" sub={`${data.tiles.doctors} doctor${data.tiles.doctors === 1 ? "" : "s"}`} />
-        <Tile to="/field/clients?kind=firm" icon={Store} label="KBLs" tone="bg-emerald-50 text-emerald-700" sub={`${data.tiles.firms} firm${data.tiles.firms === 1 ? "" : "s"}`} />
-        <Tile to="/field/clients?kind=hospital" icon={Building2} label="Hospitals" tone="bg-slate-100 text-slate-700" sub={`${data.tiles.hospitals}`} />
-        <Tile to="/field/plan" icon={CalendarRange} label="Tour plan" tone="bg-cyan-50 text-cyan-700" />
-        <Tile to="/orders" icon={ShoppingCart} label="My orders" tone="bg-orange-50 text-orange-700" />
-        <Tile to="/visits/expenses" icon={Receipt} label="Expenses" tone="bg-violet-50 text-violet-700" sub={data.tiles.claimed ? `${peso(data.tiles.claimed)} this month` : undefined} />
-        <Tile to="/me/leave" icon={CalendarDays} label="Leaves" tone="bg-fuchsia-50 text-fuchsia-700" />
-        <Tile to="/field/holidays" icon={PartyPopper} label="Holidays" tone="bg-teal-50 text-teal-700" />
-        <Tile to="/field/follow-ups" icon={ListChecks} label="Follow-ups" tone="bg-amber-50 text-amber-700" sub={data.tiles.followUpsDue ? `${data.tiles.followUpsDue} due` : undefined} />
-        <Tile to="/field/day-report" icon={ClipboardList} label="Day report" tone="bg-sky-50 text-sky-700" />
-        <Tile to="/field/reports" icon={BarChart3} label="Reports" tone="bg-lime-50 text-lime-700" />
-        <Tile to="/my/score" icon={Gauge} label="My KPIs" tone="bg-rose-50 text-rose-700" />
-      </div>
 
       <Problem message={pause.problem?.message} />
       {placing === "menu" && day && (
@@ -156,13 +161,105 @@ function Figure({ label, value, tone }: { label: string; value: ReactNode; tone?
   );
 }
 
-function Tile({ to, icon: Icon, label, tone, sub }: { to: string; icon: typeof Users; label: string; tone: string; sub?: string }) {
+/** A card of My day (Aryan, 28 Nov): wide, a thin border, the name and a line under it on the left;
+ *  on the right its picture (tile-art.tsx), turned to face the side, whole and
+ *  centred top to bottom (Aryan, 28 Nov). */
+function Tile({ to, art, label, sub }: { to: string; art: TileArt; label: string; sub?: string }) {
   return (
-    <Link to={to} className={`flex aspect-[5/4] flex-col items-center justify-center gap-2 rounded-3xl ${tone} p-3 text-center transition-transform hover:scale-[1.02]`}>
-      <Icon size={30} strokeWidth={1.6} />
-      <span className="text-sm font-bold tracking-wide uppercase">{label}</span>
-      {sub && <span className="text-[11px] font-medium opacity-80">{sub}</span>}
+    <Link
+      to={to}
+      className="group relative flex min-h-[84px] items-center overflow-hidden rounded-lg border border-slate-200 bg-white py-2.5 pr-22 pl-3.5 sm:pr-24 transition-colors hover:border-slate-300"
+    >
+      <span className="relative z-10 min-w-0">
+        <span className="block text-[13px] leading-tight font-medium text-slate-900 sm:text-[14px]">{label}</span>
+        {sub && <span className="mt-1 block text-[11px] leading-tight font-medium text-brand sm:text-xs">{sub}</span>}
+      </span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 -right-3.5 size-[74px] [transform:translateY(-50%)_perspective(320px)_rotateY(-20deg)_rotate(8deg)] sm:-right-4 sm:size-[80px]"
+      >
+        <TilePicture name={art} />
+      </span>
     </Link>
+  );
+}
+
+/** Start working, above the cards (Aryan, 28 Nov, in place of the photo): before the day the
+ *  button; then since when and where (Change place, break, stop), Back to work on a break, or the
+ *  closed day with its report. */
+function DayStrip({ data, onStart, onEdit }: { data: MrHome; onStart: () => void; onEdit: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const day = data.day;
+  const button =
+    // The size of My orders' New order button (look.ts PRIMARY_SM), in green (Aryan, 28 Nov).
+    "inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-[10px] bg-[#16a34a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15803d] disabled:opacity-60 sm:self-auto";
+  const resume = () =>
+    action.run(async () => {
+      const { place } = await whereAmI();
+      await api("/api/mr/day/break", { body: { on: false, place } });
+      await queries.invalidateQueries({ queryKey: ["mr"] });
+    });
+  let line: ReactNode;
+  let act: ReactNode;
+  if (!day) {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Your day hasn't started.</b>{" "}
+        {data.can.work ? "Tap Start working to begin your day." : "Only the MR starts their day."}
+      </>
+    );
+    act = (
+      <button type="button" disabled={!data.can.work} onClick={onStart} className={button}>
+        Start working
+      </button>
+    );
+  } else if (day.endedAt) {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Day closed {clockOf(day.endedAt)}.</b>{" "}
+        {day.report.status === "seen" ? `Report seen by ${day.report.seenBy}.` : "Day report sent."}
+      </>
+    );
+    act = (
+      <Link to="/field/day-report" className={button}>
+        See the day report
+      </Link>
+    );
+  } else if (day.onBreak) {
+    line = (
+      <span className="inline-flex items-center gap-1.5">
+        <Coffee size={15} /> <b className="font-semibold text-slate-900">On a break since {clockOf(day.breakSince)}.</b>
+      </span>
+    );
+    act = (
+      <button type="button" onClick={resume} className={button}>
+        Back to work
+      </button>
+    );
+  } else {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Working since {clockOf(day.startedAt)}.</b>{" "}
+        <span className="inline-flex items-center gap-1">
+          <MapPin size={13} />
+          {day.cities.length ? `${day.cities.join(", ")} · ${WORK_WORDS[day.workType]}` : WORK_WORDS[day.workType]}
+        </span>
+      </>
+    );
+    act = (
+      <button type="button" onClick={onEdit} className={button}>
+        Change place, break, stop
+      </button>
+    );
+  }
+  return (
+    // No box around it (Aryan, 28 Nov): the line and the button.
+    <div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-slate-600">{line}</p>
+      {act}
+      <Problem message={action.problem?.message} />
+    </div>
   );
 }
 
@@ -219,7 +316,7 @@ function MyDayCard() {
     // The coral photo behind it (public/homeimage, Aryan 26 Nov): on computers the woman on its right
     // shows, and the words keep clear of her; on phones only the coral on its left.
     <section
-      className={`${CARD} flex flex-col gap-3 border-transparent bg-[linear-gradient(90deg,rgba(196,40,40,0.72)_0%,rgba(214,58,58,0.5)_45%,rgba(230,80,80,0.12)_72%,transparent_82%),url('/homeimage.webp')] bg-cover bg-[position:left_center] p-4 sm:bg-[position:right_center] sm:pr-[24%]`}
+      className={`${CARD} on-color flex flex-col gap-3 border-transparent bg-[linear-gradient(90deg,rgba(196,40,40,0.72)_0%,rgba(214,58,58,0.5)_45%,rgba(230,80,80,0.12)_72%,transparent_82%),url('/homeimage.webp')] bg-cover bg-[position:left_center] p-4 sm:bg-[position:right_center] sm:pr-[24%]`}
     >
       <h2 className="text-base font-medium text-white">My day</h2>
       <Steps data={data} onPhoto />
@@ -238,67 +335,6 @@ function MyDayCard() {
       </div>
       {starting && <PlaceDialog home={data} mode="start" onClose={() => setStarting(false)} />}
     </section>
-  );
-}
-
-/** SEFMED's circle: Start working, or since when, where, and Stop working. */
-function Circle({ data, onStart, onEdit }: { data: MrHome; onStart: () => void; onEdit: () => void }) {
-  const queries = useQueryClient();
-  const action = useAction();
-  const day = data.day;
-  const ring = "mx-auto mt-4 grid size-52 place-items-center rounded-full border-[14px] border-sky-400/80 bg-white shadow-lg";
-  if (!day)
-    return (
-      <button type="button" disabled={!data.can.work} onClick={onStart} className={`${ring} text-sky-800 hover:border-sky-500`}>
-        <span className="flex flex-col items-center gap-1">
-          <MapPin size={22} className="text-sky-500" />
-          <span className="text-lg font-bold">Start working</span>
-          <span className="text-xs text-slate-500">{data.can.work ? "Tap to begin your day" : "Only the MR starts their day"}</span>
-        </span>
-      </button>
-    );
-  if (day.endedAt)
-    return (
-      <Link to="/field/day-report" className={`${ring} text-slate-700`}>
-        <span className="flex flex-col items-center gap-1 px-4">
-          <span className="text-sm font-semibold">Day closed {clockOf(day.endedAt)}</span>
-          <span className="text-xs text-slate-500">
-            {day.report.status === "seen" ? `Report seen by ${day.report.seenBy}` : "Day report sent"}
-          </span>
-        </span>
-      </Link>
-    );
-  const resume = () =>
-    action.run(async () => {
-      const { place } = await whereAmI();
-      await api("/api/mr/day/break", { body: { on: false, place } });
-      await queries.invalidateQueries({ queryKey: ["mr"] });
-    });
-  return (
-    <div>
-      <button type="button" onClick={day.onBreak ? resume : onEdit} className={`${ring} text-sky-900 hover:border-sky-500`}>
-        <span className="flex flex-col items-center gap-1 px-5">
-          {day.onBreak ? (
-            <>
-              <Coffee size={20} className="text-amber-500" />
-              <span className="text-sm font-semibold">On a break since {clockOf(day.breakSince)}</span>
-              <span className="text-base font-bold text-sky-700">Back to work</span>
-            </>
-          ) : (
-            <>
-              <span className="text-base font-semibold">Since {clockOf(day.startedAt)}</span>
-              <span className="flex items-center gap-1 text-sm">
-                <MapPin size={13} className="text-sky-500" />
-                {day.cities.length ? day.cities.join(", ") : WORK_WORDS[day.workType]}
-              </span>
-              {day.cities.length > 0 && <span className="text-xs text-slate-500">{WORK_WORDS[day.workType]}</span>}
-              <span className="text-xs font-semibold text-sky-700">Tap: change place, break, stop</span>
-            </>
-          )}
-        </span>
-      </button>
-      <Problem message={action.problem?.message} />
-    </div>
   );
 }
 
@@ -438,16 +474,20 @@ function Now({ data }: { data: MrHome }) {
   return (
     <section className="flex flex-col gap-3">
       {day?.onBreak ? (
-        <div className={`${CARD} px-4 py-3 text-sm text-amber-900`}>You are on a break. Tap the circle to get back to work.</div>
+        <Notice icon={Coffee} title="You are on a break.">Tap the circle to get back to work.</Notice>
       ) : at ? (
-        <div className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-4">
-          <div className="text-xs font-bold text-amber-800 uppercase">You are here since {clockOf(at.checkedInAt)}</div>
-          <div className="mt-1 text-lg font-bold text-slate-900">{at.client.name}</div>
-          <div className="text-xs text-slate-600">{whoLine(at)}</div>
-          <Button variant="primary" className="mt-3 w-full" onClick={() => navigate(`/visits/${at.id}`)}>
-            Say what happened and close the call <ChevronRight size={16} />
-          </Button>
-        </div>
+        <Notice
+          icon={MapPin}
+          title={<>You are here since {clockOf(at.checkedInAt)}</>}
+          actions={
+            <Button variant="primary" onClick={() => navigate(`/visits/${at.id}`)}>
+              Say what happened and close the call <ChevronRight size={16} />
+            </Button>
+          }
+        >
+          <span className="block font-semibold text-slate-900">{at.client.name}</span>
+          <span className="block text-xs">{whoLine(at)}</span>
+        </Notice>
       ) : (
         <div className={`${CARD} overflow-hidden`}>
           <div className="bg-sky-600 px-4 py-3 text-white">

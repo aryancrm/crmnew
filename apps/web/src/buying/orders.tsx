@@ -111,7 +111,7 @@ export function PurchaseOrdersPage() {
       </div>
       <PageState query={query} what="the purchase orders" />
       {data && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className={TABLE}>
               <thead>
@@ -278,7 +278,7 @@ export function PurchaseOrderPage() {
       />
       <Problem message={action.problem?.message} />
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
         <Fact label="Ordered on">{when(order.date, today)}</Fact>
         <Fact label="Expected">
           {order.dueDate ? <span className={order.dueDate < today && toReceive > 0 && open ? "text-rose-700" : ""}>{when(order.dueDate, today)}</span> : "—"}
@@ -294,7 +294,7 @@ export function PurchaseOrderPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[17rem_1fr]">
         {/* The steps, as the Leads case draws them: a tick on each one done, the picked one open beside. */}
-        <nav aria-label="Steps" className="flex flex-col gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs lg:sticky lg:top-4">
+        <nav aria-label="Steps" className="flex flex-col gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 lg:sticky lg:top-4">
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">The order's steps</div>
           {steps.map((step, n) => {
             const Icon = step.icon;
@@ -1009,7 +1009,7 @@ export function NewPurchaseOrder() {
   const vendorName = vendor?.name ?? vendorText;
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead
         title="New purchase order"
         sub={`Number ${choices.next.purchaseOrder} · what we buy, from whom, delivered where`}

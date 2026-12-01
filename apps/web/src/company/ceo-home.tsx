@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { collectedChange, counted, exactPeso, monthShort, shortPeso } from "../ceo";
 import { AtWorkCard } from "../hr/parts";
 import {
@@ -379,13 +379,13 @@ export function CeoHomePage() {
 
   return (
     <div
-      className={`mx-auto w-full max-w-6xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
+      className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       {/* 1. Greeting and the month */}
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-sm text-slate-500">{todayWords()}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
             {greeting()}, {me.name.split(" ")[0]}
           </h1>
         </div>
@@ -498,7 +498,7 @@ export function CeoHomePage() {
             )}
           </header>
           {data.alerts.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing needs you right now">
+            <EmptyState small title="Nothing needs you right now">
               Anything about sales, orders, money, stock, refunds or customers that needs you shows here.
             </EmptyState>
           ) : (

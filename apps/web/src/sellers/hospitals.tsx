@@ -58,7 +58,7 @@ export function HospitalsPage() {
   const query = useHospitals();
   if (!query.data) return <PageState query={query} what="the hospitals" />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead
         title={me?.role === "medrep" ? "My hospitals" : "Hospitals"}
         sub="Accreditation, formulary, buying, orders, money owed and visits, hospital by hospital"
@@ -148,7 +148,7 @@ function Board({ data, limit, first = "all", colours = false }: { data: Hospital
         // light-grey header, small corners). The same tabs, the same rows.
         <section className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Which hospitals">
+            <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]" role="tablist" aria-label="Which hospitals">
             {tabs
               .filter(([key, , n]) => key === "all" || n > 0)
               .map(([key, label, n]) => (
@@ -161,7 +161,7 @@ function Board({ data, limit, first = "all", colours = false }: { data: Hospital
                     setFilter(key);
                     setAll(!limit);
                   }}
-                  className={`rounded-md px-3.5 py-1.5 text-[13px] transition-colors ${filter === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+                  className={`shrink-0 rounded-md px-2.5 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${filter === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
                 >
                   {label} <span className="tabular-nums opacity-70">{n}</span>
                 </button>
@@ -273,7 +273,7 @@ function Board({ data, limit, first = "all", colours = false }: { data: Hospital
         </section>
       ) : (
         <section className={`${CARD} min-w-0`}>
-          <div className="m-3 flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Which hospitals">
+          <div className="m-3 flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]" role="tablist" aria-label="Which hospitals">
             {tabs
               .filter(([key, , n]) => key === "all" || n > 0)
               .map(([key, label, n]) => (
@@ -286,13 +286,13 @@ function Board({ data, limit, first = "all", colours = false }: { data: Hospital
                     setFilter(key);
                     setAll(!limit);
                   }}
-                  className={`shrink-0 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors ${filter === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+                  className={`shrink-0 rounded-md px-2.5 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${filter === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
                 >
                   {label} <span className="tabular-nums opacity-70">{n}</span>
                 </button>
               ))}
             {limit && (
-              <Link to="/hospital-board" className="ml-auto self-center px-2 text-[12.5px] font-semibold text-emerald-700 hover:underline">
+              <Link to="/hospital-board" className="ml-auto shrink-0 self-center px-2 text-[12.5px] whitespace-nowrap font-semibold text-emerald-700 hover:underline">
                 Every hospital
               </Link>
             )}

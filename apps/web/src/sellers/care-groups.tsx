@@ -211,7 +211,7 @@ export function CareGroupsPage() {
   if (!data) return <PageState query={query} what="the care groups" />;
   const rest = data.rows.filter((row) => row.state !== "waiting" && row.state !== "late");
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead
         title="Patient Care Groups"
         sub={`${data.counts.active} active · ${data.counts.quiet14 + data.counts.quiet30} quiet 14 days or more · enrolled by the Rx CHC, answered by MD Telesales`}

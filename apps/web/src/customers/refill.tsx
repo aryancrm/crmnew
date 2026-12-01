@@ -143,7 +143,7 @@ export function RefillCard({
   );
   if (plain) return body;
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">Next refill</h2>
       {body}
     </section>

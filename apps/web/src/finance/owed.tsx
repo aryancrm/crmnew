@@ -113,7 +113,7 @@ export function OwedReport() {
 
       {/* The money at a glance: owed, how late, and cash on delivery kept apart. */}
       <section className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
             <div>
               <div className="text-xs text-slate-500">Owed to us</div>
@@ -161,7 +161,7 @@ export function OwedReport() {
             })}
           </ul>
         </div>
-        <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5 shadow-sm">
+        <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5">
           <div className="text-xs text-sky-800">Cash on delivery, not delivered yet</div>
           <div className="text-2xl font-semibold text-sky-900 tabular-nums">
             {shortPeso(data.totals.onDelivery)}
@@ -277,7 +277,7 @@ function Group({
             .join(" · ")
         : `${new Set(rows.map((row) => row.medrepId)).size} MedReps · ${new Set(rows.map((row) => row.customerId)).size} customers`;
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <button
         type="button"
         onClick={() => setOpen(!open)}

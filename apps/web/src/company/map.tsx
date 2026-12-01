@@ -16,6 +16,8 @@ import { RangePicker, reportRange } from "../team/range";
 import { TeamSwitch } from "../team/switch";
 import { ZoomBox } from "../team/zoom";
 import { PageState } from "../ui";
+import { MapPin } from "lucide-react";
+import { Notice } from "../notice";
 
 type MapData = {
   about: string;
@@ -139,7 +141,7 @@ export function CompanyMapPage() {
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Map</h1>
+        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Map</h1>
         <p className="mt-1 text-[13px] text-slate-500">
           Who covers each place and how they are doing against their target · from the chart and
           each area's cities, live
@@ -233,7 +235,7 @@ export function CompanyMapPage() {
         )}
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold text-slate-900">
           Territories on the map <span className="text-xs font-normal text-slate-500">({covers.filter((one) => one.shapes.length).length})</span>
         </h2>
@@ -283,11 +285,13 @@ export function CompanyMapPage() {
           </table>
         </div>
         {unread.length > 0 && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-            Not on the map yet (a city name the map can't read; put it right on the area in Teams &
-            people → Areas):{" "}
+          <Notice
+            className="mt-3"
+            icon={MapPin}
+            title="Not on the map yet (a city name the map can't read; put it right on the area in Teams & people → Areas)"
+          >
             {unread.map((one) => `${one.area} (${one.unread.join(", ")})`).join("; ")}
-          </p>
+          </Notice>
         )}
       </section>
       <p className="text-[11px] text-slate-400">{data.credit}</p>

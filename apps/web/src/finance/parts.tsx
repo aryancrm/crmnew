@@ -16,6 +16,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, peso, Status, useAction } from "../ui";
+import { Notice } from "../notice";
 import { noProofWords } from "./no-proof";
 import { rememberConfirm } from "./undo";
 
@@ -538,21 +539,20 @@ export function RecordPaymentDialog({
           <span className="text-lg font-bold tabular-nums">{peso(balance)}</span>
         </div>
         {gl && (
-          <div className="flex flex-col gap-2 rounded-xl bg-sky-50 px-4 py-3 text-[13px] text-sky-950">
+          <Notice icon={FileText} title={<>Guarantee letter{about.data?.order.glNumber ? ` ${about.data.order.glNumber}` : ""}</>}>
             <span>
-              <b>Guarantee letter{about.data?.order.glNumber ? ` ${about.data.order.glNumber}` : ""}:</b>{" "}
               {letter != null ? `${peso(letter)} written on the letter.` : "the letter's amount isn't written on the order yet."} If the
               agency pays less, record what it paid, then the rest as the patient's payment, or let it go below
               (type 0 as the amount received).
             </span>
-            <label className="flex flex-wrap items-center gap-2">
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-slate-900">
               <span className="font-semibold">Who paid this</span>
               <select className={INPUT} style={{ width: "auto" }} value={payer} onChange={(event) => setPayer(event.target.value as "agency" | "patient")}>
                 <option value="agency">The agency</option>
                 <option value="patient">The patient</option>
               </select>
             </label>
-          </div>
+          </Notice>
         )}
         <AmountField
           label="Amount received"

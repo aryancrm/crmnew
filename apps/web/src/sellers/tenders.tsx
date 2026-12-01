@@ -98,7 +98,7 @@ function List({
         {title} <span className="font-normal text-slate-400">· {tenders.length}</span>
       </h3>
       {tenders.length === 0 ? (
-        <EmptyState art={wide ? undefined : <NoInvoicesArt size={72} />} title={empty}>
+        <EmptyState art={wide ? undefined : <NoInvoicesArt size={150} />} title={empty}>
           {emptySub}
         </EmptyState>
       ) : (
@@ -165,7 +165,7 @@ export function BiddingHome() {
         <section className={`${CARD} min-w-0`}>
           <h3 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Company papers ending</h3>
           {data.papersEnding.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Every paper is valid for 60 days or more.">Company papers ending within 60 days show here.</EmptyState>
+            <EmptyState small title="Every paper is valid for 60 days or more.">Company papers ending within 60 days show here.</EmptyState>
           ) : (
             <ul className="divide-y divide-slate-100">
               {data.papersEnding.map((p) => (
@@ -289,7 +289,7 @@ export function TendersPage() {
     closed: data.filter((t) => ["paid", "lost", "dropped"].includes(t.step)),
   };
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title="Tenders"
         sub="Found on PhilGEPS → preparing → price approved → submitted → won or lost → contract → delivered → accepted (IAR) → billed → paid"
@@ -501,7 +501,7 @@ export function TenderPage() {
     });
   const moves = data.next.filter((step) => step !== "price_approved" || data.canApprove);
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title={`${t.code} · ${t.title}`}
         sub={`${t.agency} · ${MODE[t.mode] ?? t.mode}${t.philgepsRef ? ` · PhilGEPS ${t.philgepsRef}` : ""} · run by ${t.owner}`}
@@ -621,7 +621,7 @@ function Asked({ found, open }: { found: NonNullable<Detail["found"]>; open: boo
         )}
       </div>
       {found.asked.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No line was read on the notice.">
+        <EmptyState small title="No line was read on the notice.">
           What the tender asks for, line by line, shows here.
         </EmptyState>
       ) : (
@@ -649,7 +649,7 @@ export function CompanyPapersPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the company's papers" />;
   return (
-    <div className="mx-auto max-w-4xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead title="Documents" sub="The company's eligibility papers with their expiry; a renewed paper is added again and the newest counts" />
       <section className={CARD}>
         <ul className="divide-y divide-slate-100">

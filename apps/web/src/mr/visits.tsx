@@ -6,7 +6,7 @@
 import type { ClientKind, VisitList, VisitState } from "@2mg/api/mr";
 import { CLIENT_KINDS, KIND_TABS, STATE_WORDS, stateOf } from "@2mg/api/mr";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, Plus, Stethoscope, Store } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -15,6 +15,18 @@ import { Button, CARD, PageState, Tabs, peso } from "../ui";
 import { AddVisitsDialog } from "./plan";
 import { dayWords, Initial, MrHead, monthWords, shiftDay, shiftMonth, StatePill, useMrMe } from "./parts";
 import { EmptyState } from "../no-results";
+
+/** Each kind's line and icon on its card (27 Nov). */
+const KIND_SUB: Record<ClientKind, string> = {
+  doctor: "Doctors you call on",
+  hospital: "Hospitals in your area",
+  firm: "Drugstores and firms",
+};
+const KIND_ICON: Record<ClientKind, { icon: typeof Plus; tone: string }> = {
+  doctor: { icon: Stethoscope, tone: "bg-[#7c5cff]" },
+  hospital: { icon: Building2, tone: "bg-[#1d9fda]" },
+  firm: { icon: Store, tone: "bg-[#22b378]" },
+};
 
 export function MrVisitsPage() {
   const [params, setParams] = useSearchParams();
@@ -45,27 +57,56 @@ export function MrVisitsPage() {
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   const thisDay = data.day ?? data.today;
   return (
-    <div className={`mx-auto flex max-w-4xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
+    <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
         title="Visits"
-        sub={`${data.person ? data.person.name : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
+        sub={
+          <>
+            {`${data.person ? data.person.name : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
+            <span className="mt-0.5 block text-[13px] text-slate-500">
+              The calls planned, made and closed, for a day or the whole month.
+            </span>
+          </>
+        }
         actions={
           data.can.work && (
-            <Button variant="primary" small onClick={() => setAdding(true)}>
+            // Black, as Create New Order (Aryan, 27 Nov).
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black"
+            >
               <Plus size={15} /> Add visit
-            </Button>
+            </button>
           )
         }
       />
-      <div className="flex rounded-full bg-sky-600 p-1">
+      {/* Three white cards, apart (Aryan, 27 Nov): the name, a short line under it, its picture on
+          the right; the picked one outlined in blue. */}
+      <div role="tablist" aria-label="Who the visits are to" className="grid gap-3 sm:grid-cols-3">
         {CLIENT_KINDS.map((one) => (
           <button
             key={one}
             type="button"
+            role="tab"
+            aria-selected={kind === one}
             onClick={() => set({ kind: one })}
-            className={`flex-1 rounded-full px-3 py-2 text-sm font-bold ${kind === one ? "bg-white text-sky-800" : "text-white"}`}
+            className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors ${
+              kind === one ? "border-transparent ring-2 ring-brand" : "border-slate-200 hover:border-slate-300"
+            }`}
           >
-            {KIND_TABS[one]} <span className="text-xs opacity-70">({data.counts[one]})</span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-medium text-slate-900">{KIND_TABS[one]}</span>
+              <span className="block truncate text-[12px] font-medium text-slate-500">{KIND_SUB[one]}</span>
+            </span>
+            {(() => {
+              const { icon: Icon, tone } = KIND_ICON[one];
+              return (
+                <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${tone}`}>
+                  <Icon className="size-5" strokeWidth={1.8} />
+                </span>
+              );
+            })()}
           </button>
         ))}
       </div>

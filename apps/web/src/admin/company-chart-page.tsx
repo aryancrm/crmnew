@@ -2,11 +2,12 @@
 // who heads it, who is under whom, each seat's people, their work, their desk in the CRM and how
 // far it is built. Laid beside the paper chart to check it box by box.
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { type ChartBox, type ChartSeat, COMPANY_CHART, type Status } from "./company-chart";
 import { CARD, PageHead } from "../ui";
+import { Notice } from "../notice";
 
 const STATUS: Record<Status, string> = {
   built: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -86,20 +87,23 @@ function Box({ box, depth }: { box: ChartBox; depth: number }) {
 
 export function AdminCompanyChartPage() {
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Company chart, as the CRM is built"
         sub="From the 2026 chart, box by box: who heads each box, who is under whom, each seat's work, its desk in the CRM and how far it is built. Filled one business at a time."
       />
       {/* Not the hierarchy: a note typed on 17 Nov from the paper chart, to check the build. */}
-      <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
-        This page was typed by hand from the 2026 paper chart on 17 Nov, to check what was built. It does not follow
-        changes. Who is under whom today is the{" "}
+      <Notice
+        className="mb-3"
+        icon={Info}
+        title="This page was typed by hand from the 2026 paper chart on 17 Nov, to check what was built."
+      >
+        It does not follow changes. Who is under whom today is the{" "}
         <Link to="/company/sales" className="font-semibold underline">
           Company tree
         </Link>
         , the one place it is set.
-      </p>
+      </Notice>
       <div className={`${CARD} p-4`}>
         <Box box={COMPANY_CHART} depth={0} />
       </div>

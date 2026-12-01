@@ -11,7 +11,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 const useMt = () => useQuery({ queryKey: ["mt", "day"], queryFn: () => api<MtDay>("/api/mt/day") });
 const STATE: Record<string, string> = { ok: "On track", due: "Due to reorder", late: "Late", stopped: "Stopped 90 days", lost: "Lost" };
@@ -88,7 +88,7 @@ function Listings({ data, onChange }: { data: MtDay; onChange: () => void }) {
         </Button>
       </header>
       {data.listings.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No listing recorded yet.">Which of our medicines each chain carries, in how many branches, shows here.</EmptyState>
+        <EmptyState small title="No listing recorded yet.">Which of our medicines each chain carries, in how many branches, shows here.</EmptyState>
       ) : (
         <ul className="divide-y divide-slate-100">
           {data.listings.map((l) => (
@@ -256,7 +256,7 @@ export function MtHome() {
             Deductions and returns <span className="font-normal text-slate-400">· the last 12 months</span>
           </h3>
           {data.deductions.length === 0 && data.returns.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="None in 12 months.">
+            <EmptyState small title="None in 12 months.">
               Finance records a chain's deduction with its payment (near-expiry goods kept, listing fee, promo,
               penalty), and each return is asked for on its order.
             </EmptyState>
@@ -293,7 +293,7 @@ export function MtChainsPage() {
   const query = useMt();
   if (!query.data) return <PageState query={query} what="the chains" />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-3">
       <PageHead
         title="Chains"
         sub="Each pharmacy chain against its own reorder gap, what it bought from Modern Trade, owes, deducted and sent back"
@@ -309,7 +309,7 @@ export function MtListingsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the chains' listings" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead title="Listings" sub="Which of our medicines each chain carries, and in how many branches; a change is kept as a new line" />
       <Listings data={data} onChange={() => setChanging(true)} />
       {changing && <ListingDialog chains={data.chains.filter((c) => c.state !== "lost")} onClose={() => setChanging(false)} />}

@@ -13,6 +13,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { TeamSwitch, useTeamUnit } from "../team/switch";
 import { CARD, PageHead, PageState } from "../ui";
+import { STRIP } from "../home/figures";
 
 const todayIn = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 const shift = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -39,13 +40,26 @@ function Bar({ value }: { value: number | null }) {
 }
 
 /** A table with Zoho-like headings, a person per row and the Grand Total in red at the foot. */
-function Table({ title, head, rows, foot }: { title: string; head: string[]; rows: React.ReactNode[][]; foot: React.ReactNode[] }) {
+function Table({
+  title,
+  head,
+  rows,
+  foot,
+  blueHead = false,
+}: {
+  title: string;
+  head: string[];
+  rows: React.ReactNode[][];
+  foot: React.ReactNode[];
+  /** The header in the portal's blue with white words (the daily tables, Aryan 27 Nov). */
+  blueHead?: boolean;
+}) {
   return (
     <section className={`${CARD} mb-5 overflow-hidden`}>
-      <h2 className="border-b border-slate-100 bg-head px-4 py-2 text-center text-[13px] font-bold tracking-wide text-slate-800 uppercase">{title}</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[13px]">
-          <thead className="bg-sky-50 text-[11px] text-slate-600 uppercase">
+      <h2 className="border-b border-slate-100 px-4 py-2.5 text-[15px] font-medium text-slate-900">{title}</h2>
+      <div className="overflow-x-auto [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin]">
+        <table className={`w-full min-w-[640px] text-[13px] ${blueHead ? "blue-head" : ""}`}>
+          <thead className="text-[12px] text-slate-400">
             <tr>
               {head.map((h, at) => (
                 <th key={h + at} className={`px-3 py-2 font-semibold whitespace-nowrap ${at === 0 ? "text-left" : "text-right"}`}>
@@ -73,7 +87,7 @@ function Table({ title, head, rows, foot }: { title: string; head: string[]; row
             )}
           </tbody>
           <tfoot>
-            <tr className="border-t-2 border-slate-200 bg-lime-50/60 font-bold text-red-700">
+            <tr className="border-t-2 border-slate-200 bg-lime-50/60 font-medium text-red-700">
               {foot.map((cell, c) => (
                 <td key={c} className={`px-3 py-2 tabular-nums ${c === 0 ? "" : "text-right"}`}>
                   {cell}
@@ -139,28 +153,29 @@ export function SalesPerformancePage() {
           </span>
         }
         sub={r ? `${from === to ? dayHead(from) : `${dayHead(from)} – ${dayHead(to)}`} · before VAT · ${r.scope === "company" ? (r.channel ? r.channel : "the whole company") : r.scope === "team" ? "your team" : "you"}` : undefined}
-        actions={
-          <a href={`/api/sales-performance/xlsx?${qs}`} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700">
-            <Download className="size-4" /> Excel
-          </a>
-        }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          {PRESETS(today).map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => set({ from: p.from, to: p.to })}
-              className={`rounded-full border px-3 py-1 text-[13px] ${from === p.from && to === p.to ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
-            >
-              {p.label}
-            </button>
-          ))}
-          <input type="date" className="field !w-40" value={from} max={to} onChange={(event) => set({ from: event.target.value })} aria-label="From" />
-          <span className="text-slate-400">to</span>
-          <input type="date" className="field !w-40" value={to} min={from} max={today} onChange={(event) => set({ to: event.target.value })} aria-label="To" />
+        {/* The periods in our tabs, the dates after them, on one line (Aryan, 27 Nov); it scrolls
+            sideways on a narrow screen rather than wrapping. */}
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+          <div role="tablist" aria-label="Period" className="inline-flex shrink-0 gap-0.5 rounded-lg bg-slate-100 p-1 text-[13px]">
+            {PRESETS(today).map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                role="tab"
+                aria-selected={from === p.from && to === p.to}
+                onClick={() => set({ from: p.from, to: p.to })}
+                className={`rounded-md px-3.5 py-1.5 whitespace-nowrap transition-colors ${from === p.from && to === p.to ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <input type="date" className="field !w-40 shrink-0" value={from} max={to} onChange={(event) => set({ from: event.target.value })} aria-label="From" />
+          <span className="shrink-0 text-slate-400">to</span>
+          <input type="date" className="field !w-40 shrink-0" value={to} min={from} max={today} onChange={(event) => set({ to: event.target.value })} aria-label="To" />
           {r?.scope === "company" && (
-            <select className="field !w-44" value={channel} onChange={(event) => set({ channel: event.target.value || null })} aria-label="Channel">
+            <select className="field !w-44 shrink-0" value={channel} onChange={(event) => set({ channel: event.target.value || null })} aria-label="Channel">
               <option value="">All channels</option>
               {LINES.map((c) => (
                 <option key={c} value={c}>
@@ -169,33 +184,53 @@ export function SalesPerformancePage() {
               ))}
             </select>
           )}
+          {/* Excel on the same line, after the dates (Aryan, 27 Nov). */}
+          <a
+            href={`/api/sales-performance/xlsx?${qs}`}
+            className="ml-auto inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-black"
+          >
+            <Download className="size-4" /> Excel
+          </a>
         </div>
       </PageHead>
       <TeamSwitch />
       <PageState query={query} what="the sales performance" />
       {r && (
         <>
-          <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {/* The four figures as My Hospitals' strip (Aryan, 27 Nov): touching, square, one colour each. */}
+          <div className="mb-5 grid sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: "Revenue", value: peso(r.revenue.total.total), pct: r.revenue.total.pct, sub: r.revenue.total.target !== null ? `of ${peso(r.revenue.total.target)}` : "no target set" },
               { label: "TLB (different SKUs)", value: count(r.tlb.total.total), pct: r.tlb.total.pct, sub: r.tlb.total.target !== null ? `of ${count(r.tlb.total.target)}` : "no target set" },
               { label: "Billing efficiency (customers)", value: count(r.billing.total.total), pct: r.billing.total.pct, sub: r.billing.total.target !== null ? `of ${count(r.billing.total.target)}` : "no target set" },
               { label: "Sales calls", value: count(r.calls.total.total), pct: null, sub: `${r.calls.rows.filter((x) => x.total > 0).length} people called` },
-            ].map((k) => (
-              <div key={k.label} className={`${CARD} p-4`}>
-                <div className="text-[12px] font-medium text-slate-500">{k.label}</div>
+            ].map((k, n) => (
+              <div key={k.label} className={`p-4 ${STRIP[n % STRIP.length]}`}>
+                <div className="text-[12px] font-medium opacity-85">{k.label}</div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="text-2xl font-bold text-slate-900 tabular-nums">{k.value}</span>
-                  {k.pct !== null && <Pct value={k.pct} />}
+                  <span className="text-2xl font-semibold tabular-nums">{k.value}</span>
+                  {k.pct !== null && <span className="rounded-md bg-white/20 px-2 py-0.5 text-[12px] font-semibold tabular-nums">{k.pct.toFixed(2)}%</span>}
                 </div>
-                <div className="text-[12px] text-slate-500">{k.sub}</div>
-                {k.pct !== null && <Bar value={k.pct} />}
+                <div className="text-[12px] opacity-85">{k.sub}</div>
+                {k.pct !== null && (
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/30">
+                    <div className="h-full rounded-full bg-white" style={{ width: `${Math.max(0, Math.min(100, k.pct))}%` }} />
+                  </div>
+                )}
               </div>
             ))}
           </div>
-          <div className="mb-4 flex flex-wrap gap-1.5">
+          {/* Our tabs (Aryan, 27 Nov). */}
+          <div role="tablist" aria-label="View" className="mb-4 inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 text-[13px] [scrollbar-width:none]">
             {tabs.map(([key, label]) => (
-              <button key={key} type="button" onClick={() => set({ tab: key === "values" ? null : key })} className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold ${tab === key ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => set({ tab: key === "values" ? null : key })}
+                className={`shrink-0 rounded-md px-3.5 py-1.5 whitespace-nowrap transition-colors ${tab === key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+              >
                 {label}
               </button>
             ))}
@@ -229,8 +264,8 @@ export function SalesPerformancePage() {
           )}
           {tab === "channels" && (
             <>
-              <section className={`${CARD} mb-5 p-4`}>
-                <h2 className="mb-3 text-[13px] font-bold tracking-wide text-slate-800 uppercase">Channel ranking and contribution</h2>
+              <section className="mb-5">
+                <h2 className="mb-3 text-[15px] font-medium text-slate-900">Channel ranking and contribution</h2>
                 <ul className="space-y-2.5">
                   {r.channels.rows.map((c) => (
                     <li key={c.channel} className="grid grid-cols-[2rem_6rem_1fr_auto] items-center gap-3 text-sm">
@@ -258,12 +293,14 @@ export function SalesPerformancePage() {
             (r.days.length ? (
               <>
                 <Table
+                  blueHead
                   title="Daily sales by salesperson (CHC)"
                   head={["Sales person", ...r.days.map(dayHead), "Grand total"]}
                   rows={r.daily.people.map((x) => [`${x.channel} | ${x.name}`, ...x.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(x.total)}</b>])}
                   foot={["Grand Total", ...r.days.map((_, at) => peso(r.daily.people.reduce((s, x) => s + (x.days[at] ?? 0), 0))), peso(r.daily.people.reduce((s, x) => s + x.total, 0))]}
                 />
                 <Table
+                  blueHead
                   title="Daily sales by channel"
                   head={["Channel", ...r.days.map(dayHead), "Grand total"]}
                   rows={r.channels.rows.map((c) => [c.channel, ...c.days.map((n) => (n ? peso(n) : "")), <b key="t">{peso(c.total)}</b>])}

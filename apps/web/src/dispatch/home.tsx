@@ -92,7 +92,7 @@ export function DispatchHome() {
       <div className="min-w-0 space-y-4">
         <div>
           <div className="text-xs text-slate-500">{todayWords()}</div>
-          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">Dispatch desk</h1>
+          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">Dispatch desk</h1>
           <div className="mt-0.5 text-xs text-slate-500">
             Every order to pack and ship, shared automatically among the people started (left).
           </div>
@@ -164,7 +164,7 @@ export function DispatchHome() {
         {!data ? (
           <PageState query={board} what="the warehouse's work" />
         ) : (
-          <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+          <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
             <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,auto)] gap-4 border-b border-slate-100 bg-slate-50/80 px-4 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase lg:grid">
               <span>Order</span>
               <span>What goes</span>

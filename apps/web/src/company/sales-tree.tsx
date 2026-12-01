@@ -11,7 +11,7 @@
 
 import type { OrgSeat, OrgTree, OrgUnit, TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Maximize, Minus, Plus, Search, X } from "lucide-react";
+import { Maximize, Minus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -30,6 +30,7 @@ import { lookAs } from "../shell";
 import { type Tone, toneOf } from "../team/pace";
 import { reportRange } from "../team/range";
 import { PageState } from "../ui";
+import { Notice } from "../notice";
 
 type Unit = TeamBoard["units"][number];
 export type Figures = { sold: number; target: number; today: number; people: number; vacant: number; territories: number };
@@ -439,7 +440,7 @@ function Canvas({ children }: { children: ReactNode }) {
         {children}
       </div>
       <div className="absolute top-4 left-4 flex items-center gap-2">
-        <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center rounded-xl border border-slate-200 bg-white">
           <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
             <Minus className="size-4" />
           </button>
@@ -448,7 +449,7 @@ function Canvas({ children }: { children: ReactNode }) {
             <Plus className="size-4" />
           </button>
         </div>
-        <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+        <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           Fit
         </button>
       </div>
@@ -778,9 +779,11 @@ function Place({ node, all, change }: { node: Node; all: Node[]; change: { tree:
   // place says so.
   if (!change)
     return leadsNothing ? (
-      <p className="mt-4 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12.5px] text-amber-900">
-        Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.
-      </p>
+      <Notice
+        className="mt-4"
+        icon={TriangleAlert}
+        title={<>Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.</>}
+      />
     ) : null;
   return (
     <div className="mt-4 rounded-xl border border-slate-200 p-3.5">
@@ -793,10 +796,13 @@ function Place({ node, all, change }: { node: Node; all: Node[]; change: { tree:
         ))}
       </dl>
       {leadsNothing && (
-        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12.5px] text-amber-900">
-          Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree. Change the job
-          below if that is not meant.
-        </p>
+        <Notice
+          className="mt-2"
+          icon={TriangleAlert}
+          title={<>Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.</>}
+        >
+          Change the job below if that is not meant.
+        </Notice>
       )}
       {change && (
         <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">

@@ -233,7 +233,7 @@ export function MyRequests() {
   const rows = [...(open.data?.rows ?? []), ...(answered.data?.rows ?? []).slice(0, 10)];
   if (rows.length === 0) return null;
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="mb-3 border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         What I asked for
       </h2>
@@ -292,7 +292,7 @@ export function MedicineRequestsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the requests" />;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead
         title="Medicine requests"
         sub="What Management, MedReps and the Online desk asked for that we don't have. The most asked first."
@@ -324,7 +324,7 @@ export function MedicineRequestsPage() {
           {data.rows.map((row) => (
             <article
               key={row.id}
-              className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs"
+              className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">

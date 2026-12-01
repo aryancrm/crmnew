@@ -19,7 +19,7 @@ export function SheetsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the sheets" />;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead
         title="Import & export"
         sub="Download a sheet, put it right in Excel and bring it back: the same columns go out and come in. A test run shows every change before anything is saved."
@@ -107,7 +107,7 @@ export function ImportPage() {
   const step = !read ? 1 : !result ? 2 : result.saved ? 4 : 3;
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead
         title={`Import: ${info?.title ?? kind}`}
         sub={info?.what}

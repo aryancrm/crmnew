@@ -149,7 +149,7 @@ import { MrFollowUpsPage, MrHolidaysPage, MrReportsPage } from "./mr/reports";
 import { MrVisitPage } from "./mr/visit";
 import { MrVisitsPage } from "./mr/visits";
 import { TeamHome as FieldTeamPage } from "./mr/team";
-import { Shell } from "./shell";
+import { AccountPage, Shell } from "./shell";
 import "./styles.css";
 
 // Bishnoi One's control panel (the companies on it): its own small page, loaded only when opened.
@@ -238,6 +238,7 @@ createRoot(root).render(
           <Route element={<Shell />}>
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
             <Route path="admin/sign-ups" element={<AdminSignUps />} />
             <Route path="inventory" element={<Inventory />} />

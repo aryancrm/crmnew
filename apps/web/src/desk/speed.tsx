@@ -16,7 +16,7 @@ import { Lines, Ring } from "../team/charts";
 import { RangePicker, short } from "../team/range";
 import { PageState } from "../ui";
 
-const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
 /** Minutes in words: "<1m", "45m", "3h 20m", "2d 4h". */
 export function took(minutes: number): string {
@@ -177,7 +177,7 @@ export function SpeedPage() {
     >
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Speed</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Speed</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             How long each desk keeps an order, and who is late · {data.scope} ·{" "}
             {data.from === data.to ? short(data.from) : `${short(data.from)} – ${short(data.to)}`}

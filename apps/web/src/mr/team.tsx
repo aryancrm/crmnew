@@ -17,7 +17,7 @@ import { allItems, spaceFor } from "../menus";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { CARD, PageState, Panel, peso } from "../ui";
 import { ActionSheet, clockOf, dayWords, MrHead, useMrMe } from "./parts";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 /** The field on a lead's or head's Home (Aryan, 23 Nov: "how does what the MedReps do reach the
  *  lead?"): who is at work, the visits closed and what was ordered there, who hasn't started, and
@@ -98,7 +98,7 @@ export function TeamHome() {
   const present = data.people.filter((one) => one.started).length;
   const lead = mr.data?.access === "lead";
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <MrHead
         title="Team today"
         sub={`${dayWords(data.day)} · ${present} of ${t.people} at work`}
@@ -188,7 +188,7 @@ export function TeamHome() {
               ))}
               {data.champions.length === 0 && (
                 <li>
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="No call closed yet today.">
+                  <EmptyState small title="No call closed yet today.">
                     Who closed the most visits today shows here.
                   </EmptyState>
                 </li>
@@ -213,7 +213,7 @@ export function TeamHome() {
               ))}
               {data.feed.length === 0 && (
                 <li>
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing yet today.">
+                  <EmptyState small title="Nothing yet today.">
                     Visits checked in and closed today show here.
                   </EmptyState>
                 </li>

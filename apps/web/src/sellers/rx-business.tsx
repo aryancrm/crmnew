@@ -13,7 +13,7 @@ import { useMe } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
@@ -30,7 +30,7 @@ export function RxBusinessPage() {
   const query = useRx();
   if (!query.data) return <PageState query={query} what="the prescriptions" />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead
         title={me?.role === "medrep" ? "My prescriptions" : "Prescriptions and letters"}
         sub="The doctors writing for us, the first-time ones, and the guarantee letters by agency"
@@ -183,7 +183,7 @@ function Business({ data, compact }: { data: RxBusiness; compact?: boolean }) {
             Guarantee letters <span className="font-normal text-slate-400">· by agency, the last 12 months</span>
           </h3>
           {data.letters.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No guarantee letter in 12 months.">Guarantee letters over the last 12 months show here, by agency.</EmptyState>
+            <EmptyState small title="No guarantee letter in 12 months.">Guarantee letters over the last 12 months show here, by agency.</EmptyState>
           ) : (
             <table className="w-full text-[12.5px]">
               <thead>

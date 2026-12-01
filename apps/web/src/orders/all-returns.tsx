@@ -28,7 +28,7 @@ export function Returns() {
   });
   const data = query.data;
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Returns & refunds"
         sub="Asked on an order with where the goods are: Management decides, Dispatch checks what comes back"

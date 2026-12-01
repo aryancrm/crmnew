@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Dialog, PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 const CARD = "rounded-xl border border-slate-200 bg-white";
 const BTN = "h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
@@ -172,38 +173,51 @@ export function MySamplesPage() {
   const requests = data.requests.filter((one) => one.kind === kind);
   const counted = kind === "samples" ? data.month_.countedSamples : data.month_.countedGifts;
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {held.reduce((sum, one) => sum + one.qty, 0).toLocaleString("en-PH")} pieces of {byMedicine.size} medicines · given this month{" "}
             {(kind === "samples" ? data.month_.givenSamples : data.month_.givenGifts).toLocaleString("en-PH")} to {data.month_.doctors} doctors · received{" "}
             {(kind === "samples" ? data.month_.receivedSamples : data.month_.receivedGifts).toLocaleString("en-PH")}
           </p>
         </div>
-        <div className="flex overflow-hidden rounded-lg border border-slate-200 bg-white">
+        {/* Our tabs (Aryan, 27 Nov): a soft grey track, the picked one a raised white chip. */}
+        <div role="tablist" aria-label="Samples or gifts" className="inline-flex gap-0.5 rounded-lg bg-slate-100 p-1 text-[13px]">
           {(["samples", "gifts"] as const).map((one) => (
-            <button key={one} type="button" onClick={() => setParams(one === "gifts" ? { show: "gifts", ...(person ? { rep: person } : {}) } : person ? { rep: person } : {})} className={`px-3 py-1.5 text-sm font-semibold capitalize ${kind === one ? "bg-brand text-white" : "text-slate-600"}`}>
+            <button
+              key={one}
+              type="button"
+              role="tab"
+              aria-selected={kind === one}
+              onClick={() => setParams(one === "gifts" ? { show: "gifts", ...(person ? { rep: person } : {}) } : person ? { rep: person } : {})}
+              className={`rounded-md px-3.5 py-1.5 capitalize transition-colors ${kind === one ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
+            >
               {one}
             </button>
           ))}
         </div>
       </header>
       {data.own && (
-        <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm ${counted ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
-          <span>{counted ? `Your ${kind} are counted for ${monthWords(data.month)}.` : `Count your ${kind} this month: what you really hold, and why it differs.`}</span>
-          <div className="flex gap-2">
-            <button type="button" className={BTN} onClick={() => setCounting(true)} disabled={!held.length}>
-              Count now
-            </button>
-            {data.can.ask && (
-              <button type="button" className={PRIMARY} onClick={() => setAsking(true)}>
-                Ask for {kind}
+        // The blue note (notice.tsx, Aryan 27 Nov): the same words, as a title and a line.
+        <Notice
+          title={counted ? `Your ${kind} are counted for ${monthWords(data.month)}.` : `Count your ${kind} this month`}
+          actions={
+            <>
+              <button type="button" className={BTN} onClick={() => setCounting(true)} disabled={!held.length}>
+                Count now
               </button>
-            )}
-          </div>
-        </div>
+              {data.can.ask && (
+                <button type="button" className={PRIMARY} onClick={() => setAsking(true)}>
+                  Ask for {kind}
+                </button>
+              )}
+            </>
+          }
+        >
+          {counted ? null : "What you really hold, and why it differs."}
+        </Notice>
       )}
       {coming.length > 0 && (
         <section className={CARD}>
@@ -283,10 +297,10 @@ export function TeamSamplesPage() {
     return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
   };
   return (
-    <div className="mx-auto w-full max-w-screen-xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Samples & gifts</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Samples & gifts</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             Given {data.reps.reduce((sum, one) => sum + one.given, 0).toLocaleString("en-PH")} pieces to {data.doctors.length} doctors in {monthWords(month)} ·{" "}
             {data.reps.filter((one) => !one.counted).length} reps not counted

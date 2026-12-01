@@ -163,7 +163,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
     <div className="mx-auto max-w-screen-2xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[28px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
             {pap ? (me && me.role !== "admin" && me.role !== "ceo" && me.channel?.code !== "PAP" ? "My patients with PAP" : "PAP cases") : "Leads & enquiries"}
           </h1>
           <span className="rounded-full bg-stone-200/75 px-2.5 py-0.5 text-xs font-semibold text-stone-600 tabular-nums">
@@ -178,7 +178,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
       </div>
 
       <div className="mt-4 space-y-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-3">
           <div
             role="tablist"
             aria-label="Enquiries"
@@ -443,7 +443,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
             <button
               type="button"
               onClick={() => setShown(data.cards.length + 300)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Show {count(Math.min(300, data.total - data.cards.length))} more
             </button>
@@ -467,7 +467,7 @@ function LeadCardItem({ card }: { card: LeadCard }) {
     <Link
       to={`/leads/${card.id}`}
       aria-label={`Open ${card.name} — ${lost ? "closed as lost" : finished ? "completed" : card.step.label}${unopened ? " (not opened yet)" : ""}`}
-      className={`group relative flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 shadow-sm transition-[border-color,box-shadow] hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
+      className={`group relative flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 transition-[border-color,box-shadow] hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
         lost
           ? "border-rose-200/80 bg-rose-50/60 hover:border-rose-300"
           : finished

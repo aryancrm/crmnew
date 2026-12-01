@@ -4298,3 +4298,7 @@ up right.
   this one); a new browser still lands on the home page. A desk's sign-in now also makes the browser
   remember its company.
 
+- 28 Nov (233), Aryan: **Bidding among the company's systems.** Its logo (`public/system-logos/bidding.png`,
+  a small copy in `system-logos/web/bidding.webp`) shows with the others on the systems grid, the
+  departments menu and the home page, under Selling, as "on the way" like Digital Marketing and
+  WorkDrive: no sign-in of its own yet, so bidding sellers keep signing in at MedReps.
