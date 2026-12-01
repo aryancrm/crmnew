@@ -2942,10 +2942,22 @@ the server still lets some roles do them. A hidden button is never the guard. Th
    orders, bills, supplier payments, journals, locking, bank), Inventory (stock, medicines, prices, requests), Dispatch,
    customers (add, check, credit), returns, tenders' bid prices, chains' listings, points, the field's rates and plans,
    samples, desk shifts, the scores' month, and accepting sign-ups (that one becomes HR's: the joiner is a person).
-3. **The CEO looks and makes reports.** The CEO keeps its own few decisions (targets, prices, yes or no on asks for people,
-   who approves what) and loses every other change: Books (journals, expenses, refunds, locking, the bank), complaints,
-   samples, medicine requests, the area naming and giving places. The CEO's app folders show approval lists read only.
-4. **The desks' shared password moves to the Admin** (the Admin panel only; the CEO no longer sets it).
+3. **The CEO looks and makes reports.** The CEO keeps its own few decisions (targets, prices, yes or no on asks for people)
+   and loses every other change: Books (journals, expenses, refunds, locking, the bank), complaints,
+   samples, medicine requests, the area naming, giving places and who approves what. The CEO's app folders show approval
+   lists read only.
+4. **No more desks' shared password: each person opens the desk with their own sign-in.** Today the common password opens
+   Management's, Finance's or Dispatch's screen as the desk's lead, so everything done there is written under the lead,
+   whoever sits there. Instead: the person signs in once with their own login ID; the browser keeps that sign-in (the same
+   kept sign-in as every other app, never read or copied by the screens); the desks they may work at show in their app
+   switcher and open with one press, no second password. The server checks on every call that this person may work at that
+   desk, and writes everything under their own name. Who may work at which desk is HR's to set (their seat, or a desk added
+   to the person). On a shared computer the next person uses the account switcher at the top right; a desk sign-in still
+   ends with the working day. The common password, its Admin panel setting and its sign-in box go once every desk person
+   has their own login. (This replaces Aryan's 27 Nov rule bringing the common password back: Aryan to be told.)
+5. **The Admin is not on the payroll**: a system login. It gets "Me" for leave and forms, no payslip.
+6. **Who approves what is HR's** (it decides who signs off which Division's work, a people setting), on HR's menu; the CEO
+   reads it.
 
 **Private things (recommended, 1 Dec)**
 - **Photos**: a person's photo opens today for anyone signed in, any person, by its number. It should open only for the
@@ -2977,31 +2989,28 @@ the server still lets some roles do them. A hidden button is never the guard. Th
 - Add: **My attendance** (my month), **My schedule**, the **Holiday calendar**, **Ask HR for a paper** (certificate of
   employment and the like; HR makes it, it lands in My documents), a **Company directory** (name, position, team, work
   phone, photo; nothing private) and **Announcements** from HR.
-- The CEO and the Admin get "Me" too: they are employees (leave, forms, attendance fixes, payslips when on the payroll).
+- The CEO and the Admin get "Me" too (leave, forms, attendance fixes); payslips for the CEO when on the payroll, never for
+  the Admin.
 
 **The menus, one place for each thing**
 - **Admin panel**: Overview, Accounts (with Block), Sign-in history and open sessions, Data checks, Slow screens, the
-  activity log, Online pages & mail, the desks' password, Me. Off it: Calls, the Territory Map, Messages' To decide and
-  Complaints.
-- **HR**: about six folders instead of 18 links: People (joiners, moves, leavers, sign-ups), Org chart, Time (attendance,
-  schedules, holidays, fixes), Leave, Pay (payroll, register, rates), Documents & reports.
-- **CEO**: about eight top lines instead of about 24: Home, Reports, Company tree, Targets, Prices, Asks for people, Who
-  approves what, Apps (read only).
+  activity log, Online pages & mail, Me. Off it: Calls, the Territory Map, Messages' To decide and Complaints.
+- **HR**: about six folders instead of 18 links: People (joiners, moves, leavers, sign-ups, desks each person works at),
+  Org chart (with Who approves what), Time (attendance, schedules, holidays, fixes), Leave, Pay (payroll, register, rates),
+  Documents & reports.
+- **CEO**: about eight top lines instead of about 24: Home, Reports, Company tree, Targets, Prices, Asks for people, Apps
+  (read only).
 - **Finance** splits in two: Finance (the day's money) and Books (accounting). **Inventory** gets a Home. **Regulatory**
   gets Complaints in its own menu.
 - **Repeats go**: "Visit reports" and "Visits report" become one; Company → Map goes (the Territory Map stays); Medicines
   has one name; Samples & gifts one link; the Head of Rx's three customer lists and two refill links become one each; the
   Books pages that copy Finance's go; old purchases and old suppliers stay only as history, not in a menu.
 
-**Still to answer**
-1. Is the Admin on the payroll (a payslip), or only a system login with "Me" for leave and forms?
-2. The desks' shared password writes everything under the desk's lead, not the person sitting there. Keep it, or ask the
-   person's name (or own login) when the desk opens?
-3. Who approves what: the CEO's (as today) or a setting on the Admin panel?
-
 **Order of work**: (1) the holes: HR never Admin or CEO, the Admin and the CEO off the business change lists, photos, leave
-papers, looking never opens pay; (2) leaving and blocking; (3) the joiner fix; (4) "Me" for everyone, the CEO and the Admin
-too; (5) the menus; (6) the 130-person test checks every role's changes against this section, and this plan kept current.
+papers, looking never opens pay; (2) leaving and blocking; (3) the joiner fix; (4) desks opened with one's own sign-in, HR
+setting who works at which desk, then the common password gone; (5) "Me" for everyone, the CEO and the Admin too; (6) the
+menus, Who approves what on HR's; (7) the 130-person test checks every role's changes against this section, and this plan
+kept current.
 
 ## 13. Questions waiting for Aryan
 
@@ -4866,3 +4875,4 @@ too; (5) the menus; (6) the 130-person test checks every role's changes against 
 - 1 Dec (351), **HR's Org chart is the Company tree**: the Chart tab of HR's Org chart page shows the Company tree's design (tree or org chart, zoom, fit, find, every seat shown) and HR changes it there with "Edit positions"; the older box chart is gone. HR reads the whole company's tree for it (the team board, with its sales figures, as the CEO and the Admin do). The Teams tab (dragging), Areas and Asks for people stay.
 - 1 Dec (352), main brought into the `hr` branch (the Territory Map, the doctor list, the order walk and the rest). Decided: **holidays stay HR's only** (Aryan's 29 Nov rule let the Admin and the CEO mark them too; since the split the Admin marks one by acting through HR's account with its own password, logged), so Holidays is not on the Admin panel or the CEO's Company folder. The split's database step is renumbered 0177 → 0187 (main had its own 0177), kept as run where it already ran. This plan's split section is 34, its change-log lines 343–351, after Aryan's.
 - 1 Dec (353), **who reaches what, the whole company** (section 35): an audit of every role found the Admin and the CEO still able to change business work in the server, HR able to make a seat Admin or CEO, photos and leave papers too open, leaving not closing every session, and the Admin's new accounts lost from HR's joiner form. Decided: HR is never Admin or CEO (only the Admin starts those accounts); the Admin changes business and people work only by acting through the account, logged; the CEO looks and makes reports; the desks' password is the Admin's. The fixes, "Me" for every employee and the menus' clean-up are planned there, in order.
+- 1 Dec (354), section 35 answered: **the Admin is not on the payroll** ("Me" for leave and forms, no payslip); **who approves what is HR's** (the CEO reads it); **no more desks' shared password**: each person opens Management's, Finance's or Dispatch's desk with their own sign-in, kept by the browser, one press from the app switcher, no second password, everything written under their own name; HR sets who works at which desk. This replaces Aryan's 27 Nov rule bringing the common password back (Aryan to be told).
