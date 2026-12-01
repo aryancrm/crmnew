@@ -70,13 +70,12 @@ export function DevUserPicker({
   workspace,
   current,
   onPick,
-  onOpened,
 }: {
   workspace: Workspace;
   current: string;
-  onPick: (email: string, password: string) => void;
-  /** Opened with no password (this computer's local route): signed in as them. */
-  onOpened: (me: Me) => void;
+  /** Fills the form. `local`: a person of this computer's database, whose password isn't known:
+   *  the form's Sign in opens them with no password (this computer only). */
+  onPick: (email: string, password: string, local?: { id: number; workspace: string }) => void;
 }) {
   const demo = import.meta.env.VITE_DEV_LOGIN as string | undefined;
   const navigate = useNavigate();
@@ -149,18 +148,12 @@ export function DevUserPicker({
     })),
   ].filter((group) => group.people.length);
 
-  const pick = async (one: (typeof matching)[number]) => {
+  // It fills the form, nothing more (1 Dec: "this button is for autofill, not auto login"): the
+  // person presses Sign in.
+  const pick = (one: (typeof matching)[number]) => {
     if (one.id !== null) {
-      setProblem(null);
-      try {
-        // Add another account (?add=1): the account in use stays, to switch back to (1 Dec).
-        const adding = new URLSearchParams(window.location.search).get("add") === "1";
-        const answer = await api<{ me: Me }>(`/api/auth/local/open/${one.id}`, { body: { workspace: one.home.key, add: adding } });
-        setShown(false);
-        onOpened(answer.me);
-      } catch (error) {
-        setProblem(error instanceof Error ? error.message : "Couldn't open it. Try again.");
-      }
+      setShown(false);
+      onPick(one.email, "", { id: one.id, workspace: one.home.key });
       return;
     }
     if (!demo) return;

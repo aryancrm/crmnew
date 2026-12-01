@@ -187,6 +187,8 @@ export function SignIn({
   // With several companies on the server: the one this browser signs in to (companies.ts).
   const [email, setEmail] = useState(loginId ?? "");
   const [password, setPassword] = useState("");
+  // Filled from the developer's list (this computer only): Sign in opens them with no password.
+  const [localPick, setLocalPick] = useState<{ id: number; workspace: string } | null>(null);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; field?: string } | null>(null);
@@ -223,6 +225,13 @@ export function SignIn({
     setBusy(true);
     setProblem(null);
     try {
+      if (localPick) {
+        const opened = await api<{ me: Me }>(`/api/auth/local/open/${localPick.id}`, {
+          body: { workspace: localPick.workspace, add: adding },
+        });
+        signedInAs(opened.me);
+        return;
+      }
       const answer = await api<SignInAnswer>("/api/auth/login", {
         body: { email, password, ...(picked ? { workspace: picked.key } : {}), ...(adding ? { add: true } : {}) },
       });
@@ -276,10 +285,10 @@ export function SignIn({
           <DevUserPicker
             workspace={picked}
             current={email}
-            onOpened={signedInAs}
-            onPick={(id, secret) => {
+            onPick={(id, secret, local) => {
               setEmail(id);
               setPassword(secret);
+              setLocalPick(local ?? null);
               setShown(false);
               setProblem(null);
               submitButton.current?.focus();
@@ -305,6 +314,8 @@ export function SignIn({
             value={email}
             onChange={(event) => {
               setEmail(event.target.value);
+              // A login typed by hand signs in with its password, as always.
+              setLocalPick(null);
               setProblem(null);
             }}
             aria-invalid={idError ? true : undefined}
@@ -325,9 +336,9 @@ export function SignIn({
             <input
               id={`${ids}-password`}
               type={shown ? "text" : "password"}
-              placeholder="Enter your password"
+              placeholder={localPick ? "Not needed on this computer" : "Enter your password"}
               autoComplete="current-password"
-              required
+              required={!localPick}
               disabled={busy}
               value={password}
               onChange={(event) => {
