@@ -7,12 +7,13 @@
 import type { BookChoices, BookDoc, BookList } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShoppingBag, Trash2, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { useAction } from "../ui";
+import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
 import { zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 
@@ -83,6 +84,10 @@ const Problem = ({ message }: { message?: string | null }) => (message ? <div cl
 function VendorPick({ choices, value, onChange }: { choices: BookChoices; value: number | null; onChange: (id: number | null) => void }) {
   const current = choices.vendors.find((v) => v.id === value);
   const [text, setText] = useState(current?.name ?? "");
+  useEffect(() => {
+    if (current?.name) setText(current.name);
+    else if (value === null) setText("");
+  }, [value, current?.name]);
   return (
     <>
       <input
@@ -611,6 +616,41 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
   const list = bill ? "bills" : "vendorcredits";
   const pickedVendor = choices?.vendors.find((v) => v.id === vendorId);
   const birTax = useBirTaxDraft("services", pickedVendor?.name ?? null, pickedVendor);
+  const scan = useOcrScan(bill ? "bill" : "vendor_credit", (res) => {
+    if (res.party.id) setVendorId(res.party.id);
+    setForm((prev) => ({
+      ...prev,
+      number: res.docNumber ?? prev.number,
+      reference: res.reference ?? prev.reference,
+      date: res.docDate ?? prev.date,
+      dueDate: res.dueDate ?? prev.dueDate,
+      paymentTerms: res.party.paymentTerms ?? prev.paymentTerms,
+    }));
+    if (res.lines.length > 0) {
+      setRows(
+        res.lines.map((l) => ({
+          medicineId: null,
+          itemName: l.description,
+          account: l.accountGuess ?? "",
+          description: l.description,
+          qty: String(l.qty || 1),
+          rate: (l.rateCentavos / 100).toFixed(2),
+          taxPct: String(l.taxPct ?? 0),
+        })),
+      );
+    }
+    if (bill) {
+      birTax.setDraft((prev) => ({
+        ...prev,
+        supplierOrigin: res.supplierOrigin,
+        originTouched: false,
+        vatKind: res.vatKind ?? prev.vatKind,
+        manualVat: res.isPartialVat && res.vatCentavos ? (res.vatCentavos / 100).toFixed(2) : prev.manualVat,
+        purchaseType: res.purchaseType ?? prev.purchaseType,
+        atcCode: res.atcCode ?? prev.atcCode,
+      }));
+    }
+  });
   if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const vendor = pickedVendor;
   const currency = vendor?.currency ?? "PHP";
@@ -646,6 +686,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
                     ...(bill && landedOn ? { landedOn: Number(landedOn) } : {}),
                   },
                 });
+                if (scan.file) await uploadBookAttachment(kind, made.id, scan.file).catch(() => {});
                 await queries.invalidateQueries({ queryKey: ["books"] });
                 await queries.invalidateQueries({ queryKey: ["inventory"] });
                 navigate(`/books/${list}/${made.id}`);
@@ -658,6 +699,9 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
         </>
       }
     >
+      <OcrSplitLayout scan={scan}>
+      <div>
+      <OcrScanBar scan={scan} />
       <Problem message={action.problem?.message} />
       <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
@@ -729,6 +773,8 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
           <textarea className={`${ZIN} mt-1 h-20 py-2`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
         </label>
       </div>
+      </div>
+      </OcrSplitLayout>
     </ZPage>
   );
 }
@@ -814,6 +860,17 @@ export function NewPaymentPage() {
   const forBill = Number(params.get("bill")) || null;
   const bills = useOpenBills(vendorId).data ?? [];
   const [amounts, setAmounts] = useState<Record<number, string>>({});
+  const scan = useOcrScan("payment_slip", (res) => {
+    if (res.party.id) setVendorId(res.party.id);
+    setForm((prev) => ({
+      ...prev,
+      amount: res.totalCentavos ? (res.totalCentavos / 100).toFixed(2) : prev.amount,
+      date: res.docDate ?? prev.date,
+      mode: res.paymentMethod === "ewallet" ? "GCash" : res.paymentMethod === "bank" ? "Bank Transfer" : res.paymentMethod === "check" ? "Check" : res.paymentMethod === "cash" ? "Cash" : prev.mode,
+      paidThrough: res.moneyAccountGuess ?? prev.paidThrough,
+      reference: res.reference ?? prev.reference,
+    }));
+  });
   const picked = useMemo(() => {
     const out = { ...amounts };
     const bill = bills.find((b) => b.id === forBill);
@@ -846,6 +903,7 @@ export function NewPaymentPage() {
                     bills: shown.map((bill) => ({ billId: bill.id, amount: Math.round(Number(picked[bill.id]) * 100) })),
                   },
                 });
+                if (scan.file) await uploadBookAttachment("vendor_payment", made.id, scan.file).catch(() => {});
                 await queries.invalidateQueries({ queryKey: ["books"] });
                 navigate(`/books/paymentsmade/${made.id}`);
               })
@@ -857,6 +915,9 @@ export function NewPaymentPage() {
         </>
       }
     >
+      <OcrSplitLayout scan={scan}>
+      <div>
+      <OcrScanBar scan={scan} title="Smart Scan Bank Transfer / Check Voucher" />
       <Problem message={action.problem?.message} />
       <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
@@ -914,6 +975,8 @@ export function NewPaymentPage() {
           <textarea className={`${ZIN} mt-1 h-16 py-2`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
         </label>
       </div>
+      </div>
+      </OcrSplitLayout>
     </ZPage>
   );
 }

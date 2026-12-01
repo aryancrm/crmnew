@@ -14,6 +14,7 @@ import { useAction } from "../ui";
 import { Plain, Primary, ZIN, ZPage, ZRow } from "./forms";
 import { LEDGER_ROLES, zDate, zMoney } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
+import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
 
 export const useLedgerChoices = () =>
   useQuery({ queryKey: ["books", "ledger-choices"], queryFn: () => api<LedgerChoices>("/api/books-ledger-choices"), staleTime: 60_000 });
@@ -99,6 +100,37 @@ export function NewExpensePage() {
   });
   const pickedSupplier = choices?.vendors.find((v) => String(v.id) === form.supplierId);
   const birTax = useBirTaxDraft("services", pickedSupplier?.name ?? null, pickedSupplier);
+  const scan = useOcrScan("expense", (res) => {
+    setForm((prev) => ({
+      ...prev,
+      date: res.docDate ?? prev.date,
+      orNumber: res.docNumber ?? prev.orNumber,
+      reference: res.reference ?? prev.reference,
+      paidThrough: res.moneyAccountGuess ?? prev.paidThrough,
+      supplierId: res.party.id ? String(res.party.id) : prev.supplierId,
+    }));
+    const amt = res.totalCentavos ?? res.lines[0]?.amountCentavos;
+    if (amt || res.lines[0]?.accountGuess) {
+      setRows((prev) => [
+        {
+          account: res.lines[0]?.accountGuess ?? prev[0]?.account ?? "",
+          amount: amt ? (amt / 100).toFixed(2) : (prev[0]?.amount ?? ""),
+          description: res.lines[0]?.description ?? (prev[0]?.description ?? ""),
+          taxId: res.vatKind === "vat" ? String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "") : (prev[0]?.taxId ?? ""),
+        },
+        ...prev.slice(1),
+      ]);
+    }
+    birTax.setDraft((prev) => ({
+      ...prev,
+      supplierOrigin: res.supplierOrigin,
+      originTouched: false,
+      vatKind: res.vatKind ?? prev.vatKind,
+      manualVat: res.isPartialVat && res.vatCentavos ? (res.vatCentavos / 100).toFixed(2) : prev.manualVat,
+      purchaseType: res.purchaseType ?? prev.purchaseType,
+      atcCode: res.atcCode ?? prev.atcCode,
+    }));
+  });
   if (!choices) return <Loading />;
   const shown = itemize ? rows : rows.slice(0, 1);
   const subTotal = shown.reduce((sum, row) => {
@@ -142,6 +174,7 @@ export function NewExpensePage() {
                     birTax: birTax.toPayload(subTotal, total),
                   },
                 });
+                if (scan.file) await uploadBookAttachment("expense", made.id, scan.file).catch(() => {});
                 await done(made.id);
               })
             }
@@ -153,6 +186,9 @@ export function NewExpensePage() {
         </>
       }
     >
+      <OcrSplitLayout scan={scan}>
+      <div>
+      <OcrScanBar scan={scan} />
       <Problem message={action.problem?.message} />
       <div className="px-5 py-3">
         <ZRow label="Date" required error={action.at("date")}>
@@ -296,6 +332,8 @@ export function NewExpensePage() {
           <div className="pt-1.5 text-[15px] font-semibold">{zMoney(total)}</div>
         </ZRow>
       </div>
+      </div>
+      </OcrSplitLayout>
     </ZPage>
   );
 }
@@ -520,6 +558,29 @@ export function NewCreditNotePage() {
     enabled: text.trim().length >= 2 && text !== customer?.name,
     queryFn: () => api<{ rows: { id: number; name: string; kind: string }[] }>(`/api/books/customers?q=${encodeURIComponent(text.trim())}&perPage=10`),
   }).data;
+  const scan = useOcrScan("credit_note", (res) => {
+    if (res.party.id && res.party.name) {
+      setCustomer({ id: res.party.id, name: res.party.name });
+      setText(res.party.name);
+    }
+    setForm((prev) => ({
+      ...prev,
+      date: res.docDate ?? prev.date,
+      reference: res.docNumber ?? res.reference ?? prev.reference,
+    }));
+    if (res.lines.length > 0) {
+      const vatTaxId = String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "");
+      setRows(
+        res.lines.map((l) => ({
+          itemName: l.description,
+          account: "Sales",
+          qty: String(l.qty || 1),
+          rate: (l.rateCentavos / 100).toFixed(2),
+          taxId: l.taxPct === 12 ? vatTaxId : "",
+        })),
+      );
+    }
+  });
   if (!choices) return <Loading />;
   const lineTotal = (row: typeof blank) => {
     const amount = Math.round(Number(row.qty || 0) * cents(row.rate));
@@ -548,6 +609,7 @@ export function NewCreditNotePage() {
                     lines: rows.map((row) => ({ itemName: row.itemName || null, account: row.account || null, qty: Number(row.qty || 0), rate: Number(row.rate.replace(/,/g, "") || 0), taxId: row.taxId ? Number(row.taxId) : null })),
                   },
                 });
+                if (scan.file) await uploadBookAttachment("credit_note", made.id, scan.file).catch(() => {});
                 await done(made.id);
               })
             }
@@ -559,6 +621,9 @@ export function NewCreditNotePage() {
         </>
       }
     >
+      <OcrSplitLayout scan={scan}>
+      <div>
+      <OcrScanBar scan={scan} />
       <Problem message={action.problem?.message} />
       <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Customer Name" required error={action.at("customerId")}>
@@ -665,6 +730,8 @@ export function NewCreditNotePage() {
           <textarea className={`${ZIN} mt-1 h-16 py-2`} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
         </label>
       </div>
+      </div>
+      </OcrSplitLayout>
     </ZPage>
   );
 }

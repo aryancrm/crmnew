@@ -1,5 +1,6 @@
+import type { OcrResult } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Receipt, Wallet } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Receipt, ScanLine, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -39,6 +40,30 @@ export function ReimbursementsPage() {
   const [paidOn, setPaidOn] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date()));
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [checks, setChecks] = useState<Record<number, { busy?: boolean; detected?: number | null; warn?: string }>>({});
+
+  async function scanReceipt(row: Row) {
+    setChecks((prev) => ({ ...prev, [row.id]: { busy: true } }));
+    try {
+      const fileRes = await fetch(`/api/mr/expenses/${row.id}/receipt`, { credentials: "include" });
+      if (!fileRes.ok) throw new Error("Could not load receipt file.");
+      const blob = await fileRes.blob();
+      const form = new FormData();
+      form.set("kind", "expense");
+      form.set("file", new File([blob], `receipt-${row.id}`, { type: blob.type || "image/jpeg" }));
+      const ocr = await api<OcrResult>("/api/ocr/extract", { method: "POST", body: form });
+      setChecks((prev) => ({
+        ...prev,
+        [row.id]: {
+          busy: false,
+          detected: ocr.totalCentavos,
+          warn: ocr.totalCentavos == null ? "Amount not readable" : undefined,
+        },
+      }));
+    } catch {
+      setChecks((prev) => ({ ...prev, [row.id]: { busy: false, warn: "Scan failed" } }));
+    }
+  }
 
   const query = useQuery({
     queryKey: ["finance", "reimbursements", view],
@@ -206,14 +231,40 @@ export function ReimbursementsPage() {
                   <td>
                     {view === "open" ? (
                       row.hasFile ? (
-                        <a
-                          href={`/api/mr/expenses/${row.id}/receipt`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold text-brand-dark hover:underline"
-                        >
-                          View receipt
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={`/api/mr/expenses/${row.id}/receipt`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-semibold text-brand-dark hover:underline"
+                          >
+                            View receipt
+                          </a>
+                          <button
+                            type="button"
+                            disabled={checks[row.id]?.busy}
+                            onClick={() => void scanReceipt(row)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:border-brand/50 hover:text-brand-dark disabled:opacity-50"
+                          >
+                            <ScanLine size={11} />
+                            {checks[row.id]?.busy ? "Scanning…" : "Check receipt"}
+                          </button>
+                          {checks[row.id] && !checks[row.id]?.busy && (
+                            checks[row.id]?.detected != null ? (
+                              Math.abs((checks[row.id]!.detected ?? 0) - row.amount) <= 100 ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-good-tint px-2 py-0.5 text-[11px] font-medium text-good">
+                                  <CheckCircle2 size={11} /> Matches {peso(checks[row.id]!.detected!)}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-warn-tint px-2 py-0.5 text-[11px] font-medium text-warn">
+                                  <AlertTriangle size={11} /> Receipt reads {peso(checks[row.id]!.detected!)}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-[11px] text-slate-500">{checks[row.id]?.warn}</span>
+                            )
+                          )}
+                        </div>
                       ) : (
                         <span className="text-xs text-slate-400">None</span>
                       )

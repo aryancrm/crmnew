@@ -20,6 +20,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, CARD, Dialog, Field, INPUT, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
 import { HowFields, todayManila, useMoneyAccount } from "./parts";
+import { OcrScanBar, useOcrScan } from "../ocr/scan-panel";
 
 type Tab = GlStage | "confirm" | "all";
 
@@ -439,6 +440,12 @@ function MarkDialog({ row, onClose }: { row: GlMoneyRow; onClose: () => void }) 
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [proof, setProof] = useState<File | null>(null);
+  const slipScan = useOcrScan("payment_slip", (res, file) => {
+    setProof(file);
+    if (res.totalCentavos) setAmount((res.totalCentavos / 100).toFixed(2));
+    if (res.docDate) setPaidOn(res.docDate);
+    if (res.reference ?? res.docNumber) setReference(res.reference ?? res.docNumber ?? "");
+  });
   async function submit(event: FormEvent) {
     event.preventDefault();
     const ok = await action.run(async () => {
@@ -465,6 +472,7 @@ function MarkDialog({ row, onClose }: { row: GlMoneyRow; onClose: () => void }) 
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
+        <OcrScanBar scan={slipScan} title="Smart Scan Check / Transfer Slip" compact />
         <Field label="Who paid" error={action.at("payer")}>
           {(field) => (
             <select {...field} className={INPUT} value={payer} onChange={(event) => setPayer(event.target.value as "agency" | "patient")}>

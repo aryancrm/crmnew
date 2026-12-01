@@ -1,0 +1,616 @@
+// Deterministic Philippine BIR, CRM & Banking grounding engine for OCR text or AI JSON output.
+// Strips BIR printer ATP/OCN TINs and 2MG's own TIN, matches active vendors/customers/accounts
+// against the live database, verifies centavo math (including partial VAT), and checks duplicates.
+
+import { sql } from "drizzle-orm";
+import { CWT_STATUTORY_BP, originByName, WITHHOLDING } from "../bir/ewt";
+import { OWN } from "../companies";
+import { type Database, rows } from "../db/index";
+import type { OcrDocKind, OcrProviderKind, OcrResult } from "../types";
+
+const PRINTER_MARKERS = [
+  "PRINTER",
+  "ACCREDITATION",
+  "OCN",
+  "ATP",
+  "AUTHORITY TO PRINT",
+  "PTU",
+  "SERIAL",
+  "MASTERPRESS",
+  "BUNDY",
+  "VALID UNTIL",
+];
+
+const FOREIGN_CURRENCY = /\b(USD|EUR|SGD|INR|GBP|CNY|JPY)\b|\$/i;
+
+export const digits9 = (tin?: string | null) => String(tin ?? "").replace(/\D/g, "").slice(0, 9);
+
+const normName = (s?: string | null) =>
+  String(s ?? "")
+    .toUpperCase()
+    .replace(/\b(INC|CORP|CORPORATION|LTD|LIMITED|CO|COMPANY|PHILS|PHILIPPINES)\b\.?/g, "")
+    .replace(/[^A-Z0-9]/g, "");
+
+export const parseCentavos = (raw: string | number | null | undefined): number | null => {
+  if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 100) : null;
+  const cleaned = String(raw ?? "").replace(/[₱P,\s]/gi, "");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const v = Math.round(Number(cleaned) * 100);
+  return v > 0 ? v : null;
+};
+
+/** Extracts 9-digit TIN candidates while filtering out BIR printer ATP/OCN blocks and 2MG's own TIN. */
+export function extractCandidateTins(text: string, ownTinDigits = "010065182"): string[] {
+  const out: string[] = [];
+  const upper = text.toUpperCase();
+  const rx = /\b(\d{3}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?\d{3,5})?)\b/g;
+  for (const m of text.matchAll(rx)) {
+    const start = m.index ?? 0;
+    const prefix = upper.slice(Math.max(0, start - 70), start);
+    if (PRINTER_MARKERS.some((k) => prefix.includes(k))) continue;
+    const d9 = digits9(m[1]);
+    if (d9.length === 9 && d9 !== ownTinDigits && d9 !== "000000000" && !out.includes(d9)) {
+      out.push(d9);
+    }
+  }
+  return out;
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function validIso(y: number, m: number, d: number): string | null {
+  if (y < 2018 || y > 2035 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+export function extractDates(text: string): { docDate: string | null; dueDate: string | null } {
+  const found: { iso: string; idx: number; ctx: string }[] = [];
+  const push = (iso: string | null, idx: number) => {
+    if (!iso) return;
+    const ctx = text.slice(Math.max(0, idx - 35), idx).toLowerCase();
+    found.push({ iso, idx, ctx });
+  };
+  for (const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
+    push(validIso(Number(m[1]), Number(m[2]), Number(m[3])), m.index ?? 0);
+  }
+  for (const m of text.matchAll(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/g)) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = Number(m[3]);
+    // If first part > 12, it's DD/MM/YYYY; otherwise default MM/DD/YYYY (PH standard).
+    const iso = a > 12 ? validIso(y, b, a) : validIso(y, a, b) ?? validIso(y, b, a);
+    push(iso, m.index ?? 0);
+  }
+  for (const m of text.matchAll(/\b([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})\b/g)) {
+    const mo = MONTHS[m[1]!.toLowerCase()];
+    if (mo) push(validIso(Number(m[3]), mo, Number(m[2])), m.index ?? 0);
+  }
+  for (const m of text.matchAll(/\b(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s](\d{4})\b/g)) {
+    const mo = MONTHS[m[2]!.toLowerCase()];
+    if (mo) push(validIso(Number(m[3]), mo, Number(m[1])), m.index ?? 0);
+  }
+  const due = found.find((f) => /\bdue\b/.test(f.ctx))?.iso ?? null;
+  const doc = found.find((f) => /\b(date|issued|paid|trans)\b/.test(f.ctx) && !/\bdue\b/.test(f.ctx))?.iso
+    ?? found.find((f) => f.iso !== due)?.iso
+    ?? found[0]?.iso
+    ?? null;
+  return { docDate: doc, dueDate: due };
+}
+
+export function extractDocNumber(text: string, kind: OcrDocKind): { docNumber: string | null; reference: string | null } {
+  const refRx = [
+    /(?:REF(?:ERENCE)?\s*(?:NO\.?|#)|TRACE\s*(?:NO\.?|#)|APPROVAL\s*CODE|AUTH\s*CODE)\s*[:#-]?\s*([A-Z0-9-]{4,32})/i,
+    /(?:REF(?:ERENCE)?|INSTAPAY|PESONET)\s*(?:NO\.?|REF|#)?\s*[:#-]?\s*([A-Z0-9-]*\d[A-Z0-9-]{3,31})/i,
+    /\b(\d{9,16})\b/,
+  ];
+  let reference: string | null = null;
+  for (const rx of refRx) {
+    const m = rx.exec(text);
+    if (m?.[1]) {
+      reference = m[1].trim().toUpperCase();
+      break;
+    }
+  }
+  if (kind === "payment_slip") {
+    return { docNumber: reference, reference };
+  }
+  const patterns =
+    kind === "gl"
+      ? [
+          /(?:GL\s*(?:NO\.?|#)|CASE\s*NO\.?|CONTROL\s*NO\.?|REF(?:ERENCE)?\s*NO\.?)\s*[:#-]?\s*([A-Z0-9-]{3,32})/i,
+        ]
+      : [
+          /(?:BILL\s*(?:NO\.?|#)|SALES\s*INVOICE\s*(?:NO\.?|#)?|OFFICIAL\s*RECEIPT\s*(?:NO\.?|#)?|INVOICE\s*(?:NO\.?|#)|OR\s*(?:NO\.?|#)|SI\s*(?:NO\.?|#)|CREDIT\s*(?:NOTE|MEMO)\s*(?:NO\.?|#)?)\s*[:#-]?\s*([A-Z0-9-]{3,30})/i,
+          /\b((?:SI|OR|INV|BI|BL|CN|CM|BS)[-\s]?\d{3,15}(?:-\d{1,8})?)\b/i,
+        ];
+  let docNumber: string | null = null;
+  for (const rx of patterns) {
+    const m = rx.exec(text);
+    if (m?.[1]) {
+      docNumber = m[1].trim().replace(/\s+/g, "-").toUpperCase();
+      break;
+    }
+  }
+  return { docNumber, reference };
+}
+
+function moneyInLine(line: string): number | null {
+  const matches = [...line.matchAll(/(?:₱|PHP|P)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d+\.\d{2})/gi)];
+  if (!matches.length) return null;
+  return parseCentavos(matches[matches.length - 1]![1]);
+}
+
+export function extractAmounts(text: string): {
+  subTotalCentavos: number | null;
+  vatCentavos: number | null;
+  ewtCentavos: number | null;
+  totalCentavos: number | null;
+  isPartialVat: boolean;
+  vatKind: "vat" | "zero" | "exempt" | "none" | null;
+} {
+  const lines = text.split(/\r?\n/);
+  let totalCentavos: number | null = null;
+  let vatCentavos: number | null = null;
+  let subTotalCentavos: number | null = null;
+  let ewtCentavos: number | null = null;
+
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const ln = lines[i]!;
+    if (totalCentavos == null && /\b(TOTAL\s*AMOUNT\s*DUE|AMOUNT\s*DUE|NET\s*PAYABLE|GRAND\s*TOTAL|TOTAL\s*DUE|TOTAL\s*PAID|AMOUNT\s*PAID|APPROVED\s*AMOUNT|TOTAL)\b/i.test(ln) && !/SUB\s*TOTAL|VATABLE/i.test(ln)) {
+      totalCentavos = moneyInLine(ln);
+    }
+    if (vatCentavos == null && /\b(12%\s*VAT|VAT\s*AMOUNT|OUTPUT\s*VAT|INPUT\s*VAT|VALUE\s*ADDED\s*TAX|VAT)\b/i.test(ln) && !/EXEMPT|NON[-\s]?VAT|ZERO|VATABLE\s*SALES|INCLUSIVE/i.test(ln)) {
+      vatCentavos = moneyInLine(ln);
+    }
+    if (subTotalCentavos == null && /\b(VATABLE\s*SALES|VAT\s*ABLE\s*SALES|NET\s*OF\s*VAT|SUB\s*TOTAL)\b/i.test(ln)) {
+      subTotalCentavos = moneyInLine(ln);
+    }
+    if (ewtCentavos == null && /\b(EWT|WITHHOLDING\s*TAX|TAX\s*WITHHELD|CWT)\b/i.test(ln)) {
+      ewtCentavos = moneyInLine(ln);
+    }
+  }
+
+  if (totalCentavos == null) {
+    const nums = [...text.matchAll(/\b(\d{1,3}(?:,\d{3})*\.\d{2})\b/g)]
+      .map((m) => parseCentavos(m[1]))
+      .filter((n): n is number => n !== null && n < 50_000_000_00);
+    if (nums.length) totalCentavos = Math.max(...nums);
+  }
+
+  const upper = text.toUpperCase();
+  const isZero = /\bZERO[-\s]?RATED\b/.test(upper);
+  const isNonVat = /\bNON[-\s]?VAT\b/.test(upper);
+  const isExempt = /\bVAT[-\s]?EXEMPT\b/.test(upper) && !/\bVATABLE\b/.test(upper);
+  const vatKind: "vat" | "zero" | "exempt" | "none" | null = isZero
+    ? "zero"
+    : isNonVat
+      ? "none"
+      : isExempt && !vatCentavos
+        ? "exempt"
+        : vatCentavos != null || /\bVATABLE\b|12%\s*VAT/i.test(upper)
+          ? "vat"
+          : null;
+
+  if (vatCentavos != null && subTotalCentavos == null && totalCentavos != null && totalCentavos > vatCentavos) {
+    subTotalCentavos = totalCentavos - vatCentavos;
+  }
+  if (vatCentavos == null && totalCentavos != null && vatKind === "vat") {
+    const net = Math.round(totalCentavos / 1.12);
+    vatCentavos = totalCentavos - net;
+    if (subTotalCentavos == null) subTotalCentavos = net;
+  }
+
+  // Partial-VAT check (e.g., Meralco utility bill with both VATable and Non-VAT pass-through charges):
+  let isPartialVat = false;
+  if (vatCentavos != null && vatCentavos > 0 && subTotalCentavos != null && subTotalCentavos > 0) {
+    const full12 = Math.round(subTotalCentavos * 0.12);
+    if (Math.abs(full12 - vatCentavos) > 200 && totalCentavos != null && vatCentavos < Math.round(totalCentavos * 0.105)) {
+      isPartialVat = true;
+    }
+  }
+
+  return { subTotalCentavos, vatCentavos, ewtCentavos, totalCentavos, isPartialVat, vatKind };
+}
+
+export function extractBankRowsFromText(text: string): { date: string; description: string; reference: string | null; amount: number }[] {
+  const rowsOut: { date: string; description: string; reference: string | null; amount: number }[] = [];
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (const ln of lines) {
+    const dm = /^(?:(\d{4}-\d{2}-\d{2})|(\d{1,2}[/-]\d{1,2}[/-]\d{4})|(\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{4}))\s+(.+)$/.exec(ln);
+    if (!dm) continue;
+    const rawDate = dm[1] ?? dm[2] ?? dm[3]!;
+    const { docDate } = extractDates(rawDate);
+    if (!docDate) continue;
+    const rest = dm[4]!;
+    const amounts = [...rest.matchAll(/([-(]?\s*(?:₱|PHP|P)?\s*\d{1,3}(?:,\d{3})*\.\d{2}\)?)/gi)];
+    if (!amounts.length) continue;
+    // Heuristic: if line has 2 trailing numbers (Debit/Credit + Running Balance) take the transaction amount before balance unless labelled CR/DR.
+    const picked = amounts.length >= 2 ? amounts[amounts.length - 2]! : amounts[0]!;
+    const token = picked[1]!;
+    const negative = /^\s*[-(\u2212]/.test(token) || /\bDR\b|\bDEBIT\b|\bWITHDRAW/i.test(rest);
+    const val = parseCentavos(token.replace(/[()-]/g, ""));
+    if (!val) continue;
+    const descEnd = picked.index ?? rest.length;
+    const desc = rest.slice(0, descEnd).replace(/\s+/g, " ").trim() || "Bank transaction";
+    const refToken = [...desc.matchAll(/\b([A-Z0-9-]{5,24})\b/gi)].find((m) => /\d/.test(m[1]!))?.[1] ?? null;
+    rowsOut.push({
+      date: docDate,
+      description: desc,
+      reference: refToken,
+      amount: negative ? -val : val,
+    });
+  }
+  return rowsOut;
+}
+
+const ACCOUNT_HINTS: [RegExp, string[]][] = [
+  [/meralco|electric|water|maynilad|manila water|pldt|globe|converge|internet|utilit/i, ["Utilities Expense", "Utilities", "Telephone", "Internet"]],
+  [/rent|lease|lessor/i, ["Rent Expense", "Rent"]],
+  [/grab|fuel|gasoline|petron|shell|caltex|toll|easytrip|autosweep|parking|airfare|travel/i, ["Travel Expense", "Fuel", "Transportation"]],
+  [/freight|lbc|j&t|cargo|shipping|courier|delivery|customs|brokerage/i, ["Cost of Goods Sold", "Freight", "Shipping", "Customs"]],
+  [/office|paper|toner|supplies|staple/i, ["Office Supplies"]],
+  [/medicine|pharma|capsule|tablet|vial|ampoule|mg\b|ml\b/i, ["Purchases", "Cost of Goods Sold", "Inventory"]],
+  [/meal|food|jollibee|mcdo|coffee|meeting|representation/i, ["Meals and Entertainment", "Representation"]],
+];
+
+export function guessAccount(text: string, availableAccounts: string[]): string | null {
+  for (const [rx, candidates] of ACCOUNT_HINTS) {
+    if (!rx.test(text)) continue;
+    for (const c of candidates) {
+      const hit = availableAccounts.find((a) => a.toLowerCase().includes(c.toLowerCase()));
+      if (hit) return hit;
+    }
+  }
+  return availableAccounts.find((a) => /expense|office|utilities/i.test(a)) ?? null;
+}
+
+export type AiExtractedDraft = Partial<{
+  partyName: string | null;
+  tin: string | null;
+  docNumber: string | null;
+  reference: string | null;
+  docDate: string | null;
+  dueDate: string | null;
+  subTotalPesos: number | null;
+  vatPesos: number | null;
+  ewtPesos: number | null;
+  totalPesos: number | null;
+  vatKind: "vat" | "zero" | "exempt" | "none" | null;
+  purchaseType: "other_goods" | "services" | "capital_goods" | "importation" | null;
+  atcCode: string | null;
+  paymentMethod: "bank" | "cash" | "check" | "ewallet" | "other" | null;
+  bankOrWalletName: string | null;
+  glAgency: "pcso" | "dswd" | "ovp" | "op" | null;
+  patientName: string | null;
+  lines: { description: string; qty: number; ratePesos: number; taxPct: number }[];
+  bankRows: { date: string; description: string; reference?: string | null; amountPesos: number }[];
+}>;
+
+export async function groundOcrExtraction(
+  db: Database,
+  opts: {
+    kind: OcrDocKind;
+    rawText: string;
+    provider: OcrProviderKind;
+    aiConfigured: boolean;
+    aiDraft?: AiExtractedDraft | null;
+  },
+): Promise<OcrResult> {
+  const text = opts.rawText.trim();
+  const warnings: string[] = [];
+
+  const [ownProf] = await rows<{ tin: string | null }>(
+    db,
+    sql`select tin from bir_taxpayer_profile where company = ${OWN} limit 1`,
+  );
+  const ownTin9 = digits9(ownProf?.tin) || "010065182";
+
+  const candidateTins = extractCandidateTins(text, ownTin9);
+  if (opts.aiDraft?.tin) {
+    const aiTin9 = digits9(opts.aiDraft.tin);
+    if (aiTin9.length === 9 && aiTin9 !== ownTin9 && !candidateTins.includes(aiTin9)) {
+      candidateTins.unshift(aiTin9);
+    }
+  }
+
+  const partyRole = opts.kind === "payment_slip" || opts.kind === "form_2307" || opts.kind === "credit_note" ? "customer" : "supplier";
+  let matchedParty: OcrResult["party"] = {
+    id: null,
+    name: opts.aiDraft?.partyName ?? null,
+    tin: candidateTins[0] ? `${candidateTins[0].slice(0, 3)}-${candidateTins[0].slice(3, 6)}-${candidateTins[0].slice(6, 9)}` : null,
+    matchBy: "none",
+    defaultAtc: null,
+    defaultPurchaseType: null,
+    defaultVatKind: null,
+    currency: null,
+    paymentTerms: null,
+  };
+
+  if (partyRole === "supplier") {
+    const suppliers = await rows<{
+      id: number;
+      name: string;
+      company: string | null;
+      tin: string | null;
+      currency: string | null;
+      paymentTerms: string | null;
+      defaultAtc: string | null;
+      defaultPurchaseType: string | null;
+      defaultVatKind: string | null;
+    }>(
+      db,
+      sql`select s.id::int as id, s.name, s.company_name as company, s.tin, s.currency, s.payment_terms as "paymentTerms",
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by length(s.name) desc`,
+    );
+
+    const byTin = new Map(suppliers.filter((s) => digits9(s.tin).length === 9).map((s) => [digits9(s.tin), s]));
+    let hit = candidateTins.map((t) => byTin.get(t)).find(Boolean);
+    let matchBy: "tin" | "name" | "none" = hit ? "tin" : "none";
+
+    if (!hit) {
+      const hay = normName(`${opts.aiDraft?.partyName ?? ""}\n${text}`);
+      hit = suppliers.find((s) => {
+        const n1 = normName(s.name);
+        const n2 = normName(s.company);
+        return (n1.length >= 5 && hay.includes(n1)) || (n2.length >= 5 && hay.includes(n2));
+      });
+      if (hit) matchBy = "name";
+    }
+    if (hit) {
+      matchedParty = {
+        id: hit.id,
+        name: hit.name,
+        tin: hit.tin ?? matchedParty.tin,
+        matchBy,
+        defaultAtc: hit.defaultAtc,
+        defaultPurchaseType: hit.defaultPurchaseType,
+        defaultVatKind: hit.defaultVatKind,
+        currency: hit.currency,
+        paymentTerms: hit.paymentTerms,
+      };
+    }
+  } else {
+    const customers = await rows<{ id: number; name: string; company: string | null; tin: string | null }>(
+      db,
+      sql`select id::int as id, name, zoho_fields->>'Company Name' as company, tin from customer where active order by length(name) desc`,
+    );
+    const byTin = new Map(customers.filter((c) => digits9(c.tin).length === 9).map((c) => [digits9(c.tin), c]));
+    let hit = candidateTins.map((t) => byTin.get(t)).find(Boolean);
+    let matchBy: "tin" | "name" | "none" = hit ? "tin" : "none";
+    if (!hit) {
+      const hay = normName(`${opts.aiDraft?.partyName ?? ""}\n${text}`);
+      hit = customers.find((c) => {
+        const n1 = normName(c.name);
+        const n2 = normName(c.company);
+        return (n1.length >= 5 && hay.includes(n1)) || (n2.length >= 5 && hay.includes(n2));
+      });
+      if (hit) matchBy = "name";
+    }
+    if (hit) {
+      matchedParty = {
+        ...matchedParty,
+        id: hit.id,
+        name: hit.name,
+        tin: hit.tin ?? matchedParty.tin,
+        matchBy,
+      };
+    }
+  }
+
+  const dates = extractDates(text);
+  const docDate = opts.aiDraft?.docDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.aiDraft.docDate) ? opts.aiDraft.docDate : dates.docDate;
+  const dueDate = opts.aiDraft?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.aiDraft.dueDate) ? opts.aiDraft.dueDate : dates.dueDate;
+
+  const nums = extractDocNumber(text, opts.kind);
+  const docNumber = opts.aiDraft?.docNumber?.trim() || nums.docNumber;
+  const reference = opts.aiDraft?.reference?.trim() || nums.reference;
+
+  const amts = extractAmounts(text);
+  const subTotalCentavos = opts.aiDraft?.subTotalPesos != null ? Math.round(opts.aiDraft.subTotalPesos * 100) : amts.subTotalCentavos;
+  const vatCentavos = opts.aiDraft?.vatPesos != null ? Math.round(opts.aiDraft.vatPesos * 100) : amts.vatCentavos;
+  const ewtCentavos = opts.aiDraft?.ewtPesos != null ? Math.round(opts.aiDraft.ewtPesos * 100) : amts.ewtCentavos;
+  const totalCentavos = opts.aiDraft?.totalPesos != null ? Math.round(opts.aiDraft.totalPesos * 100) : amts.totalCentavos;
+  const vatKind = opts.aiDraft?.vatKind ?? amts.vatKind;
+
+  let isPartialVat = amts.isPartialVat;
+  if (vatCentavos != null && vatCentavos > 0 && subTotalCentavos != null && subTotalCentavos > 0) {
+    const full12 = Math.round(subTotalCentavos * 0.12);
+    if (Math.abs(full12 - vatCentavos) > 200) isPartialVat = true;
+  }
+
+  // Detect ATC code in text or fall back to matched vendor's historical ATC
+  const allAtcs = [...new Set([...Object.keys(WITHHOLDING), ...Object.keys(CWT_STATUTORY_BP)])];
+  let atcCode: string | null = opts.aiDraft?.atcCode?.toUpperCase() ?? null;
+  if (!atcCode) {
+    for (const code of allAtcs) {
+      if (new RegExp(`\\b${code}\\b`, "i").test(text)) {
+        atcCode = code;
+        break;
+      }
+    }
+  }
+  if (!atcCode && matchedParty.defaultAtc) atcCode = matchedParty.defaultAtc;
+
+  const supplierOrigin: "local" | "foreign" =
+    originByName(matchedParty.name) === "foreign" || FOREIGN_CURRENCY.test(text) ? "foreign" : "local";
+  if (supplierOrigin === "foreign") atcCode = null;
+
+  const purchaseType =
+    opts.aiDraft?.purchaseType ??
+    (matchedParty.defaultPurchaseType as OcrResult["purchaseType"]) ??
+    (/meralco|electric|water|telecom|pldt|globe|rent|freight|service|utilit|internet|billing/i.test(text) ? "services" : "other_goods");
+
+  // Payment method & money account matching
+  const accounts = await rows<{ name: string; type: string }>(
+    db,
+    sql`select name, type from book_account where active order by lower(name)`,
+  );
+  const allAccountNames = accounts.map((a) => a.name);
+  const bankNames = accounts.filter((a) => ["bank", "cash", "payment_clearing", "credit_card"].includes(a.type)).map((a) => a.name);
+
+  let paymentMethod: OcrResult["paymentMethod"] = opts.aiDraft?.paymentMethod ?? null;
+  if (!paymentMethod) {
+    if (/gcash|maya|paymaya/i.test(text)) paymentMethod = "ewallet";
+    else if (/\bcheck\b|\bcheque\b/i.test(text)) paymentMethod = "check";
+    else if (/\bcash\b|petty cash/i.test(text)) paymentMethod = "cash";
+    else if (/bdo|metrobank|bpi|unionbank|landbank|instapay|pesonet|transfer/i.test(text)) paymentMethod = "bank";
+  }
+
+  let moneyAccountGuess: string | null = null;
+  const bankHint = `${opts.aiDraft?.bankOrWalletName ?? ""} ${text}`.toLowerCase();
+  for (const b of bankNames) {
+    const tokens = b.toLowerCase().split(/[\s-]+/).filter((t) => t.length >= 3 && t !== "cash" && t !== "bank");
+    if (tokens.some((t) => bankHint.includes(t))) {
+      moneyAccountGuess = b;
+      break;
+    }
+  }
+  if (!moneyAccountGuess && paymentMethod === "cash") {
+    moneyAccountGuess = bankNames.find((b) => /petty|cash on hand/i.test(b)) ?? null;
+  }
+
+  // GL agency detection
+  let glAgency: OcrResult["glAgency"] = opts.aiDraft?.glAgency ?? null;
+  if (!glAgency) {
+    if (/\bpcso\b|philippine charity sweepstakes/i.test(text)) glAgency = "pcso";
+    else if (/\bdswd\b|social welfare/i.test(text)) glAgency = "dswd";
+    else if (/\bovp\b|vice president/i.test(text)) glAgency = "ovp";
+    else if (/\bmalasakit\b|office of the president/i.test(text)) glAgency = "op";
+  }
+
+  // Line items + account guess
+  const accountGuess = guessAccount(text, allAccountNames);
+  const lines: OcrResult["lines"] =
+    opts.aiDraft?.lines?.length
+      ? opts.aiDraft.lines.map((l) => {
+          const amt = Math.round((l.qty || 1) * (l.ratePesos || 0) * 100);
+          return {
+            description: l.description,
+            qty: l.qty || 1,
+            rateCentavos: Math.round((l.ratePesos || 0) * 100),
+            taxPct: l.taxPct ?? (vatKind === "vat" && !isPartialVat ? 12 : 0),
+            amountCentavos: amt,
+            accountGuess: guessAccount(l.description, allAccountNames) ?? accountGuess,
+          };
+        })
+      : totalCentavos
+        ? [
+            {
+              description: matchedParty.name ? `${matchedParty.name} (${docNumber ?? opts.kind})` : docNumber ?? "Scanned item",
+              qty: 1,
+              rateCentavos: isPartialVat ? totalCentavos : (subTotalCentavos ?? totalCentavos),
+              taxPct: vatKind === "vat" && !isPartialVat ? 12 : 0,
+              amountCentavos: isPartialVat ? totalCentavos : (subTotalCentavos ?? totalCentavos),
+              accountGuess,
+            },
+          ]
+        : [];
+
+  const bankRows: OcrResult["bankRows"] =
+    opts.kind === "bank_statement"
+      ? opts.aiDraft?.bankRows?.length
+        ? opts.aiDraft.bankRows.map((r) => ({
+            date: r.date,
+            description: r.description,
+            reference: r.reference ?? null,
+            amount: Math.round(r.amountPesos * 100),
+          }))
+        : extractBankRowsFromText(text)
+      : [];
+
+  // Duplicate check
+  let duplicate: OcrResult["duplicate"] = null;
+  if (docNumber && (opts.kind === "bill" || opts.kind === "vendor_credit" || opts.kind === "credit_note")) {
+    const [dup] = await rows<{ id: number; kind: string; number: string; date: string }>(
+      db,
+      sql`select id::int as id, kind, number, to_char(doc_date, 'YYYY-MM-DD') as date
+          from book_doc
+          where lower(number) = lower(${docNumber}) and voided_at is null
+            and (${matchedParty.id ?? null}::int is null or supplier_id = ${matchedParty.id ?? null})
+          limit 1`,
+    );
+    if (dup) duplicate = { docId: dup.id, kind: dup.kind, number: dup.number, date: dup.date };
+  } else if (reference && opts.kind === "payment_slip") {
+    const [dupPay] = await rows<{ id: number; number: string; date: string }>(
+      db,
+      sql`select p.id::int as id, i.code as number, to_char(p.paid_on, 'YYYY-MM-DD') as date
+          from payment p join invoice i on i.id = p.invoice_id
+          where lower(p.reference) = lower(${reference}) and p.removed_at is null limit 1`,
+    );
+    if (dupPay) duplicate = { docId: dupPay.id, kind: "payment", number: dupPay.number, date: dupPay.date };
+  }
+
+  if (!text && !opts.aiDraft) {
+    warnings.push("No readable text was found in this file. Review the image side-by-side and type the fields.");
+  }
+  if (opts.kind === "bill" || opts.kind === "expense") {
+    if (!matchedParty.id) warnings.push("Vendor was not matched in the directory — pick the vendor before saving.");
+    if (supplierOrigin === "local" && !atcCode) warnings.push("TAMP rule: pick an ATC withholding code or no-withholding reason.");
+    if (isPartialVat) warnings.push("Partial VAT detected — Manual Input VAT Override has been pre-filled.");
+  }
+  if (duplicate) {
+    warnings.push(`Possible duplicate: ${duplicate.number} already exists on ${duplicate.date}.`);
+  }
+
+  const score =
+    opts.kind === "bank_statement"
+      ? bankRows.length > 0
+        ? 3
+        : 0
+      : [matchedParty.id || glAgency, docNumber || reference, docDate, totalCentavos].filter(Boolean).length;
+  const confidence: OcrResult["confidence"] = score >= 3 ? "high" : score >= 1 ? "medium" : "low";
+
+  return {
+    kind: opts.kind,
+    provider: opts.provider,
+    aiConfigured: opts.aiConfigured,
+    confidence,
+    rawText: text.slice(0, 8000),
+    party: matchedParty,
+    docNumber,
+    reference,
+    docDate,
+    dueDate,
+    subTotalCentavos,
+    vatCentavos,
+    ewtCentavos,
+    totalCentavos,
+    isPartialVat,
+    vatKind,
+    purchaseType,
+    atcCode,
+    supplierOrigin,
+    paymentMethod,
+    moneyAccountGuess,
+    glAgency,
+    patientName: opts.aiDraft?.patientName ?? null,
+    lines,
+    bankRows,
+    duplicate,
+    warnings,
+  };
+}

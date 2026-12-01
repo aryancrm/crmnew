@@ -3,7 +3,7 @@
 // them, Categorize (expense, deposit, transfer) or Exclude; and Reconcile: the statement's last day
 // and closing balance, tick what cleared, the difference must be 0.00.
 
-import type { BankReconcileView, BankStatement } from "@2mg/api/types";
+import type { BankReconcileView, BankStatement, OcrResult } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -109,7 +109,9 @@ export function BankStatementPage() {
   const view = params.get("view") ?? "uncategorized";
   const queries = useQueryClient();
   const action = useAction();
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; text?: string; scannedRows?: { date: string; description: string; reference: string | null; amount: number }[] } | null>(null);
+  const [scanningStmt, setScanningStmt] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [order, setOrder] = useState<"mdy" | "dmy">("mdy");
   const [open, setOpen] = useState<number | null>(null);
   const data = useQuery({
@@ -117,7 +119,16 @@ export function BankStatementPage() {
     queryFn: () => api<BankStatement>(`/api/books-bank/${encodeURIComponent(account)}/statement?view=${view}`),
     enabled: !!account,
   });
-  const parsed = useMemo(() => (file ? parseStatement(file.text, order) : null), [file, order]);
+  const parsed = useMemo(() => {
+    if (!file) return null;
+    if (file.scannedRows) {
+      return {
+        rows: file.scannedRows,
+        problem: file.scannedRows.length ? null : "No dated transaction rows were readable in that PDF/image.",
+      };
+    }
+    return file.text ? parseStatement(file.text, order) : null;
+  }, [file, order]);
   const refresh = () => queries.invalidateQueries({ queryKey: ["books"] });
   if (!account) return <p className="p-6">Open an account from Banking.</p>;
   const s = data.data;
@@ -127,24 +138,46 @@ export function BankStatementPage() {
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         {action.problem && <div className="mb-3 rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{action.problem.message}</div>}
         <div className="mb-4 rounded-md border border-slate-200 p-4">
-          <div className="font-medium">Import Statement</div>
-          <p className="text-[12px] text-slate-500">A CSV from the bank with a Date column and either Amount, or Deposits and Withdrawals. A line imported twice is kept once.</p>
+          <div className="font-medium">Import Statement (CSV, PDF, or Photo Scan)</div>
+          <p className="text-[12px] text-slate-500">Upload a bank CSV, or a PDF/image bank statement to auto-extract dated rows via Smart OCR. Duplicate lines are skipped automatically.</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <input
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,text/csv,application/pdf,.pdf,image/*"
               onChange={async (event) => {
                 const picked = event.target.files?.[0];
-                if (picked) setFile({ name: picked.name, text: await picked.text() });
+                if (!picked) return;
+                setScanError(null);
+                if (picked.name.toLowerCase().endsWith(".csv") || picked.type === "text/csv") {
+                  setFile({ name: picked.name, text: await picked.text() });
+                } else {
+                  setScanningStmt(true);
+                  setFile(null);
+                  try {
+                    const form = new FormData();
+                    form.set("kind", "bank_statement");
+                    form.set("file", picked);
+                    const ocr = await api<OcrResult>("/api/ocr/extract", { method: "POST", body: form });
+                    setFile({ name: picked.name, scannedRows: ocr.bankRows });
+                  } catch (err) {
+                    setScanError(err instanceof Error ? err.message : "Could not read statement PDF/image.");
+                  } finally {
+                    setScanningStmt(false);
+                  }
+                }
               }}
             />
-            <label className="flex items-center gap-1.5">
-              Dates as
-              <select className="rounded border border-slate-300 px-2 py-1" value={order} onChange={(event) => setOrder(event.target.value as "mdy" | "dmy")}>
-                <option value="mdy">MM/DD/YYYY</option>
-                <option value="dmy">DD/MM/YYYY</option>
-              </select>
-            </label>
+            {scanningStmt && <span className="text-[12px] font-medium text-brand-dark">Scanning PDF / image rows…</span>}
+            {scanError && <span className="text-[12px] text-bad">{scanError}</span>}
+            {!file?.scannedRows && (
+              <label className="flex items-center gap-1.5">
+                Dates as
+                <select className="rounded border border-slate-300 px-2 py-1" value={order} onChange={(event) => setOrder(event.target.value as "mdy" | "dmy")}>
+                  <option value="mdy">MM/DD/YYYY</option>
+                  <option value="dmy">DD/MM/YYYY</option>
+                </select>
+              </label>
+            )}
             {parsed && (
               <span className={parsed.problem ? "text-bad" : "text-slate-700"}>
                 {parsed.problem ?? `${parsed.rows.length} lines, ${zMoney(parsed.rows.filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0))} in, ${zMoney(-parsed.rows.filter((r) => r.amount < 0).reduce((a, r) => a + r.amount, 0))} out`}

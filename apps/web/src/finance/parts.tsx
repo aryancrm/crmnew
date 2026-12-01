@@ -22,6 +22,7 @@ import { Button, Dialog, Field, INPUT, Problem, peso, Status, useAction } from "
 import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "./no-proof";
 import { rememberConfirm } from "./undo";
+import { OcrScanBar, useOcrScan } from "../ocr/scan-panel";
 
 export const METHODS: { key: PaymentMethod; label: string }[] = [
   { key: "bank", label: "Bank transfer" },
@@ -338,11 +339,24 @@ export function ConfirmPaymentDialog({
   const [triedWith, setTriedWith] = useState<string | null>(null);
   const fresh = triedWith === null || triedWith === amount;
   const path = `/api/finance/orders/${orderId}/confirm-payment`;
+  const slipScan = useOcrScan("payment_slip", (res) => {
+    if (res.totalCentavos) {
+      setTypedByHand(true);
+      setAmount(asTyped(res.totalCentavos));
+    }
+    if (res.paymentMethod) setMethod(res.paymentMethod);
+    if (res.moneyAccountGuess) account.set(res.moneyAccountGuess);
+    if (res.reference) setReference(res.reference);
+    if (res.docDate) setDay(res.docDate);
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (said.kind === "over") return;
     if (typed > 0 && !account.ready()) return;
+    if (slipScan.file && proofs.length === 0) {
+      await uploadPaper(orderId, "payment_proof", slipScan.file).catch(() => {});
+    }
     setTriedWith(amount);
     // A part is no confirmed payment: the message says what came in and what is still to come.
     sayNext(path, short > 0 ? `${peso(typed)} received · ${peso(short)} still to come` : null);
@@ -420,6 +434,7 @@ export function ConfirmPaymentDialog({
           }}
           error={fresh ? money.at("amount") : undefined}
         />
+        <OcrScanBar scan={slipScan} title="Smart Scan Transfer Slip (or Ctrl+V)" compact />
         {/* More than still owed: said with how much more, and nothing is saved (the server refuses
             it too), as in Record payment. */}
         {said.kind === "over" && (
@@ -630,6 +645,27 @@ export function RecordPaymentDialog({
   // The rest's choice, made for these very figures (typing another amount asks again).
   const [rest, setRest] = useState<{ choice: "owed" | "let_go"; for: number } | null>(null);
   const restChosen = rest && rest.for === settles ? rest.choice : null;
+  const slipScan = useOcrScan("payment_slip", async (res, pickedFile) => {
+    if (res.ewtCentavos && res.atcCode) {
+      setTaxAtc(res.atcCode);
+      setWithheld(asTyped(res.ewtCentavos));
+      if (res.reference) setForm2307(res.reference);
+      applyQuickSettlement(res.ewtCentavos, Number.isFinite(retentionTyped) ? retentionTyped : 0);
+    } else if (res.totalCentavos) {
+      setAmount(asTyped(res.totalCentavos));
+    }
+    if (res.paymentMethod) setMethod(res.paymentMethod);
+    if (res.moneyAccountGuess) account.set(res.moneyAccountGuess);
+    if (res.reference && !res.ewtCentavos) setReference(res.reference);
+    if (res.docDate) setDay(res.docDate);
+    if (!added) {
+      try {
+        const upId = await uploadPaper(orderId, "payment_proof", pickedFile);
+        setAdded({ id: upId, name: pickedFile.name });
+        setProofId(String(upId));
+      } catch {}
+    }
+  });
 
   function applyQuickSettlement(nextWithheld: number, nextRetention: number) {
     const ded = Number.isFinite(deductedTyped) ? deductedTyped : 0;
@@ -709,6 +745,7 @@ export function RecordPaymentDialog({
           onChange={setAmount}
           error={money.at("amount")}
         />
+        <OcrScanBar scan={slipScan} title="Smart Scan Slip or Form 2307 (Ctrl+V)" compact />
         {availableCredit > 0 && (
           <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-tint/50 px-3.5 py-2 text-[12.5px] text-slate-800">
             <span>
