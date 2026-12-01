@@ -79,6 +79,7 @@ export async function extractImageTextLocal(bytes: Uint8Array): Promise<string> 
 const VISION_PROMPT = (kind: OcrDocKind) => `You are an expert Philippine accounting clerk extracting structured fields from a ${kind}.
 Rules:
 - Read every digit carefully. Ignore BIR Printer ATP/OCN/PTU accreditation TINs at the bottom footer; only return the actual supplier/customer TIN.
+- If the document is an itemized receipt or Petty Cash Voucher with multiple particulars, return EVERY row separately in "lines" (evaluate simple expressions like "199 + 216" into ratePesos) so each row can be tagged to its own expense account.
 - Return valid JSON ONLY matching this TypeScript shape (use null when not visible):
 {
   "partyName": string | null,

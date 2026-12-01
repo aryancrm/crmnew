@@ -15,6 +15,7 @@ import { Plain, Primary, ZIN, ZPage, ZRow } from "./forms";
 import { LEDGER_ROLES, zDate, zMoney } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
+import { VendorPicker } from "./vendor-picker";
 
 export const useLedgerChoices = () =>
   useQuery({ queryKey: ["books", "ledger-choices"], queryFn: () => api<LedgerChoices>("/api/books-ledger-choices"), staleTime: 60_000 });
@@ -101,25 +102,50 @@ export function NewExpensePage() {
   const pickedSupplier = choices?.vendors.find((v) => String(v.id) === form.supplierId);
   const birTax = useBirTaxDraft("services", pickedSupplier?.name ?? null, pickedSupplier);
   const scan = useOcrScan("expense", (res) => {
+    const isVoucher = /\b(?:PETTY\s*CASH\s*VOUCHER|PCV|VOUCHER)\b/i.test(res.rawText);
     setForm((prev) => ({
       ...prev,
       date: res.docDate ?? prev.date,
-      orNumber: res.docNumber ?? prev.orNumber,
+      voucher: isVoucher && res.docNumber ? res.docNumber : prev.voucher,
+      orNumber: !isVoucher && res.docNumber ? res.docNumber : prev.orNumber,
       reference: res.reference ?? prev.reference,
       paidThrough: res.moneyAccountGuess ?? prev.paidThrough,
       supplierId: res.party.id ? String(res.party.id) : prev.supplierId,
+      notes: prev.notes || (res.party.name && !res.party.id ? `Payee / Vendor: ${res.party.name}` : prev.notes),
     }));
-    const amt = res.totalCentavos ?? res.lines[0]?.amountCentavos;
-    if (amt || res.lines[0]?.accountGuess) {
-      setRows((prev) => [
-        {
-          account: res.lines[0]?.accountGuess ?? prev[0]?.account ?? "",
-          amount: amt ? (amt / 100).toFixed(2) : (prev[0]?.amount ?? ""),
-          description: res.lines[0]?.description ?? (prev[0]?.description ?? ""),
-          taxId: res.vatKind === "vat" ? String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "") : (prev[0]?.taxId ?? ""),
-        },
-        ...prev.slice(1),
-      ]);
+    if (res.lines.length > 1) {
+      setItemize(true);
+      setRows(
+        res.lines.map((l) => {
+          const rowCentavos =
+            form.taxInclusive && res.vatKind === "vat" && !res.isPartialVat && l.taxPct > 0
+              ? Math.round((l.amountCentavos * (100 + l.taxPct)) / 100)
+              : l.amountCentavos;
+          const matchedTax =
+            l.taxPct > 0
+              ? choices?.taxes.find((t) => Math.abs(t.pct - l.taxPct) < 0.01)
+              : null;
+          return {
+            account: l.accountGuess ?? "",
+            amount: rowCentavos > 0 ? (rowCentavos / 100).toFixed(2) : "",
+            description: l.description ?? "",
+            taxId: matchedTax ? String(matchedTax.id) : "",
+          };
+        }),
+      );
+    } else {
+      const amt = res.totalCentavos ?? res.lines[0]?.amountCentavos;
+      if (amt || res.lines[0]?.accountGuess) {
+        setRows((prev) => [
+          {
+            account: res.lines[0]?.accountGuess ?? prev[0]?.account ?? "",
+            amount: amt ? (amt / 100).toFixed(2) : (prev[0]?.amount ?? ""),
+            description: res.lines[0]?.description ?? (prev[0]?.description ?? ""),
+            taxId: res.vatKind === "vat" && !res.isPartialVat ? String(choices?.taxes.find((t) => t.pct === 12)?.id ?? "") : (prev[0]?.taxId ?? ""),
+          },
+          ...prev.slice(1),
+        ]);
+      }
     }
     birTax.setDraft((prev) => ({
       ...prev,
@@ -287,14 +313,14 @@ export function NewExpensePage() {
           </ZRow>
         )}
         <ZRow label="Vendor" error={action.at("supplierId")}>
-          <select className={ZIN} value={form.supplierId} onChange={(event) => set("supplierId", event.target.value)}>
-            <option value="">Select a vendor</option>
-            {choices.vendors.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+          <VendorPicker
+            vendors={choices.vendors}
+            value={form.supplierId ? Number(form.supplierId) : null}
+            onChange={(id) => set("supplierId", id ? String(id) : "")}
+            ocrParty={scan.result?.party}
+            inputClassName={ZIN}
+            placeholder="Select or add vendor"
+          />
         </ZRow>
         <ZRow label="Reference#">
           <input className={ZIN} value={form.reference} onChange={(event) => set("reference", event.target.value)} />

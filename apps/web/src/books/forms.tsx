@@ -4,16 +4,17 @@
 // right, Terms & Conditions, and the buttons in a bar along the bottom. Receive, Convert to Bill,
 // a bill on its own, Record Payment, a vendor credit, putting credits on bills, and a new vendor.
 
-import type { BookChoices, BookDoc, BookList } from "@2mg/api/types";
+import type { BookChoices, BookDoc, BookList, OcrResult } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShoppingBag, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { useAction } from "../ui";
 import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
+import { VendorPicker } from "./vendor-picker";
 import { zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 
@@ -80,34 +81,19 @@ export const Plain = ({ children, disabled, onClick }: { children: ReactNode; di
 );
 const Problem = ({ message }: { message?: string | null }) => (message ? <div className="mx-5 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">{message}</div> : null);
 
-/** A vendor picked by typing its name (Zoho's searchable "Select a Vendor"). */
-function VendorPick({ choices, value, onChange }: { choices: BookChoices; value: number | null; onChange: (id: number | null) => void }) {
-  const current = choices.vendors.find((v) => v.id === value);
-  const [text, setText] = useState(current?.name ?? "");
-  useEffect(() => {
-    if (current?.name) setText(current.name);
-    else if (value === null) setText("");
-  }, [value, current?.name]);
-  return (
-    <>
-      <input
-        className={ZIN}
-        list="book-vendors"
-        placeholder="Select a Vendor"
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          const found = choices.vendors.find((v) => v.name.toLowerCase() === event.target.value.trim().toLowerCase());
-          onChange(found?.id ?? null);
-        }}
-      />
-      <datalist id="book-vendors">
-        {choices.vendors.map((v) => (
-          <option key={v.id} value={v.name} />
-        ))}
-      </datalist>
-    </>
-  );
+/** A vendor picked by typing its name (or quick-added inline with duplicate guard). */
+function VendorPick({
+  choices,
+  value,
+  onChange,
+  ocrParty,
+}: {
+  choices: BookChoices;
+  value: number | null;
+  onChange: (id: number | null) => void;
+  ocrParty?: OcrResult["party"] | null;
+}) {
+  return <VendorPicker vendors={choices.vendors} value={value} onChange={onChange} ocrParty={ocrParty} inputClassName={ZIN} placeholder="Select a Vendor" />;
 }
 
 // ------------------------------------------------------------------ the item table
@@ -705,7 +691,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
       <Problem message={action.problem?.message} />
       <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
-          <VendorPick choices={choices} value={vendorId} onChange={setVendorId} />
+          <VendorPick choices={choices} value={vendorId} onChange={setVendorId} ocrParty={scan.result?.party} />
         </ZRow>
       </div>
       <div className="px-5 py-3">
@@ -921,7 +907,7 @@ export function NewPaymentPage() {
       <Problem message={action.problem?.message} />
       <div className="bg-slate-50 px-5 py-3">
         <ZRow label="Vendor Name" required error={action.at("supplierId")}>
-          <VendorPick choices={choices} value={vendorId} onChange={setVendorId} />
+          <VendorPick choices={choices} value={vendorId} onChange={setVendorId} ocrParty={scan.result?.party} />
         </ZRow>
       </div>
       <div className="px-5 py-3">

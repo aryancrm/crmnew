@@ -235,7 +235,86 @@ export type VendorInput = {
   country?: string | null;
   billingAddress?: string | null;
   shippingAddress?: string | null;
+  force?: boolean;
 };
+
+export type VendorDuplicateHit = {
+  id: number;
+  name: string;
+  company: string | null;
+  tin: string | null;
+  currency: string;
+  reason: "exact_name" | "same_tin" | "similar_name";
+  strong: boolean;
+};
+
+const STOP_WORDS = new Set(["AND", "THE", "OF", "FOR", "IN", "INC", "CORP", "CORPORATION", "LTD", "LIMITED", "CO", "COMPANY", "PHILS", "PHILIPPINES", "PHIL", "TRADING", "ENTERPRISES", "GROUP", "SERVICES"]);
+
+export function normVendorCore(raw?: string | null): string {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/\b(INC|CORP|CORPORATION|LTD|LIMITED|CO|COMPANY|PHILS|PHILIPPINES|PHIL|TRADING|ENTERPRISES)\b\.?/g, "")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function vendorWords(raw?: string | null): string[] {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+export async function findVendorDuplicates(
+  db: Database,
+  name: string,
+  tin?: string | null,
+  excludeId = 0,
+): Promise<VendorDuplicateHit[]> {
+  const trimmed = name.trim();
+  const targetCore = normVendorCore(trimmed);
+  const targetWords = vendorWords(trimmed);
+  const targetTin9 = String(tin ?? "").replace(/\D/g, "").slice(0, 9);
+  if (!trimmed && targetTin9.length < 9) return [];
+
+  const all = await rows<{ id: number; name: string; company: string | null; tin: string | null; currency: string }>(
+    db,
+    sql`select id::int as id, name, company_name as company, tin, currency from supplier where id <> ${excludeId} order by name`,
+  );
+
+  const hits: VendorDuplicateHit[] = [];
+  for (const s of all) {
+    if (trimmed && s.name.toLowerCase() === trimmed.toLowerCase()) {
+      hits.push({ ...s, reason: "exact_name", strong: true });
+      continue;
+    }
+    const sTin9 = String(s.tin ?? "").replace(/\D/g, "").slice(0, 9);
+    if (targetTin9.length === 9 && sTin9 === targetTin9) {
+      hits.push({ ...s, reason: "same_tin", strong: true });
+      continue;
+    }
+    const sCore = normVendorCore(s.name);
+    const cCore = normVendorCore(s.company);
+    if (targetCore.length >= 4 && ((sCore && sCore === targetCore) || (cCore && cCore === targetCore))) {
+      hits.push({ ...s, reason: "similar_name", strong: true });
+      continue;
+    }
+    // Soft check for partial brand containment or multi-word overlap (shown as UI warning, not hard-blocked).
+    const sWords = vendorWords(s.name);
+    const shared = targetWords.filter((w) => sWords.includes(w));
+    const singleBrandMatch =
+      (targetCore.length >= 4 && sCore.length >= 4 && (sCore.startsWith(targetCore) || targetCore.startsWith(sCore)) && Math.min(targetWords.length, sWords.length) === 1);
+    if (shared.length >= 2 || singleBrandMatch) {
+      hits.push({ ...s, reason: "similar_name", strong: false });
+    }
+  }
+  return hits;
+}
+
+export async function checkVendorDuplicates(db: Database, me: Me, name: string, tin?: string | null) {
+  allow(me, READ_ROLES, "check vendors");
+  return findVendorDuplicates(db, name, tin);
+}
 
 export async function saveVendor(db: Database, me: Me, id: number | null, input: VendorInput): Promise<{ id: number }> {
   allow(me, BILL_ROLES, "add or change a vendor");
@@ -243,6 +322,17 @@ export async function saveVendor(db: Database, me: Me, id: number | null, input:
   if (!name) throw new Refusal(400, "invalid", "Type the vendor's name.", "name");
   const [twin] = await rows<{ id: number }>(db, sql`select id::int as id from supplier where lower(name) = lower(${name}) and id <> ${id ?? 0}`);
   if (twin) throw new Refusal(409, "duplicate", "A vendor with this name is already on the list.", "name");
+  if (!id && !input.force) {
+    const dups = await findVendorDuplicates(db, name, input.tin, 0);
+    const blocker = dups.find((d) => d.strong);
+    if (blocker) {
+      const msg =
+        blocker.reason === "same_tin"
+          ? `TIN already belongs to existing vendor "${blocker.name}". Select it instead or confirm this is a separate vendor.`
+          : `Possible duplicate vendor: "${blocker.name}" is already on the list. Select it instead or confirm this is separate.`;
+      throw new Refusal(409, "duplicate", msg, blocker.reason === "same_tin" ? "tin" : "name");
+    }
+  }
   const currency = (clean(input.currency) ?? "PHP").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Refusal(400, "invalid", "Pick the currency.", "currency");
   const values = sql`${name}, ${clean(input.company)}, ${clean(input.email)}, ${clean(input.phone)}, ${clean(input.mobile)}, ${clean(input.website)}, ${currency},

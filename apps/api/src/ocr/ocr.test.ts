@@ -146,4 +146,67 @@ describe("Smart OCR extraction and PH BIR/CRM grounding", () => {
       { date: "2026-11-06", description: "BANK CHARGE DEBIT MEMO", reference: null, amount: -250_00 },
     ]);
   });
+
+  it("itemizes multi-entry Petty Cash Vouchers with distinct expense accounts per line", async () => {
+    await postJson("fiona", "/api/books/accounts", { name: "Meals and Entertainment", type: "expense" });
+    await postJson("fiona", "/api/books/accounts", { name: "Travel Expense", type: "expense" });
+    const pcv = `
+      PETTY CASH VOUCHER
+      Voucher No. 6541
+      Date: 10/11/2026
+      To: ABBY A.
+      - NOTARIAL - 250
+      - SNACKS FOR VISITOR - 2780.50
+      - FOOD FOR VISITOR - 199 + 216   415.00
+      - TOLL 40
+      - TRANSPO - 397 + 405   802.00
+      Total: 4,287.50
+    `;
+    const res = await postJson("fiona", "/api/ocr/extract", { kind: "expense", text: pcv });
+    expect(res.status).toBe(200);
+    const out = (await res.json()) as OcrResult;
+    expect(out.docNumber).toBe("6541");
+    expect(out.docDate).toBe("2026-10-11");
+    expect(out.totalCentavos).toBe(4287_50);
+    expect(out.lines.length).toBeGreaterThanOrEqual(5);
+    const notarial = out.lines.find((l) => /NOTARIAL/i.test(l.description));
+    const snackLine = out.lines.find((l) => /SNACKS/i.test(l.description));
+    const tollLine = out.lines.find((l) => /TOLL/i.test(l.description));
+    expect(notarial?.amountCentavos).toBe(250_00);
+    expect(notarial?.accountGuess).toMatch(/Professional/i);
+    expect(snackLine?.amountCentavos).toBe(2780_50);
+    expect(snackLine?.accountGuess).toBe("Meals and Entertainment");
+    expect(tollLine?.amountCentavos).toBe(40_00);
+    expect(tollLine?.accountGuess).toBe("Travel Expense");
+  });
+
+  it("guards against duplicate vendor entries by normalized name and TIN", async () => {
+    const mk = await postJson("fiona", "/api/books/vendors", {
+      name: "DHL Express Philippines",
+      company: "DHL Express (Philippines) Corp.",
+      tin: "000-444-555-000",
+      currency: "PHP",
+    });
+    expect(mk.status).toBe(200);
+
+    // Corporate-suffix / punctuation variant should be caught as duplicate
+    const dupName = await postJson("fiona", "/api/books/vendors", {
+      name: "DHL Express Phils., Corp.",
+      currency: "PHP",
+    });
+    expect(dupName.status).toBe(409);
+
+    // Same 9-digit TIN with different branch/name should also be caught
+    const dupTin = await postJson("fiona", "/api/books/vendors", {
+      name: "Completely Different Courier",
+      tin: "000-444-555-001",
+      currency: "PHP",
+    });
+    expect(dupTin.status).toBe(409);
+
+    const checkRes = await req("fiona", "/api/books/vendors/duplicates?name=DHL+Express&tin=000-444-555-000");
+    expect(checkRes.status).toBe(200);
+    const hits = (await checkRes.json()) as { id: number; name: string; reason: string }[];
+    expect(hits.some((h) => h.name === "DHL Express Philippines")).toBe(true);
+  });
 });

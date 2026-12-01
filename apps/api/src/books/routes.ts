@@ -9,6 +9,7 @@ import { addBookFile,
   applyCredit,
   billOrder,
   bookChoices,
+  checkVendorDuplicates,
   createBill,
   createPurchaseOrder,
   createVendorCredit,
@@ -71,6 +72,9 @@ export function bookRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.get("/api/books/customers", async (c) => c.json(await customerList(db, c.get("me"), listAsked((n) => c.req.query(n)))));
   app.get("/api/books/customers/:id", async (c) => c.json(await customerDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/vendors", async (c) => c.json(await vendorList(db, c.get("me"), listAsked((n) => c.req.query(n)))));
+  app.get("/api/books/vendors/duplicates", async (c) =>
+    c.json(await checkVendorDuplicates(db, c.get("me"), c.req.query("name") ?? "", c.req.query("tin") ?? null)),
+  );
   app.get("/api/books/vendors/:id", async (c) => c.json(await vendorDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/files/:id", async (c) => {
     const file = await bookFile(db, c.get("me"), Number(c.req.param("id")));
@@ -516,4 +520,5 @@ const vendor = z.object({
   country: TEXT(80),
   billingAddress: TEXT(600),
   shippingAddress: TEXT(600),
+  force: z.boolean().optional(),
 });

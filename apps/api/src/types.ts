@@ -8947,6 +8947,7 @@ export type OcrResult = {
     defaultVatKind: string | null;
     currency: string | null;
     paymentTerms: string | null;
+    suggestedMatches?: { id: number; name: string; tin: string | null; reason: string }[];
   };
   docNumber: string | null;
   reference: string | null;

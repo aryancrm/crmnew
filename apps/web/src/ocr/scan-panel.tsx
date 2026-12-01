@@ -342,6 +342,7 @@ export function OcrSplitLayout({
                 {scan.result.docNumber && <span>· #{scan.result.docNumber}</span>}
                 {scan.result.totalCentavos != null && <span>· Total ₱{(scan.result.totalCentavos / 100).toFixed(2)}</span>}
                 {scan.result.vatCentavos != null && <span>· VAT ₱{(scan.result.vatCentavos / 100).toFixed(2)}</span>}
+                {scan.result.lines.length > 1 && <span>· {scan.result.lines.length} lines itemized</span>}
                 {scan.result.confidence === "low" && !scan.result.totalCentavos && (
                   <span>· Text unclear in photo (fill manually or enable AI Vision key)</span>
                 )}

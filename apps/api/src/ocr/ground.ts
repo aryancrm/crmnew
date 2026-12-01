@@ -135,8 +135,8 @@ export function extractDocNumber(text: string, kind: OcrDocKind): { docNumber: s
           /(?:GL\s*(?:NO\.?|#)|CASE\s*NO\.?|CONTROL\s*NO\.?|REF(?:ERENCE)?\s*NO\.?)\s*[:#-]?\s*([A-Z0-9-]{3,32})/i,
         ]
       : [
-          /(?:BILL\s*(?:NO\.?|#)|SALES\s*INVOICE\s*(?:NO\.?|#)?|OFFICIAL\s*RECEIPT\s*(?:NO\.?|#)?|INVOICE\s*(?:NO\.?|#)|OR\s*(?:NO\.?|#)|SI\s*(?:NO\.?|#)|CREDIT\s*(?:NOTE|MEMO)\s*(?:NO\.?|#)?)\s*[:#-]?\s*([A-Z0-9-]{3,30})/i,
-          /\b((?:SI|OR|INV|BI|BL|CN|CM|BS)[-\s]?\d{3,15}(?:-\d{1,8})?)\b/i,
+          /(?:BILL\s*(?:NO\.?|#)|CASH\s*INVOICE\s*(?:NO\.?|NUMBER|#)?|SALES\s*INVOICE\s*(?:NO\.?|NUMBER|#)?|OFFICIAL\s*RECEIPT\s*(?:NO\.?|NUMBER|#)?|INVOICE\s*(?:NO\.?|NUMBER|#)|VOUCHER\s*(?:NO\.?|NUMBER|#)|PCV\s*(?:NO\.?|NUMBER|#)|OR\s*(?:NO\.?|#)|SI\s*(?:NO\.?|#)|CI\s*(?:NO\.?|#)|CREDIT\s*(?:NOTE|MEMO)\s*(?:NO\.?|#)?)\s*[:#-]?\s*([A-Z0-9-]*\d[A-Z0-9-]{2,29})/i,
+          /\b((?:SI|OR|INV|BI|BL|CN|CM|BS|CI|PCV)[-\s]?\d{3,15}(?:-\d{1,8})?)\b/i,
         ];
   let docNumber: string | null = null;
   for (const rx of patterns) {
@@ -259,13 +259,15 @@ export function extractBankRowsFromText(text: string): { date: string; descripti
 }
 
 const ACCOUNT_HINTS: [RegExp, string[]][] = [
-  [/meralco|electric|water|maynilad|manila water|pldt|globe|converge|internet|utilit/i, ["Utilities Expense", "Utilities", "Telephone", "Internet"]],
-  [/rent|lease|lessor/i, ["Rent Expense", "Rent"]],
-  [/grab|fuel|gasoline|petron|shell|caltex|toll|easytrip|autosweep|parking|airfare|travel/i, ["Travel Expense", "Fuel", "Transportation"]],
-  [/freight|lbc|j&t|cargo|shipping|courier|delivery|customs|brokerage/i, ["Cost of Goods Sold", "Freight", "Shipping", "Customs"]],
-  [/office|paper|toner|supplies|staple/i, ["Office Supplies"]],
-  [/medicine|pharma|capsule|tablet|vial|ampoule|mg\b|ml\b/i, ["Purchases", "Cost of Goods Sold", "Inventory"]],
-  [/meal|food|jollibee|mcdo|coffee|meeting|representation/i, ["Meals and Entertainment", "Representation"]],
+  [/notarial|notary|legal|attorney|lawyer|affidavit|sec\b|dti\b|permit|clearance/i, ["Professional Fees", "Professional and Brokerage", "Professional", "Legal", "Taxes and Licenses"]],
+  [/meralco|electric|water|maynilad|manila water|pldt|globe|smart|converge|internet|telecom|load|utilit/i, ["Utilities Expense", "Utilities", "Telephone", "Internet"]],
+  [/rent|lease|lessor|assoc/i, ["Rent Expense", "Rent"]],
+  [/snack|food|meal|merienda|lunch|dinner|breakfast|visitor|pantry|coffee|jollibee|mcdo|chowking|restaurant|representation/i, ["Meals and Entertainment", "Meals", "Representation", "Promotional Materials"]],
+  [/grab|angkas|moveit|taxi|jeep|tricycle|commute|transpo|transport|fare|toll|rfid|easytrip|autosweep|parking|fuel|gasoline|petron|shell|caltex|airfare|travel/i, ["Travel Expense", "Transportation", "Travel", "Fuel"]],
+  [/dhl|fedex|lbc|j&t|courier|freight|customs|duty|duties|brokerage|shipping|delivery|cargo/i, ["Freight", "Customs", "Professional and Brokerage", "Cost of Goods Sold", "Shipping"]],
+  [/office|paper|bond|toner|ink|staple|tape|hardware|mr\.?\s*diy|supplies|sanitizer|alcohol|tissue|repair|maint/i, ["Office Supplies", "Repairs and Maintenance", "Office"]],
+  [/medicine|pharma|capsule|tablet|vial|ampoule|syrup|mg\b|ml\b/i, ["Purchases", "Cost of Goods Sold", "Inventory"]],
+  [/bank\s*fee|bank\s*charge|instapay|pesonet/i, ["Bank Fees and Charges"]],
 ];
 
 export function guessAccount(text: string, availableAccounts: string[]): string | null {
@@ -276,7 +278,93 @@ export function guessAccount(text: string, availableAccounts: string[]): string 
       if (hit) return hit;
     }
   }
+  const lower = text.toLowerCase();
+  const tokenHit = availableAccounts.find((a) => {
+    const words = a
+      .toLowerCase()
+      .split(/[\s/&,-]+/)
+      .filter((w) => w.length >= 4 && !["expense", "expenses", "other", "income", "payable", "receivable"].includes(w));
+    return words.some((w) => lower.includes(w));
+  });
+  if (tokenHit) return tokenHit;
   return availableAccounts.find((a) => /expense|office|utilities/i.test(a)) ?? null;
+}
+
+const SKIP_VENDOR_HEADER = /^(?:PETTY\s*CASH\s*VOUCHER|SALES\s*INVOICE|OFFICIAL\s*RECEIPT|CASH\s*INVOICE|CUSTOMS\s*DUTY|STATEMENT|BILL\s*TO|SOLD\s*TO|SHIP\s*TO|PARTICULARS|DESCRIPTION|AMOUNT|DATE|TIN|VAT|MIN\b|SN\b|PAGE\b|BIR\b|2MG\b|BISHNOI)/i;
+const ADDRESS_PREFIX = /^(?:UNIT|BLK|LOT|FLOOR|FLR|BRGY|ST\.?|STREET|AVE|ROAD|CORNER|CITY|NCR|METRO\s*MANILA)\b/i;
+
+export function extractVendorHeaderName(text: string): string | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l.length >= 3 && l.length <= 80);
+
+  // Corporate header lines (e.g., "DHL EXPRESS (PHILIPPINES) CORP.", "Bricolage Philippines Inc.")
+  for (const ln of lines.slice(0, 22)) {
+    if (SKIP_VENDOR_HEADER.test(ln) || ADDRESS_PREFIX.test(ln)) continue;
+    if (/\b(?:2MG|BISHNOI)\b/i.test(ln)) continue;
+    if (/\b(?:CORP\.?|CORPORATION|INC\.?|INCORPORATED|PHARMACY|DRUGSTORE|DRUG|TRADING|ENTERPRISES|EXPRESS|POWER|WATER|TELECOM)\b/i.test(ln)) {
+      return ln.replace(/[^\w\s().&/-]/g, "").trim();
+    }
+  }
+
+  // Receipt store title or Petty Cash Voucher Payee ("To: ABBY A.")
+  for (const ln of lines.slice(0, 10)) {
+    if (SKIP_VENDOR_HEADER.test(ln) || ADDRESS_PREFIX.test(ln)) continue;
+    if (/\b(?:2MG|BISHNOI)\b/i.test(ln)) continue;
+    if (/^\d|[:=]|@|\.(?:com|ph)/i.test(ln)) continue;
+    if (/^[A-Za-z][A-Za-z0-9\s.&'()-]{2,45}$/.test(ln)) {
+      return ln;
+    }
+  }
+  const payee = /^\s*(?:PAY\s*TO|PAYEE|TO)\s*:\s*([A-Za-z][A-Za-z0-9\s.&'-]{2,50})/im.exec(text)?.[1]?.trim();
+  if (payee && !/\b(?:2MG|BISHNOI)\b/i.test(payee)) return payee;
+  return null;
+}
+
+const SKIP_ITEM_LINE = /\b(SUB[\s-]?TOTAL|TOTAL|VATABLE|VAT\s*AMT|VAT\s*AMOUNT|OUTPUT\s*VAT|INPUT\s*VAT|VAT\s*EXEMPT|ZERO\s*RATED|AMOUNT\s*DUE|NET\s*PAYABLE|GRAND\s*TOTAL|CASH\b|CHANGE\b|BALANCE\b|EWT\b|WITHHOLDING|TAX\s*WITHHELD|TIN\b|MIN\b|ACCN|PTU|ATP|SERIAL|VALID\s*UNTIL|OR\s*NO|SI\s*NO|INVOICE\s*NO|VOUCHER\s*NO|DATE\b|APPROVED|RECEIVED|EXCHANGE)\b/i;
+
+export function extractLineItemsFromText(
+  text: string,
+  allAccountNames: string[],
+  vatKind: "vat" | "zero" | "exempt" | "none" | null,
+  isPartialVat: boolean,
+): OcrResult["lines"] {
+  const out: OcrResult["lines"] = [];
+  const defaultTaxPct = vatKind === "vat" && !isPartialVat ? 12 : 0;
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const ln = rawLine.replace(/\s+/g, " ").trim();
+    if (ln.length < 4 || SKIP_ITEM_LINE.test(ln)) continue;
+
+    // Match trailing peso amount (with or without thousands commas, or integer voucher lines like "- NOTARIAL - 250" / "TOLL 40")
+    const decMatch = /^[-*•\s]*([A-Za-z][A-Za-z0-9\s/+&.,'()-]{2,80}?)\s+(?:PHP|₱|P)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})\s*[VvNnZzEe]?$/.exec(ln);
+    const intMatch = !decMatch
+      ? /^[-*•\s]*([A-Za-z][A-Za-z\s/+&.,'()-]{2,60}?)(?:\s*[-–:]\s*|\s{1,})(?:PHP|₱|P)?\s*(\d{1,6})\.?$/.exec(ln)
+      : null;
+    const picked = decMatch ?? intMatch;
+    if (!picked) continue;
+
+    const desc = picked[1]!.replace(/[-:\s]+$/, "").trim();
+    if (!desc || desc.length < 3 || /^\d+$/.test(desc)) continue;
+    if (/^(?:QTY|ITEM|UNIT|PAGE|REF|NO|DATE|TEL|ZIP|BRGY)\b/i.test(desc)) continue;
+
+    const amt = parseCentavos(picked[2]!);
+    if (!amt || amt > 50_000_000_00) continue;
+    // Avoid mistaking a standalone calendar year (2020-2035) at the end of a non-decimal header line for money.
+    if (!decMatch && amt >= 2020_00 && amt <= 2035_00 && amt % 100 === 0) continue;
+
+    const netCentavos = vatKind === "vat" && !isPartialVat && decMatch ? Math.round(amt / 1.12) : amt;
+    out.push({
+      description: desc,
+      qty: 1,
+      rateCentavos: netCentavos,
+      taxPct: defaultTaxPct,
+      amountCentavos: netCentavos,
+      accountGuess: guessAccount(desc, allAccountNames),
+    });
+  }
+  return out;
 }
 
 export type AiExtractedDraft = Partial<{
@@ -392,6 +480,27 @@ export async function groundOcrExtraction(
         currency: hit.currency,
         paymentTerms: hit.paymentTerms,
       };
+    } else {
+      const detectedName = matchedParty.name ?? extractVendorHeaderName(text);
+      const detNorm = normName(detectedName);
+      const detTokens = String(detectedName ?? "").toUpperCase().replace(/[^A-Z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+      const suggestedMatches = detectedName
+        ? suppliers
+            .filter((s) => {
+              const sNorm = normName(s.name);
+              return (
+                (detNorm.length >= 4 && sNorm.length >= 4 && (sNorm.includes(detNorm) || detNorm.includes(sNorm))) ||
+                detTokens.some((w) => s.name.toUpperCase().includes(w))
+              );
+            })
+            .slice(0, 3)
+            .map((s) => ({ id: s.id, name: s.name, tin: s.tin, reason: "similar_name" }))
+        : [];
+      matchedParty = {
+        ...matchedParty,
+        name: detectedName,
+        ...(suggestedMatches.length ? { suggestedMatches } : {}),
+      };
     }
   } else {
     const customers = await rows<{ id: number; name: string; company: string | null; tin: string | null }>(
@@ -502,8 +611,19 @@ export async function groundOcrExtraction(
     else if (/\bmalasakit\b|office of the president/i.test(text)) glAgency = "op";
   }
 
-  // Line items + account guess
+  // Line items + account guess (multi-line voucher / itemized receipt aware)
   const accountGuess = guessAccount(text, allAccountNames);
+  const extractedLines = !opts.aiDraft?.lines?.length
+    ? extractLineItemsFromText(text, allAccountNames, vatKind, isPartialVat)
+    : [];
+  const extractedSum = extractedLines.reduce((s, l) => s + l.amountCentavos, 0);
+  const useMultiLines =
+    extractedLines.length >= 2 &&
+    (totalCentavos == null || (extractedSum >= totalCentavos * 0.4 && extractedSum <= totalCentavos * 1.35));
+
+  const effectiveTotalCentavos =
+    totalCentavos ?? (useMultiLines && extractedSum > 0 ? extractedSum : null);
+
   const lines: OcrResult["lines"] =
     opts.aiDraft?.lines?.length
       ? opts.aiDraft.lines.map((l) => {
@@ -517,18 +637,22 @@ export async function groundOcrExtraction(
             accountGuess: guessAccount(l.description, allAccountNames) ?? accountGuess,
           };
         })
-      : totalCentavos
-        ? [
-            {
-              description: matchedParty.name ? `${matchedParty.name} (${docNumber ?? opts.kind})` : docNumber ?? "Scanned item",
-              qty: 1,
-              rateCentavos: isPartialVat ? totalCentavos : (subTotalCentavos ?? totalCentavos),
-              taxPct: vatKind === "vat" && !isPartialVat ? 12 : 0,
-              amountCentavos: isPartialVat ? totalCentavos : (subTotalCentavos ?? totalCentavos),
-              accountGuess,
-            },
-          ]
-        : [];
+      : useMultiLines
+        ? extractedLines.map((l) => ({ ...l, accountGuess: l.accountGuess ?? accountGuess }))
+        : effectiveTotalCentavos
+          ? [
+              {
+                description:
+                  extractedLines[0]?.description ??
+                  (matchedParty.name ? `${matchedParty.name}${docNumber ? ` (${docNumber})` : ""}` : docNumber ?? "Scanned item"),
+                qty: 1,
+                rateCentavos: isPartialVat ? effectiveTotalCentavos : (subTotalCentavos ?? effectiveTotalCentavos),
+                taxPct: vatKind === "vat" && !isPartialVat ? 12 : 0,
+                amountCentavos: isPartialVat ? effectiveTotalCentavos : (subTotalCentavos ?? effectiveTotalCentavos),
+                accountGuess: extractedLines[0]?.accountGuess ?? accountGuess,
+              },
+            ]
+          : [];
 
   const bankRows: OcrResult["bankRows"] =
     opts.kind === "bank_statement"
@@ -581,7 +705,7 @@ export async function groundOcrExtraction(
       ? bankRows.length > 0
         ? 3
         : 0
-      : [matchedParty.id || glAgency, docNumber || reference, docDate, totalCentavos].filter(Boolean).length;
+      : [matchedParty.id || glAgency, docNumber || reference, docDate, effectiveTotalCentavos].filter(Boolean).length;
   const confidence: OcrResult["confidence"] = score >= 3 ? "high" : score >= 1 ? "medium" : "low";
 
   return {
@@ -598,7 +722,7 @@ export async function groundOcrExtraction(
     subTotalCentavos,
     vatCentavos,
     ewtCentavos,
-    totalCentavos,
+    totalCentavos: effectiveTotalCentavos,
     isPartialVat,
     vatKind,
     purchaseType,
