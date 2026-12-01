@@ -30,9 +30,6 @@ export async function passwordMatches(password: string, stored: string): Promise
 export function passwordProblem(password: string): string | null {
   if (password.length < 8) return "Use at least 8 characters.";
   if (password.length > 200) return "Use at most 200 characters.";
-  // The company's old common password (JOIN_PASSWORD, while the server still has it) is everyone's
-  // secret, so it is nobody's own.
-  const retired = process.env.JOIN_PASSWORD?.trim();
-  if (retired && password.trim() === retired) return "That is the company's old password. Choose one only you know.";
+  // The company's old common password may be chosen again (1 Dec: "I want to use that password").
   return null;
 }
