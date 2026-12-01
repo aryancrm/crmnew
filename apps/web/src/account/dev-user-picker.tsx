@@ -73,7 +73,7 @@ export function DevUserPicker({
 }: {
   workspace: Workspace;
   current: string;
-  /** Fills the form: the login ID (and the demo's password, when this computer has one set). */
+  /** Fills the form: the login ID, and this computer's developer password (VITE_DEV_LOGIN) when set. */
   onPick: (email: string, password: string) => void;
 }) {
   const demo = import.meta.env.VITE_DEV_LOGIN as string | undefined;
@@ -152,7 +152,7 @@ export function DevUserPicker({
   const pick = (one: (typeof matching)[number]) => {
     if (one.id !== null) {
       setShown(false);
-      onPick(one.email, "");
+      onPick(one.email, demo ?? "");
       return;
     }
     if (!demo) return;
