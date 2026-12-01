@@ -159,7 +159,7 @@ export function BirBillTaxSection({
   const effectiveEwt = draft.supplierOrigin === "local" && activeAtc ? (pesosToCents(draft.ewtOverride) ?? autoEwt) : 0;
 
   return (
-    <div className="mx-5 my-3 rounded-md border border-slate-200 bg-slate-50 p-4">
+    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-[13px] font-semibold text-slate-900">BIR Tax, EWT (Form 2307) & SLP / SLI Classification</div>

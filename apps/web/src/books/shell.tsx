@@ -104,19 +104,61 @@ function TopSearch({ listName }: { listName: string }) {
 }
 
 /** Quick create menu: start any Finance/Books transaction from anywhere in one click. */
-const QUICK: { group: string; items: [string, string][] }[] = [
-  { group: "Sales & AR", items: [["New Order (invoice)", "/orders/new"], ["Payment Received", "/books/paymentsreceived/new"], ["Credit Note", "/books/creditnotes/new"]] },
-  { group: "Purchases & AP", items: [["Bill (with BIR)", "/books/bills/new"], ["Expense", "/books/expenses/new"], ["Payment Made", "/books/paymentsmade/new"], ["Vendor Credit", "/books/vendorcredits/new"], ["Purchase Order", "/books/purchaseorders/new"], ["Vendor", "/books/vendors/new"]] },
-  { group: "Banking", items: [["Transfer Fund", "/books/transfers/new"], ["Deposit", "/books/deposits/new"]] },
-  { group: "Accounting", items: [["Manual Journal", "/books/journals/new"]] },
+const QUICK: { group: string; items: { label: string; to: string; hint: string }[] }[] = [
+  {
+    group: "Sales & AR",
+    items: [
+      { label: "New Order (Invoice)", to: "/orders/new", hint: "Customer sale" },
+      { label: "Payment Received", to: "/books/paymentsreceived/new", hint: "Record customer collection" },
+      { label: "Credit Note", to: "/books/creditnotes/new", hint: "Return or price adjustment" },
+    ],
+  },
+  {
+    group: "Purchases & AP",
+    items: [
+      { label: "Bill (with BIR)", to: "/books/bills/new", hint: "Supplier invoice & 2307" },
+      { label: "Expense", to: "/books/expenses/new", hint: "Receipts & petty cash" },
+      { label: "Payment Made", to: "/books/paymentsmade/new", hint: "Pay vendor bills" },
+      { label: "Vendor Credit", to: "/books/vendorcredits/new", hint: "Supplier credit memo" },
+      { label: "Purchase Order", to: "/books/purchaseorders/new", hint: "Order stock from vendor" },
+      { label: "Vendor", to: "/books/vendors/new", hint: "Add supplier profile" },
+    ],
+  },
+  {
+    group: "Banking",
+    items: [
+      { label: "Transfer Fund", to: "/books/transfers/new", hint: "Move money across accounts" },
+      { label: "Deposit", to: "/books/deposits/new", hint: "Other income or capital" },
+    ],
+  },
+  {
+    group: "Accounting",
+    items: [{ label: "Manual Journal", to: "/books/journals/new", hint: "Adjusting debit & credit" }],
+  },
 ];
 
 export function QuickCreate() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative">
       <button
         type="button"
         aria-label="Quick create"
@@ -127,15 +169,28 @@ export function QuickCreate() {
         <Plus size={15} /> Quick create
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 grid w-[min(580px,90vw)] gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xl sm:grid-cols-4">
+        <div className="absolute right-0 z-30 mt-2 grid w-[min(780px,92vw)] gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xl sm:grid-cols-2 lg:grid-cols-4">
           {QUICK.map((group) => (
-            <div key={group.group}>
-              <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{group.group}</div>
-              <ul className="space-y-1.5">
-                {group.items.map(([label, to]) => (
-                  <li key={to}>
-                    <Link to={to} className="flex items-center gap-1 text-[13px] text-slate-700 hover:text-brand-dark">
-                      <Plus size={12} className="text-brand" /> {label}
+            <div key={group.group} className="min-w-0">
+              <div className="mb-2 border-b border-slate-100 pb-1 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                {group.group}
+              </div>
+              <ul className="space-y-1">
+                {group.items.map((item) => (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      className="group flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-brand-tint/60"
+                    >
+                      <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded bg-brand-tint text-brand transition-colors group-hover:bg-brand group-hover:text-white">
+                        <Plus size={11} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block whitespace-nowrap text-[13px] font-medium text-slate-800 group-hover:text-brand-dark">
+                          {item.label}
+                        </span>
+                        <span className="block text-[11px] text-slate-400">{item.hint}</span>
+                      </span>
                     </Link>
                   </li>
                 ))}

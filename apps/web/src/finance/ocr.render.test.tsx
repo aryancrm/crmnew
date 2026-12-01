@@ -4,8 +4,9 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ME } from "../auth";
-import { NewBillPage } from "../books/forms";
-import { NewExpensePage } from "../books/ledger";
+import { NewBillPage, NewPaymentPage, NewPurchaseOrderPage, NewReceiptPage, NewVendorCreditPage, NewVendorPage } from "../books/forms";
+import { NewCreditNotePage, NewDepositPage, NewExpensePage, NewJournalPage, NewTransferPage } from "../books/ledger";
+import { QuickCreate } from "../books/shell";
 import { ConfirmPaymentDialog, RecordPaymentDialog } from "./parts";
 
 const finance = { id: 654, name: "Test Finance", email: "fiona@2mg.test", role: "finance", roleLabel: "Finance" } as unknown as Me;
@@ -51,5 +52,18 @@ describe("Smart OCR UI across Finance & Books forms", () => {
   it("renders Smart Scan Transfer Slip / 2307 inside AR Confirm and Record Payment dialogs", () => {
     expect(render(<ConfirmPaymentDialog orderId={1} code="2MG-1" customer="C1" total={10000} onClose={() => {}} />)).toContain("Smart Scan Transfer Slip");
     expect(render(<RecordPaymentDialog invoiceId={1} code="INV-1" balance={10000} orderId={1} proofs={[]} onClose={() => {}} />)).toContain("Smart Scan Slip or Form 2307");
+  });
+
+  it("renders redesigned card-based Quick Create screens and QuickCreate menu cleanly", () => {
+    expect(render(<QuickCreate />)).toContain("Quick create");
+    expect(render(<NewTransferPage />)).toContain("Account Movement");
+    expect(render(<NewDepositPage />)).toContain("Deposit Accounts");
+    expect(render(<NewJournalPage />)).toContain("Journal Lines (Debits &amp; Credits)");
+    expect(render(<NewVendorPage />)).toContain("Vendor Identity &amp; BIR TIN");
+    expect(render(<NewPurchaseOrderPage />)).toContain("Supplier &amp; Delivery Details");
+    expect(render(<NewVendorCreditPage />)).toContain("Supplier &amp; Credit Details");
+    expect(render(<NewPaymentPage />)).toContain("Apply to Unpaid Bills");
+    expect(render(<NewReceiptPage />)).toContain("Apply to Open Invoices");
+    expect(render(<NewCreditNotePage />)).toContain("Credited Items");
   });
 });

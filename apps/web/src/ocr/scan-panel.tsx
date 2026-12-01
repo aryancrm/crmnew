@@ -90,12 +90,14 @@ export function OcrScanBar({
   title = "Smart Scan & Auto-Fill (Receipt / Invoice / PDF)",
   subtitle = "Drop, browse, or press Ctrl+V to paste a screenshot or PDF. Matched fields auto-fill below and attach on save.",
   compact = false,
+  flush = false,
   enablePaste = true,
 }: {
   scan: ReturnType<typeof useOcrScan>;
   title?: string;
   subtitle?: string;
   compact?: boolean;
+  flush?: boolean;
   enablePaste?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,7 +138,7 @@ export function OcrScanBar({
         const f = e.dataTransfer.files?.[0];
         if (f) void scan.scanFile(f);
       }}
-      className={`${compact ? "rounded-xl p-3" : "mx-5 mt-3 rounded-xl p-3.5"} border transition-colors ${
+      className={`${compact ? "rounded-xl p-3" : flush ? "rounded-xl p-3.5" : "mx-5 mt-3 rounded-xl p-3.5"} border transition-colors ${
         dragOver
           ? "border-brand bg-brand-tint/60"
           : scan.result?.duplicate
