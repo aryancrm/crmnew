@@ -2866,13 +2866,11 @@ credit.
 account is remembered per way of paying; Management approving the papers checks a new customer too; a desk's
 screen signs out after 15 minutes idle (the sign-in resets it).
 
-**Left for Aryan (not changed):**
-- Payment terms list 30 choices, several the same ("NET 30" and "30 days", "60 Day" and "NET 60", "Advanced
-  Payment" and "Pays in advance"): Zoho's list; merging them changes what an order says. Keep, merge, or shorten?
-- The medicine picker shows every buyer kind's offers on a patient's order (the price book whole): keep or show
-  only the order's own kind?
-- The order journey draws the Guarantee letter and Senior/PWD lanes on every order: keep or show only the order's
-  own lane?
+**Decided on 2 Dec (Aryan: "you do all of it"):**
+- Payment terms: "30 days", "45 Day" and "60 Day" left the list (the same as NET 30, 45, 60); an order that says
+  them keeps its words and its days.
+- The medicine picker shows only the offers this buyer can get: their own kind's and everyone's.
+- The order journey draws only the order's own lane (letter, Senior / PWD, or regular), its name on top.
 
 ## 34. Admin, HR and the CEO: who does what, acting through an account, the log, one org chart (plan, 29 Nov 2026, on the `hr` branch)
 
@@ -4884,3 +4882,4 @@ kept current.
 - 1 Dec (357), section 35 step 1 built (the holes): **HR never makes anyone the CEO or an Admin** (a seat gives or takes neither role; only an account the Admin started as one sits in such a seat; a filled seat can't turn into one) and **makes no logins** (the Teams page makes the seat and opens HR's New joiner form with an account the Admin made). **The Admin and the CEO are off every business change** in the server and on the screens: only Finance writes the books (and BIR's settings), Inventory buys and answers medicine requests, Management approves orders, returns, customers and doctors' HQs, Dispatch packs, PAP writes guarantee letters, the Online desk works cases; the Admin does any of it by acting through the account, logged. **Sign-ups are HR's** (the alert too), **Who approves what is HR's** (the CEO reads it), **the desks' password is the Admin's alone**. **Looking never opens pay or personal records** (only the Admin acting does); **Management no longer opens leave papers**. Chosen while building (say if wrong): a customer's points are added and adjusted by the Online desk (was the Admin); Management decides samples when the rep's lead can't (was the CEO and the Admin); re-locking a past scores month stays the Admin's (a data lock). Not changed yet, waiting for a word: the CEO still gives places to the businesses on the Territory Map (Aryan's 30 Nov rule). Also: **Add another account** opens the departments first and an added account opens in its own department (the CEO adding HR's login was refused as "no access to CEO"); the developer's one-press list keeps the account in use when adding, so switching works.
 - 1 Dec (358), **no more opening without a password on a developer's computer** (the backend developer, 1 Dec: "this button is for autofill, not auto login... remove it completely"; it reverses change log 249, Aryan's 27 Nov "let me straight in"). The sign-in page's developer list only fills the login ID; the password is typed and Sign in signs in (or adds the account). The account menu: **Switch** on top (the other accounts to open; none yet: Add another account), **Sign out** under Add another account (one account), or **Sign out of all accounts** (several), asked first in a box with a tick box for each account.
 - 1 Dec (359), **the Admin sees everything it views** (the backend developer, 1 Dec: "I'm admin, so why? I'm able to see it all"): viewing as HR (or anyone), the Admin opens People, pay, payroll and HR records read-only, without typing its password; any change still asks for the password first. Everyone else only looking (the CEO, team heads) still doesn't open pay or personal records. This reverses the section 35 line "looking never opens pay or personal records, for anyone".
+- 2 Dec (344), Aryan: "who will do all the rest? you will." **Done**, section 33's three points as decided there (payment terms without repeats, the picker's offers for this buyer only, the journey's own lane only).
