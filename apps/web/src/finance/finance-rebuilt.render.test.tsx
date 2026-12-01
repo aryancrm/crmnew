@@ -665,4 +665,11 @@ describe("pages named as Finance's menu names them", () => {
       expect(out, who.role).not.toMatch(/\/books\/[^:]+:(?!same)/);
     }
   });
+
+  it("keeps Finance in its own sidebar even if a /purchases/* URL is opened", () => {
+    const sp = spaceFor(finance, "/purchases/orders");
+    expect(sp.key).toBe("desk");
+    expect(sp.label).toBe("Finance");
+    expect(allItems(sp.groups.flatMap((g) => g.items)).some((one) => one.to === "/transfers")).toBe(false);
+  });
 });

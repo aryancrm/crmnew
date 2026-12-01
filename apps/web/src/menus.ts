@@ -1945,7 +1945,7 @@ export function spaceFor(me: Me, pathname: string): Space {
     }),
   );
   if (listed) return desk;
-  if (me.role !== "inventory" && under(pathname, INVENTORY_PATHS))
+  if (me.role === "management" && under(pathname, INVENTORY_PATHS))
     return { ...inventoryApp(me), back: { to: "/", label: `Back to ${me.roleLabel}` } };
   return desk;
 }
