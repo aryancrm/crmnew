@@ -484,6 +484,9 @@ export function OrderNew({
   const [stockReason, setStockReason] = useState("");
   const [invoiceFrom, setInvoiceFrom] = useState<InvoiceFrom>("2mg");
   const [doctor, setDoctor] = useState<{ id: number; name: string } | null>(null);
+  // A doctor not in the CRM yet is added right here (2 Dec: a referral needs its doctor, and a
+  // new doctor could not be named, so the order could not be placed).
+  const [addingDoctor, setAddingDoctor] = useState(false);
   const [findDoctor, setFindDoctor] = useState("");
   const [papers, setPapers] = useState<Partial<Record<PaperKind, File>>>({});
   // The order's type, picked first (Aryan, 19 Nov: "the MedRep knows whose order it is; pick it
@@ -629,6 +632,18 @@ export function OrderNew({
       api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(findDoctor.trim())}`),
     enabled: !doctor && findDoctor.trim().length >= 1,
   });
+  // Whether this seller may add a doctor, and the kinds the add window knows.
+  const doctorBook = useQuery({
+    queryKey: ["customers", "doctors", "can-add"],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor`),
+    enabled: !doctor,
+    staleTime: 5 * 60_000,
+  });
+  const canAddDoctor = Boolean(
+    doctorBook.data?.can.add && doctorBook.data.kinds.some((entry) => entry.key === "doctor"),
+  );
+  const noDoctorFound =
+    findDoctor.trim().length >= 2 && doctors.isFetched && !doctors.isFetching && (doctors.data?.rows.length ?? 0) === 0;
 
   // An order placed at a visit to a doctor names that doctor (Aryan, 23 Nov: the order is made
   // right there on the call): if the buyer is then changed to the doctor's patient, the doctor stays.
@@ -2337,6 +2352,23 @@ export function OrderNew({
                   )}
               </div>
             )}
+            {!doctor && noDoctorFound && (
+              <span className="text-xs text-slate-500">No doctor named "{findDoctor.trim()}" in the CRM yet.</span>
+            )}
+            {!doctor && canAddDoctor && (
+              <button
+                type="button"
+                onClick={() => setAddingDoctor(true)}
+                className={`inline-flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  noDoctorFound
+                    ? "bg-emerald-700 text-white shadow-2xs hover:bg-emerald-800"
+                    : "text-brand-dark ring-1 ring-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                {noDoctorFound ? `Add "${findDoctor.trim()}" as a new doctor` : "Add a new doctor"}
+              </button>
+            )}
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
             )}
@@ -3397,6 +3429,24 @@ export function OrderNew({
           onClose={() => setAdding(false)}
           onSaved={(id) => setCustomerId(id)}
           onPick={(id) => setCustomerId(id)}
+        />
+      )}
+      {addingDoctor && doctorBook.data && (
+        <CustomerDialog
+          can={doctorBook.data.can}
+          kinds={doctorBook.data.kinds}
+          kind="doctor"
+          onlyKind
+          name={findDoctor.trim()}
+          onClose={() => setAddingDoctor(false)}
+          onSaved={(id, name) => {
+            setDoctor({ id, name });
+            setFindDoctor("");
+          }}
+          onPick={(id, name) => {
+            setDoctor({ id, name });
+            setFindDoctor("");
+          }}
         />
       )}
     </>

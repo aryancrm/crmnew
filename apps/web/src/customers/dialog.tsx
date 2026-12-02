@@ -53,18 +53,22 @@ export function CustomerDialog(props: {
   kinds: CustomerList["kinds"];
   /** The kind a new customer starts as (the list it is added from). */
   kind?: CustomerKind;
+  /** Only this kind may be added (the order form's "Add a new doctor"): no kind to pick. */
+  onlyKind?: boolean;
+  /** The name typed before the window opened (the doctor searched for and not found). */
+  name?: string;
   /** Changing this customer instead of adding one. */
   detail?: CustomerDetail;
   onClose: () => void;
-  onSaved?: (id: number) => void;
+  onSaved?: (id: number, name: string) => void;
   /** Picking a customer already on file (the order form): "Use this one" instead of Open. */
-  onPick?: (id: number) => void;
+  onPick?: (id: number, name: string) => void;
 }) {
   const queries = useQueryClient();
   const action = useAction();
   const now = props.detail?.customer;
   const [kind, setKind] = useState<CustomerKind>(now?.kind ?? props.kind ?? "hospital");
-  const [name, setName] = useState(now?.name ?? "");
+  const [name, setName] = useState(now?.name ?? props.name ?? "");
   const [phone, setPhone] = useState(now?.phone ?? "");
   const [email, setEmail] = useState(now?.email ?? "");
   // Asked every time, as on a new enquiry: each step of their orders is emailed to them. "No
@@ -203,20 +207,20 @@ export function CustomerDialog(props: {
       return;
     }
     props.onClose();
-    if (saved) props.onSaved?.(saved);
+    if (saved) props.onSaved?.(saved, name.trim());
   }
 
   const label = props.kinds.find((entry) => entry.key === kind)?.label ?? "customer";
 
   return (
     <Dialog
-      title={now ? `Edit ${now.name}` : "Add a customer"}
+      title={now ? `Edit ${now.name}` : props.onlyKind && kind === "doctor" ? "Add a new doctor" : "Add a customer"}
       sub="A customer is known by their phone number: one number, one customer. Each gets a CUS number."
       onClose={props.onClose}
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        {!now && (
+        {!now && !props.onlyKind && (
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-semibold text-slate-600">Kind</legend>
             <div className="flex flex-wrap gap-1.5">
@@ -355,12 +359,14 @@ export function CustomerDialog(props: {
                   {match.medrep ? ` · looked after by ${match.medrep}` : ""}
                   {match.why === "phone" ? " · same number" : match.why === "licence" ? " · same PRC number" : ""}
                 </span>
-                {match.mine &&
+                {/* A doctor already on file may be named on an order whoever looks after him: the
+                    order only says who sent the patient. */}
+                {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
                   (props.onPick ? (
                     <button
                       type="button"
                       onClick={() => {
-                        props.onPick?.(match.id);
+                        props.onPick?.(match.id, match.name);
                         props.onClose();
                       }}
                       className="font-semibold text-brand-dark underline-offset-2 hover:underline"
