@@ -12,9 +12,12 @@ import { robotCaller } from "./robot-caller";
 import { robotRows, writeRobotRows } from "./robot-store";
 import {
   addCompanyPaper,
+  bidHospitals,
   bidReport,
   companyPapers,
   createTender,
+  designateHospital,
+  handTender,
   listTenders,
   moveTender,
   removeBidder,
@@ -40,7 +43,21 @@ const MONEY = z.number().int().min(0).max(1_000_000_000_000);
 const MODES = ["competitive_bidding", "limited_source", "direct_contracting", "direct_acquisition", "repeat_order", "small_value", "negotiated", "direct_sales", "other"] as const;
 
 export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
-  for (const path of ["/api/tenders", "/api/tenders/*", "/api/company-papers"]) app.use(path, signedIn);
+  for (const path of ["/api/tenders", "/api/tenders/*", "/api/company-papers", "/api/bidding/*"]) app.use(path, signedIn);
+
+  // The bidding team's designated hospitals (2 Dec 2026): who handles which hospital's bids.
+  app.get("/api/bidding/hospitals", async (c) => c.json(await bidHospitals(db, c.get("me"), (c.req.query("q") ?? "").slice(0, 80))));
+  app.post("/api/bidding/hospitals/:id", async (c) => {
+    const input = await readBody(c, z.object({ personId: z.number().int().positive().nullable() }));
+    await designateHospital(db, c.get("me"), idParam(c), input.personId);
+    return c.json({ ok: true });
+  });
+  // A tender handed to another of the team (routing, or a lead stepping in as backup).
+  app.post("/api/tenders/:id/hand", async (c) => {
+    const input = await readBody(c, z.object({ personId: z.number().int().positive() }));
+    await handTender(db, c.get("me"), idParam(c), input.personId);
+    return c.json({ ok: true });
+  });
   app.get("/api/tenders", async (c) => c.json(await listTenders(db, c.get("me"))));
   app.get("/api/tenders/desk", async (c) => c.json(await tenderDesk(db, c.get("me"))));
   // The bid report: every price read, won or lost and why, by agency, securities, what is coming.

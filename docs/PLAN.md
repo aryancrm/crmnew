@@ -2418,9 +2418,29 @@ before. A session opened at Bidding keeps Bidding's menu on every page: Home (`/
 bids due this week, prices to approve, awaiting award, to deliver, accept, bill and be paid, then
 how the bids went), Tenders, Tender finder, Bid report, Documents, Messages, and "Record a tender".
 Its portal page counts the tenders found, the bids followed and the bids won in 30 days.
-**Next (cleaning, on the team's word):** Jimmy's own Team leads menu goes back to how it was before
-the tenders came in (23 Nov), with only the bid results to read; then the tenders folder leaves the
-coachees' MedReps menus too, once they work from Bidding. Steps 2–5 above come into the Bidding app.
+**The team's process (the bidding team, 2 Dec 2026), and how the app follows it.** "Aljean: finding
+opportunities. Hazel and Angel: their designated hospitals. Jimmy and Aljean: backup. Jimmy: tracks
+the abstract, delivery, receiving, the Lowest Calculated Bid, the NOA" and prepares the abstract and
+the finishing papers for Mr. Yash (Yash Parmar, Export Coordinator). So Jimmy's account is **not**
+cut back (the earlier "Jimmy reads only the results" plan is dropped). In the app:
+- **Designated hospitals** (`/bidding/hospitals`, table `bid_hospital`, a change ends the old row):
+  each government hospital or agency has its coordinator. Jimmy and the Sales Admin change it (the
+  CEO and the Admin too); the team reads it. Only the bidding team can be picked.
+- **Handing out:** a tender recorded or taken from the finder goes by itself to its hospital's
+  designated coordinator ("Recorded, handed to Hazel (designated)"); with nobody designated it stays
+  with whoever recorded it. Jimmy and the Sales Admin hand any tender to another of the team
+  ("Handled by" on the tender, kept on its history): routing, or stepping in as backup.
+- **My bids** (the tenders handed to me, not closed) and **Finishing** (after the opening: the
+  abstract, the lowest calculated bid, the NOA, the delivery and its receiving, to the bill) are tabs
+  of the tender list and links in the Bidding menu. Every one of the team sees every tender.
+- Jimmy still approves the bid prices (the team's word: "for the meantime"; the team is asked).
+- The team is the BID channel and whoever holds a seat in a Government Bidding box (the Sales
+  Admin); not a title that only says bidding (the Hospital Division's Government Account coachees
+  run their own tenders). Arron keeps the app.
+- **Not built, on the team's word:** sending the abstract to Mr. Yash ("ignore it for the meantime").
+- **Open:** the list of which hospitals are Angel's and which Hazel's (the team has it; to be typed
+  in on the page); what Arron does in the app.
+Steps 2–5 above come into the Bidding app.
 
 ## 26. HR: moves and vacant seats (25 Nov 2026, on the `hr` branch)
 
@@ -4907,4 +4927,5 @@ kept current.
 - 2 Dec (345), Aryan (photo of the Home's "Order · Invoice · Customer" table and of the case boxes): "show the orders here as our boxes, on every Home". **Done**: My KPIs' day list (every Home that has it: MedRep, lead, head, Online desk, PAP, CEO) shows each invoiced order as the boards' box (`OrderCardItem`, `GET /api/orders/cards?ids=`), its invoice and amount without VAT under it; six first, See more twelve at a time; an invoice with no order of ours keeps a small box.
 - 2 Dec (346), the map revamp's phases 3–5 (PLACES-PLAN 12): areas by the map always (the HQ switch gone, the old HQ name kept where a seat has no places), People today at the top of the Homes, the masters (Every hospital, the CEO's Customers folder).
 - 2 Dec (347), the bidding team: "build the Bidding app; add a log-in, put all of government bidding inside, then we clean". **Done** (section 25, "The Bidding app"): the portal's Bidding tile signs in the Government Bidding team only (coachees, Admin, Sales Admin) and opens its own menu (Home, Tenders, Tender finder, Bid report, Documents, Messages); its portal page has its counts; the demo picker lists only the bidding people there. Nobody's menus changed yet: the cleaning comes next.
+- 2 Dec (348), the bidding team (its hierarchy and process, pasted): "don't use Jimmy's account" (not cut back), designated hospitals, backup, Jimmy finishes the bids; Mr. Yash's part left for now; Jimmy approves prices for now. **Done** (section 25, "The team's process"): Designated hospitals page and table, a tender going by itself to its hospital's coordinator, "Handled by" for Jimmy and the Sales Admin, My bids and Finishing; the team rule narrowed to the BID channel and its boxes (the Hospital Division's Government Account seats are not on it).
 - 2 Dec (360), recorded by the MedRep-side developer ("the user cannot push through because the doctor is needed, but how about the new doctors? they must be able to add them"): **a new doctor is added right on the order form**. Under "Doctor who sent them", **Add a new doctor** opens the add-a-customer window set to Doctor, with the name already typed; when the search finds no one it says so and the button reads *Add "<name>" as a new doctor*. Saved, the doctor is named on the order at once. If the number or PRC number is already on file, *Use this one* names that doctor instead, whoever looks after him (the order only says who sent the patient). Before, a referral to a doctor not yet in the CRM could not be placed.

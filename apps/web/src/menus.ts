@@ -1988,8 +1988,13 @@ export const biddingSpace = (_me: Me): Space => ({
     {
       items: [
         { to: "/bidding", label: "Home", icon: House },
-        { to: "/tenders", label: "Tenders", icon: FileText },
+        // The team's process (2 Dec 2026): the Sales Admin finds and hands out, each coordinator works
+        // their designated hospitals' bids, Jimmy finishes them (abstract, NOA, delivery).
         { to: "/tenders/finder", label: "Tender finder", icon: Search },
+        { to: "/tenders?view=mine", label: "My bids", icon: FileText },
+        { to: "/tenders", label: "All tenders", icon: FileText },
+        { to: "/tenders?view=finishing", label: "Finishing", icon: ListChecks },
+        { to: "/bidding/hospitals", label: "Designated hospitals", icon: Building2 },
         { to: "/tenders/report", label: "Bid report", icon: BarChart3 },
         { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
         messagesLink,

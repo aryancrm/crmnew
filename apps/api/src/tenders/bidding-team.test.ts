@@ -1,0 +1,75 @@
+// The bidding team's process (2 Dec 2026): the Sales Admin finds tenders and hands each to the
+// coordinator of its designated hospital; Jimmy and the Sales Admin step in as backup and keep the
+// list of designated hospitals; a coordinator only works the bids.
+
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../app";
+import { type Database, openDatabase, rows } from "../db/index";
+import { migrate } from "../db/migrate";
+import { seedDemo } from "../seed";
+import type { Tender } from "../types";
+import { seedBidding } from "./seed";
+
+const PASSWORD = "test-password-1";
+let db: Database;
+let app: ReturnType<typeof createApp>;
+const cookies: Record<string, string> = {};
+const get = (who: string, path: string) => app.request(path, { headers: { cookie: cookies[who] as string } });
+const post = (who: string, path: string, body: unknown) =>
+  app.request(path, { method: "POST", headers: { "content-type": "application/json", cookie: cookies[who] as string }, body: JSON.stringify(body) });
+const idOf = async (name: string) =>
+  (await rows<{ id: number }>(db, sql`select id::int as id from person where email = ${`${name}@2mg.test`}`))[0]?.id as number;
+
+beforeAll(async () => {
+  db = openDatabase({ dir: "memory" });
+  await migrate(db);
+  await seedDemo(db, PASSWORD);
+  expect(await seedBidding(db, PASSWORD)).toBe(true);
+  app = createApp(db, { webUrl: "http://localhost:5180" });
+  for (const name of ["jimmy", "hazel", "arron", "ryan"]) {
+    const response = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `${name}@2mg.test`, password: PASSWORD }),
+    });
+    cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
+  }
+});
+
+describe("the bidding team's process", () => {
+  it("Jimmy keeps the designated hospitals; a coordinator only reads them; no one outside the team", async () => {
+    const [hospital] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'East Avenue Medical Center'`);
+    const hazel = await idOf("hazel");
+    expect((await post("hazel", `/api/bidding/hospitals/${hospital?.id}`, { personId: hazel })).status).toBe(403);
+    expect((await post("jimmy", `/api/bidding/hospitals/${hospital?.id}`, { personId: await idOf("ryan") })).status).toBe(400);
+    expect((await post("jimmy", `/api/bidding/hospitals/${hospital?.id}`, { personId: hazel })).status).toBe(200);
+    const list = (await (await get("hazel", "/api/bidding/hospitals?q=East Avenue")).json()) as {
+      hospitals: { id: number; personId: number | null }[];
+      canChange: boolean;
+    };
+    expect(list.canChange).toBe(false);
+    // The people to pick from: the bidding team only.
+    const names = ((list as unknown as { people: { name: string }[] }).people ?? []).map((one) => one.name);
+    expect(names).toEqual(expect.arrayContaining(["Hazel", "Arron", "Jimmy"]));
+    expect(names).not.toContain("Ryan");
+    expect(list.hospitals.find((one) => one.id === hospital?.id)?.personId).toBe(hazel);
+    expect((await get("ryan", "/api/bidding/hospitals")).status).toBe(403);
+  });
+
+  it("a tender recorded for a designated hospital goes to its coordinator; Jimmy hands it on as backup", async () => {
+    const [hospital] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'East Avenue Medical Center'`);
+    const made = await post("jimmy", "/api/tenders", { agencyId: hospital?.id, title: "Cisplatin 50 mg vials", mode: "small_value", abc: 10000000 });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const { id } = (await made.json()) as { id: number };
+    const owner = async () => ((await (await get("jimmy", `/api/tenders/${id}`)).json()) as { tender: Tender }).tender.ownerId;
+    expect(await owner()).toBe(await idOf("hazel"));
+    // Hazel works it but doesn't route it.
+    expect((await post("hazel", `/api/tenders/${id}/hand`, { personId: await idOf("arron") })).status).toBe(403);
+    expect((await post("jimmy", `/api/tenders/${id}/hand`, { personId: await idOf("arron") })).status).toBe(200);
+    expect(await owner()).toBe(await idOf("arron"));
+    const detail = (await (await get("jimmy", `/api/tenders/${id}`)).json()) as { events: { note: string | null }[]; canHand: boolean };
+    expect(detail.canHand).toBe(true);
+    expect(detail.events.map((one) => one.note)).toContain("Handed to Arron");
+  });
+});
