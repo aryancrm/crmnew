@@ -156,6 +156,62 @@ const CHECKS: Check[] = [
     query: sql`select p.name || ' reports to ' || b.name || ', who has left' as problem
       from person p join person b on b.id = p.reports_to where p.active and not b.active`,
   },
+  // A person's work and area are kept on their own record as well as on their seat
+  // (projectOrg copies the seat's over; HR's joiners write it too). The seat is the master: these
+  // say when the two disagree, so a clash shows here before anyone sees the wrong screens
+  // (Aryan, 2 Dec, after Jade's 6 hours on the accounts). The deciding seat is the one projectOrg
+  // picks: a lead seat over one that leads nothing, else the first given.
+  {
+    key: "seat_work",
+    label: "Everyone's screens are their seat's work and area",
+    query: sql`with deciding as (
+        select distinct on (h.person_id) h.person_id, s.module, s.area_id, s.title
+        from seat_holder h join seat s on s.id = h.seat_id
+        where h.kind = 'holder' and s.active and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+          and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
+        order by h.person_id, s.lead desc, h.starts_on, h.id
+      )
+      select p.name || ' has the screens of ' || p.role || case when p.area_id is distinct from d.area_id then ' and another area' else '' end
+        || '; their seat "' || d.title || '" is ' || d.module as problem
+      from deciding d join person p on p.id = d.person_id
+      where p.active and (
+        (p.role <> d.module and p.role not in ('ceo', 'admin') and d.module not in ('ceo', 'admin'))
+        or p.area_id is distinct from d.area_id)`,
+  },
+  {
+    key: "login_seat",
+    label: "Everyone who can sign in sits in a seat",
+    // An account the Admin made and HR hasn't given yet has no seat and no HR record: not a problem.
+    query: sql`select p.name || ' (' || p.role || ') can sign in but sits in no seat' as problem
+      from person p
+      where p.active and p.role not in ('ceo', 'admin')
+        and exists (select 1 from employee e where e.person_id = p.id)
+        and not exists (select 1 from seat_holder h join seat s on s.id = h.seat_id
+          where h.person_id = p.id and h.kind = 'holder' and s.active
+            and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+            and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date))`,
+  },
+  {
+    key: "hr_left_login",
+    label: "No one HR marked as left can still sign in or sit in a seat",
+    query: sql`select p.name || ' left on ' || to_char(e.left_on, 'YYYY-MM-DD') || ' in HR, but '
+        || case when p.active then 'can still sign in' else 'still sits in a seat' end as problem
+      from employee e join person p on p.id = e.person_id
+      where e.status = 'left' and (p.active or exists (select 1 from seat_holder h
+        where h.person_id = p.id and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)))`,
+  },
+  {
+    key: "two_desks",
+    label: "No one sits in two seats of different desks (they'd see only one desk's screens)",
+    // A lead who also keeps a MedRep's seat is fine: a lead's screens hold a MedRep's work.
+    query: sql`select p.name || ' sits in ' || string_agg('"' || s.title || '" (' || s.module || ')', ' and ' order by s.lead desc, h.starts_on)
+        || ' but has only the ' || p.role || ' screens' as problem
+      from seat_holder h join seat s on s.id = h.seat_id join person p on p.id = h.person_id
+      where p.active and h.kind = 'holder' and s.active and s.module <> 'medrep'
+        and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+        and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
+      group by p.id, p.name, p.role having count(distinct s.module) > 1`,
+  },
   {
     key: "timekeeping_days",
     label: "Every timekeeping import's day count is the days it kept",
