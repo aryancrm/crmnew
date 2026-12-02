@@ -7,7 +7,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { rows } from "../db/index";
 import { FIELD_READ_ROLES, FIELD_ROLES, LEAD_ROLES, leads, maySeeField, refuseOffice } from "../field/visits";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -33,17 +33,18 @@ export async function mustUse(db: Runner, me: Me): Promise<MrAccess> {
 
 /** Working one's own field day, in one's own login. */
 export async function mustWork(_db: Runner, me: Me): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   if (!FIELD_ROLES.includes(me.role))
     throw new Refusal(403, "not_allowed", "The field day is worked by the MedReps and their leads.");
   refuseOffice(me);
 }
 
 /** Deciding for a person (approve, send back, reopen, judge, mark seen): their team lead (anyone
- *  above them in the line); Management and the Admin stand in; the CEO only reads. */
+ *  above them in the line); Management stands in; the CEO only reads; the Admin acts only through an
+ *  account (PLAN 35). */
 export async function mayDecideFor(db: Runner, me: Me, personId: number): Promise<boolean> {
   if (me.viewedBy || me.id === personId) return false;
-  if (me.role === "admin" || me.role === "management") return true;
+  if (me.role === "management") return true;
   return leads(db, me, personId);
 }
 

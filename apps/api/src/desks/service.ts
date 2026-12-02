@@ -139,7 +139,7 @@ export async function deskTeam(db: Database, me: Me, desk: DutyDesk): Promise<De
   return {
     desk,
     people,
-    canStart: [desk, "admin"].includes(me.role),
+    canStart: me.role === desk,
     waiting: waiting?.all ?? 0,
     unassigned: waiting?.unassigned ?? 0,
   };
@@ -148,7 +148,7 @@ export async function deskTeam(db: Database, me: Me, desk: DutyDesk): Promise<De
 /** Start or Stop for one of the desk's people, pressed on the common screen. Stopping puts their
  *  open orders back to be shared among those still started. */
 export async function startPerson(db: Database, me: Me, desk: DutyDesk, personId: number, on: boolean): Promise<void> {
-  if (![desk, "admin"].includes(me.role)) throw new Refusal(403, "not_allowed", `Only ${WORDS[desk]} starts people here.`);
+  if (me.role !== desk) throw new Refusal(403, "not_allowed", `Only ${WORDS[desk]} starts people here.`);
   await db.transaction(async (tx) => {
     const [who] = await rows<{ name: string }>(
       tx,
@@ -258,7 +258,7 @@ export async function deskStandIn(db: Database, me: Me, method: string, path: st
 
 /** Finance's own "I'll take it" / "Take over" / "Let go" on one order (Management's is handleOrder). */
 export async function takeFinanceOrder(db: Database, me: Me, orderId: number, release: boolean): Promise<void> {
-  if (!["finance", "admin"].includes(me.role)) throw new Refusal(403, "not_allowed", "Only Finance takes an order here.");
+  if (me.role !== "finance") throw new Refusal(403, "not_allowed", "Only Finance takes an order here.");
   await db.transaction(async (tx) => {
     const [order] = await rows<{ code: string; atDesk: boolean; by: number | null; name: string | null }>(
       tx,
@@ -317,8 +317,9 @@ export async function deskReport(
           (select e.by_person from order_event e where e.order_id = st.order_id
             and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
             order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person,
-          (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.entered_at >= st.left_at
-            order by st2.entered_at limit 1) as went,
+          -- The step it went to: a later one (never the step itself, entered and left in one clock tick).
+          (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.id > st.id and st2.entered_at >= st.left_at
+            order by st2.entered_at, st2.id limit 1) as went,
           st.entered_at
         from order_step st join sales_order o on o.id = st.order_id
         where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
@@ -339,6 +340,10 @@ export async function deskReport(
             and b.person_id <> p.id and b.how in ('given', 'took')))::int as given,
         (select count(*) from order_assignment a where a.person_id = p.id and a.desk = ${desk} and a.how = 'took' and ${day(sql`a.at`)})::int as took,
         (select count(*) from acted x where x.by_person = p.id and x.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped'))::int as done,
+        -- Dispatch's two steps apart (29 Nov, the office pages' check: "Packed or shipped 66" was 33
+        -- orders each counted twice, once packed and once shipped): together they make "done".
+        (select count(*) from acted x where x.by_person = p.id and x.went = 'packing')::int as packed,
+        (select count(*) from acted x where x.by_person = p.id and x.went = 'shipped')::int as shipped,
         (select count(*) from acted x where x.by_person = p.id and x.went = 'draft')::int as "sentBack",
         (select count(*) from acted x where x.by_person = p.id and x.went in ('on_hold', 'exception'))::int as held,
         (select count(*) from acted x where x.by_person = p.id and x.went = 'cancelled')::int as rejected,
@@ -390,12 +395,14 @@ export async function deskPerson(
             (select e.by_person from order_event e where e.order_id = st.order_id
               and e.at between st.left_at - interval '15 seconds' and st.left_at + interval '15 seconds'
               order by abs(extract(epoch from e.at - st.left_at)), e.id limit 1) as by_person,
-            (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.entered_at >= st.left_at
-              order by st2.entered_at limit 1) as went
+            (select st2.status from order_step st2 where st2.order_id = st.order_id and st2.id > st.id and st2.entered_at >= st.left_at
+              order by st2.entered_at, st2.id limit 1) as went
           from order_step st where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
         )
         select o.id::int as id, o.code, c.name as customer, o.total::int as total,
-          case when m.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'packing', 'shipped') then 'done'
+          -- Dispatch's moves by their step: packed, or shipped (29 Nov).
+          case when m.went = 'packing' then 'packed' when m.went = 'shipped' then 'shipped'
+            when m.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch') then 'done'
             when m.went = 'draft' then 'sent_back' when m.went in ('on_hold', 'exception') then 'held'
             when m.went = 'cancelled' then 'rejected' else 'moved' end as outcome,
           to_char(m.left_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,

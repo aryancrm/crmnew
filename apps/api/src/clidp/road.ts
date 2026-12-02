@@ -10,7 +10,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { accountsOf, b2bRole } from "../b2b/service";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
@@ -260,7 +260,7 @@ export async function clidpRoad(db: Database, me: Me): Promise<ClidpRoad> {
 
 /** Who may work this account's road: its coach, a CLIDP coach taking it, or a lead over them. */
 async function mayWork(db: Database, me: Me): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
   if (b2bRole(me) !== "clidp" && !LEADS.includes(me.role))
     throw new Refusal(403, "not_allowed", "The CLIDP Sales Coach (or their lead) works CLIDP's road.");
 }

@@ -5,11 +5,12 @@
 
 import type { TargetSheet } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Printer } from "lucide-react";
+import { Download, Printer, UserX } from "lucide-react";
 import { Fragment } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { Button, PageHead, PageState } from "../ui";
 
 type Row = TargetSheet["rows"][number];
@@ -121,7 +122,7 @@ export function TargetSheetPage() {
         </div>
       )}
       {data && grand && data.rows.length > 0 && (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
@@ -232,8 +233,7 @@ export function TargetSheetPage() {
         </div>
       )}
       {data && data.apart.length > 0 && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 print:hidden">
-          <h2 className="text-[14px] font-semibold text-amber-950">Sold this month under names on no row of the sheet</h2>
+        <Notice className="print:hidden" icon={UserX} title="Sold this month under names on no row of the sheet">
           <ul className="mt-2 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
             {data.apart.map((one) => (
               <li key={one.name} className="flex justify-between gap-3">
@@ -242,7 +242,7 @@ export function TargetSheetPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </Notice>
       )}
     </div>
   );

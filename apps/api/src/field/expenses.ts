@@ -6,7 +6,7 @@
 import { bytesOf, keepFile } from "../files/store";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -89,7 +89,7 @@ export async function addExpense(
   input: ExpenseInput,
   receipt: Receipt | null,
 ): Promise<{ id: number }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Field expenses are added by the person who spent.");
   checkReceipt(receipt);
   checkInput(input, Boolean(receipt));
@@ -124,7 +124,7 @@ export async function changeExpense(
   input: ExpenseInput,
   receipt: Receipt | null,
 ): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   checkReceipt(receipt);
   const kept = receipt
     ? await keepFile("expenses", { ...receipt, name: receipt.name.trim().slice(0, 120) || "receipt" })
@@ -174,9 +174,9 @@ export async function decideExpense(
     );
     if (!line) throw new Refusal(404, "not_found", "No such expense.");
     const allowed =
-      !me.viewedBy &&
+      !lookingOnly(me) &&
       me.id !== line.personId &&
-      ((await leads(tx, me, line.personId)) || ["admin", "management"].includes(me.role));
+      ((await leads(tx, me, line.personId)) || me.role === "management");
     if (!allowed)
       throw new Refusal(403, "not_allowed", "An expense is approved by the person's team lead.");
     if (line.status !== "pending")
@@ -252,9 +252,9 @@ export async function fieldExpenses(
     if (!leadOf.has(row.person.id))
       leadOf.set(
         row.person.id,
-        !me.viewedBy &&
+        !lookingOnly(me) &&
           me.id !== row.person.id &&
-          ((await leads(db, me, row.person.id)) || ["admin", "management"].includes(me.role)),
+          ((await leads(db, me, row.person.id)) || me.role === "management"),
       );
     out.push({ ...row, canDecide: row.status === "pending" && Boolean(leadOf.get(row.person.id)) });
   }
@@ -278,7 +278,7 @@ export async function fieldExpenses(
         .reduce((sum, row) => sum + (row.km ?? 0), 0),
     },
     can: {
-      add: !asked.waiting && person?.id === me.id && FIELD_ROLES.includes(me.role) && !me.viewedBy,
+      add: !asked.waiting && person?.id === me.id && FIELD_ROLES.includes(me.role) && !lookingOnly(me),
     },
   };
 }

@@ -12,6 +12,7 @@ import { linkOrderToVisit } from "../mr/visits";
 import { tellAboutOrder } from "../notify/service";
 import { orderPrices } from "../customers/prices";
 import { nextRefills } from "../customers/reorders";
+import { isPapRep } from "../online/rules";
 import { customerUpdate, noteSent, tellCustomer } from "../online/tell";
 import type { OrderAction, OrderDetailsInput, OrderInput, OrderRevision } from "../types";
 import { companyKpis } from "./company-kpis";
@@ -28,6 +29,7 @@ import {
   handleOrder,
   listOrders,
   myOrders,
+  cardsOfOrders,
   orderBoard,
   orderDashboard,
   orderDetail,
@@ -38,11 +40,13 @@ import {
   PAPER_MAX_BYTES,
   placeOrder,
   readPaper,
+  refuseIfFoundAtFinance,
   removePaper,
   reviseOrder,
   saveOrderDetails,
   setOrderGl,
 } from "./service";
+import { makeInvoice } from "../finance/service";
 import { tellStockBack } from "./stock-wait";
 
 /** The bell is told after the work is saved; a failure there never undoes the work. */
@@ -96,6 +100,7 @@ const orderInput = z.object({
   customerPo: optional(60),
   invoiceFrom: z.enum(COMPANY_CODES, { error: "Pick the company that bills it." }).optional(),
   doctorId: z.number().int().positive().nullish(),
+  doctorAreaId: z.number().int().positive().nullish(),
   tenderId: z.number().int().positive().nullish(),
   checks: z.object({ management: z.boolean(), finance: z.boolean() }).optional(),
   division: optional(40),
@@ -167,6 +172,8 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
       await nextRefills(db, c.get("me"), {
         kind: c.req.query("kind"),
         area: Number(c.req.query("area")) || undefined,
+        // One seller's own list (the head's "Own line" row, 29 Nov).
+        seller: Number(c.req.query("seller")) || undefined,
       }),
     ),
   );
@@ -190,6 +197,10 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   });
 
   // Before /:id, so these words are never read as an id.
+  // Some orders as boxes (the Homes' day lists): ?ids=1,2,3, those this person may see.
+  app.get("/api/orders/cards", async (c) =>
+    c.json({ cards: await cardsOfOrders(db, c.get("me"), String(c.req.query("ids") ?? "").split(",").map(Number)) }),
+  );
   app.get("/api/orders/dashboard", async (c) => c.json(await orderDashboard(db, c.get("me"))));
   app.get("/api/orders/board", async (c) => {
     const query = c.req.query();
@@ -263,6 +274,11 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
 
   app.post("/api/orders", async (c) => {
     allow(c.get("me"), ORDER_PLACE_ROLES, "place an order");
+    // PAP is a way orders come, by a guarantee letter (Aryan, 29 Nov: "Fhaye can't place orders:
+    // she is only a way to bring letter orders"): her letter order is placed from its PAP case
+    // (online/service.ts), never a plain order here.
+    if (isPapRep(c.get("me")))
+      throw new Refusal(403, "forbidden", "PAP brings orders by a guarantee letter: start a PAP case.");
     const { visitId, ...input } = await readBody(
       c,
       orderInput.extend({ visitId: z.number().int().positive().nullish() }),
@@ -423,6 +439,15 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     const input = await readBody(c, z.object({ ok: z.boolean() }));
     await checkPapers(db, c.get("me"), idParam(c), input.ok);
     return c.json({ ok: true });
+  });
+  // Finance's "Send on the N with nothing found", one order of them at a time (29 Nov, R5): sent on
+  // to Dispatch as Finance's own "Check & send to Dispatch" sends it, only when nothing is found on
+  // any of Finance's checks, its papers too; one with something found is refused, to be opened.
+  app.post("/api/orders/:id/send-on", async (c) => {
+    await refuseIfFoundAtFinance(db, c.get("me"), idParam(c));
+    const done = await makeInvoice(db, c.get("me"), idParam(c), {});
+    void tellCustomer(db, c.get("me"), idParam(c), "confirmed");
+    return c.json(done);
   });
   app.post("/api/orders/:id/:action", async (c) => {
     const action = c.req.param("action") as OrderAction;

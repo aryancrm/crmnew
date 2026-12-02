@@ -15,8 +15,9 @@ import { Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, count, Dialog, Field, INPUT, Problem, peso, timeLabel, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 export const REASONS: { value: ReturnReason; label: string }[] = [
   { value: "expired", label: "Expired" },
@@ -296,7 +297,11 @@ const OUTCOMES: { value: ReturnOutcome; label: string }[] = [
 
 function ReceiveDialog({ row, onClose }: { row: ReturnRow; onClose: () => void }) {
   const [outcomes, setOutcomes] = useState<Record<number, ReturnOutcome>>(() =>
-    Object.fromEntries(row.lines.map((line) => [line.id, "restocked" as ReturnOutcome])),
+    // Expired or damaged goods don't start as "back on the shelf" (1 Dec, the order walk: an expired
+    // return started there, a press from going back to the sellable shelf); Dispatch still picks.
+    Object.fromEntries(
+      row.lines.map((line) => [line.id, (row.reason === "expired" || row.reason === "damaged" ? "damaged" : "restocked") as ReturnOutcome]),
+    ),
   );
   // A line that came back in parts (20 good, 10 crushed): how many of each, typed.
   const [parts, setParts] = useState<Record<number, Record<ReturnOutcome, string>>>({});
@@ -469,7 +474,7 @@ export function OrderReturnsBox({ orderId }: { orderId: number }) {
   const data = query.data;
   if (!data || (!data.returns.length && !data.can.ask)) return null;
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">Returns</h2>
         {data.can.ask && (
@@ -484,7 +489,7 @@ export function OrderReturnsBox({ orderId }: { orderId: number }) {
           <ReturnCard key={row.id} row={row} />
         ))}
         {!data.returns.length && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing has come back.">
+          <EmptyState small title="Nothing has come back.">
             Returns and refunds asked for on this order show here.
           </EmptyState>
         )}
@@ -503,6 +508,7 @@ function AskDialog({
   data: OrderReturns;
   onClose: () => void;
 }) {
+  const manages = useMe().data?.role === "management";
   const [qty, setQty] = useState<Record<number, string>>({});
   const [goods, setGoods] = useState<ReturnGoods>(data.can.goods[0] ?? "coming_back");
   const whole = goods === "not_shipped";
@@ -619,7 +625,8 @@ function AskDialog({
             Close
           </Button>
           <Button variant="primary" onClick={save} disabled={action.busy || !reason}>
-            {action.busy ? "Sending…" : "Ask Management"}
+            {/* Management's own return is approved as it is made (returns/service.ts): it says so. */}
+            {action.busy ? "Sending…" : manages ? "Approve the return" : "Ask Management"}
           </Button>
         </div>
       </div>

@@ -193,7 +193,9 @@ describe("writing the books", () => {
     await refused("fiona", "/api/books-locks/purchases/unlock", { reason: "" }, 400);
     await ok("fiona", "/api/books-locks/purchases/unlock", { reason: "One more receipt" });
     await ok("fiona", "/api/books/expense/new", expense());
-    await ok("naresh", "/api/books-locks/all", { lockDate: addDays(today, -1) });
+    // Locking the books is Finance's alone; the CEO looks (PLAN 35).
+    await refused("naresh", "/api/books-locks/all", { lockDate: addDays(today, -1) }, 403);
+    await ok("fiona", "/api/books-locks/all", { lockDate: addDays(today, -1) });
     await refused("fiona", "/api/books/transfer_fund/new", { date: addDays(today, -1), from: BANK, to: "Petty Cash", amount: 100 }, 409);
     await ok("fiona", "/api/books/transfer_fund/new", { date: today, from: BANK, to: "Petty Cash", amount: 100 });
   });

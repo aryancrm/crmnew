@@ -28,6 +28,7 @@ import {
   buyerLabel,
   EXPIRING_DAYS,
   inventoryCan,
+  levelSql,
   stockStatus,
   todayManila,
 } from "./rules";
@@ -68,7 +69,7 @@ function newsQuery(where: SQL): SQL {
       and not (n.kind in ('out', 'low') and (
         select coalesce(sum(s.qty), 0) from stock s join batch b on b.id = s.batch_id
         where b.medicine_id = n.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date
-      ) > case n.kind when 'out' then 0 else m.reorder_level end)
+      ) > case n.kind when 'out' then 0 else ${levelSql} end)
     order by n.created_at desc
     limit 30`;
 }
@@ -93,8 +94,8 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       reorder: number;
     }>(
       db,
-      sql`select id::int as id, code, name, strength, pack, unit, pack_size::int as "packSize", rx, reorder_level::int as reorder
-          from medicine where active order by lower(name), lower(coalesce(strength, ''))`,
+      sql`select m.id::int as id, m.code, m.name, m.strength, m.pack, m.unit, m.pack_size::int as "packSize", m.rx, ${levelSql} as reorder
+          from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{
       medicine: number;
@@ -216,9 +217,9 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
       > & { reorder: number }
     >(
       db,
-      sql`select id::int as id, code, sku, name, generic, strength, form, pack, unit, pack_size::int as "packSize",
-            category, manufacturer, brand, rx, vat, cold_chain as "coldChain", cold_box as "coldBox", no_samples as "noSamples", reorder_level::int as reorder
-          from medicine where active order by lower(name), lower(coalesce(strength, ''))`,
+      sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
+            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", ${levelSql} as reorder
+          from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{ medicine: number; buyer: BuyerType; amount: number; pack: number | null }>(
       db,
@@ -296,11 +297,12 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
   const today = todayManila();
   const can = inventoryCan(me);
   const [found, batches, prices, promos, coming, moves, changes, places, news] = await Promise.all([
-    rows<MedicineDetail["medicine"] & { reorder: number }>(
+    rows<MedicineDetail["medicine"] & { reorder: number; levelNow: number }>(
       db,
-      sql`select id::int as id, code, sku, name, generic, strength, form, pack, unit, pack_size::int as "packSize",
-            category, manufacturer, brand, rx, vat, cold_chain as "coldChain", cold_box as "coldBox", no_samples as "noSamples", reorder_level::int as reorder, active
-          from medicine where id = ${id}`,
+      sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
+            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", m.reorder_level::int as reorder,
+            ${levelSql} as "levelNow", m.active
+          from medicine m where m.id = ${id}`,
     ),
     rows<{
       batchId: number;
@@ -380,7 +382,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
 
   const medicine = found[0];
   if (!medicine) throw new Refusal(404, "not_found", "No such medicine.");
-  const { reorder, ...facts } = medicine;
+  const { reorder, levelNow, ...facts } = medicine;
 
   let total = 0;
   let expired = 0;
@@ -421,7 +423,8 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     warehouses: places,
     buyerTypes: BUYER_TYPES,
     medicine: { ...facts, reorderLevel: reorder },
-    status: stockStatus(total, reorder),
+    levelNow,
+    status: stockStatus(total, levelNow),
     total,
     promised: held.qty,
     promisedOrders: held.orders,

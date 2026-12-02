@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { avatarTone, initials } from "../look";
 import { count, timeLabel } from "../ui";
 import { AGENCIES, ROAD_BADGE } from "./parts";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 /** How many cards a lane draws before "more in this lane". */
 const LANE_CARDS = 25;
@@ -110,7 +110,7 @@ export function DeskBoard({
                 <BoardCard key={card.id} card={card} />
               ))}
               {shown.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing here">
+                <EmptyState small title="Nothing here">
                   Cases at this step show here.
                 </EmptyState>
               )}
@@ -139,7 +139,7 @@ function BoardCard({ card }: { card: LeadCard }) {
     <Link
       to={`/leads/${card.id}`}
       title={card.patient ? `${card.name} · for ${card.patient}` : card.name}
-      className={`block rounded-xl border border-l-[3px] border-slate-200/90 p-3 text-sm shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${railOf(card)} ${
+      className={`block rounded-xl border border-l-[3px] border-slate-200/90 p-3 text-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${railOf(card)} ${
         card.lost
           ? "bg-rose-50/60"
           : card.finished
@@ -182,7 +182,7 @@ function BoardCard({ card }: { card: LeadCard }) {
         <span
           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${road.bg} ${road.text} ${road.border}`}
         >
-          {card.road === "gl" ? `GL${agency ? ` (${agency})` : ""}` : road.label}
+          {card.road === "gl" ? `Guarantee letter${agency ? ` · ${agency}` : ""}` : road.label}
         </span>
         <span className="max-w-[140px] truncate text-[10px] font-semibold text-slate-600">
           {card.sourceLabel}

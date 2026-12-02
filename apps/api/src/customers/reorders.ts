@@ -39,7 +39,7 @@ const DEFAULT_GAP = 28;
  *  The gaps are between the days they bought; the last order is one order (29 Nov, the full check:
  *  "Last order 29 Nov · ₱120" was two ₱60 orders of one day added up): the latest placed, its own
  *  amount and medicines (`lastOrigin`, `lastRef`), and `orders` counts orders, as their page does. */
-const refillCtes = (who: SQL, today: string) => sql`days as (
+export const refillCtes = (who: SQL, today: string) => sql`days as (
       select x.cid, x.day as d, x.at, x.total, x.origin, x.ref from ${countBothOrders(who)} x
     ),
     dd as (select cid, d from days group by cid, d),
@@ -68,7 +68,7 @@ const refillCtes = (who: SQL, today: string) => sql`days as (
 /** Whose customers a person's list holds, worked out once for Customers to call and Next refills:
  *  the `mine` CTE (with `team` and the refill CTEs after it) and what was asked. `mine` names, for
  *  each customer, whose list they are on (`owner`) and that list's HQ (`hq`), as below. */
-function listOf(me: Me, asked: { kind?: string; area?: number }, today: string) {
+function listOf(me: Me, asked: { kind?: string; area?: number; seller?: number }, today: string) {
   // The sellers' and their heads' list: a seller, a lead or head, the online desk, the CEO and
   // the Admin. Management, Finance and the warehouse have their own work.
   if (!["medrep", "online", "team_lead", "manager", "ceo", "admin"].includes(me.role))
@@ -91,6 +91,14 @@ function listOf(me: Me, asked: { kind?: string; area?: number }, today: string) 
   // One HQ's list (the By seller rows, the Home's refills card): the customers on the list of that
   // HQ's seat, by the rule below, so a row's count is what it opens.
   const areaIs: SQL = asked.area ? sql`hq = ${asked.area}` : sql`true`;
+  // One seller's line (29 Nov: the head's "Own line" row opened no list): the customers on that
+  // seller's list in the HQ asked, or, with no HQ asked, those in no HQ (a lead's or head's own
+  // line). A By seller row opens with its own HQ and seller, so it opens what it counts.
+  const sellerIs: SQL = asked.seller
+    ? asked.area
+      ? sql`owner = ${asked.seller}`
+      : sql`owner = ${asked.seller} and hq is null`
+    : sql`true`;
   // A B2C CHC's customers are their own (B2C CHC Playbook: the CHC on the first invoice owns the
   // customer): ones they added, ordered for, or whose enquiry is theirs; not every patient.
   const ownIs: SQL = online
@@ -141,7 +149,7 @@ function listOf(me: Me, asked: { kind?: string; area?: number }, today: string) 
         left join own_seat os on os.person_id = ls.seller and ls.seat is null
         left join keeper k on k.area_id = c.area_id and ls.seller is null
       where c.active and ${mineIs}),
-    mine as (select id, owner, hq from listed where ${areaIs}),
+    mine as (select id, owner, hq from listed where ${areaIs} and ${sellerIs}),
     ${refillCtes(sql`select id from mine`, today)}`;
   return { base, kind, online };
 }
@@ -185,7 +193,7 @@ const withItems = ({ lastLines, ...row }: RowRead): Reorders["rows"][number] => 
 export async function reorders(
   db: Database,
   me: Me,
-  asked: { state?: string; kind?: string; area?: number },
+  asked: { state?: string; kind?: string; area?: number; seller?: number },
 ): Promise<Reorders> {
   const today = todayManila();
   const state = REORDER_STATES.find((one) => one === asked.state) ?? "due";
@@ -245,7 +253,7 @@ export async function reorders(
  *  whose refill is coming; do the same for the MedRep"): the customers of the same list whose next
  *  refill was set by hand (on the order form, the case or their page) and still counts, the soonest
  *  first; a day already passed with no order since comes first. */
-export async function nextRefills(db: Database, me: Me, asked: { kind?: string; area?: number }): Promise<NextRefills> {
+export async function nextRefills(db: Database, me: Me, asked: { kind?: string; area?: number; seller?: number }): Promise<NextRefills> {
   const today = todayManila();
   const { base, kind, online } = listOf(me, asked, today);
   const [list, scope] = await Promise.all([
@@ -270,7 +278,9 @@ const holds = (kind: CustomerKind | undefined) =>
 /** Whose customers the list is, in the person's own words: their seat's area, the teams they
  *  lead, the online desk, or the whole company; a lead's and the company's say what it holds. */
 async function scopeOf(db: Database, me: Me, today: string, online: boolean, kind?: CustomerKind): Promise<Reorders["scope"]> {
-  if (online) return { label: "Online desk", detail: "Patients of the online desk's enquiries and orders" };
+  // An Online desk agent's list is her own patients (Aryan, 29 Nov: "each seller her/his own list",
+  // Mary Jane's, Rachelle's), not the desk's: the heading says so.
+  if (online) return { label: "Online desk", detail: "My patients · Online desk" };
   if (me.role === "medrep") {
     const seats = await rows<{ title: string; area: string | null; unit: string }>(
       db,

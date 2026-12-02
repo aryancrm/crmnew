@@ -180,7 +180,6 @@ describe("a one-time password", () => {
 
     const change = (next: string) => post("/api/auth/password", { current: mine, next }, cookie);
     expect((await change(mine)).status).toBe(400);
-    expect((await change("the-old-company-one")).status).toBe(400);
     expect((await change("short")).status).toBe(400);
     expect((await change(OWN)).status).toBe(200);
     expect((await get("/api/messages", cookie)).status).toBe(200);
@@ -197,14 +196,15 @@ describe("a one-time password", () => {
     ).toEqual([{ change: true, pending: false }]);
   });
 
-  it("is what HR gives, and never to the CEO or the Admin", async () => {
+  it("is what the Admin gives (docs/PLAN.md 34); HR gives none", async () => {
     const hr = await signIn("helen");
-    const given = "given-by-hr-1";
-    const give = async (who: string) => post(`/api/hr/people/${await idOf(who)}/login`, { password: given }, hr);
-    expect((await give("admin")).status).toBe(403);
-    expect((await give("naresh")).status).toBe(403);
-    expect((await give("ryan")).status).toBe(200);
-    expect(((await (await login("ryan", given)).json()) as { me: Me }).me.mustChangePassword).toBe(true);
+    const admin = await signIn("admin");
+    expect((await post(`/api/hr/people/${await idOf("ryan")}/login`, { password: "given-by-hr-1" }, hr)).status).toBe(403);
+    expect((await post(`/api/org/people/${await idOf("ryan")}/password`, {}, hr)).status).toBe(403);
+    const given = await post(`/api/org/people/${await idOf("ryan")}/password`, {}, admin);
+    expect(given.status).toBe(200);
+    const { password } = (await given.json()) as { password: string };
+    expect(((await (await login("ryan", password)).json()) as { me: Me }).me.mustChangePassword).toBe(true);
   });
 
   it("is needed again by someone who left and is back; their old sessions stay dead", async () => {
@@ -303,9 +303,9 @@ describe("guessing", () => {
     expect(count(all, 429)).toBe(15);
   });
 
-  it("the company's old password is nobody's own", () => {
+  it("the company's old password may be chosen again (1 Dec)", () => {
     vi.stubEnv("JOIN_PASSWORD", "the-old-company-one");
-    expect(passwordProblem("the-old-company-one")).not.toBeNull();
+    expect(passwordProblem("the-old-company-one")).toBeNull();
     expect(passwordProblem(OWN)).toBeNull();
   });
 });

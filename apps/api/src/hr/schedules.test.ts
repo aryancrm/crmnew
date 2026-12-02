@@ -94,7 +94,7 @@ describe("work schedules", () => {
     expect((await send("naresh", "/api/hr/schedules", late)).status).toBe(403);
     expect((await send("daniel", "/api/hr/schedules", late)).status).toBe(403);
     expect((await send("helen", "/api/hr/schedules", late)).status).toBe(200);
-    expect((await send("admin", "/api/hr/schedules", { ...late, name: "late SHIFT" })).status).toBe(409);
+    expect((await send("helen", "/api/hr/schedules", { ...late, name: "late SHIFT" })).status).toBe(409);
     const added = (await read<HrSchedules>("helen", "/api/hr/schedules")).schedules.find((one) => one.name === "Late shift");
     expect(added).toMatchObject({ days: [1, 2, 3, 4, 5], start: "10:00", end: "19:00", isDefault: false, people: 0 });
   });

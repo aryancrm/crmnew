@@ -3,6 +3,7 @@
 // exact name HR confirms, each figure CRM − HR with any ₱0.01 flagged, people on one side only;
 // each file, mapping, confirmation and comparison kept. HR works; the CEO reads; nobody else.
 
+import { approveAllPay } from "./approve-pay.testing";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
@@ -109,6 +110,7 @@ beforeAll(async () => {
     expect(
       (await send("helen", `/api/hr/people/${ids[name]}`, { salary, employeeCode: code }, "PATCH")).status,
     ).toBe(200);
+  await approveAllPay(app, cookies.naresh as string);
   slips = (await read<PayrollMonth>("helen", `/api/hr/payroll/${past}`)).slips;
 });
 

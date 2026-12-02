@@ -14,21 +14,28 @@ import type { Runner } from "../inventory/service";
 import { logEvent, peso } from "../orders/events";
 import { settleOrderPoints } from "../points/service";
 import type { CustomerCredit, Me } from "../types";
-import { FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
+import { letGoSql } from "./dues";
+import { completedLine, FINANCE_READ_ROLES, FINANCE_ROLES } from "./rules";
 
 /** Every credit's source with what is left, for some customers (aliases: none outside). */
 const sourcesSql = (customers: SQL) => sql`
   select d.customer_id::int as "customerId", 'zoho' as kind, d.id::int as id, d.number, to_char(d.doc_date, 'YYYY-MM-DD') as day,
-    round(d.balance * d.fx_rate)::int as amount,
-    (round(d.balance * d.fx_rate) - coalesce((select sum(p.amount) from payment p where p.active and p.credit_doc_id = d.id), 0))::int as left
+    round(d.balance * d.fx_rate)::float8 as amount,
+    (round(d.balance * d.fx_rate) - coalesce((select sum(p.amount) from payment p where p.active and p.credit_doc_id = d.id), 0))::float8 as left
   from book_doc d
   where d.kind in ('credit_note', 'customer_payment') and d.balance > 0 and d.status not in ('void', 'draft')
     and d.voided_at is null and d.customer_id in (${customers})
   union all
-  select i.customer_id::int, 'kept', r.id::int, i.code, to_char(r.refunded_on, 'YYYY-MM-DD'), r.amount::int,
-    (r.amount - coalesce((select sum(p.amount) from payment p where p.active and p.credit_refund_id = r.id), 0))::int
+  select i.customer_id::int, 'kept', r.id::int, i.code, to_char(r.refunded_on, 'YYYY-MM-DD'), r.amount::float8,
+    (r.amount - coalesce((select sum(p.amount) from payment p where p.active and p.credit_refund_id = r.id), 0))::float8
   from refund r join invoice i on i.id = r.invoice_id
   where r.method = 'credit' and i.customer_id in (${customers})`;
+
+/** Money kept as the customer's credit (a refund `r` of method "credit"): the invoices it was used on
+ *  since, "2MG-SI-000059" (null when not used yet, or for money given back). Every screen that names a
+ *  credit kept says where it went (29 Nov, R6: "Kept as credit", and "used on <invoice>"). */
+export const keptUsedOnSql = sql`(select string_agg(distinct ui.code, ', ' order by ui.code) from payment up join invoice ui on ui.id = up.invoice_id
+  where up.active and up.credit_refund_id = r.id)`;
 
 /** What a customer's credit holds now, source by source (oldest first). */
 export async function customerCredit(db: Runner, customerId: number): Promise<CustomerCredit> {
@@ -72,7 +79,7 @@ export async function useCredit(
     }>(
       tx,
       sql`select id::int as id, code, order_id::int as "orderId", customer_id::int as "customerId",
-          (total - paid)::int as owed, status from invoice where id = ${invoiceId} for update`,
+          (total - paid)::float8 as owed, status from invoice where id = ${invoiceId} for update`,
     );
     if (!invoice) throw new Refusal(404, "not_found", "That invoice doesn't exist.");
     if (invoice.status !== "open" || invoice.owed <= 0)
@@ -102,7 +109,7 @@ export async function useCredit(
     const [after] = await rows<{ left: number }>(
       tx,
       sql`update invoice set paid = paid + ${input.amount}, status = case when paid + ${input.amount} >= total then 'paid' else 'open' end
-        where id = ${invoice.id} returning (total - paid)::int as left`,
+        where id = ${invoice.id} returning (total - paid)::float8 as left`,
     );
     const left = after?.left ?? 0;
     await logEvent(
@@ -114,12 +121,13 @@ export async function useCredit(
       left > 0 ? null : "paid",
     );
     if (left === 0) {
-      const [order] = await rows<{ status: string }>(
+      // Complete, in the one words (paid in full, or settled when a letter's rest was let go).
+      const [order] = await rows<{ status: string; letGo: number }>(
         tx,
-        sql`select status from sales_order where id = ${invoice.orderId}`,
+        sql`select o.status, ${letGoSql}::int as "letGo" from invoice i join sales_order o on o.id = i.order_id where i.id = ${invoice.id}`,
       );
       if (order?.status === "completed")
-        await logEvent(tx, invoice.orderId, me, "status", "Completed: delivered and paid.", "completed");
+        await logEvent(tx, invoice.orderId, me, "status", completedLine(order.letGo), "completed");
     }
     await settleOrderPoints(tx, invoice.orderId);
   });
@@ -131,7 +139,7 @@ export async function releaseCredit(tx: Runner, me: Me, invoiceId: number): Prom
     tx,
     sql`update payment set active = false, removed_reason = 'The invoice was cancelled: the credit goes back to the customer',
         removed_by = ${me.id}, removed_at = now()
-      where invoice_id = ${invoiceId} and active and method = 'credit' returning amount::int as amount`,
+      where invoice_id = ${invoiceId} and active and method = 'credit' returning amount::float8 as amount`,
   );
   const total = back.reduce((sum, one) => sum + one.amount, 0);
   if (total > 0)
@@ -149,7 +157,7 @@ export async function creditBack(tx: Runner, me: Me, invoiceId: number, amount: 
   if (amount <= 0) return 0;
   const used = await rows<{ id: number; amount: number }>(
     tx,
-    sql`select id::int as id, amount::int as amount from payment
+    sql`select id::int as id, amount::float8 as amount from payment
       where invoice_id = ${invoiceId} and active and method = 'credit' order by id desc for update`,
   );
   let left = amount;

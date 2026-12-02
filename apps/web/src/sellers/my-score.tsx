@@ -6,7 +6,7 @@
 import type { MyScore, ScoreCard } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Lock, MessageSquareWarning, Radio, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Ring } from "../team/charts";
@@ -28,7 +28,7 @@ export const toneOf = (percent: number | null) =>
 export function MonthPicker({ month, today, onChange }: { month: string; today: string; onChange: (month: string) => void }) {
   const latest = today.slice(0, 7);
   return (
-    <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+    <div className="inline-flex items-center gap-1">
       <button type="button" className="rounded-lg p-1.5 hover:bg-slate-100" onClick={() => onChange(shiftMonth(month, -1))} aria-label="Month before">
         <ChevronLeft className="size-4" />
       </button>
@@ -73,6 +73,12 @@ function listOf(recipe: string, key: string, month: string, person: string | nul
     if (key === "nbd" || key === "crr") return "/rx/business";
     if (key === "pap") return "/pap";
     if (key === "ccf") return "/rx/doctors";
+  }
+  // PAP's own card (29 Nov: her own work as counts): her cases and their letters on PAP cases, the
+  // letter orders and their claims on her Guarantee letters.
+  if (recipe === "pap" && mine) {
+    if (key === "cases" || key === "pap") return "/pap";
+    if (key === "orders" || key === "claims" || key === "paid") return "/finance/gl";
   }
   return null;
 }
@@ -164,7 +170,7 @@ export function MyScorePage() {
   const hq = hqOfSeat({ lead, area: data.area ? { name: data.area } : null, person: { name: data.name } });
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title={data.mine ? "My score" : withHq(hq, data.name)}
         // The card's name once when it is the seat's own ("TAFT · Rx CHC · Rx CHC Play Book", 28 Nov).
@@ -224,22 +230,86 @@ export function MyScorePage() {
   );
 }
 
+/** The score as a circle of thin lines (Aryan, 27 Nov, after the tiles' lines): 60 short lines
+ *  round the circle, the share reached drawn longer in the score's colour, the rest short and grey. */
+export function TickRing({
+  share,
+  color,
+  size,
+  track = "#dbe2ea",
+  children,
+}: {
+  share: number | null;
+  color: string;
+  size: number;
+  /** The short lines' colour (a soft white on a coloured tile). */
+  track?: string;
+  children: ReactNode;
+}) {
+  const ticks = 60;
+  const lit = Math.round(Math.max(0, Math.min(1, share ?? 0)) * ticks);
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+        {Array.from({ length: ticks }, (_, i) => {
+          const on = i < lit;
+          const angle = (i / ticks) * 2 * Math.PI - Math.PI / 2;
+          const outer = 48;
+          const inner = on ? 38 : 42;
+          return (
+            <line
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed circle of lines
+              key={i}
+              x1={50 + inner * Math.cos(angle)}
+              y1={50 + inner * Math.sin(angle)}
+              x2={50 + outer * Math.cos(angle)}
+              y2={50 + outer * Math.sin(angle)}
+              stroke={on ? color : track}
+              strokeWidth={on ? 2.4 : 1.8}
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </svg>
+      <div className="absolute inset-0 grid place-items-center text-center">
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The score's picture in the portal's four colours, as My Orders' parcel (Aryan, 27 Nov): a target,
+ *  its rings blue, yellow and red, a green arrow in its centre. */
+function ScorePicture() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-16 shrink-0" aria-hidden="true">
+      <circle cx="22" cy="26" r="18" fill="#1d9fda" stroke="#111827" strokeWidth="1.5" />
+      <circle cx="22" cy="26" r="12" fill="#f5c400" stroke="#111827" strokeWidth="1.5" />
+      <circle cx="22" cy="26" r="6" fill="#e8505b" stroke="#111827" strokeWidth="1.5" />
+      <path d="M22 26L40 8" stroke="#111827" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M40 8l-1 6 5-1-4-5z" fill="#22b378" stroke="#111827" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M37 6l3 2-2 3-3-2z" fill="#22b378" stroke="#111827" strokeWidth="1.2" strokeLinejoin="round" />
+      <circle cx="22" cy="26" r="2" fill="#111827" />
+    </svg>
+  );
+}
+
 /** One card: its total in a ring, running or locked, any cap, then each KPI with its band; a KPI
  *  with a list of its own opens it. */
 function CardBlock({ card, onQuestion, person = null, mine = false }: { card: ScoreCard; onQuestion?: (kpi: string) => void; person?: string | null; mine?: boolean }) {
   return (
     <>
-      <section className={`${CARD} mb-4 flex flex-col gap-5 p-5 sm:flex-row sm:items-center`}>
-        <Ring share={card.max ? card.total / 100 : null} color={toneOf(card.percent)} size={112}>
-          <div className="text-center">
-            <div className="text-3xl font-bold text-slate-900 tabular-nums">{card.total}</div>
-            <div className="text-[11px] text-slate-500">of {card.max}</div>
-          </div>
-        </Ring>
-        <div className="min-w-0 flex-1 text-[13px] text-slate-600">
-          <div className="mb-1 flex flex-wrap items-center gap-2">
+      {/* The picture on the left, the words in the middle, the ring on the right (Aryan, 27 Nov). */}
+      {/* A soft gradient through the five colours (Aryan, 27 Nov), light enough for the black words. */}
+      <section
+        className={`${CARD} mb-4 grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 sm:rounded-none! bg-[linear-gradient(100deg,#dbeafe_0%,#fef9c3_25%,#fee2e2_50%,#dcfce7_75%,#ffedd5_100%)] p-4 sm:flex sm:flex-row sm:gap-5 sm:p-5`}
+      >
+        {/* On a phone: the picture and the ring side by side on top, the words across below them. */}
+        <ScorePicture />
+        <div className="col-span-2 row-start-2 min-w-0 flex-1 text-sm leading-relaxed text-slate-900 sm:text-[15px]">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             {card.live ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11.5px] font-semibold text-sky-800">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#1d9fda] px-2.5 py-0.5 text-[11.5px] font-semibold text-white">
                 <Radio className="size-3" /> Running, to {card.upTo.slice(8)} {monthLabel(card.month).split(" ")[0]}
               </span>
             ) : (
@@ -257,9 +327,18 @@ function CardBlock({ card, onQuestion, person = null, mine = false }: { card: Sc
               <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11.5px] font-semibold text-amber-800">Interim weights</span>
             )}
           </div>
-          {card.max < 100 && <div>KPIs with nothing to measure are left out: {card.max} points were in play.</div>}
-          {card.live && <div>It locks on the 1st; no one changes it by hand after that.</div>}
-          {!card.live && !card.lockedOn && <div>Worked out from the figures as they stand; it is kept once the month is locked.</div>}
+          {/* The two sentences run on as one line (Aryan, 27 Nov). */}
+          <p>
+            {card.max < 100 && <>KPIs with nothing to measure are left out: {card.max} points were in play. </>}
+            {card.live && "It locks on the 1st; no one changes it by hand after that."}
+            {!card.live && !card.lockedOn && "Worked out from the figures as they stand; it is kept once the month is locked."}
+          </p>
+        </div>
+        <div className="col-start-2 row-start-1">
+          <TickRing share={card.max ? card.total / 100 : null} color={toneOf(card.percent)} size={100}>
+            <div className="text-[30px] leading-none font-medium tracking-tight text-slate-900 tabular-nums">{card.total}</div>
+            <div className="mt-0.5 text-[10.5px] font-medium text-slate-500">of {card.max}</div>
+          </TickRing>
         </div>
       </section>
       <section className={`${CARD} mb-4 divide-y divide-slate-100`}>

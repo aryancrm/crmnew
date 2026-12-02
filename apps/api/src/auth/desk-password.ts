@@ -27,10 +27,10 @@ export async function deskPasswordState(db: Runner): Promise<DeskPasswordState> 
   return row?.on ? { on: true, savedAt: row.savedAt, savedBy: row.savedBy } : { on: false, savedAt: null, savedBy: null };
 }
 
-/** The Admin or the CEO sets the desks' password (null: none, the desk screens closed). Every desk
+/** The Admin sets the desks' password (PLAN 35: no longer the CEO) (null: none, the desk screens closed). Every desk
  *  screen open now signs out: the next one opens with the new password. */
 export async function saveDeskPassword(db: Database, me: Me, password: string | null): Promise<void> {
-  allow(me, ["admin", "ceo"], "set the desks' password");
+  allow(me, ["admin"], "set the desks' password");
   if (password !== null) {
     if (password.length < 8) throw new Refusal(400, "invalid", "Use at least 8 characters.", "password");
     if (password.length > 200) throw new Refusal(400, "invalid", "Use at most 200 characters.", "password");

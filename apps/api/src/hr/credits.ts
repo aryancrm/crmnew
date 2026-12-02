@@ -8,7 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, Refusal, lookingOnly, privateShut } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean } from "../inventory/service";
 import type { LeaveCredits, Me, VlConversion } from "../types";
@@ -27,7 +27,7 @@ async function personOf(db: Database, personId: number) {
   const [found] = await rows<{ id: number; name: string }>(
     db,
     sql`select p.id::int as id, p.name from person p join employee e on e.person_id = p.id
-      where p.id = ${personId} and p.role <> 'admin'`,
+      where p.id = ${personId} and p.role not in ('admin', 'ceo')`,
   );
   if (!found) throw new Refusal(404, "not_found", "No such person.");
   return found;
@@ -44,7 +44,7 @@ export async function leaveCredits(
   const person = await personOf(db, personId);
   const year = yearOf(askedYear);
   const classification = await classificationOf(db, personId);
-  const adjust = HR_WRITE_ROLES.includes(me.role) && !me.viewedBy;
+  const adjust = HR_WRITE_ROLES.includes(me.role) && !lookingOnly(me);
   const [balances, lines, second, approvers] = await Promise.all([
     balancesOf(db, personId, year, classification),
     creditLines(db, personId, year),
@@ -83,7 +83,7 @@ export async function addCredit(
   input: { year?: number | null; kind: "vl" | "sl"; days: number; reason?: string | null },
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "adjust leave credits");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (input.kind !== "vl" && input.kind !== "sl")
     throw new Refusal(400, "invalid", "Pick vacation or sick leave.", "kind");
   const halves = halfDaysOf(input.days);
@@ -118,7 +118,7 @@ export async function reverseCredit(
   input: { reason?: string | null },
 ): Promise<{ id: number }> {
   allow(me, HR_WRITE_ROLES, "adjust leave credits");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const reason = clean(input.reason);
   if (!reason) throw new Refusal(400, "invalid", "Say why it is reversed.", "reason");
   return db.transaction(async (tx) => {
@@ -164,7 +164,7 @@ export async function setSecondApprover(
   secondId: number | null,
 ): Promise<void> {
   allow(me, HR_WRITE_ROLES, "name a second approver");
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   const person = await personOf(db, personId);
   let second: { id: number; name: string } | null = null;
   if (secondId !== null) {
@@ -208,8 +208,7 @@ export async function vlConversionReport(
   askedYear?: number | null,
 ): Promise<VlConversion> {
   allow(me, HR_ROLES, "read the year-end leave report");
-  if (me.viewedBy && me.viewedBy.role !== "ceo" && me.viewedBy.role !== "admin")
-    throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
+  if (privateShut(me)) throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
   const year = yearOf(askedYear);
   const people = await rows<{
     personId: number;
@@ -220,7 +219,7 @@ export async function vlConversionReport(
     db,
     sql`select p.id::int as "personId", p.name, e.classification, e.salary::int as salary
       from employee e join person p on p.id = e.person_id
-      where p.role <> 'admin' and (p.active or extract(year from e.left_on) = ${year})
+      where p.role not in ('admin', 'ceo') and (p.active or extract(year from e.left_on) = ${year})
         and (e.classification = 'regular'
           or exists (select 1 from leave_credit c where c.person_id = p.id and c.year = ${year} and c.kind = 'vl'))
       order by p.name`,

@@ -95,7 +95,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["jane", "sarla", "naresh", "fiona"]) {
+  for (const name of ["admin", "jane", "sarla", "naresh", "fiona"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -117,7 +117,7 @@ describe("a website", () => {
         })
       ).status,
     ).toBe(403);
-    const made = await post("naresh", "/api/channels/website", {
+    const made = await post("admin", "/api/channels/website", {
       name: "2MG website",
       site: "https://www.2mginc.com",
     });
@@ -125,7 +125,7 @@ describe("a website", () => {
     const body = (await made.json()) as { key: string; secret: string };
     expect(body.key).toBe("2mginc.com");
     secret = body.secret;
-    expect(JSON.stringify(await read<ChannelsData>("naresh", "/api/channels"))).not.toContain(
+    expect(JSON.stringify(await read<ChannelsData>("admin", "/api/channels"))).not.toContain(
       secret,
     );
     const [stored] = await rows<{ secret: string }>(
@@ -137,7 +137,7 @@ describe("a website", () => {
 
   it("keeps the secret a website already has, when the Admin pastes it (moving from the old CRM)", async () => {
     const old = "old-crm-shared-secret-0123456789abcdef";
-    const made = await post("naresh", "/api/channels/website", {
+    const made = await post("admin", "/api/channels/website", {
       name: "Caps & Pills",
       site: "capsandpills",
       secret: old,
@@ -149,7 +149,7 @@ describe("a website", () => {
     expect((await call("order.status_updated", { orderNumber: "CP-1", status: "pending" }, { site: "capsandpills", key: old })).status).not.toBe(401);
     // A short one is refused.
     expect(
-      (await post("naresh", "/api/channels/website", { name: "X", site: "x.test", secret: "short" })).status,
+      (await post("admin", "/api/channels/website", { name: "X", site: "x.test", secret: "short" })).status,
     ).toBe(400);
   });
 
@@ -360,7 +360,7 @@ describe("a website order", () => {
     const old = new Date(Date.now() - 4 * 86_400_000).toISOString();
     expect((await call("order.created", order("2MG-100030", { createdAt: old }))).status).toBe(200);
     expect(await caseOfRef("2MG-100030")).toBeNull();
-    const channels = await read<ChannelsData>("naresh", "/api/channels");
+    const channels = await read<ChannelsData>("admin", "/api/channels");
     const site = channels.channels.find((channel) => channel.kind === "website");
     expect(site?.website?.noCase.map((row) => row.ref)).toContain("2MG-100030");
     const webId = site?.website?.noCase.find((row) => row.ref === "2MG-100030")?.id;
@@ -479,7 +479,7 @@ describe("the stock link (the old CRM's catalogue push)", () => {
     // Off until the Admin sets the website's catalogue address.
     expect((await pushCatalog(db, id)).off).toBe(true);
     expect(
-      (await post("naresh", `/api/channels/${id}/catalog`, { url: "https://www.2mginc.com/api/crm/catalog" })).status,
+      (await post("admin", `/api/channels/${id}/catalog`, { url: "https://www.2mginc.com/api/crm/catalog" })).status,
     ).toBe(200);
     answer = { status: 200, json: { ok: true, kept: 1, shown: 1 } };
     const first = await pushCatalog(db, id);

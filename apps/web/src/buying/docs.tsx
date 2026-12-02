@@ -6,13 +6,14 @@
 
 import type { BookDoc, BookKind } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ban, Plus, Trash2, Wallet } from "lucide-react";
+import { Ban, Plus, Trash2, TriangleAlert, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { LEDGER_ROLES } from "../books/kinds";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { useChoices, useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import {
@@ -57,6 +58,14 @@ const VIEW_WORD: Record<string, string> = {
   closed: "Used",
   received: "Received",
 };
+/** A bills' tab with nothing in it says so in its own words (29 Nov, R6). */
+const NO_BILLS: Record<string, [string, string]> = {
+  open: ["Nothing to pay.", "Every bill is paid. A bill shows here as soon as one comes in with money to pay."],
+  overdue: ["No bill is overdue.", "A bill shows here once its due day has passed with money still to pay."],
+  partially_paid: ["No bill is part paid.", "A bill shows here once part of it is paid."],
+  paid: ["No bill is paid yet.", "A bill shows here once it is paid in full."],
+  void: ["No bill is void.", "A bill made void stays here, its money no longer counted."],
+};
 
 export function DocListPage({ kind }: { kind: DocKind }) {
   const [params, setParams] = useSearchParams();
@@ -65,15 +74,35 @@ export function DocListPage({ kind }: { kind: DocKind }) {
   const view = params.get("view") ?? "all";
   const q = params.get("q") ?? "";
   const page = Number(params.get("page")) || 1;
-  const query = useBookList(kind, { view: view === "all" ? undefined : view, q, page, perPage: 50 });
+  // Bills to pay (Finance's menu, ?view=open) are every bill with money still to pay, part paid and
+  // overdue ones too: the very bills the CEO's "Supplier bills unpaid" counts (29 Nov, R6: the list
+  // held the open ones only, and every bill, a paid one too, when none was open).
+  const asked = kind === "bill" && view === "open" ? "unpaid" : view;
+  const query = useBookList(kind, { view: asked === "all" ? undefined : asked, q, page, perPage: 50 });
   const all = useBookList(kind, { perPage: 10 }).data;
+  // The tabs, each with the count of what it lists; a bill's To pay is every bill still to pay, so the
+  // open ones (nothing paid, not overdue) have no tab of their own beside it.
+  const tabs = all
+    ? [
+        { key: "all", label: "All", count: all.total },
+        ...all.views
+          .filter((one) => one.key !== "all" && !(kind === "bill" && one.key === "open"))
+          .map((one) =>
+            kind === "bill" && one.key === "unpaid"
+              ? { key: "open", label: VIEW_WORD.open as string, count: one.count }
+              : { key: one.key, label: VIEW_WORD[one.key] ?? one.key.replace(/_/g, " "), count: one.count },
+          ),
+      ]
+    : [];
   const set = (next: Record<string, string | undefined>) => {
     const out = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) value ? out.set(key, value) : out.delete(key);
     setParams(out, { replace: true });
   };
   const data = query.data;
-  const word = LIST[kind];
+  // Opened on the bills to pay (Finance's menu, "Bills to pay"), the page says so (29 Nov, Finance
+  // rebuilt: the menu's word is the page's title); its other tabs are the bills by their state.
+  const word = kind === "bill" && view === "open" ? { ...LIST.bill, title: "Bills to pay" } : LIST[kind];
   // Finance, the CEO and the Admin make a bill on Books' own form, the one with the BIR part (the
   // supplier's origin, VAT, tax code and 2307; Aryan, 27 Nov). Inventory keeps this one.
   const role = useMe().data?.role;
@@ -103,20 +132,29 @@ export function DocListPage({ kind }: { kind: DocKind }) {
           </>
         }
       >
-        {all && all.views.filter((one) => one.key !== "all").length > 1 && (
+        {tabs.length > 2 && (
           <Tabs
             value={view}
             onChange={(key) => set({ view: key === "all" ? undefined : key, page: undefined })}
-            tabs={[{ key: "all", label: "All", count: all.total }, ...all.views.filter((one) => one.key !== "all").map((one) => ({ key: one.key, label: VIEW_WORD[one.key] ?? one.key.replace(/_/g, " "), count: one.count }))]}
+            tabs={tabs}
           />
         )}
       </PageHead>
       <div className="flex">
         <SearchBox value={q} onChange={(text) => set({ q: text || undefined, page: undefined })} placeholder={word.search} />
       </div>
+      {/* What the bills listed still have to be paid, the CEO's "Supplier bills unpaid" figure on Bills
+          to pay (29 Nov, R6). */}
+      {kind === "bill" && data && data.owed !== undefined && data.total > 0 && ["open", "overdue", "partially_paid"].includes(view) && (
+        <p className="text-[13.5px] text-slate-600">
+          <span className="font-semibold text-rose-700 tabular-nums">{money(data.owed)}</span> still to pay on {count(data.total)}{" "}
+          {data.total === 1 ? "bill" : "bills"}
+          {q ? " found" : ""}
+        </p>
+      )}
       <PageState query={query} what={word.title.toLowerCase()} />
       {data && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className={TABLE}>
               <thead>
@@ -169,6 +207,8 @@ export function DocListPage({ kind }: { kind: DocKind }) {
                     <td colSpan={7}>
                       {q ? (
                         <NoResults title="Nothing here.">Nothing matches that search. Try other words.</NoResults>
+                      ) : kind === "bill" && NO_BILLS[view] ? (
+                        <EmptyState title={(NO_BILLS[view] as [string, string])[0]}>{(NO_BILLS[view] as [string, string])[1]}</EmptyState>
                       ) : (
                         <EmptyState title="Nothing here.">{word.title} show here as soon as there are any.</EmptyState>
                       )}
@@ -244,21 +284,29 @@ export function DocPage({ kind }: { kind: DocKind }) {
         }
       />
       {landedOn && (
-        <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[13.5px] text-violet-900">
-          Landed cost on{" "}
-          <Link to={`/purchases/orders?q=${encodeURIComponent(landedOn)}`} className="font-semibold underline">
-            {landedOn}
-          </Link>
-          : shared over its goods by value, each piece on the shelf costs more. Kept in Inventory Asset, it reaches Cost of Goods Sold as they sell.
-        </div>
+        <Notice
+          icon={Wallet}
+          title={
+            <>
+              Landed cost on{" "}
+              <Link to={`/purchases/orders?q=${encodeURIComponent(landedOn)}`} className="font-semibold underline">
+                {landedOn}
+              </Link>
+            </>
+          }
+        >
+          shared over its goods by value, each piece on the shelf costs more. Kept in Inventory Asset, it reaches Cost of Goods Sold as they sell.
+        </Notice>
       )}
       {doc.status === "void" && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-[13.5px] text-slate-700">Void: it stays here, its money no longer counts.</div>
+        <Notice icon={Ban} title="Void">
+          it stays here, its money no longer counts.
+        </Notice>
       )}
       {box === "apply" && <ApplyBox doc={doc} kind={kind as "vendor_payment" | "vendor_credit"} today={today} onDone={() => setBox(null)} />}
       {box === "void" && <VoidPanel doc={doc} kind={kind} onDone={() => setBox(null)} />}
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
         <Fact label="Date">{when(doc.date, today)}</Fact>
         {kind === "bill" && <Fact label="Due">{when(doc.dueDate, today)}</Fact>}
         {kind === "bill" && <Fact label="Pays">{doc.paymentTerms}</Fact>}
@@ -338,7 +386,7 @@ export function DocPage({ kind }: { kind: DocKind }) {
         <div className="flex flex-col gap-4">
           <Box title="Linked">
             {doc.linkedDocs.length === 0 ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing linked.">
+              <EmptyState small title="Nothing linked.">
                 Documents tied to this one show here.
               </EmptyState>
             ) : (
@@ -384,7 +432,7 @@ function BillPicker({ bills, amounts, setAmounts, error, today }: { bills: Retur
   if (!bills.length)
     return (
       <div className="rounded-xl border border-dashed border-slate-200">
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No unpaid bill for this vendor.">
+        <EmptyState small title="No unpaid bill for this vendor.">
           Their bills with money still owed show here.
         </EmptyState>
       </div>
@@ -634,7 +682,7 @@ export function NewBillOrCredit({ kind }: { kind: "bill" | "vendor_credit" }) {
   const pesos = Math.round(toLines(lines).reduce((sum, line) => sum + Math.round(line.qty * line.rate * 100), 0) * (currency === "PHP" ? 1 : Number(form.fxRate) || 0));
   const tooBig = Boolean(bill && order && order.worth > 0 && pesos > order.worth);
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead
         title={bill ? (landedOn ? "Extra cost on goods" : "New bill") : "New vendor credit"}
         sub={
@@ -716,9 +764,16 @@ export function NewBillOrCredit({ kind }: { kind: "bill" | "vendor_credit" }) {
         </label>
       </section>
       {tooBig && order && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
-          This extra cost ({money(pesos)}) is more than the goods on {order.number} cost ({money(order.worth)}). Check the amount before saving.
-        </div>
+        <Notice
+          icon={TriangleAlert}
+          title={
+            <>
+              This extra cost ({money(pesos)}) is more than the goods on {order.number} cost ({money(order.worth)}).
+            </>
+          }
+        >
+          Check the amount before saving.
+        </Notice>
       )}
       <Problem message={action.general(["supplierId", "number", "dueDate", "fxRate", "landedOn"])} />
       <div className="sticky bottom-2 z-10 flex justify-end gap-2 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.35)] backdrop-blur">
@@ -779,7 +834,7 @@ export function NewVendorPayment() {
   const used = bills.reduce((sum, bill) => sum + Math.round((Number(picked[bill.id]) || 0) * 100), 0);
   const paid = form.amount ? Math.round(Number(form.amount) * 100) : used;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead title="Record a payment to a vendor" sub="What was paid, from which account, and on which of their bills" actions={<ZohoLink to="/books/paymentsmade/new" />} />
       <section className={CARD}>
         <div className="grid gap-4 sm:grid-cols-2">

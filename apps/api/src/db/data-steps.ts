@@ -1,0 +1,112 @@
+// One-time data steps (Aryan, 29 Nov: "whatever changes on local must be done on live"). A change to
+// the data itself, as the old organisation chart's removal, runs here once on every server when the
+// update goes out (companies/start.ts readyCompany, after the migrations), so the live servers get
+// what the local copy got, with no one doing anything by hand on one server only.
+//
+// Each step must look first and be safe to run again (a server that already has it changes nothing).
+// Its outcome is kept in data_step: "done" (never run again), or "failed: why" with its lines (tried
+// again at the next start, after the cause is put right); a failed step never stops the server.
+
+import { sql } from "drizzle-orm";
+import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
+import { hqPhase1 } from "../org/hq-phase1";
+import { followMap } from "../places/follow";
+import { type Database, rows } from "./index";
+
+export type DataStep = { name: string; run: (db: Database, say: (line: string) => void) => Promise<unknown> };
+
+/** In the order they are run. Never rename a step that has run anywhere: its name is its record. */
+export const DATA_STEPS: DataStep[] = [
+  {
+    // Phase 1 of Headquarters (PLAN 256): the old chart's boxes (Uro & Onco Care, Onco-Hema Division,
+    // Blood & Bone Care, MD Telesales Oncology, B2C Sales Coaching) deleted, each Rx seat straight
+    // under its channel with its HQ, and the six people who got no seat deleted (Aryan, 29 Nov: "yes,
+    // remove them" on live too). Done on the local copy on 28 Nov: there it finds nothing to do.
+    name: "2026-11-28 hq-phase1",
+    run: (db, say) => hqPhase1(db, { apply: true, say }),
+  },
+  {
+    // Doctors and hospitals follow the map (Aryan, 30 Nov: "yes, follow the map"; migration 0186):
+    // once, every doctor and hospital whose town lies in a territory split before this goes to that
+    // territory's HQ, as a split from now on moves them; kept in each move's history as the CEO's.
+    name: "2026-11-30 follow-the-map",
+    run: async (db, say) => {
+      const [by] = await rows<{ id: number }>(
+        db,
+        sql`select id::int as id from person where active and role in ('ceo', 'admin') order by role = 'ceo' desc, id limit 1`,
+      );
+      if (!by) return say("Nobody to record the moves as: nothing done.");
+      const moved = await db.transaction((tx) => followMap(tx, by.id));
+      say(`${moved} ${moved === 1 ? "doctor or hospital" : "doctors and hospitals"} moved to their territory's HQ.`);
+    },
+  },
+  {
+    // The places the CEO gave on 30 Nov (Aryan: "give Vanessa's and Javed's businesses their areas"),
+    // made on the local CRM: every region to the Hospital Division; Tarlac, the Metro Manila cities,
+    // the Cebu cities and Davao City to the Prescription Business (the narrowest wins). Only where
+    // nothing is given yet, so a CRM where the CEO has started giving keeps his own.
+    name: "2026-12-01 places-given",
+    run: async (db, say) => {
+      const [open] = await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant where ended_at is null`);
+      if ((open?.n ?? 0) > 0) return say("Places are given here already: nothing changed.");
+      const [by] = await rows<{ id: number }>(db, sql`select id::int as id from person where active and role = 'ceo' order by id limit 1`);
+      const units = await rows<{ id: number; name: string }>(
+        db,
+        sql`select id::int as id, name from org_unit where active and kind = 'business' and name in ('Hospital Division', 'Prescription Business')`,
+      );
+      const hospital = units.find((one) => one.name === "Hospital Division");
+      const rx = units.find((one) => one.name === "Prescription Business");
+      if (!by || !hospital || !rx) return say("No CEO, or no Hospital Division / Prescription Business here: nothing changed.");
+      const regions = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "16", "17", "18", "19"].map((two) => `${two}00000000`);
+      const rxPlaces = ["0306900000", "1380300000", "1380500000", "1380600000", "1381200000", "1381300000", "1381400000", "1381500000", "0730600000", "0731100000", "0731300000", "1130700000"];
+      await db.transaction(async (tx) => {
+        for (const code of regions) await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${hospital.id}, ${by.id})`);
+        for (const code of rxPlaces) await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${rx.id}, ${by.id})`);
+        await followMap(tx, by.id);
+      });
+      say(`${regions.length} regions given to the Hospital Division, ${rxPlaces.length} places to the Prescription Business.`);
+    },
+  },
+  {
+    // Demo data for the boss's walkthrough (Aryan, 1 Dec: "fill dummy data so it looks full … then
+    // put it live"): the 2MG company only, only while it has no orders (demo/ceo-demo.ts).
+    name: "2026-12-01 demo-for-the-ceo",
+    run: (db, say) => ceoDemo(db, say),
+  },
+  {
+    // The people's own December targets too (My KPIs said "No target set"): November's where none
+    // is set, as the seats' were in the step above.
+    name: "2026-12-01 december-person-targets",
+    run: (db, say) => carryPersonTargets(db, say),
+  },
+  {
+    // Live's 2MG had a few try-out orders, so the demo step above made nothing there: the demo
+    // beside them (Aryan, 1 Dec: "put it live"), only where no demo is yet (local has it already).
+    name: "2026-12-01 demo-for-the-ceo beside orders",
+    run: (db, say) => ceoDemo(db, say, { besideOrders: true }),
+  },
+];
+
+/** Runs every step this database hasn't done; says what each did. */
+export async function runDataSteps(db: Database, say: (line: string) => void, steps: DataStep[] = DATA_STEPS): Promise<void> {
+  const done = new Set(
+    (await rows<{ name: string }>(db, sql`select name from data_step where outcome = 'done'`)).map((one) => one.name),
+  );
+  for (const step of steps) {
+    if (done.has(step.name)) continue;
+    const lines: string[] = [];
+    const tell = (line: string) => lines.push(line);
+    let outcome = "done";
+    try {
+      await step.run(db, tell);
+    } catch (error) {
+      outcome = `failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500);
+    }
+    await db.execute(
+      sql`insert into data_step (name, outcome, log, ran_at) values (${step.name}, ${outcome}, ${lines.join("\n")}, now())
+        on conflict (name) do update set outcome = excluded.outcome, log = excluded.log, ran_at = now()`,
+    );
+    say(`data step ${step.name}: ${outcome}${lines.length ? ` (${lines.length} change${lines.length === 1 ? "" : "s"})` : ""}`);
+    for (const line of lines.slice(0, 60)) say(`  ${line}`);
+  }
+}

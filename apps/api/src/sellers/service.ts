@@ -5,6 +5,7 @@
 
 import { areasUnder, peopleUnder, seatsUnder } from "../org/scope";
 import { type SQL, sql } from "drizzle-orm";
+import { NOT_CASH } from "../finance/rules";
 import { reorders } from "../customers/reorders";
 import { type Database, rows } from "../db/index";
 import { glWaitingSql, notDueSql } from "../finance/dues";
@@ -268,13 +269,13 @@ export async function collections(
   // The agencies' money in the total, the same figure as Javed's Guarantee letters card.
   const agency = await agencyMoney(db, whose);
   const flag = (age: number): Collections["rows"][number]["flag"] => (age >= 90 ? "d90" : age >= 75 ? "d75" : age >= 60 ? "d60" : "ok");
-  // A guarantee letter's money in words (29 Nov, the walk: Javed's "Biggest owers" listed a GL
-  // patient's ₱216 as his debt, while the patient's own page says he owes nothing): whose money it is.
+  // How it is paid when it is a guarantee letter: one payment way like the others, named as the
+  // others are ("Guarantee letter · PCSO"; Aryan, 29 Nov: "it is just one way", not a sentence apart).
   const agencyWord = (agency: string | null) => (agency ? (AGENCY_SHORT[agency.toLowerCase()] ?? agency) : null);
   const glNote = (owed: number, glOwed: number, agency: string | null) => {
     if (glOwed <= 0) return null;
-    const whose = agencyWord(agency) ? `${agencyWord(agency)}'s guarantee letter` : "a guarantee letter";
-    return glOwed >= owed ? `The agency pays: ${whose}` : `₱${Math.round(glOwed / 100).toLocaleString("en-PH")} of it the agency pays: ${whose}`;
+    const way = agencyWord(agency) ? `Guarantee letter · ${agencyWord(agency)}` : "Guarantee letter";
+    return glOwed >= owed ? way : `₱${Math.round(glOwed / 100).toLocaleString("en-PH")} of it: ${way}`;
   };
   const withFlags = found.map(({ area, pastDue: _pastDue, glOwed, glAgency, ...row }) => ({
     ...row,
@@ -333,7 +334,10 @@ async function actualsOf(db: Database, personIds: number[], day: string) {
         (select count(*) from invoice i join sales_order o on o.id = i.order_id
           where (o.medrep_id = p.id or o.raised_by = p.id) and i.status <> 'cancelled' and i.issued_on = ${day}::date)::int as invoices,
         (coalesce((select sum(pm.amount) from payment pm join invoice i on i.id = pm.invoice_id join sales_order o on o.id = i.order_id
-          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date), 0)
+          -- Money that came in only, as Money received's "Money in" (29 Nov, R6): never a payment taken off,
+          -- nor points, tax withheld, a customer's credit used or a rest let go.
+          where (o.medrep_id = p.id or o.raised_by = p.id) and pm.paid_on = ${day}::date and pm.active
+            and pm.method not in (${sql.join(NOT_CASH.map((one) => sql`${one}`), sql`, `)})), 0)
           -- And what was taken here on Zoho's unpaid invoices of the customers of the seller's areas.
           + coalesce((select sum(k.amount) from book_doc r join book_link k on k.from_doc = r.id join book_doc i on i.id = k.to_doc and i.kind = 'invoice'
               join customer c on c.id = i.customer_id

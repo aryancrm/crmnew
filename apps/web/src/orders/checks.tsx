@@ -5,6 +5,62 @@
 // needs a look, grey when it is only for information; the full words are on hover.
 
 import type { CustomerKind, OrderFinding, PaperKind } from "@2mg/api/types";
+import { count, dayLabel, peso } from "../ui";
+
+/** The papers a buyer is checked by, in a word each: a patient's prescription and ID (and the
+ *  senior / PWD ID or the agency's letter when the order's road asks for it), a business's PO when
+ *  it came with one, a prescription Division's prescription. */
+const PAPER_WORD: Partial<Record<PaperKind, string>> = {
+  prescription: "Prescription",
+  valid_id: "ID",
+  senior_id: "Senior / PWD ID",
+  gl: "Guarantee letter",
+  po: "Their PO",
+  med_cert: "Medical certificate",
+};
+/** The papers an order needs, in those words ("Prescription · ID"); the slip and the receipt are
+ *  Finance's and Dispatch's. */
+export const paperWordsOf = (needed: { kind: PaperKind; label: string }[]): string =>
+  needed
+    .filter((row) => row.kind !== "payment_proof" && row.kind !== "dr")
+    .map((row) => PAPER_WORD[row.kind] ?? row.label)
+    .join(" · ");
+
+/** What "Customer & papers" checks of the customer, said for who they are (Aryan, 29 Nov: "a customer
+ *  doesn't have a licence"): a patient what they owe; a doctor his PRC licence; a hospital, drugstore
+ *  or business its licence and BIR papers; then what they owe. The order's page and the cards both
+ *  say it this way. */
+export function customerWordsOf(facts: {
+  /** A patient's own order, or one for a patient through a hospital or a doctor. */
+  patient: boolean;
+  kind: CustomerKind;
+  licenceNo: string | null;
+  licenceExpires: string | null;
+  /** Their BIR 2303 on file (the order's or their own). */
+  bir: boolean;
+  /** What they owed before this order (centavos). */
+  owed: number;
+}): string {
+  const owes = facts.owed > 0 ? `owes ${peso(facts.owed)}, nothing overdue` : "owes nothing";
+  if (facts.patient) return owes;
+  if (facts.kind === "doctor") return `${facts.licenceNo ? "PRC licence" : "No PRC licence on file"} · ${owes}`;
+  return [
+    facts.licenceExpires
+      ? `Licence till ${dayLabel(facts.licenceExpires)}`
+      : facts.licenceNo
+        ? "Licence on file"
+        : "No licence on file",
+    facts.bir ? "BIR papers" : "No BIR papers",
+    owes,
+  ].join(" · ");
+}
+
+/** "Medicines & price" when fine: how many medicines, at the list price or not, and the total. */
+export function priceWordsOf(items: { qty: number; listPrice: number; unitPrice: number; free: boolean }[], total: number): string {
+  const paid = items.filter((item) => !item.free);
+  const atList = paid.every((item) => item.unitPrice >= item.listPrice);
+  return `${count(paid.length)} ${paid.length === 1 ? "medicine" : "medicines"}${atList ? " at list price" : ""} · ${peso(total)}`;
+}
 
 /** The paper each kind of buyer sends with an order. */
 const PAPER_FOR: Partial<Record<CustomerKind, { kind: PaperKind; label: string }>> = {
@@ -157,7 +213,8 @@ export function checksOf(card: {
       "customer",
       ["customer", "licence", "owes", "credit"],
       "Customer OK",
-      "Checked customer, licence in date, nothing overdue",
+      // Never a licence for a patient (Aryan, 29 Nov).
+      patient ? "Checked customer, nothing overdue" : "Checked customer, licence in date, nothing overdue",
     ),
   );
   return out;

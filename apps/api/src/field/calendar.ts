@@ -8,7 +8,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -143,7 +143,7 @@ export async function tellWhere(
   me: Me,
   input: { place: string; accuracy?: number | null },
 ): Promise<{ kept: boolean }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy) return { kept: false };
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me)) return { kept: false };
   const place = input.place.trim();
   if (!PLACE.test(place)) throw new Refusal(400, "invalid", "That isn't a place.", "place");
   const [running] = await rows<{ id: number }>(

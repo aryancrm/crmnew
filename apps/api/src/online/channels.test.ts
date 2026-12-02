@@ -148,7 +148,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["jane", "sarla", "naresh"]) {
+  for (const name of ["admin", "jane", "sarla", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -195,8 +195,8 @@ describe("Messenger", () => {
     expect((await post("jane", "/api/channels/messenger", { token: "page-token" })).status).toBe(
       403,
     );
-    expect((await post("naresh", "/api/channels/messenger", { token: "wrong" })).status).toBe(400);
-    const connected = await post("naresh", "/api/channels/messenger", { token: "page-token" });
+    expect((await post("admin", "/api/channels/messenger", { token: "wrong" })).status).toBe(400);
+    const connected = await post("admin", "/api/channels/messenger", { token: "page-token" });
     expect(connected.status).toBe(200);
     expect(await connected.json()).toMatchObject({ name: "2MG Inc.", subscribeError: null });
     await drainInbox(db);
@@ -211,7 +211,7 @@ describe("Messenger", () => {
       awaitingReply: true,
     });
     // The page's token is kept sealed and never comes back to a screen.
-    const channels = await read<ChannelsData>("naresh", "/api/channels");
+    const channels = await read<ChannelsData>("admin", "/api/channels");
     expect(JSON.stringify(channels)).not.toContain("page-token");
     const [stored] = await rows<{ secret: string }>(
       db,
@@ -411,9 +411,9 @@ describe("email", () => {
       smtpPort: 465,
     };
     expect((await post("jane", "/api/channels/email", input)).status).toBe(403);
-    const refused = await post("naresh", "/api/channels/email", input);
+    const refused = await post("admin", "/api/channels/email", input);
     expect(refused.status).toBe(400);
-    const made = await post("naresh", "/api/channels/email", {
+    const made = await post("admin", "/api/channels/email", {
       ...input,
       password: "app-password",
     });
@@ -433,7 +433,7 @@ describe("email", () => {
       email("<news@shop.test>", "Our sale", "Big sale", ["List-Unsubscribe: <mailto:x@shop.test>"]),
     );
     inbox.push(email("<noreply@bank.test>", "Statement", "Your statement"));
-    await post("naresh", `/api/channels/${mailbox}/pull`);
+    await post("admin", `/api/channels/${mailbox}/pull`);
     expect(
       await rows(db, sql`select id from lead where chat_key = 'carmen@mail.test'`),
     ).toHaveLength(0);
@@ -470,7 +470,7 @@ describe("email", () => {
         "And do you deliver to Makati?",
       ),
     );
-    await post("naresh", `/api/channels/${mailbox}/pull`);
+    await post("admin", `/api/channels/${mailbox}/pull`);
     expect((await read<ChatThread>("jane", `/api/leads/${leadId}/thread`)).lines).toHaveLength(2);
   });
 
@@ -500,7 +500,7 @@ describe("email", () => {
         [`In-Reply-To: ${mail?.messageId}`],
       ),
     );
-    await post("naresh", `/api/channels/${mailbox}/pull`);
+    await post("admin", `/api/channels/${mailbox}/pull`);
     expect(
       await rows(db, sql`select id from lead where chat_key = 'carmen.work@office.test'`),
     ).toHaveLength(1);
@@ -508,7 +508,7 @@ describe("email", () => {
 
   it("keeps a sender set aside out", async () => {
     inbox.push(email("<seller@spam.test>", "SEO services", "We can rank your site"));
-    await post("naresh", `/api/channels/${mailbox}/pull`);
+    await post("admin", `/api/channels/${mailbox}/pull`);
     const held = await read<{ senders: { id: number; address: string }[] }>(
       "jane",
       "/api/email-held",
@@ -516,7 +516,7 @@ describe("email", () => {
     const spam = held.senders.find((sender) => sender.address === "seller@spam.test");
     expect((await post("jane", `/api/email-held/${spam?.id}/ignore`)).status).toBe(200);
     inbox.push(email("<seller@spam.test>", "Follow up", "Did you see our offer?"));
-    await post("naresh", `/api/channels/${mailbox}/pull`);
+    await post("admin", `/api/channels/${mailbox}/pull`);
     expect((await read<{ senders: unknown[] }>("jane", "/api/email-held")).senders).toHaveLength(0);
     expect(
       await rows(db, sql`select id from lead where chat_key = 'seller@spam.test'`),

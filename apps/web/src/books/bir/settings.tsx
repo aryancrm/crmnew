@@ -77,9 +77,9 @@ export function BirSettingsPage() {
               <Field label="9-Digit TIN" value={form.tin ?? ""} placeholder="000000000" onChange={(v) => setForm({ ...form, tin: v })} />
               <Field label="5-Digit Branch Code" value={form.branchCode} placeholder="00000" onChange={(v) => setForm({ ...form, branchCode: v })} />
               <Field label="RDO Code" value={form.rdoCode ?? ""} placeholder="053" onChange={(v) => setForm({ ...form, rdoCode: v })} />
-              <label className="flex flex-col gap-1 text-[12px] text-[#6c718a]">
+              <label className="flex flex-col gap-1 text-[12px] text-slate-500">
                 Tax Regime
-                <select value={form.regime} onChange={(e) => setForm({ ...form, regime: e.target.value as "vat" | "non_vat" })} className="h-9 rounded border border-[#d7d5e2] bg-white px-2 text-[13px] text-[#212529]">
+                <select value={form.regime} onChange={(e) => setForm({ ...form, regime: e.target.value as "vat" | "non_vat" })} className="h-9 rounded border border-slate-300 bg-white px-2 text-[13px] text-slate-900">
                   <option value="vat">VAT-Registered (2550Q)</option>
                   <option value="non_vat">Non-VAT (2551Q)</option>
                 </select>
@@ -93,7 +93,7 @@ export function BirSettingsPage() {
                 <input type="checkbox" checked={form.isTamp} onChange={(e) => setForm({ ...form, isTamp: e.target.checked })} />
                 Top Withholding Agent (TAMP — enables 1% goods / 2% services audit)
               </label>
-              <button type="button" onClick={() => saveProfile.mutate()} disabled={saveProfile.isPending} className="h-9 rounded bg-[#408dfb] px-4 text-[13px] font-medium text-white hover:bg-[#2f7ef0]">
+              <button type="button" onClick={() => saveProfile.mutate()} disabled={saveProfile.isPending} className="h-9 rounded bg-brand px-4 text-[13px] font-medium text-white hover:bg-brand-dark">
                 {saveProfile.isPending ? "Saving…" : "Save Taxpayer Profile"}
               </button>
             </div>
@@ -107,27 +107,27 @@ export function BirSettingsPage() {
               type="button"
               onClick={() => seedCoa.mutate()}
               disabled={seedCoa.isPending}
-              className="h-8 rounded border border-[#d7d5e2] bg-white px-3 text-[12px] font-medium text-[#1c5bd9] hover:bg-[#f1f1fa]"
+              className="h-8 rounded border border-slate-300 bg-white px-3 text-[12px] font-medium text-brand-dark hover:bg-slate-100"
             >
               {seedCoa.isPending ? "Seeding…" : "Seed Starter Chart of Accounts"}
             </button>
           }
         >
-          <p className="mb-3 text-[12px] text-[#6c718a]">
+          <p className="mb-3 text-[12px] text-slate-500">
             Includes <strong>Advances to GPI</strong> clearing, <strong>Retention Receivable</strong>, <strong>Bank Fees and Charges</strong>, and active/inactive segregation in Chart of Accounts.
           </p>
           <table className="w-full text-[13px]">
             <thead>
-              <tr className="border-b border-[#ebeaf2] text-left text-[11px] font-semibold text-[#6c718a] uppercase">
+              <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-slate-500 uppercase">
                 <th className="py-2 pr-3">Logical Role</th>
                 <th className="py-2">Mapped Chart Account</th>
               </tr>
             </thead>
             <tbody>
               {companyMaps.map((m) => (
-                <tr key={m.roleKey} className="border-t border-[#f2f1f7]">
-                  <td className="py-1.5 pr-3 font-mono text-[12px] text-[#6c718a]">{m.roleKey}</td>
-                  <td className="py-1.5 font-medium text-[#212529]">{m.accountName}</td>
+                <tr key={m.roleKey} className="border-t border-slate-100">
+                  <td className="py-1.5 pr-3 font-mono text-[12px] text-slate-500">{m.roleKey}</td>
+                  <td className="py-1.5 font-medium text-slate-900">{m.accountName}</td>
                 </tr>
               ))}
             </tbody>
@@ -138,7 +138,7 @@ export function BirSettingsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-[#ebeaf2] text-left text-[11px] font-semibold text-[#6c718a] uppercase">
+                <tr className="border-b border-slate-200 text-left text-[11px] font-semibold text-slate-500 uppercase">
                   <th className="py-2 pr-3">ATC</th>
                   <th className="py-2 pr-3">Form</th>
                   <th className="py-2 pr-3 text-right">Rate</th>
@@ -147,11 +147,11 @@ export function BirSettingsPage() {
               </thead>
               <tbody>
                 {(query.data?.atcs ?? []).map((a) => (
-                  <tr key={a.code} className="border-t border-[#f2f1f7]">
+                  <tr key={a.code} className="border-t border-slate-100">
                     <td className="py-1.5 pr-3 font-medium">{a.code}</td>
-                    <td className="py-1.5 pr-3 text-[#6c718a]">{a.birForm}</td>
+                    <td className="py-1.5 pr-3 text-slate-500">{a.birForm}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums">{a.rateBp / 100}%</td>
-                    <td className="py-1.5 text-[#555b70]">{a.description}</td>
+                    <td className="py-1.5 text-slate-700">{a.description}</td>
                   </tr>
                 ))}
               </tbody>
@@ -165,9 +165,9 @@ export function BirSettingsPage() {
 
 function Field({ label, value, placeholder, onChange }: { label: string; value: string; placeholder?: string; onChange: (next: string) => void }) {
   return (
-    <label className="flex flex-col gap-1 text-[12px] text-[#6c718a]">
+    <label className="flex flex-col gap-1 text-[12px] text-slate-500">
       {label}
-      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="h-9 rounded border border-[#d7d5e2] px-2.5 text-[13px] text-[#212529]" />
+      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="h-9 rounded border border-slate-300 px-2.5 text-[13px] text-slate-900" />
     </label>
   );
 }

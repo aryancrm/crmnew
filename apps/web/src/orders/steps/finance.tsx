@@ -4,11 +4,14 @@
 // side: Approve or Hold on what the system found, then Confirm payment or Approve on Payment.
 
 import type { OrderDetail, PaperKind } from "@2mg/api/types";
-import { TriangleAlert } from "lucide-react";
+import { CheckCircle2, FileText, Receipt, TriangleAlert, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "../../finance/no-proof";
+import { agencyOf } from "../order-head";
 import { UseCreditDialog, type useMoney } from "../../finance/parts";
+import { Notice } from "../../notice";
 import { dayLabel, peso } from "../../ui";
 import { Fact, Facts, NextButton, short, StepPanel } from "./frame";
 import { Papers } from "./papers";
@@ -43,21 +46,19 @@ function DuesVerdict({ data }: { data: OrderDetail }) {
   const { dues, order } = data;
   const after = dues.owed + order.total;
   const over = dues.creditLimit !== null && after > dues.creditLimit;
-  const tone =
-    dues.overdue > 0 || over
-      ? "border-bad/20 bg-bad-tint text-bad"
-      : dues.owed > 0
-        ? "border-amber-200 bg-amber-50 text-amber-900"
-        : "border-good/20 bg-good-tint text-good";
+  const icon = dues.overdue > 0 || over ? TriangleAlert : dues.owed > 0 ? Wallet : CheckCircle2;
   return (
-    <div className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-sm ${tone}`}>
-      <b>
-        {dues.overdue > 0
+    <Notice
+      icon={icon}
+      title={
+        dues.overdue > 0
           ? `${peso(dues.overdue)} overdue, the oldest ${dues.days} days late`
           : dues.owed > 0
             ? `Owes ${peso(dues.owed)} from before, nothing late`
-            : "Nothing owed from before: clear to send on"}
-      </b>
+            : "Nothing owed from before: clear to send on"
+      }
+    >
+      <span className="flex flex-col gap-1">
       {dues.owed > 0 && (
         <span>
           Owed before this order: {peso(dues.owed)}
@@ -80,7 +81,8 @@ function DuesVerdict({ data }: { data: OrderDetail }) {
       <Link to={`/customers/${order.customerId}`} className="text-xs font-semibold underline">
         Their whole history
       </Link>
-    </div>
+      </span>
+    </Notice>
   );
 }
 
@@ -96,7 +98,7 @@ function CreditFacts({ data }: { data: OrderDetail }) {
           [
             "How they pay",
             order.type === "gl"
-              ? "The agency pays on its guarantee letter, after the delivery"
+              ? letterWay(agencyOf(order))
               : order.paymentTerms === "days"
               ? `On credit, ${order.paymentDays ?? 30} days after delivery`
               : order.paymentTerms === "cod"
@@ -196,7 +198,7 @@ export function FinanceStep({
             <Fact shape="now">
               <b>
                 {order.type === "gl"
-                  ? "The agency pays on its guarantee letter, after the delivery"
+                  ? letterWay(agencyOf(order))
                   : order.paymentTerms === "days"
                   ? `On credit: pays ${order.paymentDays ?? 30} days after delivery`
                   : `Cash on delivery: ${peso(order.total)} at the door`}
@@ -208,10 +210,9 @@ export function FinanceStep({
               <b>After Management's approval</b>
             </Fact>
           )}
-          {/* A guarantee letter's order: the agency pays what its letter approves (19 Nov). */}
+          {/* A guarantee letter's order: what its letter approves (19 Nov), under its way's name. */}
           {order.type === "gl" && (
-            <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-950">
-              <b>Paid by the agency's guarantee letter{order.source ? ` (${order.source})` : ""}:</b>{" "}
+            <Notice icon={FileText} title={<>{letterWay(agencyOf(order))}</>}>
               {order.glAmount != null
                 ? `${peso(order.glAmount)} approved${order.glNumber ? `, letter ${order.glNumber}` : ""}${
                     order.total !== order.glAmount
@@ -219,22 +220,29 @@ export function FinanceStep({
                       : ""
                   }`
                 : "the letter's amount isn't written yet (the order's MedRep or Management writes it when it is in)."}
-            </div>
+            </Notice>
           )}
           {creditToUse > 0 && invoice && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-950">
-              <span>
-                <b>They have {peso(creditToUse)} of credit</b> with us (a credit note, or money kept
-                from an earlier bill). Use it first; they pay only the rest.
-              </span>
-              <button
-                type="button"
-                onClick={() => setUsingCredit(true)}
-                className="h-8 shrink-0 rounded-lg border border-emerald-300 bg-white px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-              >
-                Use their credit
-              </button>
-            </div>
+            <Notice
+              icon={Wallet}
+              title={
+                <>
+                  They have {peso(creditToUse)} of credit with us (a credit note, or money kept
+                  from an earlier bill).
+                </>
+              }
+              actions={
+                <button
+                  type="button"
+                  onClick={() => setUsingCredit(true)}
+                  className="h-8 shrink-0 rounded-lg border border-emerald-300 bg-white px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  Use their credit
+                </button>
+              }
+            >
+              Use it first; they pay only the rest.
+            </Notice>
           )}
           {usingCredit && invoice && (
             <UseCreditDialog
@@ -246,37 +254,26 @@ export function FinanceStep({
             />
           )}
           {!checked && noProofWords(order.noProofReason, order.noProofNote) && (
-            <div className="flex gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
-              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
-              <span>
-                <b>No slip.</b> {order.medrep} says: {noProofWords(order.noProofReason, order.noProofNote)}
-              </span>
-            </div>
+            <Notice icon={Receipt} title="No slip.">
+              {order.medrep} says: {noProofWords(order.noProofReason, order.noProofNote)}
+            </Notice>
           )}
           {!checked && slipFindings.length > 0 && (
-            <ul className="flex flex-col gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-800">
-              {slipFindings.map((finding) => (
-                <li key={finding.text} className="flex gap-2">
-                  <TriangleAlert size={15} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
-                  <span>{finding.text}</span>
-                </li>
+            <Notice
+              icon={TriangleAlert}
+              title={slipFindings.map((finding) => (
+                <span key={finding.text} className="block">
+                  {finding.text}
+                </span>
               ))}
-            </ul>
+            />
           )}
+          {/* The invoice opens from the page's head, once (29 Nov, R5: "Open the invoice" was there
+              and here again): here when it was made and when it is due. */}
           {invoice && (
             <Facts
               rows={[
-                [
-                  "Invoice",
-                  <Link
-                    key="i"
-                    to={`/invoices/${invoice.id}`}
-                    className="font-semibold text-emerald-700 hover:underline"
-                  >
-                    {invoice.code}
-                  </Link>,
-                ],
-                ["Made", `${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
+                ["Invoice", `Made ${dayLabel(invoice.issuedOn)} · ${invoice.invoiceFromLabel}`],
                 ["Due", invoice.terms === "cod" ? "Collected on delivery" : dayLabel(invoice.dueOn)],
               ]}
             />
@@ -328,8 +325,8 @@ export function financeChecks(
       : order.paymentTerms === "cod"
         ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(order.total)} at the door` }
         : order.type === "gl"
-          ? // The agency pays a letter's order, not the patient (29 Nov, the full check).
-            { key: "payment", label: label.payment, tone: "ok", note: "The agency pays on its guarantee letter, after the delivery" }
+          ? // A letter is one way of paying, named as the others are (29 Nov).
+            { key: "payment", label: label.payment, tone: "ok", note: letterWay(agencyOf(order)) }
           : { key: "payment", label: label.payment, tone: "ok", note: `On credit: pays ${order.paymentDays ?? 30} days after delivery` },
     missing.length
       ? { key: "papers", label: label.papers, tone: "warn", note: `No ${missing.map((row) => row.label).join(", ")}` }

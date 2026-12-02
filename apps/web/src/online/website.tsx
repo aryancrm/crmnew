@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, ExternalLink, Globe, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, Problem, peso, timeLabel, useAction } from "../ui";
 
 const PUSH_WORDS: Record<string, string> = {
@@ -25,7 +26,7 @@ function asked(value: string): string {
       : type === "pwd"
         ? "PWD discount"
         : ["pcso", "dswd", "ovp", "op"].includes(type)
-          ? `Guarantee letter from ${type.toUpperCase()}`
+          ? `Guarantee letter · ${type.toUpperCase()}`
           : type
             ? `${type} assistance`
             : "Assistance";
@@ -44,7 +45,7 @@ export function WebsiteOrderCard({ web, canWork }: { web: WebOrderView; canWork:
   }
   return (
     <section
-      className={`mt-4 rounded-2xl border bg-white shadow-sm ${failed ? "border-rose-200" : "border-slate-200"}`}
+      className={`mt-4 rounded-2xl border bg-white ${failed ? "border-rose-200" : "border-slate-200"}`}
     >
       <button
         type="button"
@@ -164,16 +165,17 @@ export function WebsiteOrderCard({ web, canWork }: { web: WebOrderView; canWork:
               {web.push.pushedAt ? timeLabel(web.push.pushedAt) : "nothing yet"}
             </div>
             {failed && (
-              <div className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-rose-800">
-                {web.push.error}
-                {canWork && (
-                  <div className="mt-1.5">
+              <Notice
+                icon={TriangleAlert}
+                title={web.push.error}
+                actions={
+                  canWork && (
                     <Button small disabled={action.busy} onClick={retry}>
                       {action.busy ? "Sending…" : "Try again"}
                     </Button>
-                  </div>
-                )}
-              </div>
+                  )
+                }
+              />
             )}
             <Problem message={action.problem?.message} />
             {web.adminUrl && (

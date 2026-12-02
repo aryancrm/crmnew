@@ -28,6 +28,8 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { FIELD } from "../org/dialogs";
 import { smaller } from "../photo";
+import { STRIP } from "../home/figures";
+import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
@@ -36,6 +38,10 @@ import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
 import { MySignatureCard } from "./signature";
 import { EmptyState } from "../no-results";
+
+/** A button in the look of an unpicked tab (ui.tsx Tabs). */
+const TAB_BUTTON =
+  "flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap text-slate-500 transition-colors hover:text-slate-800";
 
 export const LEAVE_STATUS: Record<LeaveLine["status"], { word: string; tone: string }> = {
   asked: { word: "Waiting", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
@@ -129,15 +135,18 @@ export function MyLeavePage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="your leave" />;
   const b = data.balances;
-  const card = (label: string, balance: MyLeave["balances"]["vl"], color: string) => (
-    <div className={`${CARD} flex items-center gap-4 p-4`}>
-      <Ring share={balance.allotted ? balance.left / balance.allotted : 0} color={color} size={68}>
-        <span className="text-sm font-semibold text-slate-900 tabular-nums">{balance.left}</span>
-      </Ring>
+  // The tiles as My Hospitals' (Aryan, 27 Nov): touching, each its own colour; the days left in
+  // My Score's circle of lines, white on the colour.
+  const card = (label: string, balance: MyLeave["balances"]["vl"], tone: string) => (
+    <div className={`flex items-center gap-4 p-4 ${tone}`}>
+      <TickRing share={balance.allotted ? balance.left / balance.allotted : 0} color="#ffffff" track="rgba(255,255,255,0.35)" size={76}>
+        <div className="text-[22px] leading-none font-medium tabular-nums">{balance.left}</div>
+        {balance.allotted > 0 && <div className="mt-0.5 text-[10px] opacity-85">of {balance.allotted}</div>}
+      </TickRing>
       <div className="min-w-0 text-sm">
-        <div className="font-semibold text-slate-900">{label} left</div>
+        <div className="font-medium">{label} left</div>
         {balance.allotted ? (
-          <div className="text-xs text-slate-500">
+          <div className="text-xs opacity-85">
             of {balance.allotted} this year · {balance.used} taken
             {balance.asked ? ` · ${balance.asked} waiting` : ""}
             {balance.adjusted
@@ -145,7 +154,7 @@ export function MyLeavePage() {
               : ""}
           </div>
         ) : (
-          <div className="text-xs text-slate-500">None while on probation</div>
+          <div className="text-xs opacity-85">None while on probation</div>
         )}
       </div>
     </div>
@@ -156,28 +165,34 @@ export function MyLeavePage() {
         title="My leave & forms"
         sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
         actions={
-          <>
-            <Button onClick={() => setFixing(true)}>
-              <Clock size={16} /> Ask to fix a day
-            </Button>
-            <Button onClick={() => setFiling(true)}>
-              <BriefcaseBusiness size={16} /> File a form
-            </Button>
-            <Button variant="primary" onClick={() => setAsking(true)}>
-              <CalendarPlus size={16} /> Ask for leave
-            </Button>
-          </>
+          // In the look of our tabs (Aryan, 28 Nov): a soft grey track; Ask for leave, the usual one,
+          // is the raised white chip.
+          <div className="flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
+            <button type="button" onClick={() => setFixing(true)} className={TAB_BUTTON}>
+              <Clock size={15} /> Ask to fix a day
+            </button>
+            <button type="button" onClick={() => setFiling(true)} className={TAB_BUTTON}>
+              <BriefcaseBusiness size={15} /> File a form
+            </button>
+            <button
+              type="button"
+              onClick={() => setAsking(true)}
+              className={`${TAB_BUTTON} bg-white !text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]`}
+            >
+              <CalendarPlus size={15} /> Ask for leave
+            </button>
+          </div>
         }
       />
-      <div className="grid gap-3 md:grid-cols-3">
-        {card("Vacation leave", b.vl, "#059669")}
-        {card("Sick leave", b.sl, "#0284c7")}
-        <div className={`${CARD} p-4`}>
-          <div className="text-xs font-semibold text-slate-500">Leave without pay</div>
-          <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">
+      <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
+        {card("Vacation leave", b.vl, STRIP[0] ?? "")}
+        {card("Sick leave", b.sl, STRIP[3] ?? "")}
+        <div className={`flex flex-col justify-center p-4 ${STRIP[4]}`}>
+          <div className="text-xs font-medium opacity-85">Leave without pay</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">
             {b.lwop.used}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs opacity-85">
             days taken{b.lwop.asked ? ` · ${b.lwop.asked} waiting` : ""}
           </div>
         </div>

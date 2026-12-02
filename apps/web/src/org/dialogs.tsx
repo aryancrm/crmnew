@@ -5,9 +5,10 @@
 
 import type { OrgHolder, OrgLogin, OrgSeat, OrgTree, OrgUnit, Role, SeatWorks } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound } from "lucide-react";
+import { Check, Copy, KeyRound, UserMinus } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, Dialog, Problem, useAction } from "../ui";
 
 export const FIELD =
@@ -413,7 +414,9 @@ export const freshJob = (module: Role, lead = false): JobState => ({
   newAreaCities: "",
 });
 
-/** Add a new person to a team (a new seat), or into an empty seat; or put someone already here in it. */
+/** Add a new person to a team (a new seat), or into an empty seat; or put someone already here in it.
+ *  A new person joins on HR's New joiner form with an account the Admin made (docs/PLAN.md 35): HR
+ *  never makes a login or a password. This dialog makes the seat when there is none, then opens it. */
 export function AddPersonDialog({
   tree,
   unit,
@@ -422,7 +425,7 @@ export function AddPersonDialog({
   title,
   reportsTo,
   onClose,
-  onLogin,
+  onJoiner,
 }: {
   tree: OrgTree;
   unit: OrgUnit;
@@ -434,17 +437,13 @@ export function AddPersonDialog({
   /** The seat they report to, when added from someone's box on the chart. */
   reportsTo?: number;
   onClose: () => void;
-  onLogin: (name: string, login: OrgLogin) => void;
+  /** A new person: HR's New joiner form, on this seat. */
+  onJoiner: (seatId: number) => void;
 }) {
   const saved = useOrgSaved();
   const action = useAction();
   const [who, setWho] = useState<"new" | "here">("new");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
   const [startsOn, setStartsOn] = useState(tree.today);
-  const [employeeCode, setEmployeeCode] = useState("");
   const [job, setJobState] = useState<JobState>(() => ({
     ...freshJob(module, !reportsTo && module !== "medrep" && !unit.seats.some((one) => one.lead)),
     ...(title ? { title } : {}),
@@ -480,23 +479,17 @@ export function AddPersonDialog({
       }
       return;
     }
-    let login: OrgLogin | null = null;
+    if (seat) {
+      onJoiner(seat.id);
+      return;
+    }
+    let made: { seatId: number } | null = null;
     const done = await action.run(async () => {
-      login = await api<OrgLogin>("/api/org/people", {
-        body: {
-          name,
-          email: email || null,
-          phone: phone || null,
-          password: password || null,
-          employeeCode: employeeCode || null,
-          startsOn,
-          ...(seat ? { seatId: seat.id } : { unitId: unit.id, ...jobBody(job) }),
-        },
-      });
+      made = await api<{ seatId: number }>("/api/org/seats", { body: { unitId: unit.id, ...jobBody(job) } });
     });
-    if (done && login) {
+    if (done && made) {
       await saved();
-      onLogin(name, login);
+      onJoiner((made as { seatId: number }).seatId);
     }
   }
 
@@ -510,7 +503,7 @@ export function AddPersonDialog({
       sub={
         seat
           ? `In ${unit.name}, reporting to ${seat.boss ?? "nobody above"}. ${seat.customers} customer${seat.customers === 1 ? "" : "s"} and ${seat.openOrders} open order${seat.openOrders === 1 ? "" : "s"} come with the seat.`
-          : "A login for them and their place in the team, in one step."
+          : "Their place in the team first; then the New joiner form, with the account the Admin made for them."
       }
       onClose={onClose}
       busy={action.busy}
@@ -569,90 +562,31 @@ export function AddPersonDialog({
           </Section>
         ) : (
           <>
-            <Section title="Who">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Label text="Name *" error={action.at("name")}>
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    className={FIELD}
-                    placeholder="Full name"
-                    required
-                  />
-                </Label>
-                <Label text="Employee ID" error={action.at("employeeCode")}>
-                  <input
-                    value={employeeCode}
-                    onChange={(event) => setEmployeeCode(event.target.value)}
-                    className={FIELD}
-                    placeholder="From HR, if they have one"
-                    autoComplete="off"
-                  />
-                </Label>
-                <Label text="Phone" error={action.at("phone")}>
-                  <input
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    className={FIELD}
-                    placeholder="0917 …"
-                    inputMode="tel"
-                  />
-                </Label>
-                <Label text="Their own email (optional)" error={action.at("email")}>
-                  <input
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    className={FIELD}
-                    placeholder="To reach them; not their login"
-                    type="email"
-                    autoComplete="off"
-                  />
-                </Label>
-                <Label text="One-time password" error={action.at("password")}>
-                  <input
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    className={FIELD}
-                    placeholder="Leave empty: one is made for them"
-                    autoComplete="new-password"
-                  />
-                </Label>
-              </div>
-            </Section>
-            {!seat && (
+            {seat ? (
+              <p className="text-sm text-slate-600">
+                Next: the New joiner form, on this seat. You pick the account the Admin made for them; HR
+                never makes a login or a password.
+              </p>
+            ) : (
               <Section title="Their job">
                 <JobFields tree={tree} unit={unit} job={job} setJob={setJob} at={action.at} />
               </Section>
             )}
-            <Label text="First day">
-              <input
-                type="date"
-                value={startsOn}
-                max={tree.today}
-                onChange={(event) => setStartsOn(event.target.value)}
-                className={`${FIELD} sm:max-w-56`}
-              />
-            </Label>
           </>
         )}
         <Problem
           message={action.general([
-            "name",
-            "email",
-            "phone",
-            "password",
             "module",
             "title",
             "reportsToSeatId",
             "areaId",
             "newArea.name",
             "personId",
-            "employeeCode",
           ])}
         />
         <Footer
           busy={action.busy}
-          label={who === "here" ? "Put them in the seat" : "Add and make their login"}
+          label={who === "here" ? "Put them in the seat" : seat ? "Next: New joiner" : "Make the seat, then New joiner"}
           onClose={onClose}
         />
       </form>
@@ -903,23 +837,22 @@ export function LeaveDialog({
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <ul className="flex flex-col gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
-          {seats.map((one) => (
-            <li key={one.id}>
-              <b>
-                {one.title}
-                {one.area ? ` · ${one.area.name}` : ""}
-              </b>{" "}
-              becomes vacant{one.boss ? `; it waits with ${one.boss}` : ""}.
-            </li>
+        <Notice
+          icon={UserMinus}
+          title={seats.map((one) => (
+            <span key={one.id} className="block">
+              {one.title}
+              {one.area ? ` · ${one.area.name}` : ""} <span className="font-normal">becomes vacant{one.boss ? `; it waits with ${one.boss}` : ""}.</span>
+            </span>
           ))}
+        >
           {(customers > 0 || orders > 0) && (
-            <li>
+            <>
               {customers} customers and {orders} open orders stay with the seat for whoever fills
               it.
-            </li>
+            </>
           )}
-        </ul>
+        </Notice>
         <div className="grid gap-3 sm:grid-cols-2">
           <Label text="Why">
             <select

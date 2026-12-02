@@ -378,11 +378,10 @@ describe("a head's business at a glance", () => {
     expect(await stepOf()).toBe("Awaiting payment");
     await db.execute(sql`update invoice set paid = 50000, status = 'paid' where code = 'INV-HEALTH-DESK'`);
     expect(await stepOf()).toBe("Done");
-    // A row opens the case only for one who may read it (the case page's own rule): the Online
-    // desk's cases are the desk's, Management's, the CEO's and the Admin's to read, so a head's rows
-    // of open or lost cases open nothing yet; an ordered one opens its order.
+    // A row opens the case only for one who may read it (the case page's own rule): a head reads
+    // his people's cases (Aryan, 29 Nov), so every row opens; an ordered one opens its order too.
     const after = await read<TeamOnlineMonth>("rosa", "/api/team/online-month");
-    expect(after.cases.every((one) => one.canOpen === false)).toBe(true);
+    expect(after.cases.every((one) => one.canOpen === true)).toBe(true);
     expect(after.cases.find((one) => one.name === "Health slow")?.orderId).toBe(placed);
   });
 

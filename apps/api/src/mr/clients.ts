@@ -11,7 +11,7 @@ import { owedOf, seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { FIELD_READ_ROLES, LEAD_ROLES, lookedAfterBy } from "../field/visits";
 import { moneyOf } from "../finance/service";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean, iso, type Runner } from "../inventory/service";
 import type { Me } from "../types";
@@ -141,7 +141,7 @@ export async function clientList(
     counts: counts[0] ?? { mine: 0, team: 0 },
     rows: found.slice(0, 400).map((one) => one.row),
     more: found.length > 400,
-    can: { add: access !== "viewer" && !me.viewedBy, team: teamOk },
+    can: { add: access !== "viewer" && !lookingOnly(me), team: teamOk },
   };
 }
 
@@ -171,7 +171,14 @@ export async function clientsIn(
           and v.day >= ${`${today.slice(0, 7)}-01`}::date)) as row
       ${clientFrom} where c.active and c.kind in ${kindsOf(kind)} and not ${offList} and ${seen(me)}
         ${cities.length ? sql`and ${TOWN_KEY} in (${sql.join(cities.map((one) => sql`${one}`), sql`, `)})` : sql``}
-        ${find ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`})` : sql``}
+        ${
+          // A doctor by his PRC number too, as All my customers finds him (29 Nov: typed before adding
+          // him as a new doctor, the one already on the list shows).
+          find
+            ? sql`and (lower(c.name) like ${`%${find}%`} or lower(coalesce(c.code, '')) like ${`%${find}%`}
+                or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`}))`
+            : sql``
+        }
       order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit 300`,
   );
   return found.map((one) => one.row);
@@ -243,8 +250,8 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
         )
       : Promise.resolve([]),
   ]);
-  const member = (access === "mr" || access === "lead") && !me.viewedBy;
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const member = (access === "mr" || access === "lead") && !lookingOnly(me);
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   const money = owed.get(id);
   const client = found.row;
   return {
@@ -256,12 +263,12 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
     phoneCalls: phone.count,
     tiers: tiers.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.person) : null, visits: TIER_VISITS[one.tier] })),
     can: {
-      profile: member || (lead && !me.viewedBy),
-      category: lead && !me.viewedBy,
+      profile: member || (lead && !lookingOnly(me)),
+      category: lead && !lookingOnly(me),
       visit: member && client.active && !client.offList,
       order: member && client.active,
       askOff: member && known.mine && !client.offList && !client.offAsked,
-      answerOff: lead && !me.viewedBy && Boolean(client.offAsked),
+      answerOff: lead && !lookingOnly(me) && Boolean(client.offAsked),
     },
   };
 }
@@ -269,7 +276,7 @@ export async function clientPage(db: Database, me: Me, id: number): Promise<Clie
 /** Saves a customer's field profile; the category (the visit class A–D) by a team lead (or
  *  Management, the Admin), as the field has always set it. */
 export async function saveProfile(db: Database, me: Me, id: number, input: Partial<FieldProfile>): Promise<void> {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
   await mustUse(db, me);
   if (me.role === "ceo") throw new Refusal(403, "not_allowed", "The CEO reads the field; the team edits it.");
   const known = await seenCustomer(db, me, id);
@@ -293,7 +300,7 @@ export async function saveProfile(db: Database, me: Me, id: number, input: Parti
     if (!firm) throw new Refusal(400, "invalid", "Pick the firm from the list.", "firmId");
     firmId = firm.id;
   }
-  const lead = LEAD_ROLES.includes(me.role) || me.role === "admin" || me.role === "management";
+  const lead = LEAD_ROLES.includes(me.role) || me.role === "management";
   if (input.category !== undefined && input.category !== null) {
     const category = String(input.category).toUpperCase();
     if (!(CATEGORIES as readonly string[]).includes(category) || category === "E")

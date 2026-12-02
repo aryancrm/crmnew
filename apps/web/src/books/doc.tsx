@@ -6,12 +6,14 @@
 
 import type { BookDoc, BookKind, BookLine, BookLinked } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, FileText, Printer, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { ChevronDown, ChevronRight, FileText, Paperclip, Printer, X } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApplyToBills, Plain, useMay, VoidBox } from "./forms";
-import { PublishButton, RecurringPanel, RefundBox, useMayLedger } from "./ledger";
+import { PublishButton, RecurringPanel, RefundBox, useMayWriteLedger } from "./ledger";
 import { api } from "../api";
+import { smaller } from "../photo";
+import { useAction } from "../ui";
 import { downloadBirAsset } from "./bir/shared";
 import { type KindInfo, kindInfo, statusClass, statusText, zDate, zMoney, zQty } from "./kinds";
 
@@ -88,8 +90,8 @@ const extraLabel = (kind: BookKind, key: string) =>
 
 const step = (label: string, value: string, done: boolean) => (
   <div className="flex items-center gap-3 py-1">
-    <span className={`w-20 ${done ? "text-[#212529]" : "text-[#6c718a]"}`}>{label}</span>
-    <span className={done ? "rounded-sm bg-[#408dfb] px-2 py-0.5 text-[11px] text-white uppercase" : "text-[#8e91a8]"}>{value}</span>
+    <span className={`w-20 ${done ? "text-slate-900" : "text-slate-500"}`}>{label}</span>
+    <span className={done ? "rounded-sm bg-brand px-2 py-0.5 text-[11px] text-white uppercase" : "text-slate-400"}>{value}</span>
   </div>
 );
 
@@ -104,17 +106,17 @@ function Linked({ docs }: { docs: BookLinked[] }) {
         const info = kindInfo(kind);
         const isOpen = open[kind] ?? true;
         return (
-          <div key={kind} className="rounded-md border border-[#ebeaf2]">
+          <div key={kind} className="rounded-md border border-slate-200">
             <button type="button" onClick={() => setOpen({ ...open, [kind]: !isOpen })} className="flex w-full items-center justify-between px-4 py-2.5 text-left">
               <span className="font-medium">
-                {LINKED_TITLE[kind] ?? kind} <span className="ml-1 rounded bg-[#ededf7] px-1.5 text-[11px] text-[#6c718a]">{list.length}</span>
+                {LINKED_TITLE[kind] ?? kind} <span className="ml-1 rounded bg-slate-100 px-1.5 text-[11px] text-slate-500">{list.length}</span>
               </span>
               {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </button>
             {isOpen && (
-              <table className="w-full border-t border-[#ebeaf2] text-[12.5px]">
+              <table className="w-full border-t border-slate-200 text-[12.5px]">
                 <thead>
-                  <tr className="text-[11px] text-[#6c718a] uppercase">
+                  <tr className="text-[11px] text-slate-500 uppercase">
                     <th className="px-4 py-1.5 text-left font-normal">Date</th>
                     <th className="px-2 py-1.5 text-left font-normal">Number</th>
                     <th className="px-2 py-1.5 text-left font-normal">Status</th>
@@ -124,11 +126,11 @@ function Linked({ docs }: { docs: BookLinked[] }) {
                 </thead>
                 <tbody>
                   {list.map((doc) => (
-                    <tr key={doc.id} className="border-t border-[#f2f2f7]">
+                    <tr key={doc.id} className="border-t border-slate-100">
                       <td className="px-4 py-1.5">{zDate(doc.date)}</td>
                       <td className="px-2 py-1.5">
                         {info ? (
-                          <Link to={`/books/${info.path}/${doc.id}`} className="text-[#1c5bd9]">
+                          <Link to={`/books/${info.path}/${doc.id}`} className="text-brand-dark">
                             {doc.number}
                           </Link>
                         ) : (
@@ -173,8 +175,8 @@ function Fields({ fields }: { fields: Record<string, unknown> }) {
   return (
     <dl className="grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
       {entries.map(([key, value]) => (
-        <div key={key} className="flex min-w-0 gap-3 border-b border-[#f2f2f7] py-1">
-          <dt className="w-44 shrink-0 text-[#6c718a]">{fieldLabel(key)}</dt>
+        <div key={key} className="flex min-w-0 gap-3 border-b border-slate-100 py-1">
+          <dt className="w-44 shrink-0 text-slate-500">{fieldLabel(key)}</dt>
           <dd className="min-w-0 break-words">{fieldValue(value)}</dd>
         </div>
       ))}
@@ -188,7 +190,7 @@ function AccountLines({ doc }: { doc: BookDoc }) {
   return (
     <table className="mt-6 w-full border-collapse text-[12.5px]">
       <thead>
-        <tr className="bg-[#3c3d3a] text-left text-white">
+        <tr className="bg-slate-900 text-left text-white">
           <th className="px-2 py-2 font-normal">Account</th>
           <th className="px-2 py-2 font-normal">Description</th>
           {journal ? (
@@ -203,12 +205,12 @@ function AccountLines({ doc }: { doc: BookDoc }) {
       </thead>
       <tbody>
         {doc.lines.map((line) => (
-          <tr key={line.id} className="border-b border-[#ebeaf2] align-top">
+          <tr key={line.id} className="border-b border-slate-200 align-top">
             <td className="px-2 py-2.5 font-medium">{line.account}</td>
-            <td className="px-2 py-2.5 whitespace-pre-wrap text-[#4b4f63]">
+            <td className="px-2 py-2.5 whitespace-pre-wrap text-slate-700">
               {line.description}
               {line.taxName && line.taxName !== "No Tax" && (
-                <div className="text-[11px] text-[#6c718a]">
+                <div className="text-[11px] text-slate-500">
                   {line.taxName}
                   {line.taxPct ? ` (${line.taxPct}%)` : ""}
                 </div>
@@ -236,11 +238,11 @@ function Entries({ doc }: { doc: BookDoc }) {
   const debit = entries.reduce((sum, e) => sum + e.debit, 0);
   const credit = entries.reduce((sum, e) => sum + e.credit, 0);
   return (
-    <section className="mx-auto max-w-[820px] rounded-md border border-[#ebeaf2]">
-      <h2 className="border-b border-[#ebeaf2] px-4 py-2 font-medium">Journal</h2>
+    <section className="mx-auto max-w-[820px] rounded-md border border-slate-200">
+      <h2 className="border-b border-slate-200 px-4 py-2 font-medium">Journal</h2>
       <table className="w-full border-collapse text-[12.5px]">
         <thead>
-          <tr className="text-[11px] text-[#6c718a] uppercase">
+          <tr className="text-[11px] text-slate-500 uppercase">
             <th className="px-4 py-1.5 text-left font-normal">Account</th>
             <th className="px-2 py-1.5 text-right font-normal">Debit</th>
             <th className="px-4 py-1.5 text-right font-normal">Credit</th>
@@ -248,10 +250,10 @@ function Entries({ doc }: { doc: BookDoc }) {
         </thead>
         <tbody>
           {entries.map((entry, i) => (
-            <tr key={i} className="border-t border-[#ebeaf2]">
+            <tr key={i} className="border-t border-slate-200">
               <td className="px-4 py-1.5">
                 {entry.accountId ? (
-                  <Link to={`/books/accounts/${entry.accountId}`} className="text-[#1c5bd9]">
+                  <Link to={`/books/accounts/${entry.accountId}`} className="text-brand-dark">
                     {entry.account}
                   </Link>
                 ) : (
@@ -262,7 +264,7 @@ function Entries({ doc }: { doc: BookDoc }) {
               <td className="px-4 py-1.5 text-right">{entry.credit ? zMoney(entry.credit, "") : ""}</td>
             </tr>
           ))}
-          <tr className="border-t border-[#ebeaf2] font-semibold">
+          <tr className="border-t border-slate-200 font-semibold">
             <td className="px-4 py-1.5" />
             <td className="px-2 py-1.5 text-right">{zMoney(debit, "")}</td>
             <td className="px-4 py-1.5 text-right">{zMoney(credit, "")}</td>
@@ -281,7 +283,7 @@ function LineItems({ doc }: { doc: BookDoc }) {
   return (
     <table className="mt-6 w-full border-collapse text-[12.5px]">
       <thead>
-        <tr className="bg-[#3c3d3a] text-left text-white">
+        <tr className="bg-slate-900 text-left text-white">
           <th className="w-8 px-2 py-2 font-normal">#</th>
           <th className="px-2 py-2 font-normal">Item &amp; Description</th>
           <th className="px-2 py-2 text-right font-normal">{order ? "Ordered" : "Qty"}</th>
@@ -301,24 +303,24 @@ function LineItems({ doc }: { doc: BookDoc }) {
 function LineRow({ line, doc }: { line: BookLine; doc: BookDoc }) {
   const done = Object.entries(line.qtyDone ?? {});
   return (
-    <tr className="border-b border-[#ebeaf2] align-top">
+    <tr className="border-b border-slate-200 align-top">
       <td className="px-2 py-2.5">{line.n}</td>
       <td className="px-2 py-2.5">
         <div className="font-medium">
           {line.medicineId ? (
-            <Link to={`/medicines/${line.medicineId}`} className="text-[#1c5bd9]" title={line.medicine ?? undefined}>
+            <Link to={`/medicines/${line.medicineId}`} className="text-brand-dark" title={line.medicine ?? undefined}>
               {line.itemName ?? line.medicine}
             </Link>
           ) : (
             (line.itemName ?? line.account ?? "")
           )}
         </div>
-        {line.sku && <div className="text-[11.5px] text-[#6c718a]">SKU: {line.sku}</div>}
-        {line.description && <div className="text-[12px] whitespace-pre-wrap text-[#4b4f63]">{line.description}</div>}
-        {line.account && line.itemName && <div className="text-[11.5px] text-[#6c718a]">Account: {line.account}</div>}
-        {line.warehouse && <div className="text-[11.5px] text-[#6c718a]">{line.warehouse}</div>}
+        {line.sku && <div className="text-[11.5px] text-slate-500">SKU: {line.sku}</div>}
+        {line.description && <div className="text-[12px] whitespace-pre-wrap text-slate-700">{line.description}</div>}
+        {line.account && line.itemName && <div className="text-[11.5px] text-slate-500">Account: {line.account}</div>}
+        {line.warehouse && <div className="text-[11.5px] text-slate-500">{line.warehouse}</div>}
         {line.batches?.length > 0 && (
-          <ul className="mt-1 space-y-0.5 text-[11.5px] text-[#4b4f63]">
+          <ul className="mt-1 space-y-0.5 text-[11.5px] text-slate-700">
             {line.batches.map((batch, i) => (
               <li key={i}>
                 Batch {fieldValue(batch["Batch Reference#"] ?? batch.batch_number ?? batch["Manufacturer Batch#"])}
@@ -329,7 +331,7 @@ function LineRow({ line, doc }: { line: BookLine; doc: BookDoc }) {
           </ul>
         )}
         {Object.keys(line.fields ?? {}).length > 0 && (
-          <details className="mt-1 text-[11.5px] text-[#6c718a]">
+          <details className="mt-1 text-[11.5px] text-slate-500">
             <summary className="cursor-pointer">More about this line</summary>
             <Fields fields={line.fields} />
           </details>
@@ -338,7 +340,7 @@ function LineRow({ line, doc }: { line: BookLine; doc: BookDoc }) {
       <td className="px-2 py-2.5 text-right whitespace-nowrap">
         {zQty(line.qty)} {line.unit ?? ""}
         {done.map(([what, qty]) => (
-          <div key={what} className="text-[11px] text-[#6c718a]">
+          <div key={what} className="text-[11px] text-slate-500">
             {zQty(qty)} {what}
           </div>
         ))}
@@ -348,7 +350,7 @@ function LineRow({ line, doc }: { line: BookLine; doc: BookDoc }) {
         <td className="px-2 py-2.5 text-right">
           {zMoney(line.amount, "")}
           {line.taxName && (
-            <div className="text-[11px] text-[#6c718a]">
+            <div className="text-[11px] text-slate-500">
               {line.taxName}
               {line.taxPct ? ` (${line.taxPct}%)` : ""}
             </div>
@@ -365,7 +367,7 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
   const navigate = useNavigate();
   const [box, setBox] = useState<"apply" | "void" | "cancel" | "refund" | null>(null);
   const doc = query.data;
-  if (!doc) return <p className="p-6 text-[#6c718a]">{query.isError ? query.error.message : "Loading…"}</p>;
+  if (!doc) return <p className="p-6 text-slate-500">{query.isError ? query.error.message : "Loading…"}</p>;
   const order = doc.kind === "purchase_order";
   const f = doc.fields as Record<string, string | undefined>;
   const delivery = f.Attention ? [f.Attention, f.Address, [f.City, f.State].filter(Boolean).join(", "), [f.Country, f.Code].filter(Boolean).join(" - "), f.Phone].filter(Boolean).join("\n") : (f["Warehouse Name"] ?? "");
@@ -379,15 +381,15 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
   const fx = doc.currency !== "PHP" ? ` · 1 ${doc.currency} = PHP${doc.fxRate}` : "";
   return (
     <div className="min-h-full bg-white">
-      <div className="sticky top-0 z-10 flex h-[60px] items-center justify-between border-b border-[#ebeaf2] bg-white px-5">
-        <h1 className="text-[20px] font-medium text-[#212529]">{doc.number}</h1>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-[#f76831] hover:bg-[#f1f1fa]">
+      <div className="sticky top-0 z-10 flex h-[56px] items-center justify-between border-b border-slate-200 bg-white px-5">
+        <h1 className="text-lg font-semibold text-slate-900">{doc.number}</h1>
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
           <X size={18} />
         </button>
       </div>
-      <div className="flex h-[40px] items-center gap-1 border-b border-[#ebeaf2] bg-[#f9f9fb] px-4 text-[13px] print:hidden">
+      <div className="flex h-[42px] items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-4 text-[13px] print:hidden">
         <Actions doc={doc} may={may} onBox={setBox} go={(to) => navigate(to)} />
-        <button type="button" onClick={() => window.print()} className="flex items-center gap-1.5 rounded px-2.5 py-1 hover:bg-white">
+        <button type="button" onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-slate-700 hover:bg-white">
           <Printer size={14} aria-hidden="true" /> PDF/Print
         </button>
         {(doc.kind === "bill" || doc.kind === "expense") && doc.status !== "void" && ((doc.withheld ?? 0) > 0 || Boolean(doc.fields?.["CF.ATC"])) && (
@@ -402,17 +404,17 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
               );
               if (err) window.alert(err);
             }}
-            className="flex items-center gap-1.5 rounded px-2.5 py-1 font-medium text-[#1c5bd9] hover:bg-white"
+            className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium text-brand-dark hover:bg-white"
           >
             <FileText size={14} aria-hidden="true" /> Form 2307 PDF
           </button>
         )}
         {doc.crm && (
-          <Link to={doc.crm.href} className="ml-auto rounded px-2.5 py-1 text-[#1c5bd9] hover:bg-white">
+          <Link to={doc.crm.href} className="ml-auto rounded-lg px-2.5 py-1 font-medium text-brand-dark hover:bg-white">
             Open on the order line ↗
           </Link>
         )}
-        {doc.fromZoho && <span className="ml-auto text-[12px] text-[#6c718a]">Brought over{doc.zohoCreated ? ` · made ${doc.zohoCreated}` : ""}</span>}
+        {doc.fromZoho && <span className="ml-auto text-[12px] text-slate-500">Brought over{doc.zohoCreated ? ` · made ${doc.zohoCreated}` : ""}</span>}
       </div>
       <div className="space-y-5 p-5">
         {box === "apply" && <ApplyToBills doc={doc} onDone={() => setBox(null)} />}
@@ -421,41 +423,25 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
         {(doc.kind === "recurring_expense" || doc.kind === "recurring_bill") && <RecurringPanel doc={doc} />}
         {box === "cancel" && <CancelOrder doc={doc} onDone={() => setBox(null)} />}
         {doc.status === "void" && doc.fields && (
-          <div className="mx-auto max-w-[820px] rounded-md bg-[#f7f7fe] px-4 py-2 text-[#6c718a]">This {info.one.toLowerCase()} is void.</div>
+          <div className="mx-auto max-w-[820px] rounded-md bg-slate-50 px-4 py-2 text-slate-500">This {info.one.toLowerCase()} is void.</div>
         )}
         {next && (
-          <div className="rounded-md border border-[#ebeaf2] px-4 py-3">
-            <span className="font-semibold">✦ WHAT'S NEXT?</span> <span className="text-[#4b4f63]">{next}</span>
+          <div className="rounded-md border border-slate-200 px-4 py-3">
+            <span className="font-semibold">✦ WHAT'S NEXT?</span> <span className="text-slate-700">{next}</span>
           </div>
         )}
         <Linked docs={doc.linkedDocs} />
-        {(doc.files?.length ?? 0) > 0 && (
-          <div className="rounded-md border border-[#ebeaf2] px-4 py-3">
-            <div className="mb-1 font-medium">Attachments ({doc.files?.length})</div>
-            <ul className="space-y-1">
-              {doc.files?.map((file) => (
-                <li key={file.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <a href={`/api/books/files/${file.id}`} target="_blank" rel="noreferrer" className="text-[#1c5bd9] hover:underline">
-                    {file.name}
-                  </a>
-                  <span className="text-[12px] text-[#6c718a]">
-                    {Math.round(file.size / 1024)} KB{file.uploadedBy ? ` · ${file.uploadedBy}` : ""}{file.uploadedOn ? ` · ${file.uploadedOn}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <article className="mx-auto max-w-[820px] rounded-sm border border-[#ebeaf2] p-8 shadow-[0_0_6px_rgba(0,0,0,0.06)]">
+        <DocFiles doc={doc} kind={info.kind} canUpload={may.bill || may.pay} />
+        <article className="mx-auto max-w-[820px] rounded-sm border border-slate-200 p-8 shadow-[0_0_6px_rgba(0,0,0,0.06)]">
           <div className="flex flex-wrap justify-between gap-6">
             <div>
-              <div className="text-[26px] font-normal tracking-wide text-[#212529]">{TITLE[doc.kind] ?? info.one.toUpperCase()}</div>
+              <div className="text-[26px] font-normal tracking-wide text-slate-900">{TITLE[doc.kind] ?? info.one.toUpperCase()}</div>
               <div className="mt-1">
                 {info.numberLabel} <b>{doc.number}</b>
               </div>
-              <div className="mt-4 text-[11px] text-[#6c718a] uppercase">Status</div>
+              <div className="mt-4 text-[11px] text-slate-500 uppercase">Status</div>
               {order ? (
-                <div className="mt-1 border-l-2 border-[#f7a524] pl-3">
+                <div className="mt-1 border-l-2 border-amber-500 pl-3">
                   {step("Order", statusText(doc.status), true)}
                   {step("Receive", doc.received === "full" ? "Received" : doc.received === "partial" ? "Partially Received" : "Yet To Be Received", doc.received !== "none")}
                   {step("Bill", doc.billed === "full" ? "Billed" : doc.billed === "partial" ? "Partially Billed" : "Yet To Be Billed", doc.billed !== "none")}
@@ -466,7 +452,7 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
               <dl className="mt-5 grid grid-cols-[9rem_1fr] gap-y-1.5">
                 {doc.reference && (
                   <>
-                    <dt className="text-[11px] text-[#6c718a] uppercase">Reference#</dt>
+                    <dt className="text-[11px] text-slate-500 uppercase">Reference#</dt>
                     <dd>{doc.reference}</dd>
                   </>
                 )}
@@ -474,46 +460,46 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
                   .filter(([, value]) => value !== null && value !== "")
                   .map(([key, value]) => (
                     <div key={key} className="contents">
-                      <dt className="text-[11px] text-[#6c718a] uppercase">{extraLabel(doc.kind, key)}</dt>
+                      <dt className="text-[11px] text-slate-500 uppercase">{extraLabel(doc.kind, key)}</dt>
                       <dd>{String(value)}</dd>
                     </div>
                   ))}
-                <dt className="text-[11px] text-[#6c718a] uppercase">{order ? "Order Date" : "Date"}</dt>
+                <dt className="text-[11px] text-slate-500 uppercase">{order ? "Order Date" : "Date"}</dt>
                 <dd>{zDate(doc.date)}</dd>
                 {doc.dueDate && (
                   <>
-                    <dt className="text-[11px] text-[#6c718a] uppercase">{order ? "Delivery Date" : "Due Date"}</dt>
+                    <dt className="text-[11px] text-slate-500 uppercase">{order ? "Delivery Date" : "Due Date"}</dt>
                     <dd>{zDate(doc.dueDate)}</dd>
                   </>
                 )}
                 {doc.paymentTerms && (
                   <>
-                    <dt className="text-[11px] text-[#6c718a] uppercase">Payment Terms</dt>
+                    <dt className="text-[11px] text-slate-500 uppercase">Payment Terms</dt>
                     <dd>{doc.paymentTerms}</dd>
                   </>
                 )}
               </dl>
             </div>
             <div className="max-w-xs">
-              <div className="text-[11px] text-[#6c718a] uppercase">{info.section === "Sales" ? "Customer" : info.section === "Purchases" ? "Vendor Address" : "Contact"}</div>
+              <div className="text-[11px] text-slate-500 uppercase">{info.section === "Sales" ? "Customer" : info.section === "Purchases" ? "Vendor Address" : "Contact"}</div>
               {doc.vendor ? (
-                <Link to={`/books/vendors/${doc.vendor.id}`} className="font-medium text-[#1c5bd9]">
+                <Link to={`/books/vendors/${doc.vendor.id}`} className="font-medium text-brand-dark">
                   {doc.vendor.name}
                 </Link>
               ) : doc.partyId && info.section === "Sales" ? (
-                <Link to={`/books/customers/${doc.partyId}`} className="font-medium text-[#1c5bd9]">
+                <Link to={`/books/customers/${doc.partyId}`} className="font-medium text-brand-dark">
                   {doc.party}
                 </Link>
               ) : (
                 <div className="font-medium">{doc.party}</div>
               )}
-              {doc.vendor?.address && <div className="mt-1 whitespace-pre-wrap text-[#4b4f63]">{doc.vendor.address}</div>}
-              {doc.vendor?.email && <div className="text-[#4b4f63]">{doc.vendor.email}</div>}
-              {doc.vendor?.phone && <div className="text-[#4b4f63]">{doc.vendor.phone}</div>}
+              {doc.vendor?.address && <div className="mt-1 whitespace-pre-wrap text-slate-700">{doc.vendor.address}</div>}
+              {doc.vendor?.email && <div className="text-slate-700">{doc.vendor.email}</div>}
+              {doc.vendor?.phone && <div className="text-slate-700">{doc.vendor.phone}</div>}
               {order && delivery && (
                 <div className="mt-5">
-                  <div className="text-[11px] text-[#6c718a] uppercase">Delivery Address</div>
-                  <div className="whitespace-pre-wrap text-[#212529]">{delivery}</div>
+                  <div className="text-[11px] text-slate-500 uppercase">Delivery Address</div>
+                  <div className="whitespace-pre-wrap text-slate-900">{delivery}</div>
                 </div>
               )}
             </div>
@@ -526,7 +512,7 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
                 <span>{zMoney(doc.subTotal, "")}</span>
               </div>
             )}
-            <div className="flex justify-between bg-[#f5f5f5] px-2 py-2 font-semibold">
+            <div className="flex justify-between bg-slate-50 px-2 py-2 font-semibold">
               <span>Total</span>
               <span>{zMoney(doc.total, doc.currency)}</span>
             </div>
@@ -548,25 +534,25 @@ export function DocView({ info, id, onClose }: { info: KindInfo; id: number; onC
                 <span>{zMoney(doc.unused, doc.currency)}</span>
               </div>
             )}
-            {fx && <div className="text-right text-[11.5px] text-[#6c718a]">{fx.slice(3)}</div>}
+            {fx && <div className="text-right text-[11.5px] text-slate-500">{fx.slice(3)}</div>}
           </div>
           {doc.notes && (
             <div className="mt-6">
-              <div className="text-[11px] text-[#6c718a] uppercase">Notes</div>
+              <div className="text-[11px] text-slate-500 uppercase">Notes</div>
               <div className="whitespace-pre-wrap">{doc.notes}</div>
             </div>
           )}
           {terms && (
             <div className="mt-6">
-              <div className="text-[11px] text-[#6c718a] uppercase">Terms &amp; Conditions</div>
-              <div className="whitespace-pre-wrap text-[12.5px] text-[#4b4f63]">{terms}</div>
+              <div className="text-[11px] text-slate-500 uppercase">Terms &amp; Conditions</div>
+              <div className="whitespace-pre-wrap text-[12.5px] text-slate-700">{terms}</div>
             </div>
           )}
         </article>
         <Entries doc={doc} />
         {Object.keys(doc.fields).some((key) => !SHOWN_ELSEWHERE.has(key) && key !== "Warehouse Name") && (
           <section className="mx-auto max-w-[820px] print:hidden">
-            <h2 className="mb-2 text-[14px] font-semibold text-[#212529]">Everything else on it</h2>
+            <h2 className="mb-2 text-[14px] font-semibold text-slate-900">Everything else on it</h2>
             <Fields fields={doc.fields} />
           </section>
         )}
@@ -579,7 +565,7 @@ const TOOL = "flex items-center gap-1.5 rounded px-2.5 py-1 hover:bg-white";
 
 /** The toolbar's buttons for what can be done next with this document, by who may do it. */
 function Actions({ doc, may, onBox, go }: { doc: BookDoc; may: ReturnType<typeof useMay>; onBox: (box: "apply" | "void" | "cancel" | "refund") => void; go: (to: string) => void }) {
-  const mayLedger = useMayLedger();
+  const mayLedger = useMayWriteLedger();
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
   const left = (what: "received" | "billed") => doc.lines.some((line) => (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone[what] ?? 0) > 0);
@@ -680,17 +666,82 @@ function Actions({ doc, may, onBox, go }: { doc: BookDoc; may: ReturnType<typeof
   return <>{buttons}</>;
 }
 
+function DocFiles({ doc, kind, canUpload }: { doc: BookDoc; kind: BookKind; canUpload: boolean }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const input = useRef<HTMLInputElement>(null);
+  const files = doc.files ?? [];
+  const supportsUpload = ["bill", "vendor_payment", "vendor_credit", "purchase_order", "purchase_receive", "expense"].includes(doc.kind);
+  if (!files.length && !(canUpload && supportsUpload)) return null;
+  return (
+    <div className="rounded-md border border-slate-200 px-4 py-3">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="font-medium">Attachments{files.length > 0 ? ` (${files.length})` : ""}</span>
+        {canUpload && supportsUpload && (
+          <>
+            <input
+              ref={input}
+              type="file"
+              accept="image/*,application/pdf"
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                const picked = [...(event.target.files ?? [])];
+                event.target.value = "";
+                if (!picked.length) return;
+                void action.run(async () => {
+                  for (const file of picked) {
+                    const form = new FormData();
+                    form.set("file", await smaller(file));
+                    await api(`/api/books/${doc.kind}/${doc.id}/files`, { body: form });
+                  }
+                  await queries.invalidateQueries({ queryKey: ["books", kind, "doc", doc.id] });
+                });
+              }}
+            />
+            <button
+              type="button"
+              disabled={action.busy}
+              onClick={() => input.current?.click()}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50 print:hidden"
+            >
+              <Paperclip size={13} aria-hidden="true" /> {action.busy ? "Uploading…" : "Attach file"}
+            </button>
+          </>
+        )}
+      </div>
+      {files.length === 0 ? (
+        <p className="text-[12px] text-slate-500">No attachments yet. Upload supplier invoices, receipts, or PDFs here.</p>
+      ) : (
+        <ul className="space-y-1">
+          {files.map((file) => (
+            <li key={file.id}>
+              <a href={`/api/books/files/${file.id}`} target="_blank" rel="noreferrer" className="text-brand-dark hover:underline">
+                {file.name}
+              </a>
+              <span className="ml-2 text-[12px] text-slate-500">
+                {Math.round(file.size / 1024)} KB{file.uploadedBy ? ` · ${file.uploadedBy}` : ""}{file.uploadedOn ? ` · ${file.uploadedOn}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {action.problem && <p className="mt-1 text-[12px] text-rose-700">{action.problem.message}</p>}
+    </div>
+  );
+}
+
 function CancelOrder({ doc, onDone }: { doc: BookDoc; onDone: () => void }) {
   const queries = useQueryClient();
   const [problem, setProblem] = useState<string | null>(null);
   return (
-    <div className="mx-auto max-w-[820px] rounded-md border border-[#f76831] p-4">
+    <div className="mx-auto max-w-[820px] rounded-md border border-warn p-4">
       <div className="mb-2 font-medium">Cancel {doc.number}? It stays in the books, marked cancelled.</div>
-      {problem && <div className="mb-2 text-[#b91c1c]">{problem}</div>}
+      {problem && <div className="mb-2 text-bad">{problem}</div>}
       <div className="flex gap-2">
         <button
           type="button"
-          className="h-[32px] rounded-[5px] bg-[#f76831] px-3 text-white"
+          className="h-[32px] rounded-lg bg-warn px-3 text-white"
           onClick={async () => {
             try {
               await api(`/api/books/purchase_order/${doc.id}/status`, { body: { to: "cancelled" } });

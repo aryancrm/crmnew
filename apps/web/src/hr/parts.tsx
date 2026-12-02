@@ -4,17 +4,17 @@
 import type { MrHome } from "@2mg/api/mr";
 import type { AttendanceDay, AttendanceToday, MyDay } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, LogIn, LogOut } from "lucide-react";
+import { ArrowRight, CalendarClock, LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { StartWorkingDialog } from "../mr/home";
 import { useFieldRep, useMrMe } from "../mr/parts";
 import { Donut } from "../team/charts";
 import { GlanceCard, useSeeAll } from "../team/glance";
 import { Problem, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 /** "7:42 AM" in Manila. */
 export const clock = (iso: string | null) =>
@@ -60,7 +60,7 @@ export const IN_FROM: Record<NonNullable<AttendanceDay["inFrom"]>, string> = {
 };
 
 /** The top bar's "My day": the day's start, Start / End my day, and a way to the month. */
-export function MyDayButton() {
+export function MyDayButton({ inMenu = false }: { /** In the phone's side menu: the pop-up opens to the right. */ inMenu?: boolean } = {}) {
   const me = useMe().data;
   const queries = useQueryClient();
   const action = useAction();
@@ -102,7 +102,7 @@ export function MyDayButton() {
   const data = query.data;
   if (!me || !data) return null;
   const day = data.today;
-  const looking = Boolean(me.viewedBy);
+  const looking = lookingOnly(me);
   const run = (path: string) =>
     action.run(async () => {
       await api(path, { body: {} });
@@ -124,21 +124,34 @@ export function MyDayButton() {
           onClick={() => (fieldRep ? setStarting(true) : run("/api/hr/day/start"))}
           disabled={action.busy || mr.isPending}
           title={action.problem?.message ?? "Start your working day"}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#1d9fda] px-2.5 text-xs font-semibold text-white hover:bg-[#1784b5] sm:px-3"
+          // A blue pill with a white circle and its arrow on the left (Aryan, 1 Dec, from a picture he
+          // gave); on hover the circle slides across to the right and the words become "Start".
+          className={`group relative inline-flex ${inMenu ? "h-9 w-full" : "h-8 w-[8.25rem]"} shrink-0 items-center overflow-hidden rounded-full bg-[#1d9fda] text-[12px] font-semibold text-white transition-colors hover:bg-[#1784b5] focus-visible:bg-[#1784b5] disabled:opacity-60`}
         >
-          <LogIn size={14} aria-hidden="true" /> Start<span className="hidden sm:inline">{fieldRep ? " working" : " my day"}</span>
+          <span
+            aria-hidden="true"
+            className="absolute top-[3px] left-[3px] grid size-[26px] place-items-center rounded-full bg-white text-[#1d9fda] transition-[left] duration-300 ease-out group-hover:left-[calc(100%-29px)] group-focus-visible:left-[calc(100%-29px)] motion-reduce:transition-none"
+          >
+            <ArrowRight size={14} strokeWidth={2.2} />
+          </span>
+          <span className={`absolute ${inMenu ? "inset-x-9 text-center" : "left-9"} whitespace-nowrap transition-opacity duration-200 group-hover:opacity-0 group-focus-visible:opacity-0`}>
+            Start {fieldRep ? "working" : "my day"}
+          </span>
+          <span aria-hidden="true" className={`absolute ${inMenu ? "inset-x-9 text-center" : "left-4"} opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100`}>
+            Start
+          </span>
         </button>
         {starting && <StartWorkingDialog onClose={() => setStarting(false)} />}
       </>
     );
 
   return (
-    <div ref={box} className="relative shrink-0">
+    <div ref={box} className={inMenu ? "relative w-full" : "relative shrink-0"}>
       <button
         type="button"
         onClick={() => setOpen((now) => !now)}
         aria-expanded={open}
-        className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${
+        className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${inMenu ? "w-full justify-center" : ""} ${
           day.working
             ? "bg-[#1d9fda] text-white hover:bg-[#1784b5]"
             : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -161,7 +174,7 @@ export function MyDayButton() {
         <div
           role="dialog"
           aria-label="My day"
-          className="absolute right-0 z-40 mt-1 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
+          className={`absolute ${inMenu ? "left-0" : "right-0"} z-40 mt-1 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-lg`}
         >
           <div className="text-sm font-semibold text-slate-900">Today</div>
           <div className="mt-0.5 text-[11px] text-slate-500">
@@ -227,8 +240,9 @@ export function AtWorkCard() {
   const late = (data?.people ?? [])
     .filter((one) => one.today.lateMinutes > 0)
     .sort((a, b) => b.today.lateMinutes - a.today.lateMinutes);
+  // Not one on approved work from home or official business (29 Nov: not missing), as the API counts.
   const notIn = (data?.people ?? []).filter(
-    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave,
+    (one) => !one.today.timeIn && one.today.kind === "work" && !one.today.leave && !one.today.form,
   );
   const lateList = useSeeAll(late, 4);
   if (!data) return null;
@@ -272,7 +286,7 @@ export function AtWorkCard() {
               Came late{late.length ? ` · ${late.length}` : ""}
             </div>
             {late.length === 0 ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nobody late today.">
+              <EmptyState small title="Nobody late today.">
                 Anyone who comes in late today shows here.
               </EmptyState>
             ) : (

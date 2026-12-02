@@ -20,6 +20,7 @@ import type {
   MyKpis,
   MyOrderStage,
   MyOrders,
+  TeamActivity,
   Reorders,
   StockNews,
 } from "@2mg/api/types";
@@ -54,10 +55,11 @@ import { hqName, useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
 
 const NEWS: Record<StockNews["kind"], { label: string; style: string }> = {
-  out: { label: "Out of stock", style: "bg-rose-50 text-rose-700" },
-  low: { label: "Low stock", style: "bg-amber-50 text-amber-800" },
-  back: { label: "Back in stock", style: "bg-emerald-50 text-emerald-800" },
-  note: { label: "Note", style: "bg-slate-100 text-slate-700" },
+  // Filled, white words (Aryan, 28 Nov).
+  out: { label: "Out of stock", style: "bg-rose-600 text-white" },
+  low: { label: "Low stock", style: "bg-amber-500 text-white" },
+  back: { label: "Back in stock", style: "bg-emerald-600 text-white" },
+  note: { label: "Note", style: "bg-slate-500 text-white" },
 };
 
 const shortDay = (day: string) =>
@@ -243,12 +245,11 @@ export function MedrepHome() {
 
   return (
     // home-skin: the boxes take the KPI cards' look (styles.css), the page only.
-    <div className="home-skin mx-auto max-w-screen-xl space-y-4">
+    <div className="home-skin mx-auto max-w-screen-2xl space-y-4">
       {/* Who and when, and the one thing to do. */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="text-xs text-slate-500">{todayWords()}</div>
-          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">
+          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">
             {greeting()}, {me.name.split(" ")[0]}
           </h1>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
@@ -259,6 +260,8 @@ export function MedrepHome() {
             )}
             {/* The HQ in a word for an Rx CHC ("TAFT", never the Zoho-era "RX | TAFT", 28 Nov). */}
             {me.area && <span>{rx ? hqName(me.area.name, me.name) : me.area.name}</span>}
+            {/* The day beside the area, not over the greeting (Aryan, 1 Dec). */}
+            <span>{me.area ? "· " : ""}{todayWords()}</span>
             {area.data && area.data.line.length > 0 && (
               <span className="text-slate-400">· reports to {area.data.line.join(" · ")}</span>
             )}
@@ -433,7 +436,7 @@ export function MedrepHome() {
           {/* The scorecard: the seat's playbook card, this month so far; My score has the whole of it.
               An Rx CHC's is one line under My KPIs. */}
           {!rx && data && data.scorecard.status !== "none" && (
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white text-slate-600">
                   <Gauge className="size-4" />
@@ -512,7 +515,7 @@ export function MedrepHome() {
 
           {/* The period's orders (an Rx CHC's sit inside My orders above). */}
           {!followsKpis && (
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
               <h3 className="text-sm font-bold text-slate-900">
                 Orders · {periodWord}
@@ -538,7 +541,7 @@ export function MedrepHome() {
               key={row.id}
               // A sent-back order opens straight in its fix form; a held one on its page.
               to={row.status === "draft" ? `/orders/${row.id}/fix` : `/orders/${row.id}`}
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-700 shadow-2xs hover:border-slate-300"
+              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-700 hover:border-slate-300"
             >
               <span
                 className={`size-2 shrink-0 rounded-full ${row.status === "draft" ? "bg-amber-400" : "bg-rose-500"}`}
@@ -561,7 +564,7 @@ export function MedrepHome() {
         <div className="flex min-w-0 flex-col gap-4">
           {/* Every customer they look after. */}
           {!b2b && (
-<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <header className="flex items-center justify-between gap-2 px-4 pt-3">
               <h3 className="text-sm font-bold text-slate-900">My customers</h3>
               {/* An Rx CHC's: the doctors on My doctors (tiers, visits), the rest on All my customers
@@ -607,7 +610,7 @@ export function MedrepHome() {
                     className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50"
                   >
                     <span
-                      className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${avatarSolid(row.name)}`}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white"
                     >
                       {initials(row.name)}
                     </span>
@@ -631,7 +634,7 @@ export function MedrepHome() {
               ))}
               {customers.data && customers.data.length === 0 && (
                 <li>
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="None yet.">
+                  <EmptyState small title="None yet.">
                     The customers you look after show here.
                   </EmptyState>
                 </li>
@@ -662,7 +665,7 @@ export function MedrepHome() {
           {!hospital && !anesthesia && !rx && !telesales && !b2b && !bidding && <ToCallPanel />}
 
           {!hospital && !anesthesia && !rx && !telesales && sales && sales.target !== null && sales.target > 0 && (
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold tracking-tight text-slate-900">
                   Target, {sales.month}
@@ -683,7 +686,7 @@ export function MedrepHome() {
 
           {params.get("show") === "added" && data && <AddedSheet added={data.added ?? []} word={periodWord} onClose={closeAdded} />}
           {news.data && news.data.length > 0 && (
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
               <h3 className="mb-1 border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
                 Stock news
               </h3>
@@ -700,7 +703,7 @@ export function MedrepHome() {
                     {item.medicine}
                   </Link>
                   <span
-                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${NEWS[item.kind].style}`}
+                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-medium ${NEWS[item.kind].style}`}
                   >
                     {NEWS[item.kind].label}
                   </span>
@@ -711,6 +714,17 @@ export function MedrepHome() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Place one" under an empty list; for PAP, whose orders come by a guarantee letter, its case. */
+function PlaceLink() {
+  const me = useMe().data;
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
+  return (
+    <Link to={pap ? "/pap?new=1" : "/orders/new"} className="font-semibold text-emerald-700 underline-offset-2 hover:underline">
+      {pap ? "Start a PAP case" : "Place one"}
+    </Link>
   );
 }
 
@@ -738,12 +752,7 @@ function PeriodOrders({
               <EmptyState
                 title={`No order ${period === "month" ? (monthWord ? `in ${monthWord}` : "this month") : period === "today" ? "today" : "that day"}.`}
               >
-                <Link
-                  to="/orders/new"
-                  className="font-semibold text-emerald-700 underline-offset-2 hover:underline"
-                >
-                  Place one
-                </Link>
+                <PlaceLink />
               </EmptyState>
             ) : (
               <ul className="divide-y divide-slate-100">
@@ -754,7 +763,7 @@ function PeriodOrders({
                       className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50"
                     >
                       <span
-                        className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold ${avatarTone(order.customer)}`}
+                        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[12px] font-semibold text-white"
                       >
                         {initials(order.customer)}
                       </span>
@@ -876,8 +885,40 @@ function OrderParcel() {
 }
 
 /** A MedRep's (or a team lead's) orders as cards, by where they stand. */
+/** "Placed from … to …": two day boxes (30 Nov). A day after today, or a first day after the last,
+ *  is not taken. */
+function PlacedDays({ from, to, onChange }: { from: string | null; to: string | null; onChange: (from: string | null, to: string | null) => void }) {
+  const today = manilaDay(new Date().toISOString());
+  const box = "h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:border-slate-300";
+  return (
+    <fieldset className="flex items-center gap-1.5">
+      <legend className="sr-only">Placed between</legend>
+      <span className="text-xs font-semibold text-slate-500">Placed</span>
+      <input
+        type="date"
+        aria-label="Placed from"
+        className={box}
+        value={from ?? ""}
+        max={to ?? today}
+        onChange={(event) => onChange(event.target.value || null, to)}
+      />
+      <span className="text-xs text-slate-400">to</span>
+      <input
+        type="date"
+        aria-label="Placed to"
+        className={box}
+        value={to ?? ""}
+        min={from ?? undefined}
+        max={today}
+        onChange={(event) => onChange(from, event.target.value || null)}
+      />
+    </fieldset>
+  );
+}
+
 export function MyOrdersPage() {
   const me = useMe().data;
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
   const [params, setParams] = useSearchParams();
   const stage = (params.get("stage") ?? "all") as MyOrderStage;
   const page = Number(params.get("page")) || 1;
@@ -937,7 +978,7 @@ export function MyOrdersPage() {
       {/* The title sits in the order banner below (Aryan, 26 Nov); the Online desk, with no banner,
           keeps it here. No count pill after it: the All tab says it. */}
       {me?.role === "online" && (
-        <h1 className="text-[28px] font-semibold tracking-tight text-ink">{team ? "Team orders" : "My orders"}</h1>
+        <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">{team ? "Team orders" : "My orders"}</h1>
       )}
 
       {team && (
@@ -982,7 +1023,7 @@ export function MyOrdersPage() {
               </span>
               <span aria-hidden="true" className="h-12 w-px shrink-0 bg-slate-200" />
               <div className="min-w-0">
-                <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-ink">
+                <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">
                   {menuName ?? (team ? "Team orders" : "My orders")}
                 </h1>
                 {/* What the list is (28 Nov, the walk: it read as the order form's "Pick the customer"). */}
@@ -991,7 +1032,9 @@ export function MyOrdersPage() {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            {/* On a phone the Divisions take their own line and Create New Order runs the full width
+                under them (Aryan, 28 Nov); from sm up, side by side as before. */}
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3">
             {data.byDivision.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-xs font-semibold text-slate-500">{data.sales.month} by Division</span>
@@ -1039,13 +1082,28 @@ export function MyOrdersPage() {
                   </select>
                 </label>
               )}
+              {/* The days they were placed (Aryan, 30 Nov: the hub's orders table had from–to dates):
+                  the same ?from= and ?to= a Home's figure opens it with; the banner above says them,
+                  with Show all to clear. */}
+              <PlacedDays
+                from={picked.from}
+                to={picked.to}
+                onChange={(from, to) => {
+                  const next = new URLSearchParams(params);
+                  for (const [key, value] of [["from", from], ["to", to]] as const)
+                    value ? next.set(key, value) : next.delete(key);
+                  next.delete("page");
+                  setParams(next, { replace: true });
+                }}
+              />
               {/* Every seller's own way in, as the hub's "+ New Order" on My Orders; on one person's
                   orders it starts as theirs, as on their page (28 Nov). */}
+              {/* PAP brings orders by a guarantee letter only: its way in is a PAP case (Aryan, 29 Nov). */}
               <Link
-                to={team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
-                className="ml-auto inline-flex items-center justify-center gap-2 rounded-[10px] bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-black"
+                to={pap ? "/pap?new=1" : team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-slate-900 px-4 text-[13px] font-semibold text-white transition-colors hover:bg-black sm:ml-auto sm:h-auto sm:w-auto sm:py-2 sm:text-xs"
               >
-                <Plus className="size-4" /> Create New Order
+                <Plus className="size-4" /> {pap ? "New PAP case" : "Create New Order"}
               </Link>
             </div>
           </div>
@@ -1193,7 +1251,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page <= 1}
-              onClick={() => setParams({ stage, page: String(data.page - 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
+              onClick={() => setParams(pageParams(params, data.page - 1), { replace: true })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Previous
@@ -1201,7 +1259,7 @@ export function MyOrdersPage() {
             <button
               type="button"
               disabled={data.page >= pages}
-              onClick={() => setParams({ stage, page: String(data.page + 1), ...(unit ? { unit } : {}), ...(division ? { division } : {}), ...keepPerson })}
+              onClick={() => setParams(pageParams(params, data.page + 1), { replace: true })}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium disabled:opacity-40"
             >
               Next
@@ -1209,9 +1267,60 @@ export function MyOrdersPage() {
           </div>
         )}
       </div>
+      {team && <TeamActivityBox unit={unit} />}
     </div>
   );
 }
+
+/** Another page of the list, everything picked kept: the stage, the team, the Division, the person,
+ *  and the days and statuses (30 Nov: Next dropped the days picked). */
+function pageParams(params: URLSearchParams, page: number): URLSearchParams {
+  const next = new URLSearchParams(params);
+  next.set("page", String(page));
+  return next;
+}
+
+/** What happened lately to the team's orders (Aryan, 30 Nov: the hub's "Recent activity"), each
+ *  line opening its order. */
+function TeamActivityBox({ unit }: { unit: string | null }) {
+  const activity = useQuery({
+    queryKey: ["team", "activity", unit],
+    queryFn: () => api<TeamActivity>(withUnit("/api/team/activity", unit)),
+    refetchInterval: 60_000,
+  });
+  const lines = activity.data?.rows ?? [];
+  return (
+    <section className={`${CARD} mt-6 overflow-hidden`}>
+      <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-900">Recent activity</h2>
+      {!activity.data ? (
+        <div className="px-4 py-3 text-sm text-slate-500">Loading what happened…</div>
+      ) : lines.length === 0 ? (
+        <div className="px-4 py-3 text-sm text-slate-500">Nothing yet: what happens to the team's orders shows here.</div>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {lines.map((line) => (
+            <li key={line.id}>
+              <Link to={`/orders/${line.orderId}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-slate-50">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] text-slate-900">{line.message}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {line.code} · {line.customer} · {line.hq ? `${line.hq} · ` : ""}
+                    {line.seller} · by {line.by}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs text-slate-400">{whenWords(line.at)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** "30 Nov, 2:30 PM" in Manila. */
+const whenWords = (iso: string) =>
+  new Date(iso).toLocaleString("en-PH", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 
 function TargetBar({ sales }: { sales: MyOrders["sales"] }) {
   const target = sales.target ?? 1;
@@ -1267,7 +1376,7 @@ function ToCollectPanel() {
   if (!data || (data.total === 0 && awaiting.orders === 0)) return null;
   const late = data.rows.filter((row) => row.daysLate > 0);
   return (
-    <section onClick={open("/collections")} className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs hover:border-slate-300">
+    <section onClick={open("/collections")} className="cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-4 hover:border-slate-300">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold tracking-tight text-slate-900">
           <Link to="/collections" className="hover:underline">
@@ -1376,7 +1485,7 @@ function ToCallPanel() {
   const of = (key: string) => data.counts.find((one) => one.state === key)?.customers ?? 0;
   if (!of("due") && !of("late") && !of("at_risk")) return null;
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold tracking-tight text-slate-900">Customers to call</h3>
         <Link to="/to-call" className="text-[12px] font-semibold text-emerald-700 hover:underline">
@@ -1430,7 +1539,7 @@ function MyOrdersNow() {
     counts.management + counts.finance + counts.dispatch + counts.held + counts.sent_back;
   if (!open) return null;
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
       <h3 className="mb-3 text-sm font-semibold tracking-tight text-slate-900">
         My orders right now
       </h3>

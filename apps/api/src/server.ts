@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { localOpenAllowed } from "./auth/local-open";
-import { letAnyoneInLocally } from "./auth/sessions";
 import { asCompany } from "./companies/context";
 import { controlRoutes } from "./companies/control-routes";
 import { folderPlaces, openCompanies, postgresPlaces } from "./companies/registry";
@@ -25,12 +24,9 @@ const mainUrl = process.env.DATABASE_URL || undefined;
 const mainDir = process.env.PGLITE_DIR ?? fileURLToPath(new URL("../../../.data/pg", import.meta.url));
 const embedded = !mainUrl;
 const QUARTER_HOUR = 15 * 60 * 1000;
-// A developer's own computer: the sign-in page opens as anyone, no password (auth/local-open.ts).
+// A developer's own computer: the sign-in page lists the people to fill the login ID; nobody opens
+// without a password (auth/local-open.ts).
 const localOpen = localOpenAllowed(process.env, webUrl);
-if (localOpen) {
-  letAnyoneInLocally();
-  console.log("api: on this computer anyone opens without a password (LOCAL_OPEN=off to stop it)");
-}
 
 const listening = () => {
   console.log(`api: listening on http://localhost:${port}`);

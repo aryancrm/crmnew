@@ -363,7 +363,7 @@ describe("the timekeeping import", () => {
     expect(ryanDays).toContain(D[1]);
   });
 
-  it("HR and the Admin work, the CEO reads, leads and MedReps get nothing", async () => {
+  it("HR works, the CEO reads, the Admin and leads and MedReps get nothing", async () => {
     expect((await get("naresh", "/api/hr/timekeeping")).status).toBe(200);
     expect((await get("naresh", `/api/hr/timekeeping/imports/${first}/file`)).status).toBe(200);
     expect((await upload("naresh", "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(403);
@@ -377,8 +377,9 @@ describe("the timekeeping import", () => {
       expect((await upload(who, "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(403);
       expect((await get(who, `/api/hr/timekeeping/imports/${first}/file`)).status).toBe(403);
     }
-    expect((await upload("admin", "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(200);
-    expect((await get("admin", "/api/hr/timekeeping")).status).toBe(200);
+    // The Admin reaches it only by acting through HR's account (docs/PLAN.md 34).
+    expect((await upload("admin", "/api/hr/timekeeping/preview", WORKBOOK)).status).toBe(403);
+    expect((await get("admin", "/api/hr/timekeeping")).status).toBe(403);
   });
 
   it("refuses what isn't the timekeeping workbook", async () => {

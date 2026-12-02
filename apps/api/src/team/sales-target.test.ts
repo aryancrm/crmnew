@@ -82,4 +82,24 @@ describe("sales vs target", () => {
     // The leads' view only.
     expect((await get("joy", "/api/team/sales-vs-target")).status).toBe(403);
   });
+
+  // Aryan, 29 Nov (question 55): days left in a month are calendar days, the month as one month,
+  // not working days: a holiday, a Sunday or a rest day takes none away.
+  it("counts the month's days gone and left as calendar days, a holiday changing nothing", async () => {
+    const today = todayManila();
+    const [year, month] = today.split("-").map(Number) as [number, number];
+    const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const gone = Number(today.slice(8, 10));
+    const sheet = async () => {
+      const data = await read<SalesVsTarget>("rosa", "/api/team/sales-vs-target");
+      const targets = await read<TargetList>("rosa", "/api/targets");
+      return { sales: [data.daysInMonth, data.daysGone], targets: [targets.daysInMonth, targets.daysGone] };
+    };
+    expect(await sheet()).toEqual({ sales: [length, gone], targets: [length, gone] });
+    // A day of this month marked a holiday (another than today) leaves both as they were.
+    const other = `${today.slice(0, 7)}-${String(gone === length ? 1 : length).padStart(2, "0")}`;
+    await db.execute(sql`insert into holiday (day, name, kind) select ${other}::date, 'Days left test', 'special'
+      where not exists (select 1 from holiday where active and day = ${other}::date)`);
+    expect(await sheet()).toEqual({ sales: [length, gone], targets: [length, gone] });
+  });
 });

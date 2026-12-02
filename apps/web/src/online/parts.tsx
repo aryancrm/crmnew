@@ -11,10 +11,12 @@ import type {
   LeadSource,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock } from "lucide-react";
+import { Lock, UserCheck } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
+import { PlacePicker } from "../places/place-picker";
 import { onlineDesk, useMe } from "../auth";
 import { smaller } from "../photo";
 import { Button, Dialog, Problem, useAction } from "../ui";
@@ -38,7 +40,7 @@ export const SOURCES: { key: LeadSource; label: string }[] = [
 export const ROADS: { key: LeadRoad; label: string; line: string }[] = [
   { key: "regular", label: "Regular", line: "Regular — no discount" },
   { key: "senior", label: "Senior / PWD", line: "Senior citizen or PWD — 20% off, no VAT" },
-  { key: "gl", label: "GL", line: "Guarantee letter — the agency pays" },
+  { key: "gl", label: "Guarantee letter", line: "Guarantee letter" },
 ];
 /** The road's entry, a PWD case's as the Senior / PWD road. */
 export const roadOf = (road: LeadRoad) => ROADS.find((item) => item.key === (road === "pwd" ? "senior" : road));
@@ -73,7 +75,7 @@ export const ROAD_BADGE: Record<
     border: "border-amber-200",
     label: "Senior / PWD",
   },
-  gl: { bg: "bg-purple-50", text: "text-purple-800", border: "border-purple-200", label: "GL" },
+  gl: { bg: "bg-purple-50", text: "text-purple-800", border: "border-purple-200", label: "Guarantee letter" },
 };
 /** The current step's colour on the card's strip, by road. */
 export const ROAD_TRACK: Record<LeadRoad, { active: string; ring: string }> = {
@@ -106,7 +108,7 @@ export const RELATIONS: { key: string; label: string }[] = [
 const ROAD_CHOICES: { key: LeadRoad; title: string; note: string }[] = [
   { key: "regular", title: "Regular", note: "full price" },
   { key: "senior", title: "Senior citizen / PWD", note: "20% off, no VAT" },
-  { key: "gl", title: "Guarantee letter", note: "agency pays" },
+  { key: "gl", title: "Guarantee letter", note: "" },
 ];
 
 /** A text box as the old Case details draws it. */
@@ -198,6 +200,10 @@ export function LeadForm({
     }
     onSubmit({
       ...value,
+      // A picked town names itself on the server; a town typed before is kept as it was.
+      city: value.townCode ? null : (value.city ?? null),
+      townCode: value.townCode ?? null,
+      barangayCode: value.barangayCode ?? null,
       relation: self ? null : relation,
       patientName: self ? null : value.patientName,
       agency: value.road === "gl" ? value.agency : null,
@@ -307,35 +313,41 @@ export function LeadForm({
           />
         </div>
         {(matches.data?.matches.length ?? 0) > 0 && (
-          <div className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 sm:col-span-2">
-            Already a customer on this number:{" "}
-            <b>{matches.data?.matches.map((match) => match.name).join(", ")}</b>. The order will go
-            to them.
-          </div>
+          <Notice
+            className="sm:col-span-2"
+            icon={UserCheck}
+            title={
+              <>
+                Already a customer on this number:{" "}
+                <b>{matches.data?.matches.map((match) => match.name).join(", ")}</b>.
+              </>
+            }
+          >
+            The order will go to them.
+          </Notice>
         )}
         <label className={`${LABEL} sm:col-span-2`}>
           Delivery address
           <input
             name="address"
             autoComplete="off"
-            placeholder="House no., street, barangay"
+            placeholder="House no., street, building"
             className={BOX}
             value={value.address ?? ""}
             onChange={(event) => set({ address: event.target.value })}
           />
           <Err message={at("address")} />
         </label>
-        <label className={`${LABEL} sm:col-span-2`}>
-          City / province
-          <input
-            name="city"
-            placeholder="e.g. Las Piñas City"
-            className={BOX}
-            value={value.city ?? ""}
-            onChange={(event) => set({ city: event.target.value })}
+        {/* The town and barangay picked from the PSA's list (30 Nov, places phase B). */}
+        <div className="sm:col-span-2">
+          <PlacePicker
+            value={{ town: value.townCode ?? null, barangay: value.barangayCode ?? null }}
+            onChange={(next) => set({ townCode: next.town, barangayCode: next.barangay })}
+            typedBefore={start.townCode ? null : start.city}
+            townError={at("townCode") ?? at("city")}
+            barangayError={at("barangayCode")}
           />
-          <Err message={at("city")} />
-        </label>
+        </div>
         <label className={LABEL}>
           Came in through
           <select
@@ -433,7 +445,13 @@ export function LeadForm({
         {lockRoad ? (
           <p className="flex items-center gap-2 text-xs text-slate-600">
             <Lock aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" />
-            {value.road ? roadOf(value.road)?.line : ""}. {lockRoad}
+            {/* A guarantee letter is one way to pay, named as the others: "Guarantee letter · PCSO" (29 Nov). */}
+            {value.road === "gl" && value.agency
+              ? `Guarantee letter · ${AGENCIES.find((one) => one.key === value.agency)?.short ?? value.agency.toUpperCase()}`
+              : value.road
+                ? roadOf(value.road)?.line
+                : ""}
+            . {lockRoad}
           </p>
         ) : (
           value.road === "regular" && (

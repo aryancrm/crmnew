@@ -68,7 +68,7 @@ describe("what's next with them", () => {
     );
     expect(steps.map((step) => step.key)).toEqual(["overdue", "order-2", "reorder", "visit", "moving"]);
     // The same name as the button on top.
-    expect(steps[0]).toMatchObject({ text: "Overdue ₱7,800", go: { label: "Log a call", action: "call" } });
+    expect(steps[0]).toMatchObject({ text: "Overdue ₱7,800", go: { label: "Log a phone call", action: "call" } });
     expect(steps[1]).toMatchObject({ text: "Order 2MG-2 is on hold", go: { to: "/orders/2" } });
     expect(steps[3]).toMatchObject({ go: { to: "/visits/9" }, sub: "Best tue · AM" });
   });

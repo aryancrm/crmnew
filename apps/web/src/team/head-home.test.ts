@@ -271,4 +271,17 @@ describe("the field today's box", () => {
     const none = { people: people.slice(0, 3), totals: { people: 3, off: 0 } } as unknown as Parameters<typeof fieldDue>[0];
     expect(fieldDue(none)).toEqual({ due: 3, off: "" });
   });
+  // Aryan, 29 Nov: "someone working from home isn't absent": approved work from home or official
+  // business is said so and not counted due, as on Team today.
+  it("says who works from home or is on official business, never as absent", () => {
+    const people = [
+      { id: 1, started: "2026-11-30T00:00:00Z", off: null },
+      { id: 2, started: null, off: null },
+      { id: 3, started: null, off: "wfh" },
+      { id: 4, started: null, off: "ob" },
+      { id: 5, started: null, off: "wfh" },
+    ];
+    const today = { people, totals: { people: 5, off: 3 } } as unknown as Parameters<typeof fieldDue>[0];
+    expect(fieldDue(today)).toEqual({ due: 2, off: "2 working from home · 1 on official business" });
+  });
 });

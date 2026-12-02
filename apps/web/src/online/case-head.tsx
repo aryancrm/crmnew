@@ -50,11 +50,12 @@ export function useCaseDetails(data: LeadCase | undefined) {
   return { busy, error, save };
 }
 
-/** The road in words, so it can't be misread. */
+/** The road in words, so it can't be misread: a guarantee letter is one way to pay, named as the
+ *  others ("Guarantee letter · PCSO", Aryan, 29 Nov). */
 export function roadWords(road: LeadRoad, agency: string | null): string {
   if (road === "gl") {
     const named = AGENCIES.find((item) => item.key === agency);
-    return named ? `GL — ${named.short}` : "GL — choose the agency";
+    return named ? `Guarantee letter · ${named.short}` : "Guarantee letter · choose the agency";
   }
   return roadOf(road)?.line ?? "";
 }
@@ -98,7 +99,7 @@ export function RoadPicker({
   return (
     <fieldset
       title={locked ?? (canChange ? "How they pay" : undefined)}
-      className={`w-full min-w-0 shrink-0 rounded-xl border p-1 text-xs font-medium shadow-2xs sm:w-[21rem] ${
+      className={`w-full min-w-0 shrink-0 rounded-xl border p-1 text-xs font-medium sm:w-[21rem] ${
         off ? "cursor-not-allowed border-slate-200 bg-slate-50" : "border-slate-200 bg-white"
       }`}
     >
@@ -186,7 +187,7 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
   let next = live;
   const labels = history.orders.map((order) => (order.status === "cancelled" ? "Cancelled" : `Order ${next--}`));
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <button
           type="button"
@@ -273,7 +274,8 @@ export function CustomerOrdersBar({ data, aside }: { data: LeadCase; aside?: Rea
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : "Paid"}
+                          {/* Settled where a letter's rest was let go, never "Paid" (29 Nov, R5). */}
+                          {order.invoiceBalance > 0 ? `${peso(order.invoiceBalance)} due` : (order.invoiceLetGo ?? 0) > 0 ? "Settled" : "Paid"}
                         </span>
                       )}
                       {current && (

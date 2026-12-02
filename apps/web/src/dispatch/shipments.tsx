@@ -5,12 +5,13 @@
 
 import type { OrderDetail, ShipmentList, ShipmentTab } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Printer, Search, Snowflake } from "lucide-react";
+import { ArrowLeft, Package, Printer, Search, Snowflake } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { type DispatchAsk, DispatchDialogs } from "./parts";
 import { StatusPill, waited } from "../orders/parts";
 import {
@@ -31,6 +32,18 @@ const TAB_LABEL: Record<ShipmentTab, string> = {
   delivered: "Delivered",
   all: "All",
 };
+
+/** The tabs worth showing (29 Nov, the office pages' check: "All 34" beside "Delivered 34"): All
+ *  only when it holds more than one of the others does, or is the one open. */
+export const shipmentTabs = (counts: Record<ShipmentTab, number>, open: ShipmentTab): ShipmentTab[] =>
+  (Object.keys(TAB_LABEL) as ShipmentTab[]).filter(
+    (key) => key !== "all" || open === "all" || (counts.all !== counts.road && counts.all !== counts.delivered),
+  );
+
+/** A Status column only where the rows can differ: on the road every parcel is on the road, and
+ *  delivered every one delivered; All says it when it holds both. */
+export const statusColumn = (counts: Record<ShipmentTab, number>, open: ShipmentTab) =>
+  open === "all" && counts.all !== counts.road && counts.all !== counts.delivered;
 
 /** How a parcel went, in a few words. */
 export const howItWent = (row: {
@@ -76,7 +89,7 @@ export function Shipments() {
     .join("&");
   const me = useMe().data;
   // Dispatch marks a parcel delivered or back, or adds its tracking, from the row.
-  const works = me?.role === "dispatch" || me?.role === "admin";
+  const works = me?.role === "dispatch";
   const [asking, setAsking] = useState<DispatchAsk>(null);
   const query = useQuery({
     queryKey: ["dispatch", "shipments", search],
@@ -86,6 +99,7 @@ export function Shipments() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the shipments" />;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const status = statusColumn(data.counts, data.tab);
 
   return (
     <div className="mx-auto max-w-[88rem]">
@@ -102,7 +116,7 @@ export function Shipments() {
         <Tabs
           value={data.tab}
           onChange={(key) => set({ tab: key === "road" ? "" : key })}
-          tabs={(Object.keys(TAB_LABEL) as ShipmentTab[]).map((key) => ({
+          tabs={shipmentTabs(data.counts, data.tab).map((key) => ({
             key,
             label: TAB_LABEL[key],
             count: data.counts[key],
@@ -144,7 +158,7 @@ export function Shipments() {
                 <th>Order</th>
                 <th>Customer</th>
                 <th>How it went</th>
-                <th>Status</th>
+                {status && <th>Status</th>}
                 {data.tab !== "road" && <th>Delivered</th>}
                 {data.tab !== "road" && <th>Received by</th>}
                 <th className="num">Amount</th>
@@ -195,9 +209,11 @@ export function Shipments() {
                     </div>
                   </td>
                   <td className="whitespace-nowrap">{howItWent(row)}</td>
-                  <td>
-                    <StatusPill status={row.status} label={row.statusLabel} />
-                  </td>
+                  {status && (
+                    <td>
+                      <StatusPill status={row.status} label={row.statusLabel} />
+                    </td>
+                  )}
                   {data.tab !== "road" && (
                     <td className="whitespace-nowrap">
                       {row.deliveredOn ? dayLabel(row.deliveredOn) : "—"}
@@ -325,7 +341,7 @@ export function DeliveryReceipt() {
           : "—";
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <div className="flex items-center justify-between gap-3 print:hidden">
         <button
           type="button"
@@ -339,9 +355,9 @@ export function DeliveryReceipt() {
         </Button>
       </div>
       {!packed && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900 print:hidden">
-          Not packed yet: the batches are filled in when Dispatch packs it.
-        </div>
+        <Notice className="print:hidden" icon={Package} title="Not packed yet">
+          the batches are filled in when Dispatch packs it.
+        </Notice>
       )}
       <Card className="flex flex-col gap-6 p-6 md:p-8 print:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-6">

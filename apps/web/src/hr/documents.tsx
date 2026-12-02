@@ -7,9 +7,10 @@
 import type { ClearanceDesk, HrDocKind, HrDocList, HrDocPage, HrDocRow, HrPeople, MyDocuments } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FilePlus2, Printer, Search } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { EmptyState, NoFilesArt } from "../no-results";
 import { Button, Dialog, Field, INPUT, manilaDay, PageHead, PageState, Panel, Pill, Problem, useAction } from "../ui";
 import { LetterheadBlock, PaperFoot, PaperPage, SignerBoxes } from "./paper";
 
@@ -30,9 +31,9 @@ const daysOn = (day: string, by: number) => {
   return at.toISOString().slice(0, 10);
 };
 
-function DocTable({ rows, showPerson = true }: { rows: HrDocRow[]; showPerson?: boolean }) {
+function DocTable({ rows, showPerson = true, empty }: { rows: HrDocRow[]; showPerson?: boolean; empty?: ReactNode }) {
   const navigate = useNavigate();
-  if (!rows.length) return <div className="px-4 py-6 text-center text-sm text-slate-500">None yet.</div>;
+  if (!rows.length) return <>{empty ?? <div className="px-4 py-6 text-center text-sm text-slate-500">None yet.</div>}</>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -98,7 +99,7 @@ export function DocumentsPage() {
   if (!data) return <PageState query={query} what="the documents" />;
   const who = data.person;
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title={who ? `Documents for ${who.name}` : "Documents"}
         sub={
@@ -607,7 +608,7 @@ export function MyDocumentsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="your documents" />;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead title="My documents" sub="The papers HR issued to you: certificates, memos, notices and your clearance." />
       {data.toSign.length > 0 && (
         <Panel title="Clearances waiting for your sign-off" count={data.toSign.length}>
@@ -615,7 +616,15 @@ export function MyDocumentsPage() {
         </Panel>
       )}
       <Panel title="Issued to me" count={data.rows.length}>
-        <DocTable rows={data.rows} showPerson={false} />
+        <DocTable
+          rows={data.rows}
+          showPerson={false}
+          empty={
+            <EmptyState art={<NoFilesArt size={180} />} title="No documents yet.">
+              When HR issues you a certificate, memo, notice or your clearance, it shows here.
+            </EmptyState>
+          }
+        />
       </Panel>
     </div>
   );

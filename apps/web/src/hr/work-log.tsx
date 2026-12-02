@@ -43,7 +43,7 @@ export function WorkLogPage() {
   if (!data) return <PageState query={query} what="your work log" />;
   const past = data.entries.filter((e) => e.day !== data.today);
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead title="My work log" sub="Your day in your own words, if you want to write it. You can change today's until midnight." />
       <section className={`${CARD} space-y-3 p-4`}>
         <div className="flex items-center justify-between">
@@ -114,7 +114,7 @@ export function WorkLogsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the work logs" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead
         title="Work logs"
         sub="What people wrote about their day (the Founder: everyone; a head: the people under them). Writing it is optional."

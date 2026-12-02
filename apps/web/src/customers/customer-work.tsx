@@ -15,7 +15,7 @@ import { AddVisitsDialog } from "../mr/plan";
 import { LogCall } from "../sellers/calls";
 import { manilaToday } from "../team/range";
 import { CARD, Dialog } from "../ui";
-import { placesOrders } from "../auth";
+import { placesOrders, lookingOnly } from "../auth";
 import { ACTION_WORDS, type ActionKey, actionsFor, type NextStep, nextSteps, sellerKind } from "./work";
 
 /** The customer kinds the field visits (doctors, hospitals, firms). */
@@ -32,7 +32,7 @@ export function useCustomerWork(me: Me | undefined, page: CustomerPage | undefin
   const field = useFieldClient(id, Boolean(mr.data?.access) && FIELD_KINDS.includes(kind)).data;
   const [doing, setDoing] = useState<"call" | "visit" | null>(null);
   const seller = me ? sellerKind(me) : "desk";
-  const looking = Boolean(me?.viewedBy);
+  const looking = lookingOnly(me);
   const customer = page?.customer;
   const where = customer ? { pin: field?.client.pin ?? null, name: customer.name, city: customer.city, address: customer.address } : null;
   const can = {

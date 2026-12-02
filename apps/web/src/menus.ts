@@ -8,6 +8,7 @@ import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
   ArrowLeftRight,
+  BadgeCheck,
   BookOpen,
   Briefcase,
   LayoutDashboard,
@@ -17,7 +18,6 @@ import {
   Landmark,
   ListTree,
   Lock,
-  Link2,
   Banknote,
   BarChart3,
   BellRing,
@@ -50,6 +50,7 @@ import {
   Megaphone,
   MessagesSquare,
   NotebookPen,
+  KeyRound,
   Network,
   PackageCheck,
   PackageX,
@@ -64,6 +65,7 @@ import {
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
+  UserRound,
   Target,
   Timer,
   TriangleAlert,
@@ -99,14 +101,20 @@ export type Badge =
   | "refunds"
   | "dispatch"
   | "inbox"
-  | "orgRequests"
   | "important"
   | "updates"
   | "leave"
   | "decisions"
   | "refills"
   | "latePayments"
-  | "signUps";
+  | "signUps"
+  // The CEO's approvals where money moves (1 Dec).
+  | "payApprovals"
+  // Returns waiting for Dispatch's check of the goods, and for Management's word (29 Nov, R5); and
+  // the checked ones for Management to credit (29 Nov, R6).
+  | "returnsToCheck"
+  | "returnsToApprove"
+  | "returnsToCredit";
 export type MenuItem = {
   to: string;
   label: string;
@@ -169,7 +177,7 @@ export type Space = {
   /** The button on top of the menu, as the hub has "Create New Order": every seller's the same
    *  (Aryan, 19 Nov: one common way to start an order, whatever the seat). */
   cta?: { to: string; label: string; short?: string };
-  /** The seat's own second action under it (an Rx CHC's Log a call, Bidding's Record a tender). */
+  /** The seat's own second action under it (an Rx CHC's Visit a doctor, Bidding's Record a tender). */
   cta2?: { to: string; label: string };
   /** The way back to the person's own desk, when this is an app they stepped into. */
   back?: { to: string; label: string };
@@ -194,6 +202,21 @@ const under = (pathname: string, paths: string[]) =>
 
 const home: MenuItem = { to: "/", label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
+/** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
+ *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
+const mastersFolder = (): MenuItem =>
+  folder(
+    "Customers",
+    Users,
+    [
+      { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
+      { to: "/hospitals", label: "Our hospitals", icon: Building2 },
+      { to: "/doctors", label: "Doctors", icon: Stethoscope },
+      { to: "/patients", label: "Patients", icon: User },
+      { to: "/customers", label: "All customers", icon: Users },
+    ],
+    "Customers",
+  );
 /** The one way into the shared stock from every desk. */
 const stockLink: MenuItem = {
   to: "/medicines",
@@ -251,12 +274,15 @@ const teamFieldItems = (calendar = false): MenuItem[] => [
   { to: "/visits?person=all", label: "Team visits", icon: CalendarCheck },
   { to: "/field/plan?view=team", label: "Approve tour plans", icon: CalendarRange },
   { to: "/visits/expenses?waiting=1", label: "Expenses to approve", icon: Receipt },
-  { to: "/field/clients?scope=team", label: "Team's customers", icon: Stethoscope },
-  { to: "/field/reports", label: "Call reports", icon: BarChart3 },
+  // The team's customers open from Team today's "Customers" (30 Nov: the hospital lists repeated:
+  // Hospitals, Hospitals & doctors, Team's customers; the page stays).
+  // The field's are visits; a call is a phone call (Aryan, 29 Nov).
+  { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
   { to: "/field/report", label: "Visits report", icon: BarChart3 },
   ...(calendar ? [{ to: "/visits/calendar", label: "Team calendar", icon: CalendarDays }] : []),
-  { to: "/field/live", label: "Where the team is", icon: MapPin },
-  { to: "/field/map", label: "Today's places", icon: MapIcon },
+  // People today: where each one is and the day's places, on a map and listed (30 Nov: one page,
+  // "Today's places" no longer listed beside it; its page stays for one person's day).
+  { to: "/field/live", label: "People today", icon: MapPin },
   { to: "/field/samples", label: "Team samples & gifts", icon: Gift },
   { to: "/field", label: "My own day", icon: Smartphone },
 ];
@@ -388,7 +414,7 @@ const customersApp = (me: Me): Space => ({
         { to: "/doctors", label: "Doctors", icon: Stethoscope },
         { to: "/patients", label: "Patients", icon: User },
         ...(me.role === "admin"
-          ? [{ to: "/customers?review=1", label: "New customers to check", icon: UserPlus }]
+          ? [{ to: "/customers?review=1", label: "Customers to check", icon: UserPlus }]
           : []),
       ],
     },
@@ -407,7 +433,8 @@ const ordersApp = (me: Me): Space => ({
         ...orderLinks,
         { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
         { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
-        { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX },
+        { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
+        { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
         { to: "/customers?review=1", label: "Customers to check", icon: UserPlus, badge: "customers" },
         { to: "/desk/team?desk=management", label: "Management team figures", icon: BarChart3 },
       ],
@@ -416,25 +443,82 @@ const ordersApp = (me: Me): Space => ({
   ...(me.role === "admin" ? { cta: newOrder } : {}),
 });
 
-/** Finance's own lists, after Zoho Books: what customers owe, invoices, payments, refunds. */
-const moneyLinks: MenuItem[] = [
-  { to: "/owed", label: "Customers owe", icon: HandCoins },
-  { to: "/invoices", label: "Invoices", icon: FileText },
-  { to: "/payments", label: "Payments received", icon: Banknote },
-  { to: "/refunds", label: "Refunds owed", icon: Undo2, badge: "refunds" },
-  { to: "/returns", label: "Returns", icon: PackageX },
-];
-
-/** Zoho Books' own, moved in (docs/PLAN.md 17): the banks, expenses, journals and the chart of
- *  accounts, for Finance, the CEO and the Admin. */
-const booksLinks: MenuItem[] = [
-  { to: "/books/home", label: "Open Books", icon: BookOpen },
-  { to: "/books/banking", label: "Banking", icon: Landmark },
-  { to: "/books/expenses", label: "Expenses", icon: Receipt },
-  { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
-  { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
-  { to: "/books/locking", label: "Transaction locking", icon: Lock },
-  { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
+/** Domain-clustered Finance navigation (1 Dec): replaces the separate Zoho Books shell and flat list
+ *  with workflow-grouped dropdowns — Dashboard, Sales & Collections (AR), Purchases & Suppliers (AP),
+ *  Expenses & Payroll, Banking & Cash, and Accounting & BIR — shared by Finance, CEO, and Admin. */
+const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
+  { to: dashboardTo, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+  folder(
+    "Sales & Collections",
+    Wallet,
+    [
+      { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
+      {
+        to: "/finance/collect",
+        label: "Money to collect",
+        icon: Wallet,
+        ...(late ? { badge: "latePayments" as const } : {}),
+        short: "To collect",
+      },
+      { to: "/finance/received", label: "Money received", icon: Banknote, short: "Received" },
+      { to: "/invoices", label: "Invoices", icon: FileText },
+      { to: "/books/creditnotes", label: "Credit notes", icon: FileText },
+      { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
+      { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
+      { to: "/customers", label: "Customers", icon: Users },
+    ],
+    "Sales",
+  ),
+  folder(
+    "Purchases & Suppliers",
+    ShoppingCart,
+    [
+      { to: "/books/purchaseorders", label: "Purchase orders", icon: ShoppingCart },
+      { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
+      { to: "/books/paymentsmade", label: "Payments made", icon: CreditCard },
+      { to: "/books/vendorcredits", label: "Vendor credits", icon: Undo2 },
+      { to: "/books/vendors", label: "Vendors", icon: Factory },
+      { to: "/books/items", label: "Items", icon: Boxes },
+    ],
+    "Purchases",
+  ),
+  folder(
+    "Expenses & Payroll",
+    HandCoins,
+    [
+      { to: "/books/expenses", label: "Operating expenses", icon: Receipt },
+      { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
+      { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
+    ],
+    "Expenses",
+  ),
+  folder(
+    "Banking & Cash",
+    Landmark,
+    [
+      { to: "/books/banking", label: "Banking overview", icon: Landmark },
+      { to: "/books/bankstatement", label: "Bank statements & rules", icon: FileBarChart },
+      { to: "/books/reconcile", label: "Reconcile", icon: CheckCheck },
+      { to: "/books/transfers", label: "Transfers", icon: ArrowLeftRight },
+      { to: "/books/deposits", label: "Deposits", icon: Banknote },
+    ],
+    "Banking",
+  ),
+  folder(
+    "Accounting & BIR",
+    FileSpreadsheet,
+    [
+      { to: "/books/bir/readiness", label: "BIR readiness & TAMP", icon: ShieldCheck, short: "BIR" },
+      { to: "/books/bir/returns", label: "BIR returns & DAT", icon: FileSpreadsheet },
+      { to: "/books/bir/certificates", label: "Form 2307 & SAWT", icon: FileText },
+      { to: "/books/bir/settings", label: "BIR tax settings", icon: Settings },
+      { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
+      { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
+      { to: "/books/reports", label: "Financial reports", icon: BarChart3 },
+      { to: "/books/locking", label: "Transaction locking", icon: Lock },
+    ],
+    "BIR",
+  ),
 ];
 
 const financeApp: Space = {
@@ -445,18 +529,10 @@ const financeApp: Space = {
   groups: [
     {
       items: [
-        { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance" },
-        { to: "/finance/prepaid", label: "Prepaid orders", icon: CreditCard },
-        { to: "/collect", label: "Due payments", icon: Wallet },
-        { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake },
-        // Named as the page names itself (29 Nov, the re-check: "Supplier bills to pay" opened
-        // "Bills"); it opens on the bills to pay.
-        { to: "/purchases/bills?view=open", label: "Bills", icon: Receipt },
+        ...financeClusters("/finance/overview"),
         { to: "/desk/team?desk=finance", label: "Finance team figures", icon: BarChart3 },
-        ...moneyLinks,
       ],
     },
-    { title: "Books", items: booksLinks },
   ],
 };
 
@@ -471,7 +547,7 @@ const dispatchApp: Space = {
         { to: "/dispatch", label: "Orders to check", icon: ClipboardCheck, badge: "dispatch" },
         { to: "/shipments", label: "On the road", icon: Truck },
         { to: "/dispatch/hold", label: "On hold", icon: TriangleAlert },
-        { to: "/returns?status=approved", label: "Returns to check", icon: PackageX },
+        { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
       ],
     },
   ],
@@ -596,12 +672,13 @@ const fieldApp: Space = {
         { to: "/visits", label: "Visits", icon: CalendarCheck },
         { to: "/field/plan?view=team", label: "Tour plans", icon: CalendarRange },
         { to: "/visits/expenses?waiting=1", label: "Expenses waiting", icon: Receipt },
-        { to: "/field/clients", label: "KOLs, hospitals, KBLs", icon: Stethoscope },
-        { to: "/field/reports", label: "Call reports", icon: BarChart3 },
+        // KOLs, hospitals, KBLs open from Team today's "Customers" (30 Nov: a repeat of the
+        // customer lists; the page stays).
+        // The field's are visits; a call is a phone call (Aryan, 29 Nov).
+        { to: "/field/reports", label: "Visit reports", icon: BarChart3 },
         { to: "/field/report", label: "Visits report", icon: CalendarCheck },
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
-        { to: "/field/live", label: "Where the team is", icon: MapPin },
-        { to: "/field/map", label: "Today's places", icon: MapIcon },
+        { to: "/field/live", label: "People today", icon: MapPin },
         { to: "/field/samples", label: "Samples & gifts", icon: Gift },
       ],
     },
@@ -621,13 +698,28 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        reportsApp,
+        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        me.role === "admin"
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          : reportsApp,
       ]
     : [];
 
 /** How long each desk keeps an order, and who is late: for the desks, team leads and the CEO. */
 const speedLink: MenuItem = { to: "/speed", label: "Speed", icon: Timer };
+/** The Territory Map (30 Nov: "open it for the CEO and the MedReps too"; renamed and put right
+ *  after Home: "most things will be managed from here"). */
+const placesLink: MenuItem = { to: "/places", label: "Territory Map", icon: MapIcon };
+/** Who looks the map up: the desks that read who holds the places, the leads and heads, and the
+ *  MedReps in the field (those with the field visits folder), who see their own area on it. Not the
+ *  office, telesales or Online desk sellers: they have no towns. */
+const MAP_ROLES: Role[] = ["ceo", "admin", "management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
+/** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
+const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
+/** The desks whose Team figures sit at the foot of Look up. Finance's menu is being rebuilt on its
+ *  own (29 Nov): its Team figures stays where its menu puts it. */
+const FIGURES_AT_THE_FOOT: Role[] = ["management", "dispatch"];
 
 /** Messages on everyone's desk: what needs them, the news (no bell to miss), and the chats. */
 const messagesLink: MenuItem = folder(
@@ -681,6 +773,11 @@ function deskFor(me: Me): Space {
     SPEED_ROLES.includes(me.role) && !listed.some((item) => item.to === "/speed")
       ? [speedLink]
       : [];
+  // Each desk person's figures in the same place on the desks' menus (29 Nov, the office pages'
+  // check: Management's was second, Dispatch's in the middle of Look up): at the foot of Look up,
+  // beside Speed, the desk's other figures.
+  const figures =
+    FIGURES_AT_THE_FOOT.includes(me.role) && !listed.some((item) => item.to === teamFiguresLink.to) ? [teamFiguresLink] : [];
   const [lookUp, ...others] = rest;
   // A lead's or a head's desk is long: the same links, under three headings (the day's work, the
   // team, what they look things up in) so it doesn't read as one long list. Nothing is taken off
@@ -699,7 +796,14 @@ function deskFor(me: Me): Space {
   const work = sorted ? sorted.work : seller ? numbersTogether(own) : own;
   const found = [...(sorted ? sorted.lookUp : []), ...deskLookUp];
   const team = looseTogether(sorted?.team ?? []);
-  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...speed];
+  const map =
+    MAP_ROLES.includes(me.role) && !listed.some((item) => item.to === placesLink.to) && (me.role !== "medrep" || listed.some(isFieldFolder))
+      ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
+      : [];
+  // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
+  const homeAt = work.findIndex((item) => item.to === "/");
+  const workWithMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
+  const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...figures, ...speed];
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
@@ -709,9 +813,10 @@ function deskFor(me: Me): Space {
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
-    ...(sorted ? { tabs: first.items } : {}),
+    // The phone's bottom bar keeps its links (the map sits in the menu, not the four tabs).
+    ...(sorted ? { tabs: first.items } : map.length ? { tabs: work } : {}),
     groups: [
-      { ...first, items: onTop ? [...work, ...personal] : work },
+      { ...first, items: onTop ? [...workWithMap, ...personal] : workWithMap },
       ...(team.length ? [{ title: "Team", items: team }] : []),
       ...(lookUpItems.length ? [{ title: "Look up", ...(lookUp ?? {}), items: lookUpItems }] : []),
       ...others,
@@ -787,7 +892,7 @@ function withSalesLinks(me: Me, space: Space): Space {
   const listed = allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to);
   const own = CALL_ROLES.includes(me.role) && !LEAD_ROLES.includes(me.role);
   const add: MenuItem[] = [
-    // An Rx CHC's "Calls" are doctor visits: their phone log says so, so the two don't mix.
+    // An Rx CHC's phone log says "phone", apart from his visits to the doctors (once named calls).
     ...(listed.includes("/calls")
       ? []
       : [{ to: "/calls", label: own ? (me.channel?.code === "RX" ? "My phone calls" : "My calls") : "Calls", icon: PhoneCall }]),
@@ -820,11 +925,11 @@ function sortLead(items: MenuItem[]): { work: MenuItem[]; team: MenuItem[]; look
   return { work: rest.filter((item) => !TEAM_LINKS.includes(item.to)), team, lookUp };
 }
 
-/** The field folder: the one with My visits (or My doctor calls) in it. */
+/** The field folder: the one with My visits in it. */
 const isFieldFolder = (item: MenuItem) => Boolean(item.children?.some((child) => child.to === "/visits"));
 
 /** Office or field (docs/PLAN.md 29): the seat's kind decides the field's pages. An office seat
- *  loses the field folder (My day, visits, tour plan, expenses, samples) and "Log a call"; a field
+ *  loses the field folder (My day, visits, tour plan, expenses, samples) and "Visit a doctor"; a field
  *  seat whose channel sells by phone gets the folder, before their numbers. */
 export function withWorks(me: Me, space: Space): Space {
   if (me.role !== "medrep" || !me.works) return space;
@@ -1017,37 +1122,40 @@ function ownDesk(me: Me): Space {
       // the orders and hold the sales targets; the CHC builds the doctors.
       if (me.channel?.code === "RX")
         return {
-          // My orders right under "Log a call" (Aryan, 19 Nov); no Care groups (28 Nov).
+          // My orders right under "Visit a doctor" (Aryan, 19 Nov); no Care groups (28 Nov).
           ...desk([
             home,
             ordersLink("My orders"),
+            // His doctors and all his customers (Aryan, 29 Nov): his prescriptions are a part of My
+            // doctors now, not a link of their own (/rx/business stays for the heads' pages).
             folder(
               "Doctors",
               Stethoscope,
               [
                 { to: "/rx/doctors", label: "My doctors", icon: Stethoscope },
-                { to: "/rx/business", label: "My prescriptions", icon: Stethoscope },
                 // The doctors' tiers above plan the route; this is every customer, hospitals and KBLs too.
                 customersLink("All my customers", Building2),
-                // His guarantee-letter patients, worked by PAP (29 Nov, the walk: the page was reached
-                // only from the order form's letter band).
-                { to: "/pap", label: "My patients with PAP", icon: HeartHandshake },
               ],
               "Doctors",
             ),
-            fieldFolder("Calls", "My doctor calls"),
+            // His visits to the doctors (Aryan, 29 Nov: to him a "call" is a phone call; these are visits).
+            fieldFolder("Visits", "My visits"),
             // His refills, as the Online desk has them in its menu (Aryan, 29 Nov: "do the same for
             // the MedRep"): his doctors and the patients whose last order he sold (decision 9), with
-            // the Next refills tab of the days set by hand on his orders (decision 17). After Calls,
-            // so the phone's bottom bar keeps Home, Orders, Doctors and Calls.
+            // the Next refills tab of the days set by hand on his orders (decision 17). After Visits,
+            // so the phone's bottom bar keeps Home, Orders, Doctors and Visits.
             { to: "/to-call", label: "Refills due", icon: Pill, badge: "refills", short: "Refills" },
+            // His guarantee-letter patients, worked by PAP (29 Nov, the walk: the page was reached only
+            // from the order form's letter band): a line of its own, right after his refills (Aryan, 29 Nov).
+            { to: "/pap", label: "My patients with PAP", icon: HeartHandshake },
             // What his customers owe, Collections' one split (29 Nov, the walk: the Home's "To
             // collect" opened nothing and Collections was in no menu).
             folder("My numbers", Gauge, [{ to: "/my/score", label: "My score", icon: Gauge }, salesLink, collectionsLink], "Numbers"),
           ]),
           cta: newOrder,
-          // Log a call opens My day: Start working, the visits, Stop working (Aryan, 20 Nov).
-          cta2: { to: "/field", label: "Log a call" },
+          // Visit a doctor opens My day: Start working, the visits, Stop working (Aryan, 20 Nov; named
+          // for what it is on 29 Nov: a visit, not a call).
+          cta2: { to: "/field", label: "Visit a doctor" },
         };
       // A PAP MedRep's patients come as cases (the guarantee letter's road), not plain orders.
       const pap = me.channel?.code === "PAP";
@@ -1079,8 +1187,10 @@ function ownDesk(me: Me): Space {
           fieldFolder("Visits", "My visits"),
           numbersFolder(),
         ]),
-        cta: newOrder,
-        ...(pap ? { cta2: { to: "/pap?new=1", label: "New PAP case" } } : {}),
+        // PAP brings orders only by a guarantee letter (Aryan, 29 Nov: "she can't place orders, she
+        // is only a way to bring letter orders"): her button starts a PAP case, whose letter order
+        // she places from the case; no plain "Create New Order".
+        cta: pap ? { to: "/pap?new=1", label: "New PAP case", short: "New case" } : newOrder,
       };
     }
     case "management":
@@ -1094,10 +1204,9 @@ function ownDesk(me: Me): Space {
         groups: [
           {
             items: [
-              // Home is the desk: every order to approve, each with its person's name.
+              // Home is the desk: every order to approve, each with its person's name. (Team figures
+              // sits at the foot of Look up, as on Dispatch's menu: deskFor.)
               { ...home, label: "Orders to approve", icon: ClipboardCheck, badge: "awaiting", short: "Approve" },
-              // Each person's figures: hours started, given, approved, time per order, late.
-              { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
               // What stopped: one folder (Aryan) for the lists.
               folder(
                 "Stopped orders",
@@ -1107,7 +1216,10 @@ function ownDesk(me: Me): Space {
                   { to: "/on-hold", label: "On hold", icon: TriangleAlert, badge: "flagged" },
                   // Orders that haven't moved for two days at Finance or Dispatch, to chase.
                   { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
-                  { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX },
+                  { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
+                  // Goods Dispatch has checked, for Management to credit: counted as the page's
+                  // "Checked: to credit" (29 Nov, R6: only To decide counted them).
+                  { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
                 ],
                 "Stopped",
               ),
@@ -1130,6 +1242,9 @@ function ownDesk(me: Me): Space {
                 "Customers",
                 Users,
                 [
+                  // Every kind in one list (29 Nov, the office pages' check: a drugstore waited in
+                  // Customers to check and no link reached it once checked).
+                  { to: "/customers", label: "All customers", icon: Users },
                   { to: "/hospitals", label: "Hospitals", icon: Building2 },
                   { to: "/doctors", label: "Doctors", icon: Stethoscope },
                   { to: "/patients", label: "Patients", icon: User },
@@ -1372,7 +1487,7 @@ function ownDesk(me: Me): Space {
             // Three pages, not eleven (Aryan, 28 Nov: "are this many needed? how many repeat?",
             // PLAN 270; "what is the difference between Team today and Where the team is?", 271):
             // Team today holds what waits for him, where each one is now and their places today,
-            // and links to the visits, tour plans, expenses, follow-ups, call reports and customers;
+            // and links to the visits, tour plans, expenses, follow-ups, visit reports and customers;
             // My own day is its button. The pages stay at their addresses.
             folder(
               "Field visits",
@@ -1393,7 +1508,14 @@ function ownDesk(me: Me): Space {
               ],
               "Attendance",
             ),
+            // The Directory's Doctors (Aryan, 30 Nov): every doctor of his teams' HQs, one bar each,
+            // the HQ with who works it today.
+            { to: "/rx/doctors", label: "Doctors", icon: Stethoscope, lookUp: true },
+            // The Directory's Patients (30 Nov): every patient of his teams, each with their doctor,
+            // prescription, refill, 12 months and letter.
+            { to: "/customers?kind=patient", label: "Patients", icon: UserRound, lookUp: true },
             { to: "/customers", label: "Doctors & patients", icon: Users },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the
             // doctors' and businesses' list, not the patients'. Named as the page and the Home's card
@@ -1484,6 +1606,7 @@ function ownDesk(me: Me): Space {
               "Attendance",
             ),
             { to: "/customers", label: "Hospitals & doctors", icon: Building2 },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
           ]),
           icon: Users,
         };
@@ -1562,35 +1685,25 @@ function ownDesk(me: Me): Space {
         cta: { to: "/leads?new=1", label: "New lead" },
       };
     case "finance":
-      // Its own work first (the board is its Home), then the money lists, then what it looks up.
+      // Domain-clustered Finance workspace: Living Overview dashboard at Home, then grouped
+      // dropdowns for AR, AP, Expenses/Payroll, Banking, and Accounting & BIR.
       return {
         key: "desk",
         label: me.roleLabel,
         icon: HandCoins,
         tone: "bg-brand text-white",
+        tabs: [
+          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
+          { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
+          { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
+          { to: "/books/bir/readiness", label: "BIR readiness & TAMP", icon: ShieldCheck, short: "BIR" },
+        ],
         groups: [
           {
-            // One common screen for the whole of Finance, like Management's (Aryan, 18 Nov): the
-            // desk's work first (its people with their Start sit right under it in the menu).
             items: [
-              // Finance's three main bars (Aryan, 18 Nov): the orders to check, the prepaid ones, and
-              // the money that comes later by its terms (cash on delivery, 30 days, 45 days…).
-              { to: "/", label: "Orders to check", icon: ClipboardCheck, badge: "finance" },
-              { to: "/finance/prepaid", label: "Prepaid orders", icon: CreditCard, short: "Prepaid" },
-              // Its count: the payments past their day (cash on delivery once delivered, credit's days).
-              { to: "/collect", label: "Due payments", icon: Wallet, short: "Due", badge: "latePayments" },
-              // Guarantee letters: the agency pays months after the delivery; PAP marks it, Finance confirms (26 Nov).
-              { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
-              // Money going out, every day: refunds owed to customers and suppliers' bills to pay (the
-              // Bills page, opened on the bills to pay: named as the page names itself, 29 Nov).
-              { to: "/refunds", label: "Refunds owed", icon: Undo2, badge: "refunds", short: "Refunds" },
-              { to: "/purchases/bills?view=open", label: "Bills", icon: Receipt, short: "Bills" },
+              ...financeClusters("/", true),
               { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
-              folder("Money", Banknote, moneyLinks.filter((link) => link.to !== "/refunds"), "Money"),
-              // Another app, so a link (↗), never a folder: its pages are Books' own menu.
-              { to: "/books/home", label: "Books", icon: Landmark },
-              // Straight to Books' BIR & Tax, its Readiness check first (Aryan, 27 Nov).
-              { to: "/books/bir/readiness", label: "BIR & Tax", icon: FileSpreadsheet },
             ],
           },
           {
@@ -1599,7 +1712,6 @@ function ownDesk(me: Me): Space {
               { to: "/orders", label: "All orders", icon: ClipboardList },
               { to: "/finance/mine", label: "Confirmations by this login", icon: CheckCheck },
               { to: "/medicines", label: "Inventory", icon: Boxes },
-              { to: "/customers", label: "Customers", icon: Users },
             ],
           },
         ],
@@ -1626,7 +1738,7 @@ function ownDesk(me: Me): Space {
                 icon: TriangleAlert,
                 badge: "dispatchHeld",
               },
-              { to: "/returns?status=approved", label: "Returns to check", icon: PackageX },
+              { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
             ],
           },
           {
@@ -1634,9 +1746,8 @@ function ownDesk(me: Me): Space {
             title: "Look up",
             items: [
               { to: "/orders", label: "All orders", icon: ClipboardList },
-              { to: "/shipments", label: "Shipments", icon: Truck },
-              // Each person's figures, like Management's: hours started, given, packed, time per order.
-              { to: "/desk/team", label: "Team figures", icon: BarChart3 },
+              // Shipments left Dispatch's menu (1 Dec, the order walk): its On the road and Delivered
+              // are the Home's own tabs; the page stays for the CEO's look at Dispatch.
               stockLink,
               { to: "/customers", label: "Customers", icon: Users },
             ],
@@ -1649,12 +1760,23 @@ function ownDesk(me: Me): Space {
         ...desk([
           { ...home, label: "People", icon: Users },
           { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
           { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
           { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
+          // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
+          { to: "/people", label: "Org chart", icon: Network },
+          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+          { to: "/hr/channels", label: "Channels", icon: Radio },
+          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
           { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
           { to: "/hr/schedules", label: "Schedules", icon: Timer },
           { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
@@ -1731,13 +1853,20 @@ function ownDesk(me: Me): Space {
                   // Who heads and manages what is said in one place, the Company tree above (Aryan,
                   // 22 Nov: "the same thing is repeated in many places; it must be in one"): the
                   // Admin panel's Channels and the second chart are no longer listed here. The tree
-                  // has the same chart ("Org chart") and every team ("Every team"); Channels stays
-                  // the Admin's page.
+                  // has the same chart ("Org chart") and every team ("Every team"); Channels is
+                  // HR's page (30 Nov).
                   { to: "/company/map", label: "Map", icon: MapPin },
+                  { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+                  // The people at a glance, and the CEO's yes where money moves (1 Dec): HR prepares.
+                  { to: "/people-overview", label: "People", icon: Users },
+                  { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
+                  // Which Management person approves which Division's orders: the CEO's (1 Dec).
+                  { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
                   { to: "/audit", label: "Audit", icon: ScrollText },
                 ],
                 "Company",
               ),
+              mastersFolder(),
             ],
           },
           // The reports that matter most (Aryan, 18 Nov: every customer, every channel), with the
@@ -1816,23 +1945,12 @@ function adminPanel(me: Me): Space {
     groups: [
       {
         items: [
-          { to: "/", label: "Channels", icon: Network },
-          // The same tree the CEO has: who is under whom, changed from a box's panel.
-          { to: "/company/sales", label: "Company tree", icon: Network },
-          { to: "/admin/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/people", label: "Teams & people", icon: Users },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          {
-            to: "/people?tab=requests",
-            label: "Asks for people",
-            icon: UserPlus,
-            badge: "orgRequests",
-          },
-          { to: "/people?tab=approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/targets", label: "Targets", icon: Target },
-          // Once, from the old system's orders: who sold to each old customer, placed in a seat here.
-          { to: "/admin/zoho-sellers", label: "Old customers to seats", icon: Link2 },
+          // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
+          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
+          // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
+          // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
+          // which Division and the targets are the CEO's business rules.
           // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
@@ -1854,7 +1972,6 @@ function adminPanel(me: Me): Space {
     ],
   };
 }
-const ADMIN_PANEL_PATHS = ["/people"];
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
@@ -1862,10 +1979,8 @@ export function spaceFor(me: Me, pathname: string): Space {
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
-  if (me.role === "ceo")
-    return under(pathname, ADMIN_PANEL_PATHS)
-      ? { ...adminPanel(me), back: { to: "/", label: `Back to ${me.roleLabel}` } }
-      : desk;
+  // The CEO sees the business (docs/PLAN.md 34): its own sidebar everywhere, the chart read only.
+  if (me.role === "ceo") return desk;
   // A page the person's own sidebar lists (Management's "Medicines & stock", say) keeps that
   // sidebar: following one's own link never swaps the menu for another app's.
   const listed = desk.groups.some((group) =>
@@ -1875,7 +1990,7 @@ export function spaceFor(me: Me, pathname: string): Space {
     }),
   );
   if (listed) return desk;
-  if (me.role !== "inventory" && under(pathname, INVENTORY_PATHS))
+  if (me.role === "management" && under(pathname, INVENTORY_PATHS))
     return { ...inventoryApp(me), back: { to: "/", label: `Back to ${me.roleLabel}` } };
   return desk;
 }
@@ -1898,15 +2013,23 @@ export function folderOpen(
         (location.pathname === otherPath || location.pathname.startsWith(`${otherPath}/`))
       );
     });
+  const asked = (query: string) => {
+    const now = new URLSearchParams(location.search);
+    return [...new URLSearchParams(query)].every(([key, value]) => now.get(key) === value);
+  };
+  // A plain link isn't the page where a filtered link to the same page is, as linkOpen has it
+  // (29 Nov: Customers to check, /customers?review=1, lit Management's Customers folder too once
+  // its All customers, /customers, was in it).
+  const filteredElsewhere = (path: string) =>
+    every.some((other) => {
+      const [otherPath, otherQuery] = other.to.split("?");
+      return otherPath === path && Boolean(otherQuery) && asked(otherQuery as string);
+    });
   return allItems(item.children ?? [item]).some((one) => {
     const [path = "", query] = one.to.split("?");
     if (path === "/") return false;
-    if (query) {
-      if (location.pathname !== path) return false;
-      const now = new URLSearchParams(location.search);
-      return [...new URLSearchParams(query)].every(([key, value]) => now.get(key) === value);
-    }
-    if (location.pathname === path) return true;
+    if (query) return location.pathname === path && asked(query);
+    if (location.pathname === path) return !filteredElsewhere(path);
     return location.pathname.startsWith(`${path}/`) && !deeperElsewhere(path);
   });
 }

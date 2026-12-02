@@ -9,9 +9,10 @@ import { type Database, rows } from "../db/index";
 import { allow } from "../http";
 import { attendanceToday } from "../hr/attendance";
 import { addDays, todayManila } from "../inventory/rules";
+import { deskEnquirySql, waitsForAnswerSql } from "../online/desk";
 import { periodFacts } from "../sales/rules";
 import { NO_HQ_ROW, sheetChannelSales } from "../sales/service";
-import type { CompanyGlance, Me } from "../types";
+import type { AttendanceDay, CompanyGlance, Me } from "../types";
 
 export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance> {
   allow(me, ["ceo", "admin"], "see the company at a glance");
@@ -88,21 +89,24 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
     ),
     // The Online desk's enquiries, the ones its list (/leads) shows, by the day they first came in as
     // the list's month does (29 Nov, the full check: "Enquiries this month 16" counted 7 PAP referral
-    // cases its list of 9 doesn't have). PAP's cases are counted apart, with their own list.
+    // cases its list of 9 doesn't have). An enquiry the desk handed to PAP is still the desk's
+    // (Aryan, 29 Nov: "PAP is only a way orders come"), in its list too (online/desk.ts); PAP's own
+    // cases (the MedReps' referrals, the ones PAP opened) are counted apart, with their own list.
     rows<{ source: string; count: number }>(
       db,
-      sql`select coalesce(nullif(chat_channel, ''), nullif(source, ''), 'Other') as source, count(*)::int as count from lead
-        where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
+      sql`select coalesce(nullif(l.chat_channel, ''), nullif(l.source, ''), 'Other') as source, count(*)::int as count from lead l
+        where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc limit 6`,
     ),
     rows<{ all: number; waiting: number; ordered: number; month: number; pap: number }>(
       db,
-      sql`select count(*) filter (where desk = 'online')::int as all,
-          count(*) filter (where desk = 'online' and state = 'open' and awaiting_reply)::int as waiting,
-          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date
-            and exists (select 1 from sales_order o where o.id = lead.order_id and o.status not in ('draft', 'cancelled')))::int as ordered,
-          count(*) filter (where desk = 'online' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month,
-          count(*) filter (where desk = 'pap' and (first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as pap
-        from lead`,
+      sql`select count(*) filter (where ${deskEnquirySql("l")})::int as all,
+          -- Waiting for the desk's answer now (a case typed by hand and left at New too, 29 Nov).
+          count(*) filter (where l.desk = 'online' and ${waitsForAnswerSql("l")})::int as waiting,
+          count(*) filter (where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date
+            and exists (select 1 from sales_order o where o.id = l.order_id and o.status not in ('draft', 'cancelled')))::int as ordered,
+          count(*) filter (where ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as month,
+          count(*) filter (where l.desk = 'pap' and not ${deskEnquirySql("l")} and (l.first_contact_at at time zone 'Asia/Manila')::date >= ${first}::date)::int as pap
+        from lead l`,
     ),
     rows<{ status: string; count: number }>(
       db,
@@ -140,6 +144,17 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
 const timeOf = (iso: string) =>
   new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }).format(new Date(iso));
 
+/** Where a person's day stands on the CEO's "At work today": on leave, in on time or late, not in
+ *  yet, or neither ("away": on approved work from home or official business with no time in, who is
+ *  working, not missing, Aryan, 29 Nov: "someone working from home isn't absent"; "off": a rest day,
+ *  a holiday). */
+export function glanceState(today: AttendanceDay): "onLeave" | "late" | "onTime" | "away" | "notIn" | "off" {
+  if (today.leave && !today.halfDay) return "onLeave";
+  if (today.timeIn) return today.lateMinutes > 0 ? "late" : "onTime";
+  if (today.form) return "away";
+  return today.kind === "work" ? "notIn" : "off";
+}
+
 /** Today's attendance at a glance: HR's own reading of each day (start, grace, leave, rest days),
  *  counted for the company and each department, with the first in, the late ones, the desks'
  *  people started, and this week day by day. */
@@ -163,11 +178,16 @@ async function attendanceGlance(db: Database, me: Me, today: string): Promise<Co
       sql`select d.desk, (select count(*) from person p where p.active and p.role = d.desk)::int as seats, p.name,
           to_char(ds.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as since
         from (values ('management'), ('finance'), ('dispatch')) as d(desk)
+          -- Started today and not ended (as desks/service.ts reads a desk's start): a start left open
+          -- on an earlier day is no one at the desk today.
           left join desk_shift ds on ds.desk = d.desk and ds.ended_at is null
+            and (ds.started_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date
           left join person p on p.id = ds.person_id
         order by d.desk, ds.started_at`,
     ),
-    // This week's working days so far: in on time, late (past the start and its grace), not in.
+    // This week's working days so far: in on time, late (past the start and its grace), not in. The
+    // working week is Monday to Saturday (hr/work-time.ts DEFAULT_SCHEDULE) and the company's
+    // holidays (the calendar's, hr/holidays.ts) are no working day.
     rows<{ day: string; onTime: number; late: number; people: number }>(
       db,
       sql`with d as (select starts, grace_minutes from work_schedule where is_default and active limit 1)
@@ -180,22 +200,16 @@ async function attendanceGlance(db: Database, me: Me, today: string): Promise<Co
           left join attendance a on a.day = g.day::date
           left join person p on p.id = a.person_id and p.active
           left join work_schedule ws on ws.id = p.schedule_id
-        where extract(isodow from g.day) <= 5
+        where extract(isodow from g.day) <= 6
+          and not exists (select 1 from holiday hd where hd.active and hd.day = g.day::date)
         group by g.day order by g.day`,
     ),
   ]);
   const homeOf = new Map(homes.map((one) => [one.personId, one.name]));
   const working = day.people.filter((one) => one.role !== "admin" && one.role !== "ceo");
-  const stateOf = (one: (typeof working)[number]) =>
-    one.today.leave && !one.today.halfDay
-      ? "onLeave"
-      : one.today.timeIn
-        ? one.today.lateMinutes > 0
-          ? "late"
-          : "onTime"
-        : one.today.kind === "work"
-          ? "notIn"
-          : "off";
+  // Someone on approved work from home or official business with no time in is working, not missing,
+  // as Who's working counts them (glanceState).
+  const stateOf = (one: (typeof working)[number]) => glanceState(one.today);
   const tally = (list: typeof working) => ({
     onTime: list.filter((one) => stateOf(one) === "onTime").length,
     late: list.filter((one) => stateOf(one) === "late").length,

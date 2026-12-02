@@ -18,7 +18,7 @@ import type {
   PaymentList,
   RefundList,
 } from "../types";
-import { addDays, invoiceState, vatSplit } from "./rules";
+import { addDays, invoiceState, screenPeso, vatSplit } from "./rules";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -135,9 +135,18 @@ describe("the rules", () => {
       "Overdue by 12 days",
     );
     expect(invoiceState({ ...open, dueOn: "2026-11-13" }, "2026-11-13").word).toBe("Due today");
+    // A part payment named one way everywhere, with what is left (29 Nov, R5).
     expect(invoiceState({ ...open, dueOn: "2026-11-14", paid: 40 }, "2026-11-13").word).toBe(
-      "Partly paid · Due in 1 day",
+      "Part paid · ₱0.60 left · Due in 1 day",
     );
+    expect(invoiceState({ ...open, total: 522600, paid: 200000, dueOn: "2026-12-29" }, "2026-11-29").word).toBe(
+      "Part paid · ₱3,226 left · Due in 30 days",
+    );
+    // A letter whose rest the company let go: settled, never "Paid".
+    expect(invoiceState({ ...open, status: "paid", total: 21559, paid: 21559, letGo: 1559, dueOn: "2026-12-29" }, "2026-11-29").word).toBe(
+      "Settled · ₱15.59 let go",
+    );
+    expect(invoiceState({ ...open, status: "paid", total: 21559, paid: 21559, dueOn: "2026-12-29" }, "2026-11-29").word).toBe("Paid");
     expect(
       invoiceState({ ...open, terms: "cod", delivered: false, dueOn: "2026-11-01" }, "2026-11-13")
         .word,
@@ -172,7 +181,12 @@ describe("an advance order", () => {
     expect(await fieldOf(await confirm("fiona", id, pay(total, { reference: "" })))).toBe(
       "reference",
     );
-    expect(await fieldOf(await confirm("fiona", id, pay(total + 1)))).toBe("amount");
+    // More than owed: refused in Record payment's words (29 Nov, R5: the two windows as one).
+    const over = await confirm("fiona", id, pay(total + 100));
+    expect(((await over.json()) as { error: { message: string; field: string } }).error).toMatchObject({
+      field: "amount",
+      message: `₱1.00 more than the ₱${(total / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} still owed: check the amount.`,
+    });
     expect(
       await fieldOf(await confirm("fiona", id, pay(total, { paidOn: addDays(todayManila(), 1) }))),
     ).toBe("paidOn");
@@ -189,7 +203,8 @@ describe("an advance order", () => {
     expect(half.order.status).toBe("finance_check");
     expect(half.can.confirm_payment).toBe(true);
     expect(half.money.invoice).toMatchObject({ paid: total - 1000, balance: 1000, status: "open" });
-    expect(half.money.invoice?.state.word).toBe("Partly paid · Payment to check");
+    // A part at Finance's check: named with what is left, then that it waits for the check.
+    expect(half.money.invoice?.state.word).toBe("Part paid · ₱10 left · Payment to check");
     expect(await fieldOf(await confirm("fiona", id, pay(total, { reference: "" })))).toBe("amount");
     expect((await confirm("fiona", id, pay(1000, { reference: "" }))).status).toBe(200);
     const done = await order("ryan", id);
@@ -241,10 +256,11 @@ describe("an advance order", () => {
     expect(back.events.at(-1)?.message).toBe("Proof of payment added: back with Finance to check.");
   });
 
-  it("the Admin's own order waits for Management (22 Nov), then ships from the default warehouse and waits for Finance", async () => {
-    const placed = (await (
-      await post("admin", "/api/orders", { customerId: hospital, items: [line()] })
-    ).json()) as { id: number };
+  it("a MedRep's order waits for Management, then ships from the default warehouse and waits for Finance; the Admin places none (PLAN 35)", async () => {
+    expect((await post("admin", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
+    const response = await post("ryan", "/api/orders", { customerId: hospital, items: [line()] });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const placed = (await response.json()) as { id: number };
     expect((await order("fiona", placed.id)).order.status).toBe("pending_approval");
     expect((await post("sarla", await ticked(db, `/api/orders/${placed.id}/approve`))).status).toBe(200);
     const own = await order("fiona", placed.id);
@@ -350,7 +366,7 @@ describe("a credit order", () => {
     expect((await paying(half)).status).toBe(200);
     let now = (await order("ryan", id)).money.invoice;
     expect(now).toMatchObject({ paid: half, balance: invoice.total - half, status: "open" });
-    expect(now?.state.word).toBe("Partly paid · Due in 30 days");
+    expect(now?.state.word).toBe(`Part paid · ${screenPeso(invoice.total - half)} left · Due in 30 days`);
     expect(await fieldOf(await paying(invoice.total))).toBe("amount");
     expect((await paying(invoice.total - half)).status).toBe(200);
     let detail = await order("fiona", id);

@@ -97,7 +97,7 @@ export function DeskTable({
   };
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
       <table className="w-full min-w-[1080px] table-fixed text-xs">
         <colgroup>
           <col className="w-[16%]" />
@@ -201,7 +201,7 @@ export function DeskTable({
                   {card.sourceLabel}
                 </td>
                 <td className={`truncate px-3 py-2 font-medium ${road.text}`}>
-                  {card.road === "gl" ? `GL${agency ? ` · ${agency}` : ""}` : road.label}
+                  {card.road === "gl" ? `Guarantee letter${agency ? ` · ${agency}` : ""}` : road.label}
                 </td>
                 <td className="px-2 py-2">
                   <span

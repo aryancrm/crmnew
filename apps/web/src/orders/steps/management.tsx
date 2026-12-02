@@ -1,20 +1,21 @@
-// Management's step on an order's page (orders/order.tsx): its checks one at a time (RX and
-// documents, medicines and price, stock and warehouse, customer and licence, approve), what each
-// found, and Approve, Send back, Reject; the warehouse it ships from; the order's details.
+// Management's step on an order's page (orders/order.tsx): its checks one at a time (the customer
+// and their papers, medicines and price, stock and warehouse), what each found, and Approve, Send
+// back; the warehouse it ships from; the order's details.
 
-import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel } from "@2mg/api/divisions";
+import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel, tidyReason } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, PencilLine, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleCheck, CircleX, FileText, PencilLine, ShieldCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../../api";
-import { CustomerStory } from "../../customers/prices";
+import { CustomerSummary } from "./customer";
 import { ApproveDialog, shipsFromOf } from "../approve-dialog";
-import { checksOf } from "../checks";
+import { checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "../checks";
 import { LinesEditor } from "../lines-editor";
 import { useOrderAction } from "../parts";
 import { manilaToday } from "../../team/range";
+import { Notice } from "../../notice";
 import { Button, count, dayLabel, INPUT, Problem, peso, useAction } from "../../ui";
 import { Fact, NextButton, short, StepPanel } from "./frame";
 import { Lines } from "./lines";
@@ -24,19 +25,25 @@ import { Documents, PaperChips } from "./papers";
 
 /** What Management goes through on an order, one step each (Aryan): each opens the part to look
  *  at; each is approved in its own row, and the last approval approves the order (19 Nov: no
- *  Approve of its own at the end). */
+ *  Approve of its own at the end). The customer and their papers are one check, first (Aryan,
+ *  29 Nov: "Customer & licence is at the bottom of the checks and Documents at the top: they belong
+ *  together"); its one Approve approves both of the API's checks (papers and customer). */
 export const CHECKS = [
-  { key: "papers", label: "RX & documents" },
+  { key: "papers", label: "Customer & papers" },
   { key: "price", label: "Medicines & price" },
   { key: "stock", label: "Stock & warehouse" },
-  { key: "customer", label: "Customer & licence" },
 ] as const;
-/** A hospital's (or any business's) order: its documents, no prescription to check. */
-export const checkLabel = (key: CheckKey, data: OrderDetail) =>
-  key === "papers" && data.order.customerKind !== "patient" && !data.order.patientOrder
-    ? "Documents"
-    : (CHECKS.find((item) => item.key === key)?.label ?? key);
+export const checkLabel = (key: CheckKey) => CHECKS.find((item) => item.key === key)?.label ?? key;
 export type CheckKey = (typeof CHECKS)[number]["key"];
+/** The check an address asks for: the older "customer" (a card's chip, an old link) is the same
+ *  check as the papers now. */
+export function checkOf(asked: string | null): CheckKey | null {
+  if (asked === "customer") return "papers";
+  return CHECKS.some((item) => item.key === asked) ? (asked as CheckKey) : null;
+}
+/** What the system finds on the customer (new and not checked, licence expired, owing, over the
+ *  credit limit): the customer's half of "Customer & papers". */
+export const CUSTOMER_FINDINGS = ["customer", "licence", "owes", "credit"] as const;
 
 /** Where an order ships from when nobody has picked: the default warehouse, unless only another
  *  can fill every line (blank: the default). */
@@ -48,27 +55,41 @@ export function firstPick(fill: NonNullable<OrderDetail["warehouseFill"]>): stri
 
 /** What the reason window starts from when it opens from a check. */
 export type AskFrom = { initial?: string; presets?: string[] };
-/** What each check sends back for, said for the MedRep. */
-const SEND_BACK: Record<CheckKey, string> = {
-  papers: "attach what is missing (the prescription, the PO) or a copy that can be read",
-  price: "a price below the list or changed from last time: give the reason or correct it",
-  stock: "not enough in stock to send: change the quantity or the day it is needed",
-  customer: "the licence or what the customer owes: send the papers, or collect first",
-};
+/** A patient's order (their own, or one for a patient through a hospital or a doctor): checked by
+ *  the patient's papers, never by a licence (Aryan, 29 Nov: "a customer doesn't have a licence"). */
+const forPatient = (data: OrderDetail) => data.order.customerKind === "patient" || data.order.patientOrder;
+/** What each check sends back for, said for the MedRep: Customer & papers has both halves' reasons. */
+function sendBackWords(data: OrderDetail, key: CheckKey): string[] {
+  if (key === "price") return ["a price below the list or changed from last time: give the reason or correct it"];
+  if (key === "stock") return ["not enough in stock to send: change the quantity or the day it is needed"];
+  return forPatient(data)
+    ? [
+        "attach what is missing (the prescription, the patient's ID) or a copy that can be read",
+        "what the customer owes: collect it first",
+      ]
+    : [
+        "attach what is missing (the prescription, the PO) or a copy that can be read",
+        data.order.customerKind === "doctor"
+          ? "the PRC licence or what the customer owes: send it, or collect first"
+          : "the licence or what the customer owes: send the papers, or collect first",
+      ];
+}
 const CHECK_FINDINGS: Record<CheckKey, string[]> = {
-  papers: ["rx"],
+  papers: ["rx", ...CUSTOMER_FINDINGS],
   price: ["price", "note"],
   stock: ["stock"],
-  customer: ["customer", "licence", "owes", "credit"],
 };
 /** Sending back from a check (Aryan, 19 Nov: "a price problem goes back as a price problem"): its
  *  name first, so the MedRep reads what to fix; what the system found on it, to pick with a press. */
 export function sendBackFrom(data: OrderDetail, key: CheckKey): AskFrom {
-  const label = checkLabel(key, data);
+  const label = checkLabel(key);
   const found = data.findings.filter((finding) => CHECK_FINDINGS[key].includes(finding.kind));
   return {
     initial: `${label}: `,
-    presets: [...found.map((finding) => `${label}: ${finding.text}`), `${label}: ${SEND_BACK[key]}`],
+    presets: [
+      ...found.map((finding) => `${label}: ${finding.text}`),
+      ...sendBackWords(data, key).map((words) => `${label}: ${words}`),
+    ],
   };
 }
 
@@ -90,40 +111,42 @@ export function checkStates(data: OrderDetail): Record<CheckKey, { ok: boolean; 
     const warn = keys.map(of).find((one) => one?.tone === "warn");
     return warn ? { ok: false, note: warn.label } : { ok: true, note: fine };
   };
-  // What each check says when it is fine: the main facts, as Finance's do (Aryan, 19 Nov).
+  // What each check says when it is fine: the main facts, as Finance's do (Aryan, 19 Nov), in the
+  // words the board's cards use too (checks.tsx).
   const { order, dues } = data;
-  const paid = data.items.filter((item) => !item.free);
-  const atList = paid.every((item) => item.unitPrice >= item.listPrice);
   const fill = data.warehouseFill ?? [];
   const from = fill.find((one) => String(one.id) === shipsFromOf(fill, firstPick(fill)))?.name ?? order.warehouse;
-  const owes = dues.owed > 0 ? `owes ${peso(dues.owed)}, nothing overdue` : "owes nothing";
-  const licence =
-    order.customerKind === "patient" || order.patientOrder
-      ? "Patient"
-      : order.licenceExpires
-        ? `Licence till ${dayLabel(order.licenceExpires)}`
-        : order.licenceNo
-          ? "Licence on file"
-          : "No licence on file";
+  // Customer & papers says what is checked for who the customer is (Aryan, 29 Nov): a patient's
+  // papers ("Prescription · ID · owes nothing"), a doctor's PRC licence, a business's licence and BIR
+  // papers; never a licence for a patient. What needs a look takes its half's place, in amber.
+  const customerWords = customerWordsOf({
+    patient: forPatient(data),
+    kind: order.customerKind,
+    licenceNo: order.licenceNo,
+    licenceExpires: order.licenceExpires,
+    bir: data.paperList.some((row) => row.kind === "bir_2303" && row.onFile),
+    owed: dues.owed,
+  });
+  // The papers this buyer is expected to send, read from what is on file.
+  const missing = data.paperList.filter(
+    (row) => row.needed && !row.onFile && row.kind !== "payment_proof" && row.kind !== "dr",
+  );
+  const paper = of("paper");
+  const papers = missing.length
+    ? { ok: false, note: `No ${missing.map((row) => row.label).join(", ")}` }
+    : // On file but not read by a person yet: to check, never fine by itself (Aryan, 19 Nov).
+      paper?.tone === "warn"
+      ? { ok: false, note: paper.label }
+      : { ok: true, note: paperWordsOf(data.paperList.filter((row) => row.needed)) };
+  // The cards' customer check (checksOf) covers every customer finding (CUSTOMER_FINDINGS).
+  const customer = state(["customer"], customerWords);
   return {
-    price: state(
-      ["price", "note"],
-      `${count(paid.length)} ${paid.length === 1 ? "medicine" : "medicines"}${atList ? " at list price" : ""} · ${peso(order.total)}`,
-    ),
+    papers: {
+      ok: papers.ok && customer.ok,
+      note: [papers.note, customer.note].filter(Boolean).join(" · "),
+    },
+    price: state(["price", "note"], priceWordsOf(data.items, order.total)),
     stock: state(["stock"], `In stock${from ? ` · ships from ${from}` : ""}`),
-    customer: state(["customer"], `${licence} · ${owes}`),
-    papers: (() => {
-      // The papers this buyer is expected to send, read from what is on file.
-      const missing = data.paperList.filter(
-        (row) => row.needed && !row.onFile && row.kind !== "payment_proof" && row.kind !== "dr",
-      );
-      if (missing.length)
-        return { ok: false, note: `No ${missing.map((row) => row.label).join(", ")}` };
-      // On file but not read by a person yet: to check, never fine by itself (Aryan, 19 Nov).
-      const paper = of("paper");
-      if (paper?.tone === "warn") return { ok: false, note: paper.label };
-      return { ok: true, note: paper?.label ?? (data.papers.length ? "Papers checked" : "No papers to read") };
-    })(),
   };
 }
 
@@ -296,22 +319,16 @@ export function ManagementStep({
   onWarehouse: (value: string) => void;
 }) {
   const { order, can } = data;
+  // A page opened from here (the customer's) comes back here.
+  const location = useLocation();
+  const back = { from: `${location.pathname}${location.search}`, label: order.code };
   const shows = (key: CheckKey) => !check || check === key;
   const at = check ? CHECKS.findIndex((item) => item.key === check) : -1;
   const after = at >= 0 ? CHECKS[at + 1] : undefined;
-  const findingsOf = (kinds: string[]) =>
-    data.findings.filter((finding) => !check || kinds.includes(finding.kind));
+  // What the system found on this check (Customer & papers: the papers' and the customer's).
   const shownFindings = !check
     ? data.findings
-    : check === "price"
-      ? findingsOf(["price", "note"])
-      : check === "stock"
-        ? findingsOf(["stock"])
-        : check === "customer"
-          ? findingsOf(["customer", "licence", "owes", "credit"])
-          : check === "papers"
-            ? findingsOf(["rx"])
-            : data.findings;
+    : data.findings.filter((finding) => CHECK_FINDINGS[check].includes(finding.kind));
   const [editing, setEditing] = useState(false);
   const waiting = order.status === "pending_approval";
   // Management completes what the MedRep sent before approving it.
@@ -319,7 +336,7 @@ export function ManagementStep({
   return (
     <StepPanel
       number={check ? at + 1 : 2}
-      title={check ? checkLabel(check, data) : "Management check"}
+      title={check ? checkLabel(check) : "Management check"}
       footer={
         order.approvedAt ? (
           <NextButton label="Next: Finance check" onClick={next} />
@@ -351,7 +368,7 @@ export function ManagementStep({
         </Fact>
       ) : order.status === "draft" ? (
         <Fact shape="stopped">
-          <b>Sent back</b> · {order.flagReason ?? "fix it and place it again"}
+          <b>Sent back</b> · {order.flagReason ? tidyReason(order.flagReason) : "fix it and place it again"}
         </Fact>
       ) : null}
       {shownFindings.length > 0 && (
@@ -375,12 +392,15 @@ export function ManagementStep({
           <>
             {/* An Online order's prices are the case's quotation: one click to it as the agent made it. */}
             {order.via && order.leadId && check === "price" && (
-              <div className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-900">
-                Priced as quoted on the Online case {order.via.code} ({order.via.source}).{" "}
-                <Link to={`/leads/${order.leadId}?step=quote`} className="font-semibold underline">
-                  Open the quotation
-                </Link>
-              </div>
+              <Notice
+                icon={FileText}
+                title={<>Priced as quoted on the Online case {order.via.code} ({order.via.source}).</>}
+                actions={
+                  <Link to={`/leads/${order.leadId}?step=quote`} className="text-sm font-semibold underline">
+                    Open the quotation
+                  </Link>
+                }
+              />
             )}
             <Lines data={data} compare={shows("price")} stock={shows("stock")} />
             {can.approve && check === "price" && (
@@ -393,31 +413,39 @@ export function ManagementStep({
           </>
         )
       )}
-      {/* What Management checks besides the price: the buyer's licence and the papers. */}
+      {/* Customer & papers (29 Nov, one check): who the customer is (what they owe, their whole
+          history, a doctor's PRC or a business's licence and TIN), then the papers read by hand. */}
       {/* A new customer is checked by its own details (Aryan, 23 Nov: the check said "New customer"
           and showed nothing of who it is): phone, city, who added it and when, and its page. */}
-      {shows("customer") && order.customerReview === "to_review" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-950">
-          <span className="min-w-0">
-            <b>{order.customer}</b>
-            {[order.customerPhone, order.customerCity, order.customerAddedBy ? `added by ${order.customerAddedBy}${order.customerAddedOn ? ` on ${dayLabel(order.customerAddedOn)}` : ""}` : null]
-              .filter(Boolean)
-              .map((fact) => ` · ${fact}`)
-              .join("")}
-          </span>
-          <Link to={`/customers/${order.customerId}`} className="shrink-0 font-semibold text-emerald-700 hover:underline">
-            Open the customer
-          </Link>
-        </div>
+      {shows("papers") && order.customerReview === "to_review" && (
+        <Notice
+          icon={ShieldCheck}
+          title={
+            <>
+              {order.customer}
+              {[order.customerPhone, order.customerCity, order.customerAddedBy ? `added by ${order.customerAddedBy}${order.customerAddedOn ? ` on ${dayLabel(order.customerAddedOn)}` : ""}` : null]
+                .filter(Boolean)
+                .map((fact) => ` · ${fact}`)
+                .join("")}
+            </>
+          }
+          actions={
+            <Link to={`/customers/${order.customerId}`} className="shrink-0 text-sm font-semibold text-emerald-700 hover:underline">
+              Open the customer
+            </Link>
+          }
+        />
       )}
-      {shows("customer") && <CustomerStory orderId={order.id} name={order.customer} />}
-      {shows("customer") && <LicenceFacts order={order} />}
+      {shows("papers") && (
+        <CustomerSummary customerId={order.customerId} orderId={order.id} name={order.customer} back={back} />
+      )}
+      {shows("papers") && <LicenceFacts order={order} />}
       {check === "papers" ? (
         <Documents data={data} />
       ) : (
         !check && <PaperChips data={data} kinds={["po", "prescription", "gl", "payment_proof"]} />
       )}
-      {shows("customer") && completes && <DetailsLine data={data} />}
+      {shows("papers") && completes && <DetailsLine data={data} />}
       {shows("stock") &&
         can.approve &&
         data.warehouseFill &&

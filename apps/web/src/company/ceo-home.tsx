@@ -4,6 +4,8 @@
 // company as eight summaries, each opening its app; the channels against their targets; and
 // what needs the CEO now. One read, `/api/ceo/home`.
 
+import type { PlaceHolders } from "@2mg/api/types";
+import { PeopleTodayCard } from "../field/people-today-card";
 import { took } from "../desk/speed";
 import type { CeoAlert, CeoHome as Data, MoneySummary, OwedGlance, PaceTone } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +22,7 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { collectedChange, counted, exactPeso, monthShort, shortPeso } from "../ceo";
 import { AtWorkCard } from "../hr/parts";
 import {
@@ -71,7 +73,7 @@ function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"
             {
               label: `Supplier bills unpaid (${num(money.billsOpen)})`,
               value: money.billsValue,
-              to: "/books/bills",
+              to: "/books/bills?view=unpaid",
             },
             // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
             // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.
@@ -368,6 +370,8 @@ const ALERT_ICONS: Record<CeoAlert["kind"], Icon> = {
 
 export function CeoHomePage() {
   const me = useMe().data;
+  // The businesses, for People today's tabs (the CEO reads who holds the places).
+  const holders = useQuery({ queryKey: ["places", "holders"], queryFn: () => api<PlaceHolders>("/api/places/holders") });
   const [params] = useSearchParams();
   const asked = params.get("month") ?? "";
   // Any days picked (Today, This week, from–to); none picked = this month.
@@ -394,13 +398,13 @@ export function CeoHomePage() {
 
   return (
     <div
-      className={`mx-auto w-full max-w-6xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
+      className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       {/* 1. Greeting and the month */}
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-sm text-slate-500">{todayWords()}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
             {greeting()}, {me.name.split(" ")[0]}
           </h1>
         </div>
@@ -408,6 +412,11 @@ export function CeoHomePage() {
           <RangePicker />
         </div>
       </header>
+
+      {/* People today, at the top (Aryan, 1 Dec, the map revamp's phase 4; 30 Nov: "Vanessa's,
+          Subir's, Javed's people, each a screen of its own"): each business's field people on the
+          map, their visits today and what is done. */}
+      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
 
       {/* 2. The four boxes, open: each holds what clicking it used to lead to. The business comes
           first (Aryan, 19 Nov: sales, collected, customers owe, orders now, profit, medicines,
@@ -455,7 +464,8 @@ export function CeoHomePage() {
           }
         />
         <CollectedCard
-          all
+          // The days picked rule the whole card, its head and its list alike (29 Nov, R6).
+          days={{ month: data.month, range: data.range ?? null }}
           head={
             <>
               <div
@@ -472,7 +482,7 @@ export function CeoHomePage() {
             </>
           }
         />
-        <OwedCard apart={{ awaitingCheck: money.awaitingCheck, agency: money.agency }} />
+        <OwedCard apart={{ awaitingCheck: money.awaitingCheck }} />
         <OrdersBox
           line={[
             waiting ? `${num(waiting)} waiting for a decision` : "Nothing waiting for a decision",
@@ -521,7 +531,7 @@ export function CeoHomePage() {
             )}
           </header>
           {data.alerts.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing needs you right now">
+            <EmptyState small title="Nothing needs you right now">
               Anything about sales, orders, money, stock, refunds or customers that needs you shows here.
             </EmptyState>
           ) : (

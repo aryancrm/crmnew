@@ -8,7 +8,7 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { inForce } from "../org/service";
 import { teamSeats } from "../team/service";
@@ -40,7 +40,7 @@ export async function hospitalBoard(db: Database, me: Me): Promise<HospitalBoard
   const seatIds = await seatsOf(db, me, today);
   const empty: HospitalBoard = {
     today,
-    canEdit: !me.viewedBy,
+    canEdit: !lookingOnly(me),
     summary: {
       hospitals: 0,
       accredited: 0,
@@ -180,7 +180,7 @@ export async function hospitalBoard(db: Database, me: Me): Promise<HospitalBoard
     rowsOut.filter((one) => one.accreditation.state === key).length;
   return {
     today,
-    canEdit: !me.viewedBy,
+    canEdit: !lookingOnly(me),
     summary: {
       hospitals: rowsOut.length,
       accredited: state("accredited") + state("expiring"),
@@ -204,7 +204,7 @@ export async function hospitalBoard(db: Database, me: Me): Promise<HospitalBoard
 
 /** Who may write a hospital's standing: a seller or a lead, never someone looking as another. */
 function mayWrite(me: Me): void {
-  if (me.viewedBy) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Nothing can be changed while looking as someone.");
   if (me.role !== "medrep" && !LEADS.includes(me.role)) throw new Refusal(403, "not_allowed", "The sellers and their leads keep this.");
 }
 

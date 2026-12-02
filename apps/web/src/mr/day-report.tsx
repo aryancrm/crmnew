@@ -4,11 +4,13 @@
 // reason, then the remark and "Send the day report and stop working". The team lead marks it seen.
 
 import type { DayReport, MissReason } from "@2mg/api/mr";
-import { MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
+import { ENDED_BY_ITSELF, MISS_REASONS, MISS_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Clock } from "lucide-react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { useHqNames } from "../team/hq-name";
 import { Button, CARD, PageState, Problem, peso, useAction } from "../ui";
 import { clockOf, dayWords, FIELD, Label, minutesWords, MrHead, PlaceLink, StatePill, whereAmI } from "./parts";
@@ -57,8 +59,15 @@ export function MrDayReportPage() {
         <Box title="Attendance">
           <Grid>
             <Item label="Start">{clockOf(s.startedAt)} <PlaceLink place={s.startPlace} /></Item>
-            <Item label="End">{s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}</Item>
-            <Item label="Hours worked">{minutesWords(data.workedMinutes)}{s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}</Item>
+            {/* Not stopped: it ended by itself at midnight, its hours to the last thing done that day
+                (Aryan, 29 Nov: "it simply turns off by itself at midnight"). */}
+            <Item label="End">
+              {s.endedByItself ? ENDED_BY_ITSELF : s.endedAt ? <>{clockOf(s.endedAt)} <PlaceLink place={s.endPlace} /></> : "Still working"}
+            </Item>
+            <Item label="Hours worked">
+              {minutesWords(data.workedMinutes)}
+              {data.workedTo ? ` (to the last thing done, ${clockOf(data.workedTo)})` : s.breakMinutes ? ` (breaks ${minutesWords(s.breakMinutes)})` : ""}
+            </Item>
             <Item label="Working location">{WORK_WORDS[s.workType]}{s.workNote ? ` (${s.workNote})` : ""}{s.cities.length ? ` · ${s.cities.join(", ")}` : ""}</Item>
             {s.workingWith.length > 0 && <Item label="Working with">{s.workingWith.map((one) => one.name).join(", ")}</Item>}
           </Grid>
@@ -133,9 +142,7 @@ export function MrDayReportPage() {
               <textarea className={`${FIELD} h-20 py-2`} value={note} onChange={(event) => setNote(event.target.value)} />
             </Label>
             <Problem message={action.problem?.message} />
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-              The system will mark the end of today's work for you. To keep working, don't send yet.
-            </div>
+            <Notice icon={Clock} title="The system will mark the end of today's work for you.">To keep working, don't send yet.</Notice>
             <Button variant="primary" className="w-full bg-rose-600 hover:bg-rose-700" disabled={action.busy || !allGiven} onClick={send}>
               {action.busy ? "Sending…" : "Send the day report and stop working"}
             </Button>

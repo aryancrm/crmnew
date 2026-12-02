@@ -7,11 +7,12 @@
 
 import type { BiometricDay, TimekeepingPage as Page, TimekeepingPreview } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileSpreadsheet, Upload } from "lucide-react";
+import { Clock, FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Button, CARD, Dialog, Field, INPUT, PageHead, PageState, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 import { clock } from "./parts";
 
 const dayWords = (day: string) =>
@@ -230,11 +231,16 @@ function PreviewPanel({
         </Button>
       </div>
       {preview.warnings.length > 0 && (
-        <ul className="list-disc rounded-lg bg-amber-50 px-6 py-2 text-xs text-amber-900">
-          {preview.warnings.map((one) => (
-            <li key={one}>{one}</li>
-          ))}
-        </ul>
+        <Notice
+          icon={TriangleAlert}
+          title={
+            <ul className="list-disc pl-4 text-sm font-normal">
+              {preview.warnings.map((one) => (
+                <li key={one}>{one}</li>
+              ))}
+            </ul>
+          }
+        />
       )}
       <Problem message={problem ?? matching.general([])} />
       <div className="overflow-x-auto">
@@ -434,9 +440,7 @@ export function BiometricDialog({
     >
       <div className="flex flex-col gap-4">
         {(day.review || day.flag) && (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            {[day.review, day.flag].filter(Boolean).join(" · ")}
-          </p>
+          <Notice icon={Clock} title={[day.review, day.flag].filter(Boolean).join(" · ")} />
         )}
         {day.resolution ? (
           <p className="text-sm text-slate-600">

@@ -4,12 +4,12 @@
 // are stopped now. The team lead's and manager's Home; for the CEO and the Admin, every seller
 // in the company ("Sales by person").
 
+import { PeopleTodayCard } from "../field/people-today-card";
 import type { TeamBoard, TeamSales } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CirclePause, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { MyKpis } from "../kpis/my-kpis";
-import { FieldTodayCard } from "../mr/team";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
@@ -22,7 +22,7 @@ import { seatWords } from "../seat-words";
 import { TeamDrill } from "./drill";
 import { OrdersByPerson, OrderWaysCard } from "./ways-card";
 import { channelsIn, useTeamTree } from "./hierarchy";
-import { hqOfSeat, withHq } from "./hq-name";
+import { hqName, hqOfSeat, withHq } from "./hq-name";
 import { toneOf } from "./pace";
 import { HeadRisks } from "./mentor";
 import { homeAddress, RxHeadHome } from "./head-home";
@@ -167,7 +167,7 @@ export function TeamSalesPage() {
         <p className="text-sm text-slate-500">
           {whole ? "Every seller in the company" : todayWords()}
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">
           {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
         </h1>
         {data.lead && (
@@ -204,6 +204,9 @@ export function TeamSalesPage() {
         className={`mx-auto w-full max-w-6xl space-y-5 md:space-y-6 ${query.isPlaceholderData ? "opacity-60" : ""}`}
       >
         {head}
+        {/* People today, at the top (1 Dec, the map revamp's phase 4): his field people on the map,
+            their visits and what is done. */}
+        <PeopleTodayCard />
         <RxHeadHome
           data={data}
           board={board.data}
@@ -219,9 +222,13 @@ export function TeamSalesPage() {
 
   return (
     <div
-      className={`mx-auto w-full max-w-6xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
+      className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       {head}
+
+      {/* People today, at the top (1 Dec, the map revamp's phase 4; 30 Nov: "I liked it: on the
+          Home"): the team on the map, each one's visits and what is done, and what waits for this lead. */}
+      {!whole && <PeopleTodayCard />}
 
       {/* How the month's orders came (doctor referral, doctor dispense, guarantee letters, others),
           then the team's tree (each HQ and who works it; the channels' tiles a press away). */}
@@ -232,7 +239,6 @@ export function TeamSalesPage() {
 
       {/* The hub's My KPIs: their own and their team's (Aryan, 20 Nov; PLAN 23). */}
       {/* What the MedReps are doing in the field today, and what of it waits for this lead. */}
-      {!whole && <FieldTodayCard />}
       {!whole && <MyKpis />}
 
       {/* The month's four figures on the company's view only: a lead's or head's My Team KPI above
@@ -334,7 +340,8 @@ export function TeamSalesPage() {
                     <span className="block truncate text-[11px] text-slate-500">
                       {[
                         person.title ?? person.roleLabel,
-                        person.area,
+                        // The HQ in a word (never "HOS | GENSAN"), by its map places in map mode.
+                        person.area ? hqName(person.area, person.name) : null,
                         whole ? person.channel : null,
                       ]
                         .filter(Boolean)

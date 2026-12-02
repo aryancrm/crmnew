@@ -31,6 +31,7 @@ import { MapPin, Plus, RefreshCw, Search } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { CustomerDialog } from "../customers/dialog";
 import { initials } from "../look";
 import { manilaToday } from "../team/range";
@@ -39,7 +40,7 @@ import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, Dialog, manilaDay, PageState, Problem, peso, useAction } from "../ui";
 import { AddVisitsDialog } from "./plan";
 import { ActionSheet, Choices, clientLine, clockOf, dayWords, directions, FIELD, Label, MrHead, useMrMe } from "./parts";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
 
 /** The CRM kind a new customer starts as, from the field's tab. */
 const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
@@ -50,6 +51,7 @@ const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
   patient: "patient",
 };
 const isFieldKind = (tab: ClientTab): tab is ClientKind => (CLIENT_KINDS as string[]).includes(tab);
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 /** The page's title for a tab, in the words the field's "Whom are you going to see?" uses (28 Nov,
  *  the walk: Team today's "Doctors" and "Firms" opened pages titled "KOLs" and "KBLs"). The tabs
  *  keep the MedReps' own words. */
@@ -217,7 +219,7 @@ export function MrClientsPage() {
                     setPicked(one);
                   }
                 }}
-                className="flex h-full w-full cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-2xs transition-[border-color,box-shadow] hover:border-[#7ccbee] hover:shadow-sm"
+                className="flex h-full w-full cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left transition-[border-color,box-shadow] hover:border-[#7ccbee]"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-bold text-white">
@@ -327,7 +329,7 @@ export function MrClientsPage() {
             { label: "Add order", hidden: !member, onPick: () => navigate(`/orders/new?customer=${picked.id}`) },
             { label: "Hand to PAP", hint: "a guarantee letter", hidden: !member || !picked.patient || picked.papOpen, onPick: () => navigate(`/orders/new?customer=${picked.id}&pap=1`) },
             { label: "View last five visits", hidden: picked.patient, onPick: () => setLastFive(picked.id) },
-            { label: "Call history", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
+            { label: "Visits and phone calls", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
             {
               label: "Ask to take off the list",
               hidden: picked.patient || mr.data?.access !== "mr" || scope !== "mine",
@@ -376,7 +378,7 @@ function LastFive({ clientId, onClose }: { clientId: number; onClose: () => void
       {!query.data ? (
         <PageState query={query} what="the visits" />
       ) : query.data.history.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="Never visited yet.">
+        <EmptyState small title="Never visited yet.">
           The last five visits to this customer show here.
         </EmptyState>
       ) : (
@@ -404,8 +406,8 @@ function VisitLine({ one }: { one: VisitPage["history"][number] }) {
         <div>Visit date: {dayWords(one.day)}</div>
         <div>Check-in time: {one.checkedInAt ? clockOf(one.checkedInAt) : "—"}</div>
         <div>Check-out time: {one.doneAt ? clockOf(one.doneAt) : "—"}</div>
-        <div>Call objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
-        <div>Call objective remark: {one.objectiveNote || ""}</div>
+        <div>Visit objective: {one.objectives.map((key) => OBJECTIVE_WORDS[key as keyof typeof OBJECTIVE_WORDS] ?? key).join(", ") || "—"}</div>
+        <div>Visit objective remark: {one.objectiveNote || ""}</div>
         {one.meeting && <div>Meeting: {MEETING_WORDS[one.meeting]}</div>}
         <div>Customer's feedback: {one.feedback || one.notes || ""}</div>
         {one.status !== "done" && one.status !== "planned" && <div className="font-semibold text-rose-700">{one.status === "missed" ? "Missed" : "Skipped"}</div>}
@@ -427,7 +429,7 @@ function CallLines({ visits, phone }: { visits: VisitPage["history"]; phone: Pho
   ].sort((a, b) => b.at - a.at);
   if (!items.length)
     return (
-      <EmptyState art={<NoInvoicesArt size={72} />} title="No calls yet.">
+      <EmptyState small title="No visit or phone call yet.">
         Visits and phone calls to this customer show here.
       </EmptyState>
     );
@@ -501,7 +503,7 @@ function OffRequests() {
       await queries.invalidateQueries({ queryKey: ["mr"] });
     });
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title="Customers to take off the list" sub={`${query.data.rows.length} waiting · nothing is erased, only taken off the field's lists`} />
       {query.data.rows.map((one) => (
         <div key={one.id} className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4`}>
@@ -628,13 +630,14 @@ function ProfileDialog({ data, onClose }: { data: ClientPage; onClose: () => voi
         </Label>
         {text("prefTime", "Preferred time", "9–11 AM")}
         <Label text="Visits a month" error={action.at("visitsAMonth")}>
-          {/* A doctor on an Rx CHC's list: his tier decides it (29 Nov, decision 10), changed on My doctors. */}
+          {/* A doctor on an Rx CHC's list: his visits a month there decide it (29 Nov, decision 10; the doctor
+              master's words, never "Tier"), changed on My doctors. */}
           {data.tiers?.length ? (
             <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
               {data.tiers
-                .map((one) => `${one.visits} a month: Tier ${one.tier}${one.mine ? "" : ` on ${[one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`}`)
+                .map((one) => `${one.visits} a month on ${one.mine ? "my list" : [one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`)
                 .join("; ")}
-              . The tier decides it; it is changed on My doctors.
+              . It is changed on My doctors.
             </p>
           ) : (
             <input type="number" min={0} max={31} className={FIELD} value={input.visitsAMonth ?? ""} onChange={(event) => patch({ visitsAMonth: event.target.value === "" ? null : Number(event.target.value) })} />
@@ -697,35 +700,41 @@ export function FieldPanel({ data }: { data: ClientPage }) {
         In the field{c.offList ? <span className="font-normal text-slate-500"> · off the field's list</span> : null}
       </h2>
       {c.offAsked && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
-          <span>{c.offAsked.by} asked to take it off the list: {c.offAsked.why}</span>
-          {data.can.answerOff && (
-            <span className="flex gap-2">
-              <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: true } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Take off</Button>
-              <Button small disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: false } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Keep</Button>
-            </span>
-          )}
-        </div>
+        <Notice
+          icon={MapPin}
+          title={<>{c.offAsked.by} asked to take it off the list</>}
+          actions={
+            data.can.answerOff && (
+              <>
+                <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: true } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Take off</Button>
+                <Button small disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: false } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Keep</Button>
+              </>
+            )
+          }
+        >
+          {c.offAsked.why}
+        </Notice>
       )}
       <div className="grid gap-2 text-[13px] sm:grid-cols-2">
         <Info label="Best day / time">{[c.prefDays.map((d) => DAY_WORDS[d as keyof typeof DAY_WORDS] ?? d).join(", "), c.prefTime].filter(Boolean).join(" · ") || "Not set yet"}</Info>
         {/* Calls in all: the visits closed and the phone calls logged on the customer (29 Nov, C2).
-            A doctor on an Rx CHC's list: his tier decides his visits a month, as My doctors, the
+            A doctor on an Rx CHC's list: his visits a month there count, as My doctors, the
             tour plan and My score count them (29 Nov, decision 10); the one looking's own first. */}
         <Info label="Visits a month">
           {data.tiers?.length ? (
             data.tiers.map((one) => (
               <span key={one.seatId} className="block">
-                {one.visits} (Tier {one.tier}
-                {one.mine ? "" : ` on ${[one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`}) · {one.done} done this month
+                {one.visits} ({one.mine ? "on my list" : `on ${[one.hq, one.person].filter(Boolean).join(" · ") || "a list"}`}) · {one.done} done this month
               </span>
             ))
           ) : (
             <span className="block">{c.visitsAMonth ?? "—"}</span>
           )}
           <span className="block text-[12px] text-slate-500">
-            {data.calls} {data.calls === 1 ? "call" : "calls"} in all
-            {data.phoneCalls ? ` (${data.phoneCalls} by phone)` : ""}
+            {/* Visits are visits and a phone call a phone call (Aryan, 29 Nov: "a call is a phone
+                call"); the same figures as before (calls in all, of them by phone). */}
+            {plural(data.calls - data.phoneCalls, "visit")} closed
+            {data.phoneCalls ? ` and ${plural(data.phoneCalls, "phone call")}` : ""} in all
           </span>
         </Info>
         <Info label="Place">{c.pin ? <a className="text-sky-700 hover:underline" href={directions(c)} target="_blank" rel="noreferrer">Pinned · directions</a> : "Not pinned yet (pinned from a check-in)"}</Info>
@@ -736,9 +745,9 @@ export function FieldPanel({ data }: { data: ClientPage }) {
       </div>
       <div>
         <div className="mb-1 flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold text-slate-900">{showCalls ? "Call history" : "Last five visits"}</h3>
+          <h3 className="text-[13px] font-semibold text-slate-900">{showCalls ? "Visits and phone calls" : "Last five visits"}</h3>
           <button type="button" onClick={() => setShowCalls(!showCalls)} className="text-xs font-semibold text-sky-700 hover:underline">
-            {showCalls ? "Last five visits" : "Call history"}
+            {showCalls ? "Last five visits" : "Visits and phone calls"}
           </button>
         </div>
         {showCalls ? (
@@ -751,7 +760,7 @@ export function FieldPanel({ data }: { data: ClientPage }) {
           <VisitLines rows={data.history} />
         )}
         {!showCalls && data.history.length === 0 && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="Never visited yet.">
+          <EmptyState small title="Never visited yet.">
             The last five visits to this customer show here.
           </EmptyState>
         )}

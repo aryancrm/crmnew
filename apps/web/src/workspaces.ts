@@ -48,6 +48,8 @@ export const WORKSPACES: Workspace[] = WORKSPACE_ACCESS.map((one) => ({
 export const SOON_SYSTEMS: Workspace[] = [
   { key: "marketing", label: "Digital Marketing", about: "Campaigns, ads, social media", roles: [], group: "selling", soon: true },
   { key: "workdrive", label: "WorkDrive", about: "The company's shared files", roles: [], group: "office", soon: true },
+  // Its own system on the way (Aryan, 28 Nov); bidding sellers sign in at MedReps until then.
+  { key: "bidding", label: "Bidding", about: "Government tenders, bids, awards", roles: [], group: "selling", soon: true },
 ];
 
 /** Every system to show in a list: the live workspaces, then the ones on the way. */

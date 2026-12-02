@@ -18,7 +18,7 @@ import { RangePicker, short } from "../team/range";
 import { PageState } from "../ui";
 import { took } from "../work-clock";
 
-const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
 // Minutes in words ("<1m", "45m", "3h 20m", "2d 4h"): one helper for every screen, kept in
 // work-clock.ts beside the clock it writes (29 Nov); still offered from here for the pages that
@@ -178,7 +178,7 @@ export function SpeedPage() {
     >
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Speed</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Speed</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             How long each desk keeps an order, and who is late · {data.scope} ·{" "}
             {data.from === data.to ? short(data.from) : `${short(data.from)} – ${short(data.to)}`}
@@ -231,9 +231,13 @@ export function SpeedPage() {
                 ? `${STEP[picked as keyof typeof STEP].label}: who takes how long`
                 : "Who takes how long, at each step"}
             </h2>
+            {/* What a person's figure counts (29 Nov, R6: "Sarla 44 orders" here read as Team figures'
+                "43 let go to Dispatch, 7 held"): their orders, each once, however many times they
+                moved it on; Team figures counts each time. */}
             <p className="text-xs text-slate-500">
-              Each person's average time, slowest first; the red line is the step's limit. Click a
-              step above to see only its people.
+              Each person: the orders they moved on at the step, each once however many times, and how
+              long those waited there before they did; slowest first, the red line is the step's limit.
+              Click a step above to see only its people.
             </p>
           </div>
           {picked && (

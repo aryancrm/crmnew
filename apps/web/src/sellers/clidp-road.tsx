@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, lookingOnly } from "../auth";
 import { exactPeso, shortPeso } from "../ceo";
 import { withUnit } from "../team/switch";
 import { Button, CARD, Dialog, PageHead, PageState, Problem, peso, useAction } from "../ui";
@@ -53,7 +53,7 @@ export function ClidpRoadPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="CLIDP's road" />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead title="Pharmacies and distributors" sub="CLIDP's road: who we went to, who agreed, at what rate, their listings and orders" />
       <Road data={data} />
     </div>
@@ -74,7 +74,7 @@ function Road({ data, limit }: { data: ClidpRoad; limit?: number }) {
   const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState<Row | null>(null);
   const [rating, setRating] = useState<Row | null>(null);
-  const canEdit = data.canEdit && !me?.viewedBy;
+  const canEdit = data.canEdit && !lookingOnly(me);
   const shown = data.rows.filter((row) => stage === "all" || row.stage === stage);
   const page = all ? shown : shown.slice(0, limit ?? shown.length);
   return (

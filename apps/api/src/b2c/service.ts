@@ -17,6 +17,7 @@ import { type Database, rows } from "../db/index";
 import { DEFAULT_SCHEDULE, isWorkDay } from "../hr/work-time";
 import { onlineDesk, Refusal } from "../http";
 import { invoicesSql } from "../kpis/invoices";
+import { waitingSinceSql, waitsForAnswerSql } from "../online/desk";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso } from "../inventory/service";
 import { creditedTo, inForce } from "../org/service";
@@ -92,14 +93,16 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
   const [waiting, soon, due, counts, late, day3, invoices] = await Promise.all([
     rows<B2cDay["waiting"][number]>(
       db,
+      // Waiting for the desk's answer (online/desk.ts): a chat waiting for our reply, or a case typed
+      // by hand and left at New (Aryan, 29 Nov: it counts too), with what they asked for.
       sql`select l.id::int as "leadId", l.code, coalesce(l.patient_name, l.name) as name, l.source,
-          l.last_message as "lastMessage", l.last_inbound_at as "since",
-          round(extract(epoch from now() - l.last_inbound_at) / 60)::int as minutes,
+          coalesce(l.last_message, l.request) as "lastMessage", ${waitingSinceSql("l")} as "since",
+          round(extract(epoch from now() - ${waitingSinceSql("l")}) / 60)::int as minutes,
           (l.customer_id is null) as prospect, (l.assigned_to is null) as unassigned
         from lead l
-        where l.desk = 'online' and l.state = 'open' and l.awaiting_reply and l.last_inbound_at is not null
+        where l.desk = 'online' and ${waitsForAnswerSql("l")}
           and (l.assigned_to = ${me.id} or l.assigned_to is null)
-        order by l.last_inbound_at limit 50`,
+        order by ${waitingSinceSql("l")} limit 50`,
     ),
     reorders(db, me, { state: "soon" }),
     reorders(db, me, { state: "due" }),
@@ -253,7 +256,7 @@ export async function b2cTeam(db: Database, me: Me): Promise<B2cTeam> {
       ? rows<{ personId: number; waiting: number }>(
           db,
           sql`select p.id::int as "personId",
-              (select count(*) from lead l where l.assigned_to = p.id and l.desk = 'online' and l.state = 'open' and l.awaiting_reply)::int as waiting
+              (select count(*) from lead l where l.assigned_to = p.id and l.desk = 'online' and ${waitsForAnswerSql("l")})::int as waiting
             from person p where p.id in (${inIds})`,
         )
       : Promise.resolve([]),

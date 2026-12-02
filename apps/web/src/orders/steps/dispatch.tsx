@@ -6,6 +6,7 @@ import { Box, PackageOpen, Printer, Snowflake, Truck, Undo2 } from "lucide-react
 import { Link } from "react-router-dom";
 import { useMe } from "../../auth";
 import { type DispatchAsk } from "../../dispatch/parts";
+import { Notice } from "../../notice";
 import { Button, count, dayLabel } from "../../ui";
 import { Fact, NextButton, short, StepPanel } from "./frame";
 import { Lines } from "./lines";
@@ -25,6 +26,9 @@ export function DispatchStep({
   const { order, can } = data;
   const me = useMe().data;
   const left = Boolean(order.packedAt) || ["shipped", "completed"].includes(order.status);
+  // The warehouse is said once, on "Packed … from …": a column of it on every row only when a batch
+  // came from another (it pushed the pieces off a phone, 29 Nov, R6).
+  const otherPlace = data.picks.some((pick) => pick.warehouse !== order.warehouse);
   return (
     <StepPanel
       number={n ?? 4}
@@ -65,17 +69,25 @@ export function DispatchStep({
                 <th>In the box</th>
                 <th>Batch</th>
                 <th>Expires</th>
-                <th>From</th>
+                {otherPlace && <th>From</th>}
                 <th className="num">Pieces</th>
               </tr>
             </thead>
             <tbody>
               {data.picks.map((pick) => (
                 <tr key={pick.id}>
-                  <td className="font-semibold">{pick.medicine}</td>
+                  {/* A free line is named so beside its paid line of the same medicine and batch, as the
+                      Pack window and Dispatch's cards say it, where the phone shows it (29 Nov, R6: two
+                      identical rows "AnnaGet 1mg BT25439B … 130"). */}
+                  <td className="font-semibold">
+                    {pick.medicine}
+                    {data.items.some((item) => item.id === pick.itemId && item.free) && (
+                      <span className="ml-1.5 text-[12px] font-semibold text-emerald-700">free</span>
+                    )}
+                  </td>
                   <td className="font-mono">{pick.batchNo}</td>
                   <td className="whitespace-nowrap">{dayLabel(pick.expiresOn)}</td>
-                  <td className="whitespace-nowrap">{pick.warehouse}</td>
+                  {otherPlace && <td className="whitespace-nowrap">{pick.warehouse}</td>}
                   <td className="num whitespace-nowrap">{count(pick.qty)}</td>
                 </tr>
               ))}
@@ -85,20 +97,23 @@ export function DispatchStep({
       )}
       {data.picks.length === 0 && <Lines data={data} />}
       {data.items.some((item) => item.cold) && order.status !== "completed" && (
-        <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
-          <Snowflake size={16} aria-hidden="true" />
-          <span>
-            <b>Keep cold:</b>{" "}
-            {[...new Set(data.items.filter((item) => item.cold).map((item) => item.medicine))].join(
-              ", ",
-            )}{" "}
-            — pack in a styro box with ice packs.
-          </span>
-        </div>
+        <Notice
+          icon={Snowflake}
+          title={
+            <>
+              Keep cold:{" "}
+              {[...new Set(data.items.filter((item) => item.cold).map((item) => item.medicine))].join(
+                ", ",
+              )}
+            </>
+          }
+        >
+          pack in a styro box with ice packs.
+        </Notice>
       )}
       <div className="flex flex-wrap gap-2">
         {me &&
-          ["dispatch", "admin", "management"].includes(me.role) &&
+          ["dispatch", "management"].includes(me.role) &&
           ["ready_for_dispatch", "packing", "shipped"].includes(order.status) && (
             <Link
               to={`/orders/${order.id}/address`}
@@ -127,12 +142,12 @@ export function DispatchStep({
             <Undo2 size={16} aria-hidden="true" /> Didn't reach the customer
           </Button>
         )}
-        {order.deliveryMethod === "courier" && me && ["dispatch", "admin"].includes(me.role) && (
+        {order.deliveryMethod === "courier" && me?.role === "dispatch" && (
           <Button onClick={() => ask("tracking")}>
             {order.tracking ? "Change tracking" : "Add tracking"}
           </Button>
         )}
-        {left && me && ["dispatch", "admin", "management"].includes(me.role) && (
+        {left && me && ["dispatch", "management"].includes(me.role) && (
           <Link
             to={`/orders/${order.id}/receipt`}
             className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-hover"

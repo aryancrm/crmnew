@@ -406,7 +406,7 @@ describe("BIR books, returns, summary lists, SAWT/1702Q split, readiness, and DA
     const readiness = await (
       await req("fiona", "/api/books/bir/readiness?company=2mg&from=2026-01-01&to=2026-03-31")
     ).json() as {
-      alerts: { key: string; count: number }[];
+      alerts: { key: string; count: number; title: string; detail: string }[];
       untaggedDocs: { number: string }[];
       tampAudit: { suppliers: { name: string }[] };
     };
@@ -414,6 +414,10 @@ describe("BIR books, returns, summary lists, SAWT/1702Q split, readiness, and DA
     expect(alertByKey.empty_chart).toBeUndefined();
     expect(alertByKey.untagged_company).toBe(1);
     expect(alertByKey.legacy_purchases).toBe(1);
+    // In plain words (29 Nov, the office pages' check): no "legacy", no table's name.
+    const firstPages = readiness.alerts.find((a) => a.key === "legacy_purchases");
+    expect(firstPages?.title).toBe("Purchases made on the first purchase pages, in these days");
+    expect(`${firstPages?.title} ${firstPages?.detail}`).not.toMatch(/legacy|`|table|\/purchases/i);
     expect(alertByKey.missing_customer_tin).toBe(1);
     expect(readiness.untaggedDocs.map((d) => d.number)).toEqual(["BILL-UNTAGGED-99"]);
     expect(readiness.tampAudit.suppliers.map((s) => s.name)).toEqual(["FastTrack Courier Inc."]);

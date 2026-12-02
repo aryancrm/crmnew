@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { counted, shortPeso } from "../ceo";
 
-const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4";
 const PALETTE = ["#1f9d55", "#1d9fda", "#f59e0b", "#e11d48", "#7c3aed", "#0d9488", "#ea580c", "#0891b2", "#65a30d", "#db2777"];
 const STEP: Record<string, string> = {
   pending_approval: "At Management",
@@ -116,7 +116,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
             ["People", people.toLocaleString("en-PH"), counted(data.departments.length, "department"), "#1f9d55", "/company"],
             ["Working today", `${data.working.in} of ${data.working.all}`, "signed in for the day", "#1d9fda", "/hr/attendance"],
           ].map(([label, value, sub, colour, to]) => (
-            <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300">
+            <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
               <span className="absolute inset-x-0 top-0 h-1" style={{ background: colour }} />
               <div className="text-[11.5px] font-medium text-slate-500">{label}</div>
               <div className="mt-1 text-xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</div>
@@ -153,7 +153,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           ["Stock value", shortPeso(stockValue), counted(data.stock.length, "warehouse"), "#7c3aed", "/inventory/overview"],
           ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), counted(data.kinds.length, "kind"), "#0d9488", "/customers"],
         ].map(([label, value, sub, colour, to]) => (
-          <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300">
+          <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
             <span className="absolute inset-x-0 top-0 h-1" style={{ background: colour }} />
             <div className="text-[11.5px] font-medium text-slate-500">{label}</div>
             <div className="mt-1 text-xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</div>
@@ -248,7 +248,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           </p>
           {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
           {data.enquiries.pap ? (
-            <Link to="/pap?queue=all" className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
+            <Link to={`/pap?queue=all&only=apart&month=${data.today.slice(0, 7)}`} className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
               + {counted(data.enquiries.pap, "PAP case")} this month →
             </Link>
           ) : null}

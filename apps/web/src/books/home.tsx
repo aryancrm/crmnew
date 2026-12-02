@@ -10,7 +10,7 @@ import { AlertTriangle, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { useMe } from "../auth";
 import { LEDGER_ROLES, zMoney } from "./kinds";
 import { useOwnCompanyName } from "../companies";
@@ -27,9 +27,9 @@ const short = (centavos: number) => {
 
 function Card({ title, right, children, className = "" }: { title: string; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`overflow-hidden rounded-lg border border-[#ebeaf2] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${className}`}>
-      <div className="flex h-[46px] items-center justify-between border-b border-[#ebeaf2] bg-[#f9f9fb] px-4">
-        <h2 className="text-[15px] font-medium text-[#212529]">{title}</h2>
+    <section className={`overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card ${className}`}>
+      <div className="flex h-[46px] items-center justify-between border-b border-slate-200 bg-slate-50 px-4">
+        <h2 className="text-[15px] font-medium text-slate-900">{title}</h2>
         {right}
       </div>
       <div className="p-4">{children}</div>
@@ -44,25 +44,25 @@ function Owed({ title, label, data, newTo }: { title: string; label: string; dat
     <Card
       title={title}
       right={
-        <Link to={newTo} className="flex items-center gap-1 text-[13px] text-[#408dfb]">
-          <span className="grid size-4 place-items-center rounded-full bg-[#408dfb] text-white">
+        <Link to={newTo} className="flex items-center gap-1 text-[13px] text-brand">
+          <span className="grid size-4 place-items-center rounded-full bg-brand text-white">
             <Plus size={11} strokeWidth={3} />
           </span>
           New
         </Link>
       }
     >
-      <div className="text-[12px] text-[#6c718a]">{label}</div>
-      <div className="mt-1 text-[20px] text-[#212529]">{zMoney(total)}</div>
-      <div className={`mt-3 flex h-[8px] overflow-hidden rounded-sm ${total ? "bg-[#f76831]" : "bg-[#ebeaf2]"}`}>
-        <div className="h-full bg-[#408dfb]" style={{ width: `${share}%` }} />
+      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="mt-1 text-[20px] text-slate-900">{zMoney(total)}</div>
+      <div className={`mt-3 flex h-[8px] overflow-hidden rounded-sm ${total ? "bg-warn" : "bg-slate-200"}`}>
+        <div className="h-full bg-brand" style={{ width: `${share}%` }} />
       </div>
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 bg-[#408dfb]" /> Current : {zMoney(data.current)}
+          <span className="size-2.5 bg-brand" /> Current : {zMoney(data.current)}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 bg-[#f76831]" /> Overdue : {zMoney(data.overdue)}
+          <span className="size-2.5 bg-warn" /> Overdue : {zMoney(data.overdue)}
         </span>
       </div>
     </Card>
@@ -87,21 +87,21 @@ function CashFlowChart({ flow, year }: { flow: BooksDashboard["cashFlow"]; year:
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Cash at each month's end in ${year}`}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke="#f0f0f5" />
-            <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#6c718a">
+            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke="#e2e8f0" />
+            <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#64748b">
               {short(t)}
             </text>
           </g>
         ))}
-        <path d={`${line} L${x(points.length - 1)},${y(min)} L${x(0)},${y(min)} Z`} fill="#408dfb" fillOpacity="0.08" />
-        <path d={line} fill="none" stroke="#408dfb" strokeWidth="1.6" />
+        <path d={`${line} L${x(points.length - 1)},${y(min)} L${x(0)},${y(min)} Z`} fill="#1d9fda" fillOpacity="0.08" />
+        <path d={line} fill="none" stroke="#1d9fda" strokeWidth="1.6" />
         {points.map((p, i) => (
           <g key={i}>
-            <circle cx={x(i)} cy={y(p.closing)} r="3" fill="#408dfb">
+            <circle cx={x(i)} cy={y(p.closing)} r="3" fill="#1d9fda">
               <title>{`${p.label || "Start"}: ${zMoney(p.closing)}`}</title>
             </circle>
             {p.label && (
-              <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill="#6c718a">
+              <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill="#64748b">
                 {p.label}
               </text>
             )}
@@ -110,29 +110,29 @@ function CashFlowChart({ flow, year }: { flow: BooksDashboard["cashFlow"]; year:
       </svg>
       <div className="space-y-4 text-right text-[13px]">
         <div>
-          <div className="text-[#6c718a]">
-            <span className="mr-1.5 inline-block size-2.5 bg-[#c4c4cf]" />
+          <div className="text-slate-500">
+            <span className="mr-1.5 inline-block size-2.5 bg-slate-300" />
             Cash as on 01 Jan {year}
           </div>
           <div className="text-[15px]">{zMoney(flow.opening)}</div>
         </div>
         <div>
-          <div className="text-[#6c718a]">
-            <span className="mr-1.5 inline-block size-2.5 bg-[#22b378]" />
+          <div className="text-slate-500">
+            <span className="mr-1.5 inline-block size-2.5 bg-good" />
             Incoming
           </div>
           <div className="text-[15px]">{zMoney(flow.incoming)} ( + )</div>
         </div>
         <div>
-          <div className="text-[#6c718a]">
-            <span className="mr-1.5 inline-block size-2.5 bg-[#e5484d]" />
+          <div className="text-slate-500">
+            <span className="mr-1.5 inline-block size-2.5 bg-bad" />
             Outgoing
           </div>
           <div className="text-[15px]">{zMoney(flow.outgoing)} ( - )</div>
         </div>
         <div>
-          <div className="text-[#6c718a]">
-            <span className="mr-1.5 inline-block size-2.5 bg-[#408dfb]" />
+          <div className="text-slate-500">
+            <span className="mr-1.5 inline-block size-2.5 bg-brand" />
             Cash as on {flow.months.length ? `the last day of ${MONTHS[Number((flow.months[flow.months.length - 1]?.month ?? "").slice(5)) - 1] ?? ""}` : ""}
           </div>
           <div className="text-[15px]">{zMoney(flow.closing)} ( = )</div>
@@ -155,12 +155,12 @@ function IncomeExpense({ data }: { data: BooksDashboard["incomeExpense"] }) {
     <div>
       <div className="flex flex-wrap gap-6 text-[13px]">
         <div>
-          <span className="mr-1.5 inline-block size-2.5 bg-[#22b378]" />
+          <span className="mr-1.5 inline-block size-2.5 bg-good" />
           Total Income
           <div className="text-[17px]">{zMoney(income)}</div>
         </div>
         <div>
-          <span className="mr-1.5 inline-block size-2.5 bg-[#e5484d]" />
+          <span className="mr-1.5 inline-block size-2.5 bg-bad" />
           Total Expenses
           <div className="text-[17px]">{zMoney(expense)}</div>
         </div>
@@ -168,8 +168,8 @@ function IncomeExpense({ data }: { data: BooksDashboard["incomeExpense"] }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 w-full" role="img" aria-label="Income and expense month by month">
         {[0, 0.5, 1].map((k) => (
           <g key={k}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(max * k)} y2={y(max * k)} stroke="#f0f0f5" />
-            <text x={pad.l - 6} y={y(max * k) + 3} textAnchor="end" fontSize="10" fill="#6c718a">
+            <line x1={pad.l} x2={W - pad.r} y1={y(max * k)} y2={y(max * k)} stroke="#e2e8f0" />
+            <text x={pad.l - 6} y={y(max * k) + 3} textAnchor="end" fontSize="10" fill="#64748b">
               {short(max * k)}
             </text>
           </g>
@@ -179,25 +179,25 @@ function IncomeExpense({ data }: { data: BooksDashboard["incomeExpense"] }) {
           const w = band * 0.3;
           return (
             <g key={d.month}>
-              <rect x={x0} y={y(d.income)} width={w} height={H - pad.b - y(d.income)} fill="#22b378">
+              <rect x={x0} y={y(d.income)} width={w} height={H - pad.b - y(d.income)} fill="#61a644">
                 <title>{`${d.month} income ${zMoney(d.income)}`}</title>
               </rect>
-              <rect x={x0 + w + 2} y={y(d.expense)} width={w} height={H - pad.b - y(d.expense)} fill="#e5484d">
+              <rect x={x0 + w + 2} y={y(d.expense)} width={w} height={H - pad.b - y(d.expense)} fill="#ef4444">
                 <title>{`${d.month} expenses ${zMoney(d.expense)}`}</title>
               </rect>
-              <text x={x0 + w} y={H - 8} textAnchor="middle" fontSize="10" fill="#6c718a">
+              <text x={x0 + w} y={H - 8} textAnchor="middle" fontSize="10" fill="#64748b">
                 {MONTHS[Number(d.month.slice(5)) - 1]}
               </text>
             </g>
           );
         })}
       </svg>
-      <p className="mt-2 text-[12px] text-[#6c718a]">* Income and expense values displayed are exclusive of taxes (accrual).</p>
+      <p className="mt-2 text-[12px] text-slate-500">* Income and expense values displayed are exclusive of taxes (accrual).</p>
     </div>
   );
 }
 
-const RING = ["#22b378", "#f76831", "#408dfb", "#f5a524", "#8b5cf6", "#5bc0de"];
+const RING = ["#61a644", "#f76831", "#1d9fda", "#f5a524", "#8b5cf6", "#5bc0de"];
 function TopExpenses({ data }: { data: BooksDashboard["topExpenses"] }) {
   const R = 54;
   const C = 2 * Math.PI * R;
@@ -216,10 +216,10 @@ function TopExpenses({ data }: { data: BooksDashboard["topExpenses"] }) {
           at += part;
           return circle;
         })}
-        <text x="70" y="64" textAnchor="middle" fontSize="9" fill="#6c718a">
+        <text x="70" y="64" textAnchor="middle" fontSize="9" fill="#64748b">
           All Expenses
         </text>
-        <text x="70" y="80" textAnchor="middle" fontSize="11" fill="#212529">
+        <text x="70" y="80" textAnchor="middle" fontSize="11" fill="#1e293b">
           {short(data.total)}
         </text>
       </svg>
@@ -257,21 +257,21 @@ export function BooksHome() {
   if (me.data && !keeps) return <Navigate to="/books/purchaseorders" replace />;
   const uncategorized = d?.banks.reduce((sum, b) => sum + b.uncategorized, 0) ?? 0;
   return (
-    <div className="h-full overflow-y-auto bg-[#fbfbfe]">
-      <div className="border-b border-[#ebeaf2] bg-white px-6 pt-5">
+    <div className="h-full overflow-y-auto bg-slate-50">
+      <div className="border-b border-slate-200 bg-white px-6 pt-5">
         <div className="flex items-center gap-3">
-          <img src="/brand/bishnoi-one-mark.png" alt="" className="size-10 rounded-md border border-[#ebeaf2] p-1" />
+          <img src="/brand/bishnoi-one-mark.png" alt="" className="size-10 rounded-md border border-slate-200 p-1" />
           <div>
-            <h1 className="text-[20px] text-[#212529]">Hello, {me.data?.name ?? ""}</h1>
-            <div className="text-[13px] text-[#6c718a]">{ownName}</div>
+            <h1 className="text-[20px] text-slate-900">Hello, {me.data?.name ?? ""}</h1>
+            <div className="text-[13px] text-slate-500">{ownName}</div>
           </div>
         </div>
         <div className="mt-4 flex gap-6 text-[14px]">
-          <span className={`border-b-2 pb-2 ${tab === "dashboard" ? "border-[#408dfb] text-[#212529]" : "border-transparent"}`}>Dashboard</span>
+          <span className={`border-b-2 pb-2 ${tab === "dashboard" ? "border-brand text-slate-900" : "border-transparent"}`}>Dashboard</span>
         </div>
       </div>
-      {query.isError && <p className="p-6 text-[#f76831]">{query.error.message}</p>}
-      {!d && query.isPending && <p className="p-6 text-[#6c718a]">Adding up the books…</p>}
+      {query.isError && <p className="p-6 text-warn">{query.error.message}</p>}
+      {!d && query.isPending && <p className="p-6 text-slate-500">Adding up the books…</p>}
       {d && (
         <div className="grid gap-5 p-5 xl:grid-cols-2">
           <Owed title="Total Receivables" label="Total Unpaid Invoices" data={d.receivables} newTo="/orders/new" />
@@ -280,7 +280,7 @@ export function BooksHome() {
             title="Cash Flow"
             className="xl:col-span-2"
             right={
-              <select className="rounded border-0 bg-transparent py-0 text-[13px] text-[#4b4f63] focus:ring-0" value={year} onChange={(event) => setParams(Number(event.target.value) === thisYear ? {} : { year: event.target.value })}>
+              <select className="rounded border-0 bg-transparent py-0 text-[13px] text-slate-700 focus:ring-0" value={year} onChange={(event) => setParams(Number(event.target.value) === thisYear ? {} : { year: event.target.value })}>
                 <option value={thisYear}>This Fiscal Year</option>
                 <option value={thisYear - 1}>Previous Fiscal Year</option>
               </select>
@@ -288,29 +288,29 @@ export function BooksHome() {
           >
             <CashFlowChart flow={d.cashFlow} year={d.year} />
           </Card>
-          <Card title="Income and Expense" right={<span className="text-[13px] text-[#4b4f63]">{d.year === thisYear ? "This Fiscal Year" : d.year}</span>}>
+          <Card title="Income and Expense" right={<span className="text-[13px] text-slate-700">{d.year === thisYear ? "This Fiscal Year" : d.year}</span>}>
             <IncomeExpense data={d.incomeExpense} />
           </Card>
-          <Card title="Top Expenses" right={<span className="text-[13px] text-[#4b4f63]">This Month</span>}>
+          <Card title="Top Expenses" right={<span className="text-[13px] text-slate-700">This Month</span>}>
             <TopExpenses data={d.topExpenses} />
           </Card>
           <Card title="Bank and Credit Cards" className="xl:col-span-2">
             {uncategorized > 0 && (
-              <div className="-mx-4 -mt-4 mb-3 flex items-center justify-between bg-[#fff6ec] px-4 py-2.5 text-[13px]">
+              <div className="-mx-4 -mt-4 mb-3 flex items-center justify-between bg-warn-tint px-4 py-2.5 text-[13px]">
                 <span className="flex items-center gap-2">
-                  <AlertTriangle size={14} className="text-[#f76831]" /> {uncategorized} Uncategorized Transactions
+                  <AlertTriangle size={14} className="text-warn" /> {uncategorized} Uncategorized Transactions
                 </span>
               </div>
             )}
-            <ul className="divide-y divide-[#ebeaf2]">
+            <ul className="divide-y divide-slate-200">
               {d.banks.map((b) => (
                 <li key={b.id} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
-                    <Link to={`/books/accounts/${b.id}`} className="truncate text-[14px] text-[#212529] hover:text-[#1c5bd9]">
+                    <Link to={`/books/accounts/${b.id}`} className="truncate text-[14px] text-slate-900 hover:text-brand-dark">
                       {b.name}
                     </Link>
                     {b.uncategorized > 0 && (
-                      <Link to={`/books/bankstatement?account=${encodeURIComponent(b.name)}`} className="flex items-center gap-0.5 text-[12px] text-[#1c5bd9]">
+                      <Link to={`/books/bankstatement?account=${encodeURIComponent(b.name)}`} className="flex items-center gap-0.5 text-[12px] text-brand-dark">
                         {b.uncategorized} Uncategorized Transactions <ChevronRight size={12} />
                       </Link>
                     )}
@@ -320,7 +320,7 @@ export function BooksHome() {
               ))}
             </ul>
             {!d.banks.length && (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No bank, cash or card accounts in the chart yet.">
+              <EmptyState small title="No bank, cash or card accounts in the chart yet.">
                 Once they are in the chart of accounts, each shows here with its balance.
               </EmptyState>
             )}

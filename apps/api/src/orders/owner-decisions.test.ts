@@ -100,6 +100,37 @@ describe("decision 1: Customer & licence checks the new customer", () => {
     // Their other waiting order no longer asks for it.
     expect((await order("sarla", second.body.id)).findings.map((one) => one.kind)).not.toContain("customer");
   });
+
+  it("is one check with the papers, Customer & papers: one press approves both, decision 1 included (29 Nov)", async () => {
+    const patient = await addCustomer("ryan", { kind: "patient", name: "Customer Papers Patient", city: "Pasay", phone: "0917 611 0029" });
+    const made = await place("ryan", {
+      customerId: patient,
+      type: "patient",
+      source: "Emergency purchase",
+      items: [{ medicineId: medicine.id, qty: 2, priceKind: "patient" }],
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const id = made.body.id;
+    expect((await order("sarla", id)).findings.map((one) => one.kind)).toContain("customer");
+    // The page's one Approve on "Customer & papers" is the papers' key: both are approved.
+    const approved = await post("sarla", `/api/orders/${id}/checks/papers`);
+    expect(approved.status, await approved.clone().text()).toBe(200);
+    const detail = await order("sarla", id);
+    expect(detail.checksApproved.map((one) => one.key).sort()).toEqual(["customer", "papers"]);
+    expect(detail.order.papersCheckedBy).toBe("Sarla");
+    // The new customer is checked (decision 1), and the order no longer asks for it.
+    const [after] = await rows<{ review: string }>(db, sql`select review from customer where id = ${patient}`);
+    expect(after?.review).toBe("ok");
+    expect(detail.findings.map((one) => one.kind)).not.toContain("customer");
+    // One line on the timeline, in the page's words: never "licence" for a patient.
+    const lines = detail.events.filter((event) => event.kind === "check").map((event) => event.message);
+    expect(lines).toEqual(["Customer & papers: approved by Sarla. The customer is marked checked."]);
+    expect(lines.join(" ")).not.toMatch(/licence/i);
+    // Sent back from it, the check's name goes first, as for the older names.
+    const back = await post("sarla", `/api/orders/${id}/send_back`, { reason: "Attach a clearer ID, please.Customer & papers:" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect((await order("sarla", id)).order.sentBackReason).toBe("Customer & papers: Attach a clearer ID, please.");
+  });
 });
 
 describe("decision 11: a patient's order is the patient's price, or Other price with its reason", () => {
@@ -153,9 +184,9 @@ describe("decision 11: a patient's order is the patient's price, or Other price 
 });
 
 describe("decision 12: only PAP writes a guarantee letter's number and amount", () => {
-  it("the seller sees the letter and can't change it; Finance and Management neither; PAP and the Admin do", async () => {
+  it("the seller sees the letter and can't change it; Finance, Management and the Admin neither (PLAN 35); PAP does", async () => {
     const hospital = await addCustomer("sarla", { kind: "hospital", name: "Decision Twelve Hospital", city: "Pasay" });
-    const made = await place("admin", {
+    const letter = {
       customerId: hospital,
       // A guarantee letter's order is a patient's: the patient's price (decision 11).
       items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
@@ -163,25 +194,42 @@ describe("decision 12: only PAP writes a guarantee letter's number and amount", 
       patientName: "Lito Ramos",
       source: "DSWD",
       medrepId: ids.ryan,
-    });
+    };
+    // The Admin places none as itself (PLAN 35); PAP raises it from its case: here a plain order of
+    // Ryan's made into the letter order Paula raised.
+    expect((await place("admin", letter)).status).toBe(403);
+    const made = await place("ryan", { customerId: hospital, type: "no_po", items: [{ medicineId: medicine.id, qty: 1, priceKind: "hospital" }] });
     expect(made.status, JSON.stringify(made.body)).toBe(200);
     const id = made.body.id;
+    await db.execute(
+      sql`update sales_order set order_type = 'gl', patient_name = 'Lito Ramos', source = 'DSWD', raised_by = ${ids.paula} where id = ${id}`,
+    );
     expect((await order("ryan", id)).can.glLetter).toBe(false);
-    for (const who of ["ryan", "fiona", "sarla"])
+    for (const who of ["ryan", "fiona", "sarla", "admin"])
       expect((await post(who, `/api/orders/${id}/gl`, { number: "DSWD-X", amount: 100 })).status, who).toBe(403);
-    expect((await order("admin", id)).can.glLetter).toBe(true);
-    const wrote = await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0099", amount: 2_000_00 });
+    expect((await order("admin", id)).can.glLetter).toBe(false);
+    expect((await order("paula", id)).can.glLetter).toBe(true);
+    const wrote = await post("paula", `/api/orders/${id}/gl`, { number: "DSWD-2026-0099", amount: 2_000_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
-    expect((await order("ryan", id)).order).toMatchObject({ glNumber: "DSWD-2026-0099", glAmount: 2_000_00, glSetBy: "Admin" });
-    // PAP's own: Paula writes the letter on hers.
-    const patient = await addCustomer("paula", { kind: "patient", name: "Decision Twelve Patient", city: "Manila", phone: "0917 612 0012" });
-    const hers = await place("paula", {
+    expect((await order("ryan", id)).order).toMatchObject({ glNumber: "DSWD-2026-0099", glAmount: 2_000_00, glSetBy: "Paula" });
+    // PAP's own: Paula writes the letter on hers. She places it from its PAP case, never as a plain
+    // order (29 Nov, Aryan's answers: "PAP brings orders by a guarantee letter"); here it is raised as
+    // her case's order is.
+    const patient = await addCustomer("ryan", { kind: "patient", name: "Decision Twelve Patient", city: "Manila", phone: "0917 612 0012" });
+    const plain = await place("paula", {
       customerId: patient,
       items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
       type: "gl",
       source: "PCSO",
     });
+    expect(plain.status).toBe(403);
+    expect(plain.body.error?.message).toBe("PAP brings orders by a guarantee letter: start a PAP case.");
+    const hers = await place("ryan", {
+      customerId: patient,
+      items: [{ medicineId: medicine.id, qty: 1, priceKind: "patient" }],
+    });
     expect(hers.status, JSON.stringify(hers.body)).toBe(200);
+    await db.execute(sql`update sales_order set order_type = 'gl', source = 'PCSO', raised_by = ${ids.paula} where id = ${hers.body.id}`);
     expect((await order("paula", hers.body.id)).can.glLetter).toBe(true);
     expect((await post("paula", `/api/orders/${hers.body.id}/gl`, { number: "PCSO-2026-7", amount: 500_00 })).status).toBe(200);
   });

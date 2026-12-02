@@ -1,17 +1,18 @@
 // A MedRep's month of visits as one plan: each customer they look after with the visits its class
-// asks for (A 4, B 2, C 1, D 1; no class yet, once), an Rx CHC's listed doctor as his tier asks
-// (Tier 1 four, Tier 2 twice, Tier 3 once, as My doctors says; 29 Nov, decision 10), planned and
-// done; the month's days. The MedRep
+// asks for (A 4, B 2, C 1, D 1; no class yet, once), an Rx CHC's listed doctor as his visits a
+// month on My doctors' list ask (4, 2 or once; 29 Nov, decision 10; the doctor master's words, never
+// "Tier"), planned and done; the month's days. The MedRep
 // makes it and sends it to their team lead, who approves it or sends it back; the team lead sets
 // each customer's class. The CEO opens anyone's plan to look.
 
 import type { VisitPlanPage as PlanData, PlanStatus, VisitClass } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Send, Sparkles, Undo2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Send, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { FIELD } from "../org/dialogs";
 import { Ring } from "../team/charts";
 import { hqName } from "../team/hq-name";
@@ -193,16 +194,15 @@ function ByCustomer() {
         }
       />
       {status === "sent_back" && data.plan.note && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
-          {data.plan.decidedBy} sent it back: {data.plan.note}
-        </div>
+        <Notice icon={TriangleAlert} title={<>{data.plan.decidedBy} sent it back</>}>
+          {data.plan.note}
+        </Notice>
       )}
       {made !== null && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
-          {made
-            ? `${made} visits added to the month.`
-            : "Every customer already has the visits its tier or class asks for."}
-        </div>
+        <Notice
+          icon={CalendarDays}
+          title={made ? `${made} visits added to the month.` : "Every customer already has all the visits a month asked for."}
+        />
       )}
       <Problem message={action.problem?.message} />
 
@@ -221,7 +221,7 @@ function ByCustomer() {
           <div className="text-sm">
             <div className="font-semibold text-slate-900">{t.done} done</div>
             <div className="text-slate-600">{t.planned} still planned</div>
-            <div className="text-xs text-slate-400">of {t.needed} the {data.customers.some((one) => one.tier) ? "tiers and classes" : "classes"} ask for</div>
+            <div className="text-xs text-slate-400">of {t.needed} {data.customers.some((one) => one.tier) ? "the visits a month and the classes" : "the classes"} ask for</div>
           </div>
         </div>
         <div className={`${CARD} p-4`}>
@@ -272,7 +272,7 @@ function ByCustomer() {
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 <th className="px-4 py-2">Customer</th>
-                <th className="px-3 py-2">{data.customers.some((one) => one.tier) ? "Tier or class" : "Class"}</th>
+                <th className="px-3 py-2">{data.customers.some((one) => one.tier) ? "My list or class" : "Class"}</th>
                 <th className="px-3 py-2 text-right">A month</th>
                 <th className="px-3 py-2 text-right">Planned</th>
                 <th className="px-3 py-2 text-right">Done</th>
@@ -298,13 +298,13 @@ function ByCustomer() {
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      {/* A doctor on the Rx CHC's list: his tier decides how often (My doctors). */}
+                      {/* A doctor on the Rx CHC's list: his visits a month decide how often (set on My doctors). */}
                       {one.tier ? (
                         <span
                           className="inline-flex items-center rounded-md bg-sky-50 px-1.5 py-0.5 text-[12px] font-semibold whitespace-nowrap text-sky-800 ring-1 ring-sky-200"
-                          title="On My doctors' list: the tier decides how often"
+                          title="On My doctors' list: his visits a month decide how often"
                         >
-                          Tier {one.tier}
+                          On my list
                         </span>
                       ) : data.can.setClass ? (
                         <ClassPicker customerId={one.id} value={one.visitClass} />
@@ -336,7 +336,7 @@ function ByCustomer() {
                 <tr>
                   <td colSpan={6}>
                     <EmptyState title="No doctors, hospitals or drugstores in this area yet.">
-                      Each customer looked after here shows with the visits its tier or class asks for.
+                      Each customer looked after here shows with the visits a month asked for.
                     </EmptyState>
                   </td>
                 </tr>

@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { workCalendar } from "../hr/attendance";
 import { isWorkDay } from "../hr/work-time";
-import { Refusal } from "../http";
+import { Refusal, lookingOnly } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { iso, type Runner } from "../inventory/service";
 import { inForce } from "../org/service";
@@ -122,7 +122,7 @@ export async function fieldPlan(
     leads(db, me, personId),
   ]);
   const withNeeds = customers.map((one) => ({ ...one, needed: one.tier ? TIER_VISITS[one.tier] : visitsNeeded(one.visitClass) }));
-  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !me.viewedBy;
+  const mine = me.id === personId && FIELD_ROLES.includes(me.role) && !lookingOnly(me);
   const open = !plan || plan.status === "draft" || plan.status === "sent_back";
   const current = month >= today.slice(0, 7);
   return {
@@ -147,9 +147,9 @@ export async function fieldPlan(
       decide:
         plan?.status === "sent" &&
         me.id !== personId &&
-        !me.viewedBy &&
-        (isLead || ["admin", "management"].includes(me.role)),
-      setClass: !me.viewedBy && (isLead || ["admin", "management"].includes(me.role)),
+        !lookingOnly(me) &&
+        (isLead || me.role === "management"),
+      setClass: !lookingOnly(me) && (isLead || me.role === "management"),
     },
   };
 }
@@ -161,7 +161,7 @@ export async function fieldPlan(
  * planned moves. Answers how many visits were added.
  */
 export async function makePlan(db: Database, me: Me, month: string): Promise<{ added: number }> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Plans are made by the person who visits.");
   const today = todayManila();
   if (!MONTH.test(month) || month < today.slice(0, 7))
@@ -230,7 +230,7 @@ export async function makePlan(db: Database, me: Me, month: string): Promise<{ a
 
 /** Sends the month's plan to the team lead. */
 export async function sendPlan(db: Database, me: Me, month: string): Promise<void> {
-  if (!FIELD_ROLES.includes(me.role) || me.viewedBy)
+  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me))
     throw new Refusal(403, "not_allowed", "Plans are sent by the person who visits.");
   if (!MONTH.test(month)) throw new Refusal(400, "invalid", "Pick the month.", "month");
   // One way to send a month, the tour plan's (docs/PLAN.md 22): a new revision, the lead told.
@@ -245,7 +245,7 @@ export async function decidePlan(
   input: { month: string; approve: boolean; note?: string | null },
 ): Promise<void> {
   const isLead = await leads(db, me, personId);
-  if (me.viewedBy || (!isLead && !["admin", "management"].includes(me.role)) || me.id === personId)
+  if (lookingOnly(me) || (!isLead && me.role !== "management") || me.id === personId)
     throw new Refusal(403, "not_allowed", "A plan is approved by the person's team lead.");
   // One way to decide a month, the tour plan's: the plan as it was is kept, the person told.
   await decideTourPlan(db, me, { person: personId, ...input });
@@ -260,7 +260,7 @@ export async function setVisitClass(
 ): Promise<void> {
   if (visitClass !== null && !CLASSES.includes(visitClass))
     throw new Refusal(400, "invalid", "Pick A, B, C or D.", "visitClass");
-  if (me.viewedBy || (!LEAD_ROLES.includes(me.role) && !["admin", "management"].includes(me.role)))
+  if (lookingOnly(me) || (!LEAD_ROLES.includes(me.role) && me.role !== "management"))
     throw new Refusal(403, "not_allowed", "A customer's class is set by the team lead.");
   const today = todayManila();
   // A team lead sets it for the customers their team looks after.
@@ -302,7 +302,7 @@ export async function pinClinic(db: Database, me: Me, visitId: number): Promise<
     const boss =
       (await leads(tx, me, visit.personId)) ||
       (FIELD_READ_ROLES.includes(me.role) && me.role !== "ceo");
-    if (me.viewedBy || (!own && !boss))
+    if (lookingOnly(me) || (!own && !boss))
       throw new Refusal(
         403,
         "not_allowed",

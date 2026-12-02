@@ -4,13 +4,14 @@
 // - how the patient pays (Regular, Senior / PWD or GL with its agency): the case page's box
 //   (online/case-head.tsx, RoadPicker) as it stands once the order is placed, greyed with a lock;
 // - the order's journey as the case journey (online/journey.tsx): a patient's road forks by how they
-//   pay (the guarantee letter above, the senior / PWD ID below, the prescription straight on), then
+//   pay (only the order's own: the guarantee letter, the senior / PWD ID, or the prescription), then
 //   Management, Finance, packing, the delivery, a letter's claim on the agency and the payment. A
 //   business's order walks the one road. The stops come from the order's own steps (order.tsx);
 //   a stop opens its step;
 // - the customer's orders folded to one line, as "Orders on <number>" under the case's head: a
 //   patient's by their number, a business's by the customer on file, only those the reader may open.
 
+import { letterWay } from "@2mg/api/divisions";
 import type { OrderDetail, OrderHistory } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
@@ -60,9 +61,8 @@ export function PayRoadBox({ order, road }: { order: Order; road: PayRoad }) {
   const agency = agencyOf(order);
   const words =
     road === "gl"
-      ? agency
-        ? `GL — ${agency}`
-        : "Guarantee letter — the agency pays"
+      ? // One way of paying, named as the others are (29 Nov, Aryan: "it is just one way").
+        letterWay(agency)
       : (ROADS.find((item) => item.key === road)?.line ?? "");
   const choice = (key: PayRoad, label: string) => (
     <span
@@ -101,7 +101,11 @@ type Stop = {
   x: number;
   y: number;
   label: string;
+  /** Who did it (or does it), or what stops it there. */
   hint?: string;
+  /** When it was done, on its own line, so a long name never cuts it off (29 Nov: the page's top
+   *  facts leave "Placed" and the seller to the journey's first stop). */
+  when?: string;
   /** Said on hover when the hint is short of it (which papers are missing). */
   more?: string;
   took?: JourneyStep["took"];
@@ -112,7 +116,6 @@ type Stop = {
   check?: string;
 };
 
-const LANE = { top: 58, main: 130, bottom: 202 };
 const stateOf = (shape: Shape): State =>
   shape === "done" || shape === "skipped"
     ? "done"
@@ -179,12 +182,14 @@ export function OrderJourney({
           : state.management === "done"
             ? "checked"
             : "on file";
-  const hintOf = (item: JourneyStep) => {
-    const done = stateOf(item.shape) === "done";
-    const at =
-      item.when && done ? (item.key === "delivered" ? dayLabel(item.when.slice(0, 10)) : short(item.when)) : null;
-    return [item.who, at].filter(Boolean).join(" · ");
-  };
+  // Who on one line, when on the next (a long name cut the time off: "TAFT · Marwin Dy · Nov 29…").
+  const hintOf = (item: JourneyStep) => item.who;
+  const whenOf = (item: JourneyStep) =>
+    item.when && stateOf(item.shape) === "done"
+      ? item.key === "delivered"
+        ? dayLabel(item.when.slice(0, 10))
+        : short(item.when)
+      : undefined;
 
   const X = road
     ? {
@@ -198,21 +203,23 @@ export function OrderJourney({
         paid: road === "gl" ? 1115 : 970,
       }
     : { placed: 80, papers: 0, management: 230, finance: 380, dispatch: 530, delivered: 680, claim: 0, paid: 830 };
-  const main = road ? LANE.main : 34;
-  const height = road ? 268 : 106;
+  // Only the order's own road (1 Dec, the order walk: every order drew the letter's and the Senior /
+  // PWD lanes too): its name on top, its papers' stop on the one line.
+  const main = road ? 58 : 34;
+  const height = road ? 130 : 106;
   const width = X.paid + 75;
 
   const stops: Stop[] = [
-    { key: "placed", step: "placed", x: X.placed, y: main, label: "Placed", hint: hintOf(step("placed")), state: state.placed, faint: false },
+    { key: "placed", step: "placed", x: X.placed, y: main, label: "Placed", hint: hintOf(step("placed")), when: whenOf(step("placed")), state: state.placed, faint: false },
   ];
   if (road)
-    for (const lane of ["gl", "regular", "senior"] as const) {
+    for (const lane of [road] as const) {
       const on = lane === road;
       stops.push({
         key: `papers-${lane}`,
         step: "management",
         x: X.papers,
-        y: lane === "gl" ? LANE.top : lane === "senior" ? LANE.bottom : LANE.main,
+        y: main,
         label: lane === "gl" ? "Letter approved" : lane === "senior" ? "Senior / PWD ID & Rx" : "Rx verification",
         hint: on ? papersHint : undefined,
         more: on && !papersDone ? `Missing: ${missing.map((paper) => paper.label).join(", ")}` : undefined,
@@ -234,6 +241,7 @@ export function OrderJourney({
       // Held at this stop: said so (29 Nov, the re-check: Management's hold at Finance's step read
       // "Finance check · took <1m", as if done).
       hint: now === "held" ? "On hold here" : proof ? "Proof of payment missing" : hintOf(step(key)),
+      when: now === "held" || proof ? undefined : whenOf(step(key)),
       // The same words as the step it opens (Finance check), where the proof's box is.
       more: proof ? "Missing: Proof of payment, added on Finance check" : undefined,
       // Only a stop it stands at or has passed says how long: one not reached yet (or not again, after
@@ -264,8 +272,10 @@ export function OrderJourney({
     step: "paid",
     x: X.paid,
     y: main,
-    label: "Paid",
+    // "Settled" where a letter's rest was let go, as its step says (29 Nov, R5: never "Paid").
+    label: step("paid").label,
     hint: hintOf(step("paid")),
+    when: whenOf(step("paid")),
     took: step("paid").took,
     state: state.paid,
     faint: false,
@@ -287,7 +297,7 @@ export function OrderJourney({
   });
   const roads = [
     ...(road
-      ? (["gl", "regular", "senior"] as const).flatMap((lane) => [
+      ? ([road] as const).flatMap((lane) => [
           segment("placed", `papers-${lane}`, lane),
           segment(`papers-${lane}`, "management", lane),
         ])
@@ -321,8 +331,8 @@ export function OrderJourney({
       {!cancelled && (
         <>
           {/* Phones: the same road as a list, each stop with who and when (29 Nov, the walk: the
-              page said its steps three times; this one list replaces the side list "Where the
-              order is", whose who and when it now carries). A stop opens its step below. */}
+              page said its steps three times; this is the order's one road, no list of it at the
+              side). A stop opens its part below. */}
           <ol aria-label="Order journey steps" className="flex flex-col border-t border-slate-100 bg-slate-50/50 px-3 py-2 sm:hidden">
             {stops
               .filter((stop) => !stop.faint)
@@ -377,9 +387,9 @@ export function OrderJourney({
                       {(stop.more ?? stop.hint) && (
                         <span className="block text-[11px] leading-snug text-slate-500">{stop.more ?? stop.hint}</span>
                       )}
-                      {stop.took && (
-                        <span className={`block text-[10px] font-semibold ${stop.took.open ? "text-amber-700" : "text-slate-400"}`}>
-                          {tookWords(stop.took)}
+                      {(stop.when || stop.took) && (
+                        <span className={`block text-[10px] font-semibold ${stop.took?.open ? "text-amber-700" : "text-slate-400"}`}>
+                          {[stop.when, stop.took ? tookWords(stop.took) : null].filter(Boolean).join(" · ")}
                         </span>
                       )}
                     </span>
@@ -399,17 +409,9 @@ export function OrderJourney({
             >
               <title>The order's journey</title>
               {road && (
-                <>
-                  <text x={8} y={16} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("gl")}`}>
-                    Guarantee letter
-                  </text>
-                  <text x={X.papers} y={LANE.main - 26} textAnchor="middle" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("regular")}`}>
-                    Regular
-                  </text>
-                  <text x={8} y={height - 6} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("senior")}`}>
-                    Senior / PWD discount
-                  </text>
-                </>
+                <text x={8} y={16} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor(road)}`}>
+                  {road === "gl" ? "Guarantee letter" : road === "senior" ? "Senior / PWD discount" : "Regular"}
+                </text>
               )}
               {roads.map((segmentRow) => (
                 <path
@@ -424,7 +426,6 @@ export function OrderJourney({
               ))}
               {stops.map((stop) => {
                 const radius = stop.state === "current" || stop.state === "held" ? 17 : 14;
-                const above = road !== null && stop.y === LANE.top;
                 const clickable = !stop.faint && canOpen(stop.step);
                 return (
                   <g
@@ -441,7 +442,7 @@ export function OrderJourney({
                     }}
                     className={`${clickable ? "cursor-pointer" : ""} ${stop.faint ? "opacity-70" : ""} focus:outline-none`}
                   >
-                    <title>{[stop.label, stop.more ?? stop.hint].filter(Boolean).join(" · ")}</title>
+                    <title>{[stop.label, stop.more ?? stop.hint, stop.when].filter(Boolean).join(" · ")}</title>
                     {(stop.state === "current" || stop.state === "held") && (
                       <circle cx={stop.x} cy={stop.y} r={radius + 6} className={stop.state === "held" ? "fill-rose-100" : "fill-amber-100"} />
                     )}
@@ -482,7 +483,7 @@ export function OrderJourney({
                     )}
                     <text
                       x={stop.x}
-                      y={stop.y + (above ? -44 : 34)}
+                      y={stop.y + 34}
                       textAnchor="middle"
                       className={`text-[11px] font-semibold ${
                         stop.state === "done"
@@ -497,18 +498,18 @@ export function OrderJourney({
                       {stop.label}
                     </text>
                     {stop.hint && (
-                      <text x={stop.x} y={stop.y + (above ? -31 : 48)} textAnchor="middle" className="fill-slate-500 text-[9px]">
+                      <text x={stop.x} y={stop.y + 48} textAnchor="middle" className="fill-slate-500 text-[9px]">
                         {clip(stop.hint)}
                       </text>
                     )}
-                    {stop.took && !above && (
+                    {(stop.when || stop.took) && (
                       <text
                         x={stop.x}
                         y={stop.y + 61}
                         textAnchor="middle"
-                        className={`text-[9px] font-semibold ${stop.took.open ? "fill-amber-700" : "fill-slate-400"}`}
+                        className={`text-[9px] font-semibold ${stop.took?.open ? "fill-amber-700" : "fill-slate-400"}`}
                       >
-                        {tookWords(stop.took)}
+                        {clip([stop.when, stop.took ? tookWords(stop.took) : null].filter(Boolean).join(" · "), 30)}
                       </text>
                     )}
                   </g>
@@ -532,21 +533,30 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
   const [open, setOpen] = useState<boolean | null>(null);
   const history = query.data;
   if (!history) return null;
+  // The customer's other orders: this one isn't one of them, and with none the bar isn't drawn (29 Nov,
+  // round 3: "Orders on 0917 640 0004 · 1 order" listed only the order being read).
+  const self = history.orders.find((row) => row.id === orderId);
+  const others = history.ordersTotal - (self ? 1 : 0);
+  if (others <= 0) return null;
+  // The cancelled counted apart, as the customer's page counts them (29 Nov, the walk: this said
+  // "4 orders" while their page said "Orders · 3", a cancelled one being the fourth).
+  const cancelled = (history.cancelledTotal ?? 0) - (self?.status === "cancelled" ? 1 : 0);
+  const live = others - cancelled;
+  // Only live orders are numbered (Order 3, 2, 1, newest first), this one counted in, so each keeps
+  // its number; a cancelled one says so instead.
+  let next = history.ordersTotal - (history.cancelledTotal ?? 0);
+  const numbered = new Map(
+    history.orders.slice(0, 11).map((row) => [row.id, row.status === "cancelled" ? "Cancelled" : `Order ${next--}`]),
+  );
+  const listed = history.orders.filter((row) => row.id !== orderId).slice(0, 10);
+  const more = others - listed.length;
+  const labels = listed.map((row) => numbered.get(row.id) ?? row.code);
   // Open at first while the list is short, as on the case page; a long one starts folded.
-  const shown = open ?? history.orders.length <= 5;
-  const latest = history.orders[0];
+  const shown = open ?? listed.length <= 5;
+  const latest = listed[0];
   const number = history.number
     ? `0${history.number}`.replace(/^0(9\d{2})(\d{3})(\d{4})$/, "0$1 $2 $3")
     : null;
-  const listed = history.orders.slice(0, 10);
-  const more = history.ordersTotal - listed.length;
-  // The cancelled counted apart, as the customer's page counts them (29 Nov, the walk: this said
-  // "4 orders" while their page said "Orders · 3", a cancelled one being the fourth).
-  const cancelled = history.cancelledTotal ?? 0;
-  const live = history.ordersTotal - cancelled;
-  // Only live orders are numbered (Order 3, 2, 1, newest first); a cancelled one says so instead.
-  let next = live;
-  const labels = listed.map((row) => (row.status === "cancelled" ? "Cancelled" : `Order ${next--}`));
   return (
     <section className="mt-4 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -569,7 +579,7 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
           <span className="min-w-0 text-xs text-slate-500 max-sm:basis-full max-sm:pl-6 sm:truncate">
             {[
               !number && history.code ? history.customer : "",
-              `${live} ${live === 1 ? "order" : "orders"}`,
+              `${live} other ${live === 1 ? "order" : "orders"}`,
               cancelled ? `${cancelled} cancelled` : "",
               latest && !shown ? `latest ${latest.code} · ${peso(latest.total)} · ${latest.statusLabel}` : "",
             ]
@@ -615,7 +625,8 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
                           row.invoiceBalance > 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"
                         }`}
                       >
-                        {row.invoiceBalance > 0 ? `${peso(row.invoiceBalance)} due` : "Paid"}
+                        {/* Nothing owed: paid, or settled where a letter's rest was let go (29 Nov, R5). */}
+                        {row.invoiceBalance > 0 ? `${peso(row.invoiceBalance)} due` : (row.invoiceLetGo ?? 0) > 0 ? "Settled" : "Paid"}
                       </span>
                     )}
                     {current && <span className="text-[10px] font-semibold text-emerald-700">this order</span>}

@@ -4,10 +4,11 @@
 
 import type { Profile, ProfileContact, ProfilePersonal } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ShieldAlert } from "lucide-react";
+import { AtSign, BriefcaseBusiness, CalendarDays, Camera, IdCard, ShieldAlert, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
 import { type FormEvent, type InputHTMLAttributes, useId, useRef, useState } from "react";
 import { Link, NavLink, Navigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { NoticeMark } from "../notice";
 import { ME, useMe } from "../auth";
 import { smaller } from "../photo";
 import { Button, dayLabel, Field, PageState, Problem, useAction } from "../ui";
@@ -63,17 +64,24 @@ export function ProfilePage() {
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {!data.security.twoStep.on && (
-              <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+              // Blue as the app's notes, their dots-and-drawing picture in the bottom-right corner
+              // (Aryan, 1 Dec).
+              <section className="relative overflow-hidden rounded-2xl bg-[#e8f1fd] p-4 text-slate-900">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
-                  <ShieldAlert className="size-4" aria-hidden="true" /> Protect your account
+                  <ShieldAlert className="size-4 text-brand" aria-hidden="true" /> Protect your account
                 </h2>
-                <p className="mt-1 text-sm">Two-step sign-in is off. It takes a minute to set up.</p>
+                {/* Clear of the picture in the corner (Aryan, 1 Dec): never under it. */}
+                <p className="mt-1 pr-24 text-sm text-slate-600">Two-step sign-in is off. It takes a minute to set up.</p>
                 <Link
                   to="/profile/security"
                   className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-brand-dark hover:underline"
                 >
                   Set it up
                 </Link>
+                {/* Big, as the picture he gave (Aryan, 1 Dec), laid over the corner: the box keeps its own size. */}
+                <span className="pointer-events-none absolute right-3 bottom-3 origin-bottom-right scale-[2.1]">
+                  <NoticeMark icon={ShieldCheck} />
+                </span>
               </section>
             )}
             <Work work={data.work} />
@@ -107,30 +115,30 @@ function Identity({ data }: { data: Profile }) {
   }
 
   return (
-    <section className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <section className="flex items-center gap-4 rounded-xl bg-white py-2 sm:gap-5 sm:py-3">
       <button
         type="button"
         disabled={action.busy}
         onClick={() => input.current?.click()}
         aria-label="Change profile picture"
         title="Change profile picture"
-        className="relative rounded-full disabled:opacity-60"
+        className="relative shrink-0 rounded-full disabled:opacity-60"
       >
         <Avatar person={{ id: me.id, name: data.name, photo: me.photo }} size="lg" />
         <span className="absolute right-0 bottom-0 grid size-8 place-items-center rounded-full border-2 border-white bg-slate-800 text-white">
           <Camera className="size-4" aria-hidden="true" />
         </span>
       </button>
-      <div className="min-w-0 flex-1 basis-56">
-        <h1 className="text-2xl leading-8 font-bold tracking-tight wrap-break-word text-ink">{data.name}</h1>
+      {/* Beside the photo on a phone too, never under it (Aryan, 1 Dec). */}
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight wrap-break-word text-slate-900">{data.name}</h1>
         <p className="text-sm text-ink-2">
           {me.roleLabel}
           {data.work.team && data.work.team !== me.roleLabel ? ` · ${data.work.team}` : ""}
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button small className="border border-slate-300" disabled={action.busy} onClick={() => input.current?.click()}>
-            {action.busy ? "Saving…" : me.photo ? "Change photo" : "Upload photo"}
-          </Button>
+        <div className="mt-0.5 flex flex-wrap items-center gap-2">
+          {/* No Upload photo button (Aryan, 1 Dec): the photo itself, with its camera, is the way. */}
+          {action.busy && <span className="text-xs font-semibold text-ink-2">Saving…</span>}
           {me.photo && (
             <Button
               small
@@ -308,24 +316,33 @@ function Contact({ saved }: { saved: ProfileContact }) {
 }
 
 function Work({ work }: { work: Profile["work"] }) {
+  // Each fact on its own row with a small blue icon, a line between (Aryan, 1 Dec: "not that simple").
   const facts = [
-    ["Login ID", work.loginId],
-    ["Position", work.position],
-    ["Team", work.team],
-    ["Reports to", work.reportsTo],
-    ["Employee ID", work.employeeCode],
-    ["Hired", work.hireDate ? dayLabel(work.hireDate) : null],
+    ["Login ID", work.loginId, AtSign],
+    ["Position", work.position, BriefcaseBusiness],
+    ["Team", work.team, UsersRound],
+    ["Reports to", work.reportsTo, UserRoundCheck],
+    ["Employee ID", work.employeeCode, IdCard],
+    ["Hired", work.hireDate ? dayLabel(work.hireDate) : null, CalendarDays],
   ] as const;
   return (
     <Section title="Work details" note="Set by HR and your administrator.">
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-        {facts.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-xs text-ink-2">{label}</dt>
-            <dd className="mt-0.5 text-sm font-medium wrap-break-word text-ink">{value ?? "Not set"}</dd>
+      <dl className="-my-1 grid sm:grid-cols-2 sm:gap-x-6 lg:grid-cols-1">
+        {facts.map(([label, value, Icon]) => (
+          <div key={label} className="flex min-w-0 items-center gap-3 border-b border-slate-100 py-2.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0 lg:[&:nth-last-child(2)]:border-b">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-tint text-brand">
+              <Icon className="size-[17px]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <dt className="text-xs text-ink-2">{label}</dt>
+              <dd className={`mt-0.5 truncate text-sm font-medium ${value ? "text-ink" : "font-normal text-slate-400"}`} title={value ?? undefined}>
+                {value ?? "Not set yet"}
+              </dd>
+            </div>
           </div>
         ))}
       </dl>
     </Section>
   );
 }
+

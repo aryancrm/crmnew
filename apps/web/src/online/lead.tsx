@@ -37,6 +37,7 @@ import {
   Phone,
   Plus,
   Trash2,
+  TriangleAlert,
   Truck,
   Upload,
   UserRound,
@@ -74,7 +75,8 @@ import {
   timeLabel,
   useAction,
 } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 type StepKey = "docs" | "quote" | "apply" | "letter" | "order" | "pay";
 
@@ -223,7 +225,7 @@ export function LeadPage() {
       key: "pay",
       number: "4",
       label: gl ? "Claim & payment" : "Payment & follow-up",
-      who: gl ? "The claim · the agency pays (PAP marks it, Finance confirms)" : "Money in · the refill reminder",
+      who: gl ? "The claim · PAP marks the money in, Finance confirms" : "Money in · the refill reminder",
     },
   ];
   const roadLock = orderLive
@@ -307,7 +309,7 @@ export function LeadPage() {
 
       {/* 1. The case's head: who it is, the payment road, and the patient's road under it. */}
       <header
-        className={`rounded-2xl border p-4.5 shadow-2xs ${lost ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
+        className={`rounded-2xl border p-4.5 ${lost ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -374,9 +376,14 @@ export function LeadPage() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                 <span className="shrink-0 text-slate-400">Intake {intakeAt}</span>
+                {/* Each person by what they are (29 Nov, R6: the PAP person read "MedRep" beside the
+                    MedRep who sent the patient): the seller who sent the patient, PAP who has the case. */}
                 {lead.cameFrom && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800" title="The sale counts where the patient came from">
-                    From {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
+                  <span
+                    className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800"
+                    title={`The ${lead.cameFrom.desk ? "Online desk agent" : "MedRep"} who sent the patient: the sale counts there`}
+                  >
+                    From {lead.cameFrom.desk ? "Online desk agent" : "MedRep"} {[lead.cameFrom.name, lead.cameFrom.channel].filter(Boolean).join(" · ")}
                   </span>
                 )}
                 {/* The doctor who sent the patient: the order PAP places names them (28 Nov). */}
@@ -387,9 +394,9 @@ export function LeadPage() {
                 )}
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="size-3.5 text-slate-400" />
-                  {/* A seller reading his patient's case sees who at PAP has it (29 Nov: "MedRep
-                      Fhaye Norella" read as a second MedRep beside him). */}
-                  <span className="text-slate-400">{lead.desk === "pap" ? (watching ? "With PAP" : "MedRep") : "Owner"}</span>
+                  {/* Who at PAP has the case, in the same words for everyone, PAP's own person too (29 Nov:
+                      "MedRep Fhaye Norella" read as a second MedRep beside the one who sent the patient). */}
+                  <span className="text-slate-400">{lead.desk === "pap" ? "With PAP" : "Owner"}</span>
                   {data.can.work && data.agents.length > 0 && lead.desk !== "pap" ? (
                     <select
                       aria-label="Case owner"
@@ -465,11 +472,11 @@ export function LeadPage() {
                     </button>
                   )
                 )}
-                {(lead.address || lead.city) && (
+                {(lead.address || lead.barangay || lead.city) && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <MapPin className="size-3.5 shrink-0 text-slate-400" />
                     <span className="truncate">
-                      {[lead.address, lead.city].filter(Boolean).join(", ")}
+                      {[lead.address, lead.barangay, lead.city].filter(Boolean).join(", ")}
                     </span>
                   </span>
                 )}
@@ -565,7 +572,7 @@ export function LeadPage() {
       {/* 3. The case in two columns: the steps and the money on the left, the step on the right. */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_minmax(0,1fr)] 2xl:grid-cols-[420px_minmax(0,1fr)]">
         <aside className="space-y-3 xl:sticky xl:top-[4.5rem]">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5">
             <nav aria-label="Case steps">
               <p className="px-2.5 pt-1 pb-2 text-xs font-semibold tracking-[0.12em] text-slate-400 uppercase">
                 Steps
@@ -667,7 +674,7 @@ export function LeadPage() {
                   </Button>
                 )}
                 {/* Reopened by whoever works cases (the Online desk, the PAP officer, the Admin). */}
-                {lost && (me?.role === "online" || me?.role === "admin" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
+                {lost && (me?.role === "online" || (data.lead.desk === "pap" && me?.role === "medrep")) && (
                   <Button
                     small
                     variant="primary"
@@ -756,7 +763,7 @@ function StepPanel({
   const sub = number.includes(".");
   return (
     // Not overflow-hidden: a list that opens inside a step (the medicine picker) shows in full.
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white">
       <header className="flex items-center gap-3 rounded-t-2xl border-b border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5">
         <span
           className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${
@@ -1636,15 +1643,15 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
         }
       >
         {lead.request && (
-          <div className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
-            <span className="font-semibold">Asked for:</span> {lead.request}
-          </div>
+          <Notice className="mb-3" icon={MessageCircle} title="Asked for">
+            {lead.request}
+          </Notice>
         )}
         <BuyerPicker data={data} editable={editable} />
         {data.quote.stale && !dirty && (
-          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Saved for another road or buyer. Check the prices and save it again for this one.
-          </div>
+          <Notice className="mb-3" icon={TriangleAlert} title="Saved for another road or buyer.">
+            Check the prices and save it again for this one.
+          </Notice>
         )}
 
         {lines.length > 0 ? (
@@ -1807,7 +1814,7 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-slate-300">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No medicine on the quotation yet">
+            <EmptyState small title="No medicine on the quotation yet">
               Select one below.
             </EmptyState>
           </div>
@@ -1955,9 +1962,9 @@ function GlStep({
         }
       >
         {!quoted && (
-          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Save the quotation first: the patient applies with it.
-          </div>
+          <Notice className="mb-3" icon={FileText} title="Save the quotation first">
+            the patient applies with it.
+          </Notice>
         )}
         <div className="grid gap-3 sm:max-w-xs">
           <Field label="Applied on" error={write.at("appliedOn")}>
@@ -2002,9 +2009,7 @@ function GlStep({
       footer={<NextButton label="Next: Order & delivery" onClick={onNext} disabled={!verified} />}
     >
       {!lead.glAppliedOn && (
-        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-          Record the application first (1.1).
-        </div>
+        <Notice className="mb-3" icon={ClipboardList} title="Record the application first (1.1)." />
       )}
       {letter && (
         <PaperRow
@@ -2178,12 +2183,16 @@ function PlacedOrder({
   const gl = data.lead.road === "gl";
   const { trail } = order;
   const check = trail.check;
+  // A guarantee letter is one way to pay, named as the others (Aryan, 29 Nov: "Guarantee letter ·
+  // PCSO", no sentences of its own).
   const pays =
     order.terms === "cod"
       ? "Cash on delivery"
       : order.terms === "advance"
         ? "Paid in advance"
-        : "Billed to the agency";
+        : gl
+          ? `Guarantee letter${data.lead.agency ? ` · ${AGENCIES.find((one) => one.key === data.lead.agency)?.short ?? data.lead.agency.toUpperCase()}` : ""}`
+          : "On the customer's terms";
   const delivered = order.status === "completed";
   const stopped = check.state === "held" || check.state === "sent_back";
   const paidAhead =
@@ -2287,7 +2296,9 @@ function PlacedOrder({
                   : "checks the payment"
                 : order.terms === "cod"
                   ? "cash on delivery: checks what they owe"
-                  : "checks the agency's bill"
+                  : gl
+                    ? "guarantee letter: checks what is billed"
+                    : "checks what they owe"
             }
           />
         ) : trail.finance.state === "held" ? (
@@ -2447,7 +2458,7 @@ function CaseRoute({
   const steps = [
     "Management approves",
     gl
-      ? "Finance checks the agency's bill"
+      ? "Finance checks what is billed"
       : pay === "advance"
         ? "Finance checks the payment"
         : pay === "cod" || pay === "terms"
@@ -2539,7 +2550,7 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
                 </li>
               )}
               <li className="mt-1 flex justify-between border-t border-slate-200 pt-1.5 font-bold">
-                <span>{gl ? "Billed to the agency" : "To pay"}</span>
+                <span>{gl ? "Total" : "To pay"}</span>
                 <span className="tabular-nums">
                   {peso(data.quote.total + fee - (gl ? 0 : data.points.toUse * 100))}
                 </span>
@@ -2690,7 +2701,9 @@ function ClaimSteps({ data }: { data: LeadCase }) {
           <div className="font-semibold text-slate-800">4.3 {agency} pays</div>
           <div className="text-slate-600">
             {data.step.value === "done"
-              ? "Paid."
+              ? letGoOf(data) > 0
+                ? `Settled: ${peso(letGoOf(data))} let go (the agency paid less).`
+                : "Paid."
               : data.can.pay
                 ? "Record the agency's money below when it comes."
                 : "Often months after the claim. When it comes, mark it under GL money (with its proof): Finance confirms it against the bank. If the agency paid less, the patient pays the rest, or Finance lets it go."}
@@ -2705,6 +2718,11 @@ function ClaimSteps({ data }: { data: LeadCase }) {
     </div>
   );
 }
+
+/** What of a guarantee letter's rest the company let go on the case's order (its "Let go" payments):
+ *  the case is then settled, never "Paid" (29 Nov, R5). */
+const letGoOf = (data: LeadCase) =>
+  (data.order?.trail.payments ?? []).filter((payment) => payment.who === "Let go").reduce((sum, payment) => sum + payment.amount, 0);
 
 function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
   const write = useCaseWrite(data.lead.id);
@@ -2773,7 +2791,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
             <dd
               className={`font-semibold tabular-nums ${invoice.balance > 0 ? "text-rose-700" : "text-emerald-700"}`}
             >
-              {invoice.balance > 0 ? peso(invoice.balance) : "Paid in full"}
+              {/* A letter whose rest the company let go is settled, never paid in full (29 Nov, R5). */}
+              {invoice.balance > 0 ? peso(invoice.balance) : letGoOf(data) > 0 ? invoice.state.word : "Paid in full"}
             </dd>
           </div>
         </dl>
@@ -2785,7 +2804,8 @@ function PayStep({ data, onBack }: { data: LeadCase; onBack: () => void }) {
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
                 <span>
-                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who ? `${payment.who} · ` : ""}
+                  {/* The let-go row names itself ("Guarantee letter shortfall let go"). */}
+                  <b className="tabular-nums">{peso(payment.amount)}</b> · {payment.who && payment.who !== "Let go" ? `${payment.who} · ` : ""}
                   {payment.methodLabel}
                   {payment.reference ? ` · ${payment.reference}` : ""}
                 </span>
@@ -2844,7 +2864,7 @@ function MoneyCard({ data }: { data: LeadCase }) {
   if (!order && data.quote.lines.length === 0) return null;
   const relief = data.quote.relief ? data.quote.relief.vatRemoved + data.quote.relief.discount : 0;
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         Money
       </h2>
@@ -2921,7 +2941,7 @@ function Activity({ data }: { data: LeadCase }) {
     if (await write.send(`/api/leads/${data.lead.id}/note`, { message: text.trim() })) setText("");
   }
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         Activity
       </h2>
@@ -2986,6 +3006,8 @@ const FIELDS = [
   "phone",
   "email",
   "city",
+  "townCode",
+  "barangayCode",
   "address",
   "road",
   "agency",
@@ -3014,6 +3036,8 @@ function EditDialog({
     phone: lead.phone,
     email: lead.email,
     city: lead.city,
+    townCode: lead.townCode,
+    barangayCode: lead.barangayCode,
     address: lead.address,
     road: lead.road,
     agency: lead.agency,

@@ -84,7 +84,7 @@ export function CollectionsPage() {
       ? "Pick another box, or show every customer."
       : "Cash on delivery counts here once the goods are delivered.";
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Collections"
         tags={
@@ -121,15 +121,6 @@ export function CollectionsPage() {
                   Paid in advance: {shortPeso(awaiting.amount)} · {ordersWord(awaiting.orders)}
                 </span>
                 {" · Finance checks the money, not owed till then"}
-              </div>
-            )}
-            {/* Of the total, the guarantee letters' money: the agencies', not the patients' own. */}
-            {agency.amount > 0 && !gl && (
-              <div className="mt-0.5" title={exactPeso(agency.amount)}>
-                <button type="button" onClick={() => setParam("gl", "1")} className="font-semibold text-violet-800 hover:underline">
-                  Of it {shortPeso(agency.amount)} the agencies pay
-                </button>
-                {` · guarantee letters of ${count(agency.customers)} ${agency.customers === 1 ? "patient" : "patients"}`}
               </div>
             )}
           </>

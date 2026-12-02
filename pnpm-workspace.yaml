@@ -5,6 +5,7 @@ packages:
 allowBuilds:
   esbuild: true
   "@tailwindcss/oxide": true
+  tesseract.js: true
 
 minimumReleaseAgeExclude:
   - "@hono/node-server@2.1.11"

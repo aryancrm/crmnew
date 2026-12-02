@@ -1,13 +1,24 @@
 // Who approves what (the hub's Management (Approval) → Edit access): each Management person
 // approves every division, or only the ones ticked. Their piles and queue then hold only those
-// orders, and approving another division's order is refused. Set by the CEO or the Admin.
+// orders, and approving another division's order is refused. HR sets it, next to the org chart; the
+// CEO reads it (docs/PLAN.md 35).
 
 import type { Approvers } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
-import { Button, CARD, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+
+/** Its own page: HR's to change, the CEO's to read. */
+export function ApproversPage() {
+  return (
+    <div>
+      <PageHead title="Who approves what" sub="Which Management person approves which Division's orders." />
+      <ApproversTab />
+    </div>
+  );
+}
 
 export function ApproversTab() {
   const query = useQuery({
@@ -31,7 +42,7 @@ export function ApproversTab() {
         </div>
       ) : (
         data.people.map((person) => (
-          <ApproverRow key={person.id} person={person} divisions={data.divisions} />
+          <ApproverRow key={person.id} person={person} divisions={data.divisions} change={data.can.change} />
         ))
       )}
     </div>
@@ -41,9 +52,12 @@ export function ApproversTab() {
 function ApproverRow({
   person,
   divisions,
+  change,
 }: {
   person: Approvers["people"][number];
   divisions: string[];
+  /** HR changes it; the CEO only reads the line above. */
+  change: boolean;
 }) {
   const [all, setAll] = useState(person.approves === null);
   const [picked, setPicked] = useState<string[]>(person.approves ?? []);
@@ -79,6 +93,7 @@ function ApproverRow({
               : `Approves ${person.approves.join(", ")}`}
         </span>
       </div>
+      {change && (<>
       <div className="flex flex-wrap gap-2 text-[13px]">
         <label className="inline-flex items-center gap-1.5">
           <input type="radio" checked={all} onChange={() => setAll(true)} className="accent-emerald-600" />
@@ -116,6 +131,7 @@ function ApproverRow({
           </Button>
         </div>
       )}
+      </>)}
     </section>
   );
 }

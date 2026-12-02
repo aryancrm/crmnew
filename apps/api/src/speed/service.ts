@@ -103,6 +103,8 @@ export async function speedReport(
       how: string | null;
       byId: number | null;
       by: string | null;
+      /** Each time it left the step: who moved it on and the minutes of that stay. */
+      moves: { byId: number | null; by: string | null; minutes: number }[];
     }>(
       db,
       sql`with passed as (
@@ -123,14 +125,19 @@ export async function speedReport(
           sum(p.minutes)::float8 as minutes, ${day("max(p.left_at at time zone 'Asia/Manila')")} as "leftDay",
           max(p.how) as how,
           (array_agg(p.by_person order by p.left_at desc))[1]::int as "byId",
-          (select q.name from person q where q.id = (array_agg(p.by_person order by p.left_at desc))[1]) as by
+          (select q.name from person q where q.id = (array_agg(p.by_person order by p.left_at desc))[1]) as by,
+          json_agg(json_build_object('byId', p.by_person, 'by', (select q.name from person q where q.id = p.by_person),
+            'minutes', p.minutes::float8) order by p.left_at) as moves
         from passed p join sales_order o on o.id = p.order_id join customer c on c.id = o.customer_id
         where p.step is not null
         group by p.order_id, o.code, c.name, p.step`,
     ),
+    // On the clock, placed to delivered. A number, not the database's exact decimal (which comes
+    // back as text): added up as text it made no figure at all, shown as "<1m" beside Management's
+    // 9m and the road's 4m (29 Nov, the structure check).
     rows<{ minutes: number }>(
       db,
-      sql`select extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60 as minutes
+      sql`select (extract(epoch from o.delivered_at - coalesce(o.submitted_at, o.created_at)) / 60)::float8 as minutes
         from sales_order o where o.status = 'completed' and o.delivered_at is not null
           and o.delivered_on between ${from}::date and ${to}::date and ${scope.where}`,
     ),
@@ -165,21 +172,29 @@ export async function speedReport(
     };
   });
 
+  // Each person by their own moves: the orders they moved on from a step (each once), and how long
+  // those waited there before they did. Not the order's whole time for whoever moved it last (29 Nov,
+  // R6: 2MG-500076, held at Finance by Sarla, then held at Finance's step by Management, counted for
+  // Management with her minutes and not for her: "Sarla 44" beside her 45 orders on Team figures).
   const peopleMap = new Map<
     string,
     { personId: number; name: string; step: SpeedStep; minutes: number[] }
   >();
   for (const pass of passes) {
-    if (!pass.byId || pass.step === "road") continue;
-    const key = `${pass.byId}-${pass.step}`;
-    const known = peopleMap.get(key) ?? {
-      personId: pass.byId,
-      name: pass.by ?? "",
-      step: pass.step,
-      minutes: [],
-    };
-    known.minutes.push(pass.minutes);
-    peopleMap.set(key, known);
+    if (pass.step === "road") continue;
+    const theirs = new Map<number, { name: string; minutes: number }>();
+    for (const move of pass.moves ?? []) {
+      if (!move.byId) continue;
+      const one = theirs.get(move.byId) ?? { name: move.by ?? "", minutes: 0 };
+      one.minutes += Number(move.minutes) || 0;
+      theirs.set(move.byId, one);
+    }
+    for (const [personId, one] of theirs) {
+      const key = `${personId}-${pass.step}`;
+      const known = peopleMap.get(key) ?? { personId, name: one.name, step: pass.step, minutes: [] };
+      known.minutes.push(one.minutes);
+      peopleMap.set(key, known);
+    }
   }
   const people = [...peopleMap.values()]
     .map((one) => ({

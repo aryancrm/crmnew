@@ -13,7 +13,7 @@ import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import type { BankEntry, BankLineRow, BankReconcileView, BankStatement, BookExpenseInput, Me } from "../types";
-import { LEDGER_ROLES } from "./accounts";
+import { accountNamed, LEDGER_ROLES, LEDGER_WRITE_ROLES } from "./accounts";
 import { day } from "./actions";
 import { createDeposit, createExpense, createTransfer } from "./write";
 
@@ -110,6 +110,16 @@ export async function bankStatement(db: Database, me: Me, account: string, asked
       scored.sort((a, b) => a.tier - b.tier || a.dayGap - b.dayGap || a.feeDiff - b.feeDiff);
       line.suggestions = scored.slice(0, 5).map((s) => s.entry);
     }
+    const rules = await rows<{ id: number; name: string; pattern: string; direction: "out" | "in"; accountName: string }>(
+      db,
+      sql`select id::int as id, name, pattern, direction, account_name as "accountName" from bank_rule where active order by id`,
+    );
+    for (const line of open) {
+      const hay = `${line.description ?? ""} ${line.reference ?? ""}`.toLowerCase();
+      const dir = line.amount < 0 ? "out" : "in";
+      const matched = rules.find((r) => r.direction === dir && hay.includes(r.pattern.toLowerCase()));
+      if (matched) (line as BankLineRow & { ruleMatch?: typeof matched }).ruleMatch = matched;
+    }
   }
   const [booked] = await rows<{ balance: number }>(db, sql`select coalesce(sum(debit - credit), 0)::float8 as balance from book_entry where lower(account) = lower(${name}) and on_date <= ${todayManila()}::date`);
   return {
@@ -128,7 +138,7 @@ export type StatementRow = { date: string; description?: string | null; referenc
 /** A statement's lines into an account; a line already there (the same day, amount, words and
  *  reference) is left as it is, so importing the same file twice adds nothing. */
 export async function importStatement(db: Database, me: Me, account: string, input: { fileName?: string | null; rows: StatementRow[] }): Promise<{ added: number; skipped: number }> {
-  allow(me, LEDGER_ROLES, "import a bank statement");
+  allow(me, LEDGER_WRITE_ROLES, "import a bank statement");
   return db.transaction((tx) => addStatementLines(tx, account, input, me.id));
 }
 
@@ -170,7 +180,7 @@ async function openLine(tx: Runner, id: number): Promise<{ id: number; account: 
 /** A statement line is what the books already hold: one document's entries on this account, of
  *  the same amount. */
 export async function matchLine(db: Database, me: Me, id: number, input: { entryKey: string; recordBankCharge?: boolean }): Promise<void> {
-  allow(me, LEDGER_ROLES, "match a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "match a statement line");
   await db.transaction(async (tx) => {
     const line = await openLine(tx, id);
     if (line.status !== "uncategorized") throw new Refusal(409, "done", "That line is already done.");
@@ -211,7 +221,7 @@ export type CategorizeInput =
 /** A statement line the books don't hold yet becomes a new expense (money out), a deposit (money
  *  in from another account) or a transfer, on the line's day and amount. */
 export async function categorizeLine(db: Database, me: Me, id: number, input: CategorizeInput): Promise<{ docId: number }> {
-  allow(me, LEDGER_ROLES, "categorize a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "categorize a statement line");
   const line = await db.transaction((tx) => openLine(tx, id));
   if (line.status !== "uncategorized") throw new Refusal(409, "done", "That line is already done.");
   const words = [line.description, line.reference].filter(Boolean).join(" · ") || null;
@@ -243,7 +253,7 @@ export async function categorizeLine(db: Database, me: Me, id: number, input: Ca
 
 /** A line set aside (the bank's own duplicate, a line of another account), or put back to do. */
 export async function setLineStatus(db: Database, me: Me, id: number, input: { to: "excluded" | "uncategorized" }): Promise<void> {
-  allow(me, LEDGER_ROLES, "change a statement line");
+  allow(me, LEDGER_WRITE_ROLES, "change a statement line");
   await db.transaction(async (tx) => {
     const line = await openLine(tx, id);
     const [cleared] = await rows<{ n: number }>(
@@ -292,7 +302,7 @@ export async function reconcileView(db: Database, me: Me, account: string, asked
 
 /** Finishes a reconciliation: the opening plus what was ticked must be the statement's closing. */
 export async function finishReconciliation(db: Database, me: Me, account: string, input: { end: string; closing: number; keys: string[] }): Promise<{ id: number }> {
-  allow(me, LEDGER_ROLES, "reconcile an account");
+  allow(me, LEDGER_WRITE_ROLES, "reconcile an account");
   return db.transaction(async (tx) => {
     const name = await bankAccount(tx, account);
     const end = day(input.end, "end") as string;
@@ -325,7 +335,7 @@ export async function finishReconciliation(db: Database, me: Me, account: string
 
 /** Undoes an account's latest reconciliation: its entries are open again. */
 export async function undoReconciliation(db: Database, me: Me, id: number): Promise<void> {
-  allow(me, LEDGER_ROLES, "undo a reconciliation");
+  allow(me, LEDGER_WRITE_ROLES, "undo a reconciliation");
   await db.transaction(async (tx) => {
     const [found] = await rows<{ account: string; status: string; end: string }>(tx, sql`select account, status, to_char(end_date, 'YYYY-MM-DD') as "end" from bank_reconciliation where id = ${id} for update`);
     if (!found || found.status !== "done") throw new Refusal(404, "not_found", "That reconciliation is not standing.");
@@ -346,4 +356,37 @@ export async function guardReconciled(tx: Runner, docId: number): Promise<void> 
 }
 export async function freeStatementLine(tx: Runner, docId: number): Promise<void> {
   await tx.execute(sql`update bank_line set status = 'uncategorized', entry_key = null where entry_key = ${`books:${docId}`} and status in ('matched', 'categorized')`);
+}
+
+export async function listBankRules(db: Database, me: Me) {
+  allow(me, LEDGER_ROLES, "see bank rules");
+  return rows<{ id: number; name: string; pattern: string; direction: "out" | "in"; accountName: string; note: string | null }>(
+    db,
+    sql`select id::int as id, name, pattern, direction, account_name as "accountName", note from bank_rule where active order by id desc`,
+  );
+}
+
+export async function createBankRule(
+  db: Database,
+  me: Me,
+  input: { name: string; pattern: string; direction: "out" | "in"; accountName: string; note?: string | null },
+): Promise<{ id: number }> {
+  allow(me, LEDGER_WRITE_ROLES, "add a bank rule");
+  const name = input.name.trim();
+  const pattern = input.pattern.trim();
+  if (!name) throw new Refusal(400, "invalid", "Give the rule a name.", "name");
+  if (!pattern) throw new Refusal(400, "invalid", "Type the text to match on the bank line.", "pattern");
+  const accountName = await accountNamed(db, input.accountName, "accountName");
+  const [made] = await rows<{ id: number }>(
+    db,
+    sql`insert into bank_rule (name, pattern, direction, account_name, note, created_by)
+        values (${name}, ${pattern}, ${input.direction}, ${accountName}, ${input.note?.trim() || null}, ${me.id})
+        returning id::int as id`,
+  );
+  return { id: made!.id };
+}
+
+export async function deleteBankRule(db: Database, me: Me, id: number): Promise<void> {
+  allow(me, LEDGER_WRITE_ROLES, "remove a bank rule");
+  await db.execute(sql`update bank_rule set active = false where id = ${id}`);
 }

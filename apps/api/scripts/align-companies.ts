@@ -45,7 +45,7 @@ import { folderPlaces, openCompanies, postgresPlaces, type Running } from "../sr
 import { type Database, rows } from "../src/db/index";
 import { migrate } from "../src/db/migrate";
 import { updateRecord } from "../src/hr/people";
-import { addPerson, addSeat, addUnit, fillSeat, personLeaves, projectOrg } from "../src/org/service";
+import { addPerson, addSeat, addUnit, fillSeat, personLeaves, projectOrg, asHr } from "../src/org/service";
 import { readXlsxBytes } from "../src/reports/xlsx-read";
 import type { Me } from "../src/types";
 
@@ -250,7 +250,8 @@ if (!getmeds) {
 const adminOf = async (db: Database): Promise<Me> => {
   const [one] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where role = 'admin' and active order by id limit 1`);
   if (!one) throw new Error("A company has no System admin working.");
-  return { id: one.id, name: one.name, role: "admin", roleLabel: "Admin", email: null, title: null, mustChangePassword: false, channel: null, area: null, reportsTo: null } as Me;
+  // The sheet's people and their places are HR's (docs/PLAN.md 34): the Admin's name, HR's hands.
+  return asHr({ id: one.id, name: one.name, role: "admin", roleLabel: "Admin", email: null, title: null, mustChangePassword: false, channel: null, area: null, reportsTo: null } as Me);
 };
 
 // Every login email already somebody's, in either company: one person each.

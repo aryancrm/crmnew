@@ -10,10 +10,11 @@ import { api } from "../api";
 import { Button, dayLabel, PageState, peso } from "../ui";
 import { EmptyState } from "../no-results";
 
+/** A line's kind, where the statement doesn't say it in its own words. */
 const KIND: Record<Statement["lines"][number]["kind"], string> = {
   invoice: "Invoice",
   payment: "Payment",
-  refund: "Refund",
+  refund: "Given back",
 };
 
 export function StatementPage() {
@@ -40,7 +41,7 @@ export function StatementPage() {
   const field = "h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm";
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
@@ -67,7 +68,7 @@ export function StatementPage() {
         </Button>
       </div>
 
-      <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm print:border-0 print:p-0 print:shadow-none">
+      <article className="rounded-2xl border border-slate-200 bg-white p-6 print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="min-w-0">
             <div className="text-lg font-bold text-slate-900">{data.company.name}</div>
@@ -134,7 +135,9 @@ export function StatementPage() {
             {data.lines.map((line) => (
               <tr key={`${line.kind}-${line.ref}-${line.day}-${line.balance}`}>
                 <td className="py-2 whitespace-nowrap text-slate-600">{dayLabel(line.day)}</td>
-                <td className="py-2">{KIND[line.kind]}</td>
+                {/* Each line as it is: a credit kept is "Kept as credit", its use "Credit used", money
+                    back "Given back" (29 Nov, R6: it read "Refund · Credit"). */}
+                <td className="py-2">{line.what ?? KIND[line.kind]}</td>
                 <td className="py-2 text-slate-600">
                   {line.ref}
                   {line.note && <span className="text-slate-400"> · {line.note}</span>}
@@ -152,7 +155,7 @@ export function StatementPage() {
               <tr>
                 <td colSpan={6}>
                   <EmptyState title="Nothing billed or paid in these days.">
-                    Invoices, payments and refunds for this customer show here. Try other days.
+                    Invoices, payments and money given back for this customer show here. Try other days.
                   </EmptyState>
                 </td>
               </tr>
@@ -171,7 +174,7 @@ export function StatementPage() {
         <section className="mt-5 grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
           {(
             [
-              ["Not due yet", data.aging.current, "text-slate-800"],
+              ["Not late", data.aging.current, "text-slate-800"],
               ["1–30 days late", data.aging.d30, "text-amber-700"],
               ["31–60 days late", data.aging.d60, "text-orange-700"],
               ["Over 60 days", data.aging.older, "text-rose-700"],

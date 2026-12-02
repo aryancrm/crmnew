@@ -5,7 +5,7 @@
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
 import { allItems, appsFor, spaceFor } from "../menus";
-import { listTitle } from "./customers";
+import { CHECK_TITLE, listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 
 const person = (over: Partial<Me>): Me =>
@@ -54,9 +54,9 @@ describe("the customers page is titled as the menu names it", () => {
 });
 
 describe("the menus say what their pages say", () => {
-  it("Finance's suppliers' bills: Bills, as the page names itself (it opens on the bills to pay)", () => {
+  it("Finance's suppliers' bills: Bills & EWT, opened on unpaid bills", () => {
     const finance = person({ role: "finance", roleLabel: "Finance", title: "Finance officer" });
-    expect(menuLabel(finance, "/purchases/bills?view=open")).toBe("Bills");
+    expect(menuLabel(finance, "/books/bills?view=unpaid")).toBe("Bills & EWT");
   });
 
   it("the letters' money is Guarantee letters on every menu, as its page; PAP's cases PAP cases", () => {
@@ -70,6 +70,12 @@ describe("the menus say what their pages say", () => {
       ["PAP cases", "/pap"],
       ["Guarantee letters", "/finance/gl"],
     ]);
+  });
+
+  it("Management's Customers to check: the page says the menu's words (Aryan, 29 Nov)", () => {
+    const management = person({ role: "management", roleLabel: "Management", title: "Management" });
+    expect(menuLabel(management, "/customers?review=1")).toBe("Customers to check");
+    expect(CHECK_TITLE).toBe(menuLabel(management, "/customers?review=1"));
   });
 
   it("the Online desk's guarantee-letter cases: My patients with PAP, as the page", () => {

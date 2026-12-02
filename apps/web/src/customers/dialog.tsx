@@ -11,13 +11,15 @@ import type {
   CustomerPaperKind,
   PaymentTerms,
 } from "@2mg/api/types";
-import { FileCheck2, Paperclip, X } from "lucide-react";
+import { FileCheck2, Paperclip, TriangleAlert, UserCheck, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 /** The kinds that buy with a licence to operate: the hub asked them for it and three papers. */
 const LICENSED: CustomerKind[] = ["hospital", "distributor", "drugstore"];
@@ -75,7 +77,10 @@ export function CustomerDialog(props: {
   // email" says they truly have none (a doctor who only texts, a small clinic).
   const [noEmail, setNoEmail] = useState(false);
   const [emailMissing, setEmailMissing] = useState(false);
-  const [city, setCity] = useState(now?.city ?? "");
+  // The town and barangay picked from the PSA's list (30 Nov, places phase B); a town typed before
+  // stays shown beside the picker until one is picked.
+  const [place, setPlace] = useState<PickedPlace>({ town: now?.townCode ?? null, barangay: now?.barangayCode ?? null });
+  const typedBefore = now && !now.townCode ? now.city : null;
   const [address, setAddress] = useState(now?.address ?? "");
   const [specialty, setSpecialty] = useState(now?.specialty ?? "");
   // Where a doctor works, picked from the hospitals on file (29 Nov, the walk: no screen tied a
@@ -157,7 +162,10 @@ export function CustomerDialog(props: {
         name,
         phone,
         email,
-        city,
+        // A picked town names itself on the server; an old typed one is kept as it was.
+        city: place.town ? null : (typedBefore ?? null),
+        townCode: place.town,
+        barangayCode: place.barangay,
         address,
         specialty: kind === "doctor" ? specialty : null,
         worksAt: kind === "doctor" ? (worksAt?.id ?? null) : null,
@@ -347,8 +355,9 @@ export function CustomerDialog(props: {
         )}
 
         {matches.length > 0 && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
-            <div className="font-semibold">Already on file? Check before adding again.</div>
+          <Notice icon={UserCheck} title="Already on file?">
+            Check before adding again.
+            <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
             {matches.map((match) => (
               <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{match.name}</span>
@@ -384,20 +393,11 @@ export function CustomerDialog(props: {
                   ))}
               </div>
             ))}
-          </div>
+            </div>
+          </Notice>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="City" error={action.at("city")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                value={city}
-                onChange={(event) => setCity(event.target.value)}
-              />
-            )}
-          </Field>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Field
               label="Email"
@@ -435,6 +435,13 @@ export function CustomerDialog(props: {
             </label>
           </div>
         </div>
+        <PlacePicker
+          value={place}
+          onChange={setPlace}
+          typedBefore={typedBefore}
+          townError={action.at("townCode") ?? action.at("city")}
+          barangayError={action.at("barangayCode")}
+        />
         {licensed && (
           // The hub's new-customer form for a business: its licence to operate and three papers.
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -559,19 +566,21 @@ export function CustomerDialog(props: {
               })}
             </ul>
             {lacking.length > 0 && !now && (
-              <div
-                className={`rounded-lg px-3 py-2 text-xs ${kind === "hospital" && !props.can.manage ? "bg-bad-tint text-bad" : "bg-amber-50 text-amber-900"}`}
+              <Notice
+                icon={kind === "hospital" && !props.can.manage ? TriangleAlert : FileCheck2}
+                title={
+                  kind === "hospital" && !props.can.manage ? (
+                    "A hospital can't be added yet."
+                  ) : (
+                    <>Missing: {lacking.join(", ")}.</>
+                  )
+                }
               >
                 {kind === "hospital" && !props.can.manage ? (
-                  <>
-                    <b>A hospital can't be added yet.</b> Missing: {lacking.join(", ")}.
-                  </>
-                ) : (
-                  <>
-                    Missing: {lacking.join(", ")}.{" "}
-                    {props.can.manage ? "Add them when you have them." : null}
-                  </>
-                )}
+                  <>Missing: {lacking.join(", ")}.</>
+                ) : props.can.manage ? (
+                  "Add them when you have them."
+                ) : null}
                 {kind !== "hospital" && !props.can.manage && (
                   <label className="mt-1.5 flex items-center gap-2 font-semibold">
                     <input
@@ -582,7 +591,7 @@ export function CustomerDialog(props: {
                     I'll follow up on the missing ones: add it anyway (Management reviews it)
                   </label>
                 )}
-              </div>
+              </Notice>
             )}
           </div>
         )}
@@ -601,7 +610,7 @@ export function CustomerDialog(props: {
             </span>
           </summary>
           <div className="flex flex-col gap-3 border-t border-slate-100 p-3">
-            <Field label="Address">
+            <Field label="Address (house, street, building)">
               {(field) => (
                 <input
                   {...field}
@@ -680,12 +689,16 @@ export function CustomerDialog(props: {
             <div className="text-xs font-semibold text-slate-600">Set by Management</div>
             <div className="grid gap-3 sm:grid-cols-3">
               {props.detail && (
-                <Field label="Area">
+                <Field label={now?.byMap ? "Area (from the map)" : "Area"}>
                   {(field) => (
                     <select
                       {...field}
                       className={INPUT}
                       value={areaId}
+                      // A doctor's or hospital's HQ follows the map when its town lies in a
+                      // territory (30 Nov): the head moves it there, not here.
+                      disabled={now?.byMap}
+                      title={now?.byMap ? "Its town lies in a territory on the map: the business head moves it there." : undefined}
                       onChange={(event) => setAreaId(event.target.value)}
                     >
                       <option value="">No area</option>
@@ -755,6 +768,8 @@ export function CustomerDialog(props: {
             "name",
             "phone",
             "city",
+            "townCode",
+            "barangayCode",
             "email",
             "licenceNo",
             "tin",

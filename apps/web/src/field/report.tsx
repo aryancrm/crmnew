@@ -7,12 +7,13 @@ import { useHqNames } from "../team/hq-name";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import type { FieldReport } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarCheck, Search } from "lucide-react";
+import { CalendarCheck, Clock, Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { Ring } from "../team/charts";
 import { manilaToday, RangePicker, short } from "../team/range";
 import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
@@ -89,8 +90,7 @@ export function FieldReportPage() {
       <TeamSwitch field />
 
       {visitsOn && plansWaiting.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-          Plans waiting for you:{" "}
+        <Notice icon={Clock} title="Plans waiting for you">
           {plansWaiting.map((one, at) => (
             <span key={one.personId}>
               {at > 0 && ", "}
@@ -102,7 +102,7 @@ export function FieldReportPage() {
               </Link>
             </span>
           ))}
-        </div>
+        </Notice>
       )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <div className={`${CARD} flex items-center gap-4 p-4`}>

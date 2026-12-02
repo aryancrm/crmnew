@@ -1,11 +1,13 @@
 // HR's addresses: attendance today and by month, Start / End my day, HR putting a day right, and
 // HR's people (records, new joiners with the login HR typed, logins, leaving).
 
+import { peopleOverview } from "./overview";
+import { askRelease, decidePayChange, payApprovalCounts, decideRelease, payApprovals, withdrawPay } from "./approvals";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type CompanyCode, OWN } from "../companies";
 import type { Database } from "../db/index";
-import { type Env, idParam, Refusal, readBody } from "../http";
+import { type Env, idParam, lookingOnly, privateShut, Refusal, readBody } from "../http";
 import type { LeaveKind } from "../types";
 import {
   attendanceMonth,
@@ -88,7 +90,6 @@ import {
   payslipOf,
   registerCsv,
   registerXlsx,
-  releaseMonth,
   removeAdjustment,
 } from "./payroll";
 import {
@@ -117,8 +118,9 @@ const classification = z.enum(["probationary", "regular", "part_time", "intern"]
 export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>) {
   app.use("/api/hr/*", signedIn);
   // Looking as someone shows their work, not their private record: pay, bank, government numbers,
-  // birth date, contact, a medical certificate. A team lead or a head gets none of it that way; the
-  // CEO and the Admin read these on their own login anyway.
+  // birth date, contact, a medical certificate. Nobody gets it by looking, the CEO and the Admin
+  // neither (docs/PLAN.md 35); the Admin acting through an account with its own password does, and
+  // the log names it.
   for (const path of [
     "/api/hr/people/*",
     "/api/hr/papers/*",
@@ -138,8 +140,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     "/api/hr/timekeeping/*",
   ])
     app.use(path, async (c, next) => {
-      const viewer = c.get("me").viewedBy;
-      if (viewer && viewer.role !== "ceo" && viewer.role !== "admin")
+      if (privateShut(c.get("me")))
         throw new Refusal(403, "private", "Pay and personal records are private: looking as someone doesn't open them.");
       await next();
     });
@@ -627,8 +628,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         })
         .partial(),
     );
-    await updateRecord(db, c.get("me"), idParam(c), input);
-    return c.json({ ok: true });
+    return c.json({ ok: true, ...(await updateRecord(db, c.get("me"), idParam(c), input)) });
   });
   app.post("/api/hr/people/:id/login", async (c) => {
     const input = await readBody(
@@ -676,8 +676,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         position: words(120),
         salary: pesos,
         allowance: pesos,
-        loginEmail: z.string().max(200),
-        password: z.string().max(200),
+        accountId: z.number({ error: "Pick the account the Admin made for them." }).int().positive("Pick the account the Admin made for them."),
       }),
     );
     return c.json(await addJoiner(db, c.get("me"), input));
@@ -729,8 +728,29 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     await removeAdjustment(db, c.get("me"), idParam(c));
     return c.json({ ok: true });
   });
+  // The CEO's approvals where money moves (1 Dec): salary changes and payroll releases.
+  app.get("/api/hr/approvals", async (c) => c.json(await payApprovals(db, c.get("me"))));
+  app.get("/api/hr/approvals/count", async (c) => c.json(await payApprovalCounts(db, c.get("me"))));
+  app.get("/api/hr/overview", async (c) => c.json(await peopleOverview(db, c.get("me"))));
+  app.post("/api/hr/approvals/:what/:id/decide", async (c) => {
+    const body = await readBody(c, z.object({ approve: z.boolean(), answer: z.string().max(400).nullish() }));
+    const what = c.req.param("what");
+    if (what === "change") {
+      await decidePayChange(db, c.get("me"), idParam(c), body);
+      return c.json({ ok: true });
+    }
+    if (what === "release") return c.json({ ok: true, released: await decideRelease(db, c.get("me"), idParam(c), body) });
+    throw new Refusal(404, "not_found", "No such approval.");
+  });
+  app.post("/api/hr/approvals/:what/:id/withdraw", async (c) => {
+    const what = c.req.param("what");
+    if (what !== "change" && what !== "release") throw new Refusal(404, "not_found", "No such approval.");
+    await withdrawPay(db, c.get("me"), what, idParam(c));
+    return c.json({ ok: true });
+  });
   app.post("/api/hr/payroll/:month/release", async (c) =>
-    c.json(await releaseMonth(db, c.get("me"), c.req.param("month"))),
+    // HR sends the ended month to the CEO; the CEO's yes releases it (1 Dec, hr/approvals.ts).
+    c.json(await askRelease(db, c.get("me"), c.req.param("month"))),
   );
   // HR's own payroll register beside the CRM's month: upload, map the headings, confirm names.
   app.get("/api/hr/payroll/:month/register", async (c) =>

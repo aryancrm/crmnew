@@ -102,7 +102,7 @@ export function VisitsPage() {
   const mine = data.can.work;
   // A team lead (Management, the Admin) may move a wrong pin; the CEO only looks.
   const leadView =
-    !mine && Boolean(me && ["team_lead", "manager", "management", "admin"].includes(me.role));
+    !mine && Boolean(me && ["team_lead", "manager", "management"].includes(me.role));
   const go = (next: string) => {
     const out = new URLSearchParams(params);
     if (next === data.today) out.delete("day");

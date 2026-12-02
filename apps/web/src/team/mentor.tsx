@@ -16,9 +16,10 @@ import { CARD, useOpenOnPress } from "../ui";
 import { B2cDeskCard } from "../online/b2c-home";
 import { RxFieldTable } from "../sellers/rx";
 import { BiddingCard } from "../sellers/tenders";
+import { letterWay } from "./glance";
 import { useHqNames, withHq } from "./hq-name";
 import { withUnit } from "./switch";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 type Row = District["rows"][number];
 
@@ -180,7 +181,7 @@ export function AtRisk({ data, inTab = false }: { data: TeamScores; inTab?: bool
         </Link>
       </div>
       {risky.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
+        <EmptyState small title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
           {lowest.map((row) => (
@@ -291,9 +292,9 @@ export function Money({ data, inTab = false }: { data: Collections; inTab?: bool
               </Link>
               {/* The HQ it was sold from, then who sold it ("TAFT · Marwin Dy"), as on Collections. */}
               <span className="text-[11.5px] text-slate-500"> · {row.seller ? withHq(row.hq, row.seller) : (row.hq ?? "no seller")}</span>
-              {/* A guarantee letter's money is the agency's, not the patient's debt (26 Nov): said
-                  under the name, the amount staying in the totals (29 Nov, the walk). */}
-              {row.note && <span className="block truncate text-[11.5px] text-amber-700">{row.note}</span>}
+              {/* A guarantee letter is one way of paying, said as a way is ("Guarantee letter · PCSO"),
+                  the amount in the one figure (Aryan, 29 Nov: "it is just one way"). */}
+              {(row.glOwed ?? 0) > 0 && <span className="text-[11.5px] text-slate-500"> · {letterWay(row.glAgency)}</span>}
             </span>
             <span className="shrink-0 text-right font-semibold tabular-nums">
               {shortPeso(row.owed)}

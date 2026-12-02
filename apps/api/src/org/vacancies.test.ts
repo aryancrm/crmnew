@@ -45,7 +45,7 @@ beforeAll(async () => {
   }
   // A vacant MedRep seat in Daniel's NCR 1, with an area and a customer waiting in it.
   const ncr1 = (await read<OrgTree>("naresh", "/api/org")).units.find((unit) => unit.name === "NCR 1");
-  const made = await send("naresh", "/api/org/seats", {
+  const made = await send("helen", "/api/org/seats", {
     unitId: ncr1?.id,
     title: "MedRep",
     module: "medrep",

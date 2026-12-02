@@ -40,10 +40,10 @@ import {
 import { companyKey } from "../companies/context";
 
 /** Who sees everyone's attendance. */
-export const ATTENDANCE_ALL_ROLES: Role[] = ["ceo", "admin", "hr"];
-/** Who changes it (puts a day right, records leave): HR, with the Admin as its backup. The CEO
- *  reads the report. */
-export const ATTENDANCE_WRITE_ROLES: Role[] = ["hr", "admin"];
+export const ATTENDANCE_ALL_ROLES: Role[] = ["ceo", "hr"];
+/** Who changes it (puts a day right, records leave): HR (the Admin by acting through HR's
+ *  account). The CEO reads the report. */
+export const ATTENDANCE_WRITE_ROLES: Role[] = ["hr"];
 const LEAVE_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "other"];
 /** Who sees their own team's (whoever reports to them, down the line). */
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];
@@ -101,6 +101,8 @@ export async function workCalendar(
  */
 export async function markSeen(db: Database, me: Me): Promise<void> {
   if (me.viewedBy) return;
+  // The CEO is the boss, outside HR's day: no time in or out (1 Dec).
+  if (me.role === "ceo") return;
   const now = Date.now();
   if ((seenAt.get(companyKey(String(me.id))) ?? 0) > now - SEEN_EVERY_MS) return;
   seenAt.set(companyKey(String(me.id)), now);
@@ -441,7 +443,7 @@ async function visiblePeople(
           where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
             and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date) order by h.starts_on, h.id limit 1) as team,
         (select to_char(e.hire_date, 'YYYY-MM-DD') from employee e where e.person_id = p.id) as "hiredOn"
-      from person p where p.active and p.role <> 'admin' and ${scope}
+      from person p where p.active and p.role not in ('admin', 'ceo') and ${scope}
         -- Someone joining on a later day has no attendance yet.
         and not exists (select 1 from employee e where e.person_id = p.id and e.hire_date > ${todayManila()}::date)
       order by p.name`,
@@ -604,9 +606,14 @@ export async function attendanceToday(
     counts: {
       working: out.filter((one) => one.today.working).length,
       done: out.filter((one) => one.today.timeIn && !one.today.working).length,
+      // Not one on approved work from home or official business: working, not missing (Aryan,
+      // 29 Nov: "someone working from home isn't absent").
       notIn: out.filter(
         (one) =>
-          !one.today.timeIn && one.today.kind === "work" && (!one.today.leave || one.today.halfDay),
+          !one.today.timeIn &&
+          one.today.kind === "work" &&
+          (!one.today.leave || one.today.halfDay) &&
+          !one.today.form,
       ).length,
       onLeave: out.filter((one) => one.today.leave).length,
       late: out.filter((one) => one.today.lateMinutes > 0).length,
@@ -748,7 +755,7 @@ export async function recordLeave(
     throw new Refusal(400, "invalid", "Record a leave of at most three months at a time.", "to");
   const [person] = await rows<{ id: number; name: string }>(
     db,
-    sql`select id::int as id, name from person where id = ${input.personId} and role <> 'admin'`,
+    sql`select id::int as id, name from person where id = ${input.personId} and role not in ('admin', 'ceo')`,
   );
   if (!person) throw new Refusal(404, "not_found", "No such person.", "personId");
   const [schedules, holidays] = await Promise.all([

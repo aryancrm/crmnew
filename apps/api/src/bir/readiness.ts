@@ -170,12 +170,14 @@ export async function birReadiness(db: Database, me: Me, company: CompanyCode, s
     });
   }
   if ((legacyPurchases[0]?.n ?? 0) > 0) {
+    // In plain words (29 Nov, the office pages' check: "the legacy `purchase` table"): the orders
+    // made on the first purchase pages, as the Purchase orders page names them.
     alerts.push({
       key: "legacy_purchases",
       severity: "info",
-      title: "Legacy /purchases/old entries in period",
+      title: "Purchases made on the first purchase pages, in these days",
       count: legacyPurchases[0]?.n ?? 0,
-      detail: "Entries in the legacy `purchase` table do not post to Books or BIR SLP/SLI. Ensure supplier bills were also recorded in Books.",
+      detail: "They don't reach Books or the BIR lists of purchases (SLP, SLI). Make sure each one's supplier bill is also recorded in Books.",
     });
   }
 

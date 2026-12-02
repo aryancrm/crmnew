@@ -14,7 +14,7 @@ import { Link, useNavigate } from "react-router-dom";
 export function Crumbs({ list, to }: { list: string; to: string }) {
   const navigate = useNavigate();
   return (
-    <nav aria-label="Where you are" className="flex items-center gap-1.5 text-xs text-slate-500">
+    <nav aria-label="Where you are" className="hidden items-center gap-1.5 text-xs text-slate-500 md:flex">
       <button
         type="button"
         onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(to))}
@@ -152,12 +152,12 @@ export function RecordHead({
   const Avatar = avatar;
   return (
     <header
-      className={`rounded-2xl border p-4.5 shadow-2xs ${tone === "lost" ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
+      className={`rounded-2xl border p-4.5 ${tone === "lost" ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-center gap-3.5">
           {Avatar && (
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-400 shadow-2xs">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-400">
               <Avatar className="size-5" />
             </span>
           )}
@@ -210,7 +210,7 @@ export function HeadBox({
   note?: ReactNode;
 }) {
   return (
-    <div className="w-full min-w-0 shrink-0 rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-2xs sm:w-[21rem]">
+    <div className="w-full min-w-0 shrink-0 rounded-xl border border-slate-200 bg-white p-1 text-xs sm:w-[21rem]">
       <div className="grid grid-cols-3 gap-1">
         {cells.map((cell) => (
           <div key={cell.label} className="min-w-0 rounded-lg bg-slate-50 px-2 py-1.5">
@@ -251,7 +251,7 @@ export function Glance({
   tiles: { label: string; value: ReactNode; sub?: ReactNode; tone?: "bad" | "good" | "warn" }[];
 }) {
   return (
-    <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <h2 className="text-xs font-bold tracking-wider text-stone-500 uppercase">{title}</h2>
         {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
@@ -307,7 +307,7 @@ export function SectionRail<K extends string>({
   footer?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm">
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5">
       <nav aria-label={title}>
         <p className="px-2.5 pt-1 pb-2 text-xs font-semibold tracking-[0.12em] text-slate-400 uppercase">
           {title}
@@ -383,7 +383,7 @@ export function SectionPanel({
   flush?: boolean;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
           <Icon className="size-4" />
@@ -404,7 +404,7 @@ export function SectionPanel({
 /** A small card in the left column (the case's Money card). */
 export function SideCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         {title}
       </h2>

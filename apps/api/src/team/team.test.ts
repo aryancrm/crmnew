@@ -15,6 +15,8 @@ import type {
   OrderForList,
   OrgTree,
   SeatOwed,
+  SeatSold,
+  TeamActivity,
   TeamBoard,
   TeamTerritories,
 } from "../types";
@@ -67,7 +69,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
+  for (const name of ["helen", "naresh", "daniel", "vanessa", "ryan", "sarla"]) await signIn(name);
   const [medicine] = await rows<{ id: number }>(
     db,
     sql`select m.id::int as id from medicine m join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'hospital' limit 1`,
@@ -78,7 +80,7 @@ beforeAll(async () => {
 describe("a team lead's team", () => {
   it("is every seat under them, empty ones too, with where their orders stand", async () => {
     const ncr1 = (await tree()).units.find((unit) => unit.name === "NCR 1");
-    await send("naresh", "/api/org/seats", {
+    await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -222,7 +224,7 @@ describe("a team lead's team", () => {
     const sold = await order("ryan", pasay);
     const mindanao = (await tree()).units.find((unit) => unit.name === "Mindanao");
     const spare = (await (
-      await send("naresh", "/api/org/seats", {
+      await send("helen", "/api/org/seats", {
         unitId: mindanao?.id,
         title: "MedRep",
         module: "medrep",
@@ -230,7 +232,7 @@ describe("a team lead's team", () => {
     ).json()) as { seatId: number };
     const ryan = (await read<{ me: Me }>("ryan", "/api/me")).me.id;
     expect(
-      (await send("naresh", `/api/org/seats/${spare.seatId}/fill`, { personId: ryan })).status,
+      (await send("helen", `/api/org/seats/${spare.seatId}/fill`, { personId: ryan })).status,
     ).toBe(200);
     // Ryan now reports to Vanessa (Mindanao has no lead); his Pasay order stays in Daniel's team.
     expect((await read<{ me: Me }>("ryan", "/api/me")).me.reportsTo?.name).toBe("Vanessa");
@@ -280,7 +282,7 @@ describe("a team lead's team", () => {
 describe("the map's territories", () => {
   it("reads each area's cities as places, with who covers it and under whom, in the viewer's scope", async () => {
     const ncr1 = (await tree()).units.find((unit) => unit.name === "NCR 1");
-    const made = await send("naresh", "/api/org/seats", {
+    const made = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -288,7 +290,7 @@ describe("the map's territories", () => {
     });
     expect(made.ok).toBe(true);
     // The Zoho way of writing a place: "Gen San" is General Santos, "Davao South" Davao del Sur.
-    const south = await send("naresh", "/api/org/seats", {
+    const south = await send("helen", "/api/org/seats", {
       unitId: ncr1?.id,
       title: "MedRep",
       module: "medrep",
@@ -416,5 +418,68 @@ describe("Whole business's medicines sold", () => {
       expect(other.owed).toBe(seat.owed);
     }
     expect((await get("ryan", `/api/team/seat/${pasay?.seatId}/owed`)).status).toBe(403);
+  });
+
+  it("opens a person's \"Sold\" invoice by invoice, adding up to the board's figure (30 Nov)", async () => {
+    // A sale on Pasay's seat this month: an invoice made for an order of its customer.
+    const seen0 = await board("daniel");
+    const pasay0 = seen0.seats.find((seat) => seat.area?.name === "HOS | Pasay");
+    const [buyer] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'Pasay City General'`);
+    const [rep] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const today = todayManila();
+    const [made] = await rows<{ id: number }>(
+      db,
+      sql`insert into sales_order (code, customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, order_type, submitted_at)
+        values ('2MG-SOLD-1', ${buyer?.id}, ${rep?.id}, ${rep?.id}, ${pasay0?.seatId}, 'completed', 'cod', 0, 'no_po', now()) returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into order_item (order_id, medicine_id, qty, list_price, unit_price, price_kind) values (${made?.id}, ${medicineId}, 2, 56000, 56000, 'hospital')`,
+    );
+    await db.execute(
+      sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, paid, status, by_person)
+        values ('2MG-SI-SOLD-1', ${made?.id}, ${buyer?.id}, '2mg', 'cod', ${today}::date, ${today}::date, 112000, 0, 'open', ${rep?.id})`,
+    );
+    const seen = await board("daniel");
+    const pasay = seen.seats.find((seat) => seat.area?.name === "HOS | Pasay");
+    expect(pasay?.sold).toBeGreaterThan(pasay0?.sold ?? 0);
+    const sold = await read<SeatSold>("daniel", `/api/team/seat/${pasay?.seatId}/sold?from=${seen.from}&to=${seen.to}`);
+    expect(sold.total).toBe(pasay?.sold);
+    expect(sold.rows.reduce((sum, one) => sum + one.sales, 0)).toBe(pasay?.sold);
+    expect(sold.rows.find((one) => one.invoice === "2MG-SI-SOLD-1")).toMatchObject({
+      source: "crm",
+      orderId: made?.id,
+      orderCode: "2MG-SOLD-1",
+      customer: "Pasay City General",
+      day: today,
+    });
+    // Every seat's list adds up to its Sold; a seller can't read the team's; days out of order refused.
+    for (const seat of seen.seats) {
+      const other = await read<SeatSold>("daniel", `/api/team/seat/${seat.seatId}/sold?from=${seen.from}&to=${seen.to}`);
+      expect(other.total).toBe(seat.sold);
+    }
+    expect((await get("ryan", `/api/team/seat/${pasay?.seatId}/sold`)).status).toBe(403);
+    expect((await get("daniel", `/api/team/seat/${pasay?.seatId}/sold?from=2026-11-30&to=2026-11-01`)).status).toBe(400);
+  });
+
+  it("lists what happened lately to the team's orders, newest first, never the notes (30 Nov)", async () => {
+    const [made] = await rows<{ id: number; by: number }>(
+      db,
+      sql`select o.id::int as id, p.id::int as by from sales_order o, person p where o.code = '2MG-SOLD-1' and p.email = 'sarla@2mg.test'`,
+    );
+    await db.execute(
+      sql`insert into order_event (order_id, kind, stage, message, by_person, at) values
+        (${made?.id}, 'status', 'approved', 'Approved. Ships from the warehouse.', ${made?.by}, now() + interval '1 minute'),
+        (${made?.id}, 'note', null, 'A note between desks.', ${made?.by}, now() + interval '2 minutes'),
+        (${made?.id}, 'status', null, 'Put on hold. Reason: test', ${made?.by}, now() + interval '3 minutes')`,
+    );
+    const seen = await read<TeamActivity>("daniel", "/api/team/activity");
+    const ours = seen.rows.filter((one) => one.orderId === made?.id);
+    expect(ours.map((one) => one.message)).toEqual(["Put on hold. Reason: test", "Approved. Ships from the warehouse."]);
+    expect(ours[1]).toMatchObject({ code: "2MG-SOLD-1", customer: "Pasay City General", seller: "Ryan", stage: "approved", by: "Sarla" });
+    expect(ours[0]?.hq).toBeTruthy();
+    // Newest first; a seller can't read the team's.
+    const times = seen.rows.map((one) => one.at);
+    expect([...times].sort().reverse()).toEqual(times);
+    expect((await get("ryan", "/api/team/activity")).status).toBe(403);
   });
 });

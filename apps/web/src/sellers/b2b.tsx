@@ -14,7 +14,7 @@ import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import { withUnit } from "../team/switch";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 type Prospect = NbdDay["prospects"][number];
 type Account = CrrDay["accounts"][number];
@@ -297,7 +297,7 @@ export function NbdHome() {
             <FileWarning className="size-4 text-amber-600" /> Papers missing
           </h3>
           {missing.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Every prospect's papers are in.">Prospects with papers missing show here.</EmptyState>
+            <EmptyState small title="Every prospect's papers are in.">Prospects with papers missing show here.</EmptyState>
           ) : (
             <ul className="divide-y divide-slate-100">
               {missing.map((p) => (
@@ -318,7 +318,7 @@ export function NbdHome() {
             <UserCheck className="size-4 text-emerald-600" /> Ready to hand to CRR
           </h3>
           {ready.length === 0 ? (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="None yet">An account goes to CRR at its 3rd order or 90 days after the first.</EmptyState>
+            <EmptyState small title="None yet">An account goes to CRR at its 3rd order or 90 days after the first.</EmptyState>
           ) : (
             <ul className="divide-y divide-slate-100">
               {ready.map((p) => (
@@ -351,7 +351,7 @@ export function ProspectsPage() {
   if (!data) return <PageState query={query} what="your prospects" />;
   const list = view === "handed" ? data.handedOver : data.prospects;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title={view === "handed" ? "Handed over" : "Prospects"}
         sub={view === "handed" ? "Accounts you brought in, now with CRR" : "Not called → called → papers in → first order → to CRR at the 3rd order or day 90"}
@@ -450,7 +450,7 @@ function AccountList({ title, accounts, empty, emptySub, onCall }: { title: stri
         {title} <span className="font-normal text-slate-400">· {accounts.length}</span>
       </h3>
       {accounts.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title={empty}>{emptySub}</EmptyState>
+        <EmptyState small title={empty}>{emptySub}</EmptyState>
       ) : (
         <ul className="divide-y divide-slate-100">
           {accounts.map((account) => (
@@ -511,7 +511,7 @@ export function AccountsPage() {
   const shown = data.accounts.filter((a) => state === "all" || a.state === state);
   const count = (key: Account["state"]) => data.accounts.filter((a) => a.state === key).length;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead title="Accounts" sub="Every account handed to you, each against its own usual gap between orders" />
       <Tabs
         tabs={[
@@ -714,7 +714,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
           <div className="grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-5">
             {data.owedByAge.map((one) => (
               <div key={one.age} className="bg-white px-4 py-3">
-                <p className="text-[12px] text-slate-500">{one.age === "not due" ? "Not due yet" : `${one.age} days late`}</p>
+                <p className="text-[12px] text-slate-500">{one.age === "not due" ? "Not late" : `${one.age} days late`}</p>
                 <p className={`mt-0.5 text-base font-semibold tabular-nums ${one.age === "over 90" && one.amount ? "text-rose-700" : "text-slate-900"}`}>
                   {one.amount ? shortPeso(one.amount) : "—"}
                 </p>
@@ -760,7 +760,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
 
 export function B2bTeamPage() {
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead title="B2B team" sub="New business per NBD, accounts per CRR, hand-overs waiting" />
       <B2bTeamCard />
     </div>

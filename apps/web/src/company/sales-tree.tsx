@@ -11,7 +11,7 @@
 
 import type { OrgSeat, OrgTree, OrgUnit, TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Maximize, Minus, Plus, Search, X } from "lucide-react";
+import { Maximize, Minus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { headsMenuName } from "../menus";
@@ -32,6 +32,7 @@ import { hqName, ON_SITE } from "../team/hq-name";
 import { type Tone, toneOf } from "../team/pace";
 import { reportRange } from "../team/range";
 import { PageState } from "../ui";
+import { Notice } from "../notice";
 
 type Unit = TeamBoard["units"][number];
 export type Figures = {
@@ -136,11 +137,17 @@ export function placeOf(seat: { area: { name: string } | null; person: { name: s
 
 /** The frame of the tree on a Home: a card the page scrolls past, the full screen a press away. */
 const FRAME = "relative flex h-[880px] max-h-[88dvh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
+// Its own page sits beside the side bar (30 Nov: the whole-screen cover hid it), filling the height.
+const PAGE = "relative flex h-[calc(100dvh-8.5rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#f6f7f9]";
 
 export function SalesTreePage({
   embedded = false,
+  inOrg = false,
   range,
 }: {
+  /** Inside HR's Org chart page (1 Dec: its chart is this tree): changed from here with "Edit
+   *  positions", every seat shown, no title or close of its own. */
+  inOrg?: boolean;
   /** On a lead's or head's Home (Aryan, 27 Nov: "the team's tree right here, who is in which area,
    *  who the MedReps are, zooming in and out as the CEO's chart"): their own boxes in a card, the
    *  Org chart look first; nothing to change from here. */
@@ -149,8 +156,7 @@ export function SalesTreePage({
   range?: { from: string; to: string };
 } = {}) {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const unit = embedded ? null : params.get("unit");
+  const unit = embedded || inOrg ? null : params.get("unit");
   const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">("chart");
   const look = embedded ? embeddedLook : params.get("look") === "chart" ? "chart" : "tree";
   const { from, to } = range ?? reportRange(params);
@@ -169,7 +175,7 @@ export function SalesTreePage({
   const [seeAll, setSeeAll] = useState<{ open: Set<string> | "all" | null; headsOnly: boolean } | null>(null);
   // The seats that don't sell (Finance, Dispatch, HR, IT…) are on the same tree: shown when asked,
   // and always while positions are edited, so everyone's place is set here (Aryan, 23 Nov).
-  const [everyone, setEveryone] = useState(!embedded && params.get("all") === "1");
+  const [everyone, setEveryone] = useState(inOrg || (!embedded && params.get("all") === "1"));
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -178,7 +184,9 @@ export function SalesTreePage({
   // under whom, and the whole software uses it"): the CEO and the Admin change it from a box's
   // panel, with the same windows as the Admin's Teams & people; every other screen reads it.
   const me = useMe().data;
-  const canChange = !embedded && (me?.role === "ceo" || me?.role === "admin");
+  // The chart is changed in one place, HR's Org chart (docs/PLAN.md 34); here the CEO and the Admin
+  // read it, and the Admin opens anyone's screen from a box.
+  const canChange = !embedded && me?.role === "hr";
   const org = useQuery({ queryKey: ["org"], queryFn: () => api<OrgTree>("/api/org"), enabled: canChange });
   const [pop, setPop] = useState<Pop | null>(null);
   // Changing is one button on top (Aryan, 20 Nov: "an Edit button; otherwise the normal data, no
@@ -193,16 +201,15 @@ export function SalesTreePage({
     orgStamp.current = org.dataUpdatedAt;
   }, [org.dataUpdatedAt, queries]);
 
-  // Esc closes the side panel, then the page (a window open on top closes itself).
+  // Esc closes the side panel (a window open on top closes itself).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || pop) return;
       if (picked) setPicked(null);
-      else if (!embedded) navigate(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picked, navigate, pop, embedded]);
+  }, [picked, pop]);
 
   if (!board.data || !tree)
     return embedded ? (
@@ -210,7 +217,7 @@ export function SalesTreePage({
         <PageState query={board} what="the team's tree" />
       </div>
     ) : (
-      <div className="fixed inset-0 z-50 grid place-items-center bg-[#f6f7f9]">
+      <div className={`${PAGE} grid place-items-center`}>
         <PageState query={board} what="the sales organisation" />
       </div>
     );
@@ -278,12 +285,12 @@ export function SalesTreePage({
   };
 
   return (
-    <div className={embedded ? FRAME : "fixed inset-0 z-50 flex flex-col bg-[#f6f7f9]"}>
+    <div className={embedded || inOrg ? FRAME : PAGE}>
       {/* The bar on top: what it is, find, open all, heads only, the zoom (in the canvas), the look. */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
           {/* On a Home the section above names it. */}
-          {!embedded && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
+          {!embedded && !inOrg && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
           <p className="text-[13px] text-slate-500">
             Who is under whom{editing ? ": press a box to change it, every screen follows" : ""} · {month} ·{" "}
             {pace < 1 ? `day ${dayOf} of ${data.days}` : "the whole month"} ·{" "}
@@ -346,7 +353,7 @@ export function SalesTreePage({
             ))}
           </div>
           {embedded ? (
-            // The same tree on the whole screen (Esc or the X brings the Home back).
+            // The same tree on its own page, beside the side bar.
             <Link
               to={`/company/sales${look === "chart" ? "?look=chart" : ""}`}
               title="Open on the whole screen"
@@ -368,15 +375,6 @@ export function SalesTreePage({
                 className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               >
                 <Maximize className="size-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Close"
-                title="Close (Esc)"
-                onClick={() => navigate(-1)}
-                className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              >
-                <X className="size-4" />
               </button>
             </>
           )}
@@ -569,7 +567,7 @@ function Canvas({
         {children}
       </div>
       <div ref={bar} className="pointer-events-none absolute top-4 right-4 left-4 flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto">
-        <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center rounded-xl border border-slate-200 bg-white">
           <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
             <Minus className="size-4" />
           </button>
@@ -578,7 +576,7 @@ function Canvas({
             <Plus className="size-4" />
           </button>
         </div>
-        <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+        <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           Fit
         </button>
         {seeAll && (
@@ -924,9 +922,11 @@ function Place({ node, all, change }: { node: Node; all: Node[]; change: { tree:
   // place says so.
   if (!change)
     return leadsNothing ? (
-      <p className="mt-4 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12.5px] text-amber-900">
-        Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.
-      </p>
+      <Notice
+        className="mt-4"
+        icon={TriangleAlert}
+        title={<>Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.</>}
+      />
     ) : null;
   return (
     <div className="mt-4 rounded-xl border border-slate-200 p-3.5">
@@ -939,10 +939,13 @@ function Place({ node, all, change }: { node: Node; all: Node[]; change: { tree:
         ))}
       </dl>
       {leadsNothing && (
-        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12.5px] text-amber-900">
-          Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree. Change the job
-          below if that is not meant.
-        </p>
+        <Notice
+          className="mt-2"
+          icon={TriangleAlert}
+          title={<>Has a {seat?.moduleLabel === "Head" ? "head's" : "team lead's"} screens but leads no team on the tree.</>}
+        >
+          Change the job below if that is not meant.
+        </Notice>
       )}
       {change && (
         <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">

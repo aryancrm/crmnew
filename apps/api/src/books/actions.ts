@@ -16,15 +16,16 @@ import { todayManila } from "../inventory/rules";
 import type { Role } from "../people/roles";
 import type { BirTaxInput, BookChoices, Me } from "../types";
 import { saveDocBirTaxMeta } from "../bir/doc-tax";
-import { accountNamed, LEDGER_ROLES, MONEY_LIKE, MONEY_TYPES } from "./accounts";
+import { accountNamed, LEDGER_WRITE_ROLES, MONEY_LIKE, MONEY_TYPES } from "./accounts";
 import { keepFile } from "../files/store";
 import { landedCosts } from "../purchases/landed";
 import { assertOpen } from "./write";
 import { freeStatementLine, guardReconciled } from "./bank";
 
-const PO_ROLES: Role[] = ["inventory", "admin"];
-const BILL_ROLES: Role[] = ["inventory", "finance", "admin"];
-const PAY_ROLES: Role[] = ["finance", "admin"];
+// Who writes (docs/PLAN.md 35): the desks whose work it is; the Admin only by acting through one.
+const PO_ROLES: Role[] = ["inventory"];
+const BILL_ROLES: Role[] = ["inventory", "finance"];
+const PAY_ROLES: Role[] = ["finance"];
 const READ_ROLES: Role[] = ["inventory", "management", "finance", "ceo", "admin"];
 
 const clean = (text?: string | null) => text?.trim() || null;
@@ -44,7 +45,20 @@ export async function nextNumber(tx: Runner, kind: string, prefix: string, width
 export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
   allow(me, READ_ROLES, "see the purchases");
   const [vendors, warehouses, medicines, accounts, modes, paidThrough, po, receive, payment, credit, receivedOrders] = await Promise.all([
-    rows<BookChoices["vendors"][number]>(db, sql`select id::int as id, name, currency, payment_terms as "paymentTerms" from supplier where active order by lower(name)`),
+    rows<BookChoices["vendors"][number]>(
+      db,
+      sql`select s.id::int as id, s.name, s.currency, s.payment_terms as "paymentTerms",
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+        from supplier s
+        left join lateral (
+          select t.atc_code, t.purchase_type, t.vat_kind
+          from book_doc d join book_doc_tax_meta t on t.doc_id = d.id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense')
+            and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
+          order by d.id desc limit 1
+        ) bt on true
+        where s.active order by lower(s.name)`,
+    ),
     rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
     rows<BookChoices["medicines"][number]>(
       db,
@@ -222,7 +236,86 @@ export type VendorInput = {
   country?: string | null;
   billingAddress?: string | null;
   shippingAddress?: string | null;
+  force?: boolean;
 };
+
+export type VendorDuplicateHit = {
+  id: number;
+  name: string;
+  company: string | null;
+  tin: string | null;
+  currency: string;
+  reason: "exact_name" | "same_tin" | "similar_name";
+  strong: boolean;
+};
+
+const STOP_WORDS = new Set(["AND", "THE", "OF", "FOR", "IN", "INC", "CORP", "CORPORATION", "LTD", "LIMITED", "CO", "COMPANY", "PHILS", "PHILIPPINES", "PHIL", "TRADING", "ENTERPRISES", "GROUP", "SERVICES"]);
+
+export function normVendorCore(raw?: string | null): string {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/\b(INC|CORP|CORPORATION|LTD|LIMITED|CO|COMPANY|PHILS|PHILIPPINES|PHIL|TRADING|ENTERPRISES)\b\.?/g, "")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function vendorWords(raw?: string | null): string[] {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+export async function findVendorDuplicates(
+  db: Database,
+  name: string,
+  tin?: string | null,
+  excludeId = 0,
+): Promise<VendorDuplicateHit[]> {
+  const trimmed = name.trim();
+  const targetCore = normVendorCore(trimmed);
+  const targetWords = vendorWords(trimmed);
+  const targetTin9 = String(tin ?? "").replace(/\D/g, "").slice(0, 9);
+  if (!trimmed && targetTin9.length < 9) return [];
+
+  const all = await rows<{ id: number; name: string; company: string | null; tin: string | null; currency: string }>(
+    db,
+    sql`select id::int as id, name, company_name as company, tin, currency from supplier where id <> ${excludeId} order by name`,
+  );
+
+  const hits: VendorDuplicateHit[] = [];
+  for (const s of all) {
+    if (trimmed && s.name.toLowerCase() === trimmed.toLowerCase()) {
+      hits.push({ ...s, reason: "exact_name", strong: true });
+      continue;
+    }
+    const sTin9 = String(s.tin ?? "").replace(/\D/g, "").slice(0, 9);
+    if (targetTin9.length === 9 && sTin9 === targetTin9) {
+      hits.push({ ...s, reason: "same_tin", strong: true });
+      continue;
+    }
+    const sCore = normVendorCore(s.name);
+    const cCore = normVendorCore(s.company);
+    if (targetCore.length >= 4 && ((sCore && sCore === targetCore) || (cCore && cCore === targetCore))) {
+      hits.push({ ...s, reason: "similar_name", strong: true });
+      continue;
+    }
+    // Soft check for partial brand containment or multi-word overlap (shown as UI warning, not hard-blocked).
+    const sWords = vendorWords(s.name);
+    const shared = targetWords.filter((w) => sWords.includes(w));
+    const singleBrandMatch =
+      (targetCore.length >= 4 && sCore.length >= 4 && (sCore.startsWith(targetCore) || targetCore.startsWith(sCore)) && Math.min(targetWords.length, sWords.length) === 1);
+    if (shared.length >= 2 || singleBrandMatch) {
+      hits.push({ ...s, reason: "similar_name", strong: false });
+    }
+  }
+  return hits;
+}
+
+export async function checkVendorDuplicates(db: Database, me: Me, name: string, tin?: string | null) {
+  allow(me, READ_ROLES, "check vendors");
+  return findVendorDuplicates(db, name, tin);
+}
 
 export async function saveVendor(db: Database, me: Me, id: number | null, input: VendorInput): Promise<{ id: number }> {
   allow(me, BILL_ROLES, "add or change a vendor");
@@ -230,6 +323,17 @@ export async function saveVendor(db: Database, me: Me, id: number | null, input:
   if (!name) throw new Refusal(400, "invalid", "Type the vendor's name.", "name");
   const [twin] = await rows<{ id: number }>(db, sql`select id::int as id from supplier where lower(name) = lower(${name}) and id <> ${id ?? 0}`);
   if (twin) throw new Refusal(409, "duplicate", "A vendor with this name is already on the list.", "name");
+  if (!id && !input.force) {
+    const dups = await findVendorDuplicates(db, name, input.tin, 0);
+    const blocker = dups.find((d) => d.strong);
+    if (blocker) {
+      const msg =
+        blocker.reason === "same_tin"
+          ? `TIN already belongs to existing vendor "${blocker.name}". Select it instead or confirm this is a separate vendor.`
+          : `Possible duplicate vendor: "${blocker.name}" is already on the list. Select it instead or confirm this is separate.`;
+      throw new Refusal(409, "duplicate", msg, blocker.reason === "same_tin" ? "tin" : "name");
+    }
+  }
   const currency = (clean(input.currency) ?? "PHP").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Refusal(400, "invalid", "Pick the currency.", "currency");
   const values = sql`${name}, ${clean(input.company)}, ${clean(input.email)}, ${clean(input.phone)}, ${clean(input.mobile)}, ${clean(input.website)}, ${currency},
@@ -881,7 +985,7 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
     const ledgerKinds = ["expense", "journal", "transfer_fund", "deposit", "refund"];
     if (!doc || ![...["bill", "vendor_payment", "vendor_credit", "customer_payment", "credit_note"], ...ledgerKinds].includes(doc.kind))
       throw new Refusal(404, "not_found", "That document is not voided here.");
-    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_ROLES : PAY_ROLES, "void it");
+    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_WRITE_ROLES : PAY_ROLES, "void it");
     if (doc.status === "void") throw new Refusal(409, "void", "It is already void.");
     await assertOpen(tx, doc.kind, doc.date);
     await guardReconciled(tx, id);

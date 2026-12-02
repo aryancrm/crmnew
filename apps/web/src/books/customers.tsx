@@ -11,7 +11,7 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { kindInfo, statusClass, statusText, zDate, zMoney } from "./kinds";
 import { Pager, ViewMenu } from "./list";
 
@@ -57,16 +57,16 @@ export function CustomersPage() {
   const sort = params.get("sort") ?? "name";
   const dir = params.get("dir") ?? "asc";
   const header = (
-    <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-[#ebeaf2] px-5">
+    <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-slate-200 px-5">
       <ViewMenu views={data?.views ?? []} view={data?.view ?? "all"} plural="Customers" labelOf={(key) => VIEW_LABEL[key] ?? key} onPick={(key) => set({ view: key === "all" ? null : key, page: null })} />
-      <Link to="/customers?new=1" title="Opens the CRM" className="flex h-[32px] items-center gap-1 rounded-[5px] bg-[#408dfb] px-2.5 text-white hover:bg-[#2f7ef0]">
+      <Link to="/customers?new=1" title="Opens the CRM" className="flex h-[32px] items-center gap-1 rounded-lg bg-brand px-2.5 text-white hover:bg-brand-dark">
         <Plus size={15} aria-hidden="true" /> New <LeavesArrow app="the CRM" />
       </Link>
     </div>
   );
   const sortable = (key: string, text: string, right?: boolean) => (
-    <th className={`px-2 py-3 text-[11px] font-normal whitespace-nowrap text-[#6c718a] uppercase ${right ? "text-right" : "text-left"}`}>
-      <button type="button" onClick={() => set({ sort: key, dir: sort === key && dir === "asc" ? "desc" : "asc", page: null })} className="inline-flex items-center gap-1 uppercase hover:text-[#212529]">
+    <th className={`px-2 py-3 text-[11px] font-normal whitespace-nowrap text-slate-500 uppercase ${right ? "text-right" : "text-left"}`}>
+      <button type="button" onClick={() => set({ sort: key, dir: sort === key && dir === "asc" ? "desc" : "asc", page: null })} className="inline-flex items-center gap-1 uppercase hover:text-slate-900">
         {text}
         {sort === key && (dir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
       </button>
@@ -76,14 +76,14 @@ export function CustomersPage() {
   if (id)
     return (
       <div className="flex h-full">
-        <aside className="hidden w-[340px] shrink-0 flex-col border-r border-[#ebeaf2] lg:flex">
+        <aside className="hidden w-[340px] shrink-0 flex-col border-r border-slate-200 lg:flex">
           {header}
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {(data?.rows ?? []).map((row) => (
               <li key={row.id}>
-                <Link to={`/books/customers/${row.id}${search}`} className={`block border-b border-[#ebeaf2] px-4 py-2.5 hover:bg-[#f1f1fa] ${String(row.id) === id ? "bg-[#f1f1fa]" : ""}`}>
+                <Link to={`/books/customers/${row.id}${search}`} className={`block border-b border-slate-200 px-4 py-2.5 hover:bg-slate-100 ${String(row.id) === id ? "bg-slate-100" : ""}`}>
                   <div className="truncate font-medium">{row.name}</div>
-                  <div className="text-[12px] text-[#6c718a]">
+                  <div className="text-[12px] text-slate-500">
                     {KIND_WORD[row.kind]} · {zMoney(row.receivables)}
                   </div>
                 </Link>
@@ -103,23 +103,23 @@ export function CustomersPage() {
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-white">
-            <tr className="border-b border-[#ebeaf2]">
+            <tr className="border-b border-slate-200">
               <th className="w-10" />
               {sortable("name", "Name")}
-              <th className="px-2 py-3 text-left text-[11px] font-normal text-[#6c718a] uppercase">Company Name</th>
-              <th className="px-2 py-3 text-left text-[11px] font-normal text-[#6c718a] uppercase">Email</th>
-              <th className="px-2 py-3 text-left text-[11px] font-normal text-[#6c718a] uppercase">Work Phone</th>
+              <th className="px-2 py-3 text-left text-[11px] font-normal text-slate-500 uppercase">Company Name</th>
+              <th className="px-2 py-3 text-left text-[11px] font-normal text-slate-500 uppercase">Email</th>
+              <th className="px-2 py-3 text-left text-[11px] font-normal text-slate-500 uppercase">Work Phone</th>
               {sortable("city", "City")}
               {sortable("receivables", "Receivables", true)}
             </tr>
           </thead>
           <tbody>
             {(data?.rows ?? []).map((row) => (
-              <tr key={row.id} onClick={() => navigate(`/books/customers/${row.id}${search}`)} className="cursor-pointer border-b border-[#ebeaf2] hover:bg-[#f9f9fb]">
+              <tr key={row.id} onClick={() => navigate(`/books/customers/${row.id}${search}`)} className="cursor-pointer border-b border-slate-200 hover:bg-slate-50">
                 <td />
                 <td className="px-2 py-2.5">
-                  <span className="font-medium text-[#1c5bd9]">{row.name}</span>
-                  {data?.view === "all" && <span className="ml-2 rounded bg-[#ededf7] px-1.5 text-[11px] text-[#6c718a]">{KIND_WORD[row.kind]}</span>}
+                  <span className="font-medium text-brand-dark">{row.name}</span>
+                  {data?.view === "all" && <span className="ml-2 rounded bg-slate-100 px-1.5 text-[11px] text-slate-500">{KIND_WORD[row.kind]}</span>}
                 </td>
                 <td className="px-2 py-2.5">{row.company ?? ""}</td>
                 <td className="px-2 py-2.5">{row.email ?? ""}</td>
@@ -146,7 +146,7 @@ const zohoAddress = (fields: Record<string, unknown>, side: "Billing" | "Shippin
 const Item = ({ label, children }: { label: string; children: ReactNode }) =>
   children === null || children === undefined || children === "" ? null : (
     <>
-      <dt className="text-[#6c718a]">{label}</dt>
+      <dt className="text-slate-500">{label}</dt>
       <dd className="break-words">{children}</dd>
     </>
   );
@@ -155,27 +155,27 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
   const query = useQuery({ queryKey: ["books", "customer", id], queryFn: () => api<BookCustomer>(`/api/books/customers/${id}`) });
   const [tab, setTab] = useState<"overview" | "transactions">("overview");
   const c = query.data;
-  if (!c) return <p className="p-6 text-[#6c718a]">{query.isError ? query.error.message : "Loading…"}</p>;
+  if (!c) return <p className="p-6 text-slate-500">{query.isError ? query.error.message : "Loading…"}</p>;
   const terms = c.paymentTerms === "days" ? `${c.paymentDays} days` : c.paymentTerms === "cod" ? "Cash on delivery" : "Paid in advance";
   const zoho = Object.entries(c.zohoFields).filter(([key, value]) => !(/ ID$/.test(key) && !key.startsWith("CF.")) && !/^(0+(\.0+)?|false)$/i.test(String(value)));
   return (
     <div>
-      <div className="sticky top-0 z-10 flex h-[60px] items-center justify-between border-b border-[#ebeaf2] bg-white px-5">
+      <div className="sticky top-0 z-10 flex h-[60px] items-center justify-between border-b border-slate-200 bg-white px-5">
         <h1 className="text-[20px] font-medium">
-          {c.name} <span className="ml-2 rounded bg-[#ededf7] px-2 py-0.5 align-middle text-[12px] font-normal text-[#6c718a]">{KIND_WORD[c.kind]}</span>
+          {c.name} <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 align-middle text-[12px] font-normal text-slate-500">{KIND_WORD[c.kind]}</span>
         </h1>
         <div className="flex items-center gap-3">
-          <Link to={`/customers/${c.id}`} className="text-[#1c5bd9]">
+          <Link to={`/customers/${c.id}`} className="text-brand-dark">
             Open in the CRM ↗
           </Link>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-[#f76831] hover:bg-[#f1f1fa]">
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-warn hover:bg-slate-100">
             <X size={18} />
           </button>
         </div>
       </div>
-      <div className="flex gap-6 border-b border-[#ebeaf2] px-5">
+      <div className="flex gap-6 border-b border-slate-200 px-5">
         {(["overview", "transactions"] as const).map((key) => (
-          <button key={key} type="button" onClick={() => setTab(key)} className={`py-2.5 capitalize ${tab === key ? "border-b-2 border-[#408dfb] font-medium text-[#212529]" : "text-[#6c718a]"}`}>
+          <button key={key} type="button" onClick={() => setTab(key)} className={`py-2.5 capitalize ${tab === key ? "border-b-2 border-brand font-medium text-slate-900" : "text-slate-500"}`}>
             {key}
           </button>
         ))}
@@ -185,26 +185,26 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
           <div className="space-y-4">
             <div>
               <div className="font-medium">{c.company ?? c.name}</div>
-              {c.email && <div className="text-[#4b4f63]">{c.email}</div>}
-              {c.phone && <div className="text-[#4b4f63]">{c.phone}</div>}
-              {(c.address || zohoAddress(c.zohoFields, "Billing")) && <div className="mt-1 whitespace-pre-wrap text-[#4b4f63]">{c.address || zohoAddress(c.zohoFields, "Billing")}</div>}
+              {c.email && <div className="text-slate-700">{c.email}</div>}
+              {c.phone && <div className="text-slate-700">{c.phone}</div>}
+              {(c.address || zohoAddress(c.zohoFields, "Billing")) && <div className="mt-1 whitespace-pre-wrap text-slate-700">{c.address || zohoAddress(c.zohoFields, "Billing")}</div>}
               {zohoAddress(c.zohoFields, "Shipping") && zohoAddress(c.zohoFields, "Shipping") !== zohoAddress(c.zohoFields, "Billing") && (
                 <div className="mt-2">
-                  <div className="text-[11px] text-[#6c718a] uppercase">Shipping Address</div>
-                  <div className="whitespace-pre-wrap text-[#4b4f63]">{zohoAddress(c.zohoFields, "Shipping")}</div>
+                  <div className="text-[11px] text-slate-500 uppercase">Shipping Address</div>
+                  <div className="whitespace-pre-wrap text-slate-700">{zohoAddress(c.zohoFields, "Shipping")}</div>
                 </div>
               )}
-              {c.city && <div className="text-[#4b4f63]">{c.city}</div>}
+              {c.city && <div className="text-slate-700">{c.city}</div>}
             </div>
             <div>
-              <div className="mb-1 text-[11px] text-[#6c718a] uppercase">About this {KIND_WORD[c.kind]?.toLowerCase()}</div>
+              <div className="mb-1 text-[11px] text-slate-500 uppercase">About this {KIND_WORD[c.kind]?.toLowerCase()}</div>
               <dl className="grid grid-cols-[9rem_1fr] gap-y-1">
                 <Item label="Customer code">{c.code}</Item>
                 {c.kind === "doctor" && <Item label="Specialty">{c.specialty}</Item>}
                 {c.kind === "doctor" && <Item label="PRC licence">{c.licenceNo}</Item>}
                 {c.kind === "doctor" && c.worksAt && (
                   <Item label="Hospital">
-                    <Link to={`/books/customers/${c.worksAt.id}`} className="text-[#1c5bd9]">
+                    <Link to={`/books/customers/${c.worksAt.id}`} className="text-brand-dark">
                       {c.worksAt.name}
                     </Link>
                   </Item>
@@ -221,12 +221,12 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
             </div>
             {c.patient && Object.keys(c.patient).length > 0 && (
               <div>
-                <div className="mb-1 text-[11px] text-[#6c718a] uppercase">From their latest order</div>
+                <div className="mb-1 text-[11px] text-slate-500 uppercase">From their latest order</div>
                 <dl className="grid grid-cols-[9rem_1fr] gap-y-1">
                   {Object.entries(c.patient).map(([label, value]) => (
                     <Item key={label} label={label}>
                       {/^https?:\/\//.test(value) ? (
-                        <a href={value} target="_blank" rel="noreferrer" className="text-[#1c5bd9]">
+                        <a href={value} target="_blank" rel="noreferrer" className="text-brand-dark">
                           Open
                         </a>
                       ) : (
@@ -239,29 +239,29 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
             )}
             {c.doctors.length > 0 && (
               <div>
-                <div className="mb-1 text-[11px] text-[#6c718a] uppercase">Doctors here ({c.doctors.length})</div>
+                <div className="mb-1 text-[11px] text-slate-500 uppercase">Doctors here ({c.doctors.length})</div>
                 {c.doctors.map((d) => (
-                  <Link key={d.id} to={`/books/customers/${d.id}`} className="block py-0.5 text-[#1c5bd9]">
+                  <Link key={d.id} to={`/books/customers/${d.id}`} className="block py-0.5 text-brand-dark">
                     {d.name}
-                    {d.specialty ? <span className="text-[#6c718a]"> · {d.specialty}</span> : null}
+                    {d.specialty ? <span className="text-slate-500"> · {d.specialty}</span> : null}
                   </Link>
                 ))}
               </div>
             )}
             {c.people.length > 0 && (
               <div>
-                <div className="mb-1 text-[11px] text-[#6c718a] uppercase">Contact Persons ({c.people.length})</div>
+                <div className="mb-1 text-[11px] text-slate-500 uppercase">Contact Persons ({c.people.length})</div>
                 {c.people.map((p) => (
-                  <div key={p.id} className="border-b border-[#f2f2f7] py-1.5">
+                  <div key={p.id} className="border-b border-slate-100 py-1.5">
                     <div className="font-medium">{p.name}</div>
-                    <div className="text-[12px] text-[#6c718a]">{[p.designation, p.email, p.phone ?? p.mobile].filter(Boolean).join(" · ")}</div>
+                    <div className="text-[12px] text-slate-500">{[p.designation, p.email, p.phone ?? p.mobile].filter(Boolean).join(" · ")}</div>
                   </div>
                 ))}
               </div>
             )}
             {zoho.length > 0 && (
               <details>
-                <summary className="cursor-pointer text-[11px] text-[#6c718a] uppercase">Everything Zoho kept ({zoho.length})</summary>
+                <summary className="cursor-pointer text-[11px] text-slate-500 uppercase">Everything Zoho kept ({zoho.length})</summary>
                 <dl className="mt-1 grid grid-cols-[9rem_1fr] gap-y-1">
                   {zoho.map(([key, value]) => (
                     <Item key={key} label={key.replace(/^CF\./, "")}>
@@ -273,33 +273,33 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
             )}
           </div>
           <div className="space-y-4">
-            <div className="rounded-md border border-[#ebeaf2]">
-              <div className="border-b border-[#ebeaf2] px-4 py-2 font-medium">Receivables</div>
+            <div className="rounded-md border border-slate-200">
+              <div className="border-b border-slate-200 px-4 py-2 font-medium">Receivables</div>
               <div className="grid grid-cols-2 gap-4 px-4 py-3">
                 <div>
-                  <div className="text-[#6c718a]">Outstanding Receivables</div>
+                  <div className="text-slate-500">Outstanding Receivables</div>
                   <div className="text-[15px] font-semibold">{zMoney(c.receivables)}</div>
                 </div>
                 <div>
-                  <div className="text-[#6c718a]">Unused Credits</div>
+                  <div className="text-slate-500">Unused Credits</div>
                   <div className="text-[15px] font-semibold">{zMoney(c.credits)}</div>
                 </div>
               </div>
             </div>
-            <div className="rounded-md border border-[#ebeaf2]">
-              <div className="border-b border-[#ebeaf2] px-4 py-2 font-medium">With this customer</div>
-              <ul className="divide-y divide-[#f2f2f7]">
+            <div className="rounded-md border border-slate-200">
+              <div className="border-b border-slate-200 px-4 py-2 font-medium">With this customer</div>
+              <ul className="divide-y divide-slate-100">
                 {c.counts.map((n, i) => (
                   <li key={`${n.kind}${i}`} className="flex justify-between px-4 py-2">
                     <span>
-                      {COUNT_LABEL[n.kind] ?? n.kind} <span className="text-[#6c718a]">({n.count})</span>
+                      {COUNT_LABEL[n.kind] ?? n.kind} <span className="text-slate-500">({n.count})</span>
                     </span>
                     <span>{zMoney(n.total)}</span>
                   </li>
                 ))}
                 {!c.counts.length && (
                   <li>
-                    <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing yet.">
+                    <EmptyState small title="Nothing yet.">
                       Sales orders, invoices, payments, returns and credit notes with this customer show here.
                     </EmptyState>
                   </li>
@@ -311,7 +311,7 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
       ) : (
         <table className="w-full border-collapse">
           <thead>
-            <tr className="border-b border-[#ebeaf2] text-[11px] text-[#6c718a] uppercase">
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase">
               <th className="px-5 py-2.5 text-left font-normal">Date</th>
               <th className="px-2 py-2.5 text-left font-normal">Type</th>
               <th className="px-2 py-2.5 text-left font-normal">Number</th>
@@ -324,15 +324,15 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
             {c.recent.map((doc) => {
               const info = kindInfo(doc.kind);
               return (
-                <tr key={`${doc.kind}${doc.id}`} className="border-b border-[#f2f2f7]">
+                <tr key={`${doc.kind}${doc.id}`} className="border-b border-slate-100">
                   <td className="px-5 py-2">{zDate(doc.date)}</td>
                   <td className="px-2 py-2">
                     {info?.one ?? doc.kind}
-                    {doc.id < 0 && <span className="ml-1 text-[11px] text-[#6c718a]">(CRM)</span>}
+                    {doc.id < 0 && <span className="ml-1 text-[11px] text-slate-500">(CRM)</span>}
                   </td>
                   <td className="px-2 py-2">
                     {info ? (
-                      <Link to={`/books/${info.path}/${doc.id}`} className="text-[#1c5bd9]">
+                      <Link to={`/books/${info.path}/${doc.id}`} className="text-brand-dark">
                         {doc.number}
                       </Link>
                     ) : (

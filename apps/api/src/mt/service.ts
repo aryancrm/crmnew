@@ -133,7 +133,7 @@ export async function saveListing(
   me: Me,
   input: { customerId: number; medicineId: number; branches: number; listed: boolean; note?: string | null },
 ): Promise<void> {
-  if (!mtPerson(me) && me.role !== "admin") throw new Refusal(403, "not_allowed", "Modern Trade keeps the chains' listings.");
+  if (!mtPerson(me)) throw new Refusal(403, "not_allowed", "Modern Trade keeps the chains' listings.");
   await db.execute(
     sql`insert into mt_listing (customer_id, medicine_id, branches, listed, note, added_by)
       values (${input.customerId}, ${input.medicineId}, ${input.branches}, ${input.listed}, ${input.note?.trim() || null}, ${me.id})`,

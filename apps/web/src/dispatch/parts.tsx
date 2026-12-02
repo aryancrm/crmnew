@@ -1,7 +1,7 @@
 // What Dispatch's screens share: the dialogs that pack (batch by batch, nearest expiry first),
 // ship, mark delivered, say a parcel came back, and add a tracking number.
 
-import type { OrderDetail, PackPlan } from "@2mg/api/types";
+import type { OrderDetail, PackPlan, ShipAddress } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Plus, Snowflake, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -9,6 +9,7 @@ import { ApiFailure, api } from "../api";
 import { AmountField, asTyped, centavos, todayManila } from "../finance/parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { Button, count, Dialog, Field, INPUT, inPacks, peso, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 /** Why a courier's parcel has no tracking number yet (the hub's "Not ready yet"). */
 export const TRACKING_WAITS = [
@@ -26,7 +27,16 @@ export const DISPATCH_HOLDS = [
 ];
 
 /** Where it goes, as the parcel's slip must say: checked before it leaves. */
-export function DeliverTo({ order, cold }: { order: OrderDetail["order"]; cold: boolean }) {
+export function DeliverTo({
+  order,
+  cold,
+  hideAddress = false,
+}: {
+  order: OrderDetail["order"];
+  cold: boolean;
+  /** The Ship window types the address in its own field, under this box. */
+  hideAddress?: boolean;
+}) {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[13px]">
       <div className="text-xs font-semibold tracking-wide text-ink-2 uppercase">Deliver to</div>
@@ -34,8 +44,14 @@ export function DeliverTo({ order, cold }: { order: OrderDetail["order"]; cold: 
       {order.receiver && order.receiver !== order.customer && (
         <div className="text-ink-2">{order.customer}</div>
       )}
-      <div>{order.deliveryAddress ?? "No delivery address on the order"}</div>
-      {order.receiverPhone && <div className="tabular-nums">{order.receiverPhone}</div>}
+      {!hideAddress && <div>{order.deliveryAddress ?? "No delivery address on the order"}</div>}
+      {/* The phone the slip is checked against (1 Dec, the order walk: the Ship window asked to match the
+          phone and showed none): the receiver's, else the customer's on file; said when there is none. */}
+      {order.receiverPhone || order.customerPhone ? (
+        <div className="tabular-nums">{order.receiverPhone || order.customerPhone}</div>
+      ) : (
+        <div className="text-amber-800">No phone on the order or the customer's file: call the MedRep for one.</div>
+      )}
       {cold && (
         <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">
           <Snowflake size={12} aria-hidden="true" /> Keep cold: styro box with ice packs
@@ -248,12 +264,9 @@ export function PackDialog({
             expires first is filled in; change it if the customer needs a longer expiry.
           </div>
           {cold.length > 0 && (
-            <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[13px] text-sky-900">
-              <Snowflake size={16} aria-hidden="true" />
-              <span>
-                <b>Keep cold:</b> {cold.join(", ")} — into a styro box with ice packs.
-              </span>
-            </div>
+            <Notice icon={Snowflake} title="Keep cold">
+              {cold.join(", ")} — into a styro box with ice packs.
+            </Notice>
           )}
           {data.lines.map((line, index) => {
             const rows = picks[line.itemId] ?? [];
@@ -263,7 +276,11 @@ export function PackDialog({
             return (
               <div key={line.itemId} className="rounded-xl border border-line-soft p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-semibold">{line.medicine}</div>
+                  {/* A free line is named so, beside its paid line of the same medicine (29 Nov, R5). */}
+                  <div className="font-semibold">
+                    {line.medicine}
+                    {line.free && <span className="ml-1.5 text-[12px] font-semibold text-emerald-700">free</span>}
+                  </div>
                   <div
                     className={`text-[13px] tabular-nums ${picked === line.qty ? "text-good" : "text-amber-800"}`}
                   >
@@ -406,9 +423,17 @@ export function ShipDialog({
     queryKey: ["orders", "one", orderId],
     queryFn: () => api<OrderDetail>(`/api/orders/${orderId}`),
   });
-  // No address on the order: a courier can't take it (our rider and a pick-up here still can).
-  const courierWithoutAddress =
-    method === "courier" && Boolean(detail.data) && !detail.data?.order.deliveryAddress?.trim();
+  // Where it goes (29 Nov, Aryan: "our own rider needs an address too; it fills itself from what was
+  // given before, and Dispatch can edit it"): the order's address, else the customer's last on file;
+  // Dispatch may change it here, even after the invoice (saved on the order, with a timeline line).
+  const startAddress = useQuery({
+    queryKey: ["dispatch", "address", orderId],
+    queryFn: () => api<ShipAddress>(`/api/dispatch/orders/${orderId}/address`),
+  });
+  const [address, setAddress] = useState<string | null>(null);
+  const typedAddress = address ?? startAddress.data?.address ?? "";
+  // A courier and our rider both need it; only "Picked up here" needs none.
+  const withoutAddress = method !== "pickup" && Boolean(startAddress.data) && !typedAddress.trim();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -426,6 +451,7 @@ export function ShipDialog({
             trackingWait: tracking.trim() ? null : wait === "Other" ? waitOther : wait,
             rider,
             addressChecked: checked,
+            address: typedAddress.trim() || null,
           });
     if (done) onClose();
   }
@@ -542,13 +568,35 @@ export function ShipDialog({
             <DeliverTo
               order={detail.data.order}
               cold={detail.data.items.some((item) => item.cold)}
+              hideAddress
             />
-            {/* A courier needs the address it takes the parcel to (29 Nov, the full check: 2MG-500035
-                went by LBC with "No delivery address on the order"); the server refuses it too. */}
-            {courierWithoutAddress && (
+            <Field
+              label={
+                startAddress.data?.from === "last_order"
+                  ? "Delivery address (from their last order: check it)"
+                  : startAddress.data?.from === "customer"
+                    ? "Delivery address (from their file: check it)"
+                    : "Delivery address"
+              }
+              error={work.at("address")}
+            >
+              {(field) => (
+                <textarea
+                  {...field}
+                  rows={2}
+                  className={INPUT}
+                  value={typedAddress}
+                  onChange={(event) => setAddress(event.target.value)}
+                  placeholder="House no., street, barangay, city"
+                />
+              )}
+            </Field>
+            {/* A courier and our rider need the address they take the parcel to (29 Nov); the server
+                refuses it too. */}
+            {withoutAddress && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">
-                <b>A courier needs the delivery address</b>, and this order has none. Hold it (Address or
-                receiver problem) for the address to be put on, or hand it over here (Picked up here).
+                <b>Type where it goes</b>: {method === "courier" ? "a courier" : "our rider"} needs the delivery address.
+                Or hand it over here (Picked up here).
               </div>
             )}
             <label className="flex items-start gap-2 text-[13px]">
@@ -603,6 +651,7 @@ export function ShipDialog({
             "tracking",
             "trackingWait",
             "addressChecked",
+            "address",
             "rider",
             "receivedBy",
             "deliveredOn",
@@ -613,7 +662,7 @@ export function ShipDialog({
           <Button onClick={onClose} disabled={work.busy}>
             Close
           </Button>
-          <Button type="submit" variant="primary" disabled={work.busy || receipt.busy || courierWithoutAddress}>
+          <Button type="submit" variant="primary" disabled={work.busy || receipt.busy || withoutAddress}>
             {receipt.busy
               ? "Uploading photo…"
               : work.busy

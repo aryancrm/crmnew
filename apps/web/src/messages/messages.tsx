@@ -18,7 +18,8 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { Button, Dialog, PageState, Problem, useAction } from "../ui";
 import { type UpdatesBox, UpdatesList, unreadIn, useUpdates } from "../updates";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 
 const FIELD =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 focus:outline-none";
@@ -109,12 +110,13 @@ export function MessagesPage() {
         className={`flex w-full flex-col border-r border-slate-200 bg-white md:w-80 md:shrink-0 lg:w-96 ${id ? "hidden md:flex" : "flex"}`}
       >
         <div className="flex items-center justify-between gap-2 px-4 pt-4">
-          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">Messages</h1>
-          <Button small variant="primary" onClick={() => setWriting(true)}>
+          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">Messages</h1>
+          <Button small variant="primary" className="rounded-md!" onClick={() => setWriting(true)}>
             <PenSquare className="size-4" /> New
           </Button>
         </div>
-        <div className="mx-4 mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+        {/* In the look of our tabs (ui.tsx Tabs, Aryan, 28 Nov). */}
+        <div role="tablist" className="mx-4 mt-3 grid grid-cols-3 gap-0.5 rounded-lg bg-slate-100 p-1">
           {BOXES.map((one) => {
             const count =
               one.key === "chats"
@@ -128,16 +130,18 @@ export function MessagesPage() {
                   if (id) navigate(one.key === "chats" ? "/messages" : `/messages?box=${one.key}`);
                   else setParams(one.key === "chats" ? {} : { box: one.key });
                 }}
-                className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                role="tab"
+                aria-selected={box === one.key}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
                   box === one.key
-                    ? "bg-white text-emerald-800 shadow-sm"
+                    ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 {one.label}
                 {count > 0 && (
                   <span
-                    className={`rounded-full px-1.5 text-[10px] tabular-nums ${one.key === "important" ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-800"}`}
+                    className={`inline-grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold text-slate-900 tabular-nums ${box === one.key ? "bg-slate-100" : "bg-white"}`}
                   >
                     {count}
                   </span>
@@ -177,7 +181,7 @@ export function MessagesPage() {
                   {list.data.threads.length ? (
                     <NoResults size={72} title="Nothing here.">Try another filter, or clear the search.</NoResults>
                   ) : (
-                    <EmptyState art={<NoInvoicesArt size={72} />} title="No message yet.">
+                    <EmptyState small title="No message yet.">
                       Write the first one with New.
                     </EmptyState>
                   )}
@@ -356,7 +360,7 @@ function ThreadView({ id }: { id: string }) {
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <div className="mx-auto flex max-w-3xl flex-col gap-2">
+        <div className="mx-auto flex max-w-screen-2xl flex-col gap-2">
           {data.messages.map((message, n) => {
             const before = data.messages[n - 1];
             const first = !before || before.byId !== message.byId;
@@ -364,7 +368,7 @@ function ThreadView({ id }: { id: string }) {
               return (
                 <article
                   key={message.id}
-                  className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm"
+                  className="rounded-2xl border border-amber-200 bg-white p-4"
                 >
                   <div className="mb-1 flex items-center gap-2 text-xs text-amber-800">
                     <Megaphone className="size-3.5" /> {message.by} · {when(message.at)}
@@ -408,7 +412,7 @@ function ThreadView({ id }: { id: string }) {
           onSubmit={submit}
           className="border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
-          <div className="mx-auto flex max-w-3xl items-end gap-2">
+          <div className="mx-auto flex max-w-screen-2xl items-end gap-2">
             <textarea
               value={text}
               onChange={(event) => setText(event.target.value)}
@@ -610,9 +614,7 @@ function NewMessage({
             </div>
           )}
           {to === "everyone" && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-              Everyone in the company gets it, on Messages and on their bell.
-            </p>
+            <Notice icon={Megaphone} title="Everyone in the company gets it, on Messages and on their bell." />
           )}
           {mayAnnounce && (
             <label className="flex items-start gap-2 text-sm text-slate-700">

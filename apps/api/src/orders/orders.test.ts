@@ -5,6 +5,7 @@ import { countQueries, type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
+import { seedPapRep } from "./seed-team";
 import { shelfBack, shelfUp, ticked } from "../testing/approve";
 import type {
   Catalogue,
@@ -65,6 +66,13 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
+  // A PAP MedRep (Paula), who writes the letters, and a second person in Management (Mila), who takes
+  // an order over (the Admin does neither as itself, PLAN 35).
+  expect(await seedPapRep(db, PASSWORD)).toBe(true);
+  await db.execute(
+    sql`insert into person (name, email, role, title, password_hash)
+      select 'Mila', 'mila@2mg.test', 'management', 'Operations management', password_hash from person where email = 'sarla@2mg.test'`,
+  );
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of [
     "ryan",
@@ -76,6 +84,8 @@ beforeAll(async () => {
     "naresh",
     "marco",
     "admin",
+    "paula",
+    "mila",
   ]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
@@ -134,9 +144,9 @@ describe("placing an order", () => {
     expect(detail.stages[0]).toMatchObject({ key: "created" });
     expect(detail.stages[0]?.at).not.toBeNull();
     expect(detail.stages[1]?.at).toBeNull();
-    // The customer pays in advance and no proof is attached yet: Management is told; and it
-    // reads the MedRep's note.
-    expect(detail.findings.map((finding) => finding.kind)).toEqual(["note", "papers"]);
+    // The customer pays in advance and no proof is attached yet: Management is told. The customer
+    // remarks are on the order as written, no finding (29 Nov, R5).
+    expect(detail.findings.map((finding) => finding.kind)).toEqual(["papers"]);
     // Ryan may not approve his own order; Management may.
     expect(detail.can.approve).toBe(false);
     expect((await order("sarla", made.body.id)).can).toMatchObject({
@@ -208,12 +218,16 @@ describe("placing an order", () => {
     ).toBe(400);
   });
 
-  it("Management places no orders (19 Nov); the Admin's own order waits for Management too (22 Nov)", async () => {
-    // Management checks and approves orders; it doesn't raise them (Aryan, 19 Nov).
+  it("Management and the Admin place no orders (19 Nov; PLAN 35); a lead's order for his MedRep waits for Management", async () => {
+    // Management checks and approves orders; it doesn't raise them (Aryan, 19 Nov). The Admin places
+    // one only by acting through a seller's account (PLAN 35).
     expect((await post("sarla", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
-    const made = await place("admin", { customerId: hospital, items: [line()] });
+    expect((await post("admin", "/api/orders", { customerId: hospital, items: [line()] })).status).toBe(403);
+    const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
+    const made = await place("daniel", { customerId: hospital, items: [line()], medrepId: ryan?.id });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
     const detail = await order("sarla", made.body.id);
-    expect(detail.order).toMatchObject({ status: "pending_approval", raisedBy: "Admin", medrep: "Ryan" });
+    expect(detail.order).toMatchObject({ status: "pending_approval", raisedBy: "Daniel", medrep: "Ryan" });
     expect((await queue("sarla")).some((row) => row.id === made.body.id)).toBe(true);
   });
 
@@ -308,28 +322,37 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
 });
 
 describe("a guarantee letter's amount (Aryan, 19 Nov; only PAP writes it, 29 Nov)", () => {
-  it("is written when the letter is in, by PAP (here the Admin); the order's MedRep sees it", async () => {
+  it("is written when the letter is in, by PAP, never the Admin as itself (PLAN 35); the order's MedRep sees it", async () => {
     // A guarantee letter's order is a patient's: the patient's price (29 Nov, decision 11).
     const gl = { customerId: hospital, items: [line({ priceKind: "patient" })], type: "gl", patientName: "Lito Ramos", source: "DSWD" };
     // A seller doesn't place it himself: a guarantee letter is PAP's work (22 Nov), and the server
-    // says so as the form does. (Here the Admin places it for him, so the letter's amount is tried.)
+    // says so as the form does. Nor the Admin as itself (PLAN 35).
     expect((await place("ryan", gl)).status).toBe(403);
     const [ryan] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'ryan@2mg.test'`);
-    const made = await place("admin", { ...gl, medrepId: ryan?.id });
+    expect((await place("admin", { ...gl, medrepId: ryan?.id })).status).toBe(403);
+    // PAP raises it from its case: here a plain order made into Paula's letter order.
+    const made = await place("ryan", { customerId: hospital, items: [line()] });
     expect(made.status, JSON.stringify(made.body)).toBe(200);
     const id = made.body.id;
+    await db.execute(
+      sql`update sales_order set order_type = 'gl', patient_name = 'Lito Ramos', source = 'DSWD',
+        raised_by = (select id from person where email = 'paula@2mg.test') where id = ${id}`,
+    );
     expect((await order("ryan", id)).order.glAmount).toBeNull();
     expect((await post("jane", `/api/orders/${id}/gl`, { amount: 100 })).status).not.toBe(200);
     // The seller sees it and can't change it (decision 12, 29 Nov: it was his to write).
     expect((await post("ryan", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 })).status).toBe(403);
-    const wrote = await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
+    expect((await post("admin", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 })).status).toBe(403);
+    const wrote = await post("paula", `/api/orders/${id}/gl`, { number: "DSWD-2026-0042", amount: 2_500_00 });
     expect(wrote.status, await wrote.clone().text()).toBe(200);
     const detail = await order("fiona", id);
-    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Admin" });
+    expect(detail.order).toMatchObject({ glNumber: "DSWD-2026-0042", glAmount: 2_500_00, glSetBy: "Paula" });
     expect(detail.events.some((event) => event.message.includes("DSWD-2026-0042"))).toBe(true);
     // Not on another kind of order.
     const other = await place("ryan", { customerId: hospital, items: [line()], type: "no_po" });
-    expect((await post("admin", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
+    // Even one PAP raised (it reads it): no letter on a no-PO order.
+    await db.execute(sql`update sales_order set raised_by = (select id from person where email = 'paula@2mg.test') where id = ${other.body.id}`);
+    expect((await post("paula", `/api/orders/${other.body.id}/gl`, { amount: 100 })).status).toBe(409);
   });
 });
 
@@ -364,7 +387,7 @@ describe("what Management does with an order", () => {
     detail = await order("sarla", id);
     expect(detail.order.status).toBe("finance_check");
     expect(detail.order.approvedBy).toBe("Sarla");
-    expect(detail.events.some((event) => event.message === "Customer & licence: approved by Sarla.")).toBe(true);
+    expect(detail.events.some((event) => event.message === "Customer & papers: approved by Sarla.")).toBe(true);
     // Gone on: nothing left to approve here.
     expect((await post("sarla", `/api/orders/${id}/checks/price`, {})).status).toBe(409);
     // Undone: back with Management, its checks looked at afresh.
@@ -604,20 +627,22 @@ describe("what Management does with an order", () => {
       );
     expect((await post("ryan", `/api/orders/${made.body.id}/handle`)).status).toBe(403);
     // Nobody has started on Management's common screen: nobody has it until someone says so.
-    expect((await card("admin"))?.handledBy).toBeNull();
+    expect((await card("sarla"))?.handledBy).toBeNull();
     expect((await post("sarla", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
-    expect((await card("admin"))?.handledBy).toBe("Sarla");
-    // Another takes it over; the one who no longer has it can't let it go for them.
-    expect((await post("admin", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
+    expect((await card("mila"))?.handledBy).toBe("Sarla");
+    // Another takes it over; the one who no longer has it can't let it go for them. Not the Admin as
+    // itself (PLAN 35).
+    expect((await post("admin", `/api/orders/${made.body.id}/handle`)).status).toBe(403);
+    expect((await post("mila", `/api/orders/${made.body.id}/handle`)).status).toBe(200);
     expect(
       (await post("sarla", `/api/orders/${made.body.id}/handle`, { release: true })).status,
     ).toBe(200);
-    expect((await card("sarla"))?.handledBy).toBe("Admin");
+    expect((await card("sarla"))?.handledBy).toBe("Mila");
     const events = (await order("sarla", made.body.id)).events.map((one) => one.message);
     expect(events).toContain("Sarla is handling it.");
-    expect(events).toContain("Admin took it over from Sarla.");
+    expect(events).toContain("Mila took it over from Sarla.");
     expect(
-      (await post("admin", `/api/orders/${made.body.id}/handle`, { release: true })).status,
+      (await post("mila", `/api/orders/${made.body.id}/handle`, { release: true })).status,
     ).toBe(200);
     expect((await card("sarla"))?.handledBy).toBeNull();
     await act("sarla", made.body.id, "approve");

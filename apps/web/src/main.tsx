@@ -13,9 +13,11 @@ import { Analytics } from "@vercel/analytics/react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
+import { ApproversPage } from "./org/approvers";
+import { ApprovalsPage } from "./hr/approvals";
+import { PeopleOverviewPage } from "./hr/overview";
 import { AdminDataChecks } from "./admin/data-checks";
 import { AdminSlowScreens } from "./admin/slow-screens";
-import { AdminZohoSellers } from "./admin/zoho-sellers";
 import { AttendanceMonthPage, AttendancePage } from "./hr/attendance";
 import { AttendanceReportPage } from "./hr/attendance-report";
 import { ChangePassword } from "./account/change-password";
@@ -23,6 +25,7 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
+import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
 import { Customers } from "./customers/customers";
@@ -55,12 +58,12 @@ import { AboutRoute } from "./portal/about-page";
 import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
 import { MessagesPage } from "./messages/messages";
-import { Payments, Refunds } from "./finance/money";
 import { Moves } from "./inventory/moves";
 import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
-import { CompanyMapPage } from "./company/map";
+import { PhilippinesMapPage } from "./places/ph-map";
+import { HospitalMasterPage } from "./places/hospital-master";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -78,8 +81,11 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
-import { OwedReport } from "./finance/owed";
-import { CollectPage } from "./finance/collect";
+import { FinanceHome } from "./finance/home";
+import { MoneyToCollectPage } from "./finance/collect";
+import { MoneyReceivedPage } from "./finance/received";
+import { ReimbursementsPage } from "./finance/reimbursements";
+import { PayrollGlPage } from "./finance/payroll-gl";
 import { DeskPersonPage } from "./desk/person";
 import { DeskReportPage } from "./desk/report";
 import { PayRatesPage, PayrollMonthPage, PayrollPage } from "./hr/payroll";
@@ -95,7 +101,8 @@ import { NewPurchaseOrder, PurchaseOrderPage, PurchaseOrdersPage } from "./buyin
 import { VendorPage as BuyingVendor, VendorsPage as BuyingVendors } from "./buying/vendors";
 import { ChannelsReport, Reports } from "./company/reports";
 import { CustomReportPage } from "./company/custom-report";
-import { Returns } from "./orders/all-returns";
+import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
+import { RefundsAndReturns } from "./finance/refunds";
 import { SalesOrderPage } from "./orders/sales-order";
 import { CustomerPoPage } from "./orders/purchase-order";
 import { SettingsPage } from "./admin/settings";
@@ -111,7 +118,7 @@ import { AccountsPage, B2bTeamPage, ProspectsPage } from "./sellers/b2b";
 import { MtChainsPage, MtListingsPage } from "./sellers/mt";
 import { WorkLogPage, WorkLogsPage } from "./hr/work-log";
 import { PipelinePage, RegistrationsPage, RegulatoryReportPage } from "./regulatory/regulatory";
-import { BooksIndex, BooksShell, InBooks } from "./books/shell";
+import { BooksIndex, BooksShell } from "./books/shell";
 import { BookListPage } from "./books/list";
 import { VendorsPage } from "./books/vendors";
 import { CustomersPage } from "./books/customers";
@@ -156,7 +163,7 @@ import { MrFollowUpsPage, MrHolidaysPage, MrReportsPage } from "./mr/reports";
 import { MrVisitPage } from "./mr/visit";
 import { MrVisitsPage } from "./mr/visits";
 import { TeamHome as FieldTeamPage } from "./mr/team";
-import { Shell } from "./shell";
+import { AccountPage, Shell } from "./shell";
 import "./styles.css";
 
 // Bishnoi One's control panel (the companies on it): its own small page, loaded only when opened.
@@ -201,61 +208,65 @@ createRoot(root).render(
           <Route path="/hr/print/leave/:id" element={<PrintPage key="leave" of="leave" />} />
           <Route path="/hr/print/form/:id" element={<PrintPage key="form" of="form" />} />
           <Route path="/hr/documents/:id" element={<DocumentPaperPage />} />
-          {/* Zoho Inventory's Sales and Purchases, in Zoho's own frame (docs/PLAN.md 17). */}
-          <Route path="/books" element={<BooksShell />}>
-            <Route index element={<BooksIndex />} />
-            <Route path="home" element={<BooksHome />} />
-            <Route path="finance/checks" element={<InBooks><OrdersToCheck key="books-finance" desk="finance" /></InBooks>} />
-            <Route path="finance/owed" element={<InBooks><OwedReport /></InBooks>} />
-            <Route path="finance/invoices" element={<InBooks><Invoices /></InBooks>} />
-            <Route path="finance/payments" element={<InBooks><Payments /></InBooks>} />
-            <Route path="finance/refunds" element={<InBooks><Refunds /></InBooks>} />
-            <Route path="finance/returns" element={<InBooks><Returns /></InBooks>} />
-            <Route path="vendors/new" element={<NewVendorPage />} />
-            <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
-            <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
-            <Route path="purchaseorders/:id/bill" element={<BillFromOrderPage />} />
-            <Route path="bills/new" element={<NewBillPage />} />
-            <Route path="paymentsmade/new" element={<NewPaymentPage />} />
-            <Route path="paymentsreceived/new" element={<NewReceiptPage />} />
-            <Route path="vendorcredits/new" element={<NewVendorCreditPage />} />
-            <Route path="expenses/new" element={<NewExpensePage />} />
-            <Route path="journals/new" element={<NewJournalPage />} />
-            <Route path="transfers/new" element={<NewTransferPage />} />
-            <Route path="deposits/new" element={<NewDepositPage />} />
-            <Route path="creditnotes/new" element={<NewCreditNotePage />} />
-            <Route path="locking" element={<LockingPage />} />
-            <Route path="bankstatement" element={<BankStatementPage />} />
-            <Route path="reconcile" element={<ReconcilePage />} />
-            <Route path="items" element={<ItemsPage />} />
-            <Route path="items/:id" element={<ItemsPage />} />
-            <Route path="pricelists" element={<PriceListsPage />} />
-            <Route path="customers" element={<CustomersPage />} />
-            <Route path="customers/:id" element={<CustomersPage />} />
-            <Route path="vendors" element={<VendorsPage />} />
-            <Route path="vendors/:id" element={<VendorsPage />} />
-            <Route path="accounts" element={<ChartOfAccountsPage />} />
-            <Route path="accounts/:id" element={<ChartOfAccountsPage />} />
-            <Route path="banking" element={<BankingPage />} />
-            <Route path="reports" element={<ReportsPage />} />
-            <Route path="reports/:report" element={<ReportsPage />} />
-            <Route path="bir" element={<Navigate to="/books/bir/readiness" replace />} />
-            <Route path="bir/readiness" element={<BirReadinessPage />} />
-            <Route path="bir/returns" element={<BirReturnsPage />} />
-            <Route path="bir/certificates" element={<BirCertificatesPage />} />
-            <Route path="bir/settings" element={<BirSettingsPage />} />
-            <Route path=":list" element={<BookListPage />} />
-            <Route path=":list/:id" element={<BookListPage />} />
-          </Route>
           <Route element={<Shell />}>
+            {/* All Books & BIR screens now render natively inside the CRM Shell (zero dark Zoho sidebar). */}
+            <Route path="books" element={<BooksShell />}>
+              <Route index element={<BooksIndex />} />
+              <Route path="home" element={<BooksHome />} />
+              <Route path="finance/checks" element={<Navigate to="/finance" replace />} />
+              <Route path="finance/owed" element={<Navigate to="/finance/collect" replace />} />
+              <Route path="finance/invoices" element={<Navigate to="/invoices" replace />} />
+              <Route path="finance/payments" element={<Navigate to="/finance/received" replace />} />
+              <Route path="finance/refunds" element={<Navigate to="/returns" replace />} />
+              <Route path="finance/returns" element={<Navigate to="/returns" replace />} />
+              <Route path="vendors/new" element={<NewVendorPage />} />
+              <Route path="purchaseorders/new" element={<NewPurchaseOrderPage />} />
+              <Route path="purchaseorders/:id/receive" element={<ReceivePage />} />
+              <Route path="purchaseorders/:id/bill" element={<BillFromOrderPage />} />
+              <Route path="bills/new" element={<NewBillPage />} />
+              <Route path="paymentsmade/new" element={<NewPaymentPage />} />
+              <Route path="paymentsreceived/new" element={<NewReceiptPage />} />
+              <Route path="vendorcredits/new" element={<NewVendorCreditPage />} />
+              <Route path="expenses/new" element={<NewExpensePage />} />
+              <Route path="journals/new" element={<NewJournalPage />} />
+              <Route path="transfers/new" element={<NewTransferPage />} />
+              <Route path="deposits/new" element={<NewDepositPage />} />
+              <Route path="creditnotes/new" element={<NewCreditNotePage />} />
+              <Route path="locking" element={<LockingPage />} />
+              <Route path="bankstatement" element={<BankStatementPage />} />
+              <Route path="reconcile" element={<ReconcilePage />} />
+              <Route path="items" element={<ItemsPage />} />
+              <Route path="items/:id" element={<ItemsPage />} />
+              <Route path="pricelists" element={<PriceListsPage />} />
+              <Route path="customers" element={<CustomersPage />} />
+              <Route path="customers/:id" element={<CustomersPage />} />
+              <Route path="vendors" element={<VendorsPage />} />
+              <Route path="vendors/:id" element={<VendorsPage />} />
+              <Route path="accounts" element={<ChartOfAccountsPage />} />
+              <Route path="accounts/:id" element={<ChartOfAccountsPage />} />
+              <Route path="banking" element={<BankingPage />} />
+              <Route path="reports" element={<ReportsPage />} />
+              <Route path="reports/:report" element={<ReportsPage />} />
+              <Route path="bir" element={<Navigate to="/books/bir/readiness" replace />} />
+              <Route path="bir/readiness" element={<BirReadinessPage />} />
+              <Route path="bir/returns" element={<BirReturnsPage />} />
+              <Route path="bir/certificates" element={<BirCertificatesPage />} />
+              <Route path="bir/settings" element={<BirSettingsPage />} />
+              <Route path=":list" element={<BookListPage />} />
+              <Route path=":list/:id" element={<BookListPage />} />
+            </Route>
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
-            <Route path="admin/sign-ups" element={<AdminSignUps />} />
+            <Route path="hr/sign-ups" element={<AdminSignUps />} />
+            <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
+            <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />
             <Route path="hospitals" element={<Customers key="hospital" kind="hospital" />} />
+            <Route path="hospitals/country" element={<HospitalMasterPage />} />
             <Route path="doctors" element={<Customers key="doctor" kind="doctor" />} />
             <Route path="patients" element={<Customers key="patient" kind="patient" />} />
             <Route path="customers" element={<Customers key="all" />} />
@@ -284,6 +295,7 @@ createRoot(root).render(
               path="orders/sent-back"
               element={<OrdersToCheck key="sent" defaultTab="sent" />}
             />
+            <Route path="finance/overview" element={<FinanceHome />} />
             <Route path="finance" element={<OrdersToCheck key="finance" desk="finance" />} />
             <Route path="dispatch" element={<OrdersToCheck key="dispatch" desk="dispatch" />} />
             <Route
@@ -295,16 +307,22 @@ createRoot(root).render(
             <Route path="orders/:id/address" element={<AddressSlip />} />
             <Route path="invoices" element={<Invoices />} />
             <Route path="invoices/:id" element={<Invoice />} />
-            <Route path="payments" element={<Payments />} />
-            <Route path="owed" element={<OwedReport />} />
-            <Route path="collect" element={<CollectPage />} />
+            {/* Finance's old addresses (29 Nov, Finance rebuilt): /payments, /owed, /collect,
+                /finance/prepaid and /refunds, each on to its new place with its filter kept
+                (finance/old-addresses.tsx). */}
+            {oldFinanceRoutes()}
+            {/* Money to collect (once Due payments and Customers owe) and Money received (once Payments
+                received and Due payments' Collected), FA's pages. */}
+            <Route path="finance/collect" element={<MoneyToCollectPage />} />
+            <Route path="finance/received" element={<MoneyReceivedPage />} />
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
-            <Route path="finance/prepaid" element={<OrdersToCheck key="prepaid" desk="finance" terms="advance" title="Prepaid orders" />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
-            <Route path="refunds" element={<Refunds />} />
+            <Route path="finance/reimbursements" element={<ReimbursementsPage />} />
+            <Route path="finance/payroll" element={<PayrollGlPage />} />
             <Route path="finance/mine" element={<MyConfirmations />} />
-            <Route path="returns" element={<Returns />} />
+            {/* Refunds & returns: the returns by where they stand and the money to give back, one page. */}
+            <Route path="returns" element={<RefundsAndReturns />} />
             <Route path="decisions" element={<DecisionsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="inventory/trace" element={<BatchTracePage />} />
@@ -347,7 +365,9 @@ createRoot(root).render(
             <Route path="team-scores" element={<TeamScoresPage />} />
             <Route path="team" element={<TeamSalesPage />} />
             <Route path="company" element={<OrgChartPage />} />
-            <Route path="company/map" element={<CompanyMapPage />} />
+            {/* The old map of the HQs' typed towns gave way to the Philippines map (30 Nov). */}
+            <Route path="company/map" element={<Navigate to="/places" replace />} />
+            <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />
@@ -356,6 +376,9 @@ createRoot(root).render(
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />
             <Route path="people" element={<OrgPage />} />
+            <Route path="approvers" element={<ApproversPage />} />
+            <Route path="approvals" element={<ApprovalsPage />} />
+            <Route path="people-overview" element={<PeopleOverviewPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />
@@ -398,11 +421,12 @@ createRoot(root).render(
             <Route path="field/live" element={<FieldLivePage />} />
             <Route path="field/report" element={<FieldReportPage />} />
             <Route path="hr/attendance/:id" element={<AttendanceMonthPage key="month" />} />
-            <Route path="admin/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels" element={<AdminChannelsPage />} />
+            <Route path="hr/channels/:id" element={<AdminChannelPage />} />
+            {/* Its old address (the Admin panel's, until 30 Nov). */}
+            <Route path="admin/channels/*" element={<Navigate to="/hr/channels" replace />} />
             <Route path="admin/data-checks" element={<AdminDataChecks />} />
             <Route path="admin/slow-screens" element={<AdminSlowScreens />} />
-            <Route path="admin/zoho-sellers" element={<AdminZohoSellers />} />
-            <Route path="admin/channels/:id" element={<AdminChannelPage />} />
             <Route path="my-team" element={<MyTeamPage />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="speed" element={<SpeedPage />} />

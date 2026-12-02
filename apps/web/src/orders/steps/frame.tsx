@@ -31,7 +31,7 @@ export function StepPanel({
   footer?: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white">
       <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
         <span className="flex size-6 items-center justify-center rounded-full bg-emerald-600 text-xs font-semibold text-white">
           {number}

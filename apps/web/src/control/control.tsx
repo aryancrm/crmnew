@@ -7,6 +7,7 @@ import { Building2, Copy, KeyRound, LogOut, Pause, Pencil, Play, Plus, ShieldChe
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
 import { Button, Card, Dialog, Field, PageHead, Pill, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 type PanelMe = { loginId: string; name: string };
 type Company = {
@@ -48,7 +49,7 @@ export default function ControlApp() {
   return (
     <div className="min-h-dvh bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="grid size-9 place-items-center rounded-xl bg-brand text-white">
               <ShieldCheck size={18} />
@@ -61,7 +62,7 @@ export default function ControlApp() {
           {me.data?.me && <SignOut me={me.data.me} />}
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-screen-2xl px-4 py-6">
         {me.isPending ? (
           <div className="h-40 animate-pulse rounded-2xl bg-white" />
         ) : me.isError ? (
@@ -407,9 +408,16 @@ function EditCompany({ company, onClose }: { company: Company; onClose: () => vo
           {(props) => <input {...props} className="field lowercase" autoComplete="off" value={form.loginId} onChange={set("loginId")} />}
         </Field>
         {domainChanged && (
-          <div className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
-            Everyone at {company.name} will sign in with @{typed.slice(typed.lastIndexOf("@") + 1)} instead of @{company.loginDomain}. Tell them first.
-          </div>
+          <Notice
+            icon={KeyRound}
+            title={
+              <>
+                Everyone at {company.name} will sign in with @{typed.slice(typed.lastIndexOf("@") + 1)} instead of @{company.loginDomain}.
+              </>
+            }
+          >
+            Tell them first.
+          </Notice>
         )}
         <Problem message={action.general(["name", "code", "loginId"])} />
         <div className="flex justify-end gap-2">
