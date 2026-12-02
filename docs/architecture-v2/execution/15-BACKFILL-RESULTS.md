@@ -18,7 +18,7 @@ Date: 2 Dec 2026. Branch `hr`, after merging `origin/main` (`aeb6a0b7`); see §6
 | Rollback | `src/iam/rollback.ts` | One run of one company, by provenance, guarded |
 | Command | `apps/api/scripts/iam-backfill.ts`, `package.json` script `iam-backfill` | `plan`, `parity`, `apply`, `reconcile`, `rollback` |
 | Test support | `src/iam/testing.ts` | Schemas from the **approved execution SQL** (BEGIN-DDL/END-DDL bodies, ledger, real sha256); worlds cloned from one migrated template |
-| Tests | `src/iam/backfill.test.ts`, `recovery.test.ts`, `rollback.test.ts` | §3 |
+| Tests | `src/iam/backfill.test.ts`, `recovery.test.ts`, `rollback.test.ts`, `legacy-auth.test.ts` | §3 |
 | Support SQL | `execution/10-BACKFILL-CONTROL.sql`, `11-BACKFILL-TENANT.sql` | Durable evidence, provenance, environment allow-list, activation guard, one-running-apply index |
 | Validation SQL | `execution/12-BACKFILL-VALIDATION.sql`, `13-BACKFILL-ROLLBACK-VALIDATION.sql` | Phase 2 checks; Phase 1's `06` is unchanged |
 | Guide | `execution/14-BACKFILL-GUIDE.md` | PostgreSQL 17.12 rehearsal commands for `v2iam-rehearsal` |
@@ -59,8 +59,9 @@ Additional requirements:
 | `src/iam/backfill.test.ts` | 14 | **14 passed** |
 | `src/iam/recovery.test.ts` | 6 | **6 passed** |
 | `src/iam/rollback.test.ts` | 6 | **6 passed** |
+| `src/iam/legacy-auth.test.ts` | 1 | **1 passed** |
 
-The 26 tests cover:
+The 27 tests cover:
 
 - **Dry run:** read-only; stable digest; refuses without the schemas.
 - **Authorisation:** 6 refusal paths, including production.
@@ -76,6 +77,15 @@ The 26 tests cover:
 - **Source changes:** before apply and during apply.
 - **Crash recovery:** by resume and by reconcile; refusal while a run is marked running.
 - **Rollback:** dry run; exact removal; evidence kept and protected; re-apply with the same IDs; refusals; shared accounts kept; the other company untouched.
+- **Activation blocks never affect existing sign-in** (`legacy-auth.test.ts`). Through the real `POST /api/auth/login` (`createApp`), these login strings get identical answers before and after the backfill (200, 401, 200, 200, 200, 200, 401) while their people are blocked in the new IAM:
+  - the fin1 seat (person 5, 200);
+  - the fin1 email's owner 116 (401, as today);
+  - an email also used in GPI (34);
+  - a seat-shadowed email (36);
+  - both holders of one seat (13, 14);
+  - an inactive person (26, 401).
+
+  Every account stays staged, there are 0 central sessions, and every company is still on `legacy`.
 
 **Full API suite and typecheck:** see §6.
 
@@ -129,6 +139,24 @@ Databases built from the 190 real migrations (203 tables, 492 FKs), with synthet
 
 On real data, the lists come from `job plan` in rehearsal step B4. Staging is reported to hold the fin1 case (persons 5 and 116).
 
-## 6. Commit, full suite, typecheck
+## 6. Commit, full suite, typecheck, review
 
-Typecheck (`tsc --noEmit`, whole API) on `hr` after the merge: **clean**. The 26 phase 2 tests: **all pass**. The full API suite (about 1,180 tests, PGlite) was still running at commit time on this 8 GB laptop (one worker); its result is reported separately.
+| Check | Result |
+|---|---|
+| Typecheck (`tsc --noEmit`, whole API) on `hr` after the merge | **Clean** |
+| Full API suite (vitest, PGlite, one worker), `hr` at the phase 2 commit | **198 files, 1,196 tests: 1,196 passed, 0 failed, 0 skipped** (2,205 s). Plus `legacy-auth.test.ts`, added after it: 1 passed. |
+| Phase 2 tests | 27 passed |
+| Rehearsal (disposable local PostgreSQL 19) | 51/51 |
+| PostgreSQL 17.12 | **Pending:** the guide §3 inside `v2iam-rehearsal`, run manually by the team |
+
+**Review of commit `531ac07b`** (and its follow-up):
+
+| Area | Finding |
+|---|---|
+| Unintended changes | **None.** 62 files: `apps/api/src/iam/*` (new), `apps/api/scripts/iam-backfill.ts` (new), one script line in `apps/api/package.json`, one change-log line in `docs/PLAN.md`, `docs/architecture-v2/**` and `docs/database-audit/**` (documents). No change to `apps/web`, `apps/api/src/auth`, `app.ts`, `companies/*`, `db/*` or any migration. |
+| Migration conflicts | **None.** No file added to `apps/api/migrations` or `migrations-control` (the last is still `0190`). The new SQL lives in `docs/architecture-v2/execution/` and is run by hand with its own ledger. |
+| Live code reading the new schemas | **None** outside `src/iam` (searched for `iam.`, `authz.` and `v2_migration`). Sign-in, sessions and the router are untouched. |
+| SQL safety | All values are bound parameters through drizzle `sql`. `sql.raw` appears only in `testing.ts` (tests), on catalogue names. |
+| Secrets and personal data | None. Test hashes are made-up scrypt-shaped strings; emails are synthetic test addresses. Job output prints only Postgres error messages (never their DETAIL, which can contain key values), IDs, counts and digests. |
+| Privilege | The job writes only with the three-way authorisation; dry runs are read-only transactions; `NODE_ENV=production` is refused. |
+| Known limits | `src/iam/testing.ts` lives in `src/` but is imported only by tests. Reconciliation runs on command, not on a timer (cut-over work). |
