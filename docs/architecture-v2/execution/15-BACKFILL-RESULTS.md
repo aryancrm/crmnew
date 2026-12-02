@@ -1,6 +1,6 @@
 # Phase 2 · Identity backfill · Implementation report and results
 
-Date: 2 Dec 2026. Branch `hr`, after merging `origin/main` (`aeb6a0b7`); see §6 for the commit. **Nothing was run against production or shared staging. Nothing was deployed or pushed.**
+Date: 2 Dec 2026. Branch `hr`, after merging `origin/main` (`aeb6a0b7`); see §6 for the commit. **Nothing was run against production or shared staging. Nothing was deployed. Branch `hr` was pushed (no merge into `main`, no PR) after the full suite passed.**
 
 ## 1. What was built
 
@@ -137,7 +137,7 @@ Databases built from the 190 real migrations (203 tables, 492 FKs), with synthet
 | `seat_multiple_holders` | Overlapping holders | The earliest signs in | Same; holders blocked |
 | `no_email`, `password_pending`, `person_inactive_with_sessions` | Informational | — | Not blocking |
 
-On real data, the lists come from `job plan` in rehearsal step B4. Staging is reported to hold the fin1 case (persons 5 and 116).
+On real data, the lists come from `job plan` in rehearsal step B5. Staging is reported to hold the fin1 case (persons 5 and 116).
 
 ## 6. Commit, full suite, typecheck, review
 

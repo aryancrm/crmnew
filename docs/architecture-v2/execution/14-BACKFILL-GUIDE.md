@@ -219,8 +219,8 @@ Keep `~/v2iam/logs/`. It holds IDs, counts, seat logins and digests only, and is
 | Symptom | Meaning / action |
 |---|---|
 | `Refused: …` | A guard did its job. Read the message; nothing was written. |
-| `plan digest differs` | The data changed since the dry run. Run B4 again and review. |
+| `plan digest differs` | The data changed since the dry run. Run B5 again and review. |
 | `Another apply … is running` | Resume it (`--resume=<runId>` from the run's report or `v2_migration.iam_run`), or roll it back (`--stale` if it died). |
 | `sourceChanged` not empty | Those people were not written and are blocked. Find out why their data changed, then re-plan. |
 | `12` FAIL, or `diff` not empty | Run `job reconcile` (read-only) and send the output; roll back if unsure. |
-| `parity` differences | Stop. Send `logs/b6-parity.json`: it holds digests of the strings and the person IDs on both sides. |
+| `parity` differences | Stop. Send `logs/b7-parity.json`: it holds digests of the strings and the person IDs on both sides. |
