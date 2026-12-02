@@ -63,7 +63,7 @@ export function Home() {
   if (me.role === "medrep" && me.channel?.code === "PAP")
     return (
       <div className="space-y-4">
-        <div className="mx-auto max-w-screen-xl space-y-4">
+        <div className="mx-auto max-w-screen-2xl space-y-4">
           {/* The PAP MedRep visits too: the day first (Start working, the next visit), as every field rep's Home. */}
           <FieldDayCard />
           <MyKpis />
@@ -109,7 +109,7 @@ function Desk() {
   if (!me) return null;
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead title={`${greeting()}, ${me.name.split(" ")[0]}`} sub={todayWords()}>
         <Facts
           rows={[

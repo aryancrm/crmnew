@@ -33,16 +33,62 @@ function GridMark() {
   );
 }
 
-export function DepartmentsMenu(props: { current: string; onPick: (key: string | null) => void }) {
+/** The app's top bar look (Aryan, 1 Dec): nine small black dots, as a phone's apps button. */
+function DotsMark() {
+  return (
+    // Fixed cells, so each dot stays a true circle (never squeezed by the button).
+    <span aria-hidden="true" className="grid size-[19px] shrink-0 grid-cols-[repeat(3,5px)] grid-rows-[repeat(3,5px)] gap-[2px]">
+      {Array.from({ length: 9 }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed grid
+        <span key={i} className="block size-[5px] rounded-full bg-slate-900" />
+      ))}
+    </span>
+  );
+}
+
+export function DepartmentsMenu(props: {
+  current: string;
+  onPick: (key: string | null) => void;
+  /** In the app's top bar: black dots in a round button, and the bottom line says what it does. */
+  dots?: boolean;
+  homeLabel?: string;
+}) {
   const [openMenu, setOpenMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  // The phone's sheet (dots, under 768px): "in" while it slides up, then "open"; "out" while it
+  // slides away. drag is how far a finger has pulled it down.
+  const sheet = Boolean(props.dots) && typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const [phase, setPhase] = useState<"in" | "open" | "out">("in");
+  const [drag, setDrag] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startY = useRef<number | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  function show() {
+    setPhase("in");
+    setDrag(0);
+    setOpenMenu(true);
+  }
+  /** Closes it: on a phone the sheet slides down first, smoothly, then it goes. */
+  function close() {
+    if (!sheet) {
+      setOpenMenu(false);
+      return;
+    }
+    setDragging(false);
+    setPhase("out");
+    window.setTimeout(() => {
+      setOpenMenu(false);
+      setPhase("in");
+      setDrag(0);
+    }, 240);
+  }
 
   // A press outside closes it.
   useEffect(() => {
     if (!openMenu) return;
     const away = (event: PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpenMenu(false);
+      if (!box.current?.contains(event.target as Node)) close();
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
@@ -56,7 +102,7 @@ export function DepartmentsMenu(props: { current: string; onPick: (key: string |
         // Escape closes the menu only (on the page, Escape otherwise goes back to all departments).
         if (event.key === "Escape" && openMenu) {
           event.stopPropagation();
-          setOpenMenu(false);
+          close();
         }
       }}
     >
@@ -66,19 +112,65 @@ export function DepartmentsMenu(props: { current: string; onPick: (key: string |
         title="All departments"
         aria-expanded={openMenu}
         aria-controls={panelId}
-        onClick={() => setOpenMenu((now) => !now)}
-        className={`grid size-12 place-items-center rounded-xl transition-colors hover:bg-[#f1f3f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21] ${openMenu ? "bg-[#f1f3f6]" : ""}`}
+        onClick={() => (openMenu ? close() : show())}
+        className={`grid ${props.dots ? "size-9 rounded-full" : "size-12 rounded-xl"} place-items-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21] ${props.dots ? `hover:bg-slate-100 ${openMenu ? "bg-slate-100" : ""}` : `hover:bg-[#f1f3f6] ${openMenu ? "bg-[#f1f3f6]" : ""}`}`}
       >
-        <GridMark />
+        {props.dots ? <DotsMark /> : <GridMark />}
       </button>
 
+      {/* In the app on a phone: a sheet sliding up from the bottom over a dimmed page, its top corners
+          rounded, its foot square on the screen's edge (Aryan, 1 Dec). Elsewhere it drops down. */}
+      {openMenu && props.dots && (
+        <button
+          type="button"
+          aria-label="Close"
+          tabIndex={-1}
+          onClick={close}
+          className={`fixed inset-0 z-40 bg-slate-900/40 transition-opacity duration-200 md:hidden ${phase === "in" ? "animate-[sheet-fade_200ms_ease-out_both]" : ""} ${phase === "out" ? "opacity-0" : ""}`}
+        />
+      )}
       {openMenu && (
         <div
           id={panelId}
-          className="absolute top-[calc(100%+8px)] right-0 z-30 origin-top-right animate-[launcher-in_260ms_cubic-bezier(.2,.8,.2,1)_both] motion-reduce:animate-none w-[min(296px,calc(100vw-32px))] rounded-2xl border border-[#eceef3] bg-white p-2.5 shadow-[0_24px_60px_-20px_rgba(31,39,51,0.35)]"
+          className={`${
+            props.dots
+              ? `fixed inset-x-0 bottom-0 z-50 ${phase === "in" ? "animate-[sheet-up_320ms_cubic-bezier(.2,.8,.2,1)_both]" : ""} rounded-t-3xl px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:top-[calc(100%+8px)] md:right-0 md:bottom-auto md:z-30 md:w-[296px] md:origin-top-right md:animate-[launcher-in_260ms_cubic-bezier(.2,.8,.2,1)_both] md:rounded-2xl md:p-2.5`
+              : "absolute top-[calc(100%+8px)] right-0 z-30 w-[min(296px,calc(100vw-32px))] origin-top-right animate-[launcher-in_260ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl p-2.5"
+          } ${props.dots ? "" : "border border-[#eceef3]"} bg-white shadow-[0_24px_60px_-20px_rgba(31,39,51,0.35)] motion-reduce:animate-none`}
+          // On a phone: after sliding up it follows the finger down; let go far enough and it closes.
+          onAnimationEnd={(event) => {
+            if (sheet && event.target === event.currentTarget && phase === "in") setPhase("open");
+          }}
+          style={
+            sheet && phase !== "in"
+              ? {
+                  transform: phase === "out" ? "translateY(100%)" : `translateY(${drag}px)`,
+                  transition: dragging ? "none" : "transform 240ms cubic-bezier(.2,.8,.2,1)",
+                }
+              : undefined
+          }
+          onTouchStart={(event) => {
+            if (!sheet || phase !== "open") return;
+            // Only from the top of the list: a list scrolled down scrolls first.
+            if ((list.current?.scrollTop ?? 0) > 0 && list.current?.contains(event.target as Node)) return;
+            startY.current = event.touches[0]?.clientY ?? null;
+            setDragging(true);
+          }}
+          onTouchMove={(event) => {
+            if (startY.current === null) return;
+            setDrag(Math.max(0, (event.touches[0]?.clientY ?? 0) - startY.current));
+          }}
+          onTouchEnd={() => {
+            if (startY.current === null) return;
+            startY.current = null;
+            setDragging(false);
+            if (drag > 80) close();
+            else setDrag(0);
+          }}
         >
+          {props.dots && <span aria-hidden="true" className="mx-auto mb-2 block h-1.5 w-10 rounded-full bg-slate-200 md:hidden" />}
           <p className="px-2 pt-1 pb-1.5 text-[11px] font-medium text-[#7a8394]">All departments</p>
-          <ul className="grid max-h-[min(480px,72vh)] grid-cols-3 gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ul ref={list} className="grid max-h-[min(480px,72vh)] grid-cols-3 gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {ALL_SYSTEMS.map((one, i) => (
               <li
                 key={one.key}
@@ -94,10 +186,17 @@ export function DepartmentsMenu(props: { current: string; onPick: (key: string |
                     props.onPick(one.key);
                   }}
                   aria-current={one.key === props.current ? "page" : undefined}
-                  className={`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors hover:bg-[#f4f5f7] ${one.key === props.current ? "bg-[#fff7f2]" : ""}`}
+                  // In the app (dots): no box behind the current system, its name blue instead (Aryan, 1 Dec).
+                  className={`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors ${props.dots ? "hover:bg-slate-100" : `hover:bg-[#f4f5f7] ${one.key === props.current ? "bg-[#fff7f2]" : ""}`}`}
                 >
                   <img src={heroLogo(one.key)} alt="" width={26} height={26} className="size-[26px] object-contain" />
-                  <span className="text-[11px] leading-tight text-[#3c4452]">{one.label}</span>
+                  <span
+                    className={`text-[11px] leading-tight ${
+                      props.dots ? (one.key === props.current ? "font-semibold text-[#1d9fda]" : "text-slate-700") : "text-[#3c4452]"
+                    }`}
+                  >
+                    {one.label}
+                  </span>
                 </button>
               </li>
             ))}
@@ -108,9 +207,9 @@ export function DepartmentsMenu(props: { current: string; onPick: (key: string |
               setOpenMenu(false);
               props.onPick(null);
             }}
-            className="mt-2 w-full rounded-xl border-t border-[#f0f1f4] px-2 pt-2.5 pb-1 text-[12px] font-medium text-[#5b6472] transition-colors hover:text-[#c2410c]"
+            className={`mt-2 w-full rounded-xl px-2 pt-2.5 pb-1 text-[12px] font-medium transition-colors ${props.dots ? "text-slate-600 hover:text-slate-900" : "border-t border-[#f0f1f4] text-[#5b6472] hover:text-[#c2410c]"}`}
           >
-            Back to the home page
+            {props.homeLabel ?? "Back to the home page"}
           </button>
         </div>
       )}

@@ -60,9 +60,9 @@ function MyHuddlePage() {
       });
       await queries.invalidateQueries({ queryKey: ["huddle"] });
     });
-  const field = "field h-10 w-full text-[14px]";
+  const field = "field mt-1.5 h-10 w-full text-[14px]";
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Tonight's huddle"
         sub={`${dayLabel(data.day)} · declare by 7:00 PM to ${data.coach ?? "your coach"} · prefilled from today's invoices, payments and visits`}
@@ -74,25 +74,25 @@ function MyHuddlePage() {
           ) : undefined
         }
       />
-      <section className={`${CARD} p-5`}>
-        <div className="grid gap-4 sm:grid-cols-3">
+      <section className={`${CARD} p-5 sm:p-6`}>
+        <div className="grid gap-5 sm:grid-cols-3">
           <label className="text-[12.5px] font-semibold text-slate-600">
             Sales invoiced today (₱)
             <input className={field} inputMode="decimal" value={form.sales} onChange={(e) => setForm({ ...form, sales: e.target.value })} />
-            <span className="text-[11px] font-normal text-slate-400">The data says {shortPeso(data.actual.sales)}</span>
+            <span className="mt-1 block text-[11px] font-normal text-slate-400">The data says {shortPeso(data.actual.sales)}</span>
           </label>
           <label className="text-[12.5px] font-semibold text-slate-600">
             Collected today (₱)
             <input className={field} inputMode="decimal" value={form.collected} onChange={(e) => setForm({ ...form, collected: e.target.value })} />
-            <span className="text-[11px] font-normal text-slate-400">The data says {shortPeso(data.actual.collected)}</span>
+            <span className="mt-1 block text-[11px] font-normal text-slate-400">The data says {shortPeso(data.actual.collected)}</span>
           </label>
           <label className="text-[12.5px] font-semibold text-slate-600">
             Visits done
             <input className={field} inputMode="numeric" value={form.visits} onChange={(e) => setForm({ ...form, visits: e.target.value })} />
-            <span className="text-[11px] font-normal text-slate-400">The data says {data.actual.visits}</span>
+            <span className="mt-1 block text-[11px] font-normal text-slate-400">The data says {data.actual.visits}</span>
           </label>
         </div>
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap gap-2">
           {[true, false].map((value) => (
             <button
               key={String(value)}
@@ -111,22 +111,22 @@ function MyHuddlePage() {
           ))}
         </div>
         {!form.invoiced && (
-          <label className="mt-4 block text-[12.5px] font-semibold text-slate-600">
+          <label className="mt-5 block text-[12.5px] font-semibold text-slate-600">
             What stood in the way (required)
             <textarea
-              className="field min-h-20 w-full text-[14px]"
+              className="field mt-1.5 min-h-20 w-full text-[14px]"
               value={form.blocker}
               placeholder="PO not signed, fund not released, stock-out…"
               onChange={(e) => setForm({ ...form, blocker: e.target.value })}
             />
           </label>
         )}
-        <label className="mt-4 block text-[12.5px] font-semibold text-slate-600">
+        <label className="mt-5 block text-[12.5px] font-semibold text-slate-600">
           Tomorrow's first stop
           <input className={field} value={form.tomorrow} onChange={(e) => setForm({ ...form, tomorrow: e.target.value })} />
         </label>
         <Problem message={action.problem?.message} />
-        <div className="mt-4 flex justify-end">
+        <div className="mt-6 flex justify-end">
           <Button variant="primary" disabled={action.busy} onClick={declare}>
             {data.declared ? "Declare again" : `Declare to ${data.coach ?? "my coach"}`}
           </Button>
@@ -150,12 +150,12 @@ function TeamHuddlePage() {
   const red = data.rows.filter((row) => row.red).length;
   const dry = data.rows.filter((row) => row.threeDry).length;
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Team huddle"
         sub={`${dayLabel(data.day)} · ${data.declared} of ${data.rows.length} declared · ${red} without an invoice${dry ? ` · ${dry} with no invoice three working days running` : ""}`}
         actions={
-          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
             <button type="button" className="rounded-lg p-1.5 hover:bg-slate-100" onClick={() => setParams({ day: shift(data.day, -1) }, { replace: true })} aria-label="Day before">
               <ChevronLeft className="size-4" />
             </button>

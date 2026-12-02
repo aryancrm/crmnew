@@ -9,7 +9,8 @@ import { ArrowLeft, PackageCheck, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import {
   Button,
   Card,
@@ -83,14 +84,14 @@ export function Purchase() {
 
 function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <Link
         to="/purchases"
         className="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-ink-2 hover:text-brand"
       >
         <ArrowLeft size={15} aria-hidden="true" /> Purchases
       </Link>
-      <h1 className="text-[28px] font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight">{title}</h1>
       {children}
     </div>
   );
@@ -655,16 +656,18 @@ function PurchaseView({ data, onEdit }: { data: PurchaseDetail; onEdit: () => vo
       </PageHead>
 
       {ordered && can.purchase && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-info-fill/30 bg-info-tint px-4 py-2.5">
-          <span className="font-bold text-info">What's next?</span>
-          <span className="min-w-0 flex-1 basis-60">
-            When the goods arrive, receive them: type each batch and its expiry, and the stock and
-            its landed cost are in.
-          </span>
-          <Button variant="primary" small onClick={() => setReceiving(true)}>
-            Receive
-          </Button>
-        </div>
+        <Notice
+          icon={PackageCheck}
+          title="What's next?"
+          actions={
+            <Button variant="primary" small onClick={() => setReceiving(true)}>
+              Receive
+            </Button>
+          }
+        >
+          When the goods arrive, receive them: type each batch and its expiry, and the stock and
+          its landed cost are in.
+        </Notice>
       )}
       <Problem message={action.problem?.message} />
 
@@ -733,7 +736,7 @@ function PurchaseView({ data, onEdit }: { data: PurchaseDetail; onEdit: () => vo
       <Card className="p-4">
         <h2 className="mb-2 text-base font-bold">Other costs</h2>
         {costs.length === 0 ? (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="None recorded.">
+          <EmptyState small title="None recorded.">
             Freight, packaging, customs, insurance or transport paid on top of the goods shows here.
           </EmptyState>
         ) : (

@@ -5,9 +5,10 @@
 
 import type { OrgHolder, OrgLogin, OrgSeat, OrgTree, OrgUnit, Role, SeatWorks } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound } from "lucide-react";
+import { Check, Copy, KeyRound, UserMinus } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, Dialog, Problem, useAction } from "../ui";
 
 export const FIELD =
@@ -836,23 +837,22 @@ export function LeaveDialog({
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <ul className="flex flex-col gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
-          {seats.map((one) => (
-            <li key={one.id}>
-              <b>
-                {one.title}
-                {one.area ? ` · ${one.area.name}` : ""}
-              </b>{" "}
-              becomes vacant{one.boss ? `; it waits with ${one.boss}` : ""}.
-            </li>
+        <Notice
+          icon={UserMinus}
+          title={seats.map((one) => (
+            <span key={one.id} className="block">
+              {one.title}
+              {one.area ? ` · ${one.area.name}` : ""} <span className="font-normal">becomes vacant{one.boss ? `; it waits with ${one.boss}` : ""}.</span>
+            </span>
           ))}
+        >
           {(customers > 0 || orders > 0) && (
-            <li>
+            <>
               {customers} customers and {orders} open orders stay with the seat for whoever fills
               it.
-            </li>
+            </>
           )}
-        </ul>
+        </Notice>
         <div className="grid gap-3 sm:grid-cols-2">
           <Label text="Why">
             <select

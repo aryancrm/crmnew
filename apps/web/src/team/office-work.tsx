@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { withUnit } from "./switch";
 
-const CARD = "rounded-2xl border border-slate-200 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200 bg-white";
 
 export function OfficeWork({ unit, people }: { unit: string | null; people: { id: number; name: string; title: string | null }[] }) {
   const [day, setDay] = useState("");

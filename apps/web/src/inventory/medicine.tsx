@@ -496,7 +496,7 @@ export function Medicine() {
                 )}
               </div>
               {data.promos.length === 0 && data.offers.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No promo or offer.">
+                <EmptyState small title="No promo or offer.">
                   A promo price or an offer on this medicine shows here.
                 </EmptyState>
               )}

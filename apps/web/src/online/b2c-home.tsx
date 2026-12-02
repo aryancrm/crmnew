@@ -49,10 +49,10 @@ export function B2cHome({ top }: { /** Shown right under the greeting (My KPIs),
   const data = query.data;
   if (!me) return null;
   return (
-    <div className="mx-auto max-w-screen-xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <div>
         <div className="text-xs text-slate-500">{todayWords()}</div>
-        <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">
+        <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">
           {greeting()}, {me.name.split(" ")[0]}
         </h1>
         <div className="mt-0.5 text-xs text-slate-500">Online desk · every new enquiry answered within {data?.replyMinutes ?? 15} minutes</div>

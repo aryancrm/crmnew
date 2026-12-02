@@ -47,7 +47,7 @@ import {
   taxRows,
   ZohoPaper,
 } from "../orders/sales-order";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
 
 const TAB_LABEL: Record<InvoiceTab, string> = {
   all: "All",
@@ -464,7 +464,7 @@ export function Invoice() {
             ) : invoice.terms === "days" ? (
               `The customer pays within ${invoice.paymentDays} days.`
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing received yet.">
+              <EmptyState small title="Nothing received yet.">
                 Payments recorded on this invoice show here.
               </EmptyState>
             )}

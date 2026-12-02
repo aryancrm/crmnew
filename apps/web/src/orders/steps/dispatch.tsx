@@ -6,6 +6,7 @@ import { Box, PackageOpen, Printer, Snowflake, Truck, Undo2 } from "lucide-react
 import { Link } from "react-router-dom";
 import { useMe } from "../../auth";
 import { type DispatchAsk } from "../../dispatch/parts";
+import { Notice } from "../../notice";
 import { Button, count, dayLabel } from "../../ui";
 import { Fact, NextButton, short, StepPanel } from "./frame";
 import { Lines } from "./lines";
@@ -96,16 +97,19 @@ export function DispatchStep({
       )}
       {data.picks.length === 0 && <Lines data={data} />}
       {data.items.some((item) => item.cold) && order.status !== "completed" && (
-        <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
-          <Snowflake size={16} aria-hidden="true" />
-          <span>
-            <b>Keep cold:</b>{" "}
-            {[...new Set(data.items.filter((item) => item.cold).map((item) => item.medicine))].join(
-              ", ",
-            )}{" "}
-            — pack in a styro box with ice packs.
-          </span>
-        </div>
+        <Notice
+          icon={Snowflake}
+          title={
+            <>
+              Keep cold:{" "}
+              {[...new Set(data.items.filter((item) => item.cold).map((item) => item.medicine))].join(
+                ", ",
+              )}
+            </>
+          }
+        >
+          pack in a styro box with ice packs.
+        </Notice>
       )}
       <div className="flex flex-wrap gap-2">
         {me &&

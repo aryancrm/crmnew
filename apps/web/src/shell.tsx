@@ -53,7 +53,9 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
-import { NoResults } from "./no-results";
+import { EmptyState, NoResults, NoResultsArt } from "./no-results";
+import { DepartmentsMenu } from "./account/departments-menu";
+import { Dialog } from "./ui";
 import { THEMES, useAppliedTheme, useTheme } from "./theme";
 import { Toasts } from "./toast";
 
@@ -278,7 +280,8 @@ export function Shell() {
           to={space.cta.to}
           onClick={onPick}
           // Blue, the size of the menu's own links, no shadow (Aryan, 24 Nov).
-          className="mx-3 mb-3 flex h-9 items-center gap-2.5 rounded-lg bg-[#1d9fda] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1784b5]"
+          // Its words centred in the button (Aryan, 1 Dec).
+          className="mx-3 mb-3 flex h-9 items-center justify-center gap-2.5 rounded-lg bg-[#1d9fda] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1784b5]"
         >
           <CirclePlus size={17} aria-hidden="true" /> {space.cta.label}
         </NavLink>
@@ -291,6 +294,13 @@ export function Shell() {
         >
           <CirclePlus size={15} aria-hidden="true" className="text-slate-400" /> {space.cta2.label}
         </NavLink>
+      )}
+      {/* The phone's menu: Start / End my day under Create New Order (Aryan, 1 Dec); a computer has
+          it in the top bar. */}
+      {onPick && (
+        <div className="mx-3 mb-3">
+          <MyDayButton inMenu />
+        </div>
       )}
       {space.back && (
         <NavLink
@@ -323,7 +333,7 @@ export function Shell() {
         </aside>
         {/* The top bar sits over the page only; the sidebar runs the full height beside it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 print:hidden shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white px-3 md:gap-3 md:px-4">
+        <header className="sticky top-0 z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
           {/* On a phone the menu button and the mark sit here; on a computer they are in the sidebar. */}
           {!wide && (
             <>
@@ -337,7 +347,7 @@ export function Shell() {
                 <Menu size={20} aria-hidden="true" />
               </button>
               <NavLink to="/" aria-label="Bishnoi One home" className="flex shrink-0 items-center gap-2">
-                <img src="/brand/bishnoi-one-mark.png" alt="" className="size-8" />
+                {/* No mark on a phone (Aryan, 1 Dec); the name shows from sm up. */}
                 <span className="hidden text-[15px] font-semibold tracking-tight text-slate-900 sm:inline">Bishnoi One</span>
                 {company && (
                   <span title={company.name} className="rounded-md bg-brand-tint px-1.5 py-0.5 text-[11px] leading-none font-semibold text-brand">
@@ -350,12 +360,13 @@ export function Shell() {
           <div className="ml-auto flex w-full min-w-0 max-w-xl justify-end">
             <SearchBox />
           </div>
-          {/* Back to the portal's workspace board: signs this person out, so the next one signs in. */}
-          <SwitchWorkspace label={workspaceOf(me.data).label} workspaceKey={workspaceOf(me.data).key} />
           {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
-              outside HR's day (1 Dec). */}
-          {me.data.role !== "ceo" && <MyDayButton />}
+              outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
+          {wide && me.data.role !== "ceo" && <MyDayButton />}
           <LiveLocationSender />
+          {/* Every system, as on the sign-in page, left of the profile (Aryan, 1 Dec): another one
+              signs this person out and opens its sign-in, as the old MedReps switch did. */}
+          <SystemsMenu current={workspaceOf(me.data).key} />
           {/* Always the person signed in: a desk shares its queue, never a login. */}
           <Account
             me={me.data}
@@ -369,7 +380,7 @@ export function Shell() {
           />
         </header>
         {me.data && <TwoStepReminder me={me.data} />}
-        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-6 pb-24 md:px-8 md:pb-10 print:p-0">
+        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-2 pb-24 md:px-8 md:pt-6 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
@@ -403,6 +414,16 @@ export function Shell() {
 
       <nav
         aria-label="Shortcuts"
+        // Its real height (the phone's home-bar room included) as --bottom-nav, so a page's own
+        // bottom bar (New order's Place order) sits right on top of it, no gap (Aryan, 1 Dec).
+        ref={(node) => {
+          if (!node) return;
+          const set = () => document.documentElement.style.setProperty("--bottom-nav", `${node.offsetHeight}px`);
+          set();
+          const watch = new ResizeObserver(set);
+          watch.observe(node);
+          return () => watch.disconnect();
+        }}
         className="fixed inset-x-0 bottom-0 z-20 flex items-end print:hidden border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden"
       >
         {(() => {
@@ -511,6 +532,8 @@ const OWN_BACK = [
   // 19 Nov, "Messages is cut off at the top on every screen").
   /^\/messages$/,
   /^\/company$/,
+  // My day: its own title, no trail above it (Aryan, 27 Nov).
+  /^\/field$/,
 ];
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
@@ -576,7 +599,8 @@ function PageBack({ trail }: { trail: string[] }) {
     <nav
       ref={self}
       aria-label="Where you are"
-      className="mb-3 flex flex-wrap items-center gap-1 text-xs text-slate-500 print:hidden"
+      // Computer only: on a phone its own back button does this (Aryan, 1 Dec).
+      className="mb-3 hidden flex-wrap items-center gap-1 text-xs text-slate-500 md:flex print:hidden"
     >
       <button
         type="button"
@@ -891,7 +915,7 @@ function MenuList({
           {/* In the rail a group's name is a short line between its icons. */}
           {rail && (group.title || group.divider) && <div className="mx-3 my-2 h-px bg-slate-200" aria-hidden="true" />}
           {!rail && group.title && (
-            <div className="px-2.5 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+            <div className="px-2.5 pt-4 pb-1 text-[11px] font-semibold text-slate-700">
               {group.title}
             </div>
           )}
@@ -903,40 +927,17 @@ function MenuList({
   );
 }
 
-/** The top bar's search: medicines, the customers this person may see (a doctor by his PRC number
- *  too), orders and invoices by number, and people. */
-function SearchBox() {
+/** The top bar's search: medicines and the customers this person may see. */
+/** What the top search finds for the words typed (two letters or more), as lines to open. */
+function useSearchResults(text: string) {
   // HR searches people only, by what HR knows them by (26 Nov).
   const hr = useMe().data?.role === "hr";
   const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
-  // A phone's box is narrow: one word in it, the whole hint on hover and for screen readers (29 Nov,
-  // the walk: "Searcl").
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 639px)");
-    const change = () => setNarrow(query.matches);
-    query.addEventListener("change", change);
-    return () => query.removeEventListener("change", change);
-  }, []);
-  const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-
   useEffect(() => {
     const timer = setTimeout(() => setAsked(text.trim()), 250);
     return () => clearTimeout(timer);
   }, [text]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-
   const found = useQuery({
     queryKey: ["search", asked],
     queryFn: () => api<SearchResult>(`/api/search?q=${encodeURIComponent(asked)}`),
@@ -989,6 +990,59 @@ function SearchBox() {
       sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
     })),
   ];
+  return { hint, asked, found, results };
+}
+
+/** The found lines, or searching, an error, or the "nothing found" picture. */
+function SearchAnswers({ search, go }: { search: ReturnType<typeof useSearchResults>; go: (to: string) => void }) {
+  const { asked, found, results } = search;
+  if (found.isPending) return <div className="px-3 py-2.5 text-ink-2">Searching…</div>;
+  if (found.isError) return <div className="px-3 py-2.5 text-bad">Search didn't work. Try again.</div>;
+  if (results.length === 0)
+    return (
+      <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
+        Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
+      </NoResults>
+    );
+  return (
+    <>
+      {results.map((row) => (
+        <button key={row.to} type="button" onClick={() => go(row.to)} className="flex w-full flex-col px-3 py-1.5 text-left hover:bg-hover">
+          <span className="text-[13px] font-semibold">{row.label}</span>
+          <span className="text-xs text-ink-2">{row.sub}</span>
+        </button>
+      ))}
+    </>
+  );
+}
+
+/** The top bar's search: on a computer the box with its list under it; on a phone only the
+ *  magnifier, which opens the search in a window (Aryan, 28 Nov). */
+function SearchBox() {
+  return (
+    <>
+      <div className="hidden w-full sm:block">
+        <SearchInline />
+      </div>
+      <SearchOnPhone />
+    </>
+  );
+}
+
+function SearchInline() {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const search = useSearchResults(text);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
   const where = useLocation();
   const go = (to: string) => {
     setOpen(false);
@@ -996,19 +1050,14 @@ function SearchBox() {
     // A customer's page opened from here goes back to the page the search was typed on (29 Nov).
     navigate(to, { state: { from: `${where.pathname}${where.search}` } });
   };
-
   return (
     <div ref={box} className="relative w-full">
-      <Search
-        size={16}
-        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500"
-        aria-hidden="true"
-      />
+      <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
       <input
         type="search"
-        aria-label={hint}
-        title={hint}
-        placeholder={narrow ? "Search" : hint}
+        aria-label={search.hint}
+        title={search.hint}
+        placeholder={search.hint}
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -1017,64 +1066,84 @@ function SearchBox() {
         onFocus={() => setOpen(true)}
         onKeyDown={(event) => {
           if (event.key === "Escape") setOpen(false);
-          if (event.key === "Enter" && results[0]) go(results[0].to);
+          if (event.key === "Enter" && search.results[0]) go(search.results[0].to);
         }}
         className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-1.5 pl-8 text-[13px] placeholder:text-[14px] placeholder:text-slate-500 sm:placeholder:text-[13px] hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none sm:pr-3 sm:pl-9"
       />
-      {open && asked.length >= 2 && (
+      {open && search.asked.length >= 2 && (
         <div className="absolute inset-x-0 top-full mt-1 overflow-hidden rounded-xl bg-white py-1 shadow-pop">
-          {found.isPending ? (
-            <div className="px-3 py-2.5 text-ink-2">Searching…</div>
-          ) : found.isError ? (
-            <div className="px-3 py-2.5 text-bad">Search didn't work. Try again.</div>
-          ) : results.length === 0 ? (
-            <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
-              Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
-            </NoResults>
-          ) : (
-            results.map((row) => (
-              <button
-                key={row.to}
-                type="button"
-                onClick={() => go(row.to)}
-                className="flex w-full flex-col px-3 py-1.5 text-left hover:bg-hover"
-              >
-                <span className="text-[13px] font-semibold">{row.label}</span>
-                <span className="text-xs text-ink-2">{row.sub}</span>
-              </button>
-            ))
-          )}
+          <SearchAnswers search={search} go={go} />
         </div>
       )}
     </div>
   );
 }
 
-function Account({ me, role }: { me: Me; role: string }) {
+/** On a phone: the magnifier; pressed, a window with the search box at its top, what it finds
+ *  under it, and before anything is typed a picture saying what can be searched. */
+function SearchOnPhone() {
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const navigate = useNavigate();
+  const search = useSearchResults(text);
+  const close = () => {
+    setOpen(false);
+    setText("");
+  };
+  const go = (to: string) => {
+    close();
+    navigate(to);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={search.hint}
+        onClick={() => setOpen(true)}
+        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 sm:hidden"
+      >
+        <Search size={18} aria-hidden="true" />
+      </button>
+      {open && (
+        <Dialog round title="Search" onClose={close}>
+          <div className="flex flex-col gap-2">
+            <div className="relative">
+              <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={search.hint}
+                placeholder={search.hint}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && search.results[0]) go(search.results[0].to);
+                }}
+                className="h-11 w-full rounded-[10px] border border-slate-200 bg-slate-50 pr-3 pl-9 text-[14px] placeholder:text-slate-500 focus:border-brand focus:bg-white focus:outline-none"
+              />
+            </div>
+            <div className="-mx-1 max-h-[60dvh] overflow-y-auto">
+              {search.asked.length >= 2 ? (
+                <SearchAnswers search={search} go={go} />
+              ) : (
+                <EmptyState art={<NoResultsArt size={120} />} title="What are you looking for?">
+                  {search.hint}. Type at least two letters.
+                </EmptyState>
+              )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** What the profile circle opens: the account in use, Switch, My profile, Security, the theme, Change
+ *  password, the other accounts on this browser, Add another account and Sign out (asked first). On a
+ *  computer it drops down from the circle; on a phone it is its own page, /account (Aryan, 1 Dec). */
+function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string; onDone: () => void; page?: boolean }) {
   const [theme, setTheme] = useTheme();
-  const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const queries = useQueryClient();
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (
-        event instanceof KeyboardEvent
-          ? event.key === "Escape"
-          : !box.current?.contains(event.target as Node)
-      )
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [open]);
-
   async function signOut() {
     await leaveNow(queries, navigate);
   }
@@ -1082,7 +1151,7 @@ function Account({ me, role }: { me: Me; role: string }) {
   const accounts = useQuery({
     queryKey: ["auth", "accounts"],
     queryFn: () => api<AccountsOnBrowser>("/api/auth/accounts"),
-    enabled: open && !me.viewedBy,
+    enabled: !me.viewedBy,
   }).data;
   const others = accounts?.accounts.filter((one) => !one.current) ?? [];
   const mine = accounts?.accounts.find((one) => one.current);
@@ -1113,6 +1182,374 @@ function Account({ me, role }: { me: Me; role: string }) {
       await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
     }
   }
+  const addAccount = () => {
+    onDone();
+    // A sign-in form at once (the front page opened before, 1 Dec); any account may be added there:
+    // it opens in its own department.
+    navigate(`/login/${workspaceOf(me).key}?add=1`);
+  };
+  const askOut = me.viewedBy ? (
+    null
+  ) : askingOut ? (
+    <SignOutDialog
+      accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
+      onClose={() => setAskingOut(false)}
+      signOutAll={signOut}
+      remove={remove}
+    />
+  ) : null;
+  const companyTag = (company: string | null | undefined) =>
+    companies && company ? <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px text-[10px] font-semibold text-slate-600">{company}</span> : null;
+
+  // The phone's Account page (Aryan, 1 Dec): flat like My profile, no grey frame or boxes; each row
+  // says what is inside it, and Sign out sits under Change password.
+  if (page) {
+    const row = "flex w-full items-center gap-3 py-3 text-left disabled:opacity-60";
+    // Plain icons, no circle behind, near-black (Aryan, 1 Dec).
+    const tile = "grid size-10 shrink-0 place-items-center text-slate-800";
+    const go = <ChevronRight size={17} className="shrink-0 text-slate-300" aria-hidden="true" />;
+    return (
+      <div className="flex flex-col">
+        <div className="flex items-center gap-3 pb-4">
+          <Avatar person={me} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[17px] font-semibold text-slate-900">{me.name}</div>
+            {/* The job first, then the email (Aryan, 1 Dec): "MedRep | ryan@…". */}
+            <div className="truncate text-[13px] text-slate-500">
+              {role}
+              {me.email ? ` | ${me.email}` : ""}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
+          {!me.viewedBy && (
+            <>
+              <button type="button" onClick={() => navigate("/profile")} className={row}>
+                <span className={tile}><UserRound size={18} aria-hidden="true" /></span>
+                <RowWords title="My profile" sub="Your name, photo, contact and work details" />
+                {go}
+              </button>
+              <button type="button" onClick={() => navigate("/profile/security")} className={row}>
+                <span className={tile}><ShieldCheck size={18} aria-hidden="true" /></span>
+                <RowWords
+                  title={
+                    <span className="flex items-center gap-2">
+                      Security
+                      <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-white ${me.twoStep ? "bg-emerald-600" : "bg-amber-600"}`}>
+                        {me.twoStep ? "2FA on" : "2FA off"}
+                      </span>
+                    </span>
+                  }
+                  sub="Two-step sign-in and where you are signed in"
+                />
+                {go}
+              </button>
+            </>
+          )}
+          <div className="py-3">
+            <div className="flex items-center gap-3">
+              <span className={tile}><Palette size={18} aria-hidden="true" /></span>
+              <RowWords title="Theme" sub="How the app looks: light, dark, or a dark menu only" />
+            </div>
+            <div role="radiogroup" aria-label="Theme" className="mt-2.5 ml-[3.25rem] flex gap-0.5 rounded-lg bg-slate-100 p-1">
+              {THEMES.map((one) => (
+                <button
+                  key={one.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === one.key}
+                  onClick={() => setTheme(one.key)}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-[12.5px] transition-colors ${
+                    theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {one.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" onClick={() => navigate("/password")} className={row}>
+            <span className={tile}><KeyRound size={18} aria-hidden="true" /></span>
+            <RowWords title="Change password" sub="Choose a new password for signing in" />
+            {go}
+          </button>
+          <button
+            type="button"
+            disabled={switching !== null}
+            // Asked first, account by account (1 Dec); someone looking as them simply leaves.
+            onClick={() => (me.viewedBy ? void signOut() : setAskingOut(true))}
+            className={row}
+          >
+            <span className={tile}><LogOut size={18} aria-hidden="true" /></span>
+            <RowWords
+              title={<span className="text-rose-600">{others.length && !me.viewedBy ? "Sign out of all accounts" : "Sign out"}</span>}
+              sub={others.length && !me.viewedBy ? "Every account on this phone, or pick which" : "Sign out of this phone"}
+            />
+          </button>
+        </div>
+
+        {!me.viewedBy && (
+          <div className="mt-5 flex flex-col">
+            <div className="pb-1 text-[13px] font-semibold text-slate-900">{others.length ? "Switch to" : "Other accounts"}</div>
+            <div className="flex flex-col divide-y divide-slate-100">
+              {others.map((one) => (
+                <div key={one.key} className="flex items-center">
+                  <button type="button" disabled={switching !== null} onClick={() => void switchTo(one.key)} className={row}>
+                    <Avatar person={one} />
+                    <RowWords
+                      title={
+                        <>
+                          {switching === one.key ? "Opening…" : one.name}
+                          {companyTag(one.company)}
+                        </>
+                      }
+                      sub={one.email ?? one.title ?? one.roleLabel}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={switching !== null}
+                    onClick={() => void remove(one.key)}
+                    aria-label={`Remove ${one.name} from this phone`}
+                    className="grid size-10 shrink-0 place-items-center rounded-full text-slate-400 hover:text-rose-600 disabled:opacity-60"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+              {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
+                <button type="button" onClick={addAccount} className={row}>
+                  <span className={tile}><UserPlus size={18} aria-hidden="true" /></span>
+                  <RowWords title="Add another account" sub="Keep another login on this phone and switch between them" />
+                  {go}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {askOut}
+      </div>
+    );
+  }
+
+  // On a computer: laid out as Google's account switcher (27 Nov): the account in use on top with
+  // Switch in the same row, the other accounts below (press to switch, x to remove), Add another
+  // account, and Sign out (asked first) at the foot.
+  return (
+    <>
+      <div className="rounded-2xl bg-white p-3">
+        <div className="flex items-center gap-3">
+          <Avatar person={me} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{me.name}</div>
+            <div className="truncate text-xs text-ink-2">{me.email ?? role}</div>
+            {me.email && <div className="truncate text-xs text-ink-2">{role}</div>}
+          </div>
+          {!me.viewedBy && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={switching !== null}
+              // Another account here: it opens at once (the first below, when several); none yet:
+              // add one. The others are always listed below, to pick (1 Dec).
+              onClick={() => {
+                const next = others[0];
+                if (next) void switchTo(next.key);
+                else addAccount();
+              }}
+              title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" /> Switch
+            </button>
+          )}
+        </div>
+        <div className="mt-2 flex flex-col border-t border-line-soft pt-1">
+          {/* Someone looking as them doesn't get their profile. */}
+          {!me.viewedBy && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDone();
+                  navigate("/profile");
+                }}
+                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+              >
+                <UserRound size={16} aria-hidden="true" /> My profile
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDone();
+                  navigate("/profile/security");
+                }}
+                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span className="flex-1">Security</span>
+                <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>{me.twoStep ? "2FA on" : "2FA off"}</span>
+              </button>
+            </>
+          )}
+          {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}
+          <div className="flex items-center gap-3 px-2 pt-1 pb-1.5">
+            <Palette size={16} aria-hidden="true" />
+            <span className="flex-1">Theme</span>
+          </div>
+          <div role="radiogroup" aria-label="Theme" className="mx-2 mb-1.5 flex gap-0.5 rounded-lg bg-slate-100 p-1">
+            {THEMES.map((one) => (
+              <button
+                key={one.key}
+                type="button"
+                role="radio"
+                aria-checked={theme === one.key}
+                onClick={() => setTheme(one.key)}
+                className={`flex-1 rounded-md px-2 py-1.5 text-[12px] transition-colors ${
+                  theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {one.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onDone();
+              navigate("/password");
+            }}
+            className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+          >
+            <KeyRound size={16} aria-hidden="true" /> Change password
+          </button>
+          {me.viewedBy && (
+            <button type="button" role="menuitem" onClick={signOut} className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover">
+              <LogOut size={16} aria-hidden="true" /> Sign out
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!me.viewedBy && (
+        <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
+          {others.length > 0 && <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>}
+          {others.map((one) => (
+            <div key={one.key} className="group flex items-center hover:bg-hover">
+              <button
+                type="button"
+                role="menuitem"
+                disabled={switching !== null}
+                onClick={() => void switchTo(one.key)}
+                title={`Switch to ${one.name}`}
+                className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-60"
+              >
+                <Avatar person={one} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">
+                    {switching === one.key ? "Opening…" : one.name}
+                    {companyTag(one.company)}
+                  </span>
+                  <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
+                </span>
+              </button>
+              {/* Sign this account out of this browser. */}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={switching !== null}
+                onClick={() => void remove(one.key)}
+                aria-label={`Remove ${one.name} from this browser`}
+                title="Remove from this browser"
+                className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={addAccount}
+              className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
+            >
+              <span className="grid size-9 place-items-center rounded-full bg-slate-100">
+                <UserPlus size={16} aria-hidden="true" />
+              </span>
+              Add another account
+            </button>
+          )}
+          {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setAskingOut(true)}
+            className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
+          >
+            <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
+          </button>
+        </div>
+      )}
+      {askOut}
+    </>
+  );
+}
+
+/** A row's name and, under it, what is inside (the phone's Account page). */
+function RowWords({ title, sub }: { title: React.ReactNode; sub: React.ReactNode }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block text-[15px] font-medium text-slate-900">{title}</span>
+      <span className="block text-[12.5px] leading-snug text-slate-500">{sub}</span>
+    </span>
+  );
+}
+
+/** Under the person's name: a seller's or a lead's own job (PH Country Mentor, District Sales Coach,
+ *  Hospital CHC), not the role's word: a head and a team lead share one role. */
+const roleWords = (me: Me) => (["team_lead", "manager", "medrep"].includes(me.role) && me.title ? me.title : me.roleLabel);
+
+/** The phone's Account page: the profile circle's menu as a page of its own (Aryan, 1 Dec). */
+export function AccountPage() {
+  const me = useMe().data;
+  if (!me) return null;
+  if (me.deskScreen) return <Navigate to="/" replace />;
+  return (
+    <div className="mx-auto max-w-md">
+      <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">Account</h1>
+      <AccountPanel page me={me} role={roleWords(me)} onDone={() => undefined} />
+    </div>
+  );
+}
+
+function Account({ me, role }: { me: Me; role: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const wide = useWide();
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (
+        event instanceof KeyboardEvent
+          ? event.key === "Escape"
+          : !box.current?.contains(event.target as Node)
+      )
+        setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
 
   // A desk's shared screen (the desks' common password): the desk's name and Sign out, nothing of
   // one person's (no profile, password or other accounts).
@@ -1120,7 +1557,7 @@ function Account({ me, role }: { me: Me; role: string }) {
     return (
       <button
         type="button"
-        onClick={() => void signOut()}
+        onClick={() => void leaveNow(queries, navigate)}
         title={`Sign out of the ${me.name.toLowerCase()} screen`}
         className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-head hover:text-ink"
       >
@@ -1133,9 +1570,10 @@ function Account({ me, role }: { me: Me; role: string }) {
     <div ref={box} className="relative">
       <button
         type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        aria-haspopup={wide ? "menu" : undefined}
+        aria-expanded={wide ? open : undefined}
+        // On a phone the Account page opens instead of the menu.
+        onClick={() => (wide ? setOpen((value) => !value) : navigate("/account"))}
         className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-1 hover:bg-head"
         aria-label={`${me.name}, ${role}`}
       >
@@ -1148,199 +1586,13 @@ function Account({ me, role }: { me: Me; role: string }) {
         </span>
         <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
       </button>
-      {open && (
+      {open && wide && (
         // Laid out as Google's account switcher (27 Nov): the account in use on top with its own Sign
         // out in the same row, the other accounts on this browser below (press to switch, x to
         // remove), Add another account, and Sign out of all accounts at the foot.
         <div role="menu" className="absolute right-0 mt-2 w-[21rem] rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
-          <div className="rounded-2xl bg-white p-3">
-            <div className="flex items-center gap-3">
-              <Avatar person={me} size="md" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{me.name}</div>
-                <div className="truncate text-xs text-ink-2">{me.email ?? role}</div>
-                {me.email && <div className="truncate text-xs text-ink-2">{role}</div>}
-              </div>
-              {!me.viewedBy && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={switching !== null}
-                  // Another account here: it opens at once (the first below, when several); none yet:
-                  // add one. The others are always listed below, to pick (1 Dec).
-                  onClick={() => {
-                    const next = others[0];
-                    if (next) void switchTo(next.key);
-                    else {
-                      setOpen(false);
-                      navigate(`/login/${workspaceOf(me).key}?add=1`);
-                    }
-                  }}
-                  title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
-                >
-                  <ArrowLeftRight size={14} aria-hidden="true" /> Switch
-                </button>
-              )}
-            </div>
-            <div className="mt-2 flex flex-col border-t border-line-soft pt-1">
-              {/* Someone looking as them doesn't get their profile. */}
-              {!me.viewedBy && (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      navigate("/profile");
-                    }}
-                    className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                  >
-                    <UserRound size={16} aria-hidden="true" /> My profile
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      navigate("/profile/security");
-                    }}
-                    className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                  >
-                    <ShieldCheck size={16} aria-hidden="true" />
-                    <span className="flex-1">Security</span>
-                    <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>
-                      {me.twoStep ? "2FA on" : "2FA off"}
-                    </span>
-                  </button>
-                </>
-              )}
-              {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}
-              <div className="flex items-center gap-3 px-2 pt-1 pb-1.5">
-                <Palette size={16} aria-hidden="true" />
-                <span className="flex-1">Theme</span>
-              </div>
-              <div role="radiogroup" aria-label="Theme" className="mx-2 mb-1.5 flex gap-0.5 rounded-lg bg-slate-100 p-1">
-                {THEMES.map((one) => (
-                  <button
-                    key={one.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === one.key}
-                    onClick={() => setTheme(one.key)}
-                    className={`flex-1 rounded-md px-2 py-1.5 text-[12px] transition-colors ${
-                      theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {one.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  navigate("/password");
-                }}
-                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-              >
-                <KeyRound size={16} aria-hidden="true" /> Change password
-              </button>
-              {me.viewedBy && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={signOut}
-                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                >
-                  <LogOut size={16} aria-hidden="true" /> Sign out
-                </button>
-              )}
-            </div>
-          </div>
-
-          {!me.viewedBy && (
-            <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
-              {others.length > 0 && (
-                <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>
-              )}
-              {others.map((one) => (
-                <div key={one.key} className="group flex items-center hover:bg-hover">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={switching !== null}
-                    onClick={() => void switchTo(one.key)}
-                    title={`Switch to ${one.name}`}
-                    className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-60"
-                  >
-                    <Avatar person={one} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">
-                        {switching === one.key ? "Opening…" : one.name}
-                        {companies && one.company && (
-                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px text-[10px] font-semibold text-slate-600">{one.company}</span>
-                        )}
-                      </span>
-                      <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
-                    </span>
-                  </button>
-                  {/* Sign this account out of this browser. */}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={switching !== null}
-                    onClick={() => void remove(one.key)}
-                    aria-label={`Remove ${one.name} from this browser`}
-                    title="Remove from this browser"
-                    className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
-                  >
-                    <X size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-              {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    // A sign-in form at once (the front page opened before, 1 Dec); any account may be
-                    // added there: it opens in its own department.
-                    navigate(`/login/${workspaceOf(me).key}?add=1`);
-                  }}
-                  className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
-                >
-                  <span className="grid size-9 place-items-center rounded-full bg-slate-100">
-                    <UserPlus size={16} aria-hidden="true" />
-                  </span>
-                  Add another account
-                </button>
-              )}
-              {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  setAskingOut(true);
-                }}
-                className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
-              >
-                <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
-              </button>
-            </div>
-          )}
+          <AccountPanel me={me} role={role} onDone={() => setOpen(false)} />
         </div>
-      )}
-      {askingOut && (
-        <SignOutDialog
-          accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
-          onClose={() => setAskingOut(false)}
-          signOutAll={signOut}
-          remove={remove}
-        />
       )}
     </div>
   );
@@ -1375,33 +1627,32 @@ export async function lookAs(personId: number): Promise<void> {
 /** Signing out at once (Aryan, 19 Nov: "Sign out takes time"): the screen goes to the sign-in
  *  first and nobody on it reads again; the session ends on the server meanwhile. Clearing every
  *  read while the old screen was still open made each of its boxes read once more first. */
-async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: ReturnType<typeof useNavigate>) {
+async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: ReturnType<typeof useNavigate>, to = "/signin") {
   const ending = api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
   await queries.cancelQueries();
   queries.setQueryData(ME, null);
   // Out of this system, still inside the company: its systems again (Aryan, 27 Nov).
-  navigate("/signin", { replace: true });
+  navigate(to, { replace: true });
   await ending;
   queries.removeQueries({ predicate: (query) => query.queryKey[0] !== ME[0] });
 }
 
-/** The workspace this login opens, and the way back to the portal's board (signing out). */
-function SwitchWorkspace({ label, workspaceKey }: { label: string; workspaceKey: string }) {
+/** The systems launcher in the top bar: nine black dots opening every system's tile. */
+function SystemsMenu({ current }: { current: string }) {
   const navigate = useNavigate();
-  // Another department: its account is added beside this one, which stays signed in, to switch
-  // between from the picture (1 Dec: it signed every account out before, so the accounts signed in
-  // one after another were never kept).
+  const queries = useQueryClient();
   return (
-    <button
-      type="button"
-      onClick={() => navigate(`/login/${workspaceKey}?add=1`)}
-      title="Another department: add its account (this one stays signed in)"
-      className="hidden h-9 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white pr-3 pl-1.5 text-[13px] font-medium text-slate-700 hover:border-blue-300 hover:text-slate-900 lg:flex"
-    >
-      <span className="grid size-6 place-items-center rounded-full bg-[#e8f6fc] text-[#1d9fda]">
-        <ArrowLeftRight size={13} aria-hidden="true" />
-      </span>
-      {label}
-    </button>
+    <DepartmentsMenu
+      dots
+      current={current}
+      homeLabel="Sign out and see every system"
+      onPick={(key) => {
+        if (key === current) return;
+        // Another system: its account is added beside this one, which stays signed in (1 Dec, as
+        // the old department button); the foot signs out and shows every system.
+        if (key) navigate(`/login/${key}?add=1`);
+        else void leaveNow(queries, navigate, "/signin");
+      }}
+    />
   );
 }

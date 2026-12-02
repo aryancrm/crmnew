@@ -20,6 +20,7 @@ import { ConfirmPaymentDialog, RecordPaymentDialog, todayManila, useMoney } from
 import { FINANCE_HOLDS, ReasonDialog, waited } from "../orders/parts";
 import { count, dayLabel, PageState, peso } from "../ui";
 import { useWorkClock } from "../work-clock";
+import { Figure } from "../home/figures";
 import { COLLECT, RECEIVED, REFUNDS } from "./old-addresses";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
@@ -85,7 +86,7 @@ export function FinanceLanes() {
           : data.collect.length === 0;
     return (
       <section key={key} aria-label={meta.title} className="flex min-w-0 flex-col gap-3">
-        <header className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs">
+        <header className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-xs font-bold text-slate-700">
             {meta.number}
           </span>
@@ -102,15 +103,15 @@ export function FinanceLanes() {
         {empty ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60">
             {key === "check" ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No payment to check.">
+              <EmptyState small title="No payment to check.">
                 Advance orders waiting for their payment to be checked show here.
               </EmptyState>
             ) : key === "invoice" ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No invoice to make.">
+              <EmptyState small title="No invoice to make.">
                 Credit and COD orders show here, to check what they owe before sending them on.
               </EmptyState>
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing to collect.">
+              <EmptyState small title="Nothing to collect.">
                 Open invoices show here, the latest past due first.
               </EmptyState>
             )}
@@ -328,7 +329,7 @@ export function FinanceLanes() {
 }
 
 const CARD =
-  "flex cursor-pointer flex-col gap-2.5 rounded-2xl border p-3.5 shadow-2xs transition-[border-color,box-shadow] hover:shadow-md";
+  "flex cursor-pointer flex-col gap-2.5 rounded-2xl border p-3.5 transition-[border-color,box-shadow] hover:shadow-md";
 
 /** An order waiting on Finance: who, how much, what Finance looks at before letting it go. */
 function OrderMoneyCard({

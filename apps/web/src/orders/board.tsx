@@ -375,8 +375,8 @@ export function OrdersToCheck({
           <h1
             className={
               embedded
-                ? "text-lg font-bold tracking-tight text-slate-900"
-                : "text-2xl font-bold tracking-tight text-ink"
+                ? "text-lg font-semibold tracking-tight text-slate-900"
+                : "text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]"
             }
           >
             {pageTitle}
@@ -584,8 +584,8 @@ export function OrdersToCheck({
           <h1
             className={
               embedded
-                ? "text-lg font-bold tracking-tight text-slate-900"
-                : "text-2xl font-bold tracking-tight text-ink"
+                ? "text-lg font-semibold tracking-tight text-slate-900"
+                : "text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]"
             }
           >
             {pageTitle}
@@ -624,7 +624,7 @@ export function OrdersToCheck({
         className={`mt-4 grid items-start gap-4 ${side ? "xl:grid-cols-[minmax(0,1fr)_19rem]" : ""}`}
       >
         <div className="min-w-0 space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3">
             {/* The work tabs: one row, the count on each; none on a page of one tab (Dispatch's On hold),
                 whose title says it (29 Nov, the review). */}
             {!oneTab && (
@@ -886,7 +886,7 @@ export function OrdersToCheck({
               type="button"
               onClick={() => set({ shown: String(base.cards.length) })}
               disabled={query.isFetching}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 shadow-2xs hover:bg-slate-50 disabled:opacity-60"
+              className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-slate-50 disabled:opacity-60"
             >
               {query.isFetching
                 ? "Loading…"
@@ -1302,7 +1302,7 @@ export function OrderCardItem({
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.target === event.currentTarget) open();
         }}
-        className={`group relative flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-3.5 shadow-sm transition-[border-color,box-shadow] hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
+        className={`group relative flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
           stopped
             ? "border-rose-200/80 bg-rose-50/60 hover:border-rose-300"
             : finished
@@ -1937,7 +1937,7 @@ export function OrderCardItem({
 
 // ---------------------------------------------------------------- the right-hand boxes
 
-const BOX = "rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm";
+const BOX = "rounded-2xl border border-slate-200 bg-white p-3.5";
 
 /** Type a medicine: what is in each warehouse, what is coming, its batches and its prices. */
 function MedicineCheck() {
@@ -2112,7 +2112,7 @@ function StockWatch() {
       ) : overview.isError ? (
         <div className="text-xs text-rose-700">Couldn't read the stock.</div>
       ) : rows.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing is low or out of stock.">
+        <EmptyState small title="Nothing is low or out of stock.">
           Medicines running low or out show here.
         </EmptyState>
       ) : (
@@ -2193,7 +2193,7 @@ function MoneyGlance() {
               </div>
             </div>
             {late.length === 0 ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nobody is late.">
+              <EmptyState small title="Nobody is late.">
                 Customers with overdue invoices show here.
               </EmptyState>
             ) : (
@@ -2291,7 +2291,7 @@ function OrdersCardTable({
   const head = "whitespace-nowrap px-3 py-2 text-left font-semibold";
   return (
     <div
-      className={`overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm ${faded ? "opacity-60" : ""}`}
+      className={`overflow-x-auto rounded-2xl border border-slate-200 bg-white ${faded ? "opacity-60" : ""}`}
     >
       <table className="w-full min-w-[960px] text-xs">
         <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-500">
@@ -2443,7 +2443,7 @@ function OrdersLanes({
             </div>
             <div className="mt-2.5 space-y-2">
               {inLane.length === 0 && (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing here">
+                <EmptyState small title="Nothing here">
                   Orders at this step show here.
                 </EmptyState>
               )}
@@ -2451,7 +2451,7 @@ function OrdersLanes({
                 <Link
                   key={card.id}
                   to={`/orders/${card.id}`}
-                  className="block rounded-2xl border border-slate-200/90 bg-white p-3 text-sm shadow-sm transition-[border-color,box-shadow] hover:border-emerald-300 hover:shadow-md"
+                  className="block rounded-2xl border border-slate-200/90 bg-white p-3 text-sm transition-[border-color,box-shadow] hover:border-emerald-300"
                 >
                   <div className="flex items-start gap-2.5">
                     <span

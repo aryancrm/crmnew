@@ -11,7 +11,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { useAction } from "../ui";
 import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
 import { VendorPicker } from "./vendor-picker";
@@ -849,11 +849,11 @@ function BillsTable({ bills, amounts, setAmounts, error, sales }: { bills: BookL
             <tr>
               <td colSpan={6}>
                 {sales ? (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="There are no earlier unpaid invoices for this customer.">
+                  <EmptyState small title="There are no earlier unpaid invoices for this customer.">
                     Their invoices with money still owed show here, oldest first.
                   </EmptyState>
                 ) : (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="There are no unpaid bills for this vendor.">
+                  <EmptyState small title="There are no unpaid bills for this vendor.">
                     Their bills with money still owed show here, oldest first.
                   </EmptyState>
                 )}

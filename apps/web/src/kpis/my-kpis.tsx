@@ -13,13 +13,14 @@
 
 import type { KpiFigures, KpiPanel, MyKpiLists, OrderCard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Target } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, Target } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { OrderCardItem } from "../orders/board";
 import { shortPeso } from "../ceo";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { Dialog, useOpenOnPress } from "../ui";
 
 /** Centavos as "₱1,234.56", as the hub prints them. */
@@ -292,7 +293,7 @@ function DayCard({ label, sales, orders, month, note }: { label: string; sales: 
   const share = month > 0 ? Math.min(sales / month, 1) : 0;
   const lit = Math.round(share * dots);
   return (
-    <div className="flex flex-col rounded-[22px] bg-[linear-gradient(155deg,#1784b5_0%,#1d9fda_45%,#38bdf8_100%)] p-4 text-white">
+    <div className="on-color flex flex-col rounded-[22px] bg-[linear-gradient(155deg,#1784b5_0%,#1d9fda_45%,#38bdf8_100%)] p-4 text-white">
       <p className="text-[15px] font-medium">{label}</p>
       <p className="mt-0.5 text-xs text-white/75">{note}</p>
       <p className="mt-3 text-[32px] leading-none font-medium tracking-[-0.03em] tabular-nums">{peso(sales)}</p>
@@ -390,12 +391,10 @@ export function MyKpis({
           <PeriodPicker period={period} onChange={setPeriod} />
           {period === "month" && (
             <>
-              <button type="button" aria-label="Month before" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-md border border-slate-300 bg-white p-1">
+              <button type="button" aria-label="Month before" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-md p-1 hover:bg-slate-100">
                 <ChevronLeft className="size-4" />
               </button>
-              <span
-                className={`rounded-full border px-2.5 py-1 font-semibold ${data?.running ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-300 bg-slate-50 text-slate-600"}`}
-              >
+              <span className="px-1 font-semibold text-slate-900">
                 {monthLabel(month)} · {data?.running ? "so far" : "final"}
               </span>
               <button
@@ -403,7 +402,7 @@ export function MyKpis({
                 aria-label="Month after"
                 disabled={month >= today.slice(0, 7)}
                 onClick={() => setMonth(shiftMonth(month, 1))}
-                className="rounded-md border border-slate-300 bg-white p-1 disabled:opacity-40"
+                className="rounded-md p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
               >
                 <ChevronRight className="size-4" />
               </button>

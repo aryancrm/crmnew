@@ -18,6 +18,7 @@ export const HERO_LOGOS: Record<string, string> = {
   books: "books",
   marketing: "digitalmarketing",
   workdrive: "workdrive",
+  bidding: "bidding",
 };
 
 /** The address of a workspace's logo. */

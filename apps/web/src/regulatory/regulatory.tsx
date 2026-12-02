@@ -362,7 +362,7 @@ export function RegulatoryHome() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the pipeline and registrations" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <Tiles data={data} />
       {data.team === "inlicensing" ? (
         <>
@@ -384,7 +384,7 @@ export function PipelinePage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the pipeline" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead title="Pipeline" sub="Products the In-licensing team is bringing in, from first look to launch, with each one's next step" />
       <PipelineList data={data} />
     </div>
@@ -396,7 +396,7 @@ export function RegistrationsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the registrations" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead title="Registrations (CPRs)" sub="Each product's FDA registration; a renewal is flagged 180 days before it runs out, urgent at 90" />
       <RegistrationList data={data} />
     </div>
@@ -409,7 +409,7 @@ export function RegulatoryReportPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the pipeline and registrations" />;
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <PageHead title="In-licensing & Regulatory" sub="The product pipeline and the FDA registrations" />
       <Tiles data={data} />
       <RegistrationList data={data} />

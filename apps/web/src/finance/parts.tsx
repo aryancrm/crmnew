@@ -19,6 +19,7 @@ import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { sayNext } from "../toast";
 import { Button, Dialog, Field, INPUT, Problem, peso, Status, useAction } from "../ui";
+import { Notice } from "../notice";
 import { agencyShort, letterWay } from "@2mg/api/divisions";
 import { noProofWords } from "./no-proof";
 import { rememberConfirm } from "./undo";

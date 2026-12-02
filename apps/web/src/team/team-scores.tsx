@@ -59,7 +59,7 @@ export function TeamScoresPage() {
   const average = sellers.length ? Math.round(sellers.reduce((sum, row) => sum + (row.card?.percent ?? 0), 0) / sellers.length) : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Scorecards"
         sub={

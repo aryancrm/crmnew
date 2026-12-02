@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { reportsFor } from "../books/reports";
 import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { Bars } from "../team/charts";
@@ -63,7 +63,7 @@ function MoreReports() {
 
 export function Reports() {
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Reports" />
       <Card>
         {REPORTS.map((report) => (
@@ -204,7 +204,7 @@ function ChannelRow({
   return (
     <div
       id={channel.code}
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
     >
       <button
         type="button"
@@ -266,7 +266,7 @@ function ChannelRow({
                     }))}
                   />
                 ) : (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="Nobody in this channel yet.">
+                  <EmptyState small title="Nobody in this channel yet.">
                     The people in this channel show here with what each sold.
                   </EmptyState>
                 )}
@@ -284,7 +284,7 @@ function ChannelRow({
                     color="bg-violet-500"
                   />
                 ) : (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="No sale this month.">
+                  <EmptyState small title="No sale this month.">
                     Customers who bought this month show here with their orders.
                   </EmptyState>
                 )}
@@ -302,7 +302,7 @@ function ChannelRow({
                     color="bg-sky-500"
                   />
                 ) : (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="No sale this month.">
+                  <EmptyState small title="No sale this month.">
                     Medicines sold this month show here with the pieces sold.
                   </EmptyState>
                 )}

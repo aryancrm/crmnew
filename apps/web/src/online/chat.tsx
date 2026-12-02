@@ -5,11 +5,12 @@
 
 import type { ChatLine, ChatThread } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Mail, MessageCircle, Send, StickyNote } from "lucide-react";
+import { FileText, Info, Mail, MessageCircle, Send, StickyNote } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Problem, timeLabel, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 export function useThread(leadId: number) {
   return useQuery({
@@ -78,7 +79,7 @@ export function ChatPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {data.lines.length === 0 && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="No message yet.">
+          <EmptyState small title="No message yet.">
             Their messages and ours show here as they come in.
           </EmptyState>
         )}
@@ -200,9 +201,7 @@ function Composer({ data }: { data: ChatThread }) {
   return (
     <form onSubmit={send} className="border-t border-slate-100 p-2.5">
       {!data.can.reply && data.can.why && (
-        <div className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-          {data.can.why}
-        </div>
+        <Notice className="mb-2" icon={Info} title={data.can.why} />
       )}
       <div className="mb-1.5 flex gap-1">
         <button

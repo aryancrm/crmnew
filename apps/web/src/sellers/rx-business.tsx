@@ -30,6 +30,7 @@ import { exactPeso, shortPeso } from "../ceo";
 import { History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
+import { EmptyState } from "../no-results";
 
 const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
@@ -71,7 +72,7 @@ export function RxBusinessPage() {
   if (!query.data) return <PageState query={query} what="the prescription sales" />;
   const own = me?.role === "medrep";
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead
         title={own ? "My prescriptions" : "Prescription sales"}
         sub={

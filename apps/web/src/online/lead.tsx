@@ -37,6 +37,7 @@ import {
   Phone,
   Plus,
   Trash2,
+  TriangleAlert,
   Truck,
   Upload,
   UserRound,
@@ -74,7 +75,8 @@ import {
   timeLabel,
   useAction,
 } from "../ui";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 type StepKey = "docs" | "quote" | "apply" | "letter" | "order" | "pay";
 
@@ -307,7 +309,7 @@ export function LeadPage() {
 
       {/* 1. The case's head: who it is, the payment road, and the patient's road under it. */}
       <header
-        className={`rounded-2xl border p-4.5 shadow-2xs ${lost ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
+        className={`rounded-2xl border p-4.5 ${lost ? "border-rose-200 bg-rose-50/60" : "border-slate-200/90 bg-white"}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -570,7 +572,7 @@ export function LeadPage() {
       {/* 3. The case in two columns: the steps and the money on the left, the step on the right. */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_minmax(0,1fr)] 2xl:grid-cols-[420px_minmax(0,1fr)]">
         <aside className="space-y-3 xl:sticky xl:top-[4.5rem]">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5">
             <nav aria-label="Case steps">
               <p className="px-2.5 pt-1 pb-2 text-xs font-semibold tracking-[0.12em] text-slate-400 uppercase">
                 Steps
@@ -761,7 +763,7 @@ function StepPanel({
   const sub = number.includes(".");
   return (
     // Not overflow-hidden: a list that opens inside a step (the medicine picker) shows in full.
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white">
       <header className="flex items-center gap-3 rounded-t-2xl border-b border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5">
         <span
           className={`grid size-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${
@@ -1641,15 +1643,15 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
         }
       >
         {lead.request && (
-          <div className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
-            <span className="font-semibold">Asked for:</span> {lead.request}
-          </div>
+          <Notice className="mb-3" icon={MessageCircle} title="Asked for">
+            {lead.request}
+          </Notice>
         )}
         <BuyerPicker data={data} editable={editable} />
         {data.quote.stale && !dirty && (
-          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Saved for another road or buyer. Check the prices and save it again for this one.
-          </div>
+          <Notice className="mb-3" icon={TriangleAlert} title="Saved for another road or buyer.">
+            Check the prices and save it again for this one.
+          </Notice>
         )}
 
         {lines.length > 0 ? (
@@ -1812,7 +1814,7 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-slate-300">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No medicine on the quotation yet">
+            <EmptyState small title="No medicine on the quotation yet">
               Select one below.
             </EmptyState>
           </div>
@@ -1960,9 +1962,9 @@ function GlStep({
         }
       >
         {!quoted && (
-          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Save the quotation first: the patient applies with it.
-          </div>
+          <Notice className="mb-3" icon={FileText} title="Save the quotation first">
+            the patient applies with it.
+          </Notice>
         )}
         <div className="grid gap-3 sm:max-w-xs">
           <Field label="Applied on" error={write.at("appliedOn")}>
@@ -2007,9 +2009,7 @@ function GlStep({
       footer={<NextButton label="Next: Order & delivery" onClick={onNext} disabled={!verified} />}
     >
       {!lead.glAppliedOn && (
-        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-          Record the application first (1.1).
-        </div>
+        <Notice className="mb-3" icon={ClipboardList} title="Record the application first (1.1)." />
       )}
       {letter && (
         <PaperRow
@@ -2864,7 +2864,7 @@ function MoneyCard({ data }: { data: LeadCase }) {
   if (!order && data.quote.lines.length === 0) return null;
   const relief = data.quote.relief ? data.quote.relief.vatRemoved + data.quote.relief.discount : 0;
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         Money
       </h2>
@@ -2941,7 +2941,7 @@ function Activity({ data }: { data: LeadCase }) {
     if (await write.send(`/api/leads/${data.lead.id}/note`, { message: text.trim() })) setText("");
   }
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4">
       <h2 className="border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
         Activity
       </h2>
