@@ -96,11 +96,20 @@ SUMS
 ( cd package && sha256sum -c SHA256SUMS )        # every line OK (01-08 unchanged from Phase 1)
 
 rm -rf build && mkdir build && tar -xzf package/v2iam-phase2-src.tgz -C build
-docker run --rm -v ~/v2iam/build:/app -w /app node:24-bookworm sh -c \
+# The runtime must match the container's C library. postgres:17.12-alpine is musl, so use node:24-alpine.
+# (Corrected 2 Dec 2026 after the 17.12 rehearsal: node:24-bookworm is glibc and won't run in Alpine.)
+# For a Debian-based postgres:17.12, use node:24-bookworm instead.
+docker exec "$T" sh -c 'cat /etc/alpine-release 2>/dev/null || echo debian; uname -m; ls /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 2>&1'
+docker run --rm -v ~/v2iam/build:/app -w /app node:24-alpine sh -c \
   'corepack enable && pnpm install --frozen-lockfile --filter "@2mg/api..." && cp "$(command -v node)" /app/node-bin'
+# The build container wrote the files as root, some unreadable by your user, and docker cp would stop half-way.
+docker run --rm -v ~/v2iam/build:/app node:24-alpine chown -R "$(id -u):$(id -g)" /app
 
 docker exec "$T" mkdir -p /v2iam/app
 docker cp ~/v2iam/build/. "$T":/v2iam/app/
+# The copy must be complete (the same number of files and links on both sides):
+echo "host=$(cd ~/v2iam/build && find . \( -type f -o -type l \) | wc -l)"
+docker exec "$T" sh -c 'cd /v2iam/app && find . \( -type f -o -type l \) | wc -l'
 docker cp ~/v2iam/package/. "$T":/v2iam/                    # 10-13 beside Phase 1's 01-08
 docker exec "$T" /v2iam/app/node-bin --version              # expect v24.x: the runtime works inside postgres:17.12
 ```

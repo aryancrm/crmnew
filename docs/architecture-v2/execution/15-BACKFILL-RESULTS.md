@@ -107,10 +107,35 @@ Databases built from the 190 real migrations (203 tables, 492 FKs), with synthet
 - **Full re-apply:** same digest, apply, parity and `12` all pass again.
 - **Log check:** no email, hash or seal text appears in any job output.
 
-### 3.3 Not yet done
+### 3.3 Rehearsal on PostgreSQL 17.12 with the staging copy (2 Dec 2026): passed
 
-- **PostgreSQL 17.12:** the guide's §3 runs everything above on `v2iam-rehearsal`. This workstation has no Docker; the SQL uses no feature newer than PostgreSQL 13.
-- **Real (staging-copy) data:** Phase R's clone gives this, through the same §3 steps.
+**Setup.**
+
+- **Where:** server `bishnoi-one-server`, container `v2iam-rehearsal`: PostgreSQL 17.12 Alpine (musl), x86_64, `NetworkMode=none`, no published ports, loopback only.
+- **Data:** a clone of the staging databases `bishnoi_control`, `bishnoi_staging` (2MG) and `co_749607` (GPI).
+- **Phase 1 already there:** ledger 03 apply → rollback → apply, with all Phase 1 validation passed (B0).
+- **Source:** `origin/hr` `6ef177e4`, exported with `git archive` without switching any branch. Archive SHA-256 `8b54908f…41b839c69`.
+- **SQL:** all 12 files matched the manifests on the workstation and again on the server.
+- **How the job ran:** **inside** the container (Node v24.23.0 musl, copied in by `docker cp`), over its loopback. Nothing ever contacted shared staging or production, and the credential lived only in a mode-600 file inside the container, removed at the end (B9). The container is kept.
+
+| Step | Result |
+|---|---|
+| B3 support schema | `10` applied on control; `11` on both companies. Phase 1 `06` (unchanged) still **PASS ×3**. |
+| B5 dry run | 2MG: 127 people (123 active, 4 suspended), 114 email aliases, 136 seat aliases, 0 two-step factors, conflicts `no_email` 13 and `alias_email_seat_shadow` 1, **blocked: 116 only**. GPI: 3 people, 3 email aliases, 1 seat alias, no conflicts. Digests `14c1dd02…f3bfa605b` and `baf5b176…9fcc17b7`. **0 rows written.** |
+| B6 apply | 2MG: 127 accounts, 127 memberships, 250 aliases, 127 links, 1 open block, 0 source changes. GPI: 3 / 3 / 4 / 3. |
+| B7 validation | `12` **PASS ×4**. Memberships and links identical (127, 3). **Parity 2,649 / 2,649, 0 differences.** A second apply created 0 rows. Reconcile found nothing (both companies). Seat `fin1` still signs in person 5. 0 non-staged accounts, 0 sessions, 0 non-legacy companies. Activating 116's staged account was **refused** by the guard. |
+| B8 rollback | 2MG run removed exactly 127 identities, 127 accounts, 127 memberships, 250 aliases and 14 conflicts, with 1 block cleared and 0 shared rows kept. `13` **PASS ×2**; GPI still `12` PASS. GPI run removed 3 / 3 / 4. Deleting evidence refused. |
+| B8 Phase 1 rollback | `08`, `08`, `07` clean. Durable evidence kept: apply/rolled_back ×2, apply/done (the second, empty apply), rollback/done ×2. |
+| B8 re-application | `03`, `10`, `04` ×2 applied. **Plan digests identical** to before. Apply: 127/127/1 and 3/3/0. `12` **PASS ×4**. Parity 2,649 / 2,649. |
+| B9 | Credential files removed; still `network=none published={}`, running. |
+
+**State left in the rehearsal clone:** Phase 1 and 2 applied, the backfill applied (staged accounts only), every company still `legacy`.
+
+**Discrepancies found during the rehearsal (resolved, and the guide corrected):**
+
+1. The guide built the runtime from `node:24-bookworm` (glibc), but the container is **Alpine (musl)**. Built from `node:24-alpine` instead; the container already had `libstdc++` and `libgcc_s`.
+2. `docker cp` stopped half-way: files written by root inside the build container weren't readable by the operator. Fixed with a `chown` in a throwaway container, a fresh copy, and a check that file counts match on both sides (20,607 = 20,607). The guide now includes both steps.
+3. Operational: the SSH alias logs in as `root` while the operator's terminal is `bishnoi`; the files went through `/tmp`. They are source code only, with no secrets.
 
 ## 4. Discrepancies found in the earlier documents (documented first, then corrected)
 
@@ -137,7 +162,7 @@ Databases built from the 190 real migrations (203 tables, 492 FKs), with synthet
 | `seat_multiple_holders` | Overlapping holders | The earliest signs in | Same; holders blocked |
 | `no_email`, `password_pending`, `person_inactive_with_sessions` | Informational | — | Not blocking |
 
-On real data, the lists come from `job plan` in rehearsal step B5. Staging is reported to hold the fin1 case (persons 5 and 116).
+**On the staging copy (17.12 rehearsal, B5):** the only blocking conflict is **fin1**: person 116's email `fin1@2mginc.com` and seat `fin1`, held by person 5. Today the string signs in person 5, and so would the plan. 116 is blocked from activation: **recorded, not decided**. There are 13 people with no email (information only: they sign in by seat ID as today). There is no cross-company email, no seat with two holders, no unreadable or pending two-step. **A person must decide on fin1 before any activation.**
 
 ## 6. Commit, full suite, typecheck, review
 
@@ -147,7 +172,7 @@ On real data, the lists come from `job plan` in rehearsal step B5. Staging is re
 | Full API suite (vitest, PGlite, one worker), `hr` at the phase 2 commit | **198 files, 1,196 tests: 1,196 passed, 0 failed, 0 skipped** (2,205 s). Plus `legacy-auth.test.ts`, added after it: 1 passed. |
 | Phase 2 tests | 27 passed |
 | Rehearsal (disposable local PostgreSQL 19) | 51/51 |
-| PostgreSQL 17.12 | **Pending:** the guide §3 inside `v2iam-rehearsal`, run manually by the team |
+| PostgreSQL 17.12, staging copy | **Passed**, B1–B9 (§3.3) |
 
 **Review of commit `531ac07b`** (and its follow-up):
 
