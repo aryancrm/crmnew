@@ -201,7 +201,7 @@ export function MySamplesPage() {
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">{data.own ? "My samples & gifts" : `${data.person}'s samples & gifts`}</h1>
           {/* In the words of what is shown (29 Nov, the walk: the Gifts tab said "0 pieces of 0 medicines"). */}
           <p className="mt-1 text-[13px] text-slate-500">
             {held.length
@@ -335,7 +335,7 @@ export function TeamSamplesPage() {
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Samples & gifts</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Samples & gifts</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             Given {data.reps.reduce((sum, one) => sum + one.given, 0).toLocaleString("en-PH")} pieces to {data.doctors.length} doctors in {monthWords(month)} ·{" "}
             {data.reps.filter((one) => !one.counted).length} reps not counted

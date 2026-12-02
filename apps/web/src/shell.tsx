@@ -532,6 +532,8 @@ const OWN_BACK = [
   // 19 Nov, "Messages is cut off at the top on every screen").
   /^\/messages$/,
   /^\/company$/,
+  // My territory / the Territory Map: no ‹ above the map (Aryan, 2 Dec).
+  /^\/places$/,
   // My day: its own title, no trail above it (Aryan, 27 Nov).
   /^\/field$/,
 ];
@@ -1520,7 +1522,7 @@ export function AccountPage() {
   if (me.deskScreen) return <Navigate to="/" replace />;
   return (
     <div className="mx-auto max-w-md">
-      <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">Account</h1>
+      <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">Account</h1>
       <AccountPanel page me={me} role={roleWords(me)} onDone={() => undefined} />
     </div>
   );

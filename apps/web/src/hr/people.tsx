@@ -802,7 +802,7 @@ export function HrPersonPage() {
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-balance text-slate-900">
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-balance text-slate-900">
               {data.name}
             </h1>
             <StagePill stage={data.stage} hireDate={r.hireDate} />

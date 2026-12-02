@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { count, dayLabel, peso } from "../ui";
 import { DOT_COLOUR, type DotKind } from "./map-dots";
+import { plainCase } from "../look";
 
 const KIND_WORD: Record<DotKind, string> = { hospital: "Hospital", doctor: "Doctor", patient: "Patient" };
 
@@ -21,7 +22,7 @@ const day = (iso: string | null | undefined) => (iso ? dayLabel(iso.slice(0, 10)
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-3">
-      <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{title}</h3>
+      <h3 className="mb-1 text-[12px] font-semibold text-slate-500">{title}</h3>
       {children}
     </section>
   );
@@ -42,11 +43,11 @@ export function CardHead({ kind, name, sub, onClose }: { kind: DotKind; name: st
     <div className="flex items-start gap-2">
       <span className="mt-1.5 size-3 shrink-0 rounded-full" style={{ background: DOT_COLOUR[kind] }} aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: DOT_COLOUR[kind] }}>
+        <p className="text-[12px] font-semibold" style={{ color: DOT_COLOUR[kind] }}>
           {KIND_WORD[kind]}
           {sub ? ` · ${sub}` : ""}
         </p>
-        <h2 className="text-[18px] leading-snug font-bold text-slate-900">{name}</h2>
+        <h2 className="text-[18px] leading-snug font-semibold text-slate-900">{plainCase(name)}</h2>
       </div>
       <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
         <X className="size-4" />

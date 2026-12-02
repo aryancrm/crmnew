@@ -404,7 +404,7 @@ export function CeoHomePage() {
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-sm text-slate-500">{todayWords()}</p>
-          <h1 className="mt-1 text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
             {greeting()}, {me.name.split(" ")[0]}
           </h1>
         </div>

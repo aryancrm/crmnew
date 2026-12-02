@@ -120,7 +120,7 @@ export function Targets() {
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Targets</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Targets</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {/* Said truly (29 Nov, the full check): the invoice is made when Management approves, so
                 "sold" holds orders still with Finance or Dispatch too. */}

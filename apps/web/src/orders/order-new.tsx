@@ -1469,7 +1469,7 @@ export function OrderNew({
       {/* No back arrow beside the title (Aryan, 1 Dec): the menu and the browser go back. */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">
             {sentBack
               ? `Fix order ${sentBack.code}`
               : changing

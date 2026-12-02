@@ -6,7 +6,7 @@
 import type { ClientKind, VisitList, VisitState } from "@2mg/api/mr";
 import { CLIENT_KINDS, KIND_TABS, STATE_WORDS, stateOf } from "@2mg/api/mr";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronLeft, ChevronRight, Plus, Stethoscope, Store } from "lucide-react";
+import { Building2, CalendarCheck, ChevronLeft, ChevronRight, Plus, Stethoscope, Store } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -21,13 +21,15 @@ import { EmptyState } from "../no-results";
 /** All kinds first, then the three. */
 type KindTab = ClientKind | "all";
 const KIND_TAB_KEYS: KindTab[] = ["all", ...CLIENT_KINDS];
-/** Each kind's line and icon on its card (27 Nov). */
-const KIND_SUB: Record<ClientKind, string> = {
+/** Each kind's line and icon on its card (27 Nov; All as a fourth card, 2 Dec). */
+const KIND_SUB: Record<KindTab, string> = {
+  all: "Every visit, all kinds",
   doctor: "Doctors you call on",
   hospital: "Hospitals in your area",
   firm: "Drugstores and firms",
 };
-const KIND_ICON: Record<ClientKind, { icon: typeof Plus; tone: string }> = {
+const KIND_ICON: Record<KindTab, { icon: typeof Plus; tone: string }> = {
+  all: { icon: CalendarCheck, tone: "bg-[#f59e0b]" },
   doctor: { icon: Stethoscope, tone: "bg-[#7c5cff]" },
   hospital: { icon: Building2, tone: "bg-[#1d9fda]" },
   firm: { icon: Store, tone: "bg-[#22b378]" },
@@ -80,7 +82,14 @@ export function MrVisitsPage() {
     <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
         title={title}
-        sub={`${data.person ? named(data.person.id, data.person.name) : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
+        sub={
+          <>
+            {`${data.person ? named(data.person.id, data.person.name) : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
+            <span className="mt-0.5 block text-[13px] text-slate-500">
+              The calls planned, made and closed, for a day or the whole month.
+            </span>
+          </>
+        }
         actions={
           data.can.work && (
             // Black, as Create New Order (Aryan, 27 Nov).
@@ -94,17 +103,35 @@ export function MrVisitsPage() {
           )
         }
       />
-      {/* Four on a phone's width without breaking a word: each keeps to one line (28 Nov). */}
-      <div className="flex rounded-full bg-sky-600 p-1">
+      {/* White cards, apart (Aryan, 27 Nov): the name and its count, a short line under it, its
+          picture on the right; the picked one outlined in blue. All is the fourth (28 Nov). */}
+      <div role="tablist" aria-label="Who the visits are to" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {KIND_TAB_KEYS.map((one) => (
           <button
             key={one}
             type="button"
+            role="tab"
+            aria-selected={kind === one}
             onClick={() => set({ kind: one === "all" ? null : one })}
-            className={`flex-1 rounded-full px-2 py-2 text-[13px] font-bold whitespace-nowrap sm:px-3 sm:text-sm ${kind === one ? "bg-white text-sky-800" : "text-white"}`}
+            className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors ${
+              kind === one ? "border-transparent ring-2 ring-brand" : "border-slate-200 hover:border-slate-300"
+            }`}
           >
-            {one === "all" ? "All" : KIND_TABS[one]}{" "}
-            <span className="text-xs opacity-70">({one === "all" ? data.counts.doctor + data.counts.hospital + data.counts.firm : data.counts[one]})</span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-medium text-slate-900">
+                {one === "all" ? "All" : KIND_TABS[one]}{" "}
+                <span className="text-slate-500 tabular-nums">({one === "all" ? data.counts.doctor + data.counts.hospital + data.counts.firm : data.counts[one]})</span>
+              </span>
+              <span className="block truncate text-[12px] font-medium text-slate-500">{KIND_SUB[one]}</span>
+            </span>
+            {(() => {
+              const { icon: Icon, tone } = KIND_ICON[one];
+              return (
+                <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${tone}`}>
+                  <Icon className="size-5" strokeWidth={1.8} />
+                </span>
+              );
+            })()}
           </button>
         ))}
       </div>

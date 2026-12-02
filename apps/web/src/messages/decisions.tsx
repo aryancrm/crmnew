@@ -44,7 +44,7 @@ export function DecisionsPage() {
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header>
-        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">To decide</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">To decide</h1>
         <p className="mt-1 text-[13px] text-slate-500">
           {data.total ? `${data.total} waiting on you` : "Nothing waits on you"} · from every desk you work on; press a line to open it
         </p>

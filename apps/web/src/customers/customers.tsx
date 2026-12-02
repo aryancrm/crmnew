@@ -161,7 +161,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
       <section className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
-            <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">
+            <h1 className="text-[24px] sm:text-[24px] leading-tight font-semibold tracking-tight text-ink">
               {review && !mine ? CHECK_TITLE : title}
             </h1>
             {review ? (
