@@ -2406,6 +2406,22 @@ reading is one row (portal + reference). What the team screened there is screene
 name it has there; taking it off there does not take it off here (a person of the CRM does that).
 The CRM matches the lines to its own medicines again, by its own rules (24).
 
+**The Bidding app (2 Dec 2026, on `government-bidding-migration`).** Aryan, 28 Nov: Bidding is its
+own system ("on the way" on the portal until now). It is now a real tile: **Bidding**, with its own
+sign-in, for the Government Bidding team only: its coachees (bid1–3), its Admin (Jimmy, tl9) and its
+Sales Admin (Aljean Carno, mgmt4). The role alone isn't enough (any MedRep, lead or Management desk
+would fit): the API lets in only a person of the BID channel, one whose title says bidding, or one
+holding a seat today that says bidding or sits in a Government Bidding box (`inBiddingTeam`,
+`tenders/service.ts`; the same check now also lets the Sales Admin record tenders). It is nobody's
+own department: each of them still signs in at their own (MedReps, Team leads, Management) as
+before. A session opened at Bidding keeps Bidding's menu on every page: Home (`/bidding`: the
+bids due this week, prices to approve, awaiting award, to deliver, accept, bill and be paid, then
+how the bids went), Tenders, Tender finder, Bid report, Documents, Messages, and "Record a tender".
+Its portal page counts the tenders found, the bids followed and the bids won in 30 days.
+**Next (cleaning, on the team's word):** Jimmy's own Team leads menu goes back to how it was before
+the tenders came in (23 Nov), with only the bid results to read; then the tenders folder leaves the
+coachees' MedReps menus too, once they work from Bidding. Steps 2–5 above come into the Bidding app.
+
 ## 26. HR: moves and vacant seats (25 Nov 2026, on the `hr` branch)
 
 Asked by the backend department; the full working is [HR-PLAN.md](HR-PLAN.md) step 4b. Built on
@@ -4890,4 +4906,5 @@ kept current.
 - 2 Dec (344), Aryan: "who will do all the rest? you will." **Done**, section 33's three points as decided there (payment terms without repeats, the picker's offers for this buyer only, the journey's own lane only).
 - 2 Dec (345), Aryan (photo of the Home's "Order · Invoice · Customer" table and of the case boxes): "show the orders here as our boxes, on every Home". **Done**: My KPIs' day list (every Home that has it: MedRep, lead, head, Online desk, PAP, CEO) shows each invoiced order as the boards' box (`OrderCardItem`, `GET /api/orders/cards?ids=`), its invoice and amount without VAT under it; six first, See more twelve at a time; an invoice with no order of ours keeps a small box.
 - 2 Dec (346), the map revamp's phases 3–5 (PLACES-PLAN 12): areas by the map always (the HQ switch gone, the old HQ name kept where a seat has no places), People today at the top of the Homes, the masters (Every hospital, the CEO's Customers folder).
+- 2 Dec (347), the bidding team: "build the Bidding app; add a log-in, put all of government bidding inside, then we clean". **Done** (section 25, "The Bidding app"): the portal's Bidding tile signs in the Government Bidding team only (coachees, Admin, Sales Admin) and opens its own menu (Home, Tenders, Tender finder, Bid report, Documents, Messages); its portal page has its counts; the demo picker lists only the bidding people there. Nobody's menus changed yet: the cleaning comes next.
 - 2 Dec (360), recorded by the MedRep-side developer ("the user cannot push through because the doctor is needed, but how about the new doctors? they must be able to add them"): **a new doctor is added right on the order form**. Under "Doctor who sent them", **Add a new doctor** opens the add-a-customer window set to Doctor, with the name already typed; when the search finds no one it says so and the button reads *Add "<name>" as a new doctor*. Saved, the doctor is named on the order at once. If the number or PRC number is already on file, *Use this one* names that doctor instead, whoever looks after him (the order only says who sent the patient). Before, a referral to a doctor not yet in the CRM could not be placed.

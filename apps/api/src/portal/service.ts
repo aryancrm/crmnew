@@ -23,6 +23,7 @@ export const PORTAL_DEPARTMENTS = [
   "ceo",
   "admin",
   "books",
+  "bidding",
 ] as const;
 export type PortalKey = (typeof PORTAL_DEPARTMENTS)[number];
 
@@ -43,6 +44,8 @@ const MODULES: Record<PortalKey, string[]> = {
   office: ["staff"],
   ceo: ["ceo"],
   admin: ["admin"],
+  // Its people come from three departments' seats: no team of its own drawn here yet.
+  bidding: [],
 };
 
 const SINCE = sql`(now() - interval '30 days')`;
@@ -110,6 +113,12 @@ function statsOf(key: PortalKey): [string, SQL, string, Stat["unit"]][] {
         ["Invoices", invoices, "in the last 30 days", "count"],
         ["Payments received", paid, "in the last 30 days", "count"],
         ["Journals posted", zoho("journal"), "in the last 30 days", "count"],
+      ];
+    case "bidding":
+      return [
+        ["Tenders found", sql`(select count(*)::int from tender_found where first_seen_at > ${SINCE})`, "on PhilGEPS, 30 days", "count"],
+        ["Bids followed", sql`(select count(*)::int from tender where posted_on > ${SINCE_DAY})`, "posted in the last 30 days", "count"],
+        ["Bids won", sql`(select count(*)::int from tender where noa_on > ${SINCE_DAY})`, "awarded in the last 30 days", "count"],
       ];
     case "inventory":
       return [

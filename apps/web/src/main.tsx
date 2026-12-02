@@ -140,6 +140,7 @@ import { BirSettingsPage } from "./books/bir/settings";
 import { BooksHome } from "./books/home";
 import { LockingPage, NewCreditNotePage, NewDepositPage, NewExpensePage, NewJournalPage, NewTransferPage } from "./books/ledger";
 import { BidReportPage } from "./sellers/bid-report";
+import { BiddingAppHome } from "./sellers/bidding-home";
 import { FoundTenderPage, TenderFinderPage } from "./sellers/tender-finder";
 import { CompanyPapersPage, TenderPage, TendersPage } from "./sellers/tenders";
 import { ClidpListingsPage, ClidpTeamPage } from "./sellers/clidp";
@@ -348,6 +349,7 @@ createRoot(root).render(
             <Route path="clidp/road" element={<ClidpRoadPage />} />
             <Route path="hospital-board" element={<HospitalsPage />} />
             <Route path="rx/business" element={<RxBusinessPage />} />
+            <Route path="bidding" element={<BiddingAppHome />} />
             <Route path="tenders" element={<TendersPage />} />
             <Route path="tenders/report" element={<BidReportPage />} />
             <Route path="tenders/finder" element={<TenderFinderPage />} />

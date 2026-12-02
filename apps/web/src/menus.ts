@@ -36,6 +36,7 @@ import {
   FileText,
   Search,
   Gauge,
+  Gavel,
   Gift,
   ShieldAlert,
   HandCoins,
@@ -1973,8 +1974,34 @@ function adminPanel(me: Me): Space {
   };
 }
 
+/** The Bidding app (2 Dec 2026): Government Bidding's own menu, whoever of its team signed in at
+ *  the Bidding tile (a coachee, its Admin, its Sales Admin). Everything the government bidding
+ *  system did: the tenders from posting to payment, the robot's finder, how the bids went, the
+ *  company's papers. Their own department keeps its menu when they sign in there. */
+export const biddingSpace = (_me: Me): Space => ({
+  key: "bidding",
+  label: "Bidding",
+  icon: Gavel,
+  tone: "bg-orange-600 text-white",
+  cta: { to: "/tenders", label: "Record a tender" },
+  groups: [
+    {
+      items: [
+        { to: "/bidding", label: "Home", icon: House },
+        { to: "/tenders", label: "Tenders", icon: FileText },
+        { to: "/tenders/finder", label: "Tender finder", icon: Search },
+        { to: "/tenders/report", label: "Bid report", icon: BarChart3 },
+        { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
+        messagesLink,
+      ],
+    },
+  ],
+});
+
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
+  // Signed in at the Bidding tile: Bidding's menu on every page.
+  if (me.workspace === "bidding") return biddingSpace(me);
   const desk = deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.

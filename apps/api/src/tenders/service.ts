@@ -213,11 +213,21 @@ export async function removeBidder(db: Database, me: Me, bidderId: number): Prom
 export async function recordsTenders(db: Database, me: Me): Promise<boolean> {
   if (seesAll(me)) return true;
   if (me.role === "medrep" && /bidding/i.test(me.title ?? "")) return true;
+  return inBiddingTeam(db, me.id);
+}
+
+/** Who is on the Government Bidding team, and so may open the Bidding app (2 Dec 2026): a person of
+ *  the BID channel, one whose title says bidding, or one holding a seat today that says bidding or
+ *  sits in a Government Bidding box (its Sales Admin: her seat's title doesn't say it). */
+export async function inBiddingTeam(db: Database, personId: number): Promise<boolean> {
   const [found] = await rows<{ ok: boolean }>(
     db,
-    sql`select exists (select 1 from seat_holder h join seat s on s.id = h.seat_id and s.active
-      where h.person_id = ${me.id} and s.title ~* 'bidding' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
-        and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)) as ok`,
+    sql`select exists (select 1 from person p left join channel c on c.id = p.channel_id
+        where p.id = ${personId} and (c.code = 'BID' or p.title ~* 'bidding'))
+      or exists (select 1 from seat_holder h join seat s on s.id = h.seat_id and s.active
+        where h.person_id = ${personId} and (s.title ~* 'bidding' or unit_division(s.unit_id) = 'BID')
+          and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+          and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)) as ok`,
   );
   return found?.ok === true;
 }

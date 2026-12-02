@@ -138,12 +138,16 @@ export function DevUserPicker({
   const matching = everyone.filter(
     (one) => !words || `${one.name} ${one.title} ${one.home.label}`.toLowerCase().includes(words),
   );
+  // Who signs in on this page: its roles; on Bidding's, only the bidding team of them (the API
+  // checks the seat; here the title is enough to sort the list).
+  const belongs = (one: { role: Role; title: string }) =>
+    workspace.roles.includes(one.role) && (workspace.key !== "bidding" || /bidding/i.test(one.title));
   // This department's people first, then everyone else under their own department.
   const groups = [
-    { label: `${workspace.label} (this page)`, people: matching.filter((one) => workspace.roles.includes(one.role)) },
+    { label: `${workspace.label} (this page)`, people: matching.filter(belongs) },
     ...WORKSPACES.filter((space) => space.key !== workspace.key).map((space) => ({
       label: space.label,
-      people: matching.filter((one) => !workspace.roles.includes(one.role) && one.home.key === space.key),
+      people: matching.filter((one) => !belongs(one) && one.home.key === space.key),
     })),
   ].filter((group) => group.people.length);
 
@@ -158,7 +162,7 @@ export function DevUserPicker({
     if (!demo) return;
     setShown(false);
     // Someone of another department signs in on their own department's page.
-    if (!workspace.roles.includes(one.role))
+    if (!belongs(one))
       navigate(`/login/${one.home.key}`, { state: location.state, replace: true });
     onPick(emailOf(one.name), demo);
   };

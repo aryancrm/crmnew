@@ -169,7 +169,11 @@ const HOME_LINK =
 
 /** Where a person lands: the Books tile opens Books for those who keep the books. */
 const landing = (role: string, picked: Workspace | null, from: string) =>
-  picked?.key === "books" && ["finance", "ceo", "admin"].includes(role) ? "/books/home" : from;
+  picked?.key === "books" && ["finance", "ceo", "admin"].includes(role)
+    ? "/books/home"
+    : picked?.key === "bidding" && (from === "/" || !from)
+      ? "/bidding"
+      : from;
 
 /** The sign-in, the same for every department: login ID and password, as always. With no
  *  department (the navbar's Sign in, Aryan 26 Nov: "first the company's ID and password, then its
