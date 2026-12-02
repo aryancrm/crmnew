@@ -11,12 +11,13 @@
 // entered"), from /api/my/kpi-lists, which counts by the card's own rules; the day's invoices open
 // wherever pressed.
 
-import type { KpiFigures, KpiPanel, MyKpiLists } from "@2mg/api/types";
+import type { KpiFigures, KpiPanel, MyKpiLists, OrderCard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Clock, Target } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { OrderCardItem } from "../orders/board";
 import { shortPeso } from "../ceo";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
@@ -602,15 +603,26 @@ function KpiListSheet({ list, month, running, onClose }: { list: KpiList; month:
   );
 }
 
-/** The invoices of the day: order, invoice, customer, amount without VAT; the first five, then
- *  See more (Aryan, 20 Nov: a busy day's list ran far down the CEO's Home). */
-const DAY_ROWS = 5;
+/** The invoices of the day as the order boxes the boards show (2 Dec, Aryan: "our box look here, on
+ *  every Home", in place of a one-line table), each with its invoice and its amount without VAT
+ *  under it; the first six, then See more, twelve at a time (Aryan, 20 Nov: a busy day's list ran far down the CEO's
+ *  Home). An invoice with no order of ours (Zoho's) keeps a small box of its own. */
+const DAY_ROWS = 6;
+/** See more opens this many more at a time (2 Dec: a day of 70 opened at once, slow, and past what
+ *  one ask brings back as boxes). */
+const DAY_MORE = 12;
 function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: boolean }) {
-  const [open, setOpen] = useState(false);
-  const press = useOpenOnPress();
-  const rows = open ? all : all.slice(0, DAY_ROWS);
-  // Nothing yet: the picture alone, without column heads cut off on a phone (Aryan, 28 Nov).
-  if (!all.length)
+  const [shown, setShown] = useState(DAY_ROWS);
+  const rows = all.slice(0, shown);
+  const ids = rows.map((row) => row.orderId).filter((id): id is number => Boolean(id));
+  const cards = useQuery({
+    queryKey: ["orders", "cards", ids.join(",")],
+    queryFn: () => api<{ cards: OrderCard[] }>(`/api/orders/cards?ids=${ids.join(",")}`),
+    enabled: ids.length > 0,
+    staleTime: 30_000,
+  });
+  const cardOf = (id: number | null) => (id ? cards.data?.cards.find((card) => card.id === id) : undefined);
+  if (!rows.length)
     return (
       <div className="rounded-md border border-slate-200 bg-white">
         <EmptyState title="No invoiced orders on this day">
@@ -619,91 +631,53 @@ function DayOrders({ rows: all, names }: { rows: KpiPanel["dayOrders"]; names: b
       </div>
     );
   return (
-    <div className="rounded-md border border-slate-200 bg-white">
-      {/* On a phone, one line per invoice with its amount in sight; the table pushed the amount
-          off the screen (28 Nov, phone check). */}
-      <ul className="divide-y divide-slate-100 sm:hidden">
-        {rows.length ? (
-          rows.map((row) => {
-            const body = (
-              <>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-slate-900">{row.customer || "—"}</span>
-                  <span className="block truncate text-[11.5px] text-slate-500">
-                    {[row.code, row.invoice, names ? row.person : null].filter(Boolean).join(" · ")}
-                  </span>
-                </span>
-                <span className="shrink-0 text-sm font-semibold tabular-nums">{peso(row.sales)}</span>
-              </>
-            );
+    <div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {rows.map((row) => {
+          const card = cardOf(row.orderId);
+          const under = (
+            <p className="mt-1 flex items-center justify-between gap-2 px-1 text-[11.5px] text-slate-500">
+              <span className="truncate">Invoice {row.invoice}</span>
+              <span className="shrink-0 font-semibold text-slate-700 tabular-nums">{peso(row.sales)} without VAT</span>
+            </p>
+          );
+          if (card)
             return (
-              <li key={`${row.code}-${row.invoice}`}>
-                {row.orderId ? (
-                  <Link to={`/orders/${row.orderId}`} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50">
-                    {body}
-                  </Link>
-                ) : (
-                  <div className="flex items-center gap-3 px-3 py-2">{body}</div>
-                )}
-              </li>
+              <div key={`${row.code}-${row.invoice}`} className="flex min-w-0 flex-col">
+                <OrderCardItem card={card} showRep={names} manage={false} busy={false} onApprove={() => {}} onResume={() => {}} onAsk={() => {}} />
+                {under}
+              </div>
             );
-          })
-        ) : (
-          <li>
-            <EmptyState title="No invoiced orders on this day">
-              An order shows here once Management approves it and its invoice is made.
-            </EmptyState>
-          </li>
-        )}
-      </ul>
-      <div className="hidden overflow-x-auto sm:block">
-      <table className="w-full min-w-[560px] text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50">
-          <tr className="text-left text-[12px] text-slate-400 [&>th]:font-medium">
-            <th className="px-3 py-2">Order</th>
-            {names && <th className="px-3 py-2">Salesperson</th>}
-            <th className="px-3 py-2">Invoice</th>
-            <th className="px-3 py-2">Customer</th>
-            <th className="px-3 py-2 text-right">Amount (without VAT)</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.length ? (
-            rows.map((row) => (
-              // The whole row opens its order (29 Nov, walk-mr1 #19: only the order's number did).
-              <tr
-                key={`${row.code}-${row.invoice}`}
-                onClick={row.orderId ? press(`/orders/${row.orderId}`) : undefined}
-                className={row.orderId ? "cursor-pointer hover:bg-slate-50" : undefined}
-              >
-                <td className="px-3 py-2 font-semibold text-slate-900">
-                  {row.orderId ? <Link to={`/orders/${row.orderId}`} className="hover:underline">{row.code}</Link> : row.code}
-                </td>
-                {names && <td className="px-3 py-2 text-slate-600">{row.person ?? "—"}</td>}
-                <td className="px-3 py-2 text-slate-600">{row.invoice}</td>
-                <td className="px-3 py-2 text-slate-600">{row.customer || "—"}</td>
-                <td className="px-3 py-2 text-right font-semibold tabular-nums">{peso(row.sales)}</td>
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td colSpan={names ? 5 : 4}>
-                <EmptyState title="No invoiced orders on this day">
-                  An order shows here once Management approves it and its invoice is made.
-                </EmptyState>
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+          const body = (
+            <>
+              <span className="block truncate text-[15px] font-semibold text-slate-900">{row.customer || "—"}</span>
+              <span className="mt-0.5 block truncate text-[11.5px] text-slate-500">
+                {[row.code, names ? row.person : null].filter(Boolean).join(" · ")}
+              </span>
+            </>
+          );
+          const box = "block rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm";
+          return (
+            <div key={`${row.code}-${row.invoice}`} className="flex min-w-0 flex-col">
+              {row.orderId ? (
+                <Link to={`/orders/${row.orderId}`} className={`${box} hover:border-emerald-300 hover:shadow-md`}>
+                  {body}
+                </Link>
+              ) : (
+                <div className={box}>{body}</div>
+              )}
+              {under}
+            </div>
+          );
+        })}
       </div>
       {all.length > DAY_ROWS && (
         <button
           type="button"
-          onClick={() => setOpen((now) => !now)}
-          className="w-full border-t border-slate-100 px-3 py-2 text-center text-xs font-semibold text-brand hover:bg-slate-50"
+          onClick={() => setShown((now) => (now >= all.length ? DAY_ROWS : now + DAY_MORE))}
+          className="mt-3 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-center text-xs font-semibold text-brand hover:bg-slate-50"
         >
-          {open ? "Show fewer" : `See more (${all.length - DAY_ROWS} more)`}
+          {shown >= all.length ? "Show fewer" : `See more (${all.length - shown} more)`}
         </button>
       )}
     </div>

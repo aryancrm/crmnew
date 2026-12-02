@@ -315,6 +315,9 @@ function Tag({ tone, children }: { tone: "green" | "sky" | "amber" | "rose"; chi
   );
 }
 
+/** The offers a buyer of this kind can get on a medicine: their own kind's and everyone's. */
+const offersFor = (row: CatalogueRow, buyer: BuyerType) => row.offers.filter((offer) => offer.buyerKind === null || offer.buyerKind === buyer);
+
 /** The medicine in focus: its pack, every kind of buyer's price for one piece and for the pack,
  *  the VAT, the promo and the offers. */
 function Details({
@@ -404,9 +407,11 @@ function Details({
           Promo: {peso(row.promo.amount)} / {unitWord(row)} until {dayWords(row.promo.endsOn)}
         </p>
       )}
-      {row.offers.length > 0 && (
+      {/* Only the offers this buyer can get (1 Dec, the order walk: a patient's order listed every
+          kind of buyer's offers): their own kind's and everyone's. */}
+      {offersFor(row, buyer).length > 0 && (
         <ul className="mt-1.5 flex flex-col gap-1 text-[11px] text-violet-900">
-          {row.offers.map((offer) => (
+          {offersFor(row, buyer).map((offer) => (
             <li key={offer.id} className="rounded-md bg-violet-50 px-2 py-1">
               {offer.name}
               {offer.buyerKind ? ` · ${offer.buyerKind}` : ""}

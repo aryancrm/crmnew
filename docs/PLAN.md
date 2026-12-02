@@ -2866,13 +2866,11 @@ credit.
 account is remembered per way of paying; Management approving the papers checks a new customer too; a desk's
 screen signs out after 15 minutes idle (the sign-in resets it).
 
-**Left for Aryan (not changed):**
-- Payment terms list 30 choices, several the same ("NET 30" and "30 days", "60 Day" and "NET 60", "Advanced
-  Payment" and "Pays in advance"): Zoho's list; merging them changes what an order says. Keep, merge, or shorten?
-- The medicine picker shows every buyer kind's offers on a patient's order (the price book whole): keep or show
-  only the order's own kind?
-- The order journey draws the Guarantee letter and Senior/PWD lanes on every order: keep or show only the order's
-  own lane?
+**Decided on 2 Dec (Aryan: "you do all of it"):**
+- Payment terms: "30 days", "45 Day" and "60 Day" left the list (the same as NET 30, 45, 60); an order that says
+  them keeps its words and its days.
+- The medicine picker shows only the offers this buyer can get: their own kind's and everyone's.
+- The order journey draws only the order's own lane (letter, Senior / PWD, or regular), its name on top.
 
 ## 34. Admin, HR and the CEO: who does what, acting through an account, the log, one org chart (plan, 29 Nov 2026, on the `hr` branch)
 
@@ -4889,3 +4887,6 @@ kept current.
   a small copy in `system-logos/web/bidding.webp`) shows with the others on the systems grid, the
   departments menu and the home page, under Selling, as "on the way" like Digital Marketing and
   WorkDrive: no sign-in of its own yet, so bidding sellers keep signing in at MedReps.
+- 2 Dec (344), Aryan: "who will do all the rest? you will." **Done**, section 33's three points as decided there (payment terms without repeats, the picker's offers for this buyer only, the journey's own lane only).
+- 2 Dec (345), Aryan (photo of the Home's "Order · Invoice · Customer" table and of the case boxes): "show the orders here as our boxes, on every Home". **Done**: My KPIs' day list (every Home that has it: MedRep, lead, head, Online desk, PAP, CEO) shows each invoiced order as the boards' box (`OrderCardItem`, `GET /api/orders/cards?ids=`), its invoice and amount without VAT under it; six first, See more twelve at a time; an invoice with no order of ours keeps a small box.
+- 2 Dec (346), the map revamp's phases 3–5 (PLACES-PLAN 12): areas by the map always (the HQ switch gone, the old HQ name kept where a seat has no places), People today at the top of the Homes, the masters (Every hospital, the CEO's Customers folder).

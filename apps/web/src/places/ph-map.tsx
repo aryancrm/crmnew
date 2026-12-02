@@ -19,7 +19,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { TeamBoard } from "@2mg/api/types";
-import type { AreaModeState, CustomersOnMap, HospitalCard, SalesOfPlace, SalesOnMap, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
+import type { CustomersOnMap, HospitalCard, SalesOfPlace, SalesOnMap, HospitalChoice, HospitalJoins, HospitalList, LivePeople, MyPlaces, PlaceHistoryRow, PlaceHolders, RegistryHospital } from "@2mg/api/types";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Minus, Plus, Search, X } from "lucide-react";
 import polygonClipping, { type Geom } from "polygon-clipping";
@@ -223,17 +223,8 @@ export function PhilippinesMapPage() {
     setDesignState(next);
   };
   const classic = design === "classic";
-  // The HQ switch (30 Nov): areas by their HQ, or by the places split on this map; the CEO switches.
-  const areaModeQuery = useQuery({ queryKey: ["places", "area-mode"], queryFn: () => api<AreaModeState>("/api/places/area-mode"), enabled: Boolean(me) });
-  const switchAction = useAction();
-  const queriesForSwitch = useQueryClient();
-  const switchAreas = (next: "hq" | "map") =>
-    void switchAction.run(async () => {
-      await api("/api/places/area-mode", { body: { mode: next } });
-      // Every screen names its areas again: the CRM opens afresh.
-      await queriesForSwitch.invalidateQueries();
-      window.location.reload();
-    });
+  // The HQ switch (30 Nov) went on 2 Dec (the revamp's phase 3): areas are the map's, always.
+  const placeQueries = useQueryClient();
   // ---- every hospital in the registry (phase 3) ----
   const hospitals = useQuery({
     queryKey: ["places", "hospitals"],
@@ -689,8 +680,10 @@ export function PhilippinesMapPage() {
   const sendPlace = async (code: string, to: number | null) => {
     if (assignKind === "give") await api("/api/places/give", { body: { code, unitId: to } });
     else await api("/api/places/split", { body: { code, seatId: to } });
-    await queriesForSwitch.invalidateQueries({ queryKey: ["places", "holders"] });
-    await queriesForSwitch.invalidateQueries({ queryKey: ["places", "mine"] });
+    await placeQueries.invalidateQueries({ queryKey: ["places", "holders"] });
+    await placeQueries.invalidateQueries({ queryKey: ["places", "mine"] });
+    // The areas' names follow their places (phase 3): read again.
+    await placeQueries.invalidateQueries({ queryKey: ["places", "area-names"] });
   };
   const assignPlace = (place: Place) => {
     if (!assign || !assignKind || !holders.data) return;
@@ -1546,41 +1539,6 @@ export function PhilippinesMapPage() {
             </select>
           </label>
         )}
-        {areaModeQuery.data && (me?.role === "ceo" || !seller) ? (
-              <div className="flex flex-col items-end gap-0.5">
-                {me?.role === "ceo" ? (
-                  <fieldset className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12.5px]">
-                    <legend className="sr-only">Areas by</legend>
-                    <span className="px-2 text-[11.5px] font-semibold text-slate-500">Areas by</span>
-                    {(
-                      [
-                        ["hq", "HQs"],
-                        ["map", "Map territories"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-pressed={areaModeQuery.data?.mode === key}
-                        disabled={switchAction.busy}
-                        onClick={() => areaModeQuery.data?.mode !== key && switchAreas(key)}
-                        className={`rounded-md px-2.5 py-1 ${areaModeQuery.data?.mode === key ? "bg-white font-semibold text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </fieldset>
-                ) : (
-                  <span className="text-[12px] text-slate-500">Areas by {areaModeQuery.data.mode === "map" ? "the map's territories" : "HQs"}</span>
-                )}
-                {areaModeQuery.data.by && areaModeQuery.data.at ? (
-                  <span className="text-[11px] text-slate-400">
-                    set by {areaModeQuery.data.by}, {dayLabel(manilaDay(areaModeQuery.data.at))}
-                  </span>
-                ) : null}
-                <Problem message={switchAction.problem?.message} />
-              </div>
-            ) : null}
         </div>
       </header>
       <div className="relative min-h-0 flex-1">

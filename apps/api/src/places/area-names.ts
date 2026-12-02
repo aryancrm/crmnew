@@ -24,7 +24,8 @@ function placeWord(code: string): string | null {
   const place = placeByCode(code);
   if (!place) return null;
   if (place.level === "region") return /^Region [IVX]+(?:-[AB])? \((.+)\)$/.exec(place.name)?.[1] ?? place.name.replace(/ \((NCR|CAR|NIR|BARMM)\)$/, "");
-  return place.name;
+  // "City of Muntinlupa" → "Muntinlupa" (2 Dec: the names ran long in every list).
+  return place.name.replace(/^City of /, "");
 }
 
 /** Each area's places, by its name: "Manila, Pasay"; three named, the rest counted ("+2"). */
@@ -39,9 +40,9 @@ async function namesNow(db: Database): Promise<Map<string, string>> {
   return new Map(
     found.map((one) => {
       const words = [...new Set(one.codes.map(placeWord).filter((word): word is string => Boolean(word)))];
-      const label = words.length ? `${words.slice(0, 3).join(", ")}${words.length > 3 ? ` +${words.length - 3}` : ""}` : NO_PLACES;
-      return [one.area, label];
-    }),
+      const label = words.length ? `${words.slice(0, 3).join(", ")}${words.length > 3 ? ` +${words.length - 3}` : ""}` : null;
+      return [one.area, label] as const;
+    }).filter((one): one is readonly [string, string] => one[1] !== null),
   );
 }
 
@@ -59,11 +60,12 @@ export function forgetAreaNames(): void {
   kept.delete(companyKey(KEY));
 }
 
-/** In map mode, an area's name by its places (undefined in HQ mode, or before they are read). */
+/** An area's name by its places on the map; undefined when its seat has none yet (its HQ's name
+ *  then, 2 Dec: "the old HQs kept"), or before they are read. */
 export function mapNameOf(area: string): string | undefined {
   const now = kept.get(companyKey(KEY));
   if (!now || now.mode !== "map") return undefined;
-  return now.names.get(area) ?? NO_PLACES;
+  return now.names.get(area);
 }
 
 /** For the screens: the mode and each area's name by its places. */

@@ -202,6 +202,21 @@ const under = (pathname: string, paths: string[]) =>
 
 const home: MenuItem = { to: "/", label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
+/** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
+ *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
+const mastersFolder = (): MenuItem =>
+  folder(
+    "Customers",
+    Users,
+    [
+      { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
+      { to: "/hospitals", label: "Our hospitals", icon: Building2 },
+      { to: "/doctors", label: "Doctors", icon: Stethoscope },
+      { to: "/patients", label: "Patients", icon: User },
+      { to: "/customers", label: "All customers", icon: Users },
+    ],
+    "Customers",
+  );
 /** The one way into the shared stock from every desk. */
 const stockLink: MenuItem = {
   to: "/medicines",
@@ -1500,6 +1515,7 @@ function ownDesk(me: Me): Space {
             // prescription, refill, 12 months and letter.
             { to: "/customers?kind=patient", label: "Patients", icon: UserRound, lookUp: true },
             { to: "/customers", label: "Doctors & patients", icon: Users },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the
             // doctors' and businesses' list, not the patients'. Named as the page and the Home's card
@@ -1590,6 +1606,7 @@ function ownDesk(me: Me): Space {
               "Attendance",
             ),
             { to: "/customers", label: "Hospitals & doctors", icon: Building2 },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
           ]),
           icon: Users,
         };
@@ -1849,6 +1866,7 @@ function ownDesk(me: Me): Space {
                 ],
                 "Company",
               ),
+              mastersFolder(),
             ],
           },
           // The reports that matter most (Aryan, 18 Nov: every customer, every channel), with the

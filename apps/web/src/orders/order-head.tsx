@@ -4,7 +4,7 @@
 // - how the patient pays (Regular, Senior / PWD or GL with its agency): the case page's box
 //   (online/case-head.tsx, RoadPicker) as it stands once the order is placed, greyed with a lock;
 // - the order's journey as the case journey (online/journey.tsx): a patient's road forks by how they
-//   pay (the guarantee letter above, the senior / PWD ID below, the prescription straight on), then
+//   pay (only the order's own: the guarantee letter, the senior / PWD ID, or the prescription), then
 //   Management, Finance, packing, the delivery, a letter's claim on the agency and the payment. A
 //   business's order walks the one road. The stops come from the order's own steps (order.tsx);
 //   a stop opens its step;
@@ -116,7 +116,6 @@ type Stop = {
   check?: string;
 };
 
-const LANE = { top: 58, main: 130, bottom: 202 };
 const stateOf = (shape: Shape): State =>
   shape === "done" || shape === "skipped"
     ? "done"
@@ -204,21 +203,23 @@ export function OrderJourney({
         paid: road === "gl" ? 1115 : 970,
       }
     : { placed: 80, papers: 0, management: 230, finance: 380, dispatch: 530, delivered: 680, claim: 0, paid: 830 };
-  const main = road ? LANE.main : 34;
-  const height = road ? 268 : 106;
+  // Only the order's own road (1 Dec, the order walk: every order drew the letter's and the Senior /
+  // PWD lanes too): its name on top, its papers' stop on the one line.
+  const main = road ? 58 : 34;
+  const height = road ? 130 : 106;
   const width = X.paid + 75;
 
   const stops: Stop[] = [
     { key: "placed", step: "placed", x: X.placed, y: main, label: "Placed", hint: hintOf(step("placed")), when: whenOf(step("placed")), state: state.placed, faint: false },
   ];
   if (road)
-    for (const lane of ["gl", "regular", "senior"] as const) {
+    for (const lane of [road] as const) {
       const on = lane === road;
       stops.push({
         key: `papers-${lane}`,
         step: "management",
         x: X.papers,
-        y: lane === "gl" ? LANE.top : lane === "senior" ? LANE.bottom : LANE.main,
+        y: main,
         label: lane === "gl" ? "Letter approved" : lane === "senior" ? "Senior / PWD ID & Rx" : "Rx verification",
         hint: on ? papersHint : undefined,
         more: on && !papersDone ? `Missing: ${missing.map((paper) => paper.label).join(", ")}` : undefined,
@@ -296,7 +297,7 @@ export function OrderJourney({
   });
   const roads = [
     ...(road
-      ? (["gl", "regular", "senior"] as const).flatMap((lane) => [
+      ? ([road] as const).flatMap((lane) => [
           segment("placed", `papers-${lane}`, lane),
           segment(`papers-${lane}`, "management", lane),
         ])
@@ -408,17 +409,9 @@ export function OrderJourney({
             >
               <title>The order's journey</title>
               {road && (
-                <>
-                  <text x={8} y={16} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("gl")}`}>
-                    Guarantee letter
-                  </text>
-                  <text x={X.papers} y={LANE.main - 26} textAnchor="middle" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("regular")}`}>
-                    Regular
-                  </text>
-                  <text x={8} y={height - 6} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor("senior")}`}>
-                    Senior / PWD discount
-                  </text>
-                </>
+                <text x={8} y={16} textAnchor="start" className={`text-[11px] font-semibold tracking-wider uppercase ${nameColor(road)}`}>
+                  {road === "gl" ? "Guarantee letter" : road === "senior" ? "Senior / PWD discount" : "Regular"}
+                </text>
               )}
               {roads.map((segmentRow) => (
                 <path
@@ -433,7 +426,6 @@ export function OrderJourney({
               ))}
               {stops.map((stop) => {
                 const radius = stop.state === "current" || stop.state === "held" ? 17 : 14;
-                const above = road !== null && stop.y === LANE.top;
                 const clickable = !stop.faint && canOpen(stop.step);
                 return (
                   <g
@@ -491,7 +483,7 @@ export function OrderJourney({
                     )}
                     <text
                       x={stop.x}
-                      y={stop.y + (above ? -44 : 34)}
+                      y={stop.y + 34}
                       textAnchor="middle"
                       className={`text-[11px] font-semibold ${
                         stop.state === "done"
@@ -506,11 +498,11 @@ export function OrderJourney({
                       {stop.label}
                     </text>
                     {stop.hint && (
-                      <text x={stop.x} y={stop.y + (above ? -31 : 48)} textAnchor="middle" className="fill-slate-500 text-[9px]">
+                      <text x={stop.x} y={stop.y + 48} textAnchor="middle" className="fill-slate-500 text-[9px]">
                         {clip(stop.hint)}
                       </text>
                     )}
-                    {(stop.when || stop.took) && !above && (
+                    {(stop.when || stop.took) && (
                       <text
                         x={stop.x}
                         y={stop.y + 61}
