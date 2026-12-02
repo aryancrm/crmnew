@@ -11,7 +11,7 @@ import { took } from "../desk/speed";
 import { Ring } from "./charts";
 import { EmptyState } from "../no-results";
 
-const CARD = "rounded-2xl border border-slate-200 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200 bg-white";
 const STEP_WORD: Record<string, string> = {
   management: "Management approval",
   finance: "Finance check & invoice",

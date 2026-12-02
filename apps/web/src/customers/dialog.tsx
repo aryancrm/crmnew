@@ -11,7 +11,7 @@ import type {
   CustomerPaperKind,
   PaymentTerms,
 } from "@2mg/api/types";
-import { FileCheck2, Paperclip, X } from "lucide-react";
+import { FileCheck2, Paperclip, TriangleAlert, UserCheck, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -19,6 +19,7 @@ import { api } from "../api";
 import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 /** The kinds that buy with a licence to operate: the hub asked them for it and three papers. */
 const LICENSED: CustomerKind[] = ["hospital", "distributor", "drugstore"];
@@ -350,8 +351,9 @@ export function CustomerDialog(props: {
         )}
 
         {matches.length > 0 && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
-            <div className="font-semibold">Already on file? Check before adding again.</div>
+          <Notice icon={UserCheck} title="Already on file?">
+            Check before adding again.
+            <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
             {matches.map((match) => (
               <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{match.name}</span>
@@ -385,7 +387,8 @@ export function CustomerDialog(props: {
                   ))}
               </div>
             ))}
-          </div>
+            </div>
+          </Notice>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -557,19 +560,21 @@ export function CustomerDialog(props: {
               })}
             </ul>
             {lacking.length > 0 && !now && (
-              <div
-                className={`rounded-lg px-3 py-2 text-xs ${kind === "hospital" && !props.can.manage ? "bg-bad-tint text-bad" : "bg-amber-50 text-amber-900"}`}
+              <Notice
+                icon={kind === "hospital" && !props.can.manage ? TriangleAlert : FileCheck2}
+                title={
+                  kind === "hospital" && !props.can.manage ? (
+                    "A hospital can't be added yet."
+                  ) : (
+                    <>Missing: {lacking.join(", ")}.</>
+                  )
+                }
               >
                 {kind === "hospital" && !props.can.manage ? (
-                  <>
-                    <b>A hospital can't be added yet.</b> Missing: {lacking.join(", ")}.
-                  </>
-                ) : (
-                  <>
-                    Missing: {lacking.join(", ")}.{" "}
-                    {props.can.manage ? "Add them when you have them." : null}
-                  </>
-                )}
+                  <>Missing: {lacking.join(", ")}.</>
+                ) : props.can.manage ? (
+                  "Add them when you have them."
+                ) : null}
                 {kind !== "hospital" && !props.can.manage && (
                   <label className="mt-1.5 flex items-center gap-2 font-semibold">
                     <input
@@ -580,7 +585,7 @@ export function CustomerDialog(props: {
                     I'll follow up on the missing ones: add it anyway (Management reviews it)
                   </label>
                 )}
-              </div>
+              </Notice>
             )}
           </div>
         )}

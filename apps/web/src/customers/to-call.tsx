@@ -8,7 +8,7 @@
 
 import type { Me, NextRefills, Reorders, ReorderState } from "@2mg/api/types";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Phone, PhoneCall } from "lucide-react";
+import { CheckCircle2, Phone, PhoneCall } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { inRefills, STATE_LABEL } from "./refill-flow";
@@ -19,6 +19,7 @@ import { shortPeso } from "../ceo";
 import { LogCall } from "../sellers/calls";
 import { CARD, count, dayLabel, daysBetween, Dialog, PageHead, PageState, Tabs } from "../ui";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { hqName, withHq } from "../team/hq-name";
 
 /** The tabs: the days set by hand first, then the states against the usual gap. */
@@ -125,7 +126,7 @@ export function ToCallPage() {
   const areaName = picked ? withHq(hqOf(picked.area, picked.seller), picked.seller ?? "Empty seat") : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title={toCallTitle(me, kind)}
         tags={
@@ -154,13 +155,12 @@ export function ToCallPage() {
         {tab === "next" ? "The refill days set by hand (on the order, the case or their page), the soonest first: call before their medicines run out." : STATE_SUB[state]}
       </p>
       {placed && (
-        <p className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-900">
-          Order placed.{" "}
+        <Notice className="mb-3" icon={CheckCircle2} title="Order placed.">
           <Link to={`/orders/${placed.orderId}`} className="font-semibold underline">
             Open it
           </Link>{" "}
           · on to the next one below.
-        </p>
+        </Notice>
       )}
       {tab === "next" ? (
         <NextRefillsList query={next} own={own} from={`${location.pathname}${location.search}`} />
@@ -179,13 +179,6 @@ export function ToCallPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {data.rows.length === 0 && (
-              <tr>
-                <td colSpan={(own ? 6 : 7) - (office ? 1 : 0)}>
-                  <EmptyState title="No one here.">{EMPTY_SUB[state]}</EmptyState>
-                </td>
-              </tr>
-            )}
             {data.rows.map((row) => (
               <tr key={row.customerId} className="hover:bg-slate-50/60">
                 <td className="px-4 py-2.5">
@@ -249,6 +242,12 @@ export function ToCallPage() {
             ))}
           </tbody>
         </table>
+        {/* Under the table, not in it: centred on the box the phone shows, not the wide table (Aryan, 1 Dec). */}
+        {data.rows.length === 0 && (
+          <div className="sticky left-0">
+            <EmptyState title="No one here.">{EMPTY_SUB[state]}</EmptyState>
+          </div>
+        )}
       </div>
       )}
       {data.areas.length > 0 && !area && !seller && (

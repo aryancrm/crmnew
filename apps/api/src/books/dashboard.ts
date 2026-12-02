@@ -33,7 +33,7 @@ export async function booksDashboard(db: Database, me: Me, asked: { year?: strin
       db,
       sql`select coalesce(sum(round(balance * fx_rate)) filter (where coalesce(due_date, doc_date) >= ${today}::date), 0)::float8 as current,
           coalesce(sum(round(balance * fx_rate)) filter (where coalesce(due_date, doc_date) < ${today}::date), 0)::float8 as overdue
-        from book_doc where kind = 'bill' and balance > 0 and status not in ('void', 'draft') and voided_at is null`,
+        from book_doc where kind = 'bill' and balance > 0 and status not in ('void', 'draft', 'pending_approval') and voided_at is null`,
     ),
     rows<{ cash: number }>(
       db,

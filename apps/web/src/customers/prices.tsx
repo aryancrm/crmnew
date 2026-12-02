@@ -433,7 +433,7 @@ export function CustomerBefore({ prices, name }: { prices: OrderPrices; name: st
       </div>
     );
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 bg-linear-to-r from-slate-50 to-white px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span

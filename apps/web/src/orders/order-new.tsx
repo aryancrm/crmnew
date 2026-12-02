@@ -48,29 +48,33 @@ import type {
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   Camera,
   Check,
   ClipboardCheck,
+  Banknote,
   FileCheck2,
+  FileText,
   Gift,
+  Info,
   MapPin,
   Megaphone,
   Minus,
   Paperclip,
+  Pencil,
   Pill,
   Plus,
   Search,
   TriangleAlert,
-  Undo2,
   UserPlus,
   UserRound,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { AssignmentPicker, assignmentKey } from "./assignment-picker";
 import { AGENCIES } from "../online/parts";
 import { VAT_WORDS } from "../inventory/vat";
@@ -82,10 +86,10 @@ import { shortPeso } from "../ceo";
 import { CustomerDialog } from "../customers/dialog";
 import { NO_PROOF_REASONS } from "../finance/no-proof";
 import { MedicineRequestDialog } from "../inventory/requests";
-import { avatarTone, initials } from "../look";
+import { initials } from "../look";
 import { OrderChecksBox } from "./parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
-import { count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
+import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 
@@ -109,9 +113,11 @@ const USUAL: Record<CustomerKind, string> = {
 
 /** The lead page's boxes and fields (frontend/components/case-start-dialog.tsx), so the order
  *  form reads like the case. */
-const BOX = "rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs";
+const BOX = "rounded-2xl border border-slate-200/90 bg-white p-4";
 const FIELD =
-  "h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[14px] text-slate-900 shadow-2xs transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none";
+  "h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[14px] text-slate-900 transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none";
+/** A dropdown: the field, with our arrow 12px in from the right (styles.css select-arrow). */
+const SELECT = `${FIELD} select-arrow pr-10!`;
 const FIELD_LABEL = "text-xs font-semibold text-slate-600";
 /** A value the form fills by itself (the day, the MedRep): shown in a field, not typed. */
 const FIXED =
@@ -136,49 +142,60 @@ const partOf = (missing: string): number =>
           ? 5
           : 4;
 
-/** The parts as steps across the top: a tick on each one filled, a press goes to it. */
+/** The parts as steps across the top (Aryan, 1 Dec, from the picture he gave): a circle on each,
+ *  its name under it, long thin lines between. A green tick when filled, the first still to fill
+ *  in solid blue, the rest grey; under a part's name how many things it still needs. A press goes to it.
+ *  No box and not fixed to the top: it scrolls away with the page (Aryan, 1 Dec). */
 function PartSteps({ missing, show }: { missing: string[]; show: boolean }) {
   if (!show) return null;
   const left = (n: number) => missing.filter((item) => partOf(item) === n).length;
-  const ready = PARTS.filter((part) => left(part.number) === 0 && (part.number < 5 || missing.length === 0)).length;
+  const isDone = (n: number) => left(n) === 0 && (n < 5 || missing.length === 0);
+  const current = PARTS.find((part) => !isDone(part.number))?.number;
   return (
     <nav
       aria-label="The order's parts"
-      className="sticky top-2 z-20 flex items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-[0_8px_24px_-16px_rgba(15,23,42,0.35)] backdrop-blur"
+      className="flex items-start overflow-x-auto py-2"
     >
       {PARTS.map((part, at) => {
-        const done = left(part.number) === 0 && (part.number < 5 || missing.length === 0);
+        const done = isDone(part.number);
+        const now = part.number === current;
+        const needs = left(part.number);
         return (
           <Fragment key={part.number}>
-            {at > 0 && <span className="h-px w-3 shrink-0 bg-slate-200" aria-hidden="true" />}
+            {at > 0 && (
+              <span
+                aria-hidden="true"
+                className={`mt-[17px] h-px min-w-3 flex-1 ${isDone(part.number - 1) ? "bg-emerald-300" : "bg-slate-200"}`}
+              />
+            )}
             <a
               href={`#part-${part.number}`}
+              aria-current={now ? "step" : undefined}
               onClick={(event) => {
                 event.preventDefault();
                 document.getElementById(`part-${part.number}`)?.scrollIntoView({ block: "start" });
               }}
-              className="flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-[13px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+              className="group flex w-[3.75rem] shrink-0 flex-col items-center gap-1.5 rounded-xl px-1 text-center sm:w-28"
             >
               <span
-                className={`grid size-6 place-items-center rounded-full text-[11px] font-bold ${
-                  done ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600 ring-1 ring-slate-200"
+                className={`grid size-9 place-items-center rounded-full text-[13px] font-semibold transition-transform group-hover:scale-105 ${
+                  done ? "bg-emerald-500 text-white" : now ? "bg-brand text-white" : "bg-slate-100 text-slate-500"
                 }`}
               >
-                {done ? <Check className="size-3.5" aria-hidden="true" /> : part.number}
+                {done ? <Check className="size-[18px]" strokeWidth={2.75} aria-hidden="true" /> : part.number}
               </span>
-              {part.title}
-              {!done && left(part.number) > 0 && (
-                <span className="rounded-full bg-rose-50 px-1.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
-                  {left(part.number)}
-                </span>
+              <span
+                className={`text-[11.5px] leading-tight sm:text-[13px] ${now ? "font-semibold text-slate-900" : done ? "text-slate-500" : "text-slate-600"}`}
+              >
+                {part.title}
+              </span>
+              {!done && needs > 0 && (
+                <span className="-mt-1 text-[10.5px] leading-tight text-rose-600 sm:text-[11.5px]">{needs} to fill</span>
               )}
             </a>
           </Fragment>
         );
       })}
-      <span className="ml-auto hidden shrink-0 pr-2 pl-3 text-[12px] font-medium text-slate-500 sm:block">
-        {ready} of 5 ready
-      </span>
     </nav>
   );
 }
@@ -207,15 +224,16 @@ function Part({
   return (
     <section
       id={`part-${number}`}
-      className="scroll-mt-20 overflow-visible rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-18px_rgba(15,23,42,0.18)]"
+      // The home page's card (ui.tsx CARD): a thin border, no shadow (Aryan, 1 Dec).
+      className={`${CARD} scroll-mt-20 overflow-visible`}
     >
-      <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-gradient-to-r from-slate-50/90 to-white px-4 py-2.5 sm:px-5">
+      <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-white px-4 py-2.5 sm:px-5">
         <span
-          className={`relative grid size-9 shrink-0 place-items-center rounded-xl ${done ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-brand-tint text-brand ring-1 ring-brand/15"}`}
+          className="relative grid size-9 shrink-0 place-items-center rounded-full bg-brand text-white"
         >
           <Icon className="size-[18px]" aria-hidden="true" />
           <span
-            className={`absolute -top-1.5 -right-1.5 grid size-[18px] place-items-center rounded-full text-[10px] font-bold ring-2 ring-white ${done ? "bg-emerald-600 text-white" : "bg-slate-800 text-white"}`}
+            className={`absolute -top-1.5 -right-1.5 grid size-[18px] place-items-center rounded-full text-[10px] font-semibold ring-2 ring-white ${done ? "bg-emerald-600 text-white" : "bg-slate-800 text-white"}`}
           >
             {done ? <Check className="size-3" aria-hidden="true" /> : number}
           </span>
@@ -226,7 +244,7 @@ function Part({
         </div>
         {left.length > 0 && (
           <span
-            className="hidden shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 sm:inline"
+            className="hidden shrink-0 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white sm:inline"
             title={left.join(", ")}
           >
             {left.length} to fill
@@ -239,10 +257,10 @@ function Part({
   );
 }
 
-/** A field's name as the hub writes it: small capitals, a star when it is needed. */
+/** A field's name: plain words, no capitals (Aryan, 1 Dec), a star when it is needed. */
 function Label({ text, needed }: { text: string; needed?: boolean }) {
   return (
-    <span className="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">
+    <span className="text-[13px] font-medium text-slate-700">
       {text}
       {needed && <span className="text-bad"> *</span>}
     </span>
@@ -1123,7 +1141,7 @@ export function OrderNew({
     );
   if (changing && changing.status !== "pending_approval")
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 shadow-2xs">
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
         {changing.code} isn't waiting for Management: it is {changing.statusLabel.toLowerCase()}{" "}
         now.{" "}
         <Link
@@ -1136,7 +1154,7 @@ export function OrderNew({
     );
   if (sentBack && sentBack.status !== "draft")
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 shadow-2xs">
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
         {sentBack.code} isn't waiting for a fix: it is {sentBack.statusLabel.toLowerCase()} now.{" "}
         <Link
           to={`/orders/${sentBack.id}`}
@@ -1419,7 +1437,7 @@ export function OrderNew({
 
   return (
     <>
-    <form onSubmit={submit} className="mx-auto flex max-w-4xl flex-col gap-4 pb-4">
+    <form onSubmit={submit} className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
           a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
@@ -1438,20 +1456,20 @@ export function OrderNew({
         />
       )}
       {papPatient && !fixId && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3 text-[13px] text-slate-700">
-          <span className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-amber-400" aria-hidden="true" />A patient on a
-            guarantee letter starts as a PAP case.
-          </span>
-          <Link to="/pap?new=1" className="font-semibold text-emerald-700 hover:underline">
-            Start a PAP case
-          </Link>
-        </div>
+        <Notice
+          icon={Info}
+          title="A patient on a guarantee letter starts as a PAP case."
+          actions={
+            <Link to="/pap?new=1" className="text-[13px] font-semibold text-emerald-700 hover:underline">
+              Start a PAP case
+            </Link>
+          }
+        />
       )}
-      {/* One way back: the page's own (the shell's ‹), not a second arrow here (28 Nov, review). */}
+      {/* No back arrow beside the title (Aryan, 1 Dec): the menu and the browser go back. */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
             {sentBack
               ? `Fix order ${sentBack.code}`
               : changing
@@ -1478,7 +1496,7 @@ export function OrderNew({
         </button>
       </div>
       {draftNote && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600">
           <span>{draftNote}</span>
           <button
             type="button"
@@ -1491,18 +1509,19 @@ export function OrderNew({
       )}
 
       {sentBack && (
-        <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] text-amber-950">
-          <Undo2 className="mt-0.5 size-5 shrink-0 text-amber-600" aria-hidden="true" />
-          <div>
-            <div className="font-semibold">
+        <Notice
+          icon={TriangleAlert}
+          title={
+            <>
               {sentBack.sentBackBy ?? "Management"} sent it back
               {sentBack.sentBackAt ? ` · ${timeLabel(sentBack.sentBackAt)}` : ""}
-            </div>
-            <div className="mt-0.5">{sentBack.sentBackReason ?? sentBack.flagReason}</div>
-            <div className="mt-1.5 text-xs text-amber-800">
-              Change what is needed below, write your answer at the bottom, and send it to
-              Management again.
-            </div>
+            </>
+          }
+        >
+          <div>{sentBack.sentBackReason ?? sentBack.flagReason}</div>
+          <div className="mt-1.5 text-xs">
+            Change what is needed below, write your answer at the bottom, and send it to
+            Management again.
             {/* The paper it was sent back for, one press away (29 Nov, the walk's flow ideas). */}
             {sentBackFor.length > 0 && (
               <button
@@ -1520,14 +1539,13 @@ export function OrderNew({
               </button>
             )}
           </div>
-        </div>
+        </Notice>
       )}
 
       {changing && (
-        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-950">
-          You're changing {changing.medrep}'s order before approving it. Write why at the bottom:
-          they are told what changed. It stays with you to approve.
-        </div>
+        <Notice icon={Pencil} title={<>You're changing {changing.medrep}'s order before approving it.</>}>
+          Write why at the bottom: they are told what changed. It stays with you to approve.
+        </Notice>
       )}
 
       {/* Who checks the order is the office's call: the field and the Online desk only place it,
@@ -1630,7 +1648,7 @@ export function OrderNew({
                 value={pickedDivision}
                 disabled={Boolean(fixId)}
                 onChange={(event) => event.target.value && divisionPicked(event.target.value)}
-                className={FIELD}
+                className={SELECT}
               >
                 {!pickedDivision && <option value="">-- Pick the Division --</option>}
                 {(lockedDivisions ? ownDivisions : DIVISIONS).map((name) => (
@@ -1654,7 +1672,7 @@ export function OrderNew({
                   {accountSub}
                 </div>
               ) : rule?.subOptions ? (
-                <select value={sentSub} onChange={(event) => setSubDivision(event.target.value)} className={FIELD}>
+                <select value={sentSub} onChange={(event) => setSubDivision(event.target.value)} className={SELECT}>
                   <option value="">-- Not set --</option>
                   {rule.subOptions.map((name) => (
                     <option key={name} value={name}>
@@ -1666,7 +1684,7 @@ export function OrderNew({
                 <select
                   value={pickedSubDivision}
                   onChange={(event) => setSubDivision(event.target.value)}
-                  className={FIELD}
+                  className={SELECT}
                 >
                   <option value="">-- Not set --</option>
                   {[
@@ -1700,7 +1718,7 @@ export function OrderNew({
                   {forRep ? " · theirs" : " · yours"}
                 </div>
               ) : rule?.hqOptions ? (
-                <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={FIELD}>
+                <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={SELECT}>
                   <option value="">-- Pick the location --</option>
                   {[...(shownHq && !rule.hqOptions.includes(shownHq) ? [shownHq] : []), ...rule.hqOptions].map((name) => (
                     <option key={name} value={name}>
@@ -1828,7 +1846,7 @@ export function OrderNew({
           <div className={`${BOX} flex flex-col gap-2.5`}>
             <div className="flex items-start gap-3">
               <span
-                className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold shadow-2xs ${avatarTone(picked.name)}`}
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-semibold text-white"
               >
                 {initials(picked.name)}
               </span>
@@ -1863,11 +1881,11 @@ export function OrderNew({
             <div className="flex flex-wrap gap-1.5">
               {me?.role === "medrep" &&
                 (picked.inMyArea ? (
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                     In your area
                   </span>
                 ) : (
-                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                  <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                     Not in your area
                   </span>
                 ))}
@@ -1875,7 +1893,7 @@ export function OrderNew({
                 {terms}
               </span>
               {picked.licenceState === "expired" ? (
-                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                   Licence expired
                 </span>
               ) : picked.licenceExpires ? (
@@ -1884,7 +1902,7 @@ export function OrderNew({
                 </span>
               ) : null}
               {picked.review === "to_review" && (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                   Not checked yet
                 </span>
               )}
@@ -1892,7 +1910,7 @@ export function OrderNew({
                   things come"): the licence missing, a hospital's accreditation and formulary, a
                   chain's listings. */}
               {picked.licenceState === "none" && ["hospital", "drugstore", "distributor"].includes(picked.kind) && (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                   No FDA licence on file
                 </span>
               )}
@@ -1938,7 +1956,7 @@ export function OrderNew({
                 <select
                   value={tenderId ?? ""}
                   onChange={(event) => setTenderId(event.target.value ? Number(event.target.value) : null)}
-                  className={FIELD}
+                  className={SELECT}
                 >
                   <option value="">None: not for a tender</option>
                   {standing.awards.map((award) => (
@@ -1986,34 +2004,49 @@ export function OrderNew({
               </label>
             )}
             {standing && standing.clidpRates.length > 0 && (
-              <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-700">
-                <b className="text-slate-900">Agreed CLIDP prices</b>
+              <Notice className="mt-2" icon={Banknote} title="Agreed CLIDP prices">
                 {standing.clidpRates.map((rate) => (
                   <span key={rate.medicineId} className="block">
                     {rate.medicine}: {peso(rate.unitPrice)} each{rate.moq ? ` · at least ${rate.moq}` : ""}
                     <span className="text-slate-500"> · since {dayLabel(rate.agreedOn)}</span>
                   </span>
                 ))}
-              </div>
+              </Notice>
             )}
             {(picked.overdue > 0 ||
               (picked.creditLimit != null && picked.owed + total > picked.creditLimit)) && (
               // Said before placing, so the MedRep can collect or talk to Management first.
-              <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-800">
+              <Notice
+                className="mt-2"
+                icon={Wallet}
+                title={
+                  picked.overdue > 0 ? (
+                    <>
+                      <span className="font-semibold">{shortPeso(picked.overdue)} past due</span>, the oldest {picked.overdueDays}{" "}
+                      {picked.overdueDays === 1 ? "day" : "days"} late (owes {shortPeso(picked.owed)} in all).
+                    </>
+                  ) : (
+                    picked.creditLimit != null && (
+                      <>
+                        With this order they would owe {shortPeso(picked.owed + total)}, over their
+                        credit limit of {shortPeso(picked.creditLimit)}.
+                      </>
+                    )
+                  )
+                }
+              >
                 {picked.overdue > 0 && (
-                  <div>
-                    <b>{shortPeso(picked.overdue)} past due</b>, the oldest {picked.overdueDays}{" "}
-                    {picked.overdueDays === 1 ? "day" : "days"} late (owes {shortPeso(picked.owed)} in all). Management sees it before
-                    approving: collect first if you can.
-                  </div>
+                  <>
+                    Management sees it before approving: collect first if you can.
+                    {picked.creditLimit != null && picked.owed + total > picked.creditLimit && (
+                      <span className="block">
+                        With this order they would owe {shortPeso(picked.owed + total)}, over their
+                        credit limit of {shortPeso(picked.creditLimit)}.
+                      </span>
+                    )}
+                  </>
                 )}
-                {picked.creditLimit != null && picked.owed + total > picked.creditLimit && (
-                  <div>
-                    With this order they would owe {shortPeso(picked.owed + total)}, over their
-                    credit limit of {shortPeso(picked.creditLimit)}.
-                  </div>
-                )}
-              </div>
+              </Notice>
             )}
           </div>
         ) : null}
@@ -2027,13 +2060,13 @@ export function OrderNew({
               <button
                 type="button"
                 onClick={() => setAdding(true)}
-                className="flex min-h-16 items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-left text-slate-900 shadow-2xs transition hover:border-slate-400 hover:bg-slate-50"
+                className="flex min-h-16 items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-left text-slate-900 transition hover:border-slate-400 hover:bg-slate-50"
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700">
                   <UserPlus className="size-5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold">New customer</span>
+                  <span className="block text-sm font-semibold">New customer</span>
                   <span className="block text-[11px] text-slate-500">
                     A hospital, doctor or patient not in the CRM yet. Their phone number is checked
                     first.
@@ -2041,9 +2074,9 @@ export function OrderNew({
                 </span>
               </button>
             )}
-            <div className="flex items-center gap-2 px-1 pt-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+            <div className="flex items-center gap-2 px-1 pt-1 text-[12.5px] font-semibold text-slate-500">
               <span className="h-px flex-1 bg-slate-200" />
-              {findCustomer.trim() ? "found" : "or one you ordered for lately"}
+              {findCustomer.trim() ? "Found" : "Or one you ordered for lately"}
               <span className="h-px flex-1 bg-slate-200" />
             </div>
             <div className="relative">
@@ -2084,7 +2117,7 @@ export function OrderNew({
                 ))}
               </div>
             )}
-            <ul className="flex max-h-72 flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <ul className="flex max-h-72 flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white">
               {(findCustomer.trim()
                 ? kindRows.slice(0, 12)
                 : [...kindRows]
@@ -2099,7 +2132,7 @@ export function OrderNew({
                     className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50"
                   >
                     <span
-                      className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${avatarTone(row.name)}`}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white"
                     >
                       {initials(row.name)}
                     </span>
@@ -2196,7 +2229,7 @@ export function OrderNew({
                   setPaymentTerm(value);
                 }
               }}
-              className={FIELD}
+              className={SELECT}
             >
               {/* Left empty, the order goes on the customer's file's terms: said as theirs (29 Nov,
                   the walk: "Usual: Pays in advance" read as his usual, while his last order was COD). */}
@@ -2269,7 +2302,7 @@ export function OrderNew({
             <select
               value={source}
               onChange={(event) => setSource(event.target.value)}
-              className={FIELD}
+              className={SELECT}
             >
               <option value="">-- Pick the source --</option>
               {pickedDivision === "RX Business" ? (
@@ -2357,9 +2390,9 @@ export function OrderNew({
                 {(findDoctor.trim() ? (doctors.data?.rows ?? []) : (customer.data?.doctors ?? []))
                   .length > 0 &&
                   (findDoctor.trim() || picked?.kind === "hospital") && (
-                    <ul className="mt-1 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    <ul className="mt-1 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
                       {!findDoctor.trim() && (
-                        <li className="px-3 pt-2 text-[10px] font-semibold text-slate-400 uppercase">
+                        <li className="px-3 pt-2 text-[12px] font-semibold text-slate-500">
                           Doctors at this hospital
                         </li>
                       )}
@@ -2486,7 +2519,7 @@ export function OrderNew({
           // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
           // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
           // PWD order picks which (19 Nov); no other type has it.
-          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[13px] font-semibold text-slate-900">
                 Senior citizen or PWD?
@@ -2581,7 +2614,7 @@ export function OrderNew({
         {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
         {lines.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300">
-            <EmptyState art={<NoInvoicesArt size={72} />} title="Search a medicine above to add it.">
+            <EmptyState small title="Search a medicine above to add it.">
               The medicines on this order show here.
             </EmptyState>
           </div>
@@ -2595,7 +2628,7 @@ export function OrderNew({
             return (
               <div
                 key={line.key}
-                className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm"
+                className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -2944,7 +2977,7 @@ export function OrderNew({
             words, empty until the seller types it. Optional. */}
         {refillAsked && (
           <div className={`${BOX} flex flex-col gap-2`}>
-            <div className="text-[12px] font-semibold tracking-wide text-slate-500 uppercase">Follow-up · next refill</div>
+            <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
             <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
             <div className="flex flex-wrap gap-1.5">
               {REFILL_DAYS.map((days) => {
@@ -3008,7 +3041,7 @@ export function OrderNew({
         {/* For one patient through a hospital or a doctor: a patient's type for that customer
             (19 Nov), so only the patient's name is asked. */}
         {patientOrder && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <span className="text-[13px] font-semibold text-slate-900">For one patient</span>
             <input
               aria-label="The patient's name"
@@ -3041,7 +3074,7 @@ export function OrderNew({
             + Another paper (their PO, licence, prescription, proof of payment…)
           </button>
         )}
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm empty:hidden">
+        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white empty:hidden">
           {[...PAPERS]
             .sort((a, b) => paperRank(a.kind, forPatient) - paperRank(b.kind, forPatient))
             .filter((paper) =>
@@ -3103,25 +3136,10 @@ export function OrderNew({
                           <span className="font-semibold text-good">Not needed</span> · pays on delivery
                         </div>
                       )}
-                    {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (
-                        <div id="no-proof" className="mt-1 flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label="Why there is no proof yet"
-                            value={proofReason}
-                            onChange={(event) => {
-                              setNoProof(event.target.value as NoProofReason | "");
-                              setNoProofAsk(false);
-                            }}
-                            // Kept inside its row on a phone (29 Nov: it ran under "Add photo").
-                            className={`h-8 w-full max-w-60 min-w-0 rounded-lg border bg-white px-2 text-xs ${noProofAsk && !proofReason ? "border-rose-400" : "border-slate-200"}`}
-                          >
-                            <option value="">Why no proof yet?</option>
-                            {NO_PROOF_REASONS.map((one) => (
-                              <option key={one.value} value={one.value}>
-                                {one.label}
-                              </option>
-                            ))}
-                          </select>
+                    {/* The reason's note and the warning stay under the name; the reason itself is
+                        on the right, beside Add photo (Aryan, 1 Dec). */}
+                    {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (proofReason || noProofAsk) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
                           {proofReason && (
                             <input
                               aria-label="A word for Finance"
@@ -3144,6 +3162,26 @@ export function OrderNew({
                         </div>
                       )}
                   </div>
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                  {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (
+                    <select
+                      id="no-proof"
+                      aria-label="Why there is no proof yet"
+                      value={proofReason}
+                      onChange={(event) => {
+                        setNoProof(event.target.value as NoProofReason | "");
+                        setNoProofAsk(false);
+                      }}
+                      className={`h-8 max-w-48 rounded-lg border bg-white select-arrow pl-2 pr-8 text-xs ${noProofAsk && !proofReason ? "border-rose-400" : "border-slate-200"}`}
+                    >
+                      <option value="">Why no proof yet?</option>
+                      {NO_PROOF_REASONS.map((one) => (
+                        <option key={one.value} value={one.value}>
+                          {one.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {file ? (
                     <div className="flex min-w-0 items-center gap-2 text-xs">
                       <FileCheck2 className="size-4 shrink-0 text-emerald-600" />
@@ -3177,6 +3215,7 @@ export function OrderNew({
                       />
                     </label>
                   )}
+                  </div>
                 </div>
               );
             })}
@@ -3211,19 +3250,19 @@ export function OrderNew({
       )}
 
       {picked && lines.length > 0 && warnings.length > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          {warnings.map((warning) => (
-            <div key={warning} className="flex gap-2">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-              <span>{warning}. Management sees this.</span>
-            </div>
+        <Notice
+          icon={TriangleAlert}
+          title={warnings.map((warning) => (
+            <span key={warning} className="block">
+              {warning}. Management sees this.
+            </span>
           ))}
-        </div>
+        />
       )}
 
       {fixId && (
-        <section className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
-          <label htmlFor="answer" className="text-sm font-bold text-slate-900">
+        <section className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-4">
+          <label htmlFor="answer" className="text-sm font-semibold text-slate-900">
             {management ? "Why you changed it (the MedRep is told)" : "Your answer to Management"}
           </label>
           <textarea
@@ -3254,9 +3293,9 @@ export function OrderNew({
         </div>
       )}
       {missing.length > 0 ? (
-        <div className="rounded-lg border border-bad/20 bg-bad-tint px-3.5 py-2.5 text-[13px] text-bad">
-          <b>Missing:</b> {missing.join(", ")}
-        </div>
+        <Notice icon={TriangleAlert} title="Missing">
+          {missing.join(", ")}
+        </Notice>
       ) : (
         !management && (
           <div className="flex items-center gap-2 text-[13px] text-good">
@@ -3267,12 +3306,12 @@ export function OrderNew({
       )}
       </Part>
 
-      <div className="sticky bottom-16 z-10 -mx-4 flex items-center gap-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-2 md:mx-0 md:rounded-2xl md:border md:shadow-[0_12px_32px_-16px_rgba(15,23,42,0.35)]">
+      <div className="sticky bottom-[var(--bottom-nav,4rem)] z-10 -mx-4 flex items-center gap-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-2 md:mx-0 md:rounded-2xl md:border md:border-slate-200/90">
         <div className="flex flex-col">
           <span className="text-[11px] text-slate-500">
             Total{lines.length > 0 ? ` · ${lines.length} ${lines.length === 1 ? "medicine" : "medicines"}` : ""}
           </span>
-          <span className="text-xl font-bold tracking-tight tabular-nums">{peso(total)}</span>
+          <span className="text-xl font-semibold tracking-tight tabular-nums">{peso(total)}</span>
         </div>
         {!management && (
           <button
@@ -3282,7 +3321,7 @@ export function OrderNew({
               if (first) document.getElementById(`part-${partOf(first)}`)?.scrollIntoView({ block: "start" });
             }}
             className={`hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold sm:flex ${
-              missing.length ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100" : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+              missing.length ? "bg-rose-600 text-white hover:bg-rose-700" : "bg-emerald-600 text-white"
             }`}
             title={missing.length ? `Missing: ${missing.join(", ")}` : undefined}
           >
@@ -3553,7 +3592,7 @@ function HandToPapDialog({
         </label>
         <label>
           <span className={label}>Agency that gives the letter *</span>
-          <select className={field} value={agency} onChange={(event) => setAgency(event.target.value)}>
+          <select className={`${field} select-arrow pr-9!`} value={agency} onChange={(event) => setAgency(event.target.value)}>
             <option value="">Pick one</option>
             {AGENCIES.map((one) => (
               <option key={one.key} value={one.key}>

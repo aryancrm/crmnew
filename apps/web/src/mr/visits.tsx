@@ -6,7 +6,7 @@
 import type { ClientKind, VisitList, VisitState } from "@2mg/api/mr";
 import { CLIENT_KINDS, KIND_TABS, STATE_WORDS, stateOf } from "@2mg/api/mr";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, Plus, Stethoscope, Store } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -21,6 +21,17 @@ import { EmptyState } from "../no-results";
 /** All kinds first, then the three. */
 type KindTab = ClientKind | "all";
 const KIND_TAB_KEYS: KindTab[] = ["all", ...CLIENT_KINDS];
+/** Each kind's line and icon on its card (27 Nov). */
+const KIND_SUB: Record<ClientKind, string> = {
+  doctor: "Doctors you call on",
+  hospital: "Hospitals in your area",
+  firm: "Drugstores and firms",
+};
+const KIND_ICON: Record<ClientKind, { icon: typeof Plus; tone: string }> = {
+  doctor: { icon: Stethoscope, tone: "bg-[#7c5cff]" },
+  hospital: { icon: Building2, tone: "bg-[#1d9fda]" },
+  firm: { icon: Store, tone: "bg-[#22b378]" },
+};
 
 export function MrVisitsPage() {
   const [params, setParams] = useSearchParams();
@@ -66,15 +77,20 @@ export function MrVisitsPage() {
   const lead = mr.data?.access === "lead" || mr.data?.access === "viewer";
   const thisDay = data.day ?? data.today;
   return (
-    <div className={`mx-auto flex max-w-4xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
+    <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
         title={title}
         sub={`${data.person ? named(data.person.id, data.person.name) : "Everyone"} · ${data.month ? monthWords(data.month) : dayWords(thisDay)}`}
         actions={
           data.can.work && (
-            <Button variant="primary" small onClick={() => setAdding(true)}>
+            // Black, as Create New Order (Aryan, 27 Nov).
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black"
+            >
               <Plus size={15} /> Add visit
-            </Button>
+            </button>
           )
         }
       />

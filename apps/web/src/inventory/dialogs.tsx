@@ -4,7 +4,9 @@
 import type { BuyerType, MedicineDetail, NewsKind, Vat, Warehouse } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { Package } from "lucide-react";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { Button, count, Dialog, dayLabel, Field, INPUT, Problem, useAction } from "../ui";
 import { medicineLabel } from "./names";
 
@@ -119,14 +121,13 @@ export function ReceiveDialog(props: {
         }),
       )}
     >
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
-        Only for stock that was not bought: opening stock, goods found in a count, a correction.
+      <Notice icon={Package} title="Only for stock that was not bought: opening stock, goods found in a count, a correction.">
         Bought from a vendor? Receive it on its purchase order (Purchases → Purchase orders → the order →
         Receive): that keeps the vendor, the bill and the cost, and nothing is entered twice.{" "}
         <a href="/purchases/orders" className="font-semibold underline">
           Open purchase orders
         </a>
-      </div>
+      </Notice>
       <Field label="Medicine" error={action.at("medicineId")}>
         {(field) => (
           <select

@@ -30,13 +30,13 @@ export function BirHeader({
 }) {
   const ownName = useOwnCompanyName();
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-4 border-b border-[#ebeaf2] pb-4">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
       <div>
-        <div className="text-[11px] font-semibold tracking-wide text-[#6c718a] uppercase">
+        <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
           BIR Compliance · {ownName}
         </div>
-        <h1 className="mt-0.5 text-[20px] font-medium text-[#212529]">{title}</h1>
-        <p className="mt-0.5 text-[13px] text-[#6c718a]">{subtitle}</p>
+        <h1 className="mt-0.5 text-[20px] font-medium text-slate-900">{title}</h1>
+        <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
@@ -45,9 +45,9 @@ export function BirHeader({
 
 export function BirCard({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-[#ebeaf2] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[#ebeaf2] bg-[#f9f9fb] px-4 py-2">
-        <h2 className="text-[14px] font-medium text-[#212529]">{title}</h2>
+    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
+      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+        <h2 className="text-[14px] font-medium text-slate-900">{title}</h2>
         {right}
       </div>
       <div className="p-4">{children}</div>

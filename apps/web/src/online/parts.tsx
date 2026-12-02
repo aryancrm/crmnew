@@ -11,10 +11,11 @@ import type {
   LeadSource,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock } from "lucide-react";
+import { Lock, UserCheck } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { PlacePicker } from "../places/place-picker";
 import { onlineDesk, useMe } from "../auth";
 import { smaller } from "../photo";
@@ -312,11 +313,18 @@ export function LeadForm({
           />
         </div>
         {(matches.data?.matches.length ?? 0) > 0 && (
-          <div className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 sm:col-span-2">
-            Already a customer on this number:{" "}
-            <b>{matches.data?.matches.map((match) => match.name).join(", ")}</b>. The order will go
-            to them.
-          </div>
+          <Notice
+            className="sm:col-span-2"
+            icon={UserCheck}
+            title={
+              <>
+                Already a customer on this number:{" "}
+                <b>{matches.data?.matches.map((match) => match.name).join(", ")}</b>.
+              </>
+            }
+          >
+            The order will go to them.
+          </Notice>
         )}
         <label className={`${LABEL} sm:col-span-2`}>
           Delivery address

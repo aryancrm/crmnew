@@ -4,6 +4,7 @@
 
 import type { Catalogue, ComplaintKind, ComplaintList } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -171,26 +172,42 @@ export function ComplaintsPage() {
   if (!query.data) return <PageState query={query} what="the complaints" />;
   const data = query.data;
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Complaints and side-effects</h1>
+          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Complaints and side-effects</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {data.counts.open} open{data.counts.serious ? ` · ${data.counts.serious} serious side-effects` : ""}
             {data.counts.late ? ` · ${data.counts.late} past due` : ""}
             {data.can.handle ? "" : " · the ones you reported"}
           </p>
         </div>
-        <button type="button" className={PRIMARY} onClick={() => setReporting(true)}>
-          Report one
-        </button>
       </header>
-      <div className="flex gap-1">
+      {/* The views and Report one together, in the look of our tabs (Aryan, 28 Nov): a soft grey
+          track, the picked view a raised white chip; Report one sits after a thin line, in blue. */}
+      <div className="flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
         {(["open", "closed", "all"] as const).map((one) => (
-          <button key={one} type="button" onClick={() => setParams({ view: one })} className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${view === one ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+          <button
+            key={one}
+            type="button"
+            role="tab"
+            aria-selected={view === one}
+            onClick={() => setParams({ view: one })}
+            className={`shrink-0 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap capitalize transition-colors ${
+              view === one ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
             {one}
           </button>
         ))}
+        <span className="mx-1 my-1.5 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => setReporting(true)}
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] font-semibold whitespace-nowrap text-brand transition-colors hover:bg-white"
+        >
+          <Plus size={15} /> Report one
+        </button>
       </div>
       <div className="space-y-2">
         {data.rows.map((row) => (
@@ -243,7 +260,9 @@ export function ComplaintsPage() {
           </details>
         ))}
         {!data.rows.length && (
-          <EmptyState title="None here.">Complaints and side-effects customers reported show here. Try another view.</EmptyState>
+          <div className="rounded-xl border border-slate-200 bg-white">
+            <EmptyState title="None here.">Complaints and side-effects customers reported show here. Try another view.</EmptyState>
+          </div>
         )}
       </div>
       {reporting && <ReportDialog customerId={Number(params.get("customer")) || null} onClose={() => setReporting(false)} />}

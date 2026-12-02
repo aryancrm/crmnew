@@ -4,7 +4,7 @@
 
 import type { ChannelStatus, ChannelsData } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Globe, Mail, MessageCircle, RefreshCw } from "lucide-react";
+import { CheckCircle2, CircleAlert, Globe, Info, Mail, MessageCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import {
@@ -19,6 +19,7 @@ import {
   useAction,
 } from "../ui";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 
 const PRESETS: { key: string; label: string; imapHost: string; smtpHost: string }[] = [
   {
@@ -48,16 +49,24 @@ export function ChannelsPage() {
   const active = data.channels.filter((channel) => channel.active);
   const gone = data.channels.filter((channel) => !channel.active);
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Channels" />
       {(data.sink.messenger || data.sink.mail) && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-          This computer answers{" "}
-          {[data.sink.messenger && "Meta", data.sink.mail && "the mail servers"]
-            .filter(Boolean)
-            .join(" and ")}{" "}
-          itself: nothing reaches Facebook or a real mailbox.
-        </div>
+        <Notice
+          className="mb-4"
+          icon={Info}
+          title={
+            <>
+              This computer answers{" "}
+              {[data.sink.messenger && "Meta", data.sink.mail && "the mail servers"]
+                .filter(Boolean)
+                .join(" and ")}{" "}
+              itself
+            </>
+          }
+        >
+          nothing reaches Facebook or a real mailbox.
+        </Notice>
       )}
       <div className="flex flex-col gap-3">
         {active.length === 0 && (
@@ -71,13 +80,18 @@ export function ChannelsPage() {
           <ChannelCard key={channel.id} channel={channel} />
         ))}
         {data.unrouted.map((page) => (
-          <div
+          <Notice
             key={page.page}
-            className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[13px] text-sky-900"
+            icon={MessageCircle}
+            title={
+              <>
+                {page.count} message{page.count > 1 ? "s" : ""} came for Facebook page {page.page},
+                which isn't connected
+              </>
+            }
           >
-            {page.count} message{page.count > 1 ? "s" : ""} came for Facebook page {page.page},
-            which isn't connected: connect it and they come in.
-          </div>
+            connect it and they come in.
+          </Notice>
         ))}
       </div>
 
@@ -123,7 +137,7 @@ function ChannelCard({ channel }: { channel: ChannelStatus }) {
   }
   const tone = channel.syncError || channel.failed ? "border-rose-200" : "border-slate-200";
   return (
-    <section className={`rounded-2xl border bg-white p-4 shadow-sm ${tone}`}>
+    <section className={`rounded-2xl border bg-white p-4 ${tone}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span
@@ -275,7 +289,7 @@ function ConnectPage({ webhook }: { webhook: ChannelsData["webhook"] }) {
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4"
     >
       <h2 className="flex items-center gap-2 text-[15px] font-semibold">
         <MessageCircle className="size-4 text-[#0084ff]" /> Connect a Facebook page
@@ -375,7 +389,7 @@ function ConnectMailbox() {
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4"
     >
       <h2 className="flex items-center gap-2 text-[15px] font-semibold">
         <Mail className="size-4 text-slate-600" /> Connect a mailbox
@@ -627,15 +641,14 @@ function WebsiteDetails({
       </div>
       <StockLink channelId={channel.id} catalog={web.catalog} run={run} busy={busy} />
       {web.noCase.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
-          <div className="mb-1 font-semibold text-amber-900">Orders with no case</div>
+        <Notice icon={Globe} title="Orders with no case">
           <ul className="flex flex-col gap-1.5">
             {web.noCase.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   <span className="font-semibold">{row.ref}</span> · {row.status}
                   {row.placedAt ? ` · placed ${timeLabel(row.placedAt)}` : ""}
-                  {row.note && <span className="block text-[11px] text-amber-800">{row.note}</span>}
+                  {row.note && <span className="block text-[11px] text-slate-500">{row.note}</span>}
                 </span>
                 <Button
                   small
@@ -653,11 +666,10 @@ function WebsiteDetails({
               </li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       {web.pushFailing.length > 0 && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
-          <div className="mb-1 font-semibold text-rose-900">Updates the website didn't take</div>
+        <Notice icon={TriangleAlert} title="Updates the website didn't take">
           <ul className="flex flex-col gap-1.5">
             {web.pushFailing.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
@@ -676,7 +688,7 @@ function WebsiteDetails({
               </li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       {web.refusals.length > 0 && (
         <details>
@@ -723,7 +735,7 @@ function ConnectWebsite({ path }: { path: string }) {
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2"
+      className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-2"
     >
       <h2 className="flex items-center gap-2 text-[15px] font-semibold">
         <Globe className="size-4 text-emerald-700" /> Connect a website
@@ -772,18 +784,20 @@ function ConnectWebsite({ path }: { path: string }) {
       </div>
       <Problem message={action.general(["name", "site", "secret"])} />
       {made && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-900">
-          <div className="font-semibold">
-            {made.kept
+        <Notice
+          icon={CheckCircle2}
+          title={
+            made.kept
               ? `Connected as ${made.key}, with the secret it has: only its address changes.`
-              : `Connected as ${made.key}. Put these in the website's settings; the secret isn't shown again.`}
-          </div>
+              : `Connected as ${made.key}. Put these in the website's settings; the secret isn't shown again.`
+          }
+        >
           <div className="mt-1 break-all font-mono">
             CRM_WEBHOOK_URL={window.location.origin}
             {path}
           </div>
           {!made.kept && <div className="break-all font-mono">CRM_WEBHOOK_SECRET={made.secret}</div>}
-        </div>
+        </Notice>
       )}
       <div>
         <Button

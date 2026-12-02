@@ -115,7 +115,7 @@ export function KeyReportPage() {
         }
       >
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <span className="flex rounded-xl border border-slate-200 bg-white p-1 text-[13px] font-semibold shadow-2xs">
+          <span className="flex rounded-xl border border-slate-200 bg-white p-1 text-[13px] font-semibold">
             {all.map((one) => (
               <button
                 key={one.key}
@@ -147,7 +147,7 @@ export function KeyReportPage() {
             ["This year", peso(Number(data.totals.year ?? 0))],
             ["Owe now", peso(Number(data.totals.owed ?? 0))],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
+            <div key={label} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-[12px] font-semibold text-slate-500">{label}</div>
               <div className="mt-1 text-[20px] font-bold text-slate-900 tabular-nums">{value}</div>
             </div>
@@ -163,7 +163,7 @@ export function KeyReportPage() {
 
       <PageState query={query} what="the report" />
       {data && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[13.5px]">
               <thead>

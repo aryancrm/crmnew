@@ -17,7 +17,7 @@ export function AdminDataChecks() {
   if (!data) return <PageState query={query} what="the data checks" />;
   const fine = data.checks.filter((check) => check.ok).length;
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Data checks"
         sub={`${fine} of ${data.checks.length} fine · checked ${timeLabel(data.at)}`}
@@ -43,7 +43,7 @@ export function AdminDataChecks() {
           ? "Everything adds up."
           : `${data.checks.length - fine} ${data.checks.length - fine === 1 ? "check needs" : "checks need"} a look.`}
       </div>
-      <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
         {data.checks.map((check) => (
           <li key={check.key} className="px-4 py-3">
             <div className="flex items-center justify-between gap-3 text-[13px]">

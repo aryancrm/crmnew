@@ -185,21 +185,21 @@ function ReportsIndex() {
   const groups = [...new Set(shown.map((one) => one.group))];
   return (
     <div className="h-full overflow-y-auto">
-      <div className="border-b border-[#ebeaf2] px-6 py-4">
+      <div className="border-b border-slate-200 px-6 py-4">
         <h1 className="text-[20px] font-normal">Reports</h1>
-        <p className="text-[#6c718a]">Read live from the books: the old system's history and every invoice, payment, refund, return and delivery made in the CRM.</p>
+        <p className="text-slate-500">Read live from the books: the old system's history and every invoice, payment, refund, return and delivery made in the CRM.</p>
       </div>
       <div className="grid gap-6 px-6 py-5 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((group) => (
           <section key={group}>
-            <h2 className="mb-2 text-[12px] font-semibold tracking-wide text-[#6c718a] uppercase">{group}</h2>
+            <h2 className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{group}</h2>
             <ul className="space-y-1">
               {shown.filter((one) => one.group === group).map((one) => (
                 <li key={one.key}>
-                  <Link to={`/books/reports/${one.key}`} className="text-[14px] text-[#1c5bd9] hover:underline">
+                  <Link to={`/books/reports/${one.key}`} className="text-[14px] text-brand-dark hover:underline">
                     {one.title}
                   </Link>
-                  <div className="text-[12px] text-[#6c718a]">{one.about}</div>
+                  <div className="text-[12px] text-slate-500">{one.about}</div>
                 </li>
               ))}
             </ul>
@@ -238,14 +238,14 @@ function ReportPage({ report }: { report: Report }) {
   const table = query.data ? (report.insight ? insightTable(query.data as Insight) : tableOf(report.key, query.data)) : null;
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-3 border-b border-[#ebeaf2] px-5 py-3 print:hidden">
-        <Link to="/books/reports" className="flex items-center gap-1 text-[#1c5bd9]">
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-3 print:hidden">
+        <Link to="/books/reports" className="flex items-center gap-1 text-brand-dark">
           <ChevronLeft size={14} /> Reports
         </Link>
         {report.days === "range" && (
           <>
             <select
-              className="h-8 rounded border border-[#d7d5e2] px-2"
+              className="h-8 rounded border border-slate-300 px-2"
               value={presets().find((one) => one.from === from && one.to === to)?.label ?? "Custom"}
               onChange={(event) => {
                 const pick = presets().find((one) => one.label === event.target.value);
@@ -257,34 +257,34 @@ function ReportPage({ report }: { report: Report }) {
               ))}
               <option>Custom</option>
             </select>
-            <input type="date" className="h-8 rounded border border-[#d7d5e2] px-2" value={from} max={to} onChange={(event) => event.target.value && set({ from: event.target.value })} aria-label="From" />
+            <input type="date" className="h-8 rounded border border-slate-300 px-2" value={from} max={to} onChange={(event) => event.target.value && set({ from: event.target.value })} aria-label="From" />
             <span>to</span>
-            <input type="date" className="h-8 rounded border border-[#d7d5e2] px-2" value={to} min={from} onChange={(event) => event.target.value && set({ to: event.target.value })} aria-label="To" />
+            <input type="date" className="h-8 rounded border border-slate-300 px-2" value={to} min={from} onChange={(event) => event.target.value && set({ to: event.target.value })} aria-label="To" />
           </>
         )}
         {report.days === "asOf" && (
           <label className="flex items-center gap-2">
             As of
-            <input type="date" className="h-8 rounded border border-[#d7d5e2] px-2" value={asOf} onChange={(event) => event.target.value && set({ asOf: event.target.value })} />
+            <input type="date" className="h-8 rounded border border-slate-300 px-2" value={asOf} onChange={(event) => event.target.value && set({ asOf: event.target.value })} />
           </label>
         )}
         {report.by && (
-          <div className="flex overflow-hidden rounded border border-[#d7d5e2]">
+          <div className="flex overflow-hidden rounded border border-slate-300">
             {report.by.map((one) => (
-              <button key={one.key} type="button" onClick={() => set({ by: one.key })} className={`px-3 py-1 ${by === one.key ? "bg-[#408dfb] text-white" : "hover:bg-[#f4f6fb]"}`}>
+              <button key={one.key} type="button" onClick={() => set({ by: one.key })} className={`px-3 py-1 ${by === one.key ? "bg-brand text-white" : "hover:bg-slate-50"}`}>
                 {one.label}
               </button>
             ))}
           </div>
         )}
         {report.key === "gross-profit" && (
-          <div className="flex overflow-hidden rounded border border-[#d7d5e2]">
+          <div className="flex overflow-hidden rounded border border-slate-300">
             {(["medicine", "channel", "customer", "order", "branch"] as const).map((one) => (
               <button
                 key={one}
                 type="button"
                 onClick={() => set({ by: one })}
-                className={`px-3 py-1 capitalize ${by === one ? "bg-[#408dfb] text-white" : "hover:bg-[#f4f6fb]"}`}
+                className={`px-3 py-1 capitalize ${by === one ? "bg-brand text-white" : "hover:bg-slate-50"}`}
               >
                 By {one}
               </button>
@@ -292,14 +292,14 @@ function ReportPage({ report }: { report: Report }) {
           </div>
         )}
         <div className="ml-auto flex gap-2">
-          <button type="button" onClick={() => window.print()} className="flex h-8 items-center gap-1.5 rounded border border-[#d7d5e2] px-3 hover:bg-[#f4f6fb]">
+          <button type="button" onClick={() => window.print()} className="flex h-8 items-center gap-1.5 rounded border border-slate-300 px-3 hover:bg-slate-50">
             <Printer size={14} /> Print
           </button>
           <button
             type="button"
             disabled={!table}
             onClick={() => table && downloadCsv(`${report.key}-${report.days === "asOf" ? asOf : `${from}-to-${to}`}`, table.csvHead, table.csv)}
-            className="flex h-8 items-center gap-1.5 rounded border border-[#d7d5e2] px-3 hover:bg-[#f4f6fb] disabled:opacity-50"
+            className="flex h-8 items-center gap-1.5 rounded border border-slate-300 px-3 hover:bg-slate-50 disabled:opacity-50"
           >
             <Download size={14} /> Export CSV
           </button>
@@ -308,12 +308,12 @@ function ReportPage({ report }: { report: Report }) {
       <div className={`flex-1 overflow-y-auto px-5 py-6 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
         <div className="mx-auto max-w-[960px]">
           <div className="mb-5 text-center">
-            <div className="text-[#6c718a]">{ownName}</div>
+            <div className="text-slate-500">{ownName}</div>
             <h1 className="text-[22px] font-normal">{report.title}</h1>
-            <div className="text-[#6c718a]">{period}</div>
+            <div className="text-slate-500">{period}</div>
           </div>
-          {query.isError && <p className="text-center text-[#d9534f]">{(query.error as Error).message}</p>}
-          {!query.data && !query.isError && <p className="text-center text-[#6c718a]">Adding up…</p>}
+          {query.isError && <p className="text-center text-bad">{(query.error as Error).message}</p>}
+          {!query.data && !query.isError && <p className="text-center text-slate-500">Adding up…</p>}
           {table?.view}
         </div>
       </div>
@@ -324,13 +324,13 @@ function ReportPage({ report }: { report: Report }) {
 // ---------------------------------------------------------------- the tables
 
 type Shown = { view: ReactNode; csvHead: string[]; csv: (string | number)[][] };
-const TH = "px-3 py-2 text-left text-[11px] font-semibold tracking-wide text-[#6c718a] uppercase";
+const TH = "px-3 py-2 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase";
 const TD = "px-3 py-1.5";
 const NUM = "px-3 py-1.5 text-right tabular-nums whitespace-nowrap";
 
 const accountCell = (row: StatementLine) =>
   row.accountId ? (
-    <Link to={`/books/accounts/${row.accountId}`} className="text-[#1c5bd9]">
+    <Link to={`/books/accounts/${row.accountId}`} className="text-brand-dark">
       {row.account}
     </Link>
   ) : (
@@ -346,12 +346,12 @@ function Section({ title, lines, total, totalLabel }: { title: string; lines: St
         </td>
       </tr>
       {lines.map((row) => (
-        <tr key={row.account} className="border-t border-[#f2f1f7]">
+        <tr key={row.account} className="border-t border-slate-100">
           <td className={`${TD} pl-6`}>{accountCell(row)}</td>
           <td className={NUM}>{zMoney(row.amount)}</td>
         </tr>
       ))}
-      <tr className="border-t border-[#d7d5e2] font-semibold">
+      <tr className="border-t border-slate-300 font-semibold">
         <td className={TD}>{totalLabel}</td>
         <td className={NUM}>{zMoney(total)}</td>
       </tr>
@@ -359,10 +359,10 @@ function Section({ title, lines, total, totalLabel }: { title: string; lines: St
   );
 }
 const Strong = ({ label, value, extra }: { label: string; value: number; extra?: string }) => (
-  <tr className="border-y-2 border-[#21263c] bg-[#f7f8fc] text-[15px] font-semibold">
+  <tr className="border-y-2 border-slate-900 bg-slate-50 text-[15px] font-semibold">
     <td className={TD}>
       {label}
-      {extra && <span className="ml-2 text-[12px] font-normal text-[#6c718a]">{extra}</span>}
+      {extra && <span className="ml-2 text-[12px] font-normal text-slate-500">{extra}</span>}
     </td>
     <td className={NUM}>{zMoney(value)}</td>
   </tr>
@@ -381,7 +381,7 @@ function tableOf(key: string, data: unknown): Shown {
         view: (
           <>
             {pl.notes.map((note) => (
-              <p key={note} className="mb-3 rounded border border-[#f0d38a] bg-[#fff8e6] px-3 py-2 text-[12.5px] text-[#7a5a00]">
+              <p key={note} className="mb-3 rounded border border-amber-300 bg-warn-tint px-3 py-2 text-[12.5px] text-warn">
                 {note}
               </p>
             ))}
@@ -430,7 +430,7 @@ function tableOf(key: string, data: unknown): Shown {
               {bs.notInChart.length > 0 && <Section title="* Accounts the documents name that the chart doesn't have (debit less credit)" lines={bs.notInChart} total={sum(bs.notInChart)} totalLabel="Total" />}
               {bs.totals.difference !== 0 && (
                 <tr>
-                  <td colSpan={2} className="px-3 py-2 text-[#d9534f]">
+                  <td colSpan={2} className="px-3 py-2 text-bad">
                     Off by {zMoney(bs.totals.difference)}: look at the accounts the chart doesn't have.
                   </td>
                 </tr>
@@ -454,7 +454,7 @@ function tableOf(key: string, data: unknown): Shown {
         view: (
           <table className="w-full">
             <thead>
-              <tr className="border-b border-[#d7d5e2]">
+              <tr className="border-b border-slate-300">
                 <th className={TH}>Account</th>
                 <th className={TH}>Type</th>
                 <th className={`${TH} text-right`}>Net Debit</th>
@@ -463,14 +463,14 @@ function tableOf(key: string, data: unknown): Shown {
             </thead>
             <tbody>
               {tb.lines.map((row) => (
-                <tr key={row.account} className="border-t border-[#f2f1f7]">
+                <tr key={row.account} className="border-t border-slate-100">
                   <td className={TD}>{accountCell(row)}</td>
-                  <td className={`${TD} text-[#6c718a] capitalize`}>{(row.type ?? "not in the chart").replace(/_/g, " ")}</td>
+                  <td className={`${TD} text-slate-500 capitalize`}>{(row.type ?? "not in the chart").replace(/_/g, " ")}</td>
                   <td className={NUM}>{row.debit ? zMoney(row.debit) : ""}</td>
                   <td className={NUM}>{row.credit ? zMoney(row.credit) : ""}</td>
                 </tr>
               ))}
-              <tr className="border-y-2 border-[#21263c] font-semibold">
+              <tr className="border-y-2 border-slate-900 font-semibold">
                 <td className={TD} colSpan={2}>
                   Total {tb.totals.difference === 0 ? "" : `(off by ${zMoney(tb.totals.difference)})`}
                 </td>
@@ -491,7 +491,7 @@ function tableOf(key: string, data: unknown): Shown {
           <>
             <table className="mb-6 w-full">
               <thead>
-                <tr className="border-b border-[#d7d5e2]">
+                <tr className="border-b border-slate-300">
                   <th className={TH}>What moved it</th>
                   <th className={`${TH} text-right`}>In</th>
                   <th className={`${TH} text-right`}>Out</th>
@@ -500,18 +500,18 @@ function tableOf(key: string, data: unknown): Shown {
               </thead>
               <tbody>
                 {cf.what.map((row) => (
-                  <tr key={row.what} className="border-t border-[#f2f1f7]">
+                  <tr key={row.what} className="border-t border-slate-100">
                     <td className={TD}>{row.what}</td>
                     <td className={NUM}>{zMoney(row.in)}</td>
                     <td className={NUM}>{zMoney(row.out)}</td>
-                    <td className={`${NUM} font-semibold ${row.net < 0 ? "text-[#d9534f]" : ""}`}>{zMoney(row.net)}</td>
+                    <td className={`${NUM} font-semibold ${row.net < 0 ? "text-bad" : ""}`}>{zMoney(row.net)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <table className="w-full">
               <thead>
-                <tr className="border-b border-[#d7d5e2]">
+                <tr className="border-b border-slate-300">
                   <th className={TH}>Account</th>
                   <th className={`${TH} text-right`}>Opening</th>
                   <th className={`${TH} text-right`}>In</th>
@@ -521,9 +521,9 @@ function tableOf(key: string, data: unknown): Shown {
               </thead>
               <tbody>
                 {cf.accounts.map((row) => (
-                  <tr key={row.account} className="border-t border-[#f2f1f7]">
+                  <tr key={row.account} className="border-t border-slate-100">
                     <td className={TD}>
-                      <Link to={`/books/accounts/${row.accountId}`} className="text-[#1c5bd9]">
+                      <Link to={`/books/accounts/${row.accountId}`} className="text-brand-dark">
                         {row.account}
                       </Link>
                     </td>
@@ -533,7 +533,7 @@ function tableOf(key: string, data: unknown): Shown {
                     <td className={`${NUM} font-semibold`}>{zMoney(row.closing)}</td>
                   </tr>
                 ))}
-                <tr className="border-y-2 border-[#21263c] font-semibold">
+                <tr className="border-y-2 border-slate-900 font-semibold">
                   <td className={TD}>Total</td>
                   <td className={NUM}>{zMoney(cf.totals.opening)}</td>
                   <td className={NUM}>{zMoney(cf.totals.in)}</td>
@@ -555,7 +555,7 @@ function tableOf(key: string, data: unknown): Shown {
         view: (
           <table className="w-full">
             <thead>
-              <tr className="border-b border-[#d7d5e2]">
+              <tr className="border-b border-slate-300">
                 {head.map((label, n) => (
                   <th key={label} className={`${TH} ${n ? "text-right" : ""}`}>
                     {label}
@@ -565,7 +565,7 @@ function tableOf(key: string, data: unknown): Shown {
             </thead>
             <tbody>
               {vat.months.map((row) => (
-                <tr key={row.month} className="border-t border-[#f2f1f7]">
+                <tr key={row.month} className="border-t border-slate-100">
                   <td className={TD}>{zDate(`${row.month}-01`).slice(3)}</td>
                   <td className={NUM}>{zMoney(row.output)}</td>
                   <td className={NUM}>{zMoney(row.input)}</td>
@@ -574,7 +574,7 @@ function tableOf(key: string, data: unknown): Shown {
                   <td className={NUM}>{zMoney(row.withheld)}</td>
                 </tr>
               ))}
-              <tr className="border-y-2 border-[#21263c] font-semibold">
+              <tr className="border-y-2 border-slate-900 font-semibold">
                 <td className={TD}>Total</td>
                 <td className={NUM}>{zMoney(vat.totals.output)}</td>
                 <td className={NUM}>{zMoney(vat.totals.input)}</td>
@@ -597,7 +597,7 @@ function tableOf(key: string, data: unknown): Shown {
         view: (
           <table className="w-full">
             <thead>
-              <tr className="border-b border-[#d7d5e2]">
+              <tr className="border-b border-slate-300">
                 {head.map((label, n) => (
                   <th key={label} className={`${TH} ${n ? "text-right" : ""}`}>
                     {label}
@@ -607,10 +607,10 @@ function tableOf(key: string, data: unknown): Shown {
             </thead>
             <tbody>
               {ap.suppliers.map((row) => (
-                <tr key={`${row.supplier}-${row.supplierId}`} className="border-t border-[#f2f1f7]">
+                <tr key={`${row.supplier}-${row.supplierId}`} className="border-t border-slate-100">
                   <td className={TD}>
                     {row.supplierId ? (
-                      <Link to={`/books/vendors/${row.supplierId}`} className="text-[#1c5bd9]">
+                      <Link to={`/books/vendors/${row.supplierId}`} className="text-brand-dark">
                         {row.supplier}
                       </Link>
                     ) : (
@@ -619,13 +619,13 @@ function tableOf(key: string, data: unknown): Shown {
                   </td>
                   <td className={NUM}>{row.bills}</td>
                   {keys.map((key) => (
-                    <td key={key} className={`${NUM} ${key === "total" ? "font-semibold" : ""} ${key === "older" && row.older ? "text-[#d9534f]" : ""}`}>
+                    <td key={key} className={`${NUM} ${key === "total" ? "font-semibold" : ""} ${key === "older" && row.older ? "text-bad" : ""}`}>
                       {row[key] ? zMoney(row[key]) : ""}
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr className="border-y-2 border-[#21263c] font-semibold">
+              <tr className="border-y-2 border-slate-900 font-semibold">
                 <td className={TD}>Total</td>
                 <td className={NUM}>{ap.totals.bills}</td>
                 {keys.map((key) => (
@@ -647,14 +647,14 @@ function tableOf(key: string, data: unknown): Shown {
       return {
         view: (
           <>
-            <p className="mb-3 text-[12.5px] text-[#6c718a]">
+            <p className="mb-3 text-[12.5px] text-slate-500">
               Orders made in the CRM, billed in these days, whose goods have left: what they were billed less VAT and less credited returns, less the cost of the
               batches that went out (and came back).
               {gp.notOut.invoices > 0 && ` ${gp.notOut.invoices} invoice(s), ${zMoney(gp.notOut.total)}, wait for their goods to leave: not counted yet.`}
             </p>
             <table className="w-full">
               <thead>
-                <tr className="border-b border-[#d7d5e2]">
+                <tr className="border-b border-slate-300">
                   {head.map((label, n) => (
                     <th key={label} className={`${TH} ${n ? "text-right" : ""}`}>
                       {label}
@@ -664,25 +664,25 @@ function tableOf(key: string, data: unknown): Shown {
               </thead>
               <tbody>
                 {gp.rows.map((row) => (
-                  <tr key={row.key} className="border-t border-[#f2f1f7]">
+                  <tr key={row.key} className="border-t border-slate-100">
                     <td className={TD}>
                       {row.link ? (
-                        <Link to={row.link} className="text-[#1c5bd9]">
+                        <Link to={row.link} className="text-brand-dark">
                           {row.label}
                         </Link>
                       ) : (
                         row.label
                       )}
-                      {row.uncosted && <span className="ml-1 text-[11px] text-[#c27c00]" title="A batch it came from has no cost recorded">(a batch has no cost)</span>}
+                      {row.uncosted && <span className="ml-1 text-[11px] text-warn" title="A batch it came from has no cost recorded">(a batch has no cost)</span>}
                     </td>
                     <td className={NUM}>{row.qty.toLocaleString("en-PH")}</td>
                     <td className={NUM}>{zMoney(row.revenue)}</td>
                     <td className={NUM}>{zMoney(row.cost)}</td>
-                    <td className={`${NUM} font-semibold ${row.profit < 0 ? "text-[#d9534f]" : ""}`}>{zMoney(row.profit)}</td>
+                    <td className={`${NUM} font-semibold ${row.profit < 0 ? "text-bad" : ""}`}>{zMoney(row.profit)}</td>
                     <td className={NUM}>{row.margin === null ? "" : `${row.margin}%`}</td>
                   </tr>
                 ))}
-                <tr className="border-y-2 border-[#21263c] font-semibold">
+                <tr className="border-y-2 border-slate-900 font-semibold">
                   <td className={TD}>Total</td>
                   <td className={NUM} />
                   <td className={NUM}>{zMoney(gp.totals.revenue)}</td>
@@ -727,11 +727,11 @@ function insightTable(data: Insight): Shown {
   return {
     view: (
       <>
-        <p className="mb-3 text-[12.5px] text-[#6c718a]">{data.note}</p>
+        <p className="mb-3 text-[12.5px] text-slate-500">{data.note}</p>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr className="border-b border-[#d7d5e2]">
+              <tr className="border-b border-slate-300">
                 {data.columns.map((column) => (
                   <th key={column.key} className={`${TH} ${column.kind === "text" ? "" : "text-right"}`}>
                     {column.label}
@@ -741,7 +741,7 @@ function insightTable(data: Insight): Shown {
             </thead>
             <tbody>
               {data.rows.map((row, n) => (
-                <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className="border-t border-[#f2f1f7]">
+                <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className="border-t border-slate-100">
                   {data.columns.map((column) => (
                     <td key={column.key} className={column.kind === "text" ? TD : NUM}>
                       {show(column.kind, row[column.key])}
@@ -749,7 +749,7 @@ function insightTable(data: Insight): Shown {
                   ))}
                 </tr>
               ))}
-              <tr className="border-y-2 border-[#21263c] font-semibold">
+              <tr className="border-y-2 border-slate-900 font-semibold">
                 {data.columns.map((column) => (
                   <td key={column.key} className={column.kind === "text" ? TD : NUM}>
                     {show(column.kind, data.totals[column.key])}

@@ -5,12 +5,13 @@
 
 import type { OrderDetail, ShipmentList, ShipmentTab } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Printer, Search, Snowflake } from "lucide-react";
+import { ArrowLeft, Package, Printer, Search, Snowflake } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { type DispatchAsk, DispatchDialogs } from "./parts";
 import { StatusPill, waited } from "../orders/parts";
 import {
@@ -340,7 +341,7 @@ export function DeliveryReceipt() {
           : "—";
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <div className="flex items-center justify-between gap-3 print:hidden">
         <button
           type="button"
@@ -354,9 +355,9 @@ export function DeliveryReceipt() {
         </Button>
       </div>
       {!packed && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900 print:hidden">
-          Not packed yet: the batches are filled in when Dispatch packs it.
-        </div>
+        <Notice className="print:hidden" icon={Package} title="Not packed yet">
+          the batches are filled in when Dispatch packs it.
+        </Notice>
       )}
       <Card className="flex flex-col gap-6 p-6 md:p-8 print:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-6">

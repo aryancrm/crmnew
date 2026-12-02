@@ -19,7 +19,7 @@ import { BiddingCard } from "../sellers/tenders";
 import { letterWay } from "./glance";
 import { useHqNames, withHq } from "./hq-name";
 import { withUnit } from "./switch";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 type Row = District["rows"][number];
 
@@ -181,7 +181,7 @@ export function AtRisk({ data, inTab = false }: { data: TeamScores; inTab?: bool
         </Link>
       </div>
       {risky.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
+        <EmptyState small title="No one below 60 this month or on an improvement plan.">People at risk show here, with their scorecards.</EmptyState>
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
           {lowest.map((row) => (

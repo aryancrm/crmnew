@@ -36,24 +36,25 @@ export function TodaysPulse() {
       {(tiles ?? Array.from({ length: 4 }, () => null)).map((tile, n) =>
         tile ? (
           // A thin light-grey line, the icon in a circle of the number's light on the left, the words black and medium
-          // (Aryan, 26 Nov).
+          // (Aryan, 26 Nov). On a phone a smaller circle and smaller words that wrap instead of being cut off
+          // (Aryan, 28 Nov); from sm up, one line each.
           <Link
             key={tile.key}
             to={tile.to}
-            className="flex min-w-0 items-center gap-3 rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-200 hover:bg-slate-50"
+            className="flex min-w-0 items-center gap-2 rounded-2xl bg-white px-2.5 py-2.5 ring-1 ring-slate-200 hover:bg-slate-50 sm:gap-3 sm:px-4 sm:py-3"
           >
             {(() => {
               const Icon = PULSE_ICON[tile.key] ?? TrendingUp;
               return (
-                <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${TONE[tile.tone]}`}>
-                  <Icon className="size-[18px]" strokeWidth={2} />
+                <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full text-white sm:size-10 ${TONE[tile.tone]}`}>
+                  <Icon className="size-3.5 sm:size-[18px]" strokeWidth={2} />
                 </span>
               );
             })()}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[11px] font-medium text-slate-900">{tile.label}</span>
-              <span className="mt-0.5 block truncate text-xl font-medium tracking-tight text-slate-900 tabular-nums">{tile.value}</span>
-              <span className="block truncate text-[11px] font-medium text-slate-600" title={tile.sub}>
+              <span className="block text-[10px] leading-tight font-medium break-words text-slate-900 sm:truncate sm:text-[11px]">{tile.label}</span>
+              <span className="mt-0.5 block text-base leading-tight font-medium tracking-tight break-words text-slate-900 tabular-nums sm:truncate sm:text-xl">{tile.value}</span>
+              <span className="mt-0.5 block text-[10px] leading-tight font-medium break-words text-slate-600 sm:mt-0 sm:truncate sm:text-[11px]" title={tile.sub}>
                 {tile.sub}
               </span>
             </span>
@@ -101,7 +102,7 @@ export function GoHereFirst() {
     }));
   const stops: Stop[] = [...reorders.slice(0, collect.length ? 4 : 6), ...collect.slice(0, 2)].slice(0, 6);
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white">
       <header className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <h3 className="text-sm font-bold text-slate-900">Go here first</h3>
         <span className="text-[11px] text-slate-500">Hospitals due to reorder first; then money owed to us 60 days and more</span>
@@ -165,7 +166,7 @@ export function HuddleCard() {
   if (!data) return null;
   const said = data.declared;
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold tracking-tight text-slate-900">
           <Megaphone className="size-4 text-slate-500" /> Tonight's huddle

@@ -19,7 +19,7 @@ export function ReportsPage() {
   if (!data) return <PageState query={query} what="the reports" />;
   const groups = [...new Set(data.reports.map((one) => one.group))];
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-5">
       <PageHead title="Reports" sub="Each report on the screen, in Excel, or printed on the letterhead with who prepared it and the signatories." />
       {groups.map((group) => (
         <section key={group} className="flex flex-col gap-2">
@@ -91,7 +91,7 @@ export function ReportPage() {
   const excel = `/api/hr/reports/${report.key}.xlsx?${asked}`;
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <div className="print:hidden">
         <PageHead
           title={report.title}

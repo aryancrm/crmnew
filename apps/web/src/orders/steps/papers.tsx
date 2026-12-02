@@ -3,10 +3,11 @@
 
 import type { OrderDetail, PaperKind } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, FileText, X } from "lucide-react";
+import { Camera, CheckCircle2, FileText, Info, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api";
 import { PAPER_ACCEPT, uploadPaper } from "../../photo";
+import { Notice } from "../../notice";
 import { Problem, timeLabel, useAction } from "../../ui";
 
 /** Papers of some kinds: each with what it is for, its files, and adding one. */
@@ -124,10 +125,7 @@ export function Documents({ data }: { data: OrderDetail }) {
         </div>
       )}
       {suggestion && (
-        <div className="flex gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
-          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
-          <span>{suggestion}</span>
-        </div>
+        <Notice icon={Info} title={suggestion} />
       )}
       {/* Management's papers: the delivery receipt is Dispatch's, the proof of payment Finance's. */}
       <Papers
@@ -159,28 +157,37 @@ function PapersCheck({ data }: { data: OrderDetail }) {
       await queries.invalidateQueries({ queryKey: ["orders"] });
     });
   return (
-    <div className={`flex flex-wrap items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm ${checkedAt ? "bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"}`}>
-      <span className="min-w-0 flex-1">
-        {checkedAt
+    <Notice
+      icon={checkedAt ? CheckCircle2 : ShieldCheck}
+      title={
+        checkedAt
           ? `Papers checked by hand${data.order.papersCheckedBy ? ` by ${data.order.papersCheckedBy}` : ""}, ${new Date(checkedAt).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}.`
           : may
-            ? `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet: open each (the prescription: right patient, doctor, medicine, date) and say so.`
+            ? `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file, not checked yet`
             : // Whoever doesn't check them reads whose job it is (29 Nov, the walk: Marwin's own order
               // told him to check his papers, which is Management's job).
-              `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file: Management reads ${readable.length === 1 ? "it" : "each"} before approving.`}
-      </span>
-      {may && (
-        <button
-          type="button"
-          disabled={action.busy}
-          onClick={() => void set(!checkedAt)}
-          className={checkedAt ? "text-sm font-semibold text-slate-600 underline hover:text-slate-900" : "rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"}
-        >
-          {action.busy ? "Saving…" : checkedAt ? "Take back" : "Papers are right"}
-        </button>
-      )}
-      {action.problem && <span className="basis-full text-xs text-rose-700">{action.problem.message}</span>}
-    </div>
+              `${readable.length} ${readable.length === 1 ? "paper" : "papers"} on file: Management reads ${readable.length === 1 ? "it" : "each"} before approving.`
+      }
+      actions={
+        may && (
+          <button
+            type="button"
+            disabled={action.busy}
+            onClick={() => void set(!checkedAt)}
+            className={checkedAt ? "text-sm font-semibold text-slate-600 underline hover:text-slate-900" : "rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"}
+          >
+            {action.busy ? "Saving…" : checkedAt ? "Take back" : "Papers are right"}
+          </button>
+        )
+      }
+    >
+      {!checkedAt || action.problem ? (
+        <>
+          {!checkedAt && may && "open each (the prescription: right patient, doctor, medicine, date) and say so."}
+          {action.problem && <span className="block text-xs text-rose-700">{action.problem.message}</span>}
+        </>
+      ) : null}
+    </Notice>
   );
 }
 

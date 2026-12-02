@@ -1047,7 +1047,7 @@ export function RxFieldPage() {
   const query = useQuery({ queryKey: ["rx", "field"], queryFn: () => api<RxField>("/api/rx/field") });
   if (!query.data) return <PageState query={query} what="the field team" />;
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Field team" sub="The Rx CHCs: doctors on their lists, coverage against the 80% gate, visits, new prescribing doctors, PAP letters, care groups" />
       <RxFieldTable data={query.data} />
     </div>

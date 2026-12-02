@@ -121,9 +121,8 @@ export const PAYMENT_TERMS = [
   "CASH",
   "Due on Receipt",
   "60% DP 40% UPON DEL",
-  "30 days",
-  "45 Day",
-  "60 Day",
+  // "30 days", "45 Day" and "60 Day" left the list (1 Dec, the order walk: the same as NET 30, 45, 60);
+  // an order that says them keeps its words and its days.
   "90 Day",
   "120 Day",
   "180 Day",

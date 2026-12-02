@@ -1077,6 +1077,19 @@ function nextLine(viewer: Viewer, row: CardRow, findings: OrderFinding[], me: Me
   }
 }
 
+/** Some orders as the boxes the boards show (2 Dec, Aryan: "the Home's day list in our box look, on
+ *  every screen"): those of them this person may see, in the order asked. */
+export async function cardsOfOrders(db: Database, me: Me, ids: number[]): Promise<OrderCard[]> {
+  const wanted = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 200);
+  if (!wanted.length) return [];
+  const found = await rows<CardRow>(
+    db,
+    sql`${team(me)} select ${cardColumns} ${cardFrom} where o.id in (${sql.join(wanted.map((id) => sql`${id}`), sql`, `)}) and ${seen(me)}`,
+  );
+  const cards = await toCards(db, me, found);
+  return wanted.map((id) => cards.find((card) => card.id === id)).filter((card): card is OrderCard => Boolean(card));
+}
+
 /** Orders as cards: their medicines in one line, what the system found, the step, what's next. */
 async function toCards(
   db: Runner,

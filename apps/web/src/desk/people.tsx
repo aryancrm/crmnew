@@ -53,7 +53,7 @@ export function DeskPeople({ desk, onPick }: { desk: "management" | "finance" | 
   const hidden = team.people.filter((one) => !listed(one)).length;
 
   return (
-    <section aria-label="On the desk today" className="mx-3 mb-3 rounded-xl border border-slate-200 bg-white/80 p-1.5 shadow-2xs">
+    <section aria-label="On the desk today" className="mx-3 mb-3 rounded-xl border border-slate-200 bg-white/80 p-1.5">
       <div className="flex items-center justify-between px-1.5 pt-0.5 pb-1">
         <span className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
           On the desk today · {team.people.filter((one) => one.startedAt).length} of {team.people.length}

@@ -18,7 +18,7 @@ export function AdminSlowScreens() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the slow screens" />;
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Slow screens"
         sub={
