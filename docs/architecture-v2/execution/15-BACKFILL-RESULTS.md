@@ -1,5 +1,7 @@
 # Phase 2 · Identity backfill · Implementation report and results
 
+> **Status: REHEARSAL-COMPLETE (2 Dec 2026).** PostgreSQL 17.12 rehearsal B1–B9 passed on the staging copy (§3.3); results pushed to `origin/hr` `34e5ba08`. Not applied to production; no account activated; every company `legacy`. Next: Phase 3 plan, `../16-PHASE3-PLAN.md` (awaiting approval).
+
 Date: 2 Dec 2026. Branch `hr`, after merging `origin/main` (`aeb6a0b7`); see §6 for the commit. **Nothing was run against production or shared staging. Nothing was deployed. Branch `hr` was pushed (no merge into `main`, no PR) after the full suite passed.**
 
 ## 1. What was built
