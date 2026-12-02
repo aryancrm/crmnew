@@ -33,7 +33,7 @@ export function OrgChartPage() {
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Company chart</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Company chart</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {data.viewing ?? "Your team"} · {counted(people, "person", "people")} · {counted(empty, "empty seat")} · click a team for its
             page, a person for theirs

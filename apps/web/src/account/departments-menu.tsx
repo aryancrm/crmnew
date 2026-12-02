@@ -36,13 +36,14 @@ function GridMark() {
 /** The app's top bar look (Aryan, 1 Dec): nine small black dots, as a phone's apps button. */
 function DotsMark() {
   return (
-    // Fixed cells, so each dot stays a true circle (never squeezed by the button).
-    <span aria-hidden="true" className="grid size-[19px] shrink-0 grid-cols-[repeat(3,5px)] grid-rows-[repeat(3,5px)] gap-[2px]">
+    // Drawn circles, not rounded boxes: a 5px box rounds unevenly on screen and looks lumpy
+    // (Aryan, 2 Dec: "properly shaped circle").
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 shrink-0 fill-slate-900">
       {Array.from({ length: 9 }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a fixed grid
-        <span key={i} className="block size-[5px] rounded-full bg-slate-900" />
+        <circle key={i} cx={3 + (i % 3) * 7} cy={3 + Math.floor(i / 3) * 7} r={2.3} />
       ))}
-    </span>
+    </svg>
   );
 }
 

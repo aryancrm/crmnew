@@ -167,7 +167,7 @@ export function TeamSalesPage() {
         <p className="text-sm text-slate-500">
           {whole ? "Every seller in the company" : todayWords()}
         </p>
-        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">
+        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">
           {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
         </h1>
         {data.lead && (

@@ -265,7 +265,7 @@ export function SignIn({
         (Hick, Miller). It stands on the page's white, no card around it. */}
     <div className="w-full text-left">
       <div className="relative flex items-center gap-3">
-        <h1 className="min-w-0 text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
+        <h1 className="min-w-0 text-[24px] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
           {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
@@ -421,7 +421,7 @@ function CodeStep(props: {
 
   return (
     <div className="w-full text-left">
-      <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
+      <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
         {recovery ? "Enter a recovery code" : "Enter your code"}
       </h1>
       <p className="mt-1.5 text-[14px] text-[#5b6472]">

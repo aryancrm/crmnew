@@ -249,7 +249,7 @@ export function MedrepHome() {
       {/* Who and when, and the one thing to do. */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-slate-900">
             {greeting()}, {me.name.split(" ")[0]}
           </h1>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
@@ -889,7 +889,7 @@ function OrderParcel() {
  *  is not taken. */
 function PlacedDays({ from, to, onChange }: { from: string | null; to: string | null; onChange: (from: string | null, to: string | null) => void }) {
   const today = manilaDay(new Date().toISOString());
-  const box = "h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:border-slate-300";
+  const box = "h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 hover:border-slate-300";
   return (
     <fieldset className="flex items-center gap-1.5">
       <legend className="sr-only">Placed between</legend>
@@ -978,7 +978,7 @@ export function MyOrdersPage() {
       {/* The title sits in the order banner below (Aryan, 26 Nov); the Online desk, with no banner,
           keeps it here. No count pill after it: the All tab says it. */}
       {me?.role === "online" && (
-        <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">{team ? "Team orders" : "My orders"}</h1>
+        <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">{team ? "Team orders" : "My orders"}</h1>
       )}
 
       {team && (
@@ -1010,7 +1010,7 @@ export function MyOrdersPage() {
         // No box, no border (Aryan, 26 Nov): the parcel, the page's title and the line under it on the
         // left; the Divisions and Create New Order on the right.
         <section>
-          <div className="grid items-center gap-y-3 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <div className="flex items-center gap-4">
               <span aria-hidden="true" className="flex shrink-0 items-center">
                 {/* Speed lines, as if the parcel is on its way. */}
@@ -1023,7 +1023,7 @@ export function MyOrdersPage() {
               </span>
               <span aria-hidden="true" className="h-12 w-px shrink-0 bg-slate-200" />
               <div className="min-w-0">
-                <h1 className="text-[24px] sm:text-[32px] leading-tight font-semibold tracking-tight text-ink">
+                <h1 className="text-[24px] sm:text-[24px] leading-tight font-semibold tracking-tight text-ink">
                   {menuName ?? (team ? "Team orders" : "My orders")}
                 </h1>
                 {/* What the list is (28 Nov, the walk: it read as the order form's "Pick the customer"). */}
@@ -1034,7 +1034,7 @@ export function MyOrdersPage() {
             </div>
             {/* On a phone the Divisions take their own line and Create New Order runs the full width
                 under them (Aryan, 28 Nov); from sm up, side by side as before. */}
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3">
+            <div className="flex min-w-0 flex-col gap-2.5 max-sm:w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-3">
             {data.byDivision.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-xs font-semibold text-slate-500">{data.sales.month} by Division</span>
@@ -1085,6 +1085,9 @@ export function MyOrdersPage() {
               {/* The days they were placed (Aryan, 30 Nov: the hub's orders table had from–to dates):
                   the same ?from= and ?to= a Home's figure opens it with; the banner above says them,
                   with Show all to clear. */}
+              {/* The dates and Create New Order on one line, the same height, lined up on the right
+                  (Aryan, 2 Dec). */}
+              <div className="flex flex-col gap-2.5 sm:ml-auto sm:flex-row sm:flex-nowrap sm:items-center sm:gap-3">
               <PlacedDays
                 from={picked.from}
                 to={picked.to}
@@ -1101,10 +1104,11 @@ export function MyOrdersPage() {
               {/* PAP brings orders by a guarantee letter only: its way in is a PAP case (Aryan, 29 Nov). */}
               <Link
                 to={pap ? "/pap?new=1" : team && picked.person ? `/orders/new?for=${encodeURIComponent(picked.person)}` : "/orders/new"}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-slate-900 px-4 text-[13px] font-semibold text-white transition-colors hover:bg-black sm:ml-auto sm:h-auto sm:w-auto sm:py-2 sm:text-xs"
+                className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black sm:h-8 sm:w-auto"
               >
                 <Plus className="size-4" /> {pap ? "New PAP case" : "Create New Order"}
               </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -1140,12 +1144,13 @@ export function MyOrdersPage() {
       )}
       {/* As My KPIs' periods (Aryan, 26 Nov): a soft grey track, the picked tab a raised white chip. */}
       <div className="mt-3 rounded-lg bg-slate-100 p-1">
-        {/* The tabs wrap on a wide screen (28 Nov, the walk: at 1366 wide Cancelled and Returns sat
-            off the right edge, out of sight); a phone slides them. */}
+        {/* The tabs on one line (Aryan, 2 Dec: not two rows), a little tighter so they all fit on a
+            computer; a narrower screen slides them sideways. Each tab the same width, sharing the line
+            evenly; only their size changed, not their look (Aryan, 2 Dec). */}
         <div
           role="tablist"
           aria-label="Orders"
-          className="flex gap-0.5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
+          className="flex flex-nowrap gap-0.5 overflow-x-auto [scrollbar-width:none]"
         >
           {(team ? TEAM_TABS : STAGE_TABS).map((tab) => {
             const selected = tab.key === data.stage;
@@ -1170,7 +1175,7 @@ export function MyOrdersPage() {
                     { replace: true },
                   )
                 }
-                className={`flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] transition-colors ${phoneOrder} ${
+                className={`flex min-w-max flex-1 basis-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[12.5px] transition-colors ${phoneOrder} ${
                   selected
                     ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
                     : "text-slate-500 hover:text-slate-800"
@@ -1193,7 +1198,7 @@ export function MyOrdersPage() {
           })}
           <Link
             to="/returns"
-            className="ml-auto flex shrink-0 items-center rounded-md px-3.5 py-1.5 text-[13px] text-slate-500 transition-colors hover:text-slate-800 max-md:order-3"
+            className="flex min-w-max flex-1 basis-0 items-center justify-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-[12.5px] text-slate-500 transition-colors hover:text-slate-800 max-md:order-3"
           >
             Returns
           </Link>

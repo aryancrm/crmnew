@@ -131,7 +131,7 @@ function Identity({ data }: { data: Profile }) {
       </button>
       {/* Beside the photo on a phone too, never under it (Aryan, 1 Dec). */}
       <div className="min-w-0 flex-1">
-        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight wrap-break-word text-slate-900">{data.name}</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight wrap-break-word text-slate-900">{data.name}</h1>
         <p className="text-sm text-ink-2">
           {me.roleLabel}
           {data.work.team && data.work.team !== me.roleLabel ? ` · ${data.work.team}` : ""}

@@ -34,6 +34,7 @@ import { addDotLayers, DOT_COLOUR, DOT_LAYERS, type Dot, type DotKind, showDots 
 import { api } from "../api";
 import { useMe } from "../auth";
 import { CARD, count, dayLabel, manilaDay, PageHead, Problem, peso, useAction } from "../ui";
+import { plainCase } from "../look";
 
 type Box = [number, number, number, number];
 type Level = "region" | "province" | "city" | "municipality";
@@ -1792,7 +1793,7 @@ export function PhilippinesMapPage() {
             />
           ) : hover ? (
             <div className="pointer-events-none absolute z-10 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[12px] text-white shadow" style={{ left: hover.x + 12, top: hover.y + 12 }}>
-              <b className="font-semibold">{hover.name}</b> <span className="text-white/70">· {hover.level}</span>
+              <b className="font-semibold">{plainCase(hover.name)}</b> <span className="text-white/70">· {hover.level}</span>
             </div>
           ) : null}
           {(index.isError || regions.isError) && (
@@ -1809,21 +1810,21 @@ export function PhilippinesMapPage() {
           <div>
             <div className="flex items-center gap-2">
             <label className="relative block flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
               <input
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
                 placeholder="Find a place or a hospital"
                 aria-label="Find a place or a hospital"
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-8 pl-9 text-sm"
+                className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-7 pl-8 text-[13px]"
               />
               {typed && (
                 <button type="button" aria-label="Clear" onClick={() => setTyped("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-                  <X className="size-4" />
+                  <X className="size-3.5" />
                 </button>
               )}
             </label>
-            <button type="button" onClick={() => setPanelOpen(false)} className="h-10 shrink-0 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+            <button type="button" onClick={() => setPanelOpen(false)} className="h-8 shrink-0 rounded-lg px-2 text-[12px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">
               Hide
             </button>
             </div>
@@ -1870,7 +1871,7 @@ export function PhilippinesMapPage() {
                       >
                         <Building2 className="mt-0.5 size-3.5 shrink-0 text-rose-700" aria-hidden="true" />
                         <span className="min-w-0">
-                          <b className="font-semibold text-slate-900">{one.name}</b>
+                          <b className="font-semibold text-slate-900">{plainCase(one.name)}</b>
                           <span className="block truncate text-[11.5px] text-slate-500">
                             Hospital{one.level ? ` · Level ${one.level}` : ""} · {where ? `${where.name}, ${byCode.get(where.province as string)?.name ?? ""}` : ""}
                           </span>
@@ -2108,7 +2109,7 @@ export function PhilippinesMapPage() {
               {!region
                 ? GROUPS.map((group) => (
                     <div key={group}>
-                      <p className="bg-slate-50 px-4 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{group}</p>
+                      <p className="bg-slate-50 px-4 py-1.5 text-[12px] font-semibold text-slate-500">{group}</p>
                       <ul className="divide-y divide-slate-100">
                         {children
                           .filter((one) => one.group === group)
@@ -2141,7 +2142,7 @@ export function PhilippinesMapPage() {
                               onClick={() => open(one)}
                               className={`flex w-full items-center gap-2 px-4 py-2 text-left text-[13px] hover:bg-slate-50 ${one.code === townCode ? "bg-orange-50" : ""}`}
                             >
-                              <span className="min-w-0 flex-1 font-semibold text-slate-900">{one.name}</span>
+                              <span className="min-w-0 flex-1 font-semibold text-slate-900">{plainCase(one.name)}</span>
                               <span className="shrink-0 text-[11.5px] text-slate-500 tabular-nums">
                                 {one.level === "province"
                                   ? `${words(one.towns ?? 0, "city or town", "cities and towns")}${one.cities ? ` · ${words(one.cities, "city", "cities")}` : ""}`
@@ -2211,7 +2212,7 @@ function PlacePanel({
   const when = (at: string) => dayLabel(manilaDay(at));
   return (
     <div className={bare ? "" : `${CARD} p-3`}>
-      {!bare && <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{LEVEL_WORD[place.level]}</p>}
+      {!bare && <p className="text-[12px] font-semibold text-slate-500">{LEVEL_WORD[place.level]}</p>}
       {!bare && <h2 className="text-base font-semibold text-slate-900">{name}</h2>}
       <dl className={`${bare ? "" : "mt-2"} space-y-1.5 text-[13px]`}>
         <div className="flex items-start gap-2">
@@ -2396,7 +2397,7 @@ function HospitalsCard({
                     {one.level ? `L${one.level}` : "–"}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <b className="font-semibold text-slate-900">{one.name}</b>
+                    <b className="font-semibold text-slate-900">{plainCase(one.name)}</b>
                     <span className="block text-[11.5px] text-slate-500">
                       {one.beds ? `${count(one.beds)} beds · ` : ""}
                       {one.owner}
@@ -2485,7 +2486,7 @@ function HospitalPanel({
     <div className={`${CARD} p-3`}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+          <p className="text-[12px] font-semibold text-slate-500">
             Hospital{hospital.level ? ` · Level ${hospital.level}` : ""}
             {hospital.beds ? ` · ${count(hospital.beds)} beds` : ""} · {hospital.owner}
           </p>
@@ -2694,7 +2695,7 @@ function HospitalPanel({
                       className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <span className="min-w-0 flex-1">
-                        <b className="font-semibold text-slate-900">{one.name}</b>
+                        <b className="font-semibold text-slate-900">{plainCase(one.name)}</b>
                         <span className="block text-[11px] text-slate-500">
                           {[one.code, one.city].filter(Boolean).join(" · ") || "no code or city"}
                           {one.joinedTo ? ` · already joined to ${hospitalName(one.joinedTo)}` : ""}
@@ -2752,7 +2753,7 @@ function MyAreaPanel({
   const seats = mine?.seats ?? [];
   return (
     <div className={`${CARD} p-3`}>
-      <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">My area</p>
+      <p className="text-[12px] font-semibold text-slate-500">My area</p>
       {loading ? (
         <p className="mt-1 text-[12.5px] text-slate-500">Loading…</p>
       ) : seats.length === 0 ? (
@@ -2822,7 +2823,7 @@ function SalesPanel({
   const invoices = code ? data?.invoices : (total ? total.towns.reduce((sum, one) => sum + one.invoices, 0) + total.unplaced.invoices : undefined);
   return (
     <div className={`${CARD} p-3`}>
-      <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">Sales · {span}</p>
+      <p className="text-[12px] font-semibold text-emerald-700">Sales · {span}</p>
       <h2 className="text-base font-semibold text-slate-900">{name}</h2>
       {net === undefined ? (
         <p className="mt-1 text-[12.5px] text-slate-500">Loading…</p>
@@ -2952,7 +2953,7 @@ function AreaPanel({
           ← {back.label}
         </button>
       )}
-      <h2 className="text-[20px] leading-tight font-bold text-slate-900">{title}</h2>
+      <h2 className="text-[20px] leading-tight font-semibold text-slate-900">{title}</h2>
       <p className="truncate text-[13px] text-slate-500">{sub}</p>
       {given && (
         <p className="mt-0.5 text-[12px] text-slate-500">
@@ -2977,7 +2978,7 @@ function AreaPanel({
       </div>
       {places && (
         <>
-          <p className="mt-3 mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Places</p>
+          <p className="mt-3 mb-1 text-[12px] font-semibold text-slate-500">Places</p>
           {places.length === 0 ? (
             <p className="text-[12.5px] text-amber-800">No places given yet.</p>
           ) : (
@@ -2993,7 +2994,7 @@ function AreaPanel({
       )}
       {showParts && (
         <>
-          <p className="mt-3 mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{partWord}</p>
+          <p className="mt-3 mb-1 text-[12px] font-semibold text-slate-500">{partWord}</p>
           {parts.length === 0 ? (
             <p className="text-[12.5px] text-slate-500">Nobody here yet.</p>
           ) : (
@@ -3048,7 +3049,7 @@ function AreaPanel({
       )}
       {hospitals.length > 0 && (
         <>
-          <p className="mt-3 mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+          <p className="mt-3 mb-1 text-[12px] font-semibold text-slate-500">
             Hospitals here · {count(oursCount)} ours of {count(figures.hospitals)}
           </p>
           <ul className="divide-y divide-slate-100">
@@ -3061,7 +3062,7 @@ function AreaPanel({
                     aria-hidden="true"
                   />
                   <span className="min-w-0">
-                    <b className="block truncate text-[12.5px] font-semibold text-slate-900">{one.name}</b>
+                    <b className="block truncate text-[12.5px] font-semibold text-slate-900">{plainCase(one.name)}</b>
                     <span className="block truncate text-[11.5px] text-slate-500">
                       {one.ours ? "Our customer" : "Not ours yet"} · {one.where}
                     </span>
@@ -3104,7 +3105,7 @@ function AssignCard({
 }) {
   return (
     <div className="px-1 pt-1">
-      <h2 className="text-[20px] leading-tight font-bold text-slate-900">{kind === "give" ? "Give places to the businesses" : "Give places to your people"}</h2>
+      <h2 className="text-[20px] leading-tight font-semibold text-slate-900">{kind === "give" ? "Give places to the businesses" : "Give places to your people"}</h2>
       <p className="mt-1 text-[12.5px] text-slate-600">
         1. Pick who gets them. 2. Press a {kind === "give" ? "region" : "province"} on the map: it is theirs. Press it again to take it back.
       </p>
@@ -3189,7 +3190,7 @@ function PlaceCard({
   const [allInside, setAllInside] = useState(false);
   const name = place.level === "region" ? regionWords(place.name).short : place.name;
   const shownInside = allInside ? inside : inside.slice(0, 12);
-  const head = (label: string) => <p className="mt-3 mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{label}</p>;
+  const head = (label: string) => <p className="mt-3 mb-1 text-[12px] font-semibold text-slate-500">{label}</p>;
   const tile = (label: string, value: string, colour: string | null, onPress?: () => void) => (
     <button type="button" onClick={onPress} disabled={!onPress} className="rounded-lg bg-slate-50 px-2.5 py-2 text-left enabled:hover:bg-sky-50">
       <span className="flex min-w-0 items-center gap-1.5 truncate text-[11px] whitespace-nowrap text-slate-500">
@@ -3216,7 +3217,7 @@ function PlaceCard({
               </span>
             ))}
           </p>
-          <h2 className="text-[20px] leading-tight font-bold text-slate-900">{name}</h2>
+          <h2 className="text-[20px] leading-tight font-semibold text-slate-900">{name}</h2>
           <p className="text-[12.5px] text-slate-500">{LEVEL_WORD[place.level]}</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close the place" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
@@ -3250,7 +3251,7 @@ function PlaceCard({
                 <button type="button" onClick={() => onHospital(one.code)} className="flex w-full items-start gap-2 rounded-lg px-1.5 py-1.5 text-left hover:bg-slate-50">
                   <span className="mt-1 size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: DOT_COLOUR.hospital, background: one.ours ? DOT_COLOUR.hospital : "#ffffff" }} aria-hidden="true" />
                   <span className="min-w-0">
-                    <b className="block truncate text-[12.5px] font-semibold text-slate-900">{one.name}</b>
+                    <b className="block truncate text-[12.5px] font-semibold text-slate-900">{plainCase(one.name)}</b>
                     <span className="block truncate text-[11.5px] text-slate-500">
                       {one.ours ? "Our customer" : "Not ours yet"} · {one.where}
                     </span>
@@ -3344,7 +3345,7 @@ function ClassicCard({
       className="pointer-events-none absolute z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-xl backdrop-blur"
       style={{ left: x + 16, top: y + 16 }}
     >
-      <p className="text-[17px] leading-snug font-bold text-slate-900">{name}</p>
+      <p className="text-[17px] leading-snug font-semibold text-slate-900">{name}</p>
       <p className="text-[13px] text-slate-500">{within}</p>
       {outside && !worker ? (
         <p className="mt-2 text-[13px] text-slate-500">Outside this area.</p>
@@ -3373,4 +3374,3 @@ function ClassicCard({
     </div>
   );
 }
-

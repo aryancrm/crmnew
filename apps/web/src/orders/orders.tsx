@@ -28,7 +28,7 @@ export function Orders() {
   return (
     <div className="mx-auto max-w-screen-2xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
+        <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">
           {mine ? "My orders" : team ? "Team orders" : "All orders"}
         </h1>
         {places && (
@@ -67,7 +67,7 @@ function OnlineDeskOrders() {
       </nav>
       {desk ? (
         <>
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">The desk's orders</h1>
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">The desk's orders</h1>
           <p className="mt-1 mb-4 text-sm text-ink-2">
             Every enquiry's order on the Online desk, whoever on the desk sold it. Yours are under My
             orders too.

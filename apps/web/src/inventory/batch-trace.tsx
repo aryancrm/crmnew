@@ -38,7 +38,7 @@ export function BatchTracePage() {
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="print:hidden">
-        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Batch trace</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Batch trace</h1>
         <p className="mt-1 text-[13px] text-slate-500">For a recall or a complaint: where a batch is now, every customer it reached, every move it made.</p>
       </header>
       <form

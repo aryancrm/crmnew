@@ -101,7 +101,7 @@ export function DispatchHome() {
         <div>
           <div className="text-xs text-slate-500">{todayWords()}</div>
           {/* The menu's word for the stage open: To pack & ship, On the road, Delivered. */}
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-slate-900">
             {STAGES.find((one) => one.key === stage)?.title}
           </h1>
           <div className="mt-0.5 text-xs text-slate-500">

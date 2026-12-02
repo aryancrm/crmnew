@@ -74,7 +74,7 @@ export function CustomReportPage() {
   return (
     <div className={`mx-auto w-full max-w-screen-2xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <header>
-        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Custom report</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Custom report</h1>
         <p className="mt-1 text-[13px] text-slate-500">Pick a person, the days and what to see. People who left are in the list too.</p>
       </header>
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

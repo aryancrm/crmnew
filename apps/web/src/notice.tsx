@@ -7,16 +7,20 @@ import { ClipboardCheck, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** The note's mark: three dots and the subject's outline drawing over them. */
-export function NoticeMark({ icon: Icon }: { icon: LucideIcon }) {
+export function NoticeMark({ icon: Icon, small = false }: { icon: LucideIcon; small?: boolean }) {
+  // Small: for a slim strip over the page, as the two-step reminder (Aryan, 2 Dec).
+  const box = small ? "size-8" : "size-11";
   return (
-    <span aria-hidden="true" className="relative block size-11 shrink-0">
-      <svg viewBox="0 0 48 48" className="absolute inset-0 size-11">
+    <span aria-hidden="true" className={`relative block ${box} shrink-0`}>
+      <svg viewBox="0 0 48 48" className={`absolute inset-0 ${box}`}>
         <circle cx="12" cy="18" r="6" fill="#2563eb" />
         <circle cx="12" cy="31" r="6" fill="#16a34a" />
         <circle cx="20" cy="38" r="5.5" fill="#f97316" />
       </svg>
-      <span className="absolute top-0.5 right-0 grid size-8 place-items-center rounded-lg bg-[#e8f1fd]/70">
-        <Icon className="size-7 text-slate-900" strokeWidth={1.9} />
+      <span
+        className={`absolute top-0.5 right-0 grid place-items-center bg-[#e8f1fd]/70 ${small ? "size-6 rounded-md" : "size-8 rounded-lg"}`}
+      >
+        <Icon className={`${small ? "size-5" : "size-7"} text-slate-900`} strokeWidth={small ? 1.8 : 1.9} />
       </span>
     </span>
   );
