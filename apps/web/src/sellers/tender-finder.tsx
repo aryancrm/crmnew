@@ -298,7 +298,7 @@ function PsFetch({ way, state, ps, runs, label, compact }: { way: FoundList["rob
       ? "The robot can't be started from this server; it still runs by itself every hour."
       : `Reads PS-PhilGEPS now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
-    <div className={compact ? "flex flex-col items-end gap-1" : "mt-2 space-y-2"}>
+    <div className={compact ? "contents" : "mt-2 space-y-2"}>
       <span className="flex flex-wrap items-center gap-2">
         <Button
           small={!compact}
@@ -317,12 +317,20 @@ function PsFetch({ way, state, ps, runs, label, compact }: { way: FoundList["rob
         )}
         {!compact && !connected && !loggingIn && <span className="text-[12px] text-slate-500">Logs in first, from a team laptop with Google Chrome.</span>}
       </span>
-      {state.failed && !fetching && connected && (
+      {!compact && state.failed && !fetching && connected && (
         <span className="block text-[12px] font-semibold text-rose-700">
           The last Fetch now ({when(state.failed.at)}) did not finish{state.failed.note ? `: ${state.failed.note}` : "."}
         </span>
       )}
-      <Problem message={action.problem?.message} />
+      {compact ? (
+        action.problem && (
+          <StatusBox tone="bad" title={`${label ?? "Sync PS-PhilGEPS"} did not start`}>
+            {action.problem.message}
+          </StatusBox>
+        )
+      ) : (
+        <Problem message={action.problem?.message} />
+      )}
       {loggingIn &&
         (quiet ? (
           <StatusBox tone="warn" title="No log-in within 3 minutes" onClose={() => setSince(null)}>
@@ -368,7 +376,7 @@ function FetchNow({ way, portal, state, runs, blocked, label, compact }: { way: 
         ? blocked
         : `Reads ${name} now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
-    <span className={compact ? "flex flex-col items-end" : "mt-2 flex flex-col items-start"}>
+    <span className={compact ? "contents" : "mt-2 flex flex-col items-start"}>
       <span className="flex flex-wrap items-center gap-2">
         <Button
           small={!compact}
@@ -392,12 +400,21 @@ function FetchNow({ way, portal, state, runs, blocked, label, compact }: { way: 
           </span>
         )}
       </span>
-      {state.failed && !waiting && (
+      {!compact && state.failed && !waiting && (
         <span className="mt-1 text-[12px] font-semibold text-rose-700">
           The last Fetch now ({when(state.failed.at)}) did not finish{state.failed.note ? `: ${state.failed.note}` : "."}
         </span>
       )}
-      <Problem message={action.problem?.message} />
+      {/* At the page's top the button stands alone: a refusal says itself in the status box instead. */}
+      {compact ? (
+        action.problem && (
+          <StatusBox tone="bad" title={`${label ?? name} did not start`}>
+            {action.problem.message}
+          </StatusBox>
+        )
+      ) : (
+        <Problem message={action.problem?.message} />
+      )}
       {status.shown && <FetchStatus name={name} state={state} runs={runs} onClose={status.close} />}
     </span>
   );
@@ -720,11 +737,12 @@ export function TenderFinderPage() {
           </span>
         }
         actions={
-          <span className="flex flex-wrap items-start justify-end gap-2">
-            <Button onClick={() => void query.refetch()} disabled={query.isFetching}>
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <Button className="border border-slate-300 bg-white" onClick={() => void query.refetch()} disabled={query.isFetching}>
               <RotateCw className={`size-4 ${query.isFetching ? "animate-spin" : ""}`} /> Reload
             </Button>
             <Button
+              className="border border-emerald-300 bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100"
               onClick={() => {
                 setScreenedNow(null);
                 setScreening(true);
@@ -739,6 +757,20 @@ export function TenderFinderPage() {
           </span>
         }
       />
+      {/* A Sync that did not finish, said once under the top (not beside its button). */}
+      {(
+        [
+          ["Sync PhilGEPS", robot.fetch.philgeps, true],
+          ["Sync PS-PhilGEPS", robot.fetch.ps, robot.ps.connected],
+        ] as const
+      ).map(([name, state, applies]) =>
+        applies && state.failed && !(state.running && !state.running.done) ? (
+          <p key={name} className="-mt-2 text-[12.5px] text-rose-700">
+            The last {name} ({when(state.failed.at)}) did not finish
+            {state.failed.note ? `: ${state.failed.note.replace(/Fetch now/g, name)}` : "."}
+          </p>
+        ) : null,
+      )}
       {robotShown && <Robot robot={robot} buttons={false} />}
       {screenedNow !== null && (
         <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800">
