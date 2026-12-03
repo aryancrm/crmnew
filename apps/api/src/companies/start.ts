@@ -29,7 +29,7 @@ import { lockDue } from "../scores/service";
 import { seedDemo } from "../seed";
 import { seedHospitalBoxes } from "../sellers/seed";
 import { closeLocalAsks } from "../tenders/fetch-now";
-import { seedBidding, seedFound } from "../tenders/seed";
+import { seedBidding, seedBiddingTeam, seedFound } from "../tenders/seed";
 import { seedDemoPast } from "../zoho/seed";
 import { seedOfficeStaff } from "../worklog/seed";
 import { runDataSteps } from "../db/data-steps";
@@ -115,6 +115,7 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
     if (await seedB2bTeam(db, password)) say("database: B2B Telesales' demo people made");
     if (await seedClidp(db, password)) say("database: CLIDP's demo made");
     if (await seedBidding(db, password)) say("database: Government Bidding's demo made");
+    if (await seedBiddingTeam(db, password)) say("database: Government Bidding's Aljean and Angel added");
     if (await seedFound(db)) say("database: the tender finder's demo notices made");
     if (await seedModernTrade(db, password)) say("database: Modern Trade's demo made");
     if (await seedOfficeStaff(db, password)) say("database: Digital Marketing's and IT's demo people made");

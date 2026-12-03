@@ -166,7 +166,7 @@ describe("government tenders", () => {
     await db.execute(
       sql`insert into seat_holder (seat_id, person_id, kind, starts_on)
         select s.id, (select id from person where email = 'ryan@2mg.test'), 'acting', current_date - 1
-        from seat s where s.active and s.title ~* 'bidding' and not s.lead order by s.id limit 1`,
+        from seat s where s.active and s.title ~* 'bidding' and not s.lead and unit_division(s.unit_id) <> 'BID' order by s.id limit 1`,
     );
     expect((await post("ryan", "/api/tenders", body)).status).toBe(200);
     expect(((await (await get("ryan", "/api/tenders")).json()) as Tender[]).map((t) => t.title)).toEqual(["Ketamine vials"]);

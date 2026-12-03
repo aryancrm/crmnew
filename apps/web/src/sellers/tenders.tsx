@@ -21,6 +21,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, peso, Tabs, useAction } from "../ui";
 import { withUnit } from "../team/switch";
@@ -281,14 +282,21 @@ export function TendersPage() {
   const finder = useQuery({ queryKey: ["tenders", "found", "count"], queryFn: () => api<{ allowed: boolean; fresh: number }>("/api/tenders/found/count") });
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
-  const view = (params.get("view") ?? "open") as "open" | "awarded" | "closed";
+  const me = useMe();
+  const view = (params.get("view") ?? "open") as "open" | "mine" | "finishing" | "awarded" | "closed";
   const data = query.data;
   if (!data) return <PageState query={query} what="the tenders" />;
   const groups = {
     open: data.filter((t) => ["found", "preparing", "price_approved", "submitted"].includes(t.step)),
     awarded: data.filter((t) => ["won", "contract", "delivered", "accepted", "billed"].includes(t.step)),
     closed: data.filter((t) => ["paid", "lost", "dropped"].includes(t.step)),
+    // Each coordinator's own bids (handed to them), not yet closed.
+    mine: data.filter((t) => t.ownerId === me.data?.id && !["paid", "lost", "dropped"].includes(t.step)),
+    // After the opening (Jimmy's part of the team's process): the abstract, the lowest calculated bid,
+    // the NOA, the delivery and its receiving, to the bill.
+    finishing: data.filter((t) => ["submitted", "won", "contract", "delivered", "accepted", "billed"].includes(t.step)),
   };
+  const TITLE = { open: "Bidding", mine: "My bids", finishing: "Finishing: abstract, NOA, delivery", awarded: "Awarded", closed: "Closed" };
   return (
     <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
@@ -323,13 +331,15 @@ export function TendersPage() {
       <Tabs
         tabs={[
           { key: "open" as const, label: "Bidding", count: groups.open.length },
+          { key: "mine" as const, label: "My bids", count: groups.mine.length },
+          { key: "finishing" as const, label: "Finishing", count: groups.finishing.length },
           { key: "awarded" as const, label: "Awarded", count: groups.awarded.length },
           { key: "closed" as const, label: "Paid, lost, dropped", count: groups.closed.length },
         ]}
         value={view}
         onChange={(key) => setParams({ view: key }, { replace: true })}
       />
-      <List title={view === "open" ? "Bidding" : view === "awarded" ? "Awarded" : "Closed"} tenders={groups[view]} empty="None here." emptySub="Tenders in this tab show here. Try another tab." wide extra={view === "open" ? deadline : undefined} />
+      <List title={TITLE[view] ?? "Tenders"} tenders={groups[view] ?? groups.open} empty="None here." emptySub="Tenders in this tab show here. Try another tab." wide extra={view === "open" || view === "mine" ? deadline : undefined} />
       {adding && <NewTenderDialog onClose={() => setAdding(false)} />}
     </div>
   );
@@ -344,6 +354,9 @@ type Detail = {
   bidders: TenderBidder[];
   standing: TenderStanding;
   canBidders: boolean;
+  /** Jimmy and the Sales Admin hand a tender to another of the team (routing, or backup). */
+  canHand?: boolean;
+  team?: { id: number; name: string; title: string | null }[];
   /** The notice it was made from in the tender finder, with what it asked line by line. */
   found: { id: number; source: "philgeps" | "ps"; refNo: string; link: string | null; asked: { id: number; description: string; qty: number | null; unit: string | null; abcUnit: number | null; medicineId: number | null }[] } | null;
 };
@@ -527,6 +540,35 @@ export function TenderPage() {
           </div>
         }
       />
+      {data.canHand && data.team && data.team.length > 0 && (
+        <section className={`${CARD} flex flex-wrap items-center gap-3 px-4 py-3 text-[13px]`}>
+          <label htmlFor="hand-to" className="font-semibold text-slate-700">
+            Handled by
+          </label>
+          <select
+            id="hand-to"
+            value={t.ownerId}
+            disabled={action.busy}
+            onChange={(event) =>
+              void action.run(async () => {
+                await api(`/api/tenders/${t.id}/hand`, { method: "POST", body: { personId: Number(event.target.value) } });
+                await queries.invalidateQueries({ queryKey: ["tenders"] });
+              })
+            }
+            className="h-9 min-w-56 rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+          >
+            {!data.team.some((one) => one.id === t.ownerId) && <option value={t.ownerId}>{t.owner}</option>}
+            {data.team.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+                {one.title ? ` · ${one.title}` : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-slate-500">Hand it to the hospital's coordinator, or take it over as backup.</span>
+          <Problem message={action.problem?.message} />
+        </section>
+      )}
       <section className={`${CARD} grid gap-2 p-4 text-[13px] sm:grid-cols-3`}>
         <div>
           <b>ABC</b> {t.abc ? shortPeso(t.abc) : "—"}

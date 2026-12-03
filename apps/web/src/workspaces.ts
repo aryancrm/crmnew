@@ -32,6 +32,7 @@ const LOOK: Record<string, Pick<Workspace, "about" | "group">> = {
   ceo: { group: "office", about: "The whole company" },
   admin: { group: "office", about: "Setup, logins, audit" },
   books: { group: "office", about: "Accounts, banking, reports" },
+  bidding: { group: "selling", about: "Government tenders, bids, awards" },
 };
 
 // In the order line's order (Aryan, 19 Nov), as the API lists them.
@@ -48,16 +49,17 @@ export const WORKSPACES: Workspace[] = WORKSPACE_ACCESS.map((one) => ({
 export const SOON_SYSTEMS: Workspace[] = [
   { key: "marketing", label: "Digital Marketing", about: "Campaigns, ads, social media", roles: [], group: "selling", soon: true },
   { key: "workdrive", label: "WorkDrive", about: "The company's shared files", roles: [], group: "office", soon: true },
-  // Its own system on the way (Aryan, 28 Nov); bidding sellers sign in at MedReps until then.
-  { key: "bidding", label: "Bidding", about: "Government tenders, bids, awards", roles: [], group: "selling", soon: true },
 ];
 
 /** Every system to show in a list: the live workspaces, then the ones on the way. */
 export const ALL_SYSTEMS: Workspace[] = [...WORKSPACES, ...SOON_SYSTEMS];
 
-/** The workspace a person's own login opens (their role decides, not the tile pressed). */
-export const workspaceOf = (me: Pick<Me, "role">): Workspace =>
-  WORKSPACES.find((one) => one.roles.includes(me.role)) ?? { key: "company", label: "Company", about: "", roles: [] };
+/** The workspace a person's own login opens (their role decides, not the tile pressed), but for
+ *  Bidding: a session opened there stays Bidding's (its own menu and name, 2 Dec 2026). */
+export const workspaceOf = (me: Pick<Me, "role"> & { workspace?: string | null }): Workspace =>
+  (me.workspace === "bidding" ? WORKSPACES.find((one) => one.key === "bidding") : undefined) ??
+  WORKSPACES.find((one) => one.roles.includes(me.role)) ??
+  { key: "company", label: "Company", about: "", roles: [] };
 
 const LAST = "crm:workspace";
 export const lastWorkspace = (): string | null => {

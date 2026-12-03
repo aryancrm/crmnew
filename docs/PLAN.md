@@ -2406,6 +2406,59 @@ reading is one row (portal + reference). What the team screened there is screene
 name it has there; taking it off there does not take it off here (a person of the CRM does that).
 The CRM matches the lines to its own medicines again, by its own rules (24).
 
+**The Bidding app (2 Dec 2026, on `government-bidding-migration`).** Aryan, 28 Nov: Bidding is its
+own system ("on the way" on the portal until now). It is now a real tile: **Bidding**, with its own
+sign-in, for the Government Bidding team only: its coachees (bid1–3), its Admin (Jimmy, tl9) and its
+Sales Admin (Aljean Carno, mgmt4). The role alone isn't enough (any MedRep, lead or Management desk
+would fit): the API lets in only a person of the BID channel, one whose title says bidding, or one
+holding a seat today that says bidding or sits in a Government Bidding box (`inBiddingTeam`,
+`tenders/service.ts`; the same check now also lets the Sales Admin record tenders). It is nobody's
+own department: each of them still signs in at their own (MedReps, Team leads, Management) as
+before. A session opened at Bidding keeps Bidding's menu on every page: Home (`/bidding`: the
+bids due this week, prices to approve, awaiting award, to deliver, accept, bill and be paid, then
+how the bids went), Tenders, Tender finder, Bid report, Documents, Messages, and "Record a tender".
+**Aljean's own Bidding menu (3 Dec)** is her old system's sidebar, nothing else (no Home, no
+Messages, no Record a tender), and she lands on Bid Match: *Tenders*: Bid Match (the finder) ·
+*Screening & Matching*: Screened Tenders (`/bidding/screened`, as her old page: every tender screened, a made tender kept and marked; the counts on top (screened by portal, our molecule lines, their ABC), search, portal pills, filters (our product, type, agency, added by, sort, date range), grouped by the day screened, Remove, View details, Export Excel (a CSV, one row per molecule line) and Download documents (the papers kept in the CRM of the tenders listed, all or as filtered, in one ZIP, a "<reference>-<hospital>" folder each; the ones with no papers yet are named)) · *Catalog Management*: Product List
+(`/bidding/products`: the medicines the robot looks for, by generic name, brand name and dosage,
+with their stock in pieces not expired; read only, the team's word: only those columns), Hospital List (our hospitals), Assigned Persons · *History & Logs*: PhilGEPS History
+and PS-PhilGEPS History (the finder's Everything found, one portal each). Her old My Opportunities,
+Award Notices (PS-PhilGEPS), Abstract of Bids and Report Log have no page in the CRM yet: they join
+her menu when built.
+Its portal page counts the tenders found, the bids followed and the bids won in 30 days.
+**The team's process (the bidding team, 2 Dec 2026), and how the app follows it.** "Aljean: finding
+opportunities. Hazel and Angel: their designated hospitals. Jimmy and Aljean: backup. Jimmy: tracks
+the abstract, delivery, receiving, the Lowest Calculated Bid, the NOA" and prepares the abstract and
+the finishing papers for Mr. Yash (Yash Parmar, Export Coordinator). So Jimmy's account is **not**
+cut back (the earlier "Jimmy reads only the results" plan is dropped). In the app:
+- **Designated hospitals** (`/bidding/hospitals`, table `bid_hospital`, a change ends the old row):
+  each government hospital or agency has its coordinator. Jimmy and the Sales Admin change it (the
+  CEO and the Admin too); the team reads it. Only the bidding team can be picked.
+- **Handing out:** a tender recorded or taken from the finder goes by itself to its hospital's
+  designated coordinator ("Recorded, handed to Hazel (designated)"); with nobody designated it stays
+  with whoever recorded it. Jimmy and the Sales Admin hand any tender to another of the team
+  ("Handled by" on the tender, kept on its history): routing, or stepping in as backup.
+- **My bids** (the tenders handed to me, not closed) and **Finishing** (after the opening: the
+  abstract, the lowest calculated bid, the NOA, the delivery and its receiving, to the bill) are tabs
+  of the tender list and links in the Bidding menu. Every one of the team sees every tender.
+- Jimmy still approves the bid prices (the team's word: "for the meantime"; the team is asked).
+- The team is the BID channel and whoever holds a seat in a Government Bidding box (the Sales
+  Admin); not a title that only says bidding (the Hospital Division's Government Account coachees
+  run their own tenders). Arron keeps the app.
+- **Assigned persons (3 Dec 2026)**, as the team's old system had it: the page is "Assigned persons"
+  (`/bidding/hospitals`): Aljean and Jimmy as back-ups on every hospital, each coordinator with her
+  count, the hospitals with their other names ("Also:", table `bid_hospital_name`; the finder knows a
+  hospital by any of them), Add hospital and Edit for Aljean and Jimmy. A hospital not on the list
+  goes to the back-ups. The old list is brought over by a data step (rows 1 to 25 so far; 26 to 47
+  still to be pasted), each hospital made a government hospital customer when it is none yet.
+- **Only Aljean looks for tenders** (Jimmy as back-up): the finder and "Record a tender" are in their
+  Bidding menu only; the coordinators have My bids. Angelica's and Hazel's MedReps menus have no
+  Tenders folder ("they are all in bidding").
+- **Not built, on the team's word:** sending the abstract to Mr. Yash ("ignore it for the meantime").
+- **Open:** the list of which hospitals are Angel's and which Hazel's (the team has it; to be typed
+  in on the page); what Arron does in the app.
+Steps 2–5 above come into the Bidding app.
+
 ## 26. HR: moves and vacant seats (25 Nov 2026, on the `hr` branch)
 
 Asked by the backend department; the full working is [HR-PLAN.md](HR-PLAN.md) step 4b. Built on
@@ -4890,4 +4943,14 @@ kept current.
 - 2 Dec (344), Aryan: "who will do all the rest? you will." **Done**, section 33's three points as decided there (payment terms without repeats, the picker's offers for this buyer only, the journey's own lane only).
 - 2 Dec (345), Aryan (photo of the Home's "Order · Invoice · Customer" table and of the case boxes): "show the orders here as our boxes, on every Home". **Done**: My KPIs' day list (every Home that has it: MedRep, lead, head, Online desk, PAP, CEO) shows each invoiced order as the boards' box (`OrderCardItem`, `GET /api/orders/cards?ids=`), its invoice and amount without VAT under it; six first, See more twelve at a time; an invoice with no order of ours keeps a small box.
 - 2 Dec (346), the map revamp's phases 3–5 (PLACES-PLAN 12): areas by the map always (the HQ switch gone, the old HQ name kept where a seat has no places), People today at the top of the Homes, the masters (Every hospital, the CEO's Customers folder).
+- 2 Dec (347), the bidding team: "build the Bidding app; add a log-in, put all of government bidding inside, then we clean". **Done** (section 25, "The Bidding app"): the portal's Bidding tile signs in the Government Bidding team only (coachees, Admin, Sales Admin) and opens its own menu (Home, Tenders, Tender finder, Bid report, Documents, Messages); its portal page has its counts; the demo picker lists only the bidding people there. Nobody's menus changed yet: the cleaning comes next.
+- 2 Dec (348), the bidding team (its hierarchy and process, pasted): "don't use Jimmy's account" (not cut back), designated hospitals, backup, Jimmy finishes the bids; Mr. Yash's part left for now; Jimmy approves prices for now. **Done** (section 25, "The team's process"): Designated hospitals page and table, a tender going by itself to its hospital's coordinator, "Handled by" for Jimmy and the Sales Admin, My bids and Finishing; the team rule narrowed to the BID channel and its boxes (the Hospital Division's Government Account seats are not on it).
+- 3 Dec (349), the bidding team: "open Aljean's account here". **Done** for the demo only: demo Aljean (Sales Admin, aljean@2mg.test) and Angel (coordinator, angel@2mg.test) in the demo Government Bidding box (`seedBiddingTeam`, only with SEED_DEMO=1 and only where the demo Jimmy exists). The real people are the real accounts on the live database; nothing of this touches them.
+- 3 Dec (350), the bidding team: "revert what Jimmy can see in Team leads to the original view", picked "no bidding at all". **Done**: Jimmy's Team leads menu is Home, Team orders, Collections, My team, Agencies & hospitals (no Tenders folder); his Team leads Home no longer shows the bidding desk and bid report (a head above the line still does). All his bidding work (approving prices, the finder, the bid report, the papers, Finishing) is in the Bidding app.
+- 3 Dec (351), the bidding team: "too much: Jimmy should see the final results of the bids and process the documents (for Mr. Yash, not now), like an admin side of what happened after Angel's and Hazel's bids". **Done**: Jimmy's Team leads menu gets a Bids folder (Bid results: won, lost, awaiting, above the winner, value won; After the bid: the bids after their opening, where he records the abstract, NOA, delivery and receiving; Documents) and his Team leads Home shows the bid results. Finding, recording and preparing bids and the finder stay in the Bidding app only.
+- 3 Dec (352), the bidding team: "they are all in bidding; Aljean is the only one looking for the tenders; there is a list of personnel assigned to each hospital" (their old Assigned Persons page pasted). **Done** (section 25): Assigned persons page as the old one (back-ups, counts, other names, Add hospital, Edit), the old list's first 25 hospitals loaded by a data step, the finder matching the other names, the Tenders folder out of the coordinators' MedReps menus, the finder and Record a tender for Aljean and Jimmy only. Open: rows 26 to 47 of the list.
+- 3 Dec (361), the bidding team, on Aljean's account: "the messages side is not relevant to her; that is not even in the government bidding vault". Then, with her old sidebar's picture: "this is what she should look like only". **Done** (section 25): Aljean's Bidding menu is her old system's groups and names, each on the CRM page that does it, no Messages (it had been added on 2 Dec to match the other desks, not from the old system), no Home, no Record a tender; she lands on Bid Match. The rest of the team keeps their Bidding menu for now ("polish Aljean's side first"). Not in her menu yet, no page: My Opportunities, Award Notices, Abstract of Bids, Report Log. The MedRep menus' saved picture brought up to 352 (no Tenders folder).
+- 3 Dec (362), the bidding team, on Aljean's Product List (it opened the company's Medicines & prices page, every buyer's price and the cost): "just build it with generic name, brand name, and dosage", then "add stock". **Done** (section 25): her own Product List page, those four columns only, the same medicines the robot screens tenders against; the team reads it, nobody else.
+- 3 Dec (363), the bidding team, on Aljean's Product List: "the KPI are gone", and her Screened Tenders with her old page's picture. **Done** (section 25): the Product List's count boxes (molecules, active products, in stock, archived); her own Screened Tenders page as the old one. "1 to check" there is the lines for our molecules whose medicine is not settled yet. Then "where is the download button?": **Done**, Download documents beside Export Excel, for the tenders listed. A PS-PhilGEPS log-in asked again is the robot's session on PS-PhilGEPS ending (captcha), not the CRM's sign-in.
+- 3 Dec (364), the bidding team, with the old Bid Match's picture: "is there anything you forgot to add?", then "add all of them, including General". **Done** (section 24): the Tender finder is now headed **Bid Match** as the old page: its two status chips (PhilGEPS updated, PS-PhilGEPS connected and its last Sync; pressed, they open the robot's cards), "N new today", **Reload**, **Screen All (n)** (every tender listed now, all pages, with the tab, search and filters, not screened yet and not one lot, after a confirmation; each kept with who and when), **Sync PhilGEPS** and **Sync PS-PhilGEPS** (the Fetch now buttons). Tabs as the old page: **Filtered** (ours, not a tender bought as one lot) and **General** (every tender from a hospital on Assigned Persons whatever it asks for, and ours bought as one lot, with a **LOT** label); Screened, Made tenders and Everything found stay beside them, smaller. Rows: **N to check** as the old toCheck.mjs (once the papers are read, our molecules with no complete line: no ABC, no Qty, named by the notice only), the same on Screened Tenders. One lot as the old packageTender.js (the papers' word, a "1 Lot" or "number of lots: one" line, a line of 1 Lot). Not moved: the papers' text mentions outside a table (the CRM keeps no such lines), the website's Lot Type field (not kept).
 - 2 Dec (360), recorded by the MedRep-side developer ("the user cannot push through because the doctor is needed, but how about the new doctors? they must be able to add them"): **a new doctor is added right on the order form**. Under "Doctor who sent them", **Add a new doctor** opens the add-a-customer window set to Doctor, with the name already typed; when the search finds no one it says so and the button reads *Add "<name>" as a new doctor*. Saved, the doctor is named on the order at once. If the number or PRC number is already on file, *Use this one* names that doctor instead, whoever looks after him (the order only says who sent the patient). Before, a referral to a doctor not yet in the CRM could not be placed.

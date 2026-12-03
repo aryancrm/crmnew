@@ -167,9 +167,16 @@ const loginPath = (key?: string | null) => (key ? `/login/${key}` : "/login");
 const HOME_LINK =
   "min-h-11 items-center gap-2.5 rounded-lg transition-colors hover:text-[#c2410c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f36b21]";
 
-/** Where a person lands: the Books tile opens Books for those who keep the books. */
+/** Where a person lands: the Books tile opens Books for those who keep the books. At the Bidding
+ *  tile, Aljean (the Sales Admin, at the Management desk) opens on Bid Match, as her old system did. */
 const landing = (role: string, picked: Workspace | null, from: string) =>
-  picked?.key === "books" && ["finance", "ceo", "admin"].includes(role) ? "/books/home" : from;
+  picked?.key === "books" && ["finance", "ceo", "admin"].includes(role)
+    ? "/books/home"
+    : picked?.key === "bidding" && (from === "/" || !from)
+      ? role === "management"
+        ? "/tenders/finder"
+        : "/bidding"
+      : from;
 
 /** The sign-in, the same for every department: login ID and password, as always. With no
  *  department (the navbar's Sign in, Aryan 26 Nov: "first the company's ID and password, then its

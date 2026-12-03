@@ -750,10 +750,7 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
     "short": "New order",
     "to": "/orders/new",
   },
-  "cta2": {
-    "label": "Record a tender",
-    "to": "/tenders",
-  },
+  "cta2": null,
   "desk": "Government Bidding",
   "groups": [
     {
@@ -762,34 +759,6 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
           "icon": "House",
           "label": "Home",
           "to": "/",
-        },
-        {
-          "children": [
-            {
-              "icon": "FileText",
-              "label": "All tenders",
-              "to": "/tenders",
-            },
-            {
-              "icon": "Search",
-              "label": "Tender finder",
-              "to": "/tenders/finder",
-            },
-            {
-              "icon": "FileText",
-              "label": "Bid report",
-              "to": "/tenders/report",
-            },
-            {
-              "icon": "ClipboardCheck",
-              "label": "Documents",
-              "to": "/company-papers",
-            },
-          ],
-          "icon": "FileText",
-          "label": "Tenders",
-          "short": "Tenders",
-          "to": "/tenders",
         },
         {
           "badge": "sentBack",
