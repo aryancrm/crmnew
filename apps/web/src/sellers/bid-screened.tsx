@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Button, CARD, dayLabel, PageHead, PageState, Pill, Problem, peso, Tile, count, useAction } from "../ui";
+import { makeZip } from "../zip";
 
 type Line = { description: string; abcTotal: number | null; toCheck: boolean };
 type Screened = {
@@ -27,6 +28,7 @@ type Screened = {
   screenedBy: string | null;
   tenderId: number | null;
   tenderCode: string | null;
+  files: { id: number; name: string }[];
 };
 
 const PORTAL = { philgeps: "PhilGEPS", ps: "PS-PhilGEPS" } as const;
@@ -79,6 +81,55 @@ function exportExcel(list: Screened[]) {
   link.download = `screened-tenders-${manilaDay(new Date())}.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+
+// Characters Windows doesn't allow in a file or folder name are dropped (as the old system did).
+const safeName = (text: string | null) =>
+  String(text ?? "")
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/, "");
+/** Two files of one name are kept as "name (2).pdf". */
+function uniqueName(name: string, used: Set<string>): string {
+  const clean = safeName(name) || "file";
+  let candidate = clean;
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = clean.replace(/(\.[^.]*)?$/, ` (${n})$1`);
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/** Download documents (as the old system): the papers of the tenders listed, in one ZIP; each
+ *  tender a folder "<reference>-<hospital>". Says how far it is while it works. */
+async function downloadDocuments(list: Screened[], say: (text: string) => void): Promise<{ tenders: number; files: number; none: string[] }> {
+  const entries: { name: string; bytes: Uint8Array }[] = [];
+  const folders = new Set<string>();
+  const none: string[] = [];
+  let tenders = 0;
+  for (const [at, one] of list.entries()) {
+    if (!one.files.length) {
+      none.push(one.refNo);
+      continue;
+    }
+    say(`Tender ${at + 1} of ${list.length}…`);
+    const folder = uniqueName([safeName(one.refNo), safeName(one.agency)].filter(Boolean).join("-").slice(0, 150) || "Documents", folders);
+    const used = new Set<string>();
+    for (const file of one.files) {
+      const response = await fetch(`/api/tenders/found/files/${file.id}`, { credentials: "include" });
+      if (!response.ok) throw new Error(`${one.refNo}, ${file.name}: it could not be fetched (${response.status}).`);
+      entries.push({ name: `${folder}/${uniqueName(file.name, used)}`, bytes: new Uint8Array(await response.arrayBuffer()) });
+    }
+    tenders += 1;
+  }
+  if (entries.length) {
+    say("Zipping…");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(makeZip(entries));
+    link.download = `SCREENED DOCUMENTS ${manilaDay(new Date())}.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  }
+  return { tenders, files: entries.length, none };
 }
 
 function Filter<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }) {
@@ -154,6 +205,25 @@ export function BidScreenedPage() {
   const people = distinct(all.map((one) => one.screenedBy));
   const filtering = product !== "all" || type !== "all" || agency !== "all" || by !== "all" || range !== "any";
 
+  const [downloading, setDownloading] = useState("");
+  const [said, setSaid] = useState<{ good: boolean; text: string } | null>(null);
+  const download = async () => {
+    setSaid(null);
+    setDownloading("Starting…");
+    try {
+      const { tenders, files, none } = await downloadDocuments(shown, setDownloading);
+      const noFiles = none.length ? ` No documents yet: ${none.join(", ")}.` : "";
+      setSaid(
+        files
+          ? { good: true, text: `Downloaded ${count(files)} ${files === 1 ? "document" : "documents"} of ${count(tenders)} screened ${tenders === 1 ? "tender" : "tenders"}, one folder each.${noFiles}` }
+          : { good: false, text: `No documents to download.${noFiles}` },
+      );
+    } catch (error) {
+      setSaid({ good: false, text: `Download failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
+    setDownloading("");
+  };
+
   const remove = (one: Screened) =>
     void action.run(async () => {
       await api(`/api/tenders/found/${one.id}/screen`, { method: "POST", body: { on: false } });
@@ -167,12 +237,22 @@ export function BidScreenedPage() {
         sub="Tenders added with “Add to Screened” in View details on PhilGEPS and PS-PhilGEPS"
         actions={
           all.length > 0 && (
-            <Button onClick={() => exportExcel(shown)}>
-              <Download className="size-4" /> Export Excel ({count(shown.length)})
-            </Button>
+            <span className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => exportExcel(shown)} disabled={shown.length === 0}>
+                <Download className="size-4" /> Export Excel ({count(shown.length)})
+              </Button>
+              <Button variant="primary" onClick={() => void download()} disabled={!!downloading || shown.length === 0}>
+                <Download className="size-4" /> {downloading || `Download documents (${count(shown.length)})`}
+              </Button>
+            </span>
           )
         }
       />
+      {said && (
+        <p role="status" className={`rounded-lg border px-3 py-2 text-[13px] ${said.good ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+          {said.text}
+        </p>
+      )}
       {!query.data ? (
         <PageState query={query} what="the screened tenders" />
       ) : (

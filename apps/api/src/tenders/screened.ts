@@ -27,6 +27,8 @@ export type ScreenedTender = {
   screenedBy: string | null;
   tenderId: number | null;
   tenderCode: string | null;
+  /** Its papers kept in the CRM, for the documents' download. */
+  files: { id: number; name: string }[];
 };
 
 export async function screenedTenders(db: Database, me: Me): Promise<ScreenedTender[]> {
@@ -39,7 +41,9 @@ export async function screenedTenders(db: Database, me: Me): Promise<ScreenedTen
         f.abc::float8 as abc, to_char(f.published_on, 'YYYY-MM-DD') as "publishedOn",
         to_char(f.closing_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "closingAt",
         to_char(f.screened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "screenedAt", coalesce(p.name, f.screened_as) as "screenedBy",
-        f.tender_id::int as "tenderId", t.code as "tenderCode"
+        f.tender_id::int as "tenderId", t.code as "tenderCode",
+        coalesce((select json_agg(json_build_object('id', k.id::int, 'name', k.name) order by k.kind desc, k.id)
+          from tender_found_file k where k.found_id = f.id), '[]'::json) as files
       from tender_found f left join person p on p.id = f.screened_by left join tender t on t.id = f.tender_id
       where f.screened_at is not null
       order by f.screened_at desc, f.id desc`,

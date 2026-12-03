@@ -171,7 +171,7 @@ describe("the bidding team's process", () => {
     expect(list.map((one) => one.refNo)).toContain("SCR-1");
     expect(list.map((one) => one.refNo)).not.toContain("NOT-SCR");
     const one = list.find((row) => row.refNo === "SCR-1");
-    expect(one).toMatchObject({ type: "ITB", screenedBy: "Aljean", lines: [{ description: "Letrozole 2.5mg tablet", abcTotal: 1200000, toCheck: true }] });
+    expect(one).toMatchObject({ type: "ITB", screenedBy: "Aljean", lines: [{ description: "Letrozole 2.5mg tablet", abcTotal: 1200000, toCheck: true }], files: [] });
     expect((await get("ryan", "/api/bidding/screened")).status).toBe(403);
   });
 
