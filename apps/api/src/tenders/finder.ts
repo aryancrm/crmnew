@@ -39,7 +39,8 @@ export function agencyMatcher(customers: { id: number; name: string }[]): (name:
   const byKey = new Map<string, number | null>();
   for (const one of customers) {
     const key = agencyKey(one.name);
-    if (key) byKey.set(key, byKey.has(key) ? null : one.id);
+    // A hospital's other name may spell the same as its own: still the one hospital.
+    if (key) byKey.set(key, byKey.has(key) && byKey.get(key) !== one.id ? null : one.id);
   }
   const long = [...byKey.entries()].filter(([key, id]) => id !== null && key.split(" ").length >= 3) as [string, number][];
   return (name) => {
@@ -47,10 +48,21 @@ export function agencyMatcher(customers: { id: number; name: string }[]): (name:
     if (!key) return null;
     const exact = byKey.get(key) ?? byKey.get(key.replace(PORTAL_SUFFIX, ""));
     if (exact) return exact;
-    const starts = long.filter(([ours]) => key.startsWith(`${ours} `));
-    return starts.length === 1 ? (starts[0] as [string, number])[1] : null;
+    const starts = new Set(long.filter(([ours]) => key.startsWith(`${ours} `)).map(([, id]) => id));
+    return starts.size === 1 ? ([...starts][0] as number) : null;
   };
 }
+
+/** The government hospitals and agencies by every name they go by: their own, and the other names
+ *  the bidding team gave a designated hospital (its Assigned Persons list, 3 Dec 2026). */
+export const agencyNames = (db: Database) =>
+  rows<{ id: number; name: string }>(
+    db,
+    sql`select id::int as id, name from customer where active and kind in ('government', 'hospital')
+      union all
+      select n.customer_id::int as id, n.name from bid_hospital_name n join customer c on c.id = n.customer_id and c.active
+      where n.ended_at is null`,
+  );
 
 /** Salt and form words after the molecule ("Imatinib mesylate", "Palonosetron Hydrochloride"). */
 const SALT = "(?:hydrochloride|hcl|sodium|potassium|carbonate|monohydrate|besilate|besylate|mesylate|citrate|phosphate|acetate|maleate|tartrate|trihydrate|dihydrate|olamine)";
@@ -393,7 +405,7 @@ function linesOf(notice: RobotNotice, match: (text: string) => LineMatch): ReadL
  *  marked replaced; a medicine a person picked stays picked). */
 export async function takeFound(db: Database, notices: RobotNotice[]): Promise<{ taken: number; fresh: number; matched: number }> {
   const match = medicineMatcher(await ourMedicines(db));
-  const agencyOf = agencyMatcher(await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from customer where active and kind in ('government', 'hospital')`));
+  const agencyOf = agencyMatcher(await agencyNames(db));
   let fresh = 0;
   let matched = 0;
   for (const notice of notices) {

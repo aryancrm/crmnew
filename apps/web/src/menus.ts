@@ -303,7 +303,8 @@ const callsLink: MenuItem = { to: "/calls", label: "My calls", icon: PhoneCall }
 const collectionsLink: MenuItem = { to: "/collections", label: "Collections", icon: HandCoins };
 const salesLink: MenuItem = { to: "/sales-performance", label: "Sales performance", icon: TrendingUp };
 // No Care groups anywhere (Aryan, 28 Nov: "I never understood care groups; not needed, remove it").
-/** A tender's road from posting to payment: the bidding coachee's and Government Bidding's. */
+/** A tender's road from posting to payment: the Hospital Division's Government Account coachee's
+ *  (Government Bidding works its tenders in the Bidding app). */
 const tendersFolder: MenuItem = folder(
   "Tenders",
   FileText,
@@ -1061,13 +1062,13 @@ function ownDesk(me: Me): Space {
           ]),
           cta: newOrder,
         };
-      // Government Bidding's coachees and CHC (docs/PLAN.md 16.6): tenders from posting to payment.
+      // Government Bidding's coordinators (docs/PLAN.md 16.6): their bids are all in the Bidding app
+      // (the bidding team, 3 Dec 2026: "they are all in bidding"); here their orders and money.
       if (me.channel?.code === "BID")
         return {
           // Their numbers are their calls and the day's sales (no scorecard yet).
-          ...desk([home, tendersFolder, ordersLink("My orders"), collectionsLink, numbersFolder([], false)]),
+          ...desk([home, ordersLink("My orders"), collectionsLink, numbersFolder([], false)]),
           cta: newOrder,
-          cta2: { to: "/tenders", label: "Record a tender" },
         };
       // CLIDP (Sales and Marketing, docs/PLAN.md 16.5): bulk to distributors under their listings.
       if (b2bRole(me) === "clidp")
@@ -1979,30 +1980,35 @@ function adminPanel(me: Me): Space {
  *  the Bidding tile (a coachee, its Admin, its Sales Admin). Everything the government bidding
  *  system did: the tenders from posting to payment, the robot's finder, how the bids went, the
  *  company's papers. Their own department keeps its menu when they sign in there. */
-export const biddingSpace = (_me: Me): Space => ({
+export const biddingSpace = (me: Me): Space => {
+  // Aljean alone looks for the tenders, Jimmy as her back-up (the bidding team, 3 Dec 2026); the
+  // coordinators work the bids handed to them.
+  const finds = me.role !== "medrep";
+  return {
   key: "bidding",
   label: "Bidding",
   icon: Gavel,
   tone: "bg-orange-600 text-white",
-  cta: { to: "/tenders", label: "Record a tender" },
+  ...(finds ? { cta: { to: "/tenders", label: "Record a tender" } } : {}),
   groups: [
     {
       items: [
         { to: "/bidding", label: "Home", icon: House },
         // The team's process (2 Dec 2026): the Sales Admin finds and hands out, each coordinator works
-        // their designated hospitals' bids, Jimmy finishes them (abstract, NOA, delivery).
-        { to: "/tenders/finder", label: "Tender finder", icon: Search },
+        // their hospitals' bids, Jimmy finishes them (abstract, NOA, delivery).
+        ...(finds ? [{ to: "/tenders/finder", label: "Tender finder", icon: Search }] : []),
         { to: "/tenders?view=mine", label: "My bids", icon: FileText },
         { to: "/tenders", label: "All tenders", icon: FileText },
         { to: "/tenders?view=finishing", label: "Finishing", icon: ListChecks },
-        { to: "/bidding/hospitals", label: "Designated hospitals", icon: Building2 },
+        { to: "/bidding/hospitals", label: "Assigned persons", icon: Building2 },
         { to: "/tenders/report", label: "Bid report", icon: BarChart3 },
         { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
         messagesLink,
       ],
     },
   ],
-});
+  };
+};
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {

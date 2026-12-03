@@ -9,6 +9,8 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
 import type { Tender } from "../types";
+import { agencyMatcher, agencyNames } from "./finder";
+import { loadAssignedList } from "./hospitals";
 import { seedBidding, seedBiddingTeam } from "./seed";
 
 const PASSWORD = "test-password-1";
@@ -95,5 +97,48 @@ describe("the bidding team's process", () => {
     const detail = (await (await get("jimmy", `/api/tenders/${id}`)).json()) as { events: { note: string | null }[]; canHand: boolean };
     expect(detail.canHand).toBe(true);
     expect(detail.events.map((one) => one.note)).toContain("Handed to Arron");
+  });
+
+  it("Aljean adds a hospital with its other names; the finder knows it by any of them", async () => {
+    const made = await post("aljean", "/api/bidding/hospitals", {
+      name: "Jose B. Lingad Memorial General Hospital",
+      otherNames: ["Jose B. Lingad Memorial Regional Hospital", "Jose B. Lingad Memorial"],
+      personId: await idOf("hazel"),
+    });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const { id } = (await made.json()) as { id: number };
+    const of = agencyMatcher(await agencyNames(db));
+    expect(of("JOSE B. LINGAD MEMORIAL REGIONAL HOSPITAL - REGION III")).toBe(id);
+    expect(of("Jose B. Lingad Memorial General Hospital")).toBe(id);
+    // Added again: refused, it is on the list.
+    expect((await post("jimmy", "/api/bidding/hospitals", { name: "Jose B. Lingad Memorial", personId: await idOf("angel") })).status).toBe(400);
+    // A coordinator doesn't add.
+    expect((await post("hazel", "/api/bidding/hospitals", { name: "Tondo Medical Center", personId: await idOf("hazel") })).status).toBe(403);
+    // Another name taken off by an edit.
+    expect((await post("jimmy", `/api/bidding/hospitals/${id}`, { personId: await idOf("angel"), otherNames: ["Jose B. Lingad Memorial"] })).status).toBe(200);
+    const list = (await (await get("angel", "/api/bidding/hospitals")).json()) as { hospitals: { id: number; person: string; otherNames: string[] }[]; backups: { name: string }[] };
+    const one = list.hospitals.find((h) => h.id === id);
+    expect(one?.person).toBe("Angel");
+    expect(one?.otherNames).toEqual(["Jose B. Lingad Memorial"]);
+    expect(list.backups.map((b) => b.name)).toEqual(expect.arrayContaining(["Aljean", "Jimmy"]));
+  });
+
+  it("the old list loads once: each hospital with its person, made when missing, a listed one left", async () => {
+    const lines: string[] = [];
+    const list = [
+      { name: "Tondo Medical Center", person: "angelica" as const },
+      { name: "Cotabato Sanitarium and General Hospital", also: ["Cotabato Sanitarium"], person: "hazel" as const },
+      { name: "Jose B. Lingad Memorial General Hospital", person: "hazel" as const },
+    ];
+    await loadAssignedList(db, list, (line) => lines.push(line));
+    expect(lines.at(-1)).toBe("2 hospitals put on the list of assigned persons, 1 left as they were.");
+    const [tondo] = await rows<{ person: string }>(
+      db,
+      sql`select p.name as person from bid_hospital b join customer c on c.id = b.customer_id join person p on p.id = b.person_id
+        where c.name = 'Tondo Medical Center' and b.ended_at is null`,
+    );
+    expect(tondo?.person).toBe("Angel");
+    await loadAssignedList(db, list, (line) => lines.push(line));
+    expect(lines.at(-1)).toBe("0 hospitals put on the list of assigned persons, 3 left as they were.");
   });
 });

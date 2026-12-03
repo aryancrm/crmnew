@@ -229,7 +229,7 @@ export async function recordsTenders(db: Database, me: Me): Promise<boolean> {
  *  the BID channel, or one holding a seat today in a Government Bidding box (its Sales Admin: her
  *  channel and title don't say it). Not a title that only says bidding: the Hospital Division's
  *  Government Account coachees run their own tenders from their own division. */
-const onBiddingTeam = (personId: SQL) => sql`(exists (select 1 from person tp join channel tc on tc.id = tp.channel_id
+export const onBiddingTeam = (personId: SQL) => sql`(exists (select 1 from person tp join channel tc on tc.id = tp.channel_id
         where tp.id = ${personId} and tc.code = 'BID')
       or exists (select 1 from seat_holder th join seat ts on ts.id = th.seat_id and ts.active
         where th.person_id = ${personId} and unit_division(ts.unit_id) = 'BID'
@@ -290,38 +290,6 @@ export async function handTender(db: Database, me: Me, id: number, personId: num
   if (!tender || tender.ownerId === personId) return;
   await db.execute(sql`update tender set owner_id = ${personId}, seat_id = ${await seatOf(db, personId)} where id = ${id}`);
   await db.execute(sql`insert into tender_event (tender_id, step, note, by_person) values (${id}, ${tender.step}, ${`Handed to ${to.name}`}, ${me.id})`);
-}
-
-/** The hospitals and agencies that buy by tender, each with its designated coordinator. */
-export async function bidHospitals(db: Database, me: Me, q: string) {
-  if (!(await recordsTenders(db, me))) throw new Refusal(403, "not_allowed", "The list is the bidding team's.");
-  const words = q.trim();
-  const hospitals = await rows<{ id: number; name: string; kind: string; personId: number | null; person: string | null; tenders: number }>(
-    db,
-    sql`select c.id::int as id, c.name, c.kind, p.id::int as "personId", p.name as person,
-        (select count(*)::int from tender t where t.agency_id = c.id) as tenders
-      from customer c left join bid_hospital b on b.customer_id = c.id and b.ended_at is null left join person p on p.id = b.person_id
-      where c.active and c.kind in ('government', 'hospital')
-        ${words ? sql`and c.name ilike ${`%${words}%`}` : sql``}
-      order by (p.id is null), tenders desc, c.name limit 200`,
-  );
-  return { hospitals, people: await biddingPeople(db), canChange: await runsBidding(db, me) };
-}
-
-/** A hospital's designated coordinator set (or taken off): the old row ends, a new one starts. */
-export async function designateHospital(db: Database, me: Me, customerId: number, personId: number | null): Promise<void> {
-  if (!(await runsBidding(db, me))) throw new Refusal(403, "not_allowed", "Jimmy and the Sales Admin keep the designated hospitals.");
-  const [hospital] = await rows<{ id: number }>(db, sql`select id::int as id from customer where id = ${customerId} and active and kind in ('government', 'hospital')`);
-  if (!hospital) throw new Refusal(404, "not_found", "No such hospital or agency.");
-  if (personId !== null) {
-    const [ok] = await rows<{ id: number }>(db, sql`select id::int as id from person where id = ${personId} and active and ${onBiddingTeam(sql`${personId}`)}`);
-    if (!ok) throw new Refusal(400, "invalid", "Pick someone of the bidding team.", "personId");
-  }
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`update bid_hospital set ended_at = now(), ended_by = ${me.id} where customer_id = ${customerId} and ended_at is null`);
-    if (personId !== null)
-      await tx.execute(sql`insert into bid_hospital (customer_id, person_id, set_by) values (${customerId}, ${personId}, ${me.id})`);
-  });
 }
 
 export async function createTender(db: Database, me: Me, input: TenderInput): Promise<{ id: number }> {

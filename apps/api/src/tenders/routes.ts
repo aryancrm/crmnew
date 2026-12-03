@@ -6,17 +6,16 @@ import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
 import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenFound, takeFound, takeScreened } from "./finder";
 import { fetchNow } from "./fetch-now";
+import { addBidHospital, bidHospitals, designateHospital } from "./hospitals";
 import { laptopCode, laptopFile, laptopStep } from "./laptop-login";
 import { foundFile, keepPaper, noteRobotLogin, paperForRobot, papersKept, papersWanted, robotLoginState, robotLogins, robotProducts, screenedMarks, tryLoginAgain } from "./papers";
 import { robotCaller } from "./robot-caller";
 import { robotRows, writeRobotRows } from "./robot-store";
 import {
   addCompanyPaper,
-  bidHospitals,
   bidReport,
   companyPapers,
   createTender,
-  designateHospital,
   handTender,
   listTenders,
   moveTender,
@@ -45,11 +44,16 @@ const MODES = ["competitive_bidding", "limited_source", "direct_contracting", "d
 export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   for (const path of ["/api/tenders", "/api/tenders/*", "/api/company-papers", "/api/bidding/*"]) app.use(path, signedIn);
 
-  // The bidding team's designated hospitals (2 Dec 2026): who handles which hospital's bids.
+  // The bidding team's assigned persons (2 and 3 Dec 2026): who handles which hospital's bids.
   app.get("/api/bidding/hospitals", async (c) => c.json(await bidHospitals(db, c.get("me"), (c.req.query("q") ?? "").slice(0, 80))));
+  const otherNames = z.array(z.string().max(200)).max(20);
+  app.post("/api/bidding/hospitals", async (c) => {
+    const input = await readBody(c, z.object({ name: z.string().min(1).max(200), otherNames: otherNames.default([]), personId: z.number().int().positive() }));
+    return c.json(await addBidHospital(db, c.get("me"), input));
+  });
   app.post("/api/bidding/hospitals/:id", async (c) => {
-    const input = await readBody(c, z.object({ personId: z.number().int().positive().nullable() }));
-    await designateHospital(db, c.get("me"), idParam(c), input.personId);
+    const input = await readBody(c, z.object({ personId: z.number().int().positive().nullable(), otherNames: otherNames.optional() }));
+    await designateHospital(db, c.get("me"), idParam(c), input.personId, input.otherNames);
     return c.json({ ok: true });
   });
   // A tender handed to another of the team (routing, or a lead stepping in as backup).

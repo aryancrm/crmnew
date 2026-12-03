@@ -2437,6 +2437,15 @@ cut back (the earlier "Jimmy reads only the results" plan is dropped). In the ap
 - The team is the BID channel and whoever holds a seat in a Government Bidding box (the Sales
   Admin); not a title that only says bidding (the Hospital Division's Government Account coachees
   run their own tenders). Arron keeps the app.
+- **Assigned persons (3 Dec 2026)**, as the team's old system had it: the page is "Assigned persons"
+  (`/bidding/hospitals`): Aljean and Jimmy as back-ups on every hospital, each coordinator with her
+  count, the hospitals with their other names ("Also:", table `bid_hospital_name`; the finder knows a
+  hospital by any of them), Add hospital and Edit for Aljean and Jimmy. A hospital not on the list
+  goes to the back-ups. The old list is brought over by a data step (rows 1 to 25 so far; 26 to 47
+  still to be pasted), each hospital made a government hospital customer when it is none yet.
+- **Only Aljean looks for tenders** (Jimmy as back-up): the finder and "Record a tender" are in their
+  Bidding menu only; the coordinators have My bids. Angelica's and Hazel's MedReps menus have no
+  Tenders folder ("they are all in bidding").
 - **Not built, on the team's word:** sending the abstract to Mr. Yash ("ignore it for the meantime").
 - **Open:** the list of which hospitals are Angel's and which Hazel's (the team has it; to be typed
   in on the page); what Arron does in the app.
@@ -4931,4 +4940,5 @@ kept current.
 - 3 Dec (349), the bidding team: "open Aljean's account here". **Done** for the demo only: demo Aljean (Sales Admin, aljean@2mg.test) and Angel (coordinator, angel@2mg.test) in the demo Government Bidding box (`seedBiddingTeam`, only with SEED_DEMO=1 and only where the demo Jimmy exists). The real people are the real accounts on the live database; nothing of this touches them.
 - 3 Dec (350), the bidding team: "revert what Jimmy can see in Team leads to the original view", picked "no bidding at all". **Done**: Jimmy's Team leads menu is Home, Team orders, Collections, My team, Agencies & hospitals (no Tenders folder); his Team leads Home no longer shows the bidding desk and bid report (a head above the line still does). All his bidding work (approving prices, the finder, the bid report, the papers, Finishing) is in the Bidding app.
 - 3 Dec (351), the bidding team: "too much: Jimmy should see the final results of the bids and process the documents (for Mr. Yash, not now), like an admin side of what happened after Angel's and Hazel's bids". **Done**: Jimmy's Team leads menu gets a Bids folder (Bid results: won, lost, awaiting, above the winner, value won; After the bid: the bids after their opening, where he records the abstract, NOA, delivery and receiving; Documents) and his Team leads Home shows the bid results. Finding, recording and preparing bids and the finder stay in the Bidding app only.
+- 3 Dec (352), the bidding team: "they are all in bidding; Aljean is the only one looking for the tenders; there is a list of personnel assigned to each hospital" (their old Assigned Persons page pasted). **Done** (section 25): Assigned persons page as the old one (back-ups, counts, other names, Add hospital, Edit), the old list's first 25 hospitals loaded by a data step, the finder matching the other names, the Tenders folder out of the coordinators' MedReps menus, the finder and Record a tender for Aljean and Jimmy only. Open: rows 26 to 47 of the list.
 - 2 Dec (360), recorded by the MedRep-side developer ("the user cannot push through because the doctor is needed, but how about the new doctors? they must be able to add them"): **a new doctor is added right on the order form**. Under "Doctor who sent them", **Add a new doctor** opens the add-a-customer window set to Doctor, with the name already typed; when the search finds no one it says so and the button reads *Add "<name>" as a new doctor*. Saved, the doctor is named on the order at once. If the number or PRC number is already on file, *Use this one* names that doctor instead, whoever looks after him (the order only says who sent the patient). Before, a referral to a doctor not yet in the CRM could not be placed.
