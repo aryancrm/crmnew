@@ -5,15 +5,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
-import { CARD, PageHead, PageState, count } from "../ui";
+import { CARD, PageHead, PageState, Tile, count } from "../ui";
 
 type Product = { id: number; generic: string; brand: string; dosage: string | null; stock: number };
+type Products = { products: Product[]; molecules: number; archived: number };
 
 export function BidProductsPage() {
   const [find, setFind] = useState("");
-  const query = useQuery({ queryKey: ["tenders", "products"], queryFn: () => api<Product[]>("/api/bidding/products") });
+  const query = useQuery({ queryKey: ["tenders", "products"], queryFn: () => api<Products>("/api/bidding/products") });
+  const list = query.data?.products;
   const words = find.trim().toLowerCase();
-  const shown = (query.data ?? []).filter(
+  const inStock = (list ?? []).filter((one) => one.stock > 0).length;
+  const shown = (list ?? []).filter(
     (one) => !words || [one.generic, one.brand, one.dosage ?? ""].some((text) => text.toLowerCase().includes(words)),
   );
 
@@ -21,12 +24,23 @@ export function BidProductsPage() {
     <div className="mx-auto max-w-screen-lg space-y-3">
       <PageHead
         title="Product list"
-        sub={`The medicines PhilGEPS and PS-PhilGEPS tenders are screened against${query.data ? ` · ${count(query.data.length)} products` : ""}.`}
+        sub="The medicines PhilGEPS and PS-PhilGEPS tenders are screened against: a tender counts when it asks for one of these molecules in one of these dosages."
       />
-      {!query.data ? (
+      {!query.data || !list ? (
         <PageState query={query} what="the product list" />
       ) : (
         <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Tile label="Molecules" tone="good" value={count(query.data.molecules)} sub="tenders are screened for these" />
+            <Tile label="Active products" value={count(list.length)} sub="molecule and dosage pairs" />
+            <Tile
+              label="In stock"
+              tone={inStock < list.length ? "warn" : "good"}
+              value={count(inStock)}
+              sub={inStock < list.length ? `${count(list.length - inStock)} with none on hand` : "every product has stock"}
+            />
+            <Tile label="Archived" value={count(query.data.archived)} sub="kept, not screened for" />
+          </div>
           <input
             value={find}
             onChange={(event) => setFind(event.target.value)}
@@ -51,7 +65,7 @@ export function BidProductsPage() {
                 {shown.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-4 text-slate-500">
-                      {query.data.length === 0 ? "No medicine on the list yet." : "No product by that name."}
+                      {list.length === 0 ? "No medicine on the list yet." : "No product by that name."}
                     </td>
                   </tr>
                 )}

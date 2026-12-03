@@ -20,7 +20,18 @@ export type BidProduct = {
   stock: number;
 };
 
-export async function bidProducts(db: Database, me: Me): Promise<BidProduct[]> {
+/** The list, and the counts the old page showed on top: the molecules tenders are screened for, and
+ *  the medicines no longer screened for (made inactive in Inventory, kept). */
+export async function bidProducts(db: Database, me: Me): Promise<{ products: BidProduct[]; molecules: number; archived: number }> {
+  const products = await screenedFor(db, me);
+  const molecules = new Set(products.map((one) => moleculeName(one.generic).toLowerCase())).size;
+  const archived = (
+    await rows<{ generic: string }>(db, sql`select generic from medicine where not active and coalesce(trim(generic), '') <> ''`)
+  ).filter((one) => lookedFor(moleculeName(one.generic))).length;
+  return { products, molecules, archived };
+}
+
+async function screenedFor(db: Database, me: Me): Promise<BidProduct[]> {
   if (!(await recordsTenders(db, me))) throw new Refusal(403, "not_allowed", "The product list is the bidding team's.");
   const today = sql`(now() at time zone 'Asia/Manila')::date`;
   const medicines = await rows<BidProduct>(

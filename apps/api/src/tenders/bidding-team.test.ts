@@ -129,7 +129,15 @@ describe("the bidding team's process", () => {
     );
     const response = await get("aljean", "/api/bidding/products");
     expect(response.status).toBe(200);
-    const list = (await response.json()) as { id: number; generic: string; brand: string; dosage: string | null; stock: number }[];
+    const answer = (await response.json()) as {
+      products: { id: number; generic: string; brand: string; dosage: string | null; stock: number }[];
+      molecules: number;
+      archived: number;
+    };
+    const list = answer.products;
+    expect(answer.molecules).toBeGreaterThan(0);
+    expect(answer.molecules).toBeLessThanOrEqual(list.length);
+    expect(answer.archived).toBe(0);
     expect(list).toContainEqual(expect.objectContaining({ generic: "Abiraterone acetate", brand: "Zytiga", dosage: "250 mg", stock: 0 }));
     expect(list.some((one) => one.brand === "Plain gauze")).toBe(false);
     const robot = await (await import("./papers")).robotProducts(db);
