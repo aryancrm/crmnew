@@ -560,6 +560,38 @@ export const TYPE = sql`(case when f.source = 'ps' then (case
       when f.procurement_mode ~* 'negotiated' then 'Negotiated'
       else coalesce(f.procurement_mode, '') end)
     else coalesce(substring(f.notice_type from '\\(([A-Za-z0-9]+)\\)\\s*$'), case when f.notice_type ~* 'negotiated' then 'Negotiated' end, f.notice_type, '') end)`;
+/** A tender bought as one package or lot (the bidding system's packageTender.js): it goes to one bidder
+ *  for everything, so it is no opportunity of ours (the team, 26 Nov: "do not include them in bid
+ *  matches"); General lists it with a LOT label (1 Dec: "hide it in filtered, put it in general"). Its
+ *  papers say so (details.package; false says it is not, whatever the words), a line of its description
+ *  ("1 Package Drugs and Medicines 1", "The number of lot(s): One (1)"), or its line is "1 Lot". */
+const LOT_UNIT = `^\\s*(lots?|packages?|lump[\\s-]*sums?)\\s*$`;
+export const LOT = sql`(case when f.details->'package' = 'false'::jsonb then false else (
+    coalesce(f.details->'package', 'null'::jsonb) not in ('null'::jsonb, 'false'::jsonb)
+    or coalesce(f.items_text, '') ~* ${`(^|\\n)[^A-Za-z0-9_\\n]{0,2}1[.)]?[ \\t]+(package|lot|lump[ \\t-]*sum)s?\\y[^\\n]*[ \\t]1([ \\t\\r]|\\n|$)`}
+    or coalesce(f.items_text, '') ~* ${`\\y(number|no\\.?)\\s+of\\s+lots?\\s*(\\(s\\)|/s)?\\s*[:.-]?\\s*(one\\y|1\\y|\\(1\\)|single\\y)(?!\\s*(\\(1\\)\\s*)?(line\\s+)?items?\\y)`}
+    or exists (select 1 from tender_found_line l where l.found_id = f.id and l.replaced_at is null and l.qty = 1 and coalesce(l.unit, '') ~* ${LOT_UNIT})
+    or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(f.details->'matched_items') = 'array' then f.details->'matched_items' else '[]'::jsonb end) i
+      where coalesce(i->>'quantity', '') ~ '^\\s*1(\\.0+)?\\s*$' and coalesce(i->>'unit', '') ~* ${LOT_UNIT})
+  ) end)`;
+
+/** Our molecules a tender's papers leave unsettled (the bidding system's "to check", its toCheck.mjs): once
+ *  its papers are read, each of our molecules wants a complete line (a quantity, and the price of one or
+ *  the line's total). One without is to check, with why: its line has no ABC, no quantity, or only the
+ *  notice names it. [] while its papers are not read. */
+export const TO_CHECK = sql`(case when exists (select 1 from tender_found_line l where l.found_id = f.id and l.replaced_at is null and l.origin = 'papers')
+    then (select coalesce(json_agg(json_build_object('product', g.m, 'why', case g.rank when 0 then 'no ABC' when 1 then 'no Qty' else 'named by the notice only' end) order by g.rank, g.m), '[]'::json)
+      from (select m, min(case when l.id is null then 2 when l.qty is not null then 0 else 1 end) as rank,
+              coalesce(bool_or(l.qty is not null and (l.abc_unit is not null or l.abc_total is not null)), false) as done
+            from unnest(f.molecules) m
+              left join tender_found_line l on l.found_id = f.id and l.replaced_at is null and m = any(l.molecules)
+            group by m) g
+      where not g.done)
+    else '[]'::json end)`;
+
+/** A tender from a hospital on the team's Hospital List (its assigned persons, bid_hospital): General. */
+const ON_HOSPITAL_LIST = sql`exists (select 1 from bid_hospital b where b.customer_id = f.agency_id and b.ended_at is null)`;
+
 /** Its papers: the files kept here, or (from the bidding system's hand-over) the ones its reading names. */
 const FILES = sql`greatest((select count(*) from tender_found_file x where x.found_id = f.id),
     case when jsonb_typeof(f.details->'documents') = 'array' then jsonb_array_length(f.details->'documents') else 0 end)`;
@@ -576,7 +608,7 @@ const foundSelect = sql`select f.id::int as id, f.source, f.ref_no as "refNo", f
     to_char(f.first_seen_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "firstSeenAt", to_char(f.screened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "screenedAt", coalesce(p.name, f.screened_as) as "screenedBy",
     f.tender_id::int as "tenderId", t.code as "tenderCode", (f.closing_at is null or f.closing_at >= now()) as open,
     (select count(*) from tender_found_line l where l.found_id = f.id and l.replaced_at is null)::int as lines,
-    ${TYPE} as type, ${FILES}::int as files, f.details->>'documents_status' as "docsStatus",
+    ${TYPE} as type, ${FILES}::int as files, f.details->>'documents_status' as "docsStatus", ${LOT} as lot, ${TO_CHECK} as "toCheck",
     (f.source <> 'ps' or f.details ? 'page_read_at' or f.items_text is not null or cardinality(f.molecules) > 0) as read
   from tender_found f left join customer c on c.id = f.agency_id left join person p on p.id = f.screened_by left join tender t on t.id = f.tender_id`;
 
@@ -586,7 +618,11 @@ const VIEW: Record<FoundView, SQL> = {
   // tenders that have a molecule we offer". PS-PhilGEPS's Bid Match holds everything the portal matched to
   // the company's registered categories (vaccines, dialysis, …): those asking for none of ours, and those
   // whose page is not read yet, are in "Everything found" only.
-  opportunities: sql`cardinality(f.molecules) > 0`,
+  // (Filtered on Bid Match. Not a tender bought as one lot: General lists those.)
+  opportunities: sql`cardinality(f.molecules) > 0 and not ${LOT}`,
+  // General (the bidding system's, 6 Nov): every tender from a hospital on the Hospital List, whatever it
+  // asks for; and the tenders of ours bought as one lot, with their LOT label.
+  general: sql`(${ON_HOSPITAL_LIST} or (cardinality(f.molecules) > 0 and ${LOT}))`,
   screened: sql`f.screened_at is not null and f.tender_id is null`,
   tenders: sql`f.tender_id is not null`,
   all: sql`true`,
@@ -625,12 +661,18 @@ export type FoundAsk = {
  *  summary cards over what is listed; one page at a time. */
 export async function listFound(db: Database, me: Me, asked: FoundAsk): Promise<FoundList> {
   await mustFind(db, me);
-  const view: FoundView = asked.view === "screened" || asked.view === "tenders" || asked.view === "all" ? asked.view : "opportunities";
-  const docs: FoundDocs = asked.docs === "with" || asked.docs === "pickup" || asked.docs === "none" ? asked.docs : "all";
+  const { view, docs, where, listed, leftOut } = foundWhere(asked);
   const sort: FoundSort = asked.sort === "oldest" || asked.sort === "closing" || asked.sort === "budget" ? asked.sort : "latest";
   const size = PAGE_SIZES.find((one) => String(one) === asked.size) ?? 25;
   const page = Math.max(1, Math.min(10_000, Math.floor(Number(asked.page)) || 1));
+  return listFoundBody(db, { view, docs, where, listed, leftOut, sort, size, page });
+}
 
+/** The tab, the document chip and the filters of a Bid Match view, as SQL: what it lists. */
+function foundWhere(asked: FoundAsk) {
+  const view: FoundView =
+    asked.view === "general" || asked.view === "screened" || asked.view === "tenders" || asked.view === "all" ? asked.view : "opportunities";
+  const docs: FoundDocs = asked.docs === "with" || asked.docs === "pickup" || asked.docs === "none" ? asked.docs : "all";
   // The filters the tabs, chips and cards all follow (the bidding system: search, dates, portal, product, type, left out).
   const filters: SQL[] = [];
   for (const word of (asked.q ?? "").trim().slice(0, 120).split(/\s+/).filter(Boolean).slice(0, 8)) {
@@ -647,12 +689,19 @@ export async function listFound(db: Database, me: Me, asked: FoundAsk): Promise<
   if (asked.to && DAY.test(asked.to)) filters.push(sql`${day} <= ${asked.to}::date`);
   const where = filters.length ? sql.join(filters, sql` and `) : sql`true`;
   const listed = sql`${VIEW[view]} and ${where} and ${docs === "all" ? sql`true` : DOCS[docs]}`;
+  return { view, docs, where, listed, leftOut };
+}
 
+async function listFoundBody(
+  db: Database,
+  { view, docs, where, listed, leftOut, sort, size, page }: ReturnType<typeof foundWhere> & { sort: FoundSort; size: number; page: number },
+): Promise<FoundList> {
   const [found, [counts], [docCounts], [stats], products, types, runs, login, ps, fetch] = await Promise.all([
     rows<FoundTender>(db, sql`${foundSelect} where ${listed} order by ${FRESH} desc, ${SORT[sort]} limit ${size} offset ${(page - 1) * size}`),
     rows<Record<FoundView, number>>(
       db,
-      sql`select count(*) filter (where ${VIEW.opportunities})::int as opportunities, count(*) filter (where ${VIEW.screened})::int as screened,
+      sql`select count(*) filter (where ${VIEW.opportunities})::int as opportunities, count(*) filter (where ${VIEW.general})::int as general,
+          count(*) filter (where ${VIEW.screened})::int as screened,
           count(*) filter (where ${VIEW.tenders})::int as tenders, count(*)::int as all
         from tender_found f where ${where} and ${docs === "all" ? sql`true` : DOCS[docs]}`,
     ),
@@ -668,7 +717,10 @@ export async function listFound(db: Database, me: Me, asked: FoundAsk): Promise<
           count(*) filter (where ${FILES} > 0)::int as "withFiles",
           (select count(distinct m) from tender_found f, unnest(f.molecules) m where ${listed})::int as products,
           (select count(*) from tender_found f where ${VIEW.opportunities} and not (f.molecules && ${`{${leftOut.map((name) => JSON.stringify(name)).join(",")}}`}::text[]))::int as ours,
-          (select count(distinct m) from tender_found f, unnest(f.molecules) m where ${VIEW[view]})::int as "productsAll"
+          (select count(distinct m) from tender_found f, unnest(f.molecules) m where ${VIEW[view]})::int as "productsAll",
+          count(*) filter (where ${TO_SCREEN})::int as "toScreen",
+          (select count(*) from tender_found f where ${VIEW.opportunities}
+            and (f.first_seen_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date)::int as "newToday"
         from tender_found f where ${listed}`,
     ),
     // Our medicines in this tab, most asked for first, for "Our product" and "Exclude products".
@@ -687,9 +739,9 @@ export async function listFound(db: Database, me: Me, asked: FoundAsk): Promise<
     pageSize: size,
     total: docCounts?.[docs] ?? 0,
     rows: found,
-    counts: counts ?? { opportunities: 0, screened: 0, tenders: 0, all: 0 },
+    counts: counts ?? { opportunities: 0, general: 0, screened: 0, tenders: 0, all: 0 },
     docCounts: docCounts ?? { all: 0, with: 0, pickup: 0, none: 0 },
-    stats: stats ?? { listed: 0, ours: 0, products: 0, productsAll: 0, abc: 0, files: 0, withFiles: 0 },
+    stats: stats ?? { listed: 0, ours: 0, products: 0, productsAll: 0, abc: 0, files: 0, withFiles: 0, toScreen: 0, newToday: 0 },
     products,
     types,
     molecules: products.map((one) => one.name).sort((a, b) => a.localeCompare(b)),
@@ -797,6 +849,27 @@ export async function foundDetail(db: Database, me: Me, id: number): Promise<Fou
     prebidOn: dayIn(text("pre_bid")),
     openingOn: dayIn(text("bid_opening")),
   };
+}
+
+/** What Screen All takes: not screened yet, not a tender yet, and not one bought as one lot. */
+const TO_SCREEN = sql`(f.screened_at is null and f.tender_id is null and not ${LOT})`;
+
+/** Screen All (the bidding system's, 26 Nov): every tender the view lists now (all its pages, after the
+ *  tab, search, filters and document chip) that is not screened yet goes onto the screened list, each
+ *  kept with who and when, as one by one. */
+export async function screenAllFound(db: Database, me: Me, asked: FoundAsk): Promise<{ screened: number }> {
+  await mustFind(db, me);
+  const { listed } = foundWhere(asked);
+  return db.transaction(async (tx) => {
+    const done = await rows<{ id: number }>(
+      tx,
+      sql`update tender_found f set screened_at = now(), screened_by = ${me.id}
+        where f.id in (select f.id from tender_found f where ${listed} and ${TO_SCREEN} limit 2000)
+        returning f.id::int as id`,
+    );
+    for (const one of done) await tx.execute(sql`insert into tender_found_event (found_id, what, by_person) values (${one.id}, 'screened', ${me.id})`);
+    return { screened: done.length };
+  });
 }
 
 /** Onto the team's screened list, or off it (kept: who and when). */

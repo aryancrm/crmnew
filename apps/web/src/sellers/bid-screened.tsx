@@ -11,7 +11,7 @@ import { api } from "../api";
 import { Button, CARD, dayLabel, PageHead, PageState, Pill, Problem, peso, Tile, count, useAction } from "../ui";
 import { makeZip } from "../zip";
 
-type Line = { description: string; abcTotal: number | null; toCheck: boolean };
+type Line = { description: string; abcTotal: number | null };
 type Screened = {
   id: number;
   source: "philgeps" | "ps";
@@ -28,6 +28,7 @@ type Screened = {
   screenedBy: string | null;
   tenderId: number | null;
   tenderCode: string | null;
+  toCheck: { product: string; why: string }[];
   files: { id: number; name: string }[];
 };
 
@@ -54,7 +55,7 @@ const manilaTime = (at: string) =>
 const WEEKDAY = (day: string) => new Date(`${day}T00:00:00+08:00`).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", weekday: "short" });
 /** Our molecule lines of a tender: the lines read, else the molecules named on the notice. */
 const linesOf = (one: Screened): Line[] =>
-  one.lines.length ? one.lines : one.molecules.map((name) => ({ description: name, abcTotal: null, toCheck: false }));
+  one.lines.length ? one.lines : one.molecules.map((name) => ({ description: name, abcTotal: null }));
 
 /** The Excel export: one row per line of our molecules, as the old system's Opportunity sheet. */
 function exportExcel(list: Screened[]) {
@@ -353,7 +354,6 @@ export function BidScreenedPage() {
                     <tbody className="divide-y divide-slate-100">
                       {list.map((one) => {
                         const ours = linesOf(one);
-                        const toCheck = one.lines.filter((line) => line.toCheck).length;
                         return (
                           <tr key={one.id} className="align-top">
                             <td className="px-4 py-3">
@@ -361,9 +361,9 @@ export function BidScreenedPage() {
                             </td>
                             <td className="px-3 py-3 font-mono text-[12.5px] text-slate-800">
                               {one.refNo}
-                              {toCheck > 0 && (
-                                <span className="mt-1 block" title="Lines for our molecules where our medicine is not settled yet: pick it in View details">
-                                  <Pill tone="warn">⚠ {count(toCheck)} to check</Pill>
+                              {one.toCheck.length > 0 && (
+                                <span className="mt-1 block" title={one.toCheck.map((c) => `${c.product} (${c.why})`).join(" · ")}>
+                                  <Pill tone="warn">⚠ {count(one.toCheck.length)} to check</Pill>
                                 </span>
                               )}
                               {one.tenderId && (

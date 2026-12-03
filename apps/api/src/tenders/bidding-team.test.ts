@@ -167,12 +167,57 @@ describe("the bidding team's process", () => {
     await db.execute(sql`insert into tender_found (source, ref_no, title, molecules) values ('philgeps', 'NOT-SCR', 'Not screened', '{Letrozole}')`);
     const response = await get("aljean", "/api/bidding/screened");
     expect(response.status).toBe(200);
-    const list = (await response.json()) as { refNo: string; type: string; screenedBy: string; lines: { description: string; abcTotal: number; toCheck: boolean }[] }[];
+    const list = (await response.json()) as { refNo: string; type: string; screenedBy: string; lines: { description: string; abcTotal: number }[]; toCheck: unknown[] }[];
     expect(list.map((one) => one.refNo)).toContain("SCR-1");
     expect(list.map((one) => one.refNo)).not.toContain("NOT-SCR");
     const one = list.find((row) => row.refNo === "SCR-1");
-    expect(one).toMatchObject({ type: "ITB", screenedBy: "Aljean", lines: [{ description: "Letrozole 2.5mg tablet", abcTotal: 1200000, toCheck: true }], files: [] });
+    // Its papers not read yet: nothing to check.
+    expect(one).toMatchObject({ type: "ITB", screenedBy: "Aljean", lines: [{ description: "Letrozole 2.5mg tablet", abcTotal: 1200000 }], toCheck: [], files: [] });
     expect((await get("ryan", "/api/bidding/screened")).status).toBe(403);
+  });
+
+  it("Bid Match as the old one: Filtered and General, LOT, to check, Screen All", async () => {
+    const [doh] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'Department of Health – Central Office'`);
+    const add = async (ref: string, values: { agencyId?: number | null; molecules: string; itemsText?: string }) =>
+      (
+        await rows<{ id: number }>(
+          db,
+          sql`insert into tender_found (source, ref_no, title, agency_name, agency_id, molecules, items_text)
+            values ('ps', ${ref}, ${`BM test ${ref}`}, 'Some hospital', ${values.agencyId ?? null}, ${values.molecules}::text[], ${values.itemsText ?? null})
+            returning id::int as id`,
+        )
+      )[0]?.id as number;
+    const ours = await add("BM-OURS", { molecules: "{Letrozole,Anastrozole}" });
+    await add("BM-LOT", { molecules: "{Letrozole}", itemsText: "Item Description Qty\n1 Lot Drugs and Medicines for CY 2027 1" });
+    await add("BM-HOSPITAL", { agencyId: doh?.id, molecules: "{}" });
+    await add("BM-ELSE", { molecules: "{}" });
+    // Its papers read: Letrozole's line has no quantity; Anastrozole only the notice names.
+    await db.execute(
+      sql`insert into tender_found_line (found_id, position, origin, description, molecules) values (${ours}, 1, 'papers', 'Letrozole 2.5mg tab', '{Letrozole}')`,
+    );
+    type Row = { refNo: string; lot: boolean; toCheck: { product: string; why: string }[] };
+    const list = async (view: string) =>
+      ((await (await get("aljean", `/api/tenders/found?view=${view}&q=BM-&size=100`)).json()) as { rows: Row[]; stats: { toScreen: number } });
+    const filtered = await list("opportunities");
+    expect(filtered.rows.map((one) => one.refNo).sort()).toEqual(["BM-OURS"]);
+    expect(filtered.rows[0]?.toCheck).toEqual([
+      { product: "Letrozole", why: "no Qty" },
+      { product: "Anastrozole", why: "named by the notice only" },
+    ]);
+    const general = await list("general");
+    expect(general.rows.map((one) => one.refNo).sort()).toEqual(["BM-HOSPITAL", "BM-LOT"]);
+    expect(general.rows.find((one) => one.refNo === "BM-LOT")?.lot).toBe(true);
+    // Screen All on General: the hospital's tender only (the lot one is left out).
+    expect(general.stats.toScreen).toBe(1);
+    const done = await post("aljean", "/api/tenders/found/screen-all", { view: "general", q: "BM-" });
+    expect(await done.json()).toEqual({ screened: 1 });
+    const marked = await rows<{ ref: string; by: string; events: number }>(
+      db,
+      sql`select f.ref_no as ref, p.name as by, (select count(*)::int from tender_found_event e where e.found_id = f.id and e.what = 'screened') as events
+        from tender_found f join person p on p.id = f.screened_by where f.ref_no like 'BM-%'`,
+    );
+    expect(marked).toEqual([{ ref: "BM-HOSPITAL", by: "Aljean", events: 1 }]);
+    expect((await post("ryan", "/api/tenders/found/screen-all", { view: "general" })).status).toBe(403);
   });
 
   it("the old list loads once: each hospital with its person, made when missing, a listed one left", async () => {

@@ -4,7 +4,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
-import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenFound, takeFound, takeScreened } from "./finder";
+import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenAllFound, screenFound, takeFound, takeScreened } from "./finder";
 import { fetchNow } from "./fetch-now";
 import { addBidHospital, bidHospitals, designateHospital } from "./hospitals";
 import { bidProducts } from "./products";
@@ -94,6 +94,11 @@ export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
     c.json(await listFound(db, c.get("me"), c.req.query())),
   );
   app.get("/api/tenders/found/count", async (c) => c.json(await foundCount(db, c.get("me"))));
+  // Screen All: every tender listed now (the same view, search and filters as the list) not screened yet.
+  app.post("/api/tenders/found/screen-all", async (c) => {
+    const ask = z.record(z.string(), z.string().max(4000).nullish());
+    return c.json(await screenAllFound(db, c.get("me"), await readBody(c, ask)));
+  });
   // A paper of a notice, as the robot got it from PhilGEPS: downloaded, never run in the page.
   app.get("/api/tenders/found/files/:id", async (c) => {
     const file = await foundFile(db, c.get("me"), idParam(c));
