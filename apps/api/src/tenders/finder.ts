@@ -547,14 +547,14 @@ export async function robotKnown(db: Database, source: "philgeps" | "ps", refs: 
 /** The seats that have the finder: the ones that record tenders (the bidding line, the mentor
  *  above it, the CEO, the Admin, a government bidding coachee). */
 export const finds = recordsTenders;
-async function mustFind(db: Database, me: Me): Promise<void> {
+export async function mustFind(db: Database, me: Me): Promise<void> {
   if (!(await finds(db, me))) throw new Refusal(403, "not_allowed", "The tender finder is the bidding team's.");
 }
 
 /** A found tender's type as the bidding system shows it (its tenderType.js): on PhilGEPS the short form at
  *  the end of the notice type ("Invitation to Bid (ITB)" → ITB), on PS-PhilGEPS from the mode
  *  (competitive/public bidding → ITB, small value/shopping → RFQ, negotiated → Negotiated), else as written. */
-const TYPE = sql`(case when f.source = 'ps' then (case
+export const TYPE = sql`(case when f.source = 'ps' then (case
       when f.procurement_mode ~* 'public bidding|competitive bidding' then 'ITB'
       when f.procurement_mode ~* 'small value|shopping' then 'RFQ'
       when f.procurement_mode ~* 'negotiated' then 'Negotiated'

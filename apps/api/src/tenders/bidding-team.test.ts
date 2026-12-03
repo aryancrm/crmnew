@@ -153,6 +153,28 @@ describe("the bidding team's process", () => {
     expect((await get("ryan", "/api/bidding/products")).status).toBe(403);
   });
 
+  it("screened tenders: every one screened, with its lines for our molecules, who added it and when", async () => {
+    const [found] = await rows<{ id: number }>(
+      db,
+      sql`insert into tender_found (source, ref_no, title, agency_name, procurement_mode, abc, published_on, molecules, screened_at, screened_by)
+        values ('ps', 'SCR-1', 'Supply of oncology drugs', 'DR JOSE FABELLA MEMORIAL HOSPITAL', 'Public Bidding', 50000000, '2026-12-03', '{Letrozole}', now(), ${await idOf("aljean")})
+        returning id::int as id`,
+    );
+    await db.execute(
+      sql`insert into tender_found_line (found_id, position, origin, description, abc_total, molecules)
+        values (${found?.id}, 1, 'notice', 'Letrozole 2.5mg tablet', 1200000, '{Letrozole}'), (${found?.id}, 2, 'notice', 'Gauze pads', 5000, '{}')`,
+    );
+    await db.execute(sql`insert into tender_found (source, ref_no, title, molecules) values ('philgeps', 'NOT-SCR', 'Not screened', '{Letrozole}')`);
+    const response = await get("aljean", "/api/bidding/screened");
+    expect(response.status).toBe(200);
+    const list = (await response.json()) as { refNo: string; type: string; screenedBy: string; lines: { description: string; abcTotal: number; toCheck: boolean }[] }[];
+    expect(list.map((one) => one.refNo)).toContain("SCR-1");
+    expect(list.map((one) => one.refNo)).not.toContain("NOT-SCR");
+    const one = list.find((row) => row.refNo === "SCR-1");
+    expect(one).toMatchObject({ type: "ITB", screenedBy: "Aljean", lines: [{ description: "Letrozole 2.5mg tablet", abcTotal: 1200000, toCheck: true }] });
+    expect((await get("ryan", "/api/bidding/screened")).status).toBe(403);
+  });
+
   it("the old list loads once: each hospital with its person, made when missing, a listed one left", async () => {
     const lines: string[] = [];
     const list = [

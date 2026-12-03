@@ -2026,7 +2026,7 @@ const aljeanBidding: Space = {
     { title: "Tenders", items: [{ to: "/tenders/finder", label: "Bid Match", icon: LayoutGrid }] },
     {
       title: "Screening & Matching",
-      items: [{ to: "/tenders/finder?view=screened", label: "Screened Tenders", icon: CheckCheck }],
+      items: [{ to: "/bidding/screened", label: "Screened Tenders", icon: CheckCheck }],
     },
     {
       title: "Catalog Management",
