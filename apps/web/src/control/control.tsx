@@ -2,9 +2,27 @@
 // its own data. Only for the people who run Bishnoi One, on logins of their own (a short ID and their
 // password; no phone code, Aryan 26 Nov); no company's people or data are here.
 
+import "@fontsource-variable/inter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Copy, KeyRound, LogOut, Pause, Pencil, Play, Plus, ShieldCheck } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import {
+  ArrowRight,
+  Building2,
+  CircleAlert,
+  Copy,
+  Eye,
+  EyeOff,
+  History,
+  KeyRound,
+  LoaderCircle,
+  Lock,
+  LogOut,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  ShieldCheck,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { api } from "../api";
 import { Button, Card, Dialog, Field, PageHead, Pill, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
@@ -46,6 +64,9 @@ const when = (iso: string) =>
 
 export default function ControlApp() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: () => api<{ me: PanelMe | null; setup: boolean }>("/api/control/me") });
+  // Signed out: the sign-in (or the first setup) on its own full page, as the company sign-in is.
+  if (me.data && !me.data.me)
+    return <Gate>{me.data.setup ? <Setup /> : <SignIn />}</Gate>;
   return (
     <div className="min-h-dvh bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -67,12 +88,8 @@ export default function ControlApp() {
           <div className="h-40 animate-pulse rounded-2xl bg-white" />
         ) : me.isError ? (
           <Problem message="The control panel can't be reached. Try again in a minute." />
-        ) : me.data.me ? (
-          <Companies />
-        ) : me.data.setup ? (
-          <Setup />
         ) : (
-          <SignIn />
+          <Companies />
         )}
       </main>
     </div>
@@ -100,15 +117,146 @@ function SignOut({ me }: { me: PanelMe }) {
   );
 }
 
-function Narrow({ title, sub, children }: { title: string; sub: ReactNode; children: ReactNode }) {
+/** The signed-out page (3 Dec 2026): the company sign-in's language (Inter, round fields, the
+ *  orange action) on a split screen, but with a dark panel, so nobody mistakes this restricted
+ *  platform door for their company's sign-in. Phones: a short dark band on top, the form below. */
+function Gate({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-md">
-      <Card className="p-6">
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-        <p className="mt-1 mb-5 text-sm text-slate-500">{sub}</p>
-        {children}
-      </Card>
+    <main className="flex min-h-dvh flex-col bg-white font-[Inter_Variable,Inter,sans-serif] text-[#1f2733] selection:bg-[#f36b21]/20 lg:flex-row">
+      <aside className="relative isolate flex shrink-0 flex-col overflow-hidden bg-[#141a24] px-6 py-5 text-white lg:w-[44%] lg:px-12 lg:py-10">
+        {/* One warm light from the corner: the brand's orange, low, behind the words. */}
+        <div aria-hidden="true" className="pointer-events-none absolute -top-48 -left-40 -z-10 size-[36rem] rounded-full bg-[#f36b21] opacity-[0.16] blur-[140px]" />
+        <div className="flex items-center gap-2.5">
+          <img src="/brand/bishnoi-one-mark.png" alt="" className="size-8 brightness-0 invert" />
+          <span className="text-[17px] font-semibold tracking-[-0.03em]">Bishnoi One</span>
+          <span className="ml-1 rounded-full border border-white/15 px-2.5 py-0.5 text-[12px] font-medium text-[#c9cfda]">Control panel</span>
+        </div>
+        <div className="hidden flex-1 flex-col justify-center lg:flex">
+          <h2 className="max-w-[16ch] text-[clamp(32px,3.2vw,44px)] leading-[1.08] font-semibold tracking-[-0.035em] text-balance">
+            The companies on Bishnoi One, in one place.
+          </h2>
+          <p className="mt-4 max-w-[42ch] text-[15px] leading-relaxed text-[#aab2c0]">
+            For the platform team only. Each company's people and data stay in its own database and never show here.
+          </p>
+          <ul className="mt-10 grid max-w-[42ch] gap-3.5 text-[14px] text-[#c9cfda]">
+            <li className="flex items-start gap-3">
+              <Lock className="mt-0.5 size-4 shrink-0 text-[#f7a072]" aria-hidden="true" /> Restricted to platform administrators
+            </li>
+            <li className="flex items-start gap-3">
+              <History className="mt-0.5 size-4 shrink-0 text-[#f7a072]" aria-hidden="true" /> Every sign-in and change is recorded
+            </li>
+            <li className="flex items-start gap-3">
+              <Building2 className="mt-0.5 size-4 shrink-0 text-[#f7a072]" aria-hidden="true" /> Add, change, pause and resume companies
+            </li>
+          </ul>
+        </div>
+        <a
+          href="/login"
+          className="hidden min-h-11 items-center gap-1.5 self-start text-[13px] text-[#aab2c0] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f36b21] lg:inline-flex"
+        >
+          Looking for your company's sign-in? <span className="font-semibold text-white">Go there</span>
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </a>
+      </aside>
+      <section className="flex flex-1 justify-center px-6 pt-10 pb-12 lg:items-center lg:py-10">
+        <div className="w-full max-w-[22rem]">{children}</div>
+      </section>
+    </main>
+  );
+}
+
+const FIELD =
+  "h-11 w-full rounded-full border border-[#d5d9e1] bg-white px-5 text-[14px] text-[#1f2733] caret-[#f36b21] outline-none transition-[border-color,outline-color] placeholder:text-[#6b7380] hover:border-[#b9bfcb] focus:border-[#f36b21] focus:outline-solid! focus:outline-2! focus:outline-offset-2! focus:outline-[#f36b21]! disabled:bg-[#f6f7f9] aria-[invalid=true]:border-rose-500 aria-[invalid=true]:focus:outline-rose-500!";
+const PRIMARY =
+  "mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#f36b21] text-[14px] font-semibold text-white transition-colors hover:bg-[#e05a12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21] disabled:cursor-wait disabled:opacity-70";
+
+/** One labelled field; its error sits right under it (proximity). */
+function GateField({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  children: (props: { id: string; "aria-invalid"?: true; "aria-describedby"?: string }) => ReactNode;
+}) {
+  const id = useId();
+  const described = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-[12.5px] font-semibold text-[#1f2733]">
+        {label}
+      </label>
+      {children({ id, "aria-invalid": error ? true : undefined, "aria-describedby": described })}
+      {hint && !error && (
+        <p id={`${id}-hint`} className="text-[12.5px] text-[#5b6472]">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="flex items-start gap-1.5 text-[13px] text-rose-700">
+          <CircleAlert className="mt-px size-4 shrink-0" aria-hidden="true" /> {error}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** A password field with show/hide and the Caps Lock warning, as on the company sign-in. */
+function PasswordInput({
+  value,
+  onChange,
+  autoComplete,
+  disabled,
+  field,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: "current-password" | "new-password";
+  disabled: boolean;
+  field: { id: string; "aria-invalid"?: true; "aria-describedby"?: string };
+}) {
+  const [shown, setShown] = useState(false);
+  const [caps, setCaps] = useState(false);
+  return (
+    <>
+      <div className="relative">
+        <input
+          {...field}
+          type={shown ? "text" : "password"}
+          autoComplete={autoComplete}
+          required
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyUp={(event) => setCaps(event.getModifierState("CapsLock"))}
+          onBlur={() => setCaps(false)}
+          className={`${FIELD} pr-12`}
+        />
+        <button
+          type="button"
+          onClick={() => setShown(!shown)}
+          aria-label={shown ? "Hide password" : "Show password"}
+          aria-pressed={shown}
+          title={shown ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-1.5 grid w-10 place-items-center rounded-full text-[#6b7380] hover:text-[#1f2733] focus-visible:outline-2 focus-visible:outline-[#f36b21]"
+        >
+          {shown ? <EyeOff className="size-[18px]" aria-hidden="true" /> : <Eye className="size-[18px]" aria-hidden="true" />}
+        </button>
+      </div>
+      {caps && <p className="text-[13px] text-[#8a4b00]">Caps Lock is on.</p>}
+    </>
+  );
+}
+
+function GateHead({ title, sub }: { title: string; sub: ReactNode }) {
+  return (
+    <>
+      <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-balance text-[#1f2733]">{title}</h1>
+      <p className="mt-1.5 text-[14px] leading-relaxed text-[#5b6472]">{sub}</p>
+    </>
   );
 }
 
@@ -116,7 +264,6 @@ function SignIn() {
   const client = useQueryClient();
   const action = useAction();
   const [form, setForm] = useState({ loginId: "", password: "" });
-  const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
@@ -124,21 +271,53 @@ function SignIn() {
       client.setQueryData(ME_KEY, { me: done.me, setup: false });
     });
   }
+  // A refusal about neither field (wrong login, too many tries) shows under the password.
+  const passwordError = action.at("password") ?? action.general(["loginId", "password"]);
   return (
-    <Narrow title="Sign in" sub="Your control panel login ID and password.">
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field label="Login ID" error={action.at("loginId")}>
-          {(props) => <input {...props} className="field" autoComplete="username" value={form.loginId} onChange={set("loginId")} />}
-        </Field>
-        <Field label="Password" error={action.at("password")}>
-          {(props) => <input {...props} className="field" type="password" autoComplete="current-password" value={form.password} onChange={set("password")} />}
-        </Field>
-        <Problem message={action.general(["loginId", "password"])} />
-        <Button type="submit" variant="primary" disabled={action.busy}>
-          Sign in
-        </Button>
+    <>
+      <GateHead title="Sign in to the control panel" sub="Use your control panel login ID, not your company email." />
+      <form onSubmit={submit} className="mt-6 grid gap-3.5" aria-busy={action.busy}>
+        <GateField label="Login ID" error={action.at("loginId")}>
+          {(props) => (
+            <input
+              {...props}
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              autoFocus
+              disabled={action.busy}
+              placeholder="Your control panel login ID"
+              value={form.loginId}
+              onChange={(event) => setForm({ ...form, loginId: event.target.value })}
+              className={FIELD}
+            />
+          )}
+        </GateField>
+        <GateField label="Password" error={passwordError}>
+          {(props) => (
+            <PasswordInput
+              field={props}
+              autoComplete="current-password"
+              disabled={action.busy}
+              value={form.password}
+              onChange={(password) => setForm({ ...form, password })}
+            />
+          )}
+        </GateField>
+        <button type="submit" disabled={action.busy} className={PRIMARY}>
+          {action.busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+          {action.busy ? "Signing in…" : "Sign in"}
+        </button>
       </form>
-    </Narrow>
+      <p className="mt-5 border-t border-[#eceef3] pt-3 text-[12.5px] text-[#5b6472]">
+        Forgot your password? Ask another platform administrator for a one-time password.
+      </p>
+      <a href="/login" className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c] lg:hidden">
+        Company sign-in <ArrowRight className="size-3.5" aria-hidden="true" />
+      </a>
+    </>
   );
 }
 
@@ -163,32 +342,50 @@ function Setup() {
   }
 
   return (
-    <Narrow
-      title="Set up the control panel"
-      sub="Nobody can sign in here yet. The setup key is in the server's log (the API's logs on the server). It works once."
-    >
-      <form onSubmit={start} className="flex flex-col gap-3">
-        <Field label="Setup key from the server's log" error={action.at("key")}>
-          {(props) => <input {...props} className="field font-mono" autoComplete="off" value={form.key} onChange={set("key")} />}
-        </Field>
-        <Field label="Your login ID (short, not an email)" error={action.at("loginId")}>
-          {(props) => <input {...props} className="field" autoComplete="username" value={form.loginId} onChange={set("loginId")} />}
-        </Field>
-        <Field label="Your name" error={action.at("name")}>
-          {(props) => <input {...props} className="field" value={form.name} onChange={set("name")} />}
-        </Field>
-        <Field label="Your password (at least 8 characters)" error={action.at("password")}>
-          {(props) => <input {...props} className="field" type="password" autoComplete="new-password" value={form.password} onChange={set("password")} />}
-        </Field>
-        <Field label="The password again" error={mismatch ? "The two passwords aren't the same." : undefined}>
-          {(props) => <input {...props} className="field" type="password" autoComplete="new-password" value={form.again} onChange={set("again")} />}
-        </Field>
-        <Problem message={action.general(["key", "loginId", "name", "password"])} />
-        <Button type="submit" variant="primary" disabled={action.busy}>
-          Make my login and sign in
-        </Button>
+    <>
+      <GateHead
+        title="Set up the control panel"
+        sub="Nobody can sign in here yet. Make the first platform administrator's login with the one-time setup key."
+      />
+      <form onSubmit={start} className="mt-6 grid gap-3.5" aria-busy={action.busy}>
+        <GateField label="Setup key" hint="It's in the API's log on the server. It works once." error={action.at("key")}>
+          {(props) => (
+            <input {...props} required autoFocus disabled={action.busy} className={`${FIELD} font-mono`} autoComplete="off" spellCheck={false} value={form.key} onChange={set("key")} />
+          )}
+        </GateField>
+        <GateField label="Your name" error={action.at("name")}>
+          {(props) => <input {...props} required disabled={action.busy} className={FIELD} autoComplete="name" value={form.name} onChange={set("name")} />}
+        </GateField>
+        <GateField label="Login ID" hint="Short, not an email." error={action.at("loginId")}>
+          {(props) => (
+            <input {...props} required disabled={action.busy} className={FIELD} autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.loginId} onChange={set("loginId")} />
+          )}
+        </GateField>
+        <GateField label="Password" hint="At least 8 characters." error={action.at("password")}>
+          {(props) => (
+            <PasswordInput field={props} autoComplete="new-password" disabled={action.busy} value={form.password} onChange={(password) => setForm({ ...form, password })} />
+          )}
+        </GateField>
+        <GateField label="Password again" error={mismatch ? "The two passwords aren't the same." : action.general(["key", "loginId", "name", "password"])}>
+          {(props) => (
+            <PasswordInput
+              field={props}
+              autoComplete="new-password"
+              disabled={action.busy}
+              value={form.again}
+              onChange={(again) => {
+                setForm({ ...form, again });
+                setMismatch(false);
+              }}
+            />
+          )}
+        </GateField>
+        <button type="submit" disabled={action.busy} className={PRIMARY}>
+          {action.busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+          {action.busy ? "Setting up…" : "Make my login and sign in"}
+        </button>
       </form>
-    </Narrow>
+    </>
   );
 }
 
