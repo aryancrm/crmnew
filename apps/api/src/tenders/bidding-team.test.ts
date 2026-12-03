@@ -9,7 +9,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
 import type { Tender } from "../types";
-import { seedBidding } from "./seed";
+import { seedBidding, seedBiddingTeam } from "./seed";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -26,8 +26,10 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   expect(await seedBidding(db, PASSWORD)).toBe(true);
+  expect(await seedBiddingTeam(db, PASSWORD)).toBe(true);
+  expect(await seedBiddingTeam(db, PASSWORD)).toBe(false);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["jimmy", "hazel", "arron", "ryan"]) {
+  for (const name of ["jimmy", "hazel", "arron", "ryan", "aljean", "angel"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -38,6 +40,28 @@ beforeAll(async () => {
 });
 
 describe("the bidding team's process", () => {
+  it("demo Aljean (Sales Admin) and Angel (coordinator) open the Bidding app", async () => {
+    for (const name of ["aljean", "angel"]) {
+      const response = await app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: `${name}@2mg.test`, password: PASSWORD, workspace: "bidding" }),
+      });
+      expect(response.status, name).toBe(200);
+    }
+  });
+
+  it("Aljean hands a tender out and keeps the designated hospitals", async () => {
+    const [hospital] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'Department of Health – Central Office'`);
+    expect((await post("aljean", `/api/bidding/hospitals/${hospital?.id}`, { personId: await idOf("angel") })).status).toBe(200);
+    const made = await post("aljean", "/api/tenders", { agencyId: hospital?.id, title: "Carboplatin vials", mode: "small_value", abc: 5000000 });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const { id } = (await made.json()) as { id: number };
+    const tender = ((await (await get("aljean", `/api/tenders/${id}`)).json()) as { tender: Tender }).tender;
+    expect(tender.ownerId).toBe(await idOf("angel"));
+    expect((await post("aljean", `/api/tenders/${id}/hand`, { personId: await idOf("hazel") })).status).toBe(200);
+  });
+
   it("Jimmy keeps the designated hospitals; a coordinator only reads them; no one outside the team", async () => {
     const [hospital] = await rows<{ id: number }>(db, sql`select id::int as id from customer where name = 'East Avenue Medical Center'`);
     const hazel = await idOf("hazel");

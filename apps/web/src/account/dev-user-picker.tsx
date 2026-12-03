@@ -36,6 +36,7 @@ const PEOPLE: [Role, string, string][] = [
   ["team_lead", "Lara", "Sales Coach, MD Telesales"],
   ["team_lead", "Jess", "B2B Sales Coach"],
   ["team_lead", "Jimmy", "Government Bidding Admin"],
+  ["management", "Aljean", "Sales Admin, Government Bidding"],
   ["medrep", "Ryan", "Hospital CHC · Field"],
   ["medrep", "Mia", "Hospital CHC · Field"],
   ["medrep", "Carlo", "Hospital CHC, Mindanao · Field"],
@@ -47,6 +48,7 @@ const PEOPLE: [Role, string, string][] = [
   ["medrep", "Flor", "NBD · Office"],
   ["medrep", "Annie", "CLIDP Sales Coach · Office"],
   ["medrep", "Hazel", "Government Bidding · Office"],
+  ["medrep", "Angel", "Government Bidding · Office"],
   ["medrep", "Arron", "Government Bidding, Customer Happiness · Office"],
   ["medrep", "Rey", "Hospital, Government Account · Field"],
   // In the demo company only (pnpm dev:demo-api, 26 Nov): the chart has no MedRep under Malou.
