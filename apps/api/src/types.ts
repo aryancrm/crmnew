@@ -1399,6 +1399,8 @@ export type OrderUsual = {
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
    *  PCSO"); his own plain order starts on cash on delivery, not on those terms (29 Nov). null otherwise. */
   letter: string | null;
+  /** Their senior citizen's or PWD's ID from their last such order (its code in `from`), or null. */
+  relief: { kind: "senior" | "pwd"; idNo: string; name: string; from: string } | null;
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */

@@ -2415,6 +2415,19 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         and o.status not in ('draft', 'cancelled') and o.created_at > now() - interval '180 days'
       group by o.payment_term order by count(*) desc, max(o.created_at) desc limit 4`,
   );
+  // The senior citizen's or PWD's ID on their last such order (4 Dec, the team's feedback: "so that we
+  // won't ask an existing client their ID every time they order"): the form fills it again. Read
+  // only where the order itself may be seen, as the ID number is on it.
+  const [relief] = customerId
+    ? await rows<{ kind: "senior" | "pwd"; idNo: string; name: string | null; code: string }>(
+        db,
+        sql`${team(me)} select o.relief_kind as kind, o.relief_id_no as "idNo", o.relief_name as name, o.code
+          from sales_order o
+          where o.customer_id = ${customerId} and o.relief_kind is not null and coalesce(o.relief_id_no, '') <> ''
+            and o.status not in ('draft', 'cancelled') and ${seen(me)}
+          order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1`,
+      )
+    : [];
   // Read only by someone who may see the customer (anyone else: nothing to say).
   const letter = customerId
     ? await customerDetail(db, me, customerId).then(
@@ -2436,6 +2449,7 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
       : null,
     myTerms: mine.map((row) => row.term),
     letter,
+    relief: relief ? { kind: relief.kind, idNo: relief.idNo, name: relief.name ?? "", from: relief.code } : null,
   };
 }
 
