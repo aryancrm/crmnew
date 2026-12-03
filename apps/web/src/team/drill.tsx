@@ -622,9 +622,10 @@ export function ChannelWork({
         </>
       );
     case "BID":
-      // The Bidding Admin's own Team leads Home has no bidding (3 Dec 2026): his bidding desk is the
-      // Bidding app's Home. A head above the line still sees its counts and the bid report.
-      if (me.role === "team_lead") return null;
+      // The Bidding Admin's Team leads Home (3 Dec 2026): how the bids went (won, lost, awaiting, our
+      // price against the winner's, the value won); the day's bidding desk is the Bidding app's Home.
+      // A head above the line sees the counts too.
+      if (me.role === "team_lead") return <BidReportCard unit={unit} />;
       return (
         <>
           <BiddingCard unit={unit} />
