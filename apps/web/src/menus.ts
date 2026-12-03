@@ -1984,6 +1984,9 @@ export const biddingSpace = (me: Me): Space => {
   // Aljean alone looks for the tenders, Jimmy as her back-up (the bidding team, 3 Dec 2026); the
   // coordinators work the bids handed to them.
   const finds = me.role !== "medrep";
+  // Aljean (the Sales Admin, at the Management desk) has her old system's sidebar (the bidding
+  // team, 3 Dec 2026: "this is what she should look like only").
+  if (me.role === "management") return aljeanBidding;
   return {
   key: "bidding",
   label: "Bidding",
@@ -2008,6 +2011,40 @@ export const biddingSpace = (me: Me): Space => {
     },
   ],
   };
+};
+
+/** Aljean's Bidding menu: her old bidding system's sidebar, its groups and names, each link on the
+ *  CRM's page that does it (the bidding team, 3 Dec 2026). No Messages, no Home: the old system had
+ *  neither. Its My Opportunities, Award Notices, Abstract of Bids and Report Log have no page here
+ *  yet (docs/PLAN.md 24): they come in when they are built. */
+const aljeanBidding: Space = {
+  key: "bidding",
+  label: "Bidding",
+  icon: Gavel,
+  tone: "bg-orange-600 text-white",
+  groups: [
+    { title: "Tenders", items: [{ to: "/tenders/finder", label: "Bid Match", icon: LayoutGrid }] },
+    {
+      title: "Screening & Matching",
+      items: [{ to: "/tenders/finder?view=screened", label: "Screened Tenders", icon: CheckCheck }],
+    },
+    {
+      title: "Catalog Management",
+      items: [
+        // Our medicines are the product list the robot looks for; our hospitals the hospital list.
+        { to: "/medicines", label: "Product List", icon: Pill },
+        { to: "/hospitals", label: "Hospital List", icon: Building2 },
+        { to: "/bidding/hospitals", label: "Assigned Persons", icon: UserCheck },
+      ],
+    },
+    {
+      title: "History & Logs",
+      items: [
+        { to: "/tenders/finder?view=all&source=philgeps", label: "PhilGEPS History", icon: ScrollText },
+        { to: "/tenders/finder?view=all&source=ps", label: "PS-PhilGEPS History", icon: ScrollText },
+      ],
+    },
+  ],
 };
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
