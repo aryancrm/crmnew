@@ -7,6 +7,7 @@ import { type Env, idParam, readBody } from "../http";
 import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenFound, takeFound, takeScreened } from "./finder";
 import { fetchNow } from "./fetch-now";
 import { addBidHospital, bidHospitals, designateHospital } from "./hospitals";
+import { bidProducts } from "./products";
 import { laptopCode, laptopFile, laptopStep } from "./laptop-login";
 import { foundFile, keepPaper, noteRobotLogin, paperForRobot, papersKept, papersWanted, robotLoginState, robotLogins, robotProducts, screenedMarks, tryLoginAgain } from "./papers";
 import { robotCaller } from "./robot-caller";
@@ -56,6 +57,8 @@ export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
     await designateHospital(db, c.get("me"), idParam(c), input.personId, input.otherNames);
     return c.json({ ok: true });
   });
+  // The bidding team's product list (3 Dec 2026): the medicines the tenders are screened against.
+  app.get("/api/bidding/products", async (c) => c.json(await bidProducts(db, c.get("me"))));
   // A tender handed to another of the team (routing, or a lead stepping in as backup).
   app.post("/api/tenders/:id/hand", async (c) => {
     const input = await readBody(c, z.object({ personId: z.number().int().positive() }));

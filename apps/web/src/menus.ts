@@ -2031,8 +2031,9 @@ const aljeanBidding: Space = {
     {
       title: "Catalog Management",
       items: [
-        // Our medicines are the product list the robot looks for; our hospitals the hospital list.
-        { to: "/medicines", label: "Product List", icon: Pill },
+        // The medicines the robot looks for (generic, brand, dosage, stock); our hospitals the
+        // hospital list.
+        { to: "/bidding/products", label: "Product List", icon: Pill },
         { to: "/hospitals", label: "Hospital List", icon: Building2 },
         { to: "/bidding/hospitals", label: "Assigned Persons", icon: UserCheck },
       ],

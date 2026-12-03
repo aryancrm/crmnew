@@ -83,7 +83,7 @@ describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
   });
 
   it("keeps the same menu on the pages it opens", () => {
-    for (const page of ["/medicines", "/hospitals", "/bidding/hospitals", "/tenders/12"])
+    for (const page of ["/bidding/products", "/hospitals", "/bidding/hospitals", "/tenders/12"])
       expect(spaceFor(aljean, page).groups[0]?.items[0]?.label).toBe("Bid Match");
   });
 

@@ -123,6 +123,28 @@ describe("the bidding team's process", () => {
     expect(list.backups.map((b) => b.name)).toEqual(expect.arrayContaining(["Aljean", "Jimmy"]));
   });
 
+  it("the product list: the medicines the robot looks for, by generic, brand and dosage, with their stock", async () => {
+    await db.execute(
+      sql`insert into medicine (name, generic, strength, brand) values ('Zytiga 250 mg', 'Abiraterone acetate', '250 mg', 'Zytiga'), ('Plain gauze', null, null, null)`,
+    );
+    const response = await get("aljean", "/api/bidding/products");
+    expect(response.status).toBe(200);
+    const list = (await response.json()) as { id: number; generic: string; brand: string; dosage: string | null; stock: number }[];
+    expect(list).toContainEqual(expect.objectContaining({ generic: "Abiraterone acetate", brand: "Zytiga", dosage: "250 mg", stock: 0 }));
+    expect(list.some((one) => one.brand === "Plain gauze")).toBe(false);
+    const robot = await (await import("./papers")).robotProducts(db);
+    expect(list.map((one) => one.id).sort((a, b) => a - b)).toEqual(robot.map((one) => one.id).sort((a, b) => a - b));
+    const [first] = list;
+    const [live] = await rows<{ stock: number }>(
+      db,
+      sql`select coalesce(sum(s.qty), 0)::int as stock from stock s join batch b on b.id = s.batch_id
+        where b.medicine_id = ${first?.id} and b.expires_on >= (now() at time zone 'Asia/Manila')::date`,
+    );
+    expect(first?.stock).toBe(live?.stock);
+    expect((await get("angel", "/api/bidding/products")).status).toBe(200);
+    expect((await get("ryan", "/api/bidding/products")).status).toBe(403);
+  });
+
   it("the old list loads once: each hospital with its person, made when missing, a listed one left", async () => {
     const lines: string[] = [];
     const list = [
