@@ -23,7 +23,7 @@ import { HospitalsCard } from "../sellers/hospitals";
 import { TelesalesTeamCard } from "../sellers/telesales-team";
 import { MtHome } from "../sellers/mt";
 import { BidReportCard } from "../sellers/bid-report";
-import { BiddingCard, BiddingHome } from "../sellers/tenders";
+import { BiddingCard } from "../sellers/tenders";
 import { TeamAccountsCard } from "./accounts-card";
 import { DistrictNow } from "./district";
 import { divisionOf } from "./hierarchy";
@@ -622,11 +622,12 @@ export function ChannelWork({
         </>
       );
     case "BID":
-      // The desk's counts (the Bidding Admin's whole desk), then the bid report: every price read,
-      // won or lost and why, what is coming up.
+      // The Bidding Admin's own Team leads Home has no bidding (3 Dec 2026): his bidding desk is the
+      // Bidding app's Home. A head above the line still sees its counts and the bid report.
+      if (me.role === "team_lead") return null;
       return (
         <>
-          {me.role === "team_lead" ? <BiddingHome /> : <BiddingCard unit={unit} />}
+          <BiddingCard unit={unit} />
           <BidReportCard unit={unit} />
         </>
       );

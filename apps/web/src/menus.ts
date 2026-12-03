@@ -1272,24 +1272,15 @@ function ownDesk(me: Me): Space {
           icon: Users,
           cta: newOrder,
         };
-      // The Government Bidding Admin: approves bid prices, keeps the company's papers, the team's tenders.
+      // The Government Bidding Admin as a team lead: his team, its orders and money. The tenders
+      // (approving prices, the finder, the bid report, the papers, finishing the bids) are all in the
+      // Bidding app (the bidding team, 3 Dec 2026: "revert what Jimmy sees in Team leads to the
+      // original view", no bidding at all).
       if (me.role === "team_lead" && me.channel?.code === "BID")
         return {
           cta: newOrder,
           ...desk([
             home,
-            // Found, bid, how they went, the company's papers: one folder, as the coachees have it.
-            folder(
-              "Tenders",
-              FileText,
-              [
-                { to: "/tenders", label: "Tenders", icon: FileText },
-                { to: "/tenders/finder", label: "Tender finder", icon: Search },
-                { to: "/tenders/report", label: "Bid report", icon: FileText },
-                { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
-              ],
-              "Tenders",
-            ),
             ordersLink("Team orders"),
             { to: "/collections", label: "Collections", icon: HandCoins },
             folder(
