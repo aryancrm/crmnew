@@ -36,7 +36,7 @@ export function AskUpBox({ data }: { data: OrderDetail }) {
   const up = data.askUp;
   if (!data.asks.length && !(up && (up.teamLead || up.mentor))) return null;
   return (
-    <section className="rounded-2xl border border-violet-200 bg-violet-50/50 px-4 py-3 shadow-sm">
+    <section className="rounded-2xl border border-violet-200 bg-violet-50/50 px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <MessageCircleQuestion className="size-4 text-violet-700" aria-hidden="true" />
         <span className="text-[13px] font-semibold text-slate-900">Ask up the line</span>

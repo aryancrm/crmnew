@@ -19,9 +19,8 @@ function Lines({ lines, empty, emptySub }: { lines: DecisionLine[]; empty: strin
       {lines.map((line) => (
         <li key={line.key}>
           <Link to={line.to} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
-            <span
-              className={`grid min-w-8 place-items-center rounded-full px-2 py-0.5 text-sm font-bold tabular-nums ${line.kind === "orders" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900"}`}
-            >
+            {/* A filled blue circle, the number white and centred (Aryan, 28 Nov); a long number widens it. */}
+            <span className="grid h-7 min-w-7 shrink-0 place-items-center rounded-full bg-[#1d9fda] px-1.5 text-[13px] leading-none font-bold text-white tabular-nums">
               {line.count}
             </span>
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{line.label}</span>
@@ -43,9 +42,9 @@ export function DecisionsPage() {
   if (!query.data) return <PageState query={query} what="what waits on you" />;
   const data = query.data;
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">To decide</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">To decide</h1>
         <p className="mt-1 text-[13px] text-slate-500">
           {data.total ? `${data.total} waiting on you` : "Nothing waits on you"} · from every desk you work on; press a line to open it
         </p>

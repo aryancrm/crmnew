@@ -318,6 +318,11 @@ describe("an order's type, picked first (Aryan, 19 Nov)", () => {
     detail = await order("ryan", senior.body.id);
     expect(detail.paperList.find((row) => row.kind === "senior_id")?.needed).toBe(true);
     expect(detail.paperList.some((row) => row.kind === "po")).toBe(false);
+    // Her next order starts with her ID (4 Dec, the team's feedback: an existing client isn't asked
+    // for it every time); someone who can't see her orders reads nothing of it.
+    const usual = await read<OrderUsual>("ryan", `/api/orders/usual?customerId=${patient}`);
+    expect(usual.relief).toMatchObject({ kind: "senior", idNo: "OSCA-5512", name: "Rosa Lim", from: detail.order.code });
+    expect((await read<OrderUsual>("jane", `/api/orders/usual?customerId=${patient}`)).relief).toBeNull();
   });
 });
 

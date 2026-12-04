@@ -47,7 +47,7 @@ export function MoneyCard({
   const free = data.items.filter((item) => item.free).length;
   const row = "flex items-baseline justify-between gap-3";
   return (
-    <section aria-label="Money" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section aria-label="Money" className="rounded-2xl border border-slate-200 bg-white">
       <h2 className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5 text-sm font-semibold text-ink">
         Money
         {lines && (
@@ -194,7 +194,7 @@ export function Activity({ data }: { data: OrderDetail }) {
   const events = [...data.events].reverse();
   const latest = events[0];
   return (
-    <section aria-label="Timeline" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section aria-label="Timeline" className="rounded-2xl border border-slate-200 bg-white">
       <h2 className="text-sm">
         <button
           type="button"

@@ -39,11 +39,13 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { useMe } from "../auth";
 import { RxRoute, useRxDay } from "../sellers/rx-route";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
 import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, shiftDay, StatePill, useFieldRep, useMenuLabel, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
+import type { TileArt } from "./tile-art";
 import { TownPicker } from "./towns";
 
 export function MrHomePage() {
@@ -57,7 +59,7 @@ export function MrHomePage() {
 function NotInField() {
   return (
     <div className={`${CARD} mx-auto mt-10 max-w-md px-6 py-10 text-center`}>
-      <h1 className="text-[28px] font-semibold text-slate-900 tracking-tight">The field</h1>
+      <h1 className="text-[22px] sm:text-[24px] font-semibold text-slate-900 tracking-tight">The field</h1>
       <p className="mt-2 text-sm text-slate-600">The field's day is the MedReps' and their team leads'.</p>
     </div>
   );
@@ -164,27 +166,33 @@ export function MrDay() {
     );
 
   return (
-    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-sky-200 to-sky-50 px-4 pt-5 pb-8 text-center">
-        <div className="flex items-center justify-between text-left">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
+      {/* My day (Aryan, 28 Nov): no photo; Start working (or where the day stands) in a strip above
+          the cards; the cards wide, each with its picture slanted on its right. */}
+      <div className="relative">
+        <div className="relative flex items-center justify-between text-left">
           <div>
-            <div className="text-lg font-bold text-sky-900">My day</div>
-            <div className="text-xs text-sky-800/80">{who}</div>
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-ink">My day</h1>
+            <div className="mt-0.5 text-[13px] text-slate-500">{who}</div>
           </div>
-          <div className="text-right text-xs font-semibold text-sky-900">{dateWords}</div>
+          <div className="text-right text-[13px] font-medium text-slate-700">{dateWords}</div>
         </div>
-        <Circle data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
+        <div className="relative mt-3 flex flex-col gap-3">
+          <DayStrip data={data} onStart={() => setPlacing("start")} onEdit={() => setPlacing("menu")} />
+          {/* The day's steps and what to do, above the cards (Aryan, 28 Nov). */}
+          <Steps data={data} />
+          {!day && data.can.work && (
+            <div className="px-1 text-sm text-slate-600">
+              Tap <b className="font-semibold text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
+              after another.
+              {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+            <ArtTiles data={data} />
+          </div>
+        </div>
       </div>
-
-      <Steps data={data} />
-
-      {!day && data.can.work && (
-        <div className={`${CARD} px-4 py-3 text-sm text-slate-600`}>
-          Tap <b className="text-slate-900">Start working</b>. It asks where you work today, then shows whom to visit, one
-          after another.
-          {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
-        </div>
-      )}
       {closed && data.can.work && <TomorrowLine onAdd={() => setAdding(true)} />}
       {waits}
 
@@ -199,7 +207,6 @@ export function MrDay() {
         </div>
       )}
 
-      <BigTiles data={data} />
       {sheets}
     </div>
   );
@@ -264,19 +271,84 @@ function useTiles(data: MrHome): { main: TileSpec[]; more: TileSpec[] } {
   return { main, more: rx ? [firms, hospitals] : [] };
 }
 
-/** The other field reps' tiles, as they were (big, two or three a row), in the pages' own words. */
-function BigTiles({ data }: { data: MrHome }) {
+/** Each page's picture on its card (tile-art.tsx), by where the card goes. */
+const ART_OF: [RegExp, TileArt][] = [
+  [/^\/visits\/expenses/, "expenses"],
+  [/^\/visits/, "visits"],
+  [/kind=doctor|^\/rx\/doctors/, "kols"],
+  [/kind=firm/, "kbls"],
+  [/kind=hospital/, "hospitals"],
+  [/^\/field\/plan/, "plan"],
+  [/^\/orders/, "orders"],
+  [/^\/me\/leave/, "leaves"],
+  [/^\/field\/holidays/, "holidays"],
+  [/^\/field\/follow-ups/, "followups"],
+  [/^\/field\/day-report/, "dayreport"],
+  [/^\/field\/reports/, "reports"],
+  [/^\/my\/score/, "kpis"],
+];
+
+/** The field reps' cards in our look (wide, each with its picture), saying what useTiles says: the
+ *  pages' own words and numbers (Aryan, 2 Dec: our design back, their words kept). */
+function ArtTiles({ data }: { data: MrHome }) {
   const { main } = useTiles(data);
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <>
       {main.map((one) => (
-        <Link key={one.to} to={one.to} className={`flex aspect-[5/4] flex-col items-center justify-center gap-2 rounded-3xl ${one.tone} p-3 text-center transition-transform hover:scale-[1.02]`}>
-          <one.icon size={30} strokeWidth={1.6} />
-          <span className="text-sm font-bold tracking-wide uppercase">{one.label}</span>
-          {one.sub && <span className="text-[11px] font-medium opacity-80">{one.sub}</span>}
-        </Link>
+        <Tile key={one.to} to={one.to} art={ART_OF.find(([test]) => test.test(one.to))?.[1] ?? "visits"} label={one.label} sub={one.sub} />
       ))}
-    </div>
+    </>
+  );
+}
+
+/** Each card's colours (Aryan, 2 Dec, after a row of social media buttons he gave): some in a
+ *  social app's colours, some a plain gradient, some one flat colour. */
+const TILE_LOOK: Record<TileArt, { ground: string }> = {
+  visits: { ground: "bg-[#1877f2]" },
+  kols: { ground: "bg-gradient-to-r from-[#f58529] via-[#dd2a7b] to-[#8134af]" },
+  kbls: { ground: "bg-[#0f0f0f]" },
+  hospitals: { ground: "bg-[#ff0000]" },
+  plan: { ground: "bg-[#0f0f0f] shadow-[-3px_0_0_#25f4ee,3px_0_0_#fe2c55]" },
+  orders: { ground: "bg-gradient-to-r from-[#0a66c2] to-[#0b4f99]" },
+  expenses: { ground: "bg-gradient-to-r from-[#25d366] to-[#128c7e]" },
+  leaves: { ground: "bg-gradient-to-r from-[#00b2ff] to-[#006aff]" },
+  holidays: { ground: "bg-[#e60023]" },
+  followups: { ground: "bg-[#9146ff]" },
+  dayreport: { ground: "bg-gradient-to-r from-[#2aabee] to-[#229ed9]" },
+  reports: { ground: "bg-gradient-to-r from-[#f59e0b] to-[#f97316]" },
+  kpis: { ground: "bg-[#5865f2]" },
+};
+
+/** A card's sign: a real 3D item, no box around it (Aryan, 2 Dec, as his red first-aid box for
+ *  Hospitals): a map pin, a stethoscope, a shop, a calendar, a parcel, coins, a suitcase, a gift, a
+ *  bell, a clipboard, a chart, a target (public/tiles/). */
+/** The items Aryan gave as pictures (2 Dec): the first-aid box, the stethoscope, the red map pin. */
+const PHOTO_ITEMS: Partial<Record<TileArt, string>> = { hospitals: "/tiles/hospital-kit.png", kols: "/tiles/kols.png", visits: "/tiles/visits.png" };
+
+function GlassIcon({ art }: { art: TileArt }) {
+  const src = PHOTO_ITEMS[art] ?? `/tiles/${art}.svg`;
+  return <img src={src} alt="" className="relative size-6 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.25)]" draggable={false} />;
+}
+
+/** A card of My day (Aryan, 2 Dec, after a row of social media buttons he gave; smaller the same
+ *  day): its own colour, rounded; on the left a white circle with the page's 3D sign; the name in
+ *  white and its count (or Open) under it. */
+function Tile({ to, art, label, sub }: { to: string; art: TileArt; label: string; sub?: string }) {
+  return (
+    <Link
+      to={to}
+      className={`flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-white transition-transform hover:-translate-y-0.5 ${TILE_LOOK[art].ground}`}
+    >
+      <span aria-hidden="true" className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-white/35 ring-1 ring-white/55 backdrop-blur-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),inset_0_-2px_4px_rgba(0,0,0,0.12),0_2px_6px_rgba(0,0,0,0.15)]">
+        {/* Frosted glass (Aryan, 2 Dec: not white): a soft shine over its upper half. */}
+        <span className="absolute inset-x-1 top-0.5 h-1/2 rounded-t-full bg-gradient-to-b from-white/45 to-white/0" />
+        <GlassIcon art={art} />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] leading-tight font-semibold sm:text-[13.5px]">{label}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-white/85">{sub ?? "Open"}</span>
+      </span>
+    </Link>
   );
 }
 
@@ -311,6 +383,85 @@ function SmallTiles({ data }: { data: MrHome }) {
         </button>
       )}
     </nav>
+  );
+}
+
+/** Start working, above the cards (Aryan, 28 Nov, in place of the photo): before the day the
+ *  button; then since when and where (Change place, break, stop), Back to work on a break, or the
+ *  closed day with its report. */
+function DayStrip({ data, onStart, onEdit }: { data: MrHome; onStart: () => void; onEdit: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const day = data.day;
+  const button =
+    // The size of My orders' New order button (look.ts PRIMARY_SM), in green (Aryan, 28 Nov).
+    "inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-[10px] bg-[#16a34a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15803d] disabled:opacity-60 sm:self-auto";
+  const resume = () =>
+    action.run(async () => {
+      const { place } = await whereAmI();
+      await api("/api/mr/day/break", { body: { on: false, place } });
+      await queries.invalidateQueries({ queryKey: ["mr"] });
+    });
+  let line: ReactNode;
+  let act: ReactNode;
+  if (!day) {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Your day hasn't started.</b>{" "}
+        {data.can.work ? "Tap Start working to begin your day." : "Only the MR starts their day."}
+      </>
+    );
+    act = (
+      <button type="button" disabled={!data.can.work} onClick={onStart} className={button}>
+        Start working
+      </button>
+    );
+  } else if (day.endedAt) {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Day closed {clockOf(day.endedAt)}.</b>{" "}
+        {day.report.status === "seen" ? `Report seen by ${day.report.seenBy}.` : "Day report sent."}
+      </>
+    );
+    act = (
+      <Link to="/field/day-report" className={button}>
+        See the day report
+      </Link>
+    );
+  } else if (day.onBreak) {
+    line = (
+      <span className="inline-flex items-center gap-1.5">
+        <Coffee size={15} /> <b className="font-semibold text-slate-900">On a break since {clockOf(day.breakSince)}.</b>
+      </span>
+    );
+    act = (
+      <button type="button" onClick={resume} className={button}>
+        Back to work
+      </button>
+    );
+  } else {
+    line = (
+      <>
+        <b className="font-semibold text-slate-900">Working since {clockOf(day.startedAt)}.</b>{" "}
+        <span className="inline-flex items-center gap-1">
+          <MapPin size={13} />
+          {day.cities.length ? `${day.cities.join(", ")} · ${WORK_WORDS[day.workType]}` : WORK_WORDS[day.workType]}
+        </span>
+      </>
+    );
+    act = (
+      <button type="button" onClick={onEdit} className={button}>
+        Change place, break, stop
+      </button>
+    );
+  }
+  return (
+    // No box around it (Aryan, 28 Nov): the line and the button.
+    <div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-slate-600">{line}</p>
+      {act}
+      <Problem message={action.problem?.message} />
+    </div>
   );
 }
 
@@ -374,7 +525,7 @@ function MyDayCard() {
     // The coral photo behind it (public/homeimage, Aryan 26 Nov): on computers the woman on its right
     // shows, and the words keep clear of her; on phones only the coral on its left.
     <section
-      className={`${CARD} flex flex-col gap-3 border-transparent bg-[linear-gradient(90deg,rgba(196,40,40,0.72)_0%,rgba(214,58,58,0.5)_45%,rgba(230,80,80,0.12)_72%,transparent_82%),url('/homeimage.webp')] bg-cover bg-[position:left_center] p-4 sm:bg-[position:right_center] sm:pr-[24%]`}
+      className={`${CARD} on-color flex flex-col gap-3 border-transparent bg-[linear-gradient(90deg,rgba(196,40,40,0.72)_0%,rgba(214,58,58,0.5)_45%,rgba(230,80,80,0.12)_72%,transparent_82%),url('/homeimage.webp')] bg-cover bg-[position:left_center] p-4 sm:bg-[position:right_center] sm:pr-[24%]`}
     >
       <h2 className="text-base font-medium text-white">My day</h2>
       <Steps data={data} onPhoto />
@@ -700,16 +851,20 @@ function Now({ data, onAdd }: { data: MrHome; onAdd: () => void }) {
   return (
     <section className="flex flex-col gap-3">
       {day?.onBreak ? (
-        <div className={`${CARD} px-4 py-3 text-sm text-amber-900`}>You are on a break. Tap the circle to get back to work.</div>
+        <Notice icon={Coffee} title="You are on a break.">Tap the circle to get back to work.</Notice>
       ) : at ? (
-        <div className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-4">
-          <div className="text-xs font-bold text-amber-800 uppercase">You are here since {clockOf(at.checkedInAt)}</div>
-          <div className="mt-1 text-lg font-bold text-slate-900">{at.client.name}</div>
-          <div className="text-xs text-slate-600">{whoLine(at)}</div>
-          <Button variant="primary" className="mt-3 w-full" onClick={() => navigate(`/visits/${at.id}`)}>
-            Say what happened and close the visit <ChevronRight size={16} />
-          </Button>
-        </div>
+        <Notice
+          icon={MapPin}
+          title={<>You are here since {clockOf(at.checkedInAt)}</>}
+          actions={
+            <Button variant="primary" onClick={() => navigate(`/visits/${at.id}`)}>
+              Say what happened and close the visit <ChevronRight size={16} />
+            </Button>
+          }
+        >
+          <span className="block font-semibold text-slate-900">{at.client.name}</span>
+          <span className="block text-xs">{whoLine(at)}</span>
+        </Notice>
       ) : (
         <div className={`${CARD} overflow-hidden`}>
           <div className="bg-sky-600 px-4 py-3 text-white">

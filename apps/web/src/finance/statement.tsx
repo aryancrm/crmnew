@@ -41,7 +41,7 @@ export function StatementPage() {
   const field = "h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm";
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="mx-auto max-w-screen-2xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
@@ -68,7 +68,7 @@ export function StatementPage() {
         </Button>
       </div>
 
-      <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm print:border-0 print:p-0 print:shadow-none">
+      <article className="rounded-2xl border border-slate-200 bg-white p-6 print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="min-w-0">
             <div className="text-lg font-bold text-slate-900">{data.company.name}</div>

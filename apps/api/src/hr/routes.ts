@@ -7,7 +7,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type CompanyCode, OWN } from "../companies";
 import type { Database } from "../db/index";
-import { type Env, idParam, lookingOnly, Refusal, readBody } from "../http";
+import { type Env, idParam, lookingOnly, privateShut, Refusal, readBody } from "../http";
 import type { LeaveKind } from "../types";
 import {
   attendanceMonth,
@@ -140,7 +140,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     "/api/hr/timekeeping/*",
   ])
     app.use(path, async (c, next) => {
-      if (lookingOnly(c.get("me")))
+      if (privateShut(c.get("me")))
         throw new Refusal(403, "private", "Pay and personal records are private: looking as someone doesn't open them.");
       await next();
     });

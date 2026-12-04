@@ -7,6 +7,7 @@ import type { ChatSummary, HeldSender, InboxFilter, InboxList, LeadCase } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Camera,
   ChevronDown,
   ExternalLink,
   Mail,
@@ -23,7 +24,8 @@ import { avatarTone, initials } from "../look";
 import { ChatPanel } from "./chat";
 import { ROAD_BADGE } from "./parts";
 import { count, PageState, Pill, Problem, timeLabel, useAction } from "../ui";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 
 const FILTERS: { key: InboxFilter; label: string }[] = [
   { key: "all", label: "All" },
@@ -86,7 +88,7 @@ export function InboxPage() {
         className={`mb-3 flex flex-wrap items-center justify-between gap-2 ${open ? "hidden lg:flex" : ""}`}
       >
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[28px] font-semibold tracking-tight text-ink">Inbox</h1>
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">Inbox</h1>
           <span className="rounded-full bg-stone-200/75 px-2.5 py-0.5 text-xs font-semibold text-stone-600 tabular-nums">
             {count(data.counts.needs)}
           </span>
@@ -126,7 +128,7 @@ export function InboxPage() {
           </EmptyState>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)_17rem]">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-slate-200 bg-white lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)_17rem]">
           {/* The chats */}
           <aside
             className={`min-h-0 flex-col border-slate-100 lg:flex lg:border-r ${open ? "hidden" : "flex"}`}
@@ -187,7 +189,7 @@ export function InboxPage() {
                   {q ? (
                     <NoResults size={72} title="No chat matches.">Check the spelling, or clear the search.</NoResults>
                   ) : (
-                    <EmptyState art={<NoInvoicesArt size={72} />} title="No conversation here.">
+                    <EmptyState small title="No conversation here.">
                       Chats in this filter show here, the ones waiting for us first.
                     </EmptyState>
                   )}
@@ -413,10 +415,15 @@ function CaseFacts({ leadId }: { leadId: number }) {
         </div>
       </dl>
       {lead.data.unsorted.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-          {lead.data.unsorted.length} photo{lead.data.unsorted.length > 1 ? "s" : ""} from the chat
-          to file on the case.
-        </div>
+        <Notice
+          icon={Camera}
+          title={
+            <>
+              {lead.data.unsorted.length} photo{lead.data.unsorted.length > 1 ? "s" : ""} from the chat
+              to file on the case.
+            </>
+          }
+        />
       )}
       <Link
         to={`/leads/${leadId}`}
@@ -485,7 +492,7 @@ function HeldSendersDialog({ onClose }: { onClose: () => void }) {
           <Problem message={action.problem?.message} />
           {!held.data && <div className="p-4 text-sm text-slate-500">Loading…</div>}
           {held.data?.senders.length === 0 && (
-            <EmptyState art={<NoInvoicesArt size={72} />} title="No one is waiting.">
+            <EmptyState small title="No one is waiting.">
               New email senders wait here for Make enquiry or Not a customer.
             </EmptyState>
           )}

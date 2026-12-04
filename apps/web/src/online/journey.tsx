@@ -396,7 +396,7 @@ export function LeadJourney({
         : "fill-emerald-700";
 
   return (
-    <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <h2 className="text-xs font-bold uppercase tracking-wider text-stone-500">
           Case journey

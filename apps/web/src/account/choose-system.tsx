@@ -98,7 +98,7 @@ export function ChooseSystem() {
             </div>
           ) : (
             <>
-              <h1 id="choose-title" className="text-[clamp(24px,2.4vw,30px)] leading-tight font-semibold tracking-[-0.03em]">
+              <h1 id="choose-title" className="text-[24px] leading-tight font-semibold tracking-[-0.03em]">
                 {company?.name ?? "Your company"}
               </h1>
               <p className="mt-1.5 text-[14px] text-[#5b6472]">Choose the system you want to open.</p>

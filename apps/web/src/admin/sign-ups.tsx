@@ -8,6 +8,7 @@ import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
+import { Notice } from "../notice";
 import { FIELD, freshJob, JobFields, jobBody } from "../org/dialogs";
 import { Button, Dialog, Field, PageHead, PageState, Pill, Problem, Tabs, timeLabel, useAction } from "../ui";
 
@@ -63,16 +64,17 @@ export function AdminSignUps() {
       {data.mailFrom ? (
         <p className="text-xs text-ink-2">Acceptance emails go from {data.mailFrom}.</p>
       ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950">
-          <MailX className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 basis-56">
-            <b className="font-semibold">No mailbox is connected, so emails can't be sent.</b> You can still accept, and pass
-            the link on yourself.
-          </span>
-          <Link to="/channels" className="inline-flex min-h-11 items-center font-semibold text-brand-dark hover:underline">
-            Connect a mailbox
-          </Link>
-        </div>
+        <Notice
+          icon={MailX}
+          title="No mailbox is connected, so emails can't be sent."
+          actions={
+            <Link to="/channels" className="inline-flex min-h-11 items-center font-semibold text-brand-dark hover:underline">
+              Connect a mailbox
+            </Link>
+          }
+        >
+          You can still accept, and pass the link on yourself.
+        </Notice>
       )}
       <Tabs
         value={status}
@@ -158,7 +160,7 @@ function Request({
   ] as const;
   const needsLink = row.account === "waiting" || row.account === "expired";
   return (
-    <li className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <li className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold wrap-break-word text-ink">{row.name}</h2>
@@ -198,12 +200,19 @@ function Request({
         ))}
       </dl>
       {row.status === "pending" && (row.knownAs || row.sameName) && (
-        <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <Notice
+          className="mt-3"
+          icon={TriangleAlert}
+          title={
+            row.knownAs
+              ? `${row.knownAs} already has an account with this email.`
+              : `${row.sameName} already has that name.`
+          }
+        >
           {row.knownAs
-            ? `${row.knownAs} already has an account with this email. Decline this; give a new password from Teams & people if needed.`
-            : `${row.sameName} already has that name. Make sure this isn't someone passing for them, or a second account.`}
-        </p>
+            ? "Decline this; give a new password from Teams & people if needed."
+            : "Make sure this isn't someone passing for them, or a second account."}
+        </Notice>
       )}
       {row.decidedAt && (
         <p className="mt-3 text-xs text-ink-2">
@@ -411,9 +420,7 @@ function SentDialog({ name, sent, onClose }: { name: string; sent: SignUpSent; o
           </p>
         ) : (
           <>
-            <p role="status" className="rounded-lg bg-warn-tint px-3 py-2.5 text-warn">
-              {sent.problem}
-            </p>
+            <Notice icon={TriangleAlert} title={sent.problem} />
             <Field label="Send this link to them yourself. It works once, for three days.">
               {(props) => (
                 <input {...props} readOnly value={sent.link ?? ""} onFocus={(event) => event.target.select()} className={`${FIELD} font-mono`} />

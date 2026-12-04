@@ -815,7 +815,7 @@ export function Order() {
         <button
           type="button"
           onClick={() => navigate(-1)}
-          className="mb-3 inline-flex items-center gap-1 justify-self-start text-sm text-ink-2 hover:text-brand pointer-coarse:min-h-11"
+          className="mb-3 inline-flex items-center gap-1 justify-self-start text-sm text-ink-2 hover:text-brand max-md:hidden pointer-coarse:min-h-11"
         >
           <ChevronLeft className="size-4" aria-hidden="true" /> Back
         </button>
@@ -847,7 +847,7 @@ export function Order() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-ink">
+                <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-ink">
                   <span className="sr-only">Order </span>
                   {order.code}
                 </h1>

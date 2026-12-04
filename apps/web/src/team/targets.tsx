@@ -6,7 +6,7 @@
 
 import type { TargetList } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Copy, MapPin } from "lucide-react";
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, MapPin } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -14,10 +14,11 @@ import { TeamSwitch, useTeamUnit, withUnit } from "./switch";
 import { hqName } from "./hq-name";
 import { counted, exactPeso, shortPeso } from "../ceo";
 import { Bars, Ring } from "./charts";
+import { Notice } from "../notice";
 import { PageState, useAction } from "../ui";
 import { EmptyState } from "../no-results";
 
-const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 type Row = TargetList["rows"][number];
 
 const shift = (month: string, by: number) => {
@@ -119,7 +120,7 @@ export function Targets() {
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Targets</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Targets</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             {/* Said truly (29 Nov, the full check): the invoice is made when Management approves, so
                 "sold" holds orders still with Finance or Dispatch too. */}
@@ -141,7 +142,7 @@ export function Targets() {
               type="button"
               onClick={copyLast}
               disabled={copy.busy}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <Copy className="size-4" />{" "}
               {copy.busy ? "Copying…" : "Use last month's for the empty ones"}
@@ -180,11 +181,14 @@ export function Targets() {
       </header>
       <TeamSwitch />
       {copied !== null && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-[13px] text-emerald-900">
-          {copied
-            ? `Last month's target copied for ${copied} ${copied === 1 ? "person" : "people"}.`
-            : "Nobody without a target had one last month."}
-        </p>
+        <Notice
+          icon={copied ? CheckCircle2 : Info}
+          title={
+            copied
+              ? `Last month's target copied for ${copied} ${copied === 1 ? "person" : "people"}.`
+              : "Nobody without a target had one last month."
+          }
+        />
       )}
       {copy.problem && <p className="text-[13px] text-rose-700">{copy.problem.message}</p>}
 

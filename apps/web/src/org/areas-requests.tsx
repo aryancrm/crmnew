@@ -9,7 +9,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import { Button, CARD, Dialog, PageState, Problem, useAction } from "../ui";
 import { FIELD, LoginCard } from "./dialogs";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
 /** The first word of a new area's name by its channel, as Zoho's salespeople are named. */
 const AREA_PREFIX: Record<string, string> = { HOSP: "HOS", ONLINE: "B2C", TS: "TeleSales", PAP: "MD Telesales" };
@@ -120,7 +120,7 @@ export function AreasTab({ tree }: { tree: OrgTree }) {
                 </Button>
               </div>
               {areas.length === 0 ? (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="No area yet.">
+                <EmptyState small title="No area yet.">
                   Areas added with Add area show here.
                 </EmptyState>
               ) : (

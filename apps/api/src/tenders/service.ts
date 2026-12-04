@@ -58,8 +58,8 @@ export const seesAll = (me: Me) =>
   ["ceo", "admin"].includes(me.role) || me.channel?.code === "BID" || (me.role === "manager" && me.business === "B2B");
 // Anyone else sees the tenders they run; a head (the Hospital Division's Business Mentor, say)
 // also those run from their own business (the Government Account's).
-const scope = (me: Me): SQL => {
-  const own = seesAll(me)
+const scope = (me: Me, team = false): SQL => {
+  const own = team || seesAll(me)
     ? sql`true`
     : me.role === "manager" && me.business
       ? sql`(t.owner_id = ${me.id} or seat_business_channel(t.seat_id) = ${me.business})`
@@ -88,11 +88,11 @@ const tenderSelect = sql`select t.id::int as id, t.code, t.title, t.agency_id::i
   from tender t join customer c on c.id = t.agency_id join person o on o.id = t.owner_id left join person a on a.id = t.price_approved_by`;
 
 export async function listTenders(db: Database, me: Me): Promise<Tender[]> {
-  return rows<Tender>(db, sql`${tenderSelect} where ${scope(me)} order by t.deadline_at nulls last, t.id desc limit 300`);
+  return rows<Tender>(db, sql`${tenderSelect} where ${scope(me, await inBiddingTeam(db, me.id))} order by t.deadline_at nulls last, t.id desc limit 300`);
 }
 
 export async function tenderDetail(db: Database, me: Me, id: number) {
-  const [tender] = await rows<Tender>(db, sql`${tenderSelect} where t.id = ${id} and ${scope(me)}`);
+  const [tender] = await rows<Tender>(db, sql`${tenderSelect} where t.id = ${id} and ${scope(me, await inBiddingTeam(db, me.id))}`);
   if (!tender) throw new Refusal(404, "not_found", "No such tender (or it is not yours to see).");
   const [lines, events, bidders] = await Promise.all([
     rows<{ id: number; medicineId: number; medicine: string; qty: number; unitPrice: number }>(
@@ -124,6 +124,9 @@ export async function tenderDetail(db: Database, me: Me, id: number) {
     events,
     found: found ? { ...found, asked } : null,
     next: NEXT[tender.step],
+    // Jimmy and the Sales Admin hand it to another of the team (routing, or stepping in as backup).
+    canHand: await runsBidding(db, me),
+    team: (await runsBidding(db, me)) ? await biddingPeople(db) : [],
     canApprove: await approvesBids(db, me),
     bidders,
     standing: standingOf(tender, bidders),
@@ -219,7 +222,74 @@ export async function recordsTenders(db: Database, me: Me): Promise<boolean> {
       where h.person_id = ${me.id} and s.title ~* 'bidding' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
         and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)) as ok`,
   );
+  return found?.ok === true || inBiddingTeam(db, me.id);
+}
+
+/** Who is on the Government Bidding team, and so may open the Bidding app (2 Dec 2026): a person of
+ *  the BID channel, or one holding a seat today in a Government Bidding box (its Sales Admin: her
+ *  channel and title don't say it). Not a title that only says bidding: the Hospital Division's
+ *  Government Account coachees run their own tenders from their own division. */
+export const onBiddingTeam = (personId: SQL) => sql`(exists (select 1 from person tp join channel tc on tc.id = tp.channel_id
+        where tp.id = ${personId} and tc.code = 'BID')
+      or exists (select 1 from seat_holder th join seat ts on ts.id = th.seat_id and ts.active
+        where th.person_id = ${personId} and unit_division(ts.unit_id) = 'BID'
+          and th.starts_on <= (now() at time zone 'Asia/Manila')::date
+          and (th.ends_on is null or th.ends_on >= (now() at time zone 'Asia/Manila')::date)))`;
+
+export async function inBiddingTeam(db: Database, personId: number): Promise<boolean> {
+  const [found] = await rows<{ ok: boolean }>(db, sql`select ${onBiddingTeam(sql`${personId}`)} as ok`);
   return found?.ok === true;
+}
+
+/** Who runs the bidding team's work (the team's process, 2 Dec 2026): Jimmy and the Sales Admin
+ *  (Aljean) hand tenders to the coordinators, step in as backup on any of them, and keep the list
+ *  of each coordinator's designated hospitals; the CEO and the Admin too. */
+export async function runsBidding(db: Database, me: Me): Promise<boolean> {
+  if (["ceo", "admin"].includes(me.role)) return true;
+  return ["team_lead", "management"].includes(me.role) && (await inBiddingTeam(db, me.id));
+}
+
+/** The bidding team's people, to hand a tender or a hospital to: active, on the team, of the roles
+ *  that open the Bidding app. */
+export async function biddingPeople(db: Database): Promise<{ id: number; name: string; title: string | null }[]> {
+  return rows(
+    db,
+    sql`select p.id::int as id, p.name, p.title from person p
+      where p.active and p.role in ('medrep', 'team_lead', 'management') and ${onBiddingTeam(sql`p.id`)}
+      order by case p.role when 'medrep' then 0 else 1 end, p.name`,
+  );
+}
+
+/** Who handles this hospital's bids now (its designated coordinator), if anyone, still on the team. */
+async function designatedFor(db: Database, customerId: number): Promise<{ id: number; name: string } | null> {
+  const [found] = await rows<{ id: number; name: string }>(
+    db,
+    sql`select p.id::int as id, p.name from bid_hospital b join person p on p.id = b.person_id
+      where b.customer_id = ${customerId} and b.ended_at is null and p.active and ${onBiddingTeam(sql`p.id`)}`,
+  );
+  return found ?? null;
+}
+
+/** The current seat of a person (a tender carries the seat it is run from). */
+async function seatOf(db: Database, personId: number): Promise<number | null> {
+  const [seat] = await rows<{ id: number }>(
+    db,
+    sql`select seat_id::int as id from seat_holder h where h.person_id = ${personId} and ${inForce("h", todayManila())} order by h.starts_on desc limit 1`,
+  );
+  return seat?.id ?? null;
+}
+
+/** A tender handed to another of the team (the Sales Admin routing it, or a lead stepping in as
+ *  backup). Kept on its history. */
+export async function handTender(db: Database, me: Me, id: number, personId: number): Promise<void> {
+  if (!(await runsBidding(db, me))) throw new Refusal(403, "not_allowed", "Jimmy and the Sales Admin hand tenders to the team.");
+  await tenderDetail(db, me, id);
+  const [to] = await rows<{ name: string }>(db, sql`select name from person where id = ${personId} and active and ${onBiddingTeam(sql`${personId}`)}`);
+  if (!to) throw new Refusal(400, "invalid", "Pick someone of the bidding team.", "personId");
+  const [tender] = await rows<{ step: string; ownerId: number }>(db, sql`select step, owner_id::int as "ownerId" from tender where id = ${id}`);
+  if (!tender || tender.ownerId === personId) return;
+  await db.execute(sql`update tender set owner_id = ${personId}, seat_id = ${await seatOf(db, personId)} where id = ${id}`);
+  await db.execute(sql`insert into tender_event (tender_id, step, note, by_person) values (${id}, ${tender.step}, ${`Handed to ${to.name}`}, ${me.id})`);
 }
 
 export async function createTender(db: Database, me: Me, input: TenderInput): Promise<{ id: number }> {
@@ -229,10 +299,11 @@ export async function createTender(db: Database, me: Me, input: TenderInput): Pr
   if (!agency || !["government", "hospital"].includes(agency.kind))
     throw new Refusal(400, "invalid", "Pick the buying agency or government hospital.", "agencyId");
   const today = todayManila();
-  const [seat] = await rows<{ id: number }>(
-    db,
-    sql`select seat_id::int as id from seat_holder h where h.person_id = ${me.id} and ${inForce("h", today)} order by h.starts_on desc limit 1`,
-  );
+  // Found by the Sales Admin, handed to the hospital's designated coordinator (the team's process,
+  // 2 Dec 2026); a hospital with nobody designated stays with whoever recorded it.
+  const designated = await designatedFor(db, input.agencyId);
+  const owner = designated?.id ?? me.id;
+  const seatId = await seatOf(db, owner);
   const [count] = await rows<{ n: number }>(db, sql`select count(*)::int as n from tender`);
   const code = `TND-${today.slice(0, 4)}-${String((count?.n ?? 0) + 1).padStart(4, "0")}`;
   const papers = JSON.stringify(ENVELOPE.map((paper) => ({ paper, done: false })));
@@ -240,11 +311,12 @@ export async function createTender(db: Database, me: Me, input: TenderInput): Pr
     db,
     sql`insert into tender (code, agency_id, title, philgeps_ref, mode, abc, owner_id, seat_id, posted_on, prebid_on, deadline_at, opening_on, papers, created_by)
       values (${code}, ${input.agencyId}, ${input.title.trim()}, ${input.philgepsRef?.trim() || null}, ${input.mode}, ${input.abc ?? null},
-        ${me.id}, ${seat?.id ?? null}, ${input.postedOn ?? null}::date, ${input.prebidOn ?? null}::date, ${input.deadlineAt ?? null}::timestamptz,
+        ${owner}, ${seatId}, ${input.postedOn ?? null}::date, ${input.prebidOn ?? null}::date, ${input.deadlineAt ?? null}::timestamptz,
         ${input.openingOn ?? null}::date, ${papers}::jsonb, ${me.id})
       returning id::int as id`,
   );
-  await db.execute(sql`insert into tender_event (tender_id, step, note, by_person) values (${made?.id}, 'found', 'Recorded', ${me.id})`);
+  const note = designated && designated.id !== me.id ? `Recorded, handed to ${designated.name} (designated)` : "Recorded";
+  await db.execute(sql`insert into tender_event (tender_id, step, note, by_person) values (${made?.id}, 'found', ${note}, ${me.id})`);
   return made as { id: number };
 }
 
@@ -408,7 +480,7 @@ export async function bidReport(db: Database, me: Me, asked: { from?: string | n
   const isDay = (value?: string | null) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
   const from = isDay(asked.from) ? (asked.from as string) : `${today.slice(0, 4)}-01-01`;
   const to = isDay(asked.to) ? (asked.to as string) : today;
-  const all = await rows<Tender>(db, sql`${tenderSelect} where ${scope(me)} order by t.result_on desc nulls first, t.deadline_at nulls last, t.id desc`);
+  const all = await rows<Tender>(db, sql`${tenderSelect} where ${scope(me, await inBiddingTeam(db, me.id))} order by t.result_on desc nulls first, t.deadline_at nulls last, t.id desc`);
   const bid = all.filter(
     (t) => OPENED.includes(t.step) && (t.step === "submitted" || ((t.resultOn ?? t.noaOn ?? "") >= from && (t.resultOn ?? t.noaOn ?? "") <= to)),
   );

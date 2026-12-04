@@ -5,7 +5,7 @@ import { CalendarRange } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
 export const manilaToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());

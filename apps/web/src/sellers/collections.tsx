@@ -84,7 +84,7 @@ export function CollectionsPage() {
       ? "Pick another box, or show every customer."
       : "Cash on delivery counts here once the goods are delivered.";
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Collections"
         tags={

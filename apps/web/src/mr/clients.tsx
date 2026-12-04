@@ -31,6 +31,7 @@ import { MapPin, Plus, RefreshCw, Search } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Notice } from "../notice";
 import { CustomerDialog } from "../customers/dialog";
 import { initials } from "../look";
 import { manilaToday } from "../team/range";
@@ -39,7 +40,7 @@ import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { Button, CARD, Dialog, manilaDay, PageState, Problem, peso, useAction } from "../ui";
 import { AddVisitsDialog } from "./plan";
 import { ActionSheet, Choices, clientLine, clockOf, dayWords, directions, FIELD, Label, MrHead, useMrMe } from "./parts";
-import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { EmptyState, NoResults } from "../no-results";
 
 /** The CRM kind a new customer starts as, from the field's tab. */
 const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
@@ -218,7 +219,7 @@ export function MrClientsPage() {
                     setPicked(one);
                   }
                 }}
-                className="flex h-full w-full cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left shadow-2xs transition-[border-color,box-shadow] hover:border-[#7ccbee] hover:shadow-sm"
+                className="flex h-full w-full cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left transition-[border-color,box-shadow] hover:border-[#7ccbee]"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-bold text-white">
@@ -377,7 +378,7 @@ function LastFive({ clientId, onClose }: { clientId: number; onClose: () => void
       {!query.data ? (
         <PageState query={query} what="the visits" />
       ) : query.data.history.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="Never visited yet.">
+        <EmptyState small title="Never visited yet.">
           The last five visits to this customer show here.
         </EmptyState>
       ) : (
@@ -428,7 +429,7 @@ function CallLines({ visits, phone }: { visits: VisitPage["history"]; phone: Pho
   ].sort((a, b) => b.at - a.at);
   if (!items.length)
     return (
-      <EmptyState art={<NoInvoicesArt size={72} />} title="No visit or phone call yet.">
+      <EmptyState small title="No visit or phone call yet.">
         Visits and phone calls to this customer show here.
       </EmptyState>
     );
@@ -502,7 +503,7 @@ function OffRequests() {
       await queries.invalidateQueries({ queryKey: ["mr"] });
     });
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-3">
       <MrHead title="Customers to take off the list" sub={`${query.data.rows.length} waiting · nothing is erased, only taken off the field's lists`} />
       {query.data.rows.map((one) => (
         <div key={one.id} className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4`}>
@@ -699,15 +700,20 @@ export function FieldPanel({ data }: { data: ClientPage }) {
         In the field{c.offList ? <span className="font-normal text-slate-500"> · off the field's list</span> : null}
       </h2>
       {c.offAsked && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
-          <span>{c.offAsked.by} asked to take it off the list: {c.offAsked.why}</span>
-          {data.can.answerOff && (
-            <span className="flex gap-2">
-              <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: true } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Take off</Button>
-              <Button small disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: false } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Keep</Button>
-            </span>
-          )}
-        </div>
+        <Notice
+          icon={MapPin}
+          title={<>{c.offAsked.by} asked to take it off the list</>}
+          actions={
+            data.can.answerOff && (
+              <>
+                <Button small variant="primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: true } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Take off</Button>
+                <Button small disabled={action.busy} onClick={() => action.run(async () => { await api(`/api/mr/clients/${c.id}/answer-off`, { body: { remove: false } }); await queries.invalidateQueries({ queryKey: ["mr"] }); })}>Keep</Button>
+              </>
+            )
+          }
+        >
+          {c.offAsked.why}
+        </Notice>
       )}
       <div className="grid gap-2 text-[13px] sm:grid-cols-2">
         <Info label="Best day / time">{[c.prefDays.map((d) => DAY_WORDS[d as keyof typeof DAY_WORDS] ?? d).join(", "), c.prefTime].filter(Boolean).join(" · ") || "Not set yet"}</Info>
@@ -754,7 +760,7 @@ export function FieldPanel({ data }: { data: ClientPage }) {
           <VisitLines rows={data.history} />
         )}
         {!showCalls && data.history.length === 0 && (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="Never visited yet.">
+          <EmptyState small title="Never visited yet.">
             The last five visits to this customer show here.
           </EmptyState>
         )}

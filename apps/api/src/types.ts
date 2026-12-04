@@ -1399,6 +1399,8 @@ export type OrderUsual = {
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
    *  PCSO"); his own plain order starts on cash on delivery, not on those terms (29 Nov). null otherwise. */
   letter: string | null;
+  /** Their senior citizen's or PWD's ID from their last such order (its code in `from`), or null. */
+  relief: { kind: "senior" | "pwd"; idNo: string; name: string; from: string } | null;
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */
@@ -7894,6 +7896,10 @@ export type FoundTender = {
   docsStatus: string | null;
   /** Its page was read (always, on PhilGEPS): with no molecule of ours it is "none of ours", else "not read yet". */
   read: boolean;
+  /** Bought as one package or lot: no opportunity of ours (Filtered leaves it out; General shows it, LOT). */
+  lot: boolean;
+  /** Once its papers are read: our molecules with no complete line, and why (no ABC, no Qty, named by the notice only). */
+  toCheck: { product: string; why: string }[];
 };
 
 /** The bidding system's document chips: all, with papers, pick-up only, none yet. */
@@ -7902,7 +7908,7 @@ export type FoundDocs = "all" | "with" | "pickup" | "none";
 export type FoundSort = "latest" | "oldest" | "closing" | "budget";
 
 /** opportunities: every tender found that is ours, any state: asking for one of our medicines, or on PS-PhilGEPS's Bid Match. */
-export type FoundView = "opportunities" | "screened" | "tenders" | "all";
+export type FoundView = "opportunities" | "general" | "screened" | "tenders" | "all";
 
 /** One run of the robot, as it reported it. */
 export type FindRun = { id: number; source: "philgeps" | "ps"; trigger: string | null; status: "success" | "failed"; summary: string | null; found: number; matched: number; fresh: number; at: string };
@@ -7921,7 +7927,7 @@ export type FoundList = {
   docCounts: Record<FoundDocs, number>;
   /** The summary cards over what is listed: how many, of how many of ours (medicines left out excluded);
    *  our medicines asked for, of how many in the tab; the budgets' total (centavos); papers and of how many tenders. */
-  stats: { listed: number; ours: number; products: number; productsAll: number; abc: number; files: number; withFiles: number };
+  stats: { listed: number; ours: number; products: number; productsAll: number; abc: number; files: number; withFiles: number; toScreen: number; newToday: number };
   /** Our medicines in the tab, most asked for first (Our product, Exclude products), and the types present. */
   products: { name: string; n: number }[];
   types: { code: string; n: number }[];

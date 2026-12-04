@@ -5,7 +5,7 @@
 import { DIVISIONS, divisionOf, NO_SUB_DIVISION, PAYMENT_TERMS, SUB_DIVISIONS, termsOfLabel, tidyReason } from "@2mg/api/divisions";
 import type { OrderAction, OrderDetail } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, PencilLine, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleCheck, CircleX, FileText, PencilLine, ShieldCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../../api";
@@ -15,6 +15,7 @@ import { checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "../checks
 import { LinesEditor } from "../lines-editor";
 import { useOrderAction } from "../parts";
 import { manilaToday } from "../../team/range";
+import { Notice } from "../../notice";
 import { Button, count, dayLabel, INPUT, Problem, peso, useAction } from "../../ui";
 import { Fact, NextButton, short, StepPanel } from "./frame";
 import { Lines } from "./lines";
@@ -391,12 +392,15 @@ export function ManagementStep({
           <>
             {/* An Online order's prices are the case's quotation: one click to it as the agent made it. */}
             {order.via && order.leadId && check === "price" && (
-              <div className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-900">
-                Priced as quoted on the Online case {order.via.code} ({order.via.source}).{" "}
-                <Link to={`/leads/${order.leadId}?step=quote`} className="font-semibold underline">
-                  Open the quotation
-                </Link>
-              </div>
+              <Notice
+                icon={FileText}
+                title={<>Priced as quoted on the Online case {order.via.code} ({order.via.source}).</>}
+                actions={
+                  <Link to={`/leads/${order.leadId}?step=quote`} className="text-sm font-semibold underline">
+                    Open the quotation
+                  </Link>
+                }
+              />
             )}
             <Lines data={data} compare={shows("price")} stock={shows("stock")} />
             {can.approve && check === "price" && (
@@ -414,18 +418,23 @@ export function ManagementStep({
       {/* A new customer is checked by its own details (Aryan, 23 Nov: the check said "New customer"
           and showed nothing of who it is): phone, city, who added it and when, and its page. */}
       {shows("papers") && order.customerReview === "to_review" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-950">
-          <span className="min-w-0">
-            <b>{order.customer}</b>
-            {[order.customerPhone, order.customerCity, order.customerAddedBy ? `added by ${order.customerAddedBy}${order.customerAddedOn ? ` on ${dayLabel(order.customerAddedOn)}` : ""}` : null]
-              .filter(Boolean)
-              .map((fact) => ` · ${fact}`)
-              .join("")}
-          </span>
-          <Link to={`/customers/${order.customerId}`} className="shrink-0 font-semibold text-emerald-700 hover:underline">
-            Open the customer
-          </Link>
-        </div>
+        <Notice
+          icon={ShieldCheck}
+          title={
+            <>
+              {order.customer}
+              {[order.customerPhone, order.customerCity, order.customerAddedBy ? `added by ${order.customerAddedBy}${order.customerAddedOn ? ` on ${dayLabel(order.customerAddedOn)}` : ""}` : null]
+                .filter(Boolean)
+                .map((fact) => ` · ${fact}`)
+                .join("")}
+            </>
+          }
+          actions={
+            <Link to={`/customers/${order.customerId}`} className="shrink-0 text-sm font-semibold text-emerald-700 hover:underline">
+              Open the customer
+            </Link>
+          }
+        />
       )}
       {shows("papers") && (
         <CustomerSummary customerId={order.customerId} orderId={order.id} name={order.customer} back={back} />

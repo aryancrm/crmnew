@@ -9,7 +9,7 @@ import { useAction } from "../ui";
 import { type Workspace, WORKSPACES } from "../workspaces";
 import { Alert, Heading, Labelled, MAIN_BUTTON, Select, SplitPage, TextField } from "./public-page";
 
-const DEPARTMENTS = WORKSPACES.filter((one) => !["ceo", "admin", "books"].includes(one.key));
+const DEPARTMENTS = WORKSPACES.filter((one) => !["ceo", "admin", "books", "bidding"].includes(one.key));
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 /** A Philippine mobile number as it is typed: digits only, 11 at most, shown as 0917 555 0101.
  *  A +63 or 63 in front becomes the 0 (so a pasted +63 917 555 0101 still fits). */

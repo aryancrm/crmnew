@@ -3,11 +3,12 @@
 
 import type { PointsAccountDetail, PointsList } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { Coins, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { avatarTone, initials } from "../look";
 import {
   Button,
@@ -41,11 +42,11 @@ export function PointsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the points" />;
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Points" />
       <Program data={data} />
       {data.can.adjust && <AddPoints />}
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-3">
           <div className="relative w-full max-w-sm">
             <Search className="pointer-events-none absolute top-2 left-3 size-4 text-slate-400" />
@@ -122,19 +123,18 @@ function Program({ data }: { data: PointsList }) {
       await queries.invalidateQueries({ queryKey: ["points"] });
   }
   return (
-    <section
-      className={`rounded-2xl border p-4 shadow-sm ${data.program.enabled ? "border-emerald-200 bg-emerald-50/50" : "border-amber-200 bg-amber-50/60"}`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-[15px] font-semibold text-ink">
-            The points program is {data.program.enabled ? "on" : "off"}
-          </span>
+    <Notice
+      icon={Coins}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          The points program is {data.program.enabled ? "on" : "off"}
           <Pill tone={data.program.enabled ? "good" : "warn"}>
             {data.program.enabled ? `${data.program.rateBps / 100}% earned` : "Nothing is earned"}
           </Pill>
-        </div>
-        {data.can.program && (
+        </span>
+      }
+      actions={
+        data.can.program && (
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Rate (%)" error={action.at("rateBps")}>
               {(field) => (
@@ -165,10 +165,11 @@ function Program({ data }: { data: PointsList }) {
               </Button>
             )}
           </div>
-        )}
-      </div>
+        )
+      }
+    >
       <Problem message={action.general(["rateBps"])} />
-    </section>
+    </Notice>
   );
 }
 
@@ -182,14 +183,14 @@ export function PointsAccountPage() {
   if (!data) return <PageState query={query} what="the points" />;
   const { account } = data;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-screen-2xl">
       <Link
         to="/points"
         className="mb-3 inline-block text-xs font-medium text-slate-500 hover:text-slate-800"
       >
         ← Points
       </Link>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span
@@ -198,7 +199,7 @@ export function PointsAccountPage() {
               {initials(account.name)}
             </span>
             <div>
-              <h1 className="text-[28px] font-semibold tracking-tight text-ink">{account.name}</h1>
+              <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">{account.name}</h1>
               <div className="text-[13px] text-slate-500">{account.phone}</div>
             </div>
           </div>
@@ -214,7 +215,7 @@ export function PointsAccountPage() {
         </div>
         {data.can.adjust && <Adjust id={id} />}
       </section>
-      <section className="mt-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white">
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-[13px] font-semibold">History</h2>
         <ul className="divide-y divide-slate-100">
           {data.entries.length === 0 && (
@@ -300,7 +301,7 @@ function AddPoints() {
   return (
     <form
       onSubmit={submit}
-      className="mt-4 grid gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:grid-cols-[10rem_7rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
+      className="mt-4 grid gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-[10rem_7rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
     >
       <Field label="Mobile number" error={action.at("phone")}>
         {(field) => (

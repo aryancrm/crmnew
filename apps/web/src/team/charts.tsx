@@ -15,12 +15,15 @@ export function Ring({
   pace,
   color,
   size = 64,
+  thickness = 7,
   children,
 }: {
   share: number | null;
   pace?: number | null;
   color: string;
   size?: number;
+  /** The ring's line, in the drawing's units (7 by default; thinner for a big ring). */
+  thickness?: number;
   children?: React.ReactNode;
 }) {
   const r = 26;
@@ -30,14 +33,14 @@ export function Ring({
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="#e2e8f0" strokeWidth="7" />
+        <circle cx="32" cy="32" r={r} fill="none" stroke="#e2e8f0" strokeWidth={thickness} />
         <circle
           cx="32"
           cy="32"
           r={r}
           fill="none"
           stroke={color}
-          strokeWidth="7"
+          strokeWidth={thickness}
           strokeLinecap="round"
           strokeDasharray={`${filled * c} ${c}`}
           transform="rotate(-90 32 32)"

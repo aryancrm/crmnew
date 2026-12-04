@@ -41,7 +41,7 @@ function SeatBox({ seat, pace, to }: { seat: TeamSeatCard; pace: number; to: str
   return (
     <Link
       to={to}
-      className={`inline-flex w-40 flex-col gap-1 rounded-xl border px-3 py-2 text-left shadow-sm transition-colors hover:border-emerald-400 ${
+      className={`inline-flex w-40 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition-colors hover:border-emerald-400 ${
         seat.person ? "border-slate-200 bg-white" : "border-amber-300 bg-amber-50"
       } ${seat.lead ? "ring-2 ring-emerald-100" : ""}`}
     >
@@ -107,7 +107,7 @@ function UnitBox({
   return (
     <Link
       to={to}
-      className="inline-flex w-44 flex-col gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left shadow-sm hover:border-emerald-400"
+      className="inline-flex w-44 flex-col gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-emerald-400"
     >
       <span className="truncate text-[12px] font-bold text-slate-900">{unit.name}</span>
       <span className="truncate text-[11px] text-slate-500">

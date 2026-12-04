@@ -31,6 +31,7 @@ import {
   HandCoins,
   Mail,
   MapPin,
+  MessageCircle,
   Network,
   Package,
   Phone,
@@ -61,12 +62,13 @@ import { OfficeWork } from "./office-work";
 import { RangePicker, short } from "./range";
 import { TeamChart } from "./tree";
 import { ZoomBox } from "./zoom";
+import { Notice } from "../notice";
 import { count, PageState, manilaDay, useOpenOnPress } from "../ui";
 import { TONE, type Tone, toneOf } from "./pace";
 import { OrderCardItem } from "../orders/board";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 
-const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-sm";
+const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
 const STEP_SHORT: Record<string, string> = {
   pending_approval: "at Management",
@@ -224,7 +226,7 @@ function PersonCard({ seat, pace, to, walk }: { seat: TeamSeatCard; pace: number
       to={to}
       // Its page's Previous / Next walk these cards, in their order (28 Nov).
       state={walk ? { walk } : undefined}
-      className={`group flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 shadow-sm transition-[border-color,box-shadow] hover:shadow-md ${
+      className={`group flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 transition-[border-color,box-shadow] ${
         seat.person
           ? "border-slate-200/90 bg-white hover:border-emerald-300"
           : "border-amber-200 bg-amber-50/40 hover:border-amber-300"
@@ -399,7 +401,7 @@ function Needs({
 }) {
   if (needs.length === 0)
     return (
-      <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing stuck.">
+      <EmptyState small title="Nothing stuck.">
         Every order is moving.
       </EmptyState>
     );
@@ -836,7 +838,7 @@ export function MyTeamPage() {
               ))}
             </nav>
           )}
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
             {data.viewing ?? ownName}
           </h1>
           <p className="mt-1 text-[13px] text-slate-500">
@@ -898,18 +900,22 @@ export function MyTeamPage() {
       <TeamSwitch />
 
       {unit && rootLead && !rootLead.person && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
-          Nobody leads {data.viewing}
-          {rootLead.acting ? `; ${rootLead.acting.name} covers it` : ""}.
-          {whole ? (
+        <Notice
+          icon={UserRoundX}
+          title={
             <>
-              {" "}
-              <Link to={`/people?unit=${unit}`} className="font-semibold underline">
+              Nobody leads {data.viewing}
+              {rootLead.acting ? `; ${rootLead.acting.name} covers it` : ""}.
+            </>
+          }
+          actions={
+            whole ? (
+              <Link to={`/people?unit=${unit}`} className="text-sm font-semibold underline">
                 Fill the seat in Teams & people
               </Link>
-            </>
-          ) : null}
-        </p>
+            ) : null
+          }
+        />
       )}
       <RangePicker />
 
@@ -1171,7 +1177,7 @@ export function MyTeamPage() {
             {leaders.length ? (
               <Bars rows={leaders} />
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nobody sold yet.">Who sold most shows here, against each target.</EmptyState>
+              <EmptyState small title="Nobody sold yet.">Who sold most shows here, against each target.</EmptyState>
             )}
           </Panel>
           <Panel
@@ -1258,7 +1264,7 @@ export function MyTeamPage() {
                 color="bg-sky-500"
               />
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No order in these days.">The medicines sold show here, by value.</EmptyState>
+              <EmptyState small title="No order in these days.">The medicines sold show here, by value.</EmptyState>
             )}
           </Panel>
           <Panel title="Customers" note="By kind, with their orders">
@@ -1294,7 +1300,7 @@ export function MyTeamPage() {
                 color="bg-amber-500"
               />
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="No order moved on in these days.">The average time at each step shows here.</EmptyState>
+              <EmptyState small title="No order moved on in these days.">The average time at each step shows here.</EmptyState>
             )}
           </Panel>
         </div>
@@ -1517,16 +1523,13 @@ export function TeamSeatPage() {
         )}
       </div>
       {talk.length > 0 && (
-        <section className="rounded-2xl border border-sky-200 bg-sky-50/60 px-4 py-3 text-[13px] text-slate-700">
-          <h2 className="mb-1 text-xs font-semibold tracking-wide text-sky-900 uppercase">
-            For the coaching talk
-          </h2>
+        <Notice icon={MessageCircle} title={<h2>For the coaching talk</h2>}>
           <ul className="list-disc space-y-0.5 pl-5">
             {talk.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </section>
+        </Notice>
       )}
       <section className={`${CARD} p-4 sm:p-5`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1535,7 +1538,7 @@ export function TeamSeatPage() {
               {share === null ? "—" : `${Math.round(share * 100)}%`}
             </Ring>
             <div className="min-w-0">
-              <h1 className="flex flex-wrap items-center gap-2 text-[28px] font-semibold tracking-tight text-slate-900">
+              <h1 className="flex flex-wrap items-center gap-2 text-[22px] sm:text-[24px] font-semibold tracking-tight text-slate-900">
                 {[hqOfSeat(seat), seat.person?.name ?? "Nobody sits here yet"].filter(Boolean).join(" · ")}
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${TONE[tone].pill}`}
@@ -1600,11 +1603,10 @@ export function TeamSeatPage() {
           </div>
         </div>
         {!seat.person && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Nobody sits in this seat{seat.acting ? `; ${seat.acting.name} covers it` : ""}. Its
-            customers wait with the team lead, who orders for them. The CEO fills the seat in Teams
+          <Notice className="mt-3" icon={UserRoundX} title={<>Nobody sits in this seat{seat.acting ? `; ${seat.acting.name} covers it` : ""}.</>}>
+            Its customers wait with the team lead, who orders for them. The CEO fills the seat in Teams
             & people.
-          </p>
+          </Notice>
         )}
       </section>
 

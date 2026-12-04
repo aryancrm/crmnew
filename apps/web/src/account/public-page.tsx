@@ -76,7 +76,7 @@ export function SplitPage({
 export function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <>
-      <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
+      <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
       {children && <p className="mt-1.5 text-[14px] text-[#5b6472]">{children}</p>}
     </>
   );

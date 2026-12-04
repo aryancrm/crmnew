@@ -13,10 +13,11 @@ import { forgetAreaNames } from "./area-names";
 
 export type AreaMode = "hq" | "map";
 
-/** How areas are named and decided now ("hq" until the CEO switches). */
-export async function areaMode(db: Pick<Database, "execute">): Promise<AreaMode> {
-  const [found] = await rows<{ mode: string | null }>(db as Database, sql`select value->>'mode' as mode from setting where key = 'area_mode'`);
-  return found?.mode === "map" ? "map" : "hq";
+/** How areas are named and decided now: by the map, always (2 Dec, the revamp's phase 3: "the
+ *  map's territories everywhere in place of the HQ names; the switch goes, the old HQs kept"). A
+ *  seat with no places yet keeps its HQ's name (area-names.ts). The setting stays, unread. */
+export async function areaMode(_db: Pick<Database, "execute">): Promise<AreaMode> {
+  return "map";
 }
 
 export async function areaModeState(db: Database): Promise<AreaModeState> {
@@ -24,7 +25,7 @@ export async function areaModeState(db: Database): Promise<AreaModeState> {
     db,
     sql`select s.value->>'mode' as mode, p.name as by, ${iso("s.updated_at")} as at from setting s left join person p on p.id = s.updated_by where s.key = 'area_mode'`,
   );
-  return { mode: found?.mode === "map" ? "map" : "hq", by: found?.by ?? null, at: found?.by ? (found.at ?? null) : null };
+  return { mode: "map", by: found?.by ?? null, at: found?.by ? (found.at ?? null) : null };
 }
 
 /** The CEO switches how areas are named and decided. */

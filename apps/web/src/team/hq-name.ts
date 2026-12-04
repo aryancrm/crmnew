@@ -32,7 +32,8 @@ export function useAreasByMap(): boolean {
 }
 
 export function hqName(area: string | null, person: string | null): string {
-  const byPlaces = mapped?.mode === "map" && area ? (mapped.names[area] ?? NO_PLACES) : undefined;
+  // A seat with no places on the map yet keeps its HQ's name (2 Dec, phase 3: "the old HQs kept").
+  const byPlaces = mapped?.mode === "map" && area ? mapped.names[area] : undefined;
   if (byPlaces !== undefined && !(byPlaces === NO_PLACES && hqByName(area, person) === ON_SITE)) return byPlaces;
   return hqByName(area, person);
 }

@@ -71,7 +71,7 @@ function DeskSignIn({ workspace, onOwn }: { workspace: Workspace; onOwn: () => v
 
   return (
     <div className="w-full text-left">
-      <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
+      <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
         {`Sign in to ${workspace.label}`}
       </h1>
       <form onSubmit={submit} className="mt-5 grid gap-3.5" aria-busy={busy}>

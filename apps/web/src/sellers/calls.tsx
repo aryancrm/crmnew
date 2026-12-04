@@ -67,9 +67,11 @@ export function LogCall({ customer, onSaved, onClose }: { customer?: { id: numbe
       onSaved?.();
     });
   return (
-    <section className={customer ? "" : `${CARD} mb-4 p-4`}>
+    // As Tonight's huddle's box (Aryan, 27 Nov): more room inside, the labels over their fields,
+    // the button on its own line at the bottom right.
+    <section className={customer ? "" : `${CARD} mb-4 p-5 sm:p-6`}>
       {!customer && (
-        <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold text-slate-900">
+        <h2 className="mb-5 flex items-center gap-2 text-[15px] font-semibold text-slate-900">
           <PhoneCall className="size-4 text-brand" /> Log a call
           {onClose && (
             <button type="button" aria-label="Close" onClick={onClose} className="ml-auto rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
@@ -79,15 +81,15 @@ export function LogCall({ customer, onSaved, onClose }: { customer?: { id: numbe
         </h2>
       )}
       <Problem message={action.problem?.message} />
-      <div className={customer ? "grid gap-3" : "grid gap-3 lg:grid-cols-[1.2fr_1fr]"}>
+      <div className={customer ? "grid gap-5" : "grid gap-5 lg:grid-cols-[1.2fr_1fr]"}>
         <div className={customer ? "hidden" : "relative"}>
-          <label className="text-[12px] font-medium text-slate-500" htmlFor="call-customer">
+          <label className="text-[12.5px] font-semibold text-slate-600" htmlFor="call-customer">
             Customer
           </label>
           <div className="relative">
             <input
               id="call-customer"
-              className="field w-full"
+              className="field mt-1.5 h-10 w-full"
               placeholder="Search the customer, or type a new one's name"
               value={text}
               onChange={(event) => {
@@ -116,28 +118,28 @@ export function LogCall({ customer, onSaved, onClose }: { customer?: { id: numbe
           <p className="mt-1 text-[11px] text-slate-400">{picked ? "From the customer list." : text.trim().length >= 2 ? "Not in the list: kept as typed." : ""}</p>
         </div>
         <div>
-          <div className="text-[12px] font-medium text-slate-500">What came of it</div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
+          <div className="text-[12.5px] font-semibold text-slate-600">What came of it</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {OUTCOMES.map((o) => (
-              <button key={o.key} type="button" onClick={() => setOutcome(o.key)} className={`rounded-full border px-3 py-1 text-[13px] ${outcome === o.key ? `${o.tone} font-semibold ring-2 ring-brand/30` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>
+              <button key={o.key} type="button" onClick={() => setOutcome(o.key)} className={`rounded-full border px-3 py-1 text-[13px] transition-colors ${outcome === o.key ? "border-[#16a34a] bg-[#16a34a] font-medium text-white" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>
                 {o.label}
               </button>
             ))}
           </div>
         </div>
         <label className="lg:col-span-1">
-          <span className="text-[12px] font-medium text-slate-500">Remarks</span>
-          <input className="field w-full" value={note} onChange={(event) => setNote(event.target.value)} placeholder="What they said" />
+          <span className="text-[12.5px] font-semibold text-slate-600">Remarks</span>
+          <input className="field mt-1.5 h-10 w-full" value={note} onChange={(event) => setNote(event.target.value)} placeholder="What they said" />
         </label>
-        <div className="flex items-end gap-3">
-          <label className="flex-1">
-            <span className="text-[12px] font-medium text-slate-500">Call next on</span>
-            <input type="date" className="field w-full" min={todayIn()} value={nextOn} onChange={(event) => setNextOn(event.target.value)} />
-          </label>
-          <Button variant="primary" disabled={action.busy} onClick={save}>
-            Save call
-          </Button>
-        </div>
+        <label>
+          <span className="text-[12.5px] font-semibold text-slate-600">Call next on</span>
+          <input type="date" className="field mt-1.5 h-10 w-full" min={todayIn()} value={nextOn} onChange={(event) => setNextOn(event.target.value)} />
+        </label>
+      </div>
+      <div className="mt-6 flex justify-end">
+        <Button variant="primary" disabled={action.busy} onClick={save}>
+          Save call
+        </Button>
       </div>
     </section>
   );

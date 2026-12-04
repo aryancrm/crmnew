@@ -20,9 +20,17 @@ export type WorkspaceKey =
   | "office"
   | "ceo"
   | "admin"
-  | "books";
+  | "books"
+  | "bidding";
 
-export type WorkspaceAccess = { key: WorkspaceKey; label: string; roles: Role[] };
+export type WorkspaceAccess = {
+  key: WorkspaceKey;
+  label: string;
+  roles: Role[];
+  /** The role alone isn't enough: only the Government Bidding team of those roles signs in here
+   *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in). */
+  team?: "bidding";
+};
 
 // In the order line's order (Aryan, 19 Nov). Books last, so a person's own department stays theirs.
 export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
@@ -40,6 +48,10 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   { key: "ceo", label: "CEO", roles: ["ceo"] },
   { key: "admin", label: "Administration", roles: ["admin"] },
   { key: "books", label: "Books", roles: ["finance", "ceo", "admin"] },
+  // Government Bidding's own app (2 Dec 2026): the tenders, the finder, the bid report and the
+  // company's papers. Its coachees, its Admin and its Sales Admin, each still with their own
+  // department too; never anyone's first, so it is listed after the others.
+  { key: "bidding", label: "Bidding", roles: ["medrep", "team_lead", "management"], team: "bidding" },
 ];
 
 export const WORKSPACE_KEYS = WORKSPACE_ACCESS.map((one) => one.key) as [WorkspaceKey, ...WorkspaceKey[]];

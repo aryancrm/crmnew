@@ -127,7 +127,7 @@ export function Status({ tone = "plain", children }: { tone?: Tone; children: Re
 
 /** A box of the page, drawn as the old CRM's case page draws its boxes: a fine slate border,
  *  a 16px radius, a whisper of shadow. Every page's boxes are this one. */
-export const CARD = "rounded-2xl border border-slate-200/90 bg-white shadow-2xs";
+export const CARD = "rounded-2xl border border-slate-200/90 bg-white";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <section className={`${CARD} ${className}`}>{children}</section>;
@@ -167,7 +167,8 @@ export function Panel({
             </span>
           )}
         </h2>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {/* Never wider than the screen: a row of buttons too long for a phone scrolls inside itself. */}
+        {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </Card>
@@ -175,7 +176,7 @@ export function Panel({
 }
 
 const BUTTONS = {
-  primary: "bg-brand text-white shadow-sm hover:bg-brand-dark",
+  primary: "bg-brand text-white hover:bg-brand-dark",
   plain: "text-slate-700 hover:bg-slate-100 hover:text-slate-900",
   quiet: "text-slate-600 hover:bg-head hover:text-ink",
   danger: "text-rose-700 hover:bg-rose-50",
@@ -203,6 +204,11 @@ export function Button({
 
 export const INPUT = "field";
 
+/** A page top's buttons and boxes, all one size: 32 high, rounded, 14px words (Aryan, 2 Dec: as
+ *  All my customers' Table and Add customer). */
+export const HEAD_ACTIONS =
+  "[&_a]:h-8 [&_a]:rounded-lg [&_a]:px-3 [&_a]:text-sm [&_button]:h-8 [&_button]:rounded-lg [&_button]:px-3 [&_button]:text-sm [&_input]:h-8 [&_select]:h-8 [&_input]:rounded-lg [&_select]:rounded-lg";
+
 /** The page's top band: its title, what it holds, its buttons, and tabs under it. */
 export function PageHead({
   title,
@@ -219,17 +225,20 @@ export function PageHead({
 }) {
   return (
     <div className="mb-4 flex flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* The buttons sit level with the bottom of the title and its line (Aryan, 27 Nov). */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
               {title}
             </h1>
             {tags}
           </div>
           {sub && <div className="text-sm text-slate-500">{sub}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {/* Never wider than the screen: a row of buttons too long for a phone scrolls inside itself.
+            Every button and box here one size, as All my customers' Table and Add customer (Aryan, 2 Dec). */}
+        {actions && <div className={`flex max-w-full min-w-0 flex-wrap items-center gap-2 ${HEAD_ACTIONS}`}>{actions}</div>}
       </div>
       {children}
     </div>
@@ -398,6 +407,8 @@ export function Dialog({
   wide,
   children,
 }: {
+  /** Kept for old callers: every dialog is this round now (Aryan, 1 Dec: "all the pop-ups"). */
+  round?: boolean;
   title: string;
   sub?: ReactNode;
   onClose: () => void;
@@ -434,12 +445,12 @@ export function Dialog({
         if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
         pressedOutside.current = false;
       }}
-      className={`m-auto ${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/40`}
+      className={`m-auto ${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-[28px] border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/40`}
     >
       <div className="p-5 text-sm sm:p-6">
         <header className="mb-5 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold tracking-tight text-slate-900">{title}</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">{title}</h2>
             {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
           </div>
           <button

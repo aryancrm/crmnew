@@ -38,7 +38,7 @@ export function SettingsPage() {
   });
   if (!query.data) return <PageState query={query} what="the settings" />;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-screen-2xl">
       <PageHead
         title="Company details"
         sub="Your company's name, address, TIN and foot line: on its quotations, invoices and HR's papers."
@@ -73,7 +73,7 @@ function CaseEmails({ start }: { start: CaseMailSettings }) {
     }
   }
   return (
-    <form onSubmit={submit} className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <form onSubmit={submit} className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-900">Automatic emails on a case</h2>
       <p className="mt-1 text-[13px] text-slate-500">
         From the mailbox the case talks on, else this company's first one, to a customer whose email is on the case. Once
@@ -123,7 +123,7 @@ function CompanyForm({ code, start }: { code: CompanyCode; start: CompanyInfo })
     }
   }
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         {FIELDS.map((field) => (
           <div key={field.key} className={field.wide ? "sm:col-span-2" : ""}>
@@ -190,7 +190,7 @@ function DeskPassword({ state }: { state: DeskPasswordState }) {
         event.preventDefault();
         void save(password);
       }}
-      className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      className="mt-4 rounded-2xl border border-slate-200 bg-white p-4"
     >
       <h2 className="text-sm font-semibold text-slate-900">Desk password: Management, Finance, Dispatch</h2>
       <p className="mt-1 text-[13px] text-slate-500">

@@ -5,7 +5,7 @@
 
 import type { PayRuleRow, PayrollList, PayrollMonth, Payslip } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, Scale, Search } from "lucide-react";
+import { Banknote, ChevronLeft, ChevronRight, Download, Scale, Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -26,6 +26,7 @@ import {
   useAction,
 } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
+import { Notice } from "../notice";
 
 /** The Manila calendar day of a moment the API sent (UTC). */
 const manilaDayOf = (iso: string) =>
@@ -251,8 +252,7 @@ export function PayrollMonthPage() {
       </div>
 
       {data.noSalary.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
-          Not paid here until their salary is on their record:{" "}
+        <Notice icon={Banknote} title="Not paid here until their salary is on their record">
           {data.noSalary.map((one, at) => (
             <span key={one.id}>
               {at > 0 && ", "}
@@ -261,7 +261,7 @@ export function PayrollMonthPage() {
               </Link>
             </span>
           ))}
-        </div>
+        </Notice>
       )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_30rem]">

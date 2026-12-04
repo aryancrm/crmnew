@@ -8,7 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal, lookingOnly } from "../http";
+import { allow, Refusal, lookingOnly, privateShut } from "../http";
 import { todayManila } from "../inventory/rules";
 import { clean } from "../inventory/service";
 import type { LeaveCredits, Me, VlConversion } from "../types";
@@ -208,7 +208,7 @@ export async function vlConversionReport(
   askedYear?: number | null,
 ): Promise<VlConversion> {
   allow(me, HR_ROLES, "read the year-end leave report");
-  if (lookingOnly(me)) throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
+  if (privateShut(me)) throw new Refusal(403, "private", "Pay is private: looking as someone doesn't open it.");
   const year = yearOf(askedYear);
   const people = await rows<{
     personId: number;

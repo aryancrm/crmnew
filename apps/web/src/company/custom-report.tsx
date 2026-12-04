@@ -7,7 +7,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { dayLabel, PageState, peso } from "../ui";
 
 const INPUT = "h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm";
@@ -72,9 +72,9 @@ export function CustomReportPage() {
   const person = data.person;
   const file = (key: string) => `${person?.name ?? "person"}-${key}-${data.from}-to-${data.to}`.replaceAll(" ", "-").toLowerCase();
   return (
-    <div className={`mx-auto w-full max-w-screen-xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
+    <div className={`mx-auto w-full max-w-screen-2xl space-y-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Custom report</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Custom report</h1>
         <p className="mt-1 text-[13px] text-slate-500">Pick a person, the days and what to see. People who left are in the list too.</p>
       </header>
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -141,7 +141,7 @@ export function CustomReportPage() {
                 )}
               </div>
               {section.rows.length === 0 ? (
-                <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing in these days.">
+                <EmptyState small title="Nothing in these days.">
                   Pick other days to see this part for them.
                 </EmptyState>
               ) : (

@@ -39,6 +39,7 @@ import {
   WORK_ORDER,
 } from "./dialogs";
 import { lookAs } from "../shell";
+import { Notice } from "../notice";
 import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { NoResults } from "../no-results";
 import { NewJoinerDialog } from "../hr/people";

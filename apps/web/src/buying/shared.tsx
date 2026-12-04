@@ -135,7 +135,7 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-[14px] shadow-2xs outline-none placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15"
+        className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-[14px] outline-none placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15"
       />
     </label>
   );
@@ -279,5 +279,5 @@ export function FilesBox({ doc }: { doc: BookDoc }) {
 }
 
 export const FIELD =
-  "h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[14px] text-slate-900 shadow-2xs transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
+  "h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[14px] text-slate-900 transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
 export const LABEL = "text-[12px] font-semibold text-slate-600";

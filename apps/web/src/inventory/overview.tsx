@@ -218,7 +218,7 @@ export function InventoryOverview() {
               </Panel>
               <Panel title="Recent stock activity">
                 {data.activity.length === 0 ? (
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing has moved yet.">
+                  <EmptyState small title="Nothing has moved yet.">
                     Stock received, moved, counted or packed shows here, the latest first.
                   </EmptyState>
                 ) : (
@@ -350,7 +350,7 @@ function ReorderPanel() {
   if (rows.length === 0)
     return (
       <Panel title="To reorder">
-        <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing to reorder">
+        <EmptyState small title="Nothing to reorder">
           What is free and what is coming covers every reorder level.
         </EmptyState>
       </Panel>

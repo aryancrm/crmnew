@@ -4,8 +4,11 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
-import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenFound, takeFound, takeScreened } from "./finder";
+import { feedSince, foundCount, foundDetail, listFound, makeTender, noteRun, robotKnown, robotMolecules, screenAllFound, screenFound, takeFound, takeScreened } from "./finder";
 import { fetchNow } from "./fetch-now";
+import { addBidHospital, bidHospitals, designateHospital } from "./hospitals";
+import { bidProducts } from "./products";
+import { screenedTenders } from "./screened";
 import { laptopCode, laptopFile, laptopStep } from "./laptop-login";
 import { foundFile, keepPaper, noteRobotLogin, paperForRobot, papersKept, papersWanted, robotLoginState, robotLogins, robotProducts, screenedMarks, tryLoginAgain } from "./papers";
 import { robotCaller } from "./robot-caller";
@@ -15,6 +18,7 @@ import {
   bidReport,
   companyPapers,
   createTender,
+  handTender,
   listTenders,
   moveTender,
   removeBidder,
@@ -40,7 +44,30 @@ const MONEY = z.number().int().min(0).max(1_000_000_000_000);
 const MODES = ["competitive_bidding", "limited_source", "direct_contracting", "direct_acquisition", "repeat_order", "small_value", "negotiated", "direct_sales", "other"] as const;
 
 export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
-  for (const path of ["/api/tenders", "/api/tenders/*", "/api/company-papers"]) app.use(path, signedIn);
+  for (const path of ["/api/tenders", "/api/tenders/*", "/api/company-papers", "/api/bidding/*"]) app.use(path, signedIn);
+
+  // The bidding team's assigned persons (2 and 3 Dec 2026): who handles which hospital's bids.
+  app.get("/api/bidding/hospitals", async (c) => c.json(await bidHospitals(db, c.get("me"), (c.req.query("q") ?? "").slice(0, 80))));
+  const otherNames = z.array(z.string().max(200)).max(20);
+  app.post("/api/bidding/hospitals", async (c) => {
+    const input = await readBody(c, z.object({ name: z.string().min(1).max(200), otherNames: otherNames.default([]), personId: z.number().int().positive() }));
+    return c.json(await addBidHospital(db, c.get("me"), input));
+  });
+  app.post("/api/bidding/hospitals/:id", async (c) => {
+    const input = await readBody(c, z.object({ personId: z.number().int().positive().nullable(), otherNames: otherNames.optional() }));
+    await designateHospital(db, c.get("me"), idParam(c), input.personId, input.otherNames);
+    return c.json({ ok: true });
+  });
+  // The bidding team's product list (3 Dec 2026): the medicines the tenders are screened against.
+  app.get("/api/bidding/products", async (c) => c.json(await bidProducts(db, c.get("me"))));
+  // Every screened tender, with its lines for our molecules (3 Dec 2026, the old Screened Tenders page).
+  app.get("/api/bidding/screened", async (c) => c.json(await screenedTenders(db, c.get("me"))));
+  // A tender handed to another of the team (routing, or a lead stepping in as backup).
+  app.post("/api/tenders/:id/hand", async (c) => {
+    const input = await readBody(c, z.object({ personId: z.number().int().positive() }));
+    await handTender(db, c.get("me"), idParam(c), input.personId);
+    return c.json({ ok: true });
+  });
   app.get("/api/tenders", async (c) => c.json(await listTenders(db, c.get("me"))));
   app.get("/api/tenders/desk", async (c) => c.json(await tenderDesk(db, c.get("me"))));
   // The bid report: every price read, won or lost and why, by agency, securities, what is coming.
@@ -67,6 +94,11 @@ export function tenderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
     c.json(await listFound(db, c.get("me"), c.req.query())),
   );
   app.get("/api/tenders/found/count", async (c) => c.json(await foundCount(db, c.get("me"))));
+  // Screen All: every tender listed now (the same view, search and filters as the list) not screened yet.
+  app.post("/api/tenders/found/screen-all", async (c) => {
+    const ask = z.record(z.string(), z.string().max(4000).nullish());
+    return c.json(await screenAllFound(db, c.get("me"), await readBody(c, ask)));
+  });
   // A paper of a notice, as the robot got it from PhilGEPS: downloaded, never run in the page.
   app.get("/api/tenders/found/files/:id", async (c) => {
     const file = await foundFile(db, c.get("me"), idParam(c));

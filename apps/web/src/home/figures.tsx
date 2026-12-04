@@ -52,7 +52,7 @@ export function Figure({
     </>
   );
   const frame =
-    "block min-w-0 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs";
+    "block min-w-0 rounded-2xl border border-slate-200/90 bg-white px-4 py-3";
   return to ? (
     <Link
       to={to}
@@ -124,7 +124,7 @@ export function PeriodBox({
   children?: ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <h2 className="min-w-0 truncate text-xs font-bold tracking-wider text-stone-500 uppercase">
           {short ? (

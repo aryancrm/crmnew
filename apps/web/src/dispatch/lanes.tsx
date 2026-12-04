@@ -12,7 +12,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState, NoInvoicesArt } from "../no-results";
+import { EmptyState } from "../no-results";
 import { type DispatchAsk, DispatchDialogs } from "./parts";
 import { ReasonDialog, waited } from "../orders/parts";
 import { count, dayLabel, inPacks, PageState, peso, useAction } from "../ui";
@@ -82,7 +82,7 @@ export function DispatchLanes() {
     const list = cards[key];
     return (
       <section key={key} aria-label={meta.title} className="flex min-w-0 flex-col gap-3">
-        <header className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs">
+        <header className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-xs font-bold text-slate-700">
             {meta.number}
           </span>
@@ -99,15 +99,15 @@ export function DispatchLanes() {
         {list.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60">
             {key === "pack" ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing to pack.">
+              <EmptyState small title="Nothing to pack.">
                 Orders that come for dispatch show here, to pick and pack.
               </EmptyState>
             ) : key === "ship" ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing packed and waiting.">
+              <EmptyState small title="Nothing packed and waiting.">
                 Packed orders show here until they are handed to a courier or rider.
               </EmptyState>
             ) : (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing on the road.">
+              <EmptyState small title="Nothing on the road.">
                 Orders sent out show here until the customer has them.
               </EmptyState>
             )}
@@ -260,7 +260,7 @@ export function DispatchLanes() {
       </div>
 
       {/* Delivered today. */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-4">
         <h2 className="mb-2.5 flex items-center gap-2 border-b border-slate-100 pb-2.5 text-sm font-semibold tracking-tight text-slate-900">
           <CheckCheck className="size-4 text-emerald-600" /> Delivered today
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 tabular-nums">
@@ -268,7 +268,7 @@ export function DispatchLanes() {
           </span>
         </h2>
         {data.delivered.length === 0 ? (
-          <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing delivered yet today.">
+          <EmptyState small title="Nothing delivered yet today.">
             Each order delivered today shows here.
           </EmptyState>
         ) : (
@@ -333,7 +333,7 @@ function WorkCard({
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) onOpen();
       }}
-      className={`flex cursor-pointer flex-col gap-2.5 rounded-2xl border p-3.5 shadow-2xs transition-[border-color,box-shadow] hover:shadow-md ${
+      className={`flex cursor-pointer flex-col gap-2.5 rounded-2xl border p-3.5 transition-[border-color,box-shadow] hover:shadow-md ${
         card.cameBack
           ? "border-rose-200 bg-rose-50/40 hover:border-rose-300"
           : mine

@@ -5,13 +5,14 @@
 
 import type { Catalogue, CustomerList, FoundDetail, FoundDocs, FoundLine, FoundList, FoundPapers, FoundSort, FoundTender, FoundView, TenderMode } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ExternalLink, Loader2, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock, ExternalLink, Loader2, RotateCw, Search, TriangleAlert, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { bidDateText, deliveryText } from "./bid-dates";
 import { shortPeso } from "../ceo";
+import { Notice } from "../notice";
 import { Button, CARD, dayLabel, Dialog, Facts, PageHead, PageState, Pill, Problem, peso, Tabs, Tile, useAction } from "../ui";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 import { medicineLabel } from "../inventory/names";
@@ -218,7 +219,7 @@ const LOGIN_STEP: Record<string, { tone: Tone; title: string; said?: string; fin
  *  bottom right, and a step that ends the log-in (no account on the server, log-ins paused, an error,
  *  the window closed) stops the waiting at once and says why. Nothing heard in 3 minutes: it says so. A
  *  laptop not set up yet gets the one-time setup file. */
-function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["way"]; state: PortalFetchState; ps: FoundList["robot"]["ps"]; runs: FindRunRow[] }) {
+function PsFetch({ way, state, ps, runs, label, compact }: { way: FoundList["robot"]["fetch"]["way"]; state: PortalFetchState; ps: FoundList["robot"]["ps"]; runs: FindRunRow[]; label?: string; compact?: boolean }) {
   const queries = useQueryClient();
   const action = useAction();
   const connected = ps.connected;
@@ -297,31 +298,39 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
       ? "The robot can't be started from this server; it still runs by itself every hour."
       : `Reads PS-PhilGEPS now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
-    <div className="mt-2 space-y-2">
+    <div className={compact ? "contents" : "mt-2 space-y-2"}>
       <span className="flex flex-wrap items-center gap-2">
         <Button
-          small
+          small={!compact}
           variant="primary"
           title={title}
           disabled={action.busy || (loggingIn && !quiet) || (connected && (way === "off" || fetching))}
           className="disabled:opacity-50"
           onClick={press}
         >
-          {loggingIn && !quiet ? "Waiting for the log-in…" : fetching ? "Fetching…" : "Fetch PS-PhilGEPS now"}
+          {loggingIn && !quiet ? "Waiting for the log-in…" : fetching ? "Syncing…" : (label ?? "Fetch PS-PhilGEPS now")}
         </Button>
-        {fetching && running && (
+        {!compact && fetching && running && (
           <span className="text-[12px] text-slate-600">
             started {running.by ? `by ${running.by} ` : ""}at {when(running.at)}
           </span>
         )}
-        {!connected && !loggingIn && <span className="text-[12px] text-slate-500">Logs in first, from a team laptop with Google Chrome.</span>}
+        {!compact && !connected && !loggingIn && <span className="text-[12px] text-slate-500">Logs in first, from a team laptop with Google Chrome.</span>}
       </span>
-      {state.failed && !fetching && connected && (
+      {!compact && state.failed && !fetching && connected && (
         <span className="block text-[12px] font-semibold text-rose-700">
           The last Fetch now ({when(state.failed.at)}) did not finish{state.failed.note ? `: ${state.failed.note}` : "."}
         </span>
       )}
-      <Problem message={action.problem?.message} />
+      {compact ? (
+        action.problem && (
+          <StatusBox tone="bad" title={`${label ?? "Sync PS-PhilGEPS"} did not start`}>
+            {action.problem.message}
+          </StatusBox>
+        )
+      ) : (
+        <Problem message={action.problem?.message} />
+      )}
       {loggingIn &&
         (quiet ? (
           <StatusBox tone="warn" title="No log-in within 3 minutes" onClose={() => setSince(null)}>
@@ -353,7 +362,7 @@ function PsFetch({ way, state, ps, runs }: { way: FoundList["robot"]["fetch"]["w
 /** Fetch now on one portal's card: that portal's robot runs at once instead of at the next hour (the
  *  bidding system's Sync button of that portal). While a press waits for its run the page looks again
  *  every 15 seconds (TenderFinderPage), and the status box at the bottom right follows it. */
-function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot"]["fetch"]["way"]; portal: "philgeps" | "ps"; state: PortalFetchState; runs: FindRunRow[]; blocked?: string | null }) {
+function FetchNow({ way, portal, state, runs, blocked, label, compact }: { way: FoundList["robot"]["fetch"]["way"]; portal: "philgeps" | "ps"; state: PortalFetchState; runs: FindRunRow[]; blocked?: string | null; label?: string; compact?: boolean }) {
   const queries = useQueryClient();
   const action = useAction();
   const status = useFollow(state.running);
@@ -367,10 +376,10 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
         ? blocked
         : `Reads ${name} now${way === "github" ? " (GitHub runs the robot)" : " (the robot runs on this computer)"}. It takes a few minutes.`;
   return (
-    <span className="mt-2 flex flex-col items-start">
+    <span className={compact ? "contents" : "mt-2 flex flex-col items-start"}>
       <span className="flex flex-wrap items-center gap-2">
         <Button
-          small
+          small={!compact}
           variant="primary"
           title={title}
           disabled={action.busy || way === "off" || Boolean(blocked) || waiting}
@@ -383,20 +392,29 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
             })
           }
         >
-          {waiting ? "Fetching…" : `Fetch ${name} now`}
+          {waiting ? "Syncing…" : (label ?? `Fetch ${name} now`)}
         </Button>
-        {waiting && running && (
+        {!compact && waiting && running && (
           <span className="text-[12px] text-slate-600">
             started {running.by ? `by ${running.by} ` : ""}at {when(running.at)}
           </span>
         )}
       </span>
-      {state.failed && !waiting && (
+      {!compact && state.failed && !waiting && (
         <span className="mt-1 text-[12px] font-semibold text-rose-700">
           The last Fetch now ({when(state.failed.at)}) did not finish{state.failed.note ? `: ${state.failed.note}` : "."}
         </span>
       )}
-      <Problem message={action.problem?.message} />
+      {/* At the page's top the button stands alone: a refusal says itself in the status box instead. */}
+      {compact ? (
+        action.problem && (
+          <StatusBox tone="bad" title={`${label ?? name} did not start`}>
+            {action.problem.message}
+          </StatusBox>
+        )
+      ) : (
+        <Problem message={action.problem?.message} />
+      )}
       {status.shown && <FetchStatus name={name} state={state} runs={runs} onClose={status.close} />}
     </span>
   );
@@ -405,7 +423,7 @@ function FetchNow({ way, portal, state, runs, blocked }: { way: FoundList["robot
 /** The robot's last word, one card per portal (the developer, 25 Nov: "a separate connection of PhilGEPS
  *  and PS-PhilGEPS"): each with its own last read, what its log-in needs and its own Fetch now. The
  *  bridge's hand-overs from the bidding system (both portals) are a line of their own. */
-function Robot({ robot }: { robot: FoundList["robot"] }) {
+function Robot({ robot, buttons = true }: { robot: FoundList["robot"]; buttons?: boolean }) {
   const latest = robot.runs[0];
   // It runs every hour of the working day: a day with no word from it is worth a look.
   const hours = latest ? Math.floor((Date.now() - Date.parse(latest.at)) / 3_600_000) : 0;
@@ -429,12 +447,12 @@ function Robot({ robot }: { robot: FoundList["robot"] }) {
         </span>
       </div>
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-2">
-        <PhilgepsCard runs={own("philgeps")} login={robot.login} fetch={<FetchNow way={robot.fetch.way} portal="philgeps" state={robot.fetch.philgeps} runs={own("philgeps")} />} />
-        <PsCard
-          runs={own("ps")}
-          ps={robot.ps}
-          fetch={<PsFetch way={robot.fetch.way} state={robot.fetch.ps} ps={robot.ps} runs={own("ps")} />}
+        <PhilgepsCard
+          runs={own("philgeps")}
+          login={robot.login}
+          fetch={buttons && <FetchNow way={robot.fetch.way} portal="philgeps" state={robot.fetch.philgeps} runs={own("philgeps")} />}
         />
+        <PsCard runs={own("ps")} ps={robot.ps} fetch={buttons && <PsFetch way={robot.fetch.way} state={robot.fetch.ps} ps={robot.ps} runs={own("ps")} />} />
       </div>
       {fed[0] && (
         <p className="mt-2 text-[12px] text-slate-500">
@@ -516,10 +534,17 @@ function PhilgepsCard({ runs, login, fetch }: { runs: FindRunRow[]; login: Found
     <PortalCard name="PhilGEPS" pill={pill} runs={runs}>
       <p className="mt-1 text-[12px] text-slate-500">The old site: its public list needs no log-in. No new tenders since 1 Nov; its last ones close on 2 Dec.</p>
       {login.state === "refused" && (
-        <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-900">
-          <b>PhilGEPS refused the robot's log-in</b>
-          {login.at ? ` (${when(login.at)})` : ""}
-          {login.said ? `: ${login.said}` : "."} The papers of screened tenders wait. The robot does not send a refused password again by
+        <Notice
+          className="mt-2"
+          icon={TriangleAlert}
+          title={
+            <>
+              PhilGEPS refused the robot's log-in
+              {login.at ? ` (${when(login.at)})` : ""}
+            </>
+          }
+        >
+          {login.said ? `${login.said} ` : ""}The papers of screened tenders wait. The robot does not send a refused password again by
           itself (that locks the account): once the password is put right where the robot keeps it,{" "}
           <button
             type="button"
@@ -536,7 +561,7 @@ function PhilgepsCard({ runs, login, fetch }: { runs: FindRunRow[]; login: Found
           </button>
           .
           <Problem message={action.problem?.message} />
-        </div>
+        </Notice>
       )}
       {login.state === "busy" && (
         <p className="mt-1 text-[12px] text-amber-700">
@@ -591,7 +616,11 @@ export function TenderFinderPage() {
   const action = useAction();
   const [params, setParams] = useSearchParams();
   const asked = params.get("view");
-  const view: FoundView = asked === "screened" || asked === "tenders" || asked === "all" ? asked : "opportunities";
+  const view: FoundView = asked === "general" || asked === "screened" || asked === "tenders" || asked === "all" ? asked : "opportunities";
+  // The robot's cards, opened from the status chips; Screen All's confirmation and what it did.
+  const [robotShown, setRobotShown] = useState(false);
+  const [screening, setScreening] = useState(false);
+  const [screenedNow, setScreenedNow] = useState<number | null>(null);
   const q = params.get("q") ?? "";
   const ask = (key: string) => params.get(key) ?? "";
   const page = String(Math.max(1, Number(params.get("page")) || 1));
@@ -641,18 +670,131 @@ export function TenderFinderPage() {
   if (!data) return <PageState query={query} what="the tenders found" />;
   const filtering = Boolean(sent.source || sent.molecule || sent.type || sent.from || sent.to);
   const stats = data.stats;
+  const robot = data.robot;
+  const lastOf = (source: "philgeps" | "ps") => robot.runs.find((run) => run.source === source && run.trigger !== "feed");
+  const philgepsLast = lastOf("philgeps");
+  const psLast = lastOf("ps");
+  const philgepsTrouble = robot.login.state === "refused" || philgepsLast?.status === "failed";
+  // Screen All takes the same view, search and filters as the list (all its pages).
+  const screenAll = () =>
+    void action.run(async () => {
+      const { page: _page, size: _size, sort: _sort, ...listed } = sent;
+      const done = await api<{ screened: number }>("/api/tenders/found/screen-all", {
+        method: "POST",
+        body: Object.fromEntries(Object.entries(listed).filter(([, value]) => value)),
+      });
+      setScreening(false);
+      setScreenedNow(done.screened);
+      await queries.invalidateQueries({ queryKey: ["tenders"] });
+    });
+  const chip = (good: boolean, text: string, title: string) => (
+    <button
+      type="button"
+      title={`${title} Press for the robot's details.`}
+      onClick={() => setRobotShown((shown) => !shown)}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium ${
+        good ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"
+      }`}
+    >
+      <span className={`size-1.5 rounded-full ${good ? "bg-emerald-500" : "bg-amber-500"}`} />
+      {text}
+    </button>
+  );
+  const tabPill = (key: FoundView, label: string, n: number, small = false) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={data.view === key}
+      onClick={() => set({ view: key === "opportunities" ? "" : key })}
+      className={`inline-flex items-center gap-1.5 rounded-full border font-semibold ${small ? "h-7 px-2.5 text-[12px]" : "h-8 px-3.5 text-[13px]"} ${
+        data.view === key ? "border-sky-300 bg-sky-50 text-sky-800" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+      }`}
+    >
+      {label} <span className="font-normal text-slate-400">({n.toLocaleString("en-PH")})</span>
+    </button>
+  );
   return (
-    <div className="mx-auto max-w-6xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
-        title="Tender finder"
-        sub="Found on PhilGEPS and PS-PhilGEPS for our medicines → screened by the team → made a tender"
+        title="Bid Match"
+        sub={
+          <span className="block space-y-1.5">
+            <span className="flex flex-wrap items-center gap-1.5">
+              {chip(
+                !philgepsTrouble && Boolean(philgepsLast),
+                `PhilGEPS · ${philgepsLast ? `${philgepsLast.status === "failed" ? "Failed" : "Updated"} ${when(philgepsLast.at)}` : "Not read yet"}`,
+                robot.login.state === "refused" ? "PhilGEPS refused the robot's log-in for the papers." : "The old PhilGEPS: its public list.",
+              )}
+              {chip(
+                robot.ps.connected,
+                `PS-PhilGEPS · ${robot.ps.connected ? "Connected" : "Not connected"}${psLast ? ` · Sync ${when(psLast.at)}` : ""}`,
+                robot.ps.connected ? "The robot reads PS-PhilGEPS with the saved log-in." : "Its log-in has a captcha: Sync PS-PhilGEPS logs in first from this laptop.",
+              )}
+            </span>
+            <span className="block">
+              PhilGEPS and PS-PhilGEPS tenders for our products · {stats.newToday.toLocaleString("en-PH")} new today
+            </span>
+          </span>
+        }
         actions={
-          <Link to="/tenders" className="inline-flex h-10 items-center rounded-[10px] border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            All tenders
-          </Link>
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <Button className="border border-slate-300 bg-white" onClick={() => void query.refetch()} disabled={query.isFetching}>
+              <RotateCw className={`size-4 ${query.isFetching ? "animate-spin" : ""}`} /> Reload
+            </Button>
+            <Button
+              className="border border-emerald-300 bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100"
+              onClick={() => {
+                setScreenedNow(null);
+                setScreening(true);
+              }}
+              disabled={stats.toScreen === 0}
+              title={stats.toScreen === 0 ? "Every tender listed is screened already." : "Screen every tender listed now (all pages) that is not screened yet."}
+            >
+              <Check className="size-4" /> Screen All{stats.toScreen > 0 ? ` (${stats.toScreen.toLocaleString("en-PH")})` : ""}
+            </Button>
+            <FetchNow way={robot.fetch.way} portal="philgeps" state={robot.fetch.philgeps} runs={robot.runs.filter((run) => run.source === "philgeps" && run.trigger !== "feed")} label="Sync PhilGEPS" compact />
+            <PsFetch way={robot.fetch.way} state={robot.fetch.ps} ps={robot.ps} runs={robot.runs.filter((run) => run.source === "ps" && run.trigger !== "feed")} label="Sync PS-PhilGEPS" compact />
+          </span>
         }
       />
-      <Robot robot={data.robot} />
+      {/* A Sync that did not finish, said once under the top (not beside its button). */}
+      {(
+        [
+          ["Sync PhilGEPS", robot.fetch.philgeps, true],
+          ["Sync PS-PhilGEPS", robot.fetch.ps, robot.ps.connected],
+        ] as const
+      ).map(([name, state, applies]) =>
+        applies && state.failed && !(state.running && !state.running.done) ? (
+          <p key={name} className="-mt-2 text-[12.5px] text-rose-700">
+            The last {name} ({when(state.failed.at)}) did not finish
+            {state.failed.note ? `: ${state.failed.note.replace(/Fetch now/g, name)}` : "."}
+          </p>
+        ) : null,
+      )}
+      {robotShown && <Robot robot={robot} buttons={false} />}
+      {screenedNow !== null && (
+        <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800">
+          {screenedNow === 0 ? "Nothing new to screen." : `${screenedNow.toLocaleString("en-PH")} ${screenedNow === 1 ? "tender" : "tenders"} added to Screened Tenders.`}
+        </p>
+      )}
+      {screening && (
+        <Dialog
+          title={`Screen ${stats.toScreen.toLocaleString("en-PH")} ${stats.toScreen === 1 ? "tender" : "tenders"}?`}
+          sub="Every tender listed now (all pages, with this tab, search and filters) that is not screened yet goes onto Screened Tenders, with your name. A tender bought as one lot is left out."
+          onClose={() => setScreening(false)}
+          busy={action.busy}
+        >
+          <Problem message={action.problem?.message} />
+          <div className="mt-3 flex justify-end gap-2">
+            <Button onClick={() => setScreening(false)} disabled={action.busy}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={screenAll} disabled={action.busy}>
+              Screen
+            </Button>
+          </div>
+        </Dialog>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Total opportunities" value={stats.listed.toLocaleString("en-PH")} sub={`of ${stats.ours.toLocaleString("en-PH")} asking for our products`} />
         <Tile
@@ -668,17 +810,21 @@ export function TenderFinderPage() {
           sub={`files of ${stats.withFiles.toLocaleString("en-PH")} of the ${stats.listed.toLocaleString("en-PH")} listed tenders`}
         />
       </div>
-      <Tabs
-        tabs={[
-          { key: "opportunities" as const, label: "Opportunities", count: data.counts.opportunities },
-          { key: "screened" as const, label: "Screened", count: data.counts.screened },
-          { key: "tenders" as const, label: "Made tenders", count: data.counts.tenders },
-          { key: "all" as const, label: "Everything found", count: data.counts.all },
-        ]}
-        value={data.view}
-        onChange={(key) => set({ view: key === "opportunities" ? "" : key })}
-      />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        {/* The bidding system's two sides: Filtered (ours) and General (every tender of the Hospital List's
+            hospitals, and ours bought as one lot); the CRM's other lists beside them, smaller. */}
+        <span className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tenders">
+          <span className="mr-1 text-[11.5px] font-semibold tracking-wide text-slate-500 uppercase">Tenders</span>
+          {tabPill("opportunities", "Filtered", data.counts.opportunities)}
+          {tabPill("general", "General", data.counts.general)}
+          <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+          {tabPill("screened", "Screened", data.counts.screened, true)}
+          {tabPill("tenders", "Made tenders", data.counts.tenders, true)}
+          {tabPill("all", "Everything found", data.counts.all, true)}
+        </span>
+        <span className="h-6 w-px bg-slate-200" aria-hidden="true" />
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Documents">
+        <span className="mr-1 text-[11.5px] font-semibold tracking-wide text-slate-500 uppercase">Documents</span>
         {DOC_CHIPS.map(([key, label]) => (
           <button
             key={key}
@@ -692,6 +838,7 @@ export function TenderFinderPage() {
             {label} <span className="text-slate-400">{data.docCounts[key].toLocaleString("en-PH")}</span>
           </button>
         ))}
+      </div>
       </div>
       <form
         className="flex flex-wrap items-center gap-2"
@@ -771,6 +918,10 @@ export function TenderFinderPage() {
             <EmptyState title="No tender of ours found yet on either portal.">
               What the robot finds on PhilGEPS and PS-PhilGEPS for our medicines shows here.
             </EmptyState>
+          ) : data.view === "general" ? (
+            <EmptyState title="No tender from the Hospital List's hospitals yet.">
+              Every tender found from a hospital on Assigned Persons shows here, whatever it asks for, and ours bought as one lot.
+            </EmptyState>
           ) : data.view === "screened" ? (
             <EmptyState title="Nothing screened and waiting.">Add a tender worth bidding on from Opportunities.</EmptyState>
           ) : data.view === "tenders" ? (
@@ -817,6 +968,11 @@ export function TenderFinderPage() {
                           </span>
                         )}
                         <State found={found} />
+                        {found.lot && (
+                          <span title="Bought as one package or lot: it goes to one bidder for everything, so it is not in Filtered.">
+                            <Pill tone="violet">LOT</Pill>
+                          </span>
+                        )}
                       </span>
                       <span className="mt-1 block text-[11.5px] text-slate-500">
                         {found.files
@@ -825,6 +981,11 @@ export function TenderFinderPage() {
                             ? "Pick-up only"
                             : "No documents yet"}
                       </span>
+                      {found.toCheck.length > 0 && (
+                        <span className="mt-1 block" title={`To check in its papers: ${found.toCheck.map((one) => `${one.product} (${one.why})`).join(" · ")}`}>
+                          <Pill tone="warn">⚠ {found.toCheck.length} to check</Pill>
+                        </span>
+                      )}
                     </td>
                     <td className="max-w-72 px-3 py-3">
                       <span className="line-clamp-2 font-semibold text-slate-800">{found.agency ?? found.title}</span>
@@ -1128,7 +1289,7 @@ function MakeTenderDialog({ detail, onClose }: { detail: FoundDetail; onClose: (
       </p>
       <h4 className="mt-4 text-[12.5px] font-bold text-slate-900">Our bid, medicine by medicine</h4>
       {detail.lines.length === 0 ? (
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No line was read on this notice">
+        <EmptyState small title="No line was read on this notice">
           Add the medicines on the tender's page.
         </EmptyState>
       ) : (
@@ -1414,7 +1575,7 @@ export function FoundTenderPage() {
       await queries.invalidateQueries({ queryKey: ["tenders", "found"] });
     });
   return (
-    <div className="mx-auto max-w-5xl space-y-3">
+    <div className="mx-auto max-w-screen-2xl space-y-3">
       <PageHead
         title={found.title}
         sub={
@@ -1461,7 +1622,7 @@ export function FoundTenderPage() {
       />
       <Problem message={action.problem?.message} />
       {!found.open && !found.tenderId && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-900">The bids for this one have closed ({found.closingAt ? when(found.closingAt) : ""}).</p>
+        <Notice icon={Clock} title={<>The bids for this one have closed ({found.closingAt ? when(found.closingAt) : ""}).</>} />
       )}
       <Facts
         rows={[

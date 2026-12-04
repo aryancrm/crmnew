@@ -11,6 +11,8 @@ import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
+import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
+import { loadAssignedList } from "../tenders/hospitals";
 import { type Database, rows } from "./index";
 
 export type DataStep = { name: string; run: (db: Database, say: (line: string) => void) => Promise<unknown> };
@@ -84,6 +86,13 @@ export const DATA_STEPS: DataStep[] = [
     // beside them (Aryan, 1 Dec: "put it live"), only where no demo is yet (local has it already).
     name: "2026-12-01 demo-for-the-ceo beside orders",
     run: (db, say) => ceoDemo(db, say, { besideOrders: true }),
+  },
+  {
+    // The bidding team's Assigned Persons list from its old system (the team, 3 Dec 2026: "there is a
+    // list of personnel assigned to that hospital"): rows 1 to 25, each hospital with Angelica or
+    // Hazel; a hospital already on the list here is left as it is.
+    name: "2026-12-03 assigned-persons 1-25",
+    run: (db, say) => loadAssignedList(db, ASSIGNED_LIST_1, say),
   },
 ];
 

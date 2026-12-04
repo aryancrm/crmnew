@@ -557,3 +557,14 @@ place under the mouse, and the old map's card on hover: the place, where it lies
 HQ, business), under whom, their sold of target (%). Pins, cards, histories, the switcher and giving
 places are the same in both. The old map's separate Metro Manila box was tried and left out (Aryan:
 "don't bring it"). The figures are the team board's (Sales vs target's).
+
+**Phases 3–5 (2 Dec; Aryan: "you do all of it, put it live at the end").**
+- **3. The map's territories everywhere.** The HQ switch went: areas are the map's, always. A seat with
+  places on the map is named by them ("Tarlac"); a seat with none yet keeps its HQ's name (the old HQs
+  kept, never "no places yet"); an on-site seat stays ON SITE. Giving or splitting a place renames at once.
+- **4. People today at the top** of the CEO's Home and the heads' and leads' Homes.
+- **5. The masters.** "Every hospital" (`/hospitals/country`): the Department of Health's 1,363, each with
+  where it is, owner, level, beds, whose area it falls in (narrowest wins, as on the map) and whether it
+  is ours; search, region, All / Our customers / Not yet ours; a press opens our customer's page, else the
+  map at its province. The CEO's menu has a Customers folder (Every hospital, Our hospitals, Doctors,
+  Patients, All customers); Javed's and Vanessa's menus have Every hospital beside their customer lists.

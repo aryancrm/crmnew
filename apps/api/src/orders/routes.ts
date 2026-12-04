@@ -29,6 +29,7 @@ import {
   handleOrder,
   listOrders,
   myOrders,
+  cardsOfOrders,
   orderBoard,
   orderDashboard,
   orderDetail,
@@ -196,6 +197,10 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   });
 
   // Before /:id, so these words are never read as an id.
+  // Some orders as boxes (the Homes' day lists): ?ids=1,2,3, those this person may see.
+  app.get("/api/orders/cards", async (c) =>
+    c.json({ cards: await cardsOfOrders(db, c.get("me"), String(c.req.query("ids") ?? "").split(",").map(Number)) }),
+  );
   app.get("/api/orders/dashboard", async (c) => c.json(await orderDashboard(db, c.get("me"))));
   app.get("/api/orders/board", async (c) => {
     const query = c.req.query();

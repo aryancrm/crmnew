@@ -27,7 +27,7 @@ import {
   packPrice,
   peso,
 } from "../ui";
-import { Figure } from "../home/figures";
+import { STRIP } from "../home/figures";
 import { StatusPill } from "./inventory";
 import { NoResults } from "../no-results";
 import { medicineLabel } from "./names";
@@ -175,40 +175,31 @@ function AllMedicines() {
             <button
               type="button"
               onClick={() => setAsking(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
+              className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-slate-900 px-4 text-sm font-medium text-white hover:bg-black"
             >
               <MessageSquarePlus size={16} aria-hidden="true" /> Medicine not available
             </button>
           )
         }
       />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Figure
-          label="Medicines"
-          value={count(data.rows.length)}
-          sub={`${count(data.categories.length)} ${data.categories.length === 1 ? "category" : "categories"}`}
-          to="?"
-        />
-        <Figure
-          label="Low on stock"
-          value={count(low)}
-          sub={low ? "at or under the reorder level" : "none"}
-          tone={low ? "warn" : undefined}
-          to="?stock=low"
-        />
-        <Figure
-          label="Out of stock"
-          value={count(out)}
-          sub={out ? "nothing sellable" : "none"}
-          tone={out ? "bad" : undefined}
-          to="?stock=out"
-        />
-        <Figure
-          label="Promos running"
-          value={count(promos)}
-          sub={promos ? "today" : "none today"}
-          to="?stock=promo"
-        />
+      {/* The coloured tiles, touching, as on My Hospitals (Aryan, 27 Nov); each still opens its list. */}
+      <div className="grid grid-cols-2 lg:grid-cols-4">
+        {(
+          [
+            ["Medicines", count(data.rows.length), `${count(data.categories.length)} ${data.categories.length === 1 ? "category" : "categories"}`, "?"],
+            ["Low on stock", count(low), low ? "at or under the reorder level" : "none", "?stock=low"],
+            ["Out of stock", count(out), out ? "nothing sellable" : "none", "?stock=out"],
+            ["Promos running", count(promos), promos ? "today" : "none today", "?stock=promo"],
+          ] as const
+        ).map(([label, value, hint, to], n) => (
+          <Link key={label} to={to} className={`p-3 transition-opacity hover:opacity-95 ${STRIP[n % STRIP.length]}`}>
+            <p className="text-[12px] opacity-85">{label}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+            <p className="truncate text-[11.5px] opacity-85" title={hint}>
+              {hint}
+            </p>
+          </Link>
+        ))}
       </div>
 
       <div className="flex flex-wrap gap-3">
@@ -253,15 +244,13 @@ function AllMedicines() {
       </div>
 
       {/* A to Z, as the old CRM had: a letter shows the medicines starting with it. */}
-      <nav
-        aria-label="Medicines by first letter"
-        className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]"
-      >
+      {/* Our tab look (Aryan, 27 Nov): a grey track, the picked letter a white chip. */}
+      <nav aria-label="Medicines by first letter" className="flex max-w-full gap-0.5 self-start overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
         <button
           type="button"
           aria-pressed={!letter}
           onClick={() => set("letter", "")}
-          className={`h-8 shrink-0 rounded-lg px-3 text-xs font-semibold ${!letter ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-300" : "text-slate-600 hover:bg-slate-100"}`}
+          className={`h-7 shrink-0 rounded-md px-3 text-[13px] font-medium transition-colors ${!letter ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"}`}
         >
           All
         </button>
@@ -274,11 +263,11 @@ function AllMedicines() {
               disabled={!has}
               aria-pressed={letter === one}
               onClick={() => set("letter", letter === one ? "" : one)}
-              className={`h-8 w-8 shrink-0 rounded-lg text-xs font-semibold tabular-nums ${
+              className={`h-7 w-7 shrink-0 rounded-md text-[13px] font-medium transition-colors ${
                 letter === one
-                  ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-300"
+                  ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
                   : has
-                    ? "text-slate-700 hover:bg-slate-100"
+                    ? "text-slate-500 hover:text-slate-800"
                     : "cursor-default text-slate-300"
               }`}
             >
@@ -288,7 +277,7 @@ function AllMedicines() {
         })}
       </nav>
 
-      <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:block">
+      <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/90 bg-white lg:block">
         <table className="w-full border-collapse text-[13px] whitespace-nowrap">
           <thead>
             <tr className="text-left">

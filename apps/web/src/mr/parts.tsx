@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
-import { Dialog } from "../ui";
+import { Dialog, HEAD_ACTIONS } from "../ui";
 
 export { FIELD } from "../org/dialogs";
 
@@ -153,11 +153,11 @@ export function MrHead({ title, sub, actions }: { title: string; sub?: ReactNode
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-2">
         <div className="min-w-0">
-          <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-slate-900">{title}</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">{title}</h1>
           {sub && <div className="mt-0.5 text-sm text-slate-500">{sub}</div>}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className={`flex flex-wrap items-center gap-2 ${HEAD_ACTIONS}`}>{actions}</div>}
     </div>
   );
 }
@@ -219,7 +219,7 @@ export function Choices<T extends string>({
 /** A line to open a page (a card made a link). */
 export function Row({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="block rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:border-sky-300">
+    <Link to={to} className="block rounded-2xl border border-slate-200 bg-white p-3.5 hover:border-sky-300">
       {children}
     </Link>
   );
@@ -229,8 +229,8 @@ export function Row({ to, children }: { to: string; children: ReactNode }) {
 export function Ask({ n, text, done, children }: { n: number; text: string; done?: boolean; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-        <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs text-white ${done ? "bg-emerald-600" : "bg-sky-600"}`}>
+      <h3 className="flex items-center gap-2 text-sm font-medium text-slate-900">
+        <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium text-white ${done ? "bg-emerald-600" : "bg-sky-600"}`}>
           {done ? <Check size={13} /> : n}
         </span>
         {text}

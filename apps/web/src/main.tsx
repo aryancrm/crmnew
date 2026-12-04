@@ -63,6 +63,7 @@ import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
 import { PhilippinesMapPage } from "./places/ph-map";
+import { HospitalMasterPage } from "./places/hospital-master";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
 import { HeadquartersPage } from "./team/headquarters";
@@ -139,6 +140,10 @@ import { BirSettingsPage } from "./books/bir/settings";
 import { BooksHome } from "./books/home";
 import { LockingPage, NewCreditNotePage, NewDepositPage, NewExpensePage, NewJournalPage, NewTransferPage } from "./books/ledger";
 import { BidReportPage } from "./sellers/bid-report";
+import { BiddingAppHome } from "./sellers/bidding-home";
+import { BidHospitalsPage } from "./sellers/bid-hospitals";
+import { BidProductsPage } from "./sellers/bid-products";
+import { BidScreenedPage } from "./sellers/bid-screened";
 import { FoundTenderPage, TenderFinderPage } from "./sellers/tender-finder";
 import { CompanyPapersPage, TenderPage, TendersPage } from "./sellers/tenders";
 import { ClidpListingsPage, ClidpTeamPage } from "./sellers/clidp";
@@ -162,7 +167,7 @@ import { MrFollowUpsPage, MrHolidaysPage, MrReportsPage } from "./mr/reports";
 import { MrVisitPage } from "./mr/visit";
 import { MrVisitsPage } from "./mr/visits";
 import { TeamHome as FieldTeamPage } from "./mr/team";
-import { Shell } from "./shell";
+import { AccountPage, Shell } from "./shell";
 import "./styles.css";
 
 // Bishnoi One's control panel (the companies on it): its own small page, loaded only when opened.
@@ -256,6 +261,7 @@ createRoot(root).render(
             </Route>
             <Route index element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
             <Route path="hr/sign-ups" element={<AdminSignUps />} />
             <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
@@ -264,6 +270,7 @@ createRoot(root).render(
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />
             <Route path="hospitals" element={<Customers key="hospital" kind="hospital" />} />
+            <Route path="hospitals/country" element={<HospitalMasterPage />} />
             <Route path="doctors" element={<Customers key="doctor" kind="doctor" />} />
             <Route path="patients" element={<Customers key="patient" kind="patient" />} />
             <Route path="customers" element={<Customers key="all" />} />
@@ -345,6 +352,10 @@ createRoot(root).render(
             <Route path="clidp/road" element={<ClidpRoadPage />} />
             <Route path="hospital-board" element={<HospitalsPage />} />
             <Route path="rx/business" element={<RxBusinessPage />} />
+            <Route path="bidding" element={<BiddingAppHome />} />
+            <Route path="bidding/hospitals" element={<BidHospitalsPage />} />
+            <Route path="bidding/products" element={<BidProductsPage />} />
+            <Route path="bidding/screened" element={<BidScreenedPage />} />
             <Route path="tenders" element={<TendersPage />} />
             <Route path="tenders/report" element={<BidReportPage />} />
             <Route path="tenders/finder" element={<TenderFinderPage />} />

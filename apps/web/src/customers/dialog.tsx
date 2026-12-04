@@ -11,7 +11,7 @@ import type {
   CustomerPaperKind,
   PaymentTerms,
 } from "@2mg/api/types";
-import { FileCheck2, Paperclip, X } from "lucide-react";
+import { FileCheck2, Paperclip, TriangleAlert, UserCheck, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -19,6 +19,7 @@ import { api } from "../api";
 import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
+import { Notice } from "../notice";
 
 /** The kinds that buy with a licence to operate: the hub asked them for it and three papers. */
 const LICENSED: CustomerKind[] = ["hospital", "distributor", "drugstore"];
@@ -54,18 +55,22 @@ export function CustomerDialog(props: {
   kinds: CustomerList["kinds"];
   /** The kind a new customer starts as (the list it is added from). */
   kind?: CustomerKind;
+  /** Only this kind may be added (the order form's "Add a new doctor"): no kind to pick. */
+  onlyKind?: boolean;
+  /** The name typed before the window opened (the doctor searched for and not found). */
+  name?: string;
   /** Changing this customer instead of adding one. */
   detail?: CustomerDetail;
   onClose: () => void;
-  onSaved?: (id: number) => void;
+  onSaved?: (id: number, name: string) => void;
   /** Picking a customer already on file (the order form): "Use this one" instead of Open. */
-  onPick?: (id: number) => void;
+  onPick?: (id: number, name: string) => void;
 }) {
   const queries = useQueryClient();
   const action = useAction();
   const now = props.detail?.customer;
   const [kind, setKind] = useState<CustomerKind>(now?.kind ?? props.kind ?? "hospital");
-  const [name, setName] = useState(now?.name ?? "");
+  const [name, setName] = useState(now?.name ?? props.name ?? "");
   const [phone, setPhone] = useState(now?.phone ?? "");
   const [email, setEmail] = useState(now?.email ?? "");
   // Asked every time, as on a new enquiry: each step of their orders is emailed to them. "No
@@ -210,20 +215,20 @@ export function CustomerDialog(props: {
       return;
     }
     props.onClose();
-    if (saved) props.onSaved?.(saved);
+    if (saved) props.onSaved?.(saved, name.trim());
   }
 
   const label = props.kinds.find((entry) => entry.key === kind)?.label ?? "customer";
 
   return (
     <Dialog
-      title={now ? `Edit ${now.name}` : "Add a customer"}
+      title={now ? `Edit ${now.name}` : props.onlyKind && kind === "doctor" ? "Add a new doctor" : "Add a customer"}
       sub="A customer is known by their phone number: one number, one customer. Each gets a CUS number."
       onClose={props.onClose}
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        {!now && (
+        {!now && !props.onlyKind && (
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-semibold text-slate-600">Kind</legend>
             <div className="flex flex-wrap gap-1.5">
@@ -350,8 +355,9 @@ export function CustomerDialog(props: {
         )}
 
         {matches.length > 0 && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
-            <div className="font-semibold">Already on file? Check before adding again.</div>
+          <Notice icon={UserCheck} title="Already on file?">
+            Check before adding again.
+            <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
             {matches.map((match) => (
               <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{match.name}</span>
@@ -362,12 +368,14 @@ export function CustomerDialog(props: {
                   {match.medrep ? ` · looked after by ${match.medrep}` : ""}
                   {match.why === "phone" ? " · same number" : match.why === "licence" ? " · same PRC number" : ""}
                 </span>
-                {match.mine &&
+                {/* A doctor already on file may be named on an order whoever looks after him: the
+                    order only says who sent the patient. */}
+                {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
                   (props.onPick ? (
                     <button
                       type="button"
                       onClick={() => {
-                        props.onPick?.(match.id);
+                        props.onPick?.(match.id, match.name);
                         props.onClose();
                       }}
                       className="font-semibold text-brand-dark underline-offset-2 hover:underline"
@@ -385,7 +393,8 @@ export function CustomerDialog(props: {
                   ))}
               </div>
             ))}
-          </div>
+            </div>
+          </Notice>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -557,19 +566,21 @@ export function CustomerDialog(props: {
               })}
             </ul>
             {lacking.length > 0 && !now && (
-              <div
-                className={`rounded-lg px-3 py-2 text-xs ${kind === "hospital" && !props.can.manage ? "bg-bad-tint text-bad" : "bg-amber-50 text-amber-900"}`}
+              <Notice
+                icon={kind === "hospital" && !props.can.manage ? TriangleAlert : FileCheck2}
+                title={
+                  kind === "hospital" && !props.can.manage ? (
+                    "A hospital can't be added yet."
+                  ) : (
+                    <>Missing: {lacking.join(", ")}.</>
+                  )
+                }
               >
                 {kind === "hospital" && !props.can.manage ? (
-                  <>
-                    <b>A hospital can't be added yet.</b> Missing: {lacking.join(", ")}.
-                  </>
-                ) : (
-                  <>
-                    Missing: {lacking.join(", ")}.{" "}
-                    {props.can.manage ? "Add them when you have them." : null}
-                  </>
-                )}
+                  <>Missing: {lacking.join(", ")}.</>
+                ) : props.can.manage ? (
+                  "Add them when you have them."
+                ) : null}
                 {kind !== "hospital" && !props.can.manage && (
                   <label className="mt-1.5 flex items-center gap-2 font-semibold">
                     <input
@@ -580,7 +591,7 @@ export function CustomerDialog(props: {
                     I'll follow up on the missing ones: add it anyway (Management reviews it)
                   </label>
                 )}
-              </div>
+              </Notice>
             )}
           </div>
         )}

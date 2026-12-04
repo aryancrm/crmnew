@@ -6,13 +6,14 @@
 
 import type { BookDoc, BookKind } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ban, Plus, Trash2, Wallet } from "lucide-react";
+import { Ban, Plus, Trash2, TriangleAlert, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { LEDGER_ROLES } from "../books/kinds";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
+import { Notice } from "../notice";
 import { useChoices, useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import {
@@ -153,7 +154,7 @@ export function DocListPage({ kind }: { kind: DocKind }) {
       )}
       <PageState query={query} what={word.title.toLowerCase()} />
       {data && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className={TABLE}>
               <thead>
@@ -283,21 +284,29 @@ export function DocPage({ kind }: { kind: DocKind }) {
         }
       />
       {landedOn && (
-        <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[13.5px] text-violet-900">
-          Landed cost on{" "}
-          <Link to={`/purchases/orders?q=${encodeURIComponent(landedOn)}`} className="font-semibold underline">
-            {landedOn}
-          </Link>
-          : shared over its goods by value, each piece on the shelf costs more. Kept in Inventory Asset, it reaches Cost of Goods Sold as they sell.
-        </div>
+        <Notice
+          icon={Wallet}
+          title={
+            <>
+              Landed cost on{" "}
+              <Link to={`/purchases/orders?q=${encodeURIComponent(landedOn)}`} className="font-semibold underline">
+                {landedOn}
+              </Link>
+            </>
+          }
+        >
+          shared over its goods by value, each piece on the shelf costs more. Kept in Inventory Asset, it reaches Cost of Goods Sold as they sell.
+        </Notice>
       )}
       {doc.status === "void" && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-[13.5px] text-slate-700">Void: it stays here, its money no longer counts.</div>
+        <Notice icon={Ban} title="Void">
+          it stays here, its money no longer counts.
+        </Notice>
       )}
       {box === "apply" && <ApplyBox doc={doc} kind={kind as "vendor_payment" | "vendor_credit"} today={today} onDone={() => setBox(null)} />}
       {box === "void" && <VoidPanel doc={doc} kind={kind} onDone={() => setBox(null)} />}
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
         <Fact label="Date">{when(doc.date, today)}</Fact>
         {kind === "bill" && <Fact label="Due">{when(doc.dueDate, today)}</Fact>}
         {kind === "bill" && <Fact label="Pays">{doc.paymentTerms}</Fact>}
@@ -377,7 +386,7 @@ export function DocPage({ kind }: { kind: DocKind }) {
         <div className="flex flex-col gap-4">
           <Box title="Linked">
             {doc.linkedDocs.length === 0 ? (
-              <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing linked.">
+              <EmptyState small title="Nothing linked.">
                 Documents tied to this one show here.
               </EmptyState>
             ) : (
@@ -423,7 +432,7 @@ function BillPicker({ bills, amounts, setAmounts, error, today }: { bills: Retur
   if (!bills.length)
     return (
       <div className="rounded-xl border border-dashed border-slate-200">
-        <EmptyState art={<NoInvoicesArt size={72} />} title="No unpaid bill for this vendor.">
+        <EmptyState small title="No unpaid bill for this vendor.">
           Their bills with money still owed show here.
         </EmptyState>
       </div>
@@ -673,7 +682,7 @@ export function NewBillOrCredit({ kind }: { kind: "bill" | "vendor_credit" }) {
   const pesos = Math.round(toLines(lines).reduce((sum, line) => sum + Math.round(line.qty * line.rate * 100), 0) * (currency === "PHP" ? 1 : Number(form.fxRate) || 0));
   const tooBig = Boolean(bill && order && order.worth > 0 && pesos > order.worth);
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead
         title={bill ? (landedOn ? "Extra cost on goods" : "New bill") : "New vendor credit"}
         sub={
@@ -755,9 +764,16 @@ export function NewBillOrCredit({ kind }: { kind: "bill" | "vendor_credit" }) {
         </label>
       </section>
       {tooBig && order && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
-          This extra cost ({money(pesos)}) is more than the goods on {order.number} cost ({money(order.worth)}). Check the amount before saving.
-        </div>
+        <Notice
+          icon={TriangleAlert}
+          title={
+            <>
+              This extra cost ({money(pesos)}) is more than the goods on {order.number} cost ({money(order.worth)}).
+            </>
+          }
+        >
+          Check the amount before saving.
+        </Notice>
       )}
       <Problem message={action.general(["supplierId", "number", "dueDate", "fxRate", "landedOn"])} />
       <div className="sticky bottom-2 z-10 flex justify-end gap-2 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.35)] backdrop-blur">
@@ -818,7 +834,7 @@ export function NewVendorPayment() {
   const used = bills.reduce((sum, bill) => sum + Math.round((Number(picked[bill.id]) || 0) * 100), 0);
   const paid = form.amount ? Math.round(Number(form.amount) * 100) : used;
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead title="Record a payment to a vendor" sub="What was paid, from which account, and on which of their bills" actions={<ZohoLink to="/books/paymentsmade/new" />} />
       <section className={CARD}>
         <div className="grid gap-4 sm:grid-cols-2">

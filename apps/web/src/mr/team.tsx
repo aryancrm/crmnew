@@ -132,7 +132,7 @@ export function TeamHome() {
   const offWords = offLine(data.people);
   const lead = mr.data?.access === "lead";
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <MrHead
         title="Team today"
         sub={`${dayWords(data.day)} · ${present} of ${due} at work${offWords ? ` · ${offWords}` : ""}`}
@@ -277,7 +277,7 @@ export function TeamHome() {
               ))}
               {data.champions.length === 0 && (
                 <li>
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="No call closed yet today.">
+                  <EmptyState small title="No call closed yet today.">
                     Who closed the most visits today shows here.
                   </EmptyState>
                 </li>
@@ -302,7 +302,7 @@ export function TeamHome() {
               ))}
               {data.feed.length === 0 && (
                 <li>
-                  <EmptyState art={<NoInvoicesArt size={72} />} title="Nothing yet today.">
+                  <EmptyState small title="Nothing yet today.">
                     Visits checked in and closed today show here.
                   </EmptyState>
                 </li>

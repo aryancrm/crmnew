@@ -66,12 +66,12 @@ export function CustomersImportPage() {
   }
   const good = answer?.results.filter((one) => one.ok).length ?? 0;
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header>
         <Link to="/customers" className="text-xs text-slate-500 hover:underline">
           ← Customers
         </Link>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Import customers from a sheet</h1>
+        <h1 className="mt-1 text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Import customers from a sheet</h1>
         <p className="mt-1 text-[13px] text-slate-500">
           A CSV with a header row: <b>Name</b> and <b>Type</b> (hospital, doctor, patient, drugstore, distributor, government) are needed; Mobile, Email, Address, City,
           Specialty, LTO number, LTO expiry (YYYY-MM-DD), TIN and Note are read when there. Each row is checked as if typed by hand; nothing is kept until you add them.

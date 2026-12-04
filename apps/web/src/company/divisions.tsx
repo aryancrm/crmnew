@@ -24,10 +24,10 @@ export function DivisionsPage() {
   const heads = tree.level === "root" ? tree.children : [tree];
   const month = new Date(`${data.from}T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
+    <div className="mx-auto w-full max-w-screen-2xl space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Divisions</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Divisions</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             Each channel of the sales tracker, {month}: press one for all of its data.
           </p>
@@ -74,7 +74,7 @@ function Tile({ channel, pace }: { channel: Node; pace: number }) {
   return (
     <Link
       to={channel.unit ? `/my-team?unit=${channel.unit.id}` : "/my-team"}
-      className="group flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-px hover:border-emerald-300 hover:shadow-md"
+      className="group flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:-translate-y-px hover:border-emerald-300 hover:shadow-md"
     >
       <div className="flex items-center gap-3">
         <span

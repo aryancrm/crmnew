@@ -119,6 +119,11 @@ export const may = (me: Me, roles: readonly Role[]) =>
  *  changed. The Admin acting after its own password again changes things as the account. */
 export const lookingOnly = (me: Me): boolean => Boolean(me.viewedBy) && !me.acting;
 
+/** Pay and personal records stay shut to anyone only looking as someone, except the Admin, who sees
+ *  everything it views (the backend developer, 1 Dec 2026: "I'm admin, I'm able to see it all").
+ *  Changing still asks for the Admin's own password first. */
+export const privateShut = (me: Me): boolean => lookingOnly(me) && me.viewedBy?.role !== "admin";
+
 /** Refuses unless the person has one of the roles; says who can. */
 export function allow(me: Me, roles: readonly Role[], what: string): void {
   if (may(me, roles)) return;

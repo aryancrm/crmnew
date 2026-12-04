@@ -6,6 +6,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
+import { seedBidding } from "../tenders/seed";
 import type { Me } from "../types";
 import { ownWorkspace, WORKSPACE_ACCESS } from "./workspaces";
 import { ROLES } from "../people/roles";
@@ -25,6 +26,7 @@ beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
   await migrate(db);
   await seedDemo(db, PASSWORD);
+  await seedBidding(db, PASSWORD);
   app = createApp(db, { webUrl: "http://localhost:5180" });
 });
 
@@ -64,6 +66,22 @@ describe("signing in at a department", () => {
     expect((await login("fiona@2mg.test", PASSWORD, "books")).status).toBe(200);
     expect((await login("admin@2mg.test", PASSWORD, "books")).status).toBe(200);
     expect((await login("ryan@2mg.test", PASSWORD, "books")).status).toBe(403);
+  });
+
+  it("Bidding opens for the Government Bidding team only, and the session stays Bidding's", async () => {
+    const jimmy = await login("jimmy@2mg.test", PASSWORD, "bidding");
+    expect(jimmy.status, await jimmy.clone().text()).toBe(200);
+    expect(((await jimmy.json()) as { me: Me }).me.workspace).toBe("bidding");
+    expect((await login("hazel@2mg.test", PASSWORD, "bidding")).status).toBe(200);
+    // A MedRep, a team lead and a Management desk of another line: their role fits, their seat doesn't.
+    for (const other of ["ryan", "daniel", "sarla"]) {
+      const response = await login(`${other}@2mg.test`, PASSWORD, "bidding");
+      expect(response.status, other).toBe(403);
+      expect(await response.text()).toContain("no access to Bidding");
+    }
+    // Nobody's own department: signing in without one still opens their own.
+    const hazel = await login("hazel@2mg.test", PASSWORD);
+    expect(((await hazel.json()) as { me: Me }).me.workspace).toBe("sales");
   });
 
   it("without a department, the session is opened for the login's own", async () => {

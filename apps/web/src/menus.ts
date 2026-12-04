@@ -36,6 +36,7 @@ import {
   FileText,
   Search,
   Gauge,
+  Gavel,
   Gift,
   ShieldAlert,
   HandCoins,
@@ -202,6 +203,21 @@ const under = (pathname: string, paths: string[]) =>
 
 const home: MenuItem = { to: "/", label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
+/** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
+ *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
+const mastersFolder = (): MenuItem =>
+  folder(
+    "Customers",
+    Users,
+    [
+      { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
+      { to: "/hospitals", label: "Our hospitals", icon: Building2 },
+      { to: "/doctors", label: "Doctors", icon: Stethoscope },
+      { to: "/patients", label: "Patients", icon: User },
+      { to: "/customers", label: "All customers", icon: Users },
+    ],
+    "Customers",
+  );
 /** The one way into the shared stock from every desk. */
 const stockLink: MenuItem = {
   to: "/medicines",
@@ -287,7 +303,8 @@ const callsLink: MenuItem = { to: "/calls", label: "My calls", icon: PhoneCall }
 const collectionsLink: MenuItem = { to: "/collections", label: "Collections", icon: HandCoins };
 const salesLink: MenuItem = { to: "/sales-performance", label: "Sales performance", icon: TrendingUp };
 // No Care groups anywhere (Aryan, 28 Nov: "I never understood care groups; not needed, remove it").
-/** A tender's road from posting to payment: the bidding coachee's and Government Bidding's. */
+/** A tender's road from posting to payment: the Hospital Division's Government Account coachee's
+ *  (Government Bidding works its tenders in the Bidding app). */
 const tendersFolder: MenuItem = folder(
   "Tenders",
   FileText,
@@ -1045,13 +1062,13 @@ function ownDesk(me: Me): Space {
           ]),
           cta: newOrder,
         };
-      // Government Bidding's coachees and CHC (docs/PLAN.md 16.6): tenders from posting to payment.
+      // Government Bidding's coordinators (docs/PLAN.md 16.6): their bids are all in the Bidding app
+      // (the bidding team, 3 Dec 2026: "they are all in bidding"); here their orders and money.
       if (me.channel?.code === "BID")
         return {
           // Their numbers are their calls and the day's sales (no scorecard yet).
-          ...desk([home, tendersFolder, ordersLink("My orders"), collectionsLink, numbersFolder([], false)]),
+          ...desk([home, ordersLink("My orders"), collectionsLink, numbersFolder([], false)]),
           cta: newOrder,
-          cta2: { to: "/tenders", label: "Record a tender" },
         };
       // CLIDP (Sales and Marketing, docs/PLAN.md 16.5): bulk to distributors under their listings.
       if (b2bRole(me) === "clidp")
@@ -1256,23 +1273,24 @@ function ownDesk(me: Me): Space {
           icon: Users,
           cta: newOrder,
         };
-      // The Government Bidding Admin: approves bid prices, keeps the company's papers, the team's tenders.
+      // The Government Bidding Admin as a team lead (the bidding team, 3 Dec 2026): like an admin, what
+      // happened after Angel's and Hazel's bids, and the papers after the bid (the abstract, the lowest
+      // calculated bid, the NOA, delivery, receiving). Finding, recording and preparing bids, and the
+      // finder, are the Bidding app's.
       if (me.role === "team_lead" && me.channel?.code === "BID")
         return {
           cta: newOrder,
           ...desk([
             home,
-            // Found, bid, how they went, the company's papers: one folder, as the coachees have it.
             folder(
-              "Tenders",
+              "Bids",
               FileText,
               [
-                { to: "/tenders", label: "Tenders", icon: FileText },
-                { to: "/tenders/finder", label: "Tender finder", icon: Search },
-                { to: "/tenders/report", label: "Bid report", icon: FileText },
+                { to: "/tenders/report", label: "Bid results", icon: BarChart3 },
+                { to: "/tenders?view=finishing", label: "After the bid", icon: ListChecks },
                 { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
               ],
-              "Tenders",
+              "Bids",
             ),
             ordersLink("Team orders"),
             { to: "/collections", label: "Collections", icon: HandCoins },
@@ -1500,6 +1518,7 @@ function ownDesk(me: Me): Space {
             // prescription, refill, 12 months and letter.
             { to: "/customers?kind=patient", label: "Patients", icon: UserRound, lookUp: true },
             { to: "/customers", label: "Doctors & patients", icon: Users },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
             // His team's patients' refills, by HQ (28 Nov, the flow: only the Home's card opened them),
             // beside his customers under Look up. No count beside it: the menu's refills count is the
             // doctors' and businesses' list, not the patients'. Named as the page and the Home's card
@@ -1590,6 +1609,7 @@ function ownDesk(me: Me): Space {
               "Attendance",
             ),
             { to: "/customers", label: "Hospitals & doctors", icon: Building2 },
+            { to: "/hospitals/country", label: "Every hospital", icon: Building2 },
           ]),
           icon: Users,
         };
@@ -1849,6 +1869,7 @@ function ownDesk(me: Me): Space {
                 ],
                 "Company",
               ),
+              mastersFolder(),
             ],
           },
           // The reports that matter most (Aryan, 18 Nov: every customer, every channel), with the
@@ -1955,8 +1976,82 @@ function adminPanel(me: Me): Space {
   };
 }
 
+/** The Bidding app (2 Dec 2026): Government Bidding's own menu, whoever of its team signed in at
+ *  the Bidding tile (a coachee, its Admin, its Sales Admin). Everything the government bidding
+ *  system did: the tenders from posting to payment, the robot's finder, how the bids went, the
+ *  company's papers. Their own department keeps its menu when they sign in there. */
+export const biddingSpace = (me: Me): Space => {
+  // Aljean alone looks for the tenders, Jimmy as her back-up (the bidding team, 3 Dec 2026); the
+  // coordinators work the bids handed to them.
+  const finds = me.role !== "medrep";
+  // Aljean (the Sales Admin, at the Management desk) has her old system's sidebar (the bidding
+  // team, 3 Dec 2026: "this is what she should look like only").
+  if (me.role === "management") return aljeanBidding;
+  return {
+  key: "bidding",
+  label: "Bidding",
+  icon: Gavel,
+  tone: "bg-orange-600 text-white",
+  ...(finds ? { cta: { to: "/tenders", label: "Record a tender" } } : {}),
+  groups: [
+    {
+      items: [
+        { to: "/bidding", label: "Home", icon: House },
+        // The team's process (2 Dec 2026): the Sales Admin finds and hands out, each coordinator works
+        // their hospitals' bids, Jimmy finishes them (abstract, NOA, delivery).
+        ...(finds ? [{ to: "/tenders/finder", label: "Tender finder", icon: Search }] : []),
+        { to: "/tenders?view=mine", label: "My bids", icon: FileText },
+        { to: "/tenders", label: "All tenders", icon: FileText },
+        { to: "/tenders?view=finishing", label: "Finishing", icon: ListChecks },
+        { to: "/bidding/hospitals", label: "Assigned persons", icon: Building2 },
+        { to: "/tenders/report", label: "Bid report", icon: BarChart3 },
+        { to: "/company-papers", label: "Documents", icon: ClipboardCheck },
+        messagesLink,
+      ],
+    },
+  ],
+  };
+};
+
+/** Aljean's Bidding menu: her old bidding system's sidebar, its groups and names, each link on the
+ *  CRM's page that does it (the bidding team, 3 Dec 2026). No Messages, no Home: the old system had
+ *  neither. Its My Opportunities, Award Notices, Abstract of Bids and Report Log have no page here
+ *  yet (docs/PLAN.md 24): they come in when they are built. */
+const aljeanBidding: Space = {
+  key: "bidding",
+  label: "Bidding",
+  icon: Gavel,
+  tone: "bg-orange-600 text-white",
+  groups: [
+    { title: "Tenders", items: [{ to: "/tenders/finder", label: "Bid Match", icon: LayoutGrid }] },
+    {
+      title: "Screening & Matching",
+      items: [{ to: "/bidding/screened", label: "Screened Tenders", icon: CheckCheck }],
+    },
+    {
+      title: "Catalog Management",
+      items: [
+        // The medicines the robot looks for (generic, brand, dosage, stock); our hospitals the
+        // hospital list.
+        { to: "/bidding/products", label: "Product List", icon: Pill },
+        { to: "/hospitals", label: "Hospital List", icon: Building2 },
+        { to: "/bidding/hospitals", label: "Assigned Persons", icon: UserCheck },
+      ],
+    },
+    {
+      title: "History & Logs",
+      items: [
+        { to: "/tenders/finder?view=all&source=philgeps", label: "PhilGEPS History", icon: ScrollText },
+        { to: "/tenders/finder?view=all&source=ps", label: "PS-PhilGEPS History", icon: ScrollText },
+      ],
+    },
+  ],
+};
+
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
+  // Signed in at the Bidding tile: Bidding's menu on every page.
+  if (me.workspace === "bidding") return biddingSpace(me);
   const desk = deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.

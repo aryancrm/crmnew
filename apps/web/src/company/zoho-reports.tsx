@@ -11,7 +11,7 @@ export function ZohoReportsPage() {
   if (!group) return null;
   const reports = [...group.reports.filter((one) => one.used), ...group.reports.filter((one) => !one.used)];
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead
         title={group.label}
         sub="The old CRM's reports, before this one"
