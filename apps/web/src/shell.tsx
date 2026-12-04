@@ -201,6 +201,8 @@ export function Shell() {
   // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
   const homeTo = me.data.deskScreen ? "/" : PORTAL;
   const headLabel = space.key === "portal" ? "My portal" : home.label;
+  // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
+  const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
   const menu = (onPick?: () => void, rail = false) => (
     <>
       {/* The menu button, Bishnoi One's mark and name sit in the sidebar (Aryan, 24 Nov); the top bar
@@ -226,7 +228,7 @@ export function Shell() {
             aria-label="Bishnoi One home"
             className="sidebar-fade flex min-w-0 items-center gap-2 rounded-lg px-1 py-1"
           >
-            <img src={heroLogo(home.key)} alt="" className="size-8 shrink-0 object-contain" />
+            <img src={headLogo} alt="" className="size-8 shrink-0 object-contain" />
             {/* Two lines: "Bishnoi One", then the workspace, "MedReps" (Aryan, 24 Nov). */}
             <span className="flex min-w-0 flex-col text-[17px] leading-[1.15] font-semibold tracking-tight whitespace-nowrap text-slate-700">
               <span className="flex items-center gap-1.5">
@@ -246,7 +248,7 @@ export function Shell() {
         <>
           {/* The rail: the mark, the desk's first action as a button, then the links' icons. */}
           <NavLink to={homeTo} end aria-label={`Bishnoi One ${headLabel}, home`} title={`Bishnoi One ${headLabel}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
-            <img src={heroLogo(home.key)} alt="" className="size-8 object-contain" />
+            <img src={headLogo} alt="" className="size-8 object-contain" />
           </NavLink>
           {space.cta && (
             <NavLink

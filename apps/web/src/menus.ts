@@ -84,6 +84,8 @@ import {
   Smartphone,
   CalendarHeart,
 } from "lucide-react";
+import { createElement, forwardRef } from "react";
+import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
 import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
@@ -2014,13 +2016,36 @@ export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" &
 /** Who opens Books: the ledger (Finance, the CEO, the Admin) or the purchases (Inventory, Management). */
 const BOOKS_ROLES: Role[] = ["finance", "ceo", "admin", "inventory", "management"];
 
+/** An app's own logo where a menu draws an icon (4 Dec 2026: the Workspace links show each app's
+ *  official logo, as the portal's cards do). */
+const LOGO_ICONS = new Map<string, LucideIcon>();
+function logoIcon(key: string): LucideIcon {
+  const known = LOGO_ICONS.get(key);
+  if (known) return known;
+  const made = forwardRef<HTMLImageElement, { size?: number | string; className?: string }>(({ size = 18, className }, ref) =>
+    createElement("img", {
+      ref,
+      src: heroLogo(key),
+      alt: "",
+      "aria-hidden": "true",
+      width: size,
+      height: size,
+      style: { width: size, height: size },
+      className: `shrink-0 object-contain ${className ?? ""}`,
+    }),
+  );
+  made.displayName = `Logo(${key})`;
+  LOGO_ICONS.set(key, made as unknown as LucideIcon);
+  return made as unknown as LucideIcon;
+}
+
 /** The apps a person may open, in their portal's Workspace: their own desk first. */
 export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
   const own = workspaceOf(me);
   return [
-    { key: own.key, to: "/", label: own.label, icon: Briefcase, about: own.about || "Your daily work" },
+    { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
     ...(BOOKS_ROLES.includes(me.role) && own.key !== "books"
-      ? [{ key: "books", to: "/books", label: "Books", icon: BookOpen, about: "Accounts, banking, purchases, reports" }]
+      ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
   ];
 }
