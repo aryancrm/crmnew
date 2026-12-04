@@ -52,7 +52,7 @@ import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
-import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
+import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, PORTAL, spaceFor } from "./menus";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -198,6 +198,9 @@ export function Shell() {
   } as Record<Badge, number>;
   // The workspace this person signed in to (MedReps, Finance…): its logo and name head the sidebar.
   const home = workspaceOf(me.data);
+  // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
+  const homeTo = me.data.deskScreen ? "/" : PORTAL;
+  const headLabel = space.key === "portal" ? "My portal" : home.label;
   const menu = (onPick?: () => void, rail = false) => (
     <>
       {/* The menu button, Bishnoi One's mark and name sit in the sidebar (Aryan, 24 Nov); the top bar
@@ -217,7 +220,8 @@ export function Shell() {
         )}
         {!rail && (
           <NavLink
-            to="/"
+            to={homeTo}
+            end
             onClick={onPick}
             aria-label="Bishnoi One home"
             className="sidebar-fade flex min-w-0 items-center gap-2 rounded-lg px-1 py-1"
@@ -233,7 +237,7 @@ export function Shell() {
                   </span>
                 )}
               </span>
-              <span className="truncate">{home.label}</span>
+              <span className="truncate">{headLabel}</span>
             </span>
           </NavLink>
         )}
@@ -241,7 +245,7 @@ export function Shell() {
       {rail ? (
         <>
           {/* The rail: the mark, the desk's first action as a button, then the links' icons. */}
-          <NavLink to="/" aria-label={`Bishnoi One ${home.label}, home`} title={`Bishnoi One ${home.label}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
+          <NavLink to={homeTo} end aria-label={`Bishnoi One ${headLabel}, home`} title={`Bishnoi One ${headLabel}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
             <img src={heroLogo(home.key)} alt="" className="size-8 object-contain" />
           </NavLink>
           {space.cta && (
@@ -534,6 +538,8 @@ const OWN_BACK = [
   /^\/company$/,
   // My day: its own title, no trail above it (Aryan, 27 Nov).
   /^\/field$/,
+  // The portal's Home is a home: no way back above it (4 Dec 2026).
+  /^\/me$/,
 ];
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
@@ -1165,7 +1171,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     setSwitching(key);
     try {
       const { me: now } = await api<{ me: Me | null }>("/api/auth/accounts/remove", { body: { key } });
-      if (key === mine?.key) window.location.assign(now ? "/" : "/signin");
+      if (key === mine?.key) window.location.assign(now ? "/me" : "/signin");
       else await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
     } finally {
       setSwitching(null);
@@ -1176,7 +1182,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     try {
       const { me: now } = await api<{ me: Me }>("/api/auth/switch", { body: { key } });
       // The whole app opens afresh as the other account: nothing of this one's stays on screen.
-      window.location.assign(now ? "/" : "/signin");
+      window.location.assign(now ? "/me" : "/signin");
     } catch {
       setSwitching(null);
       await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });

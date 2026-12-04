@@ -84,6 +84,7 @@ import {
   Smartphone,
   CalendarHeart,
 } from "lucide-react";
+import { workspaceOf } from "./workspaces";
 import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
 /** A count from the orders dashboard shown beside a link. "finance" is Finance's own work:
@@ -746,29 +747,8 @@ function deskFor(me: Me): Space {
   const [first, ...rest] = space.groups;
   if (!first) return space;
   const listed = allItems(space.groups.flatMap((group) => group.items));
-  // Everyone asks for their own leave, except the CEO and the Admin (HR records theirs).
-  const mine: MenuItem[] =
-    me.role === "ceo" || me.role === "admin"
-      ? []
-      : [
-          folder(
-            "Me",
-            User,
-            [
-              {
-                to: "/me/leave",
-                // HR's desk has the company's "Leave & forms": theirs is "My leave & forms".
-                label: listed.some((item) => item.label === "Leave & forms")
-                  ? "My leave & forms"
-                  : "Leave & forms",
-                icon: CalendarDays,
-              },
-              { to: "/me/payslips", label: "My payslips", icon: ReceiptText },
-              { to: "/me/documents", label: "My documents", icon: FileText },
-            ],
-            "Me",
-          ),
-        ];
+  // Their own leave, payslips and papers are in their portal since 4 Dec 2026 (portalSpace), not
+  // in each app: an app carries only the work.
   const speed =
     SPEED_ROLES.includes(me.role) && !listed.some((item) => item.to === "/speed")
       ? [speedLink]
@@ -809,7 +789,7 @@ function deskFor(me: Me): Space {
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
   // A desk's shared screen (the desks' common password, 27 Nov) is nobody's own: no "Me", no one
   // person's messages (Aryan, 19 Nov). Each person's own login keeps them.
-  const personal = me.deskScreen ? [] : [...mine, messagesLink];
+  const personal = me.deskScreen ? [] : [messagesLink];
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
@@ -2012,6 +1992,71 @@ function adminPanel(me: Me): Space {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
+  if (!me.deskScreen && inPortal(pathname)) return portalSpace(me);
+  return withPortalBack(me, appSpaceFor(me, pathname));
+}
+
+// ------------------------------------------------------------------ the employee portal
+
+/** Each person's own place (4 Dec 2026): where they land after signing in. Their own HR things
+ *  (profile, leave and forms, payslips, papers) and, under Workspace, the apps they may open. */
+export const PORTAL = "/me";
+const PORTAL_PATHS = ["/me/leave", "/me/payslips", "/me/documents", "/profile"];
+export const inPortal = (path: string): boolean =>
+  path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
+
+/** Where a sign-in opens: the person's portal; a desk's shared screen, its desk. */
+export const startOf = (me: Pick<Me, "deskScreen">): string => (me.deskScreen ? "/" : PORTAL);
+
+/** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
+export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
+
+/** Who opens Books: the ledger (Finance, the CEO, the Admin) or the purchases (Inventory, Management). */
+const BOOKS_ROLES: Role[] = ["finance", "ceo", "admin", "inventory", "management"];
+
+/** The apps a person may open, in their portal's Workspace: their own desk first. */
+export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
+  const own = workspaceOf(me);
+  return [
+    { key: own.key, to: "/", label: own.label, icon: Briefcase, about: own.about || "Your daily work" },
+    ...(BOOKS_ROLES.includes(me.role) && own.key !== "books"
+      ? [{ key: "books", to: "/books", label: "Books", icon: BookOpen, about: "Accounts, banking, purchases, reports" }]
+      : []),
+  ];
+}
+
+export function portalSpace(me: Me): Space {
+  const self = ownsHrSelf(me);
+  const mine: MenuItem[] = [
+    { to: PORTAL, label: "Home", icon: House },
+    { to: "/profile", label: "My profile", icon: UserRound, short: "Profile" },
+    ...(self
+      ? [
+          { to: "/me/leave", label: "Leave & forms", icon: CalendarDays, short: "Leave" },
+          { to: "/me/payslips", label: "Payslips", icon: ReceiptText },
+          { to: "/me/documents", label: "My documents", icon: FileText, short: "Papers" },
+        ]
+      : []),
+  ];
+  const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  return {
+    key: "portal",
+    label: "My portal",
+    icon: User,
+    tone: "bg-brand text-white",
+    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
+  };
+}
+
+/** Inside an app, the way back to the person's portal on top of its menu (a desk's shared screen
+ *  is nobody's: none). */
+function withPortalBack(me: Me, space: Space): Space {
+  if (me.deskScreen || space.back) return space;
+  return { ...space, back: { to: PORTAL, label: "My portal" } };
+}
+
+function appSpaceFor(me: Me, pathname: string): Space {
   const desk = deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.

@@ -123,29 +123,6 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -371,29 +348,6 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -517,29 +471,6 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -679,29 +610,6 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -837,29 +745,6 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -1039,29 +924,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -1370,29 +1232,6 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -1651,29 +1490,6 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -1798,29 +1614,6 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -1985,29 +1778,6 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -2239,29 +2009,6 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
         {
           "children": [
             {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
-        {
-          "children": [
-            {
               "badge": "decisions",
               "icon": "ListChecks",
               "label": "To decide",
@@ -2435,29 +2182,6 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {
@@ -2741,29 +2465,6 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
     {
       "divider": true,
       "items": [
-        {
-          "children": [
-            {
-              "icon": "CalendarDays",
-              "label": "Leave & forms",
-              "to": "/me/leave",
-            },
-            {
-              "icon": "ReceiptText",
-              "label": "My payslips",
-              "to": "/me/payslips",
-            },
-            {
-              "icon": "FileText",
-              "label": "My documents",
-              "to": "/me/documents",
-            },
-          ],
-          "icon": "User",
-          "label": "Me",
-          "short": "Me",
-          "to": "/me/leave",
-        },
         {
           "children": [
             {

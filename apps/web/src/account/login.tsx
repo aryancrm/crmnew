@@ -12,6 +12,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
+import { startOf } from "../menus";
 import { DESK_KEYS, DeskOrOwn } from "./desk-sign-in";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
@@ -60,7 +61,15 @@ function Launcher() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: on the department changing only
   }, [picked?.key]);
 
-  if (me.data && !adding) return <Navigate to={landing(me.data.role, picked, returnTo(me.data.id, from))} replace />;
+  if (me.data && !adding) {
+    const back = returnTo(me.data.id, from);
+    return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
+  }
+  // One sign-in for people (4 Dec 2026): a department's page is the shared desk screens' only
+  // (Management, Finance, Dispatch: the desk's common password); any other opens /signin, an old
+  // link or bookmark too. Adding another account keeps the page it was opened on.
+  if (picked && !DESK_KEYS.includes(picked.key) && !adding)
+    return <Navigate to="/signin" state={location.state} replace />;
   // An old link, an unknown department or other capitals: the one right address, without a step back to the wrong one.
   if (location.pathname !== address || params.has("dept"))
     return <Navigate to={{ pathname: address, search, hash: location.hash }} state={location.state} replace />;
@@ -207,15 +216,16 @@ export function SignIn({
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(landing(signedIn.role, workspace, "/"));
+      window.location.assign(landing(signedIn.role, workspace, startOf(signedIn)));
       return;
     }
     const back = returnTo(signedIn.id, from);
     markActive();
     queries.setQueryData(ME, signedIn);
     rememberWorkspace(workspaceOf(signedIn).key);
-    // The company's sign-in: the apps this login may open come next, unless a page was waiting.
-    navigate(picked ? landing(signedIn.role, picked, back) : back === "/" ? "/signin" : back, { replace: true });
+    // Their portal (4 Dec 2026), unless a page was waiting for them.
+    const to = back === "/" ? startOf(signedIn) : back;
+    navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };
   async function submit(event: FormEvent) {

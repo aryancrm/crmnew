@@ -54,6 +54,7 @@ import { ReportPage as HrReportPage, ReportsPage as HrReportsPage } from "./hr/r
 import { ImportPage, SheetsPage } from "./hr/sheets";
 import { Login } from "./account/login";
 import { ChooseSystem } from "./account/choose-system";
+import { PortalHome } from "./me/portal";
 import { AboutRoute } from "./portal/about-page";
 import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
@@ -395,6 +396,7 @@ createRoot(root).render(
             <Route path="hr/reports" element={<HrReportsPage />} />
             <Route path="hr/reports/:key" element={<HrReportPage key="hr-report" />} />
             <Route path="hr/import/:kind" element={<ImportPage key="import" />} />
+            <Route path="me" element={<PortalHome />} />
             <Route path="me/documents" element={<MyDocumentsPage />} />
             <Route path="me/leave" element={<MyLeavePage />} />
             <Route path="me/payslips" element={<MyPayslipsPage />} />
