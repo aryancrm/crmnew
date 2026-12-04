@@ -513,7 +513,7 @@ export function FinanceHome() {
           : [];
         const W = 440;
         const H = 155;
-        const pad = { l: 46, r: 10, t: 8, b: 22 };
+        const pad = { l: 58, r: 10, t: 12, b: 22 };
         const vals = points.map((p) => p.closing);
         const max = Math.max(...vals, 0);
         const min = Math.min(...vals, 0);

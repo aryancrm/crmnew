@@ -22,6 +22,7 @@ import type {
   VatSummary,
 } from "../types";
 import { ACCOUNT_HEADS, MONEY_TYPES, mayReadLedger } from "./accounts";
+import { apOpenSql } from "./subledgers";
 
 const isDay = (value?: string | null) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
 
@@ -93,6 +94,9 @@ async function plOf(db: Database, from: string, to: string) {
         .filter((row) => row.amount !== 0),
     ]),
   ) as ProfitAndLoss["parts"];
+  const unknown = all
+    .filter((row) => headOf(row.type) === "unknown" && row.debit - row.credit !== 0)
+    .map((row) => row.account);
   const sum = (key: keyof ProfitAndLoss["parts"]) => parts[key].reduce((total, row) => total + row.amount, 0);
   const income = sum("income");
   const costOfSales = sum("costOfSales");
@@ -101,6 +105,7 @@ async function plOf(db: Database, from: string, to: string) {
   const netProfit = operatingProfit + sum("otherIncome") - sum("otherExpenses");
   return {
     parts,
+    unknown,
     totals: {
       income,
       costOfSales,
@@ -123,19 +128,23 @@ export async function profitAndLoss(db: Database, me: Me, asked: { from?: string
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
   const shift = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const before = await plOf(db, shift(from, -days), shift(from, -1));
-  // Zoho's invoices of these days carry no cost of goods here yet (Zoho's Account Transactions
-  // file brings it): say so, or their gross profit reads as if the goods cost nothing.
-  const [zoho] = await rows<{ n: number; sales: number }>(
+  const [imported] = await rows<{ n: number }>(
     db,
-    sql`select count(*)::int as n, coalesce(sum(round(d.total * d.fx_rate)), 0)::float8 as sales from book_doc d
-      where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('void', 'draft') and d.doc_date between ${from}::date and ${to}::date`,
+    sql`select count(*)::int as n from book_doc d
+      where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('void', 'draft') and d.doc_date between ${from}::date and ${to}::date
+        and not exists (select 1 from book_entry e join book_account a on lower(a.name) = lower(e.account)
+          where e.doc_id = d.id and e.source = 'books' and a.type = 'cost_of_goods_sold')`,
   );
   const notes: string[] = [];
-  if (zoho?.n)
+  if (imported?.n)
     notes.push(
-      `${zoho.n.toLocaleString("en-PH")} of Zoho's invoices in these days carry no cost of goods in these books yet (Zoho's Account Transactions file brings it), so the gross profit reads high. Gross profit on the CRM's own orders, with their batches' cost, is under Gross profit.`,
+      `${imported.n.toLocaleString("en-PH")} imported historical invoice(s) in this period do not carry itemized COGS postings; CRM order profitability with batch costs is shown under Gross Profit.`,
     );
-  return { from, to, ...now, before: { from: shift(from, -days), to: shift(from, -1), totals: before.totals }, notes };
+  if (now.unknown.length)
+    notes.push(
+      `${now.unknown.length} account(s) with activity in this period (${now.unknown.slice(0, 5).join(", ")}${now.unknown.length > 5 ? "…" : ""}) are not in the Chart of Accounts yet, so check Balance Sheet unmapped accounts.`,
+    );
+  return { from, to, parts: now.parts, totals: now.totals, before: { from: shift(from, -days), to: shift(from, -1), totals: before.totals }, notes };
 }
 
 const BS_HEADS = ["asset", "liability", "equity"] as const;
@@ -184,6 +193,7 @@ const CASH_WHAT: Record<string, string> = {
   crm_payment: "From customers",
   refund: "Given back to customers",
   crm_refund: "Given back to customers",
+  credit_note: "Given back to customers",
   vendor_payment: "Paid to suppliers",
   expense: "Expenses",
   transfer_fund: "Between our own accounts",
@@ -237,41 +247,80 @@ const INPUT_KINDS = ["bill", "vendor_credit", "expense"];
 export async function vatSummary(db: Database, me: Me, asked: { from?: string | null; to?: string | null }): Promise<VatSummary> {
   mayReadLedger(me);
   const { from, to } = period(asked);
-  const list = (kinds: string[]) => sql`(${sql.join(kinds.map((kind) => sql`${kind}`), sql`, `)})`;
-  const months = await rows<VatSummary["months"][number]>(
+  const mapped = await rows<{ role: string; name: string }>(
     db,
-    sql`select to_char(e.on_date, 'YYYY-MM') as month,
-        coalesce(sum(e.credit - e.debit) filter (where lower(e.account) = 'tax payable' and e.kind in ${list(OUTPUT_KINDS)}), 0)::float8 as output,
-        coalesce(sum(e.debit - e.credit) filter (where lower(e.account) = 'tax payable' and e.kind in ${list(INPUT_KINDS)}), 0)::float8 as input,
-        coalesce(sum(e.credit - e.debit) filter (where lower(e.account) = 'tax payable' and e.kind not in ${list([...OUTPUT_KINDS, ...INPUT_KINDS])}), 0)::float8 as other,
-        coalesce(sum(e.debit - e.credit) filter (where lower(e.account) = 'advance tax'), 0)::float8 as withheld
-      from book_entry e
-      where e.on_date between ${from}::date and ${to}::date and lower(e.account) in ('tax payable', 'advance tax')
-      group by 1 order by 1`,
+    sql`select role_key as role, lower(account_name) as name from finance_account_map where role_key in ('tax_payable', 'advance_tax', 'ewt_payable')`,
   );
-  const sum = (key: "output" | "input" | "other" | "withheld") => months.reduce((total, row) => total + row[key], 0);
+  const vatNames = [...new Set(["tax payable", "input vat", "output vat", "vat payable", ...mapped.filter((m) => m.role === "tax_payable").map((m) => m.name)])];
+  const cwtNames = [...new Set(["advance tax", "creditable withholding tax", "creditable withholding vat", ...mapped.filter((m) => m.role === "advance_tax").map((m) => m.name)])];
+  const ewtNames = [...new Set(["withholding tax payable", "expanded withholding tax payable", ...mapped.filter((m) => m.role === "ewt_payable").map((m) => m.name)])];
+  const inList = (items: string[]) => sql`(${sql.join(items.map((item) => sql`${item}`), sql`, `)})`;
+  const kindList = (kinds: string[]) => sql`(${sql.join(kinds.map((kind) => sql`${kind}`), sql`, `)})`;
+  const isVat = sql`(lower(e.account) in ${inList(vatNames)} or a.type in ('input_tax', 'output_tax'))`;
+  const isCwt = sql`lower(e.account) in ${inList(cwtNames)}`;
+  const isEwt = sql`lower(e.account) in ${inList(ewtNames)}`;
+
+  const [ledgerMonths, importMonths] = await Promise.all([
+    rows<VatSummary["months"][number]>(
+      db,
+      sql`select to_char(e.on_date, 'YYYY-MM') as month,
+          coalesce(sum(e.credit - e.debit) filter (where ${isVat} and (a.type = 'output_tax' or e.kind in ${kindList(OUTPUT_KINDS)})), 0)::float8 as output,
+          coalesce(sum(e.debit - e.credit) filter (where ${isVat} and (a.type = 'input_tax' or e.kind in ${kindList(INPUT_KINDS)})), 0)::float8 as input,
+          coalesce(sum(e.credit - e.debit) filter (where ${isVat} and coalesce(a.type, '') not in ('input_tax', 'output_tax') and e.kind not in ${kindList([...OUTPUT_KINDS, ...INPUT_KINDS])}), 0)::float8 as other,
+          coalesce(sum(e.debit - e.credit) filter (where ${isCwt}), 0)::float8 as withheld,
+          coalesce(sum(e.credit - e.debit) filter (where ${isEwt}), 0)::float8 as "supplierEwt"
+        from book_entry e
+          left join book_account a on lower(a.name) = lower(e.account)
+        where e.on_date between ${from}::date and ${to}::date
+          and (${isVat} or ${isCwt} or ${isEwt})
+        group by 1 order by 1`,
+    ),
+    rows<{ month: string; importVat: number }>(
+      db,
+      sql`select to_char(coalesce(m.import_assessment_date, d.doc_date), 'YYYY-MM') as month,
+          coalesce(sum(m.import_vat_centavos), 0)::float8 as "importVat"
+        from book_doc d join book_doc_tax_meta m on m.doc_id = d.id
+        where m.purchase_type = 'importation' and coalesce(m.import_vat_centavos, 0) > 0
+          and d.status not in ('void', 'draft', 'pending_approval') and d.voided_at is null
+          and coalesce(m.import_assessment_date, d.doc_date) between ${from}::date and ${to}::date
+          and not exists (select 1 from book_entry e where e.source = 'books' and e.doc_id = d.id and lower(e.account) in ${inList(vatNames)})
+        group by 1`,
+    ),
+  ]);
+
+  const byMonth = new Map<string, VatSummary["months"][number]>();
+  for (const row of ledgerMonths) {
+    byMonth.set(row.month, { ...row, net: row.output - row.input });
+  }
+  for (const imp of importMonths) {
+    const cur = byMonth.get(imp.month) ?? { month: imp.month, output: 0, input: 0, other: 0, withheld: 0, supplierEwt: 0, net: 0 };
+    cur.input += imp.importVat;
+    cur.net = cur.output - cur.input;
+    byMonth.set(imp.month, cur);
+  }
+  const months = [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
+  const sum = (key: "output" | "input" | "other" | "withheld" | "supplierEwt") => months.reduce((total, row) => total + row[key], 0);
   return {
     from,
     to,
-    months: months.map((row) => ({ ...row, net: row.output - row.input })),
-    totals: { output: sum("output"), input: sum("input"), other: sum("other"), withheld: sum("withheld"), net: sum("output") - sum("input") },
+    months,
+    totals: { output: sum("output"), input: sum("input"), other: sum("other"), withheld: sum("withheld"), supplierEwt: sum("supplierEwt"), net: sum("output") - sum("input") },
   };
 }
 
-export async function payablesAging(db: Database, me: Me): Promise<PayablesAging> {
+export async function payablesAging(db: Database, me: Me, asked: { asOf?: string | null } = {}): Promise<PayablesAging> {
   mayReadLedger(me);
-  const today = todayManila();
+  const asOf = asOfDay(asked.asOf);
   const suppliers = await rows<PayablesAging["suppliers"][number]>(
     db,
-    sql`select coalesce(s.name, d.party_name, 'Supplier') as supplier, s.id::int as "supplierId", count(*)::int as bills,
-        sum(round(d.balance * d.fx_rate)) filter (where d.due_date is null or d.due_date >= ${today}::date)::float8 as current,
-        sum(round(d.balance * d.fx_rate)) filter (where ${today}::date - d.due_date between 1 and 30)::float8 as d30,
-        sum(round(d.balance * d.fx_rate)) filter (where ${today}::date - d.due_date between 31 and 60)::float8 as d60,
-        sum(round(d.balance * d.fx_rate)) filter (where ${today}::date - d.due_date between 61 and 90)::float8 as d90,
-        sum(round(d.balance * d.fx_rate)) filter (where ${today}::date - d.due_date > 90)::float8 as older,
-        sum(round(d.balance * d.fx_rate))::float8 as total
-      from book_doc d left join supplier s on s.id = d.supplier_id
-      where d.kind = 'bill' and d.balance > 0 and d.status not in ('void', 'draft') and d.voided_at is null
+    sql`select b.supplier, b.supplier_id::int as "supplierId", count(*)::int as bills,
+        coalesce(sum(b.balance) filter (where b.late <= 0), 0)::float8 as current,
+        coalesce(sum(b.balance) filter (where b.late between 1 and 30), 0)::float8 as d30,
+        coalesce(sum(b.balance) filter (where b.late between 31 and 60), 0)::float8 as d60,
+        coalesce(sum(b.balance) filter (where b.late between 61 and 90), 0)::float8 as d90,
+        coalesce(sum(b.balance) filter (where b.late > 90), 0)::float8 as older,
+        coalesce(sum(b.balance), 0)::float8 as total
+      from ${apOpenSql(asOf)} b
       group by 1, 2 order by total desc`,
   );
   const clean = suppliers.map((row) => ({
@@ -284,7 +333,7 @@ export async function payablesAging(db: Database, me: Me): Promise<PayablesAging
   }));
   const sum = (key: "current" | "d30" | "d60" | "d90" | "older" | "total") => clean.reduce((total, row) => total + row[key], 0);
   return {
-    today,
+    today: asOf,
     suppliers: clean,
     totals: { current: sum("current"), d30: sum("d30"), d60: sum("d60"), d90: sum("d90"), older: sum("older"), total: sum("total"), bills: clean.reduce((n, row) => n + row.bills, 0) },
   };
@@ -292,7 +341,6 @@ export async function payablesAging(db: Database, me: Me): Promise<PayablesAging
 
 const GP_KEY: Record<GrossProfitBy, { key: SQL; label: SQL; link: SQL }> = {
   medicine: { key: sql`l.medicine_id::text`, label: sql`max(m.name || coalesce(' ' || m.strength, ''))`, link: sql`null::text` },
-  // The target sheet's channel (the order's Division; PAP as PAP; an older order its first channel's code), 22 Nov.
   channel: {
     key: sql`coalesce((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end), '-')`,
     label: sql`coalesce(max((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end)), 'No channel')`,
@@ -300,14 +348,40 @@ const GP_KEY: Record<GrossProfitBy, { key: SQL; label: SQL; link: SQL }> = {
   },
   customer: { key: sql`o.customer_id::text`, label: sql`max(c.name)`, link: sql`'/customers/' || o.customer_id::text` },
   order: { key: sql`o.id::text`, label: sql`max(o.code || ' · ' || c.name)`, link: sql`'/orders/' || o.id::text` },
-  // A branch is a warehouse (Main, Cebu, Davao…), decided 18 Nov on Aryan's word.
   branch: { key: sql`coalesce(o.warehouse_id::text, '-')`, label: sql`coalesce(max(wh.name), 'No warehouse yet')`, link: sql`null::text` },
 };
 
+const GP_BOOK_KEY: Record<GrossProfitBy, { key: SQL; label: SQL; link: SQL }> = {
+  medicine: {
+    key: sql`coalesce(bl.medicine_id::text, 'item:' || coalesce(bl.item_name, 'Other'))`,
+    label: sql`coalesce(m.name || coalesce(' ' || m.strength, ''), bl.item_name, bl.description, 'Other')`,
+    link: sql`null::text`,
+  },
+  channel: {
+    key: sql`coalesce(zch.code, 'BOOKS')`,
+    label: sql`coalesce(zch.code, 'Books Direct')`,
+    link: sql`null::text`,
+  },
+  customer: {
+    key: sql`coalesce(d.customer_id::text, 'party:' || coalesce(d.party_name, 'Customer'))`,
+    label: sql`coalesce(c.name, d.party_name, 'Customer')`,
+    link: sql`case when d.customer_id is not null then '/customers/' || d.customer_id::text end`,
+  },
+  order: {
+    key: sql`'doc:' || d.id::text`,
+    label: sql`d.number || ' · ' || coalesce(c.name, d.party_name, 'Customer')`,
+    link: sql`'/books/invoices/' || d.id::text`,
+  },
+  branch: {
+    key: sql`coalesce(nullif(bl.warehouse, ''), nullif(d.fields->>'Warehouse Name', ''), '-')`,
+    label: sql`coalesce(nullif(bl.warehouse, ''), nullif(d.fields->>'Warehouse Name', ''), 'No warehouse yet')`,
+    link: sql`null::text`,
+  },
+};
+
 /**
- * Gross profit on the CRM's own orders whose goods have left, by what was asked: what they were
- * billed less VAT, less what their batches cost; a credited return takes its sale and (when its
- * goods came back) its cost off again. Billed in the days asked.
+ * Gross profit across CRM orders (whose goods have left, at actual batch cost minus credited returns)
+ * and Books invoices (net of VAT, using average batch cost when linked to a medicine).
  */
 export async function grossProfit(
   db: Database,
@@ -318,6 +392,7 @@ export async function grossProfit(
   const { from, to } = period(asked);
   const by: GrossProfitBy = (["medicine", "channel", "customer", "order", "branch"] as const).find((one) => one === asked.by) ?? "medicine";
   const pick = GP_KEY[by];
+  const bookPick = GP_BOOK_KEY[by];
   const found = await rows<GrossProfit["rows"][number]>(
     db,
     sql`with sold as (
@@ -350,12 +425,41 @@ export async function grossProfit(
           coalesce(c.uncosted, false) as uncosted
         from sold s left join back bk on bk.order_id = s.order_id and bk.medicine_id = s.medicine_id
           left join cost c on c.order_id = s.order_id and c.medicine_id = s.medicine_id
+      ),
+      crm_rows as (
+        select ${pick.key} as key, ${pick.label} as label, max(${pick.link}) as link, sum(l.qty)::bigint as qty,
+          sum(l.revenue)::bigint as revenue, sum(l.cost)::bigint as cost, bool_or(l.uncosted) as uncosted
+        from l join sales_order o on o.id = l.order_id join medicine m on m.id = l.medicine_id
+          join customer c on c.id = o.customer_id left join channel ch on ch.id = o.channel_id left join warehouse wh on wh.id = o.warehouse_id
+        group by 1
+      ),
+      book_rows as (
+        select ${bookPick.key} as key, ${bookPick.label} as label, ${bookPick.link} as link,
+          coalesce(bl.qty, 1)::bigint as qty,
+          round((coalesce(bl.amount, 0) - case when d.fields->>'Is Inclusive Tax' = 'true' then coalesce(bl.tax_amount, 0) else 0 end) * d.fx_rate)::bigint as revenue,
+          coalesce((
+            select round(avg(b.unit_cost) * coalesce(bl.qty, 1))::bigint
+            from batch b where bl.medicine_id is not null and b.medicine_id = bl.medicine_id and coalesce(b.unit_cost, 0) > 0
+          ), 0::bigint) as cost
+        from book_doc d
+          join book_line bl on bl.doc_id = d.id
+          left join medicine m on m.id = bl.medicine_id
+          left join customer c on c.id = d.customer_id
+          left join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
+          left join channel zch on zch.id = seat_channel_id(zs.seat_id)
+        where d.kind = 'invoice' and d.status not in ('void', 'draft') and d.voided_at is null
+          and d.doc_date between ${from}::date and ${to}::date
+          and coalesce(bl.amount, 0) > 0
+      ),
+      combined as (
+        select key, label, link, qty, revenue, cost, uncosted from crm_rows
+        union all
+        select key, label, link, qty, revenue, cost, (cost = 0) as uncosted from book_rows
       )
-      select ${pick.key} as key, ${pick.label} as label, max(${pick.link}) as link, sum(l.qty)::int as qty,
-        sum(l.revenue)::float8 as revenue, sum(l.cost)::float8 as cost, sum(l.revenue - l.cost)::float8 as profit,
-        bool_or(l.uncosted) as uncosted
-      from l join sales_order o on o.id = l.order_id join medicine m on m.id = l.medicine_id
-        join customer c on c.id = o.customer_id left join channel ch on ch.id = o.channel_id left join warehouse wh on wh.id = o.warehouse_id
+      select key, max(label) as label, max(link) as link, sum(qty)::int as qty,
+        sum(revenue)::float8 as revenue, sum(cost)::float8 as cost, sum(revenue - cost)::float8 as profit,
+        bool_or(uncosted) as uncosted
+      from combined
       group by 1 order by 7 desc`,
   );
   const out = found.map((row) => ({ ...row, margin: row.revenue ? Math.round((row.profit / row.revenue) * 1000) / 10 : null }));

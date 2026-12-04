@@ -299,8 +299,8 @@ export function financeRoutes(
     );
   });
   app.post("/api/payments/:id/remove", async (c) => {
-    const input = await readBody(c, z.object({ reason: optional(300) }));
-    await removePayment(db, c.get("me"), idParam(c), input.reason ?? null);
+    const input = await readBody(c, z.object({ reason: optional(300), group: z.boolean().optional() }));
+    await removePayment(db, c.get("me"), idParam(c), input.reason ?? null, Boolean(input.group));
     return c.json({ ok: true });
   });
 

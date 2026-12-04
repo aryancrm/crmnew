@@ -3,10 +3,10 @@
 // them, Categorize (expense, deposit, transfer) or Exclude; and Reconcile: the statement's last day
 // and closing balance, tick what cleared, the difference must be 0.00.
 
-import type { BankReconcileView, BankStatement, OcrResult } from "@2mg/api/types";
+import type { BankReconcileView, BankStatement, Banking, OcrResult } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
@@ -83,11 +83,40 @@ function parseStatement(text: string, order: "mdy" | "dmy"): { rows: Parsed; pro
   return { rows, problem: rows.length ? null : "No lines with a day and an amount were found." };
 }
 
-function Tabs({ account, at }: { account: string; at: "statement" | "reconcile" }) {
+function useResolvedBankAccount(account: string, path: "/books/bankstatement" | "/books/reconcile") {
+  const navigate = useNavigate();
+  const banking = useQuery({ queryKey: ["books", "banking"], queryFn: () => api<Banking>("/api/books/banking") });
+  const list = banking.data?.accounts ?? [];
+  useEffect(() => {
+    if (account || !list.length) return;
+    const preferred = list.find((a) => a.type === "bank")?.name ?? list[0]?.name;
+    if (preferred) navigate(`${path}?account=${encodeURIComponent(preferred)}`, { replace: true });
+  }, [account, list, navigate, path]);
+  return { accounts: list, loading: banking.isPending };
+}
+
+function Tabs({ account, at, accounts }: { account: string; at: "statement" | "reconcile"; accounts: Banking["accounts"] }) {
+  const navigate = useNavigate();
   const q = `account=${encodeURIComponent(account)}`;
+  const path = at === "statement" ? "/books/bankstatement" : "/books/reconcile";
   return (
     <div className="flex h-[56px] shrink-0 items-center gap-4 border-b border-slate-200 bg-slate-50/60 px-5">
-      <h1 className="mr-auto text-lg font-semibold text-slate-900">{account}</h1>
+      {accounts.length > 1 ? (
+        <select
+          aria-label="Bank or cash account"
+          className="mr-auto h-9 max-w-[280px] rounded-md border border-slate-300 bg-white px-2.5 text-[15px] font-semibold text-slate-900"
+          value={account}
+          onChange={(e) => navigate(`${path}?account=${encodeURIComponent(e.target.value)}`)}
+        >
+          {accounts.map((a) => (
+            <option key={a.id} value={a.name}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <h1 className="mr-auto text-lg font-semibold text-slate-900">{account}</h1>
+      )}
       <Link to={`/books/bankstatement?${q}`} className={at === "statement" ? "text-sm font-semibold text-brand-dark" : "text-sm text-slate-600 hover:text-slate-900"}>
         Bank Statement
       </Link>
@@ -101,11 +130,29 @@ function Tabs({ account, at }: { account: string; at: "statement" | "reconcile" 
   );
 }
 
+function MissingBankAccount({ loading }: { loading: boolean }) {
+  return (
+    <div className="p-6 text-sm text-slate-600">
+      {loading ? (
+        "Opening your bank account…"
+      ) : (
+        <>
+          No bank or cash account is set up yet.{" "}
+          <Link to="/books/banking" className="font-medium text-brand-dark hover:underline">
+            Go to Banking overview
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ statement
 
 export function BankStatementPage() {
   const [params, setParams] = useSearchParams();
   const account = params.get("account") ?? "";
+  const bankNav = useResolvedBankAccount(account, "/books/bankstatement");
   const view = params.get("view") ?? "uncategorized";
   const queries = useQueryClient();
   const action = useAction();
@@ -129,12 +176,15 @@ export function BankStatementPage() {
     }
     return file.text ? parseStatement(file.text, order) : null;
   }, [file, order]);
+  const me = useMe().data;
+  const choices = useLedgerChoices().data;
   const refresh = () => queries.invalidateQueries({ queryKey: ["books"] });
-  if (!account) return <p className="p-6">Open an account from Banking.</p>;
+  if (!account) return <MissingBankAccount loading={bankNav.loading} />;
   const s = data.data;
+  const matchedByRules = view === "uncategorized" ? (s?.lines ?? []).filter((l) => l.ruleMatch) : [];
   return (
     <div className="flex h-full flex-col">
-      <Tabs account={account} at="statement" />
+      <Tabs account={account} at="statement" accounts={bankNav.accounts} />
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         {action.problem && <div className="mb-3 rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{action.problem.message}</div>}
         <div className="mb-4 rounded-md border border-slate-200 p-4">
@@ -208,6 +258,26 @@ export function BankStatementPage() {
               {key.slice(1)} {key !== "all" && s ? `(${s.counts[key] ?? 0})` : ""}
             </button>
           ))}
+          {matchedByRules.length > 0 && (
+            <Primary
+              disabled={action.busy || !choices}
+              onClick={() =>
+                void action.run(async () => {
+                  await api(`/api/books-bank/${encodeURIComponent(account)}/apply-rules`, {
+                    body: {
+                      costCentre: choices?.options["Cost Centre"]?.[0] ?? "",
+                      type: choices?.options.Type?.[0] ?? "Services",
+                      department: choices?.options.Department?.[0] ?? "",
+                      pic: me?.name ?? "Finance",
+                    },
+                  });
+                  await refresh();
+                })
+              }
+            >
+              Apply all matched rules ({matchedByRules.length})
+            </Primary>
+          )}
           {s && <span className="ml-auto text-[13px] text-slate-500">Amount in the books: {zMoney(s.booksBalance)}</span>}
         </div>
         <table className="w-full min-w-[720px] border-collapse text-[13px]">
@@ -251,7 +321,7 @@ function LineRow({ line, open, onOpen }: { line: BankStatement["lines"][number];
         as: "expense",
         expense: {
           account: rule.accountName,
-          taxInclusive: false,
+          taxInclusive: true,
           costCentre: choices.options["Cost Centre"]?.[0] ?? "",
           type: choices.options.Type?.[0] ?? "Services",
           department: choices.options.Department?.[0] ?? "",
@@ -261,7 +331,8 @@ function LineRow({ line, open, onOpen }: { line: BankStatement["lines"][number];
     } else {
       run(`/api/books-bank/line/${line.id}/categorize`, {
         as: "deposit",
-        deposit: { account: rule.accountName },
+        from: rule.accountName,
+        payer: line.description ?? null,
       });
     }
   };
@@ -500,6 +571,7 @@ function Categorize({ line, onDone }: { line: BankStatement["lines"][number]; on
 export function ReconcilePage() {
   const [params] = useSearchParams();
   const account = params.get("account") ?? "";
+  const bankNav = useResolvedBankAccount(account, "/books/reconcile");
   const queries = useQueryClient();
   const action = useAction();
   const [end, setEnd] = useState("");
@@ -513,10 +585,10 @@ export function ReconcilePage() {
   const keys = ticked ?? new Set((data?.entries ?? []).filter((e) => e.onStatement).map((e) => e.key));
   const cleared = (data?.opening ?? 0) + (data?.entries ?? []).filter((e) => keys.has(e.key)).reduce((sum, e) => sum + e.amount, 0);
   const difference = cents(closing) - cleared;
-  if (!account) return <p className="p-6">Open an account from Banking.</p>;
+  if (!account) return <MissingBankAccount loading={bankNav.loading} />;
   return (
     <div className="flex h-full flex-col">
-      <Tabs account={account} at="reconcile" />
+      <Tabs account={account} at="reconcile" accounts={bankNav.accounts} />
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         {action.problem && <div className="mb-3 rounded-md border border-red-200 bg-bad-tint px-3 py-2 text-bad">{action.problem.message}</div>}
         <div className="mb-4 flex flex-wrap items-end gap-4 rounded-md border border-slate-200 p-4">
@@ -553,8 +625,8 @@ export function ReconcilePage() {
               <th className="w-8 py-2" />
               <th className="py-2 text-left font-normal">Date</th>
               <th className="py-2 text-left font-normal">Transaction</th>
-              <th className="py-2 text-right font-normal">Deposits</th>
-              <th className="py-2 text-right font-normal">Withdrawals</th>
+              <th className="px-3 py-2 text-right font-normal">Deposits</th>
+              <th className="py-2 pr-4 text-right font-normal">Withdrawals</th>
             </tr>
           </thead>
           <tbody>
@@ -577,12 +649,15 @@ export function ReconcilePage() {
                 <td className="py-2">
                   {e.number ?? e.kind} {e.party ? `· ${e.party}` : ""} {e.onStatement && <span className="ml-1 text-[11px] text-good">on statement</span>}
                 </td>
-                <td className="py-2 text-right">{e.amount > 0 ? zMoney(e.amount) : ""}</td>
-                <td className="py-2 text-right">{e.amount < 0 ? zMoney(-e.amount) : ""}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{e.amount > 0 ? zMoney(e.amount) : ""}</td>
+                <td className="py-2 pr-4 text-right tabular-nums">{e.amount < 0 ? zMoney(-e.amount) : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {data && !data.entries.length && (
+          <EmptyState title="Nothing left to clear.">All recorded entries on {account} up to {zDate(data.end)} are already reconciled.</EmptyState>
+        )}
         {!!data?.history.length && (
           <div className="mt-6">
             <h2 className="mb-2 font-semibold">Reconciliation History</h2>

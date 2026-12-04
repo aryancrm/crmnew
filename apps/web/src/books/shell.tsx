@@ -164,7 +164,7 @@ export function QuickCreate() {
         aria-label="Quick create"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-dark"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-dark"
       >
         <Plus size={15} /> Quick create
       </button>

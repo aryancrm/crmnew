@@ -68,6 +68,7 @@ const salesDots = sql`case when d.kind = 'sales_order' then ${dotOf(sql`d.fields
       when d.kind in ('expense', 'recurring_expense', 'recurring_bill') then jsonb_build_object(
         'account', (select case when count(distinct l.account) > 1 then 'Itemized' else max(l.account) end from book_line l where l.doc_id = d.id),
         'paidThrough', d.fields->>'Paid Through', 'customer', d.fields->>'Customer Name', 'by', d.fields->>'user_name', 'report', d.fields->>'report_number',
+        'voucher', d.fields->>'CF.Voucher', 'orNumber', d.fields->>'CF.OR Number',
         'frequency', d.fields->>'Recurrence Frequency', 'every', d.fields->>'Repeat Every', 'last', d.fields->>'Last Sent Date')
       when d.kind = 'journal' then jsonb_build_object('notes', d.notes, 'by', d.fields->>'Journal Created By', 'type', d.fields->>'Journal Type')
       when d.kind in ('transfer_fund', 'deposit') then jsonb_build_object('from', d.fields->>'From Account', 'to', d.fields->>'To Account', 'type', d.fields->>'Transaction Type', 'description', d.notes)

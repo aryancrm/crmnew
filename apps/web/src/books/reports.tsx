@@ -1,6 +1,5 @@
-// Books → Reports (docs/ERP-PLAN.md phase 1): the statements, drawn as Zoho Books draws its own
-// reports (a title, the company, the period, then the table), each with its days, an account that
-// opens its transactions, Print and Export CSV. Read from the same debits and credits as the chart.
+// Financial Reports: Profit and Loss, Balance Sheet, Cash Flow, Trial Balance, General Ledger,
+// Journal, VAT & EWT Summary, AR/AP Aging, Sales, Inventory, Purchases, Expenses, and Case Insights.
 
 import type {
   BalanceSheet,
@@ -29,11 +28,10 @@ type Report = {
   about: string;
   group: string;
   days: "range" | "asOf" | "none";
-  /** One of the old CRM's insight reports (its own API and the desks it serves). */
   insight?: boolean;
-  /** Who opens it; none: the books' money desks (Finance, the CEO, the Admin). */
+  /** Who opens it; none: Finance, CEO, Admin. */
   roles?: string[];
-  /** Ways to group it ("By supplier", "By item"…). */
+  /** Ways to group or filter it. */
   by?: { key: string; label: string }[];
 };
 const SALES = ["ceo", "admin", "management", "finance"];
@@ -42,7 +40,7 @@ export const REPORTS: Report[] = [
   {
     key: "customers",
     title: "Customers",
-    about: "Every customer who ever bought, every kind: channel, who looks after them, bought in the days, this year, all time, owes now, last bought.",
+    about: "Every customer who has ordered: channel, owner, period sales, YTD, all-time total, balance owed, and last order.",
     group: "Customers & channels",
     days: "range",
     insight: true,
@@ -60,32 +58,32 @@ export const REPORTS: Report[] = [
   {
     key: "channels",
     title: "Channels",
-    about: "How many channels, and each one's people, customers, sales in the days and this year, and what its customers owe.",
+    about: "Active channels with heads, managers, headcount, customers, sales in period & YTD, and customer receivables.",
     group: "Customers & channels",
     days: "range",
     insight: true,
     roles: SALES,
   },
-  { key: "profit-and-loss", title: "Profit and Loss", about: "Income, cost of goods, expenses and the profit, with the days before beside it.", group: "Business Overview", days: "range" },
-  { key: "balance-sheet", title: "Balance Sheet", about: "What the business holds, owes and is worth on a day.", group: "Business Overview", days: "asOf" },
-  { key: "cash-flow", title: "Cash Flow", about: "Money in and out of every bank, cash and e-wallet account, and what moved it.", group: "Business Overview", days: "range" },
-  { key: "gross-profit", title: "Gross Profit", about: "The CRM's orders: sale less VAT, less the batches' cost, by medicine, channel, customer or order.", group: "Sales", days: "range" },
-  { key: "payables-aging", title: "Payables Aging", about: "Unpaid bills by supplier and by how late they are.", group: "Payables", days: "none" },
-  { key: "vat", title: "VAT Summary", about: "Output VAT on sales, input VAT on bills and expenses, tax withheld (2307), month by month.", group: "Taxes", days: "range" },
-  { key: "trial-balance", title: "Trial Balance", about: "Every account's balance on a day; debits equal credits.", group: "Accountant", days: "asOf" },
-  { key: "sales-trend", title: "Sales by Channel, Month by Month", about: "Six months of billing (the old system's and the CRM's) by channel, to the day picked.", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "sales-by-branch", title: "Sales by Branch, Month by Month", about: "Six months of billing by warehouse (Main, Cebu, Davao…).", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "top-medicines", title: "Top Medicines", about: "What sold most in these days, against the same number of days before.", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "sales-by-person-medicine", title: "Sales by Salesperson and Medicine", about: "Who sold which medicine, how many and for how much, with what came back (the old system's Sales Person item Sale).", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "sales-by-city", title: "Sales by City", about: "What was sold into each city, by the customer's city (the old system's City Sale).", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "abc", title: "ABC Classes", about: "The last 12 months' sales by medicine: A the first 80%, B the next 15%, C the rest.", group: "Sales", days: "none", insight: true, roles: SALES },
-  { key: "senior-pwd", title: "Senior Citizen and PWD Sales", about: "Lines sold with the relief, the ID on file and the relief given: for the BIR.", group: "Taxes", days: "range", insight: true, roles: SALES },
-  { key: "stock-aging", title: "Stock by Age and Expiry", about: "Every batch on a shelf: days held, expiry, value at cost.", group: "Inventory", days: "none", insight: true, roles: STOCK },
-  { key: "stock-turnover", title: "Days of Stock Left", about: "On hand against the last 90 days' sales: how long each medicine lasts.", group: "Inventory", days: "none", insight: true, roles: STOCK },
+  { key: "profit-and-loss", title: "Profit and Loss", about: "Operating income, COGS, expenses, and net profit vs. prior period.", group: "Business Overview", days: "range" },
+  { key: "balance-sheet", title: "Balance Sheet", about: "Assets, liabilities, and equity as of a selected date.", group: "Business Overview", days: "asOf" },
+  { key: "cash-flow", title: "Cash Flow", about: "Cash, bank, e-wallet & clearing inflows, outflows, and net movement.", group: "Business Overview", days: "range" },
+  { key: "gross-profit", title: "Gross Profit", about: "Net sales less batch cost by medicine, channel, customer, order, or branch.", group: "Sales", days: "range" },
+  { key: "payables-aging", title: "Payables Aging", about: "Approved unpaid bills by supplier and age bucket as of a date.", group: "Payables", days: "asOf" },
+  { key: "vat", title: "VAT & Withholding Summary", about: "Output VAT, input VAT (incl. manual & importation), net VAT, CWT (2307), and Supplier EWT (1601-EQ).", group: "Taxes", days: "range" },
+  { key: "trial-balance", title: "Trial Balance", about: "Every account's net debit/credit balance on a date.", group: "Accountant", days: "asOf" },
+  { key: "sales-trend", title: "Sales by Channel, Month by Month", about: "Six months of billed sales across CRM & Books by channel.", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "sales-by-branch", title: "Sales by Branch, Month by Month", about: "Six months of billed sales by warehouse (Main, Cebu, Davao…).", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "top-medicines", title: "Top Medicines", about: "Top-selling medicines compared against the preceding period.", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "sales-by-person-medicine", title: "Sales by Salesperson and Medicine", about: "Medicine quantities, sales, and credited returns by salesperson.", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "sales-by-city", title: "Sales by City", about: "Orders, pieces, and billed sales grouped by customer city.", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "abc", title: "ABC Classes", about: "Trailing 12-month Pareto classification: A (80%), B (15%), C (5%).", group: "Sales", days: "none", insight: true, roles: SALES },
+  { key: "senior-pwd", title: "Senior Citizen and PWD Sales", about: "Lines sold with 20% VAT-exempt relief and ID on file for BIR.", group: "Taxes", days: "range", insight: true, roles: SALES },
+  { key: "stock-aging", title: "Stock by Age and Expiry", about: "Every batch on hand: days held, expiry horizon, and cost value.", group: "Inventory", days: "none", insight: true, roles: STOCK },
+  { key: "stock-turnover", title: "Days of Stock Left", about: "On-hand stock vs. trailing 90-day sales pace.", group: "Inventory", days: "none", insight: true, roles: STOCK },
   {
     key: "purchases",
     title: "Purchases",
-    about: "Bills in these days, by supplier or by item.",
+    about: "Approved supplier bills by supplier or by item.",
     group: "Payables",
     days: "range",
     insight: true,
@@ -98,7 +96,7 @@ export const REPORTS: Report[] = [
   {
     key: "cases",
     title: "Online Cases",
-    about: "Cases opened, how many became an order, by source or by person.",
+    about: "Cases opened and order conversion by source or assignee.",
     group: "Sales",
     days: "range",
     insight: true,
@@ -108,21 +106,31 @@ export const REPORTS: Report[] = [
       { key: "person", label: "By person" },
     ],
   },
-  // Zoho Books' own reports Finance used (docs/BOOKS-PLAN.md D).
-  { key: "general-ledger", title: "General Ledger", about: "Every account's opening, debits, credits and closing for the days picked.", group: "Accountant", days: "range", insight: true },
-  { key: "journal-report", title: "Journal Report", about: "Each document's debits and credits, account by account, in order.", group: "Accountant", days: "range", insight: true },
-  { key: "ar-aging", title: "AR Aging Summary", about: "What each customer owes by how late it is: current, 1-15, 16-30, 31-45, over 45 days.", group: "Receivables", days: "asOf", insight: true },
-  { key: "ar-aging-details", title: "AR Aging Details", about: "Every unpaid invoice with its age, the latest first.", group: "Receivables", days: "asOf", insight: true },
-  { key: "customer-balances", title: "Customer Balance Summary", about: "What each customer owes and the credit they hold.", group: "Receivables", days: "asOf", insight: true },
-  { key: "payments-received", title: "Payments Received", about: "Money received from customers, the CRM's and the old system's, with where it went.", group: "Receivables", days: "range", insight: true },
-  { key: "credit-notes", title: "Credit Note Details", about: "Credit notes, what each credited and what is left of it.", group: "Receivables", days: "range", insight: true },
-  { key: "sales-by-customer", title: "Sales by Customer", about: "What each customer was invoiced in these days.", group: "Sales", days: "range", insight: true, roles: SALES },
-  { key: "vendor-balances", title: "Vendor Balance Summary", about: "What the company owes each vendor, and the credit it holds with them.", group: "Payables", days: "none", insight: true },
-  { key: "payments-made", title: "Payments Made", about: "Money paid to vendors, with the bills it paid.", group: "Payables", days: "range", insight: true },
+  { key: "general-ledger", title: "General Ledger", about: "Opening, period debits & credits, and closing balance per account.", group: "Accountant", days: "range", insight: true },
+  { key: "journal-report", title: "Journal Report", about: "Every document's balanced debits & credits in chronological order.", group: "Accountant", days: "range", insight: true },
+  { key: "ar-aging", title: "AR Aging Summary", about: "Point-in-time customer balances by age bucket (Current to > 45 days).", group: "Receivables", days: "asOf", insight: true },
+  { key: "ar-aging-details", title: "AR Aging Details", about: "Every open receivable as of date with age in days.", group: "Receivables", days: "asOf", insight: true },
+  { key: "customer-balances", title: "Customer Balance Summary", about: "Open invoices, available customer credits, and net receivable per customer.", group: "Receivables", days: "asOf", insight: true },
+  {
+    key: "payments-received",
+    title: "Payments Received",
+    about: "Customer receipts deposited vs. non-cash settlements (2307, retention, credits).",
+    group: "Receivables",
+    days: "range",
+    insight: true,
+    by: [
+      { key: "cash", label: "Cash & Bank Receipts" },
+      { key: "all", label: "All Settlements" },
+    ],
+  },
+  { key: "credit-notes", title: "Credit Note Details", about: "Credit notes and credited CRM returns with remaining balance.", group: "Receivables", days: "range", insight: true },
+  { key: "sales-by-customer", title: "Sales by Customer", about: "Total invoiced per customer across CRM & Books.", group: "Sales", days: "range", insight: true, roles: SALES },
+  { key: "vendor-balances", title: "Vendor Balance Summary", about: "Point-in-time approved bill balance vs. available vendor credits.", group: "Payables", days: "asOf", insight: true },
+  { key: "payments-made", title: "Payments Made", about: "Vendor disbursements with paid bills, EWT withheld, bank fees & cash out.", group: "Payables", days: "range", insight: true },
   {
     key: "expenses",
     title: "Expenses",
-    about: "Expense details, or by account, department, PIC, cost centre or the account paid from.",
+    about: "Expense details, or grouped by account, department, PIC, cost centre, or paid-through account.",
     group: "Purchases and Expenses",
     days: "range",
     insight: true,
@@ -187,7 +195,7 @@ function ReportsIndex() {
     <div className="h-full overflow-y-auto">
       <div className="border-b border-slate-200 px-6 py-4">
         <h1 className="text-[20px] font-normal">Reports</h1>
-        <p className="text-slate-500">Read live from the books: the old system's history and every invoice, payment, refund, return and delivery made in the CRM.</p>
+        <p className="text-slate-500">Live financial statements, tax summaries, subledgers, sales, and inventory metrics read directly from the general ledger and operational records.</p>
       </div>
       <div className="grid gap-6 px-6 py-5 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((group) => (
@@ -550,7 +558,7 @@ function tableOf(key: string, data: unknown): Shown {
     }
     case "vat": {
       const vat = data as VatSummary;
-      const head = ["Month", "Output VAT (sales)", "Input VAT (bills, expenses)", "Net VAT", "Other Tax Payable moves", "Withheld from us (2307)"];
+      const head = ["Month", "Output VAT (sales)", "Input VAT (bills & expenses)", "Net VAT", "Other VAT moves", "CWT Withheld (2307)", "Supplier EWT (1601-EQ)"];
       return {
         view: (
           <table className="w-full">
@@ -572,6 +580,7 @@ function tableOf(key: string, data: unknown): Shown {
                   <td className={`${NUM} font-semibold`}>{zMoney(row.net)}</td>
                   <td className={NUM}>{zMoney(row.other)}</td>
                   <td className={NUM}>{zMoney(row.withheld)}</td>
+                  <td className={NUM}>{zMoney(row.supplierEwt ?? 0)}</td>
                 </tr>
               ))}
               <tr className="border-y-2 border-slate-900 font-semibold">
@@ -581,12 +590,13 @@ function tableOf(key: string, data: unknown): Shown {
                 <td className={NUM}>{zMoney(vat.totals.net)}</td>
                 <td className={NUM}>{zMoney(vat.totals.other)}</td>
                 <td className={NUM}>{zMoney(vat.totals.withheld)}</td>
+                <td className={NUM}>{zMoney(vat.totals.supplierEwt ?? 0)}</td>
               </tr>
             </tbody>
           </table>
         ),
         csvHead: head,
-        csv: vat.months.map((row) => [row.month, pesos(row.output), pesos(row.input), pesos(row.net), pesos(row.other), pesos(row.withheld)]),
+        csv: vat.months.map((row) => [row.month, pesos(row.output), pesos(row.input), pesos(row.net), pesos(row.other), pesos(row.withheld), pesos(row.supplierEwt ?? 0)]),
       };
     }
     case "payables-aging": {
@@ -648,9 +658,8 @@ function tableOf(key: string, data: unknown): Shown {
         view: (
           <>
             <p className="mb-3 text-[12.5px] text-slate-500">
-              Orders made in the CRM, billed in these days, whose goods have left: what they were billed less VAT and less credited returns, less the cost of the
-              batches that went out (and came back).
-              {gp.notOut.invoices > 0 && ` ${gp.notOut.invoices} invoice(s), ${zMoney(gp.notOut.total)}, wait for their goods to leave: not counted yet.`}
+              Net revenue (less VAT &amp; credited returns) minus batch cost across CRM delivered orders and Books invoices.
+              {gp.notOut.invoices > 0 && ` ${gp.notOut.invoices} CRM invoice(s) totaling ${zMoney(gp.notOut.total)} await dispatch and are not counted yet.`}
             </p>
             <table className="w-full">
               <thead>
@@ -740,15 +749,28 @@ function insightTable(data: Insight): Shown {
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((row, n) => (
-                <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className="border-t border-slate-100">
-                  {data.columns.map((column) => (
-                    <td key={column.key} className={column.kind === "text" ? TD : NUM}>
-                      {show(column.kind, row[column.key])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {data.rows.map((row, n) => {
+                const href = typeof (row as Record<string, unknown>)._link === "string" ? String((row as Record<string, unknown>)._link) : null;
+                return (
+                  <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className="border-t border-slate-100 hover:bg-slate-50/70">
+                    {data.columns.map((column, colIdx) => {
+                      const val = show(column.kind, row[column.key]);
+                      const linkThis = href && (column.key === "number" || column.key === "account" || column.key === "customer" || column.key === "vendor" || (colIdx === 0 && !data.columns.some((c) => c.key === "number")));
+                      return (
+                        <td key={column.key} className={column.kind === "text" ? TD : NUM}>
+                          {linkThis && val ? (
+                            <Link to={href} className="text-brand-dark hover:underline">
+                              {val}
+                            </Link>
+                          ) : (
+                            val
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
               <tr className="border-y-2 border-slate-900 font-semibold">
                 {data.columns.map((column) => (
                   <td key={column.key} className={column.kind === "text" ? TD : NUM}>

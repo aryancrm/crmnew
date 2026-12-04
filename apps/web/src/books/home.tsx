@@ -73,7 +73,7 @@ function CashFlowChart({ flow, year }: { flow: BooksDashboard["cashFlow"]; year:
   const points = [{ closing: flow.opening, label: "" }, ...flow.months.map((m) => ({ closing: m.closing, label: MONTHS[Number(m.month.slice(5)) - 1] ?? "" }))];
   const W = 560;
   const H = 220;
-  const pad = { l: 48, r: 12, t: 10, b: 28 };
+  const pad = { l: 58, r: 12, t: 14, b: 28 };
   const values = points.map((p) => p.closing);
   const max = Math.max(...values, 0);
   const min = Math.min(...values, 0);

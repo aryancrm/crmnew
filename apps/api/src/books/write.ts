@@ -162,7 +162,8 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
     rows<LedgerChoices["vendors"][number]>(
       db,
       sql`select s.id::int as id, s.name,
-          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind",
+          ba.account as "defaultAccount"
         from supplier s
         left join lateral (
           select t.atc_code, t.purchase_type, t.vat_kind
@@ -171,6 +172,12 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
             and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
           order by d.id desc limit 1
         ) bt on true
+        left join lateral (
+          select l.account
+          from book_line l join book_doc d on d.id = l.doc_id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense') and d.status <> 'void' and l.account is not null
+          order by d.id desc, l.n asc limit 1
+        ) ba on true
         where s.active order by lower(s.name)`,
     ),
     nextPlain(db, "expense", "EXP-"),
@@ -453,10 +460,13 @@ export async function createCreditNote(db: Database, me: Me, input: CreditNoteIn
       const tax = await taxOf(tx, line.taxId, `lines.${at}.taxId`);
       typed.push({ ...line, account: line.account ? await accountNamed(tx, line.account, `lines.${at}.account`) : "Sales", taxPct: tax?.pct ?? null, tax });
     }
-    const lines = await linesOf(tx, typed);
+    const inclusive = Boolean(input.taxInclusive);
+    const lines = await linesOf(tx, typed, inclusive);
     for (const [at, line] of lines.entries()) line.account = typed[at]?.account ?? "Sales";
-    const subTotal = lines.reduce((sum, line) => sum + line.amount, 0);
-    const total = subTotal + lines.reduce((sum, line) => sum + line.taxAmount, 0);
+    const sumAmount = lines.reduce((sum, line) => sum + line.amount, 0);
+    const sumTax = lines.reduce((sum, line) => sum + line.taxAmount, 0);
+    const subTotal = inclusive ? sumAmount - sumTax : sumAmount;
+    const total = inclusive ? sumAmount : sumAmount + sumTax;
     const number = await nextNumber(tx, "credit_note", "CN-", 5);
     const id = await insertDoc(tx, {
       kind: "credit_note",
@@ -470,7 +480,7 @@ export async function createCreditNote(db: Database, me: Me, input: CreditNoteIn
       total,
       balance: total,
       notes: input.notes,
-      fields: { Reason: reason, "Accounts Receivable": "Accounts Receivable" },
+      fields: { Reason: reason, "Accounts Receivable": "Accounts Receivable", "Is Inclusive Tax": inclusive ? "true" : "false" },
       by: me.id,
     });
     await insertLines(tx, id, lines);

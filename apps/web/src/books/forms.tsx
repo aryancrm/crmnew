@@ -15,7 +15,7 @@ import { EmptyState, NoInvoicesArt } from "../no-results";
 import { useAction } from "../ui";
 import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
 import { VendorPicker } from "./vendor-picker";
-import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput } from "./form-kit";
+import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput, Segmented } from "./form-kit";
 import { zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 
@@ -103,7 +103,11 @@ function VendorPick({
 export type ItemRow = { medicineId: number | null; itemName: string; account: string; description: string; qty: string; rate: string; taxPct: string };
 const emptyRow = (): ItemRow => ({ medicineId: null, itemName: "", account: "", description: "", qty: "1.00", rate: "0.00", taxPct: "" });
 const rowAmount = (row: ItemRow) => Math.round((Number(row.qty) || 0) * (Number(row.rate) || 0) * 100);
-const rowTax = (row: ItemRow) => Math.round((rowAmount(row) * (Number(row.taxPct) || 0)) / 100);
+const rowTax = (row: ItemRow, inclusive = true) => {
+  const amt = rowAmount(row);
+  const pct = Number(row.taxPct) || 0;
+  return pct ? Math.round(inclusive ? (amt * pct) / (100 + pct) : (amt * pct) / 100) : 0;
+};
 const toLines = (rows: ItemRow[]) =>
   rows
     .filter((row) => row.medicineId || row.itemName.trim() || row.account.trim())
@@ -117,16 +121,46 @@ const toLines = (rows: ItemRow[]) =>
       taxPct: row.taxPct ? Number(row.taxPct) : null,
     }));
 
-function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setRows: (rows: ItemRow[]) => void; choices: BookChoices; currency: string }) {
+function ItemTable({
+  rows,
+  setRows,
+  choices,
+  currency,
+  taxInclusive = true,
+  onTaxInclusiveChange,
+}: {
+  rows: ItemRow[];
+  setRows: (rows: ItemRow[]) => void;
+  choices: BookChoices;
+  currency: string;
+  taxInclusive?: boolean;
+  onTaxInclusiveChange?: (v: boolean) => void;
+}) {
   const set = (at: number, change: Partial<ItemRow>) => setRows(rows.map((row, i) => (i === at ? { ...row, ...change } : row)));
-  const subTotal = rows.reduce((sum, row) => sum + rowAmount(row), 0);
-  const tax = rows.reduce((sum, row) => sum + rowTax(row), 0);
+  const rawSum = rows.reduce((sum, row) => sum + rowAmount(row), 0);
+  const tax = rows.reduce((sum, row) => sum + rowTax(row, taxInclusive), 0);
+  const total = taxInclusive ? rawSum : rawSum + tax;
+  const subTotal = total - tax;
   return (
     <FormCard
       title="Line Items & Amounts"
-      subtitle={`Prices in ${currency}; tax is computed on top of rate × quantity`}
+      subtitle={`Prices in ${currency} (${taxInclusive ? "tax inclusive — VAT inside entered rate" : "tax exclusive — tax added on top"})`}
       icon={<Package size={15} />}
-      aside={<span className="rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-slate-800 tabular-nums">Total: {zMoney(subTotal + tax, currency)}</span>}
+      aside={
+        <div className="flex flex-wrap items-center gap-2">
+          {onTaxInclusiveChange && (
+            <Segmented
+              value={taxInclusive}
+              onChange={onTaxInclusiveChange}
+              options={[
+                { value: true, label: "Tax Inclusive" },
+                { value: false, label: "Tax Exclusive" },
+              ]}
+            />
+          )}
+          <span className="rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-slate-800 tabular-nums">Total: {zMoney(total, currency)}</span>
+        </div>
+      }
     >
       <datalist id="book-items">
         {choices.medicines.map((m) => (
@@ -207,18 +241,18 @@ function ItemTable({ rows, setRows, choices, currency }: { rows: ItemRow[]; setR
         </button>
         <div className="w-full max-w-xs space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-[13px] tabular-nums">
           <div className="flex justify-between text-slate-600">
-            <span>Sub Total</span>
+            <span>{taxInclusive ? "Net (Excl. Tax)" : "Sub Total"}</span>
             <span className="font-medium text-slate-900">{zMoney(subTotal, "")}</span>
           </div>
           {tax > 0 && (
             <div className="flex justify-between text-slate-600">
-              <span>Tax</span>
+              <span>{taxInclusive ? "Included Tax" : "Tax"}</span>
               <span className="font-medium text-slate-900">{zMoney(tax, "")}</span>
             </div>
           )}
           <div className="flex justify-between border-t border-slate-200 pt-2 text-[14.5px] font-semibold text-slate-900">
             <span>Total ({currency})</span>
-            <span>{zMoney(subTotal + tax, "")}</span>
+            <span>{zMoney(total, "")}</span>
           </div>
         </div>
       </div>
@@ -237,7 +271,7 @@ export function NewPurchaseOrderPage() {
   const choicesQuery = useChoices();
   const choices = choicesQuery.data;
   const [vendorId, setVendorId] = useState<number | null>(null);
-  const [form, setForm] = useState({ reference: "", date: "", deliveryDate: "", paymentTerms: "", warehouseId: "", fxRate: "", notes: "", terms: "" });
+  const [form, setForm] = useState({ reference: "", date: "", deliveryDate: "", paymentTerms: "", warehouseId: "", fxRate: "", notes: "", terms: "", taxInclusive: true });
   const [rows, setRows] = useState<ItemRow[]>([emptyRow()]);
   if (!choices) return <p className="p-6 text-slate-500">Loading…</p>;
   const vendor = choices.vendors.find((v) => v.id === vendorId);
@@ -256,6 +290,7 @@ export function NewPurchaseOrderPage() {
           fxRate: form.fxRate ? Number(form.fxRate) : null,
           notes: form.notes || null,
           terms: form.terms || null,
+          taxInclusive: form.taxInclusive,
           issue,
           lines: toLines(rows),
         },
@@ -325,7 +360,7 @@ export function NewPurchaseOrderPage() {
           </div>
         </FormCard>
 
-        <ItemTable rows={rows} setRows={setRows} choices={choices} currency={currency} />
+        <ItemTable rows={rows} setRows={setRows} choices={choices} currency={currency} taxInclusive={form.taxInclusive} onTaxInclusiveChange={(v) => setForm({ ...form, taxInclusive: v })} />
 
         <FormCard title="Notes & Terms" icon={<FileText size={15} />}>
           <div className="grid gap-4 md:grid-cols-2">
@@ -490,16 +525,35 @@ export function BillFromOrderPage() {
   const order = useDoc("purchase_order", id).data;
   const receive = useQuery({ queryKey: ["books", "purchase_receive", "doc", receiveId], enabled: Boolean(receiveId), queryFn: () => api<BookDoc>(`/api/books/purchase_receive/${receiveId}`) }).data;
   const [form, setForm] = useState({ number: "", date: "", dueDate: "", notes: "" });
+  const [taxInclusiveOverride, setTaxInclusiveOverride] = useState<boolean | null>(null);
+  const [allowUnreceived, setAllowUnreceived] = useState(false);
   const [entries, setEntries] = useState<Record<number, { qty: string; rate: string }>>({});
   const birTax = useBirTaxDraft("other_goods", order?.party ?? null);
   if (!order || !choices || (receiveId && !receive)) return <p className="p-6 text-slate-500">Loading…</p>;
+  const taxInclusive = taxInclusiveOverride ?? (order.fields?.["Is Inclusive Tax"] === "false" ? false : true);
   const left = (line: BookDoc["lines"][number]) => (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone.billed ?? 0);
-  // From a receive, what came in that receive; otherwise all that is still to be billed.
+  const receivedLeft = (line: BookDoc["lines"][number]) => Math.max(0, (line.qtyDone.received ?? 0) - (line.qtyDone.billed ?? 0));
   const fromReceive = (line: BookDoc["lines"][number]) => receive?.lines.filter((r) => r.fromLine === line.id).reduce((sum, r) => sum + (r.qty ?? 0), 0) ?? null;
+  const defaultQty = (line: BookDoc["lines"][number]) => {
+    const rec = fromReceive(line);
+    if (rec !== null) return Math.max(0, Math.min(left(line), rec));
+    // Medicine items default to what Pharmacy actually received into stock, never blind PO qty.
+    return line.medicineId ? Math.max(0, Math.min(left(line), receivedLeft(line))) : Math.max(0, left(line));
+  };
   const entry = (line: BookDoc["lines"][number]) =>
-    entries[line.id] ?? { qty: String(Math.max(0, Math.min(left(line), fromReceive(line) ?? left(line)))), rate: String(line.rate ?? 0) };
-  const subTotal = order.lines.reduce((sum, line) => sum + Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), 0);
-  const total = order.lines.reduce((sum, line) => sum + Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100) * (1 + (line.taxPct ?? 0) / 100), 0);
+    entries[line.id] ?? { qty: String(defaultQty(line)), rate: String(line.rate ?? 0) };
+  const rawTotal = order.lines.reduce((sum, line) => sum + Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), 0);
+  const taxSum = order.lines.reduce((sum, line) => {
+    const amt = Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100);
+    const pct = line.taxPct ?? 0;
+    return sum + (pct ? Math.round(taxInclusive ? (amt * pct) / (100 + pct) : (amt * pct) / 100) : 0);
+  }, 0);
+  const total = taxInclusive ? rawTotal : rawTotal + taxSum;
+  const subTotal = total - taxSum;
+  // PO vs Pharmacy Receive discrepancy calculation across stock lines.
+  const orderedStockValue = order.lines.filter((l) => l.medicineId).reduce((sum, l) => sum + Math.round(((l.qty ?? 0) - (l.qtyDone.cancelled ?? 0)) * (l.rate ?? 0) * 100), 0);
+  const receivedStockValue = order.lines.filter((l) => l.medicineId).reduce((sum, l) => sum + Math.round((l.qtyDone.received ?? 0) * (l.rate ?? 0) * 100), 0);
+  const varianceValue = orderedStockValue - receivedStockValue;
   const close = () => navigate(`/books/purchaseorders/${id}`);
   return (
     <ZPage
@@ -519,6 +573,8 @@ export function BillFromOrderPage() {
                     dueDate: form.dueDate || null,
                     notes: form.notes || null,
                     receiveId,
+                    taxInclusive,
+                    allowUnreceived,
                     orderLines: order.lines.map((line) => ({ lineId: line.id, qty: Number(entry(line).qty) || 0, rate: Number(entry(line).rate) || 0 })),
                     birTax: birTax.toPayload(Math.round(subTotal * fx), Math.round(total * fx)),
                   },
@@ -535,6 +591,14 @@ export function BillFromOrderPage() {
       }
     >
       <Problem message={action.problem?.message} />
+      {varianceValue > 0 && (
+        <div className="mx-5 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+          <div className="font-semibold">PO vs. Pharmacy Receive Discrepancy ({zMoney(varianceValue, order.currency)})</div>
+          <div>
+            PO ordered {zMoney(orderedStockValue, order.currency)} of stock, while Pharmacy has received {zMoney(receivedStockValue, order.currency)} into inventory. Quantities default to what Pharmacy received so Accounts Payable matches verified stock.
+          </div>
+        </div>
+      )}
       <div className="px-5 py-3">
         <ZRow label="Vendor Name">
           <input className={ZIN} disabled value={order.party ?? ""} />
@@ -546,10 +610,20 @@ export function BillFromOrderPage() {
           <input className={ZIN} disabled value={order.number} />
         </ZRow>
         <ZRow label="Bill Date" required error={action.at("date")}>
-          <input type="date" className={ZIN} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+          <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
         </ZRow>
         <ZRow label="Due Date" error={action.at("dueDate")}>
           <input type="date" className={ZIN} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
+        </ZRow>
+        <ZRow label="Tax Pricing">
+          <Segmented
+            value={taxInclusive}
+            onChange={setTaxInclusiveOverride}
+            options={[
+              { value: true, label: "Tax Inclusive" },
+              { value: false, label: "Tax Exclusive" },
+            ]}
+          />
         </ZRow>
       </div>
       <div className="px-5 pb-4">
@@ -557,36 +631,60 @@ export function BillFromOrderPage() {
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] text-slate-500 uppercase">
               <th className="px-3 py-2 font-normal">Item Details</th>
-              <th className="px-2 py-2 text-right font-normal">To Be Billed</th>
-              <th className="w-28 px-2 py-2 text-right font-normal">Quantity</th>
+              <th className="px-2 py-2 text-right font-normal">Ordered</th>
+              <th className="px-2 py-2 text-right font-normal">Received (Pharmacy)</th>
+              <th className="px-2 py-2 text-right font-normal">Already Billed</th>
+              <th className="w-28 px-2 py-2 text-right font-normal">To Bill</th>
               <th className="w-28 px-2 py-2 text-right font-normal">Rate</th>
               <th className="w-32 px-2 py-2 text-right font-normal">Amount</th>
             </tr>
           </thead>
           <tbody>
-            {order.lines.map((line, at) => (
-              <tr key={line.id} className="border-b border-slate-200">
-                <td className="px-3 py-2">
-                  <div className="font-medium">{line.itemName ?? line.account}</div>
-                  {line.account && <div className="text-[11.5px] text-slate-500">{line.account}</div>}
-                </td>
-                <td className="px-2 py-2 text-right">{zQty(Math.max(0, left(line)))}</td>
-                <td className="px-2 py-2">
-                  <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).qty} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), qty: event.target.value } })} />
-                  {action.at(`orderLines.${at}.qty`) && <div className="text-[11px] text-bad">{action.at(`orderLines.${at}.qty`)}</div>}
-                </td>
-                <td className="px-2 py-2">
-                  <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).rate} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), rate: event.target.value } })} />
-                </td>
-                <td className="px-2 py-2 text-right">{zMoney(Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), "")}</td>
-              </tr>
-            ))}
+            {order.lines.map((line, at) => {
+              const short = line.medicineId ? Math.max(0, (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone.received ?? 0)) : 0;
+              return (
+                <tr key={line.id} className="border-b border-slate-200">
+                  <td className="px-3 py-2">
+                    <div className="font-medium">{line.itemName ?? line.account}</div>
+                    {line.account && <div className="text-[11.5px] text-slate-500">{line.account}</div>}
+                    {short > 0 && <div className="text-[11px] text-amber-700">Shortage vs PO: {zQty(short)} not yet received</div>}
+                  </td>
+                  <td className="px-2 py-2 text-right">{zQty(Math.max(0, (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0)))}</td>
+                  <td className="px-2 py-2 text-right font-medium text-slate-700">{line.medicineId ? zQty(line.qtyDone.received ?? 0) : "Service"}</td>
+                  <td className="px-2 py-2 text-right">{zQty(line.qtyDone.billed ?? 0)}</td>
+                  <td className="px-2 py-2">
+                    <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).qty} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), qty: event.target.value } })} />
+                    {action.at(`orderLines.${at}.qty`) && <div className="text-[11px] text-bad">{action.at(`orderLines.${at}.qty`)}</div>}
+                  </td>
+                  <td className="px-2 py-2">
+                    <input className={`${ZIN} text-right`} disabled={left(line) <= 0} value={entry(line).rate} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), rate: event.target.value } })} />
+                  </td>
+                  <td className="px-2 py-2 text-right">{zMoney(Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), "")}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        <div className="mt-3 ml-auto max-w-sm rounded-md bg-slate-50 p-4 text-[15px] font-semibold">
-          <div className="flex justify-between">
-            <span>Total ( {order.currency} )</span>
-            <span>{zMoney(Math.round(total), "")}</span>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+          <label className="flex items-center gap-2 text-[12.5px] text-slate-600">
+            <input type="checkbox" checked={allowUnreceived} onChange={(e) => setAllowUnreceived(e.target.checked)} />
+            Allow billing stock not yet received by Pharmacy
+          </label>
+          <div className="ml-auto w-full max-w-sm space-y-1 rounded-md bg-slate-50 p-4 text-[13.5px]">
+            <div className="flex justify-between text-slate-600">
+              <span>{taxInclusive ? "Net (Excl. Tax)" : "Sub Total"}</span>
+              <span>{zMoney(Math.round(subTotal), "")}</span>
+            </div>
+            {taxSum > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>{taxInclusive ? "Included VAT" : "VAT"}</span>
+                <span>{zMoney(Math.round(taxSum), "")}</span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-slate-200 pt-1.5 text-[15px] font-semibold">
+              <span>Total ( {order.currency} )</span>
+              <span>{zMoney(Math.round(total), "")}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -607,7 +705,7 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
   const action = useAction();
   const choices = useChoices().data;
   const [vendorId, setVendorId] = useState<number | null>(null);
-  const [form, setForm] = useState({ number: "", reference: "", date: "", dueDate: "", paymentTerms: "", fxRate: "", notes: "" });
+  const [form, setForm] = useState({ number: "", reference: "", date: "", dueDate: "", paymentTerms: "", fxRate: "", notes: "", taxInclusive: true });
   const [rows, setRows] = useState<ItemRow[]>([emptyRow()]);
   const [landedOn, setLandedOn] = useState("");
   const bill = kind === "bill";
@@ -653,8 +751,10 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
   const vendor = pickedVendor;
   const currency = vendor?.currency ?? "PHP";
   const fxNum = currency === "PHP" ? 1 : Number(form.fxRate) || 1;
-  const subTotalCents = rows.reduce((sum, r) => sum + rowAmount(r), 0);
-  const taxCents = rows.reduce((sum, r) => sum + Math.round((rowAmount(r) * (Number(r.taxPct) || 0)) / 100), 0);
+  const rawCents = rows.reduce((sum, r) => sum + rowAmount(r), 0);
+  const taxCents = rows.reduce((sum, r) => sum + rowTax(r, form.taxInclusive), 0);
+  const totalCents = form.taxInclusive ? rawCents : rawCents + taxCents;
+  const subTotalCents = totalCents - taxCents;
   return (
     <ZPage
       title={bill ? "New Bill" : "New Vendor Credits"}
@@ -673,13 +773,14 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
                           number: form.number,
                           dueDate: form.dueDate || null,
                           paymentTerms: form.paymentTerms || null,
-                          birTax: birTax.toPayload(Math.round(subTotalCents * fxNum), Math.round((subTotalCents + taxCents) * fxNum)),
+                          birTax: birTax.toPayload(Math.round(subTotalCents * fxNum), Math.round(totalCents * fxNum)),
                         }
                       : {}),
                     reference: form.reference || null,
                     date: form.date || choices.today,
                     fxRate: form.fxRate ? Number(form.fxRate) : null,
                     notes: form.notes || null,
+                    taxInclusive: form.taxInclusive,
                     lines: toLines(rows),
                     ...(bill && landedOn ? { landedOn: Number(landedOn) } : {}),
                   },
@@ -710,7 +811,18 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <FormField label="Vendor Name" required error={action.at("supplierId")} className="sm:col-span-2">
-                <VendorPick choices={choices} value={vendorId} onChange={setVendorId} ocrParty={scan.result?.party} />
+                <VendorPick
+                  choices={choices}
+                  value={vendorId}
+                  onChange={(id) => {
+                    setVendorId(id);
+                    const defAcct = id ? choices.vendors.find((v) => v.id === id)?.defaultAccount : null;
+                    if (defAcct) {
+                      setRows((prev) => prev.map((r, i) => (i === 0 && !r.account.trim() ? { ...r, account: defAcct } : r)));
+                    }
+                  }}
+                  ocrParty={scan.result?.party}
+                />
               </FormField>
               {bill ? (
                 <FormField label="Bill#" required error={action.at("number")}>
@@ -766,14 +878,14 @@ function StandalonePage({ kind }: { kind: "bill" | "vendor_credit" }) {
             </div>
           </FormCard>
 
-          <ItemTable rows={rows} setRows={setRows} choices={choices} currency={currency} />
+          <ItemTable rows={rows} setRows={setRows} choices={choices} currency={currency} taxInclusive={form.taxInclusive} onTaxInclusiveChange={(v) => setForm({ ...form, taxInclusive: v })} />
 
           {bill && (
             <BirBillTaxSection
               draft={birTax.draft}
               setDraft={birTax.setDraft}
               subTotalCentavos={Math.round(subTotalCents * fxNum)}
-              totalCentavos={Math.round((subTotalCents + taxCents) * fxNum)}
+              totalCentavos={Math.round(totalCents * fxNum)}
             />
           )}
 
@@ -873,7 +985,7 @@ export function NewPaymentPage() {
   const action = useAction();
   const choices = useChoices().data;
   const [vendorId, setVendorId] = useState<number | null>(Number(params.get("vendor")) || null);
-  const [form, setForm] = useState({ amount: "", date: "", mode: "", paidThrough: "", reference: "", notes: "" });
+  const [form, setForm] = useState({ amount: "", bankCharges: "", date: "", mode: "", paidThrough: "", reference: "", notes: "" });
   const forBill = Number(params.get("bill")) || null;
   const bills = useOpenBills(vendorId).data ?? [];
   const [amounts, setAmounts] = useState<Record<number, string>>({});
@@ -913,6 +1025,7 @@ export function NewPaymentPage() {
                     supplierId: vendorId ?? 0,
                     date: form.date || choices.today,
                     amount: paid,
+                    bankCharges: form.bankCharges ? Math.round(Number(form.bankCharges) * 100) : 0,
                     mode: form.mode || null,
                     paidThrough: form.paidThrough || null,
                     reference: form.reference || null,
@@ -948,6 +1061,9 @@ export function NewPaymentPage() {
               </FormField>
               <FormField label="Payment Made" required error={action.at("amount")}>
                 <MoneyInput placeholder={(used / 100).toFixed(2)} value={form.amount} onChange={(val) => setForm({ ...form, amount: val })} />
+              </FormField>
+              <FormField label="Bank Charges (optional)">
+                <MoneyInput placeholder="0.00" value={form.bankCharges} onChange={(val) => setForm({ ...form, bankCharges: val })} />
               </FormField>
               <FormField label="Payment Date" required error={action.at("date")}>
                 <input type="date" className={FIN} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
@@ -1079,11 +1195,53 @@ export function VoidBox({ doc, onDone }: { doc: BookDoc; onDone: () => void }) {
 
 type VendorDup = { id: number; name: string; company: string | null; tin: string | null; reason: string; strong: boolean };
 
-export function NewVendorPage() {
+export type VendorFormValues = {
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  mobile: string;
+  website: string;
+  currency: string;
+  paymentTerms: string;
+  tin: string;
+  country: string;
+  billingAddress: string;
+  shippingAddress: string;
+};
+
+const EMPTY_VENDOR: VendorFormValues = {
+  name: "",
+  company: "",
+  email: "",
+  phone: "",
+  mobile: "",
+  website: "",
+  currency: "PHP",
+  paymentTerms: "Due on Receipt",
+  tin: "",
+  country: "Philippines",
+  billingAddress: "",
+  shippingAddress: "",
+};
+
+export function VendorForm({
+  vendorId = null,
+  initial,
+  title = "New Vendor",
+  onCancel,
+  onSaved,
+}: {
+  vendorId?: number | null;
+  initial?: Partial<VendorFormValues>;
+  title?: string;
+  onCancel: () => void;
+  onSaved: (id: number) => void | Promise<void>;
+}) {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const action = useAction();
-  const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", mobile: "", website: "", currency: "PHP", paymentTerms: "Due on Receipt", tin: "", country: "Philippines", billingAddress: "", shippingAddress: "" });
+  const [form, setForm] = useState<VendorFormValues>({ ...EMPTY_VENDOR, ...initial });
   const [dups, setDups] = useState<VendorDup[]>([]);
   const [force, setForce] = useState(false);
 
@@ -1097,18 +1255,19 @@ export function NewVendorPage() {
     const timer = window.setTimeout(() => {
       const qs = new URLSearchParams({ name: n });
       if (t) qs.set("tin", t);
+      if (vendorId) qs.set("excludeId", String(vendorId));
       api<VendorDup[]>(`/api/books/vendors/duplicates?${qs.toString()}`).then(setDups).catch(() => setDups([]));
-    }, 240);
+    }, 150);
     return () => window.clearTimeout(timer);
-  }, [form.name, form.tin]);
+  }, [form.name, form.tin, vendorId]);
 
   const hasExact = dups.some((d) => d.reason === "exact_name");
   const hasStrong = dups.some((d) => d.strong && d.reason !== "exact_name");
 
   return (
     <ZPage
-      title="New Vendor"
-      onClose={() => navigate("/books/vendors")}
+      title={title}
+      onClose={onCancel}
       footer={
         <>
           <Primary
@@ -1116,15 +1275,16 @@ export function NewVendorPage() {
             onClick={() =>
               void action.run(async () => {
                 const body = { ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v || null])), ...(force ? { force: true } : {}) };
-                const made = await api<{ id: number }>("/api/books/vendors", { body });
+                const path = vendorId ? `/api/books/vendors/${vendorId}` : "/api/books/vendors";
+                const made = await api<{ id: number }>(path, { body });
                 await queries.invalidateQueries({ queryKey: ["books"] });
-                navigate(`/books/vendors/${made.id}`);
+                await onSaved(made.id);
               })
             }
           >
-            Save Vendor
+            {vendorId ? "Save Changes" : "Save Vendor"}
           </Primary>
-          <Plain onClick={() => navigate("/books/vendors")}>Cancel</Plain>
+          <Plain onClick={onCancel}>Cancel</Plain>
         </>
       }
     >
@@ -1216,6 +1376,17 @@ export function NewVendorPage() {
         </FormCard>
       </FormCanvas>
     </ZPage>
+  );
+}
+
+export function NewVendorPage() {
+  const navigate = useNavigate();
+  return (
+    <VendorForm
+      title="New Vendor"
+      onCancel={() => navigate("/books/vendors")}
+      onSaved={(id) => navigate(`/books/vendors/${id}`)}
+    />
   );
 }
 
