@@ -9315,6 +9315,8 @@ export type AccessPage = {
   modules: string[];
   actions: {
     key: string;
+    /** The permission: application.resource.action (sales.order.approve). */
+    code: string;
     label: string;
     module: string;
     kind: AccessKindName;

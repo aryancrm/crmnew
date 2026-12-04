@@ -1,6 +1,6 @@
 // What every route shares: the refusal, reading a body, who is asking, who may.
 
-import { rolesFor } from "./access/rules";
+import { extraRolesOf, rolesFor, shadowMode } from "./access/rules";
 import { sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -130,6 +130,8 @@ export function allow(me: Me, code: readonly Role[], what: string): void {
   // The company's own rule for this action, else the code's roles (access/rules.ts, 5 Dec 2026).
   const roles = rolesFor(what, code);
   if (may(me, roles)) return;
+  // A role given on top of the seat's (authz.account_role): its permissions add up.
+  if (!shadowMode() && [...extraRolesOf(me.id)].some((role) => roles.includes(role))) return;
   const who = [...new Set(roles.map((role) => ROLE_LABEL[role]))].join(", ") || "nobody";
   throw new Refusal(403, "not_allowed", `Only ${who} can ${what}.`);
 }

@@ -56,11 +56,15 @@ export async function assertSchemaReady(control: Runner, tenant: Runner): Promis
   if (!parts) throw new BackfillRefusal("The central schema is incomplete (iam marker, activation guard or provenance missing): run execution/10 again.");
   const tenantLedger = await exists(tenant, sql`select exists (select 1 from pg_tables where schemaname = 'v2_migration' and tablename = 'ledger') as yes`);
   if (!tenantLedger) throw new BackfillRefusal("The company database has no v2_migration ledger: apply execution/04 and 11 first.");
-  if ((await lastAction(tenant, "04-TENANT-AUTHZ")) !== "apply") throw new BackfillRefusal("04-TENANT-AUTHZ is not applied on the company database.");
+  // authz is made either by execution/04 (its ledger says so) or, since 5 Dec 2026, by the app's own
+  // migration 0192 (marker version 2): either is ready (docs/architecture-v2/17 §9).
+  const byMigration = await exists(tenant, sql`select exists (select 1 from pg_tables where schemaname = 'authz' and tablename = 'schema_marker') and exists (select 1 from authz.schema_marker where version = 2) as yes`);
+  if (!byMigration && (await lastAction(tenant, "04-TENANT-AUTHZ")) !== "apply")
+    throw new BackfillRefusal("authz isn't there: start the app on the company database (migration 0192), or apply execution/04.");
   if ((await lastAction(tenant, "11-BACKFILL-TENANT")) !== "apply") throw new BackfillRefusal("11-BACKFILL-TENANT is not applied on the company database.");
   const tenantParts = await exists(
     tenant,
-    sql`select (select count(*) from authz.schema_marker where version = 1) = 1
+    sql`select (select count(*) from authz.schema_marker where version in (1, 2)) = 1
            and exists (select 1 from pg_tables where schemaname = 'v2_migration' and tablename = 'iam_link_provenance') as yes`,
   );
   if (!tenantParts) throw new BackfillRefusal("The company schema is incomplete (authz marker or link provenance missing).");

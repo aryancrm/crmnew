@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Plan only.** Nothing in this document is built. |
+| Status | **Phase A built** (5 Dec 2026, branch `structure`; practice databases only). Phases B–D approved, not built. |
 | Date | 5 Dec 2026, branch `structure` |
 | Builds on | `00`–`09` (central identity in `bishnoi_control.iam`, company `authz`), `16-PHASE3-PLAN.md` (central sign-in cut-over), the access catalogue built on 5 Dec (`apps/api/src/access/`) |
 | Inspected | `apps/api/src` (auth, http `allow`, org, hr, companies router, control panel), migrations 0001–0191 and control 0001–0005, the practice databases `crmnew_v2` and `bishnoi_control`, `apps/web/src` (menus, shell, admin pages) |
@@ -148,3 +148,25 @@ Expand → shadow → enforce → contract, **per company**, with a switch like 
 3. **Ownership:** HR owns Organization and positions; the company Admin owns access. Agreed?
 4. **Today's Roles & permissions page:** fold it into phase A (recommended); it stays usable until then.
 5. **Approve phases A–D** (E is already planned separately).
+
+## 9. Phase A as built (5 Dec 2026)
+
+| Piece | Where |
+|---|---|
+| Schema `authz` as an **app migration** (every company database gets it on start: 2MG, GPI, any added) | `apps/api/migrations/0192_authz.sql`; supersedes `execution/04-TENANT-AUTHZ.sql`, which must not be run (it refuses once `authz` exists) |
+| 256 permissions named `application.resource.action` (`sales.order.approve`, `books.journal.publish`), each with its kind and module | `apps/api/src/access/catalogue.ts` (the code is their source) |
+| Written into each company on start; each of the 13 system roles gets its own permission set (`role:finance`) holding the code's defaults; a permission new in a deploy joins the sets of the roles the code gives it; the 5 Dec page's `public.access_rule` carried over once | `apps/api/src/access/sync.ts` |
+| The engine: roles → permission sets → permissions, plus roles given on top of the seat's (`authz.account_role`), default deny, kept in memory per company, read again when `authz.state.version` moved; `AUTHZ_MODE=shadow` lets the code's roles decide and logs differences | `apps/api/src/access/rules.ts`; `allow()` in `http.ts` |
+| Roles & permissions page now edits the role's own set, in one transaction with `authz.change_log` (append-only) and the version | `apps/api/src/access/routes.ts`, `apps/web/src/admin/access.tsx` |
+| Tests: parity (256 × 13), codes, sync again changes nothing, combined roles, seat can't give CEO/Admin, tenant isolation across two databases, another server's change seen after the version moved, change log append-only, carry-over | `apps/api/src/access/engine.test.ts`, `access.test.ts` |
+
+Deviations from `02`, decided here:
+
+- A person's **first role stays `person.role`** (from their seat, as today); `authz.account_role` holds only the roles
+  given on top. No backfill copies `person.role` into grants, so the two can't drift; the seat stays the one writer of
+  the first role.
+- Roles get permissions **through sets** (`role_permission_set` → `permission_set_item`), not `role_permission`, so a
+  set is reusable across roles (the presets of phase B).
+- `public.access_rule` stays (empty, unused) until the contract step; nothing is dropped in phase A.
+- Shadow mode is a server switch (`AUTHZ_MODE=shadow`) for the first start on the live companies; the practice copies
+  run the engine.

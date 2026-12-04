@@ -48,11 +48,15 @@ export async function applyControlSchema(control: Database): Promise<void> {
 export async function applyTenantSchema(tenant: Database): Promise<void> {
   const pg = (tenant as unknown as { $client: PGlite }).$client;
   await pg.exec(ledger("04-TENANT-AUTHZ.sql"));
-  await pg.transaction(async (tx) => {
-    await tx.exec(ddl("04-TENANT-AUTHZ.sql"));
-    await tx.exec(grants());
-  });
-  await record(tenant, "04-TENANT-AUTHZ.sql", "04-TENANT-AUTHZ");
+  // Since migration 0192 (5 Dec 2026) the app makes authz itself; 04 runs only on a database without it.
+  const made = (await pg.query<{ yes: boolean }>("select exists (select 1 from pg_namespace where nspname = 'authz') as yes")).rows[0]?.yes;
+  if (!made) {
+    await pg.transaction(async (tx) => {
+      await tx.exec(ddl("04-TENANT-AUTHZ.sql"));
+      await tx.exec(grants());
+    });
+    await record(tenant, "04-TENANT-AUTHZ.sql", "04-TENANT-AUTHZ");
+  }
   await pg.transaction(async (tx) => tx.exec(ddl("11-BACKFILL-TENANT.sql")));
   await record(tenant, "11-BACKFILL-TENANT.sql", "11-BACKFILL-TENANT");
 }

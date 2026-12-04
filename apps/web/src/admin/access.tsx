@@ -66,7 +66,7 @@ export function AccessPageView() {
   const editable = data.can.change;
   const label = data.roles.find((one) => one.key === role)?.label ?? role;
   const words = find.trim().toLowerCase();
-  const matches = (one: Action) => !words || `${one.label} ${one.module}`.toLowerCase().includes(words);
+  const matches = (one: Action) => !words || `${one.label} ${one.module} ${one.code}`.toLowerCase().includes(words);
   const settable = (one: Action) => editable && one.defaults !== null && !(one.locked.includes(role) && saved.has(one.key));
 
   const set = (keys: string[], on: boolean) => {
@@ -124,7 +124,7 @@ export function AccessPageView() {
           <input
             value={find}
             onChange={(event) => setFind(event.target.value)}
-            placeholder="Find an action or module"
+            placeholder="Find an action, module or code"
             aria-label="Find an action or module"
             className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none focus:border-brand"
           />
@@ -243,7 +243,10 @@ export function AccessPageView() {
                                 <Check size={14} strokeWidth={3} />
                               </span>
                               <Icon size={15} aria-hidden="true" className="shrink-0 text-slate-400" />
-                              <span className={`flex-1 ${on ? "text-slate-900" : "text-slate-500"}`}>{one.label}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className={`block ${on ? "text-slate-900" : "text-slate-500"}`}>{one.label}</span>
+                                <code className="block truncate text-[11px] text-slate-400">{one.code}</code>
+                              </span>
                               {moved && <span className="rounded-md bg-warn-tint px-1.5 py-0.5 text-[11px] font-semibold text-warn">Changed</span>}
                               {locked && (
                                 <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
