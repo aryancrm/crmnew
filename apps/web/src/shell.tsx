@@ -55,7 +55,7 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
-import { allItems, type Badge, folderOpen, inPortal, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { allItems, type Badge, folderOpen, hasPortal, inPortal, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -203,7 +203,7 @@ export function Shell() {
   // The workspace this person signed in to (MedReps, Finance…): its logo and name head the sidebar.
   const home = workspaceOf(me.data);
   // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
-  const homeTo = me.data.deskScreen ? "/" : PORTAL;
+  const homeTo = hasPortal(me.data) ? PORTAL : "/";
   const headLabel = space.key === "portal" ? "My portal" : home.label;
   // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
   const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
@@ -1695,13 +1695,17 @@ function SystemsMenu({ current }: { current: string }) {
   const me = useMe().data;
   if (me && !me.deskScreen) {
     const apps = workspaceApps(me);
+    const portal = hasPortal(me);
     const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
     return (
       <DepartmentsMenu
         dots
         current={here}
         title="Your apps"
-        systems={[{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }, ...apps.map((one) => ({ key: one.key, label: one.label }))]}
+        systems={[
+          ...(portal ? [{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
+          ...apps.map((one) => ({ key: one.key, label: one.label })),
+        ]}
         homeLabel="Add another account"
         onPick={(key) => {
           if (key === null) return navigate("/signin?add=1");

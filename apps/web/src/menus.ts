@@ -1996,7 +1996,7 @@ function adminPanel(me: Me): Space {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (!me.deskScreen && inPortal(pathname)) return portalSpace(me);
+  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
   return withPortalBack(me, appSpaceFor(me, pathname));
 }
 
@@ -2009,8 +2009,12 @@ const PORTAL_PATHS = ["/me/leave", "/me/payslips", "/me/documents", "/profile"];
 export const inPortal = (path: string): boolean =>
   path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
 
-/** Where a sign-in opens: the person's portal; a desk's shared screen, its desk. */
-export const startOf = (me: Pick<Me, "deskScreen">): string => (me.deskScreen ? "/" : PORTAL);
+/** Who has no portal (5 Dec 2026): the Admin, the system's keeper, isn't an employee with leave
+ *  and pay here; it opens Administration straight away. A desk's shared screen is nobody's. */
+export const hasPortal = (me: Pick<Me, "role" | "deskScreen">): boolean => !me.deskScreen && me.role !== "admin";
+
+/** Where a sign-in opens: the person's portal; the Admin and a desk's shared screen, their app. */
+export const startOf = (me: Pick<Me, "role" | "deskScreen">): string => (hasPortal(me) ? PORTAL : "/");
 
 /** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
 export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
@@ -2079,7 +2083,7 @@ export function portalSpace(me: Me): Space {
 /** Inside an app, the way back to the person's portal on top of its menu (a desk's shared screen
  *  is nobody's: none). */
 function withPortalBack(me: Me, space: Space): Space {
-  if (me.deskScreen || space.back) return space;
+  if (!hasPortal(me) || space.back) return space;
   return { ...space, back: { to: PORTAL, label: "My portal" } };
 }
 

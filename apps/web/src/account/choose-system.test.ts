@@ -8,7 +8,9 @@ const person = (role: string, extra: Partial<Me> = {}): Me =>
 
 describe("after signing in", () => {
   it("opens each person's portal; a desk's shared screen opens its desk", () => {
-    for (const role of ["admin", "ceo", "finance", "medrep", "hr", "staff"]) expect(startOf(person(role))).toBe("/me");
+    for (const role of ["ceo", "finance", "medrep", "hr", "staff"]) expect(startOf(person(role))).toBe("/me");
+    // The Admin has no portal: Administration at once (5 Dec 2026).
+    expect(startOf(person("admin"))).toBe("/");
     expect(startOf(person("finance", { deskScreen: "finance" } as Partial<Me>))).toBe("/");
   });
   it("keeps the portal's own pages in the portal", () => {
