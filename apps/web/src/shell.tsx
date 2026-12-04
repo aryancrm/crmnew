@@ -46,6 +46,7 @@ import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
 import { PublicHome } from "./account/public-home";
+import { forget, markSignedOut, noteSignedIn, type Remembered, RememberedRow, useRemembered } from "./account/remembered";
 import { SignedOut } from "./account/signed-out";
 import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
@@ -333,6 +334,7 @@ export function Shell() {
       {viewer && me.data && <LookingBar me={me.data} />}
       {/* A session still open on a new working day: Start my day first (5 Dec 2026). */}
       {me.data && <DayGate me={me.data} />}
+      {me.data && !me.data.viewedBy && !me.data.deskScreen && <RememberHere />}
 
       <div className="flex min-w-0 flex-1">
         <aside
@@ -1157,15 +1159,27 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   const [theme, setTheme] = useTheme();
   const navigate = useNavigate();
   const queries = useQueryClient();
-  async function signOut() {
-    await leaveNow(queries, navigate);
-  }
   // The accounts on this browser (26 Nov: "like Google: add an account, then switch").
   const accounts = useQuery({
     queryKey: ["auth", "accounts"],
     queryFn: () => api<AccountsOnBrowser>("/api/auth/accounts"),
     enabled: !me.viewedBy,
   }).data;
+  // Remembered here once signed out or expired (5 Dec 2026, "like Google"): not a desk's shared
+  // screen, nor someone looked at.
+  const remembers = !me.viewedBy && !me.deskScreen;
+  useEffect(() => {
+    if (remembers && accounts) noteSignedIn(accounts.accounts);
+  }, [accounts, remembers]);
+  const remembered = useRemembered(accounts ? accounts.accounts.map((one) => one.key) : null).filter(() => remembers);
+  const signInAgain = (one: Remembered) => {
+    onDone();
+    navigate("/signin?add=1", { state: { loginId: one.email ?? "" } });
+  };
+  async function signOut() {
+    if (remembers) markSignedOut(accounts?.accounts.map((one) => one.key) ?? []);
+    await leaveNow(queries, navigate);
+  }
   const others = accounts?.accounts.filter((one) => !one.current) ?? [];
   const mine = accounts?.accounts.find((one) => one.current);
   // Accounts of more than one company here: each says whose it is.
@@ -1175,6 +1189,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
   async function remove(key: string) {
+    if (remembers) markSignedOut([key]);
     setSwitching(key);
     try {
       const { me: now } = await api<{ me: Me | null }>("/api/auth/accounts/remove", { body: { key } });
@@ -1323,11 +1338,16 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                     type="button"
                     disabled={switching !== null}
                     onClick={() => void remove(one.key)}
-                    aria-label={`Remove ${one.name} from this phone`}
+                    aria-label={`Sign ${one.name} out of this phone`}
                     className="grid size-10 shrink-0 place-items-center rounded-full text-slate-400 hover:text-rose-600 disabled:opacity-60"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>
+                </div>
+              ))}
+              {remembered.map((one) => (
+                <div key={one.key} className="-mx-4">
+                  <RememberedRow one={one} companyTag={companyTag(one.company)} onSignIn={() => signInAgain(one)} onRemove={() => forget(one.key)} />
                 </div>
               ))}
               {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
@@ -1469,18 +1489,23 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                   <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
                 </span>
               </button>
-              {/* Sign this account out of this browser. */}
+              {/* Sign this account out of this browser: it stays listed, "Signed out" (5 Dec 2026). */}
               <button
                 type="button"
                 role="menuitem"
                 disabled={switching !== null}
                 onClick={() => void remove(one.key)}
-                aria-label={`Remove ${one.name} from this browser`}
-                title="Remove from this browser"
+                aria-label={`Sign ${one.name} out of this browser`}
+                title="Sign out of this browser (it stays listed)"
                 className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
               >
                 <X size={15} aria-hidden="true" />
               </button>
+            </div>
+          ))}
+          {remembered.map((one) => (
+            <div key={one.key} className="border-t border-line-soft">
+              <RememberedRow one={one} companyTag={companyTag(one.company)} onSignIn={() => signInAgain(one)} onRemove={() => forget(one.key)} />
             </div>
           ))}
           {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
@@ -1510,6 +1535,16 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
       {askOut}
     </>
   );
+}
+
+/** Remembers the accounts signed in on this browser as soon as they are (5 Dec 2026), so one whose
+ *  session runs out later is still listed, as "Session expired". */
+function RememberHere() {
+  const accounts = useQuery({ queryKey: ["auth", "accounts"], queryFn: () => api<AccountsOnBrowser>("/api/auth/accounts") }).data;
+  useEffect(() => {
+    if (accounts) noteSignedIn(accounts.accounts);
+  }, [accounts]);
+  return null;
 }
 
 /** A row's name and, under it, what is inside (the phone's Account page). */

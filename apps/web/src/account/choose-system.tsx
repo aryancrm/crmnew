@@ -5,10 +5,14 @@
 // logins work here too (they open /control).
 
 import "@fontsource-variable/inter";
+import { ChevronRight, UserRoundPlus, X } from "lucide-react";
+import { useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
 import { startOf } from "../menus";
+import { Avatar } from "./avatar";
 import { SignIn } from "./login";
+import { forget, useRemembered } from "./remembered";
 
 export function ChooseSystem() {
   const me = useMe();
@@ -18,6 +22,12 @@ export function ChooseSystem() {
   // keeps that account beside the one signed in here, to switch between from the avatar menu.
   const adding = params.get("add") === "1" && Boolean(me.data);
   const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const given = (location.state as { loginId?: string } | null)?.loginId;
+  // The accounts this browser used, signed out or expired (5 Dec 2026, "like Google"): picked
+  // first, then the password; "Use another account" for an empty form.
+  const remembered = useRemembered(null);
+  const [chosen, setChosen] = useState<string | null>(given ?? null);
+  const choosing = !adding && chosen === null && remembered.length > 0;
   if (me.data && !adding) return <Navigate to={from !== "/" ? from : startOf(me.data)} replace />;
 
   return (
@@ -55,13 +65,65 @@ export function ChooseSystem() {
               </Link>
             </div>
           )}
-          <SignIn
-            workspace={null}
-            from={from}
-            loginId={(location.state as { loginId?: string } | null)?.loginId}
-            pickerSlot={null}
-            adding={adding}
-          />
+          {choosing ? (
+            <div>
+              <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">Choose an account</h1>
+              <p className="mt-1.5 text-[14px] text-[#5b6472]">Accounts used on this browser.</p>
+              <ul className="mt-5 divide-y divide-[#eceef3] overflow-hidden rounded-2xl border border-[#e3e6ec]">
+                {remembered.map((one) => (
+                  <li key={one.key} className="flex items-center hover:bg-[#f7f8fa]">
+                    <button
+                      type="button"
+                      onClick={() => setChosen(one.email ?? "")}
+                      className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left"
+                    >
+                      <Avatar person={{ id: one.id, name: one.name, photo: null }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-semibold">{one.name}</span>
+                        <span className="block truncate text-[12.5px] text-[#5b6472]">{one.email ?? one.title}</span>
+                      </span>
+                      <span className="shrink-0 text-[12px] text-[#7a8394]">{one.out ? "Signed out" : "Session expired"}</span>
+                      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#b9bfcb]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => forget(one.key)}
+                      aria-label={`Remove ${one.name} from this browser`}
+                      title="Remove from this browser"
+                      className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-[#9aa1ad] hover:bg-white hover:text-rose-600"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setChosen("")}
+                    className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-[14px] font-semibold hover:bg-[#f7f8fa]"
+                  >
+                    <span className="grid size-8 place-items-center rounded-full bg-[#f1f3f6]">
+                      <UserRoundPlus size={16} aria-hidden="true" />
+                    </span>
+                    Use another account
+                  </button>
+                </li>
+              </ul>
+            </div>
+          ) : (
+            <>
+              <SignIn key={chosen ?? "given"} workspace={null} from={from} loginId={chosen ?? given} pickerSlot={null} adding={adding} />
+              {!adding && remembered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setChosen(null)}
+                  className="mt-2 inline-flex min-h-11 items-center text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c]"
+                >
+                  ← Choose another account
+                </button>
+              )}
+            </>
+          )}
         </div>
       </section>
     </main>
