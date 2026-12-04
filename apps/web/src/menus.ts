@@ -1967,6 +1967,8 @@ function adminPanel(me: Me): Space {
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: "/", label: "Overview", icon: LayoutDashboard },
           { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
+          // Who may do what, by role (5 Dec 2026, access/).
+          { to: "/admin/access", label: "Roles & permissions", icon: ShieldCheck },
           // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.

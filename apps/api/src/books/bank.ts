@@ -280,7 +280,7 @@ async function lastDone(tx: Runner, account: string): Promise<{ end: string; clo
 /** What is still to tick up to the statement's last day: every entry on the account not cleared in
  *  a standing reconciliation, the ones the statement matched ticked first. */
 export async function reconcileView(db: Database, me: Me, account: string, asked: { end?: string | null }): Promise<BankReconcileView> {
-  allow(me, LEDGER_ROLES, "reconcile an account");
+  allow(me, LEDGER_ROLES, "see an account's reconciliation");
   const name = await bankAccount(db, account);
   const end = day(asked.end ?? todayManila(), "end") as string;
   const last = await lastDone(db, name);

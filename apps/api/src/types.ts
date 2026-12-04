@@ -9304,3 +9304,26 @@ export type PeopleOverview = {
   /** The last two released payrolls, newest first; net in centavos. */
   payroll: { month: string; people: number; net: number }[];
 };
+
+// ---- Roles & permissions (access/, 5 Dec 2026) ----
+
+export type AccessKindName = "view" | "create" | "edit" | "delete" | "approve";
+
+/** Admin > Roles & permissions: every action, who may do it by default and now, by module. */
+export type AccessPage = {
+  roles: { key: Role; label: string }[];
+  modules: string[];
+  actions: {
+    key: string;
+    label: string;
+    module: string;
+    kind: AccessKindName;
+    /** The code's roles; null: decided by the system's rules as it runs, not changed here. */
+    defaults: Role[] | null;
+    /** Who may do it now (the company's rule, else the defaults). */
+    roles: Role[] | null;
+    /** Roles that always keep it (the Admin's sign-in security). */
+    locked: Role[];
+  }[];
+  can: { change: boolean };
+};

@@ -1,5 +1,6 @@
 // What every route shares: the refusal, reading a body, who is asking, who may.
 
+import { rolesFor } from "./access/rules";
 import { sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -125,8 +126,10 @@ export const lookingOnly = (me: Me): boolean => Boolean(me.viewedBy) && !me.acti
 export const privateShut = (me: Me): boolean => lookingOnly(me) && me.viewedBy?.role !== "admin";
 
 /** Refuses unless the person has one of the roles; says who can. */
-export function allow(me: Me, roles: readonly Role[], what: string): void {
+export function allow(me: Me, code: readonly Role[], what: string): void {
+  // The company's own rule for this action, else the code's roles (access/rules.ts, 5 Dec 2026).
+  const roles = rolesFor(what, code);
   if (may(me, roles)) return;
-  const who = [...new Set(roles.map((role) => ROLE_LABEL[role]))].join(", ");
+  const who = [...new Set(roles.map((role) => ROLE_LABEL[role]))].join(", ") || "nobody";
   throw new Refusal(403, "not_allowed", `Only ${who} can ${what}.`);
 }

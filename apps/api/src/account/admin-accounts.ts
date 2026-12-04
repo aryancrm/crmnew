@@ -16,7 +16,7 @@ import type { AdminAccount, AdminAccounts, Me } from "../types";
 import { accountEvent } from "./events";
 
 export async function listAccounts(db: Database, me: Me, asked: { q?: string | null } = {}): Promise<AdminAccounts> {
-  allow(me, ACCOUNT_ROLES, "see the accounts");
+  allow(me, ACCOUNT_ROLES, "see the sign-in accounts");
   const q = asked.q?.trim() ? `%${asked.q.trim()}%` : null;
   const found = await rows<Omit<AdminAccount, "roleLabel">>(
     db,

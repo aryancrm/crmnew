@@ -46,6 +46,7 @@ import { person } from "./db/schema";
 import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
+import { accessRoutes, accessRulesLoaded } from "./access/routes";
 import { markSeen, startOnSignIn } from "./hr/attendance";
 import { hrRoutes } from "./hr/routes";
 import { mrRoutes } from "./mr/routes";
@@ -123,6 +124,8 @@ const DESK_SCREEN_REFUSES =
 
 export function createApp(db: Database, options: AppOptions) {
   const app = new Hono<Env>();
+  // The company's own Roles & permissions, read before anything is checked (access/rules.ts).
+  app.use("/api/*", accessRulesLoaded(db));
   const secure = options.webUrl.startsWith("https://");
   const passwordRight = passwordGuard(db);
 
@@ -843,6 +846,7 @@ export function createApp(db: Database, options: AppOptions) {
     return c.json({ ok: true });
   });
   accountRoutes(app, db, signedIn, passwordRight);
+  accessRoutes(app, db, signedIn);
   signUpRoutes(app, db, signedIn, options.webUrl);
   if (options.localOpen) localOpenRoutes(app, db);
 
