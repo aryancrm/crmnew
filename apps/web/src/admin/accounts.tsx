@@ -119,14 +119,17 @@ export function AdminAccountsPage() {
       <Problem message={action.problem?.message} />
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] text-sm">
+          <table className="w-full min-w-[1040px] text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
                 <th scope="col" className="px-4 py-3">
-                  User
+                  Role and position
                 </th>
                 <th scope="col" className="px-4 py-3">
-                  Role and position
+                  Employee ID
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Email
                 </th>
                 <th scope="col" className="px-4 py-3">
                   Status
@@ -148,7 +151,7 @@ export function AdminAccountsPage() {
             <tbody>
               {rowsHere.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     {q.trim()
                       ? `No account matches "${q.trim()}".`
                       : view === "open"
@@ -162,21 +165,25 @@ export function AdminAccountsPage() {
                 return (
                   <tr key={one.id} className="border-t border-slate-100 hover:bg-slate-50/60">
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{one.open ? "Unassigned" : one.name}</div>
-                      <div className="text-xs text-slate-500">{one.email ?? "No login email"}</div>
-                    </td>
-                    <td className="px-4 py-3">
                       {one.open ? (
                         <span className="text-slate-400">Waiting for HR</span>
                       ) : (
                         <>
-                          <div className="text-slate-900">{one.roleLabel}</div>
-                          <div className="text-xs text-slate-500">
-                            {[one.seat, one.employeeCode].filter(Boolean).join(" · ") || "Not on the org chart yet"}
-                          </div>
+                          <div className="font-semibold text-slate-900">{one.roleLabel}</div>
+                          <div className="text-xs text-slate-500">{one.seat || "Not on the org chart yet"}</div>
                         </>
                       )}
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <WhoTip name={one.open ? "Unassigned account" : one.name} sub={one.open ? "Not given to an employee yet" : one.roleLabel}>
+                        {one.employeeCode ? (
+                          <span className="font-medium text-slate-900 tabular-nums">{one.employeeCode}</span>
+                        ) : (
+                          <span className="text-slate-400">No employee ID</span>
+                        )}
+                      </WhoTip>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{one.email ?? <span className="text-slate-400">No login email</span>}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col items-start gap-1">
                         {!one.active ? (
@@ -262,6 +269,39 @@ export function AdminAccountsPage() {
       )}
       {given && <Given {...given} onClose={() => setGiven(null)} />}
     </div>
+  );
+}
+
+/** The employee behind an ID, shown on hover or keyboard focus (4 Dec 2026): placed on the page
+ *  itself (fixed) so the table's scrolling box never cuts it off. */
+function WhoTip({ name, sub, children }: { name: string; sub?: string; children: React.ReactNode }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const show = (event: { currentTarget: HTMLElement }) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setAt({ left: box.left, top: box.bottom + 6 });
+  };
+  return (
+    <span
+      tabIndex={0}
+      aria-label={`${name}${sub ? `, ${sub}` : ""}`}
+      onMouseEnter={show}
+      onFocus={show}
+      onMouseLeave={() => setAt(null)}
+      onBlur={() => setAt(null)}
+      className="cursor-default rounded border-b border-dotted border-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+    >
+      {children}
+      {at && (
+        <span
+          role="tooltip"
+          style={{ left: at.left, top: at.top }}
+          className="pointer-events-none fixed z-50 block rounded-lg bg-slate-900 px-3 py-2 text-left shadow-lg"
+        >
+          <span className="block text-[13px] font-semibold whitespace-nowrap text-white">{name}</span>
+          {sub && <span className="block text-[11.5px] whitespace-nowrap text-slate-300">{sub}</span>}
+        </span>
+      )}
+    </span>
   );
 }
 
