@@ -59,7 +59,7 @@ export const WORK: Record<Role, { label: string; title: string; does: string }> 
   hr: {
     label: "HR",
     title: "HR officer",
-    does: "Adds new joiners, keeps people's records, attendance, leave and pay.",
+    does: "Adds employees, keeps people's records, attendance, leave and pay.",
   },
   staff: {
     label: "Office staff",
@@ -415,7 +415,7 @@ export const freshJob = (module: Role, lead = false): JobState => ({
 });
 
 /** Add a new person to a team (a new seat), or into an empty seat; or put someone already here in it.
- *  A new person joins on HR's New joiner form with an account the Admin made (docs/PLAN.md 35): HR
+ *  A new person joins on HR's Add employee form with an account the Admin made (docs/PLAN.md 35): HR
  *  never makes a login or a password. This dialog makes the seat when there is none, then opens it. */
 export function AddPersonDialog({
   tree,
@@ -437,7 +437,7 @@ export function AddPersonDialog({
   /** The seat they report to, when added from someone's box on the chart. */
   reportsTo?: number;
   onClose: () => void;
-  /** A new person: HR's New joiner form, on this seat. */
+  /** A new person: HR's Add employee form, on this seat. */
   onJoiner: (seatId: number) => void;
 }) {
   const saved = useOrgSaved();
@@ -503,7 +503,7 @@ export function AddPersonDialog({
       sub={
         seat
           ? `In ${unit.name}, reporting to ${seat.boss ?? "nobody above"}. ${seat.customers} customer${seat.customers === 1 ? "" : "s"} and ${seat.openOrders} open order${seat.openOrders === 1 ? "" : "s"} come with the seat.`
-          : "Their place in the team first; then the New joiner form, with the account the Admin made for them."
+          : "Their place in the team first; then the Add employee form, with the account the Admin made for them."
       }
       onClose={onClose}
       busy={action.busy}
@@ -564,7 +564,7 @@ export function AddPersonDialog({
           <>
             {seat ? (
               <p className="text-sm text-slate-600">
-                Next: the New joiner form, on this seat. You pick the account the Admin made for them; HR
+                Next: the Add employee form, on this seat. You pick the account the Admin made for them; HR
                 never makes a login or a password.
               </p>
             ) : (
@@ -586,7 +586,7 @@ export function AddPersonDialog({
         />
         <Footer
           busy={action.busy}
-          label={who === "here" ? "Put them in the seat" : seat ? "Next: New joiner" : "Make the seat, then New joiner"}
+          label={who === "here" ? "Put them in the seat" : seat ? "Next: Add employee" : "Make the seat, then add the employee"}
           onClose={onClose}
         />
       </form>

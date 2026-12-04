@@ -217,7 +217,7 @@ function findPerson(people: PersonNow[], cells: Record<string, string>): { perso
   if (!person)
     return {
       status: "not_found",
-      problem: "No one with this employee ID or login email. Add a new person with New joiner (they need a seat and a login).",
+      problem: "No one with this employee ID or login email. Add them with Add employee on the People page (they need a seat and a login).",
     };
   return { person };
 }

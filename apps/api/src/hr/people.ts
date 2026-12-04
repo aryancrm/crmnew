@@ -388,7 +388,7 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
 
 /** The vacant seats a joiner can take: nobody in them now and nobody joining them. */
 export async function joinerForm(db: Database, me: Me): Promise<JoinerForm> {
-  allow(me, HR_WRITE_ROLES, "add new joiners");
+  allow(me, HR_WRITE_ROLES, "add employees");
   const today = todayManila();
   const seats = await rows<JoinerForm["seats"][number]>(
     db,
@@ -483,7 +483,7 @@ export async function addJoiner(
   me: Me,
   input: JoinerInput,
 ): Promise<{ personId: number; loginEmail: string | null }> {
-  allow(me, HR_WRITE_ROLES, "add new joiners");
+  allow(me, HR_WRITE_ROLES, "add employees");
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new Refusal(400, "invalid", "Type their full name.", "name");
   const mobile = input.mobile.trim();

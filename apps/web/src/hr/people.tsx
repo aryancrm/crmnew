@@ -1,4 +1,4 @@
-// HR's desk: People (everyone's employee record, HR's Home), one person's page, and New joiner.
+// HR's desk: People (everyone's employee record, HR's Home), one person's page, and Add employee.
 // HR adds a joiner into a vacant seat with the login email and password HR made for them and
 // hands them over; the system sends nothing. Leaving keeps the record.
 
@@ -27,11 +27,13 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  Download,
   FilePlus,
   FileText,
   KeyRound,
   Pencil,
   Search,
+  Upload,
   UserPlus,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
@@ -169,6 +171,10 @@ type View = "working" | "joining" | "missing" | "left";
 
 // ------------------------------------------------------------------ People (HR's Home)
 
+/** A link drawn as the plain Button (Import, Export beside Add employee). */
+const LINK_BUTTON =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold whitespace-nowrap text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 pointer-coarse:h-11";
+
 export function HrPeoplePage() {
   // Employed by the company itself: one company per database since the separation (26 Nov night).
   const ownName = useOwnCompanyName();
@@ -210,9 +216,18 @@ export function HrPeoplePage() {
         sub={`${data.counts.active} working · ${ownName}`}
         actions={
           data.can.add && (
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              <UserPlus size={16} /> New joiner
-            </Button>
+            <>
+              {/* The employees sheet in and out, with its columns matched (HR > Import & export). */}
+              <a href="/api/hr/export/people.xlsx" download className={LINK_BUTTON}>
+                <Download size={14} aria-hidden="true" /> Export
+              </a>
+              <Link to="/hr/import/people" className={LINK_BUTTON}>
+                <Upload size={14} aria-hidden="true" /> Import
+              </Link>
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                <UserPlus size={16} /> Add employee
+              </Button>
+            </>
           )
         }
       >
@@ -354,7 +369,7 @@ export function HrPeoplePage() {
 
 // ------------------------------------------------------------------ New joiner
 
-/** HR's New joiner form; from the Teams page it opens on the seat just picked or made. */
+/** HR's Add employee form; from the Teams page it opens on the seat just picked or made. */
 export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seatId?: number }) {
   const queries = useQueryClient();
   const navigate = useNavigate();
@@ -430,7 +445,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
   const { at } = action;
   return (
     <Dialog
-      title="New joiner"
+      title="Add employee"
       sub="Their seat, their first day and the login you give them."
       onClose={onClose}
       busy={action.busy}
