@@ -5,7 +5,7 @@
 // logins work here too (they open /control).
 
 import "@fontsource-variable/inter";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
 import { startOf } from "../menus";
 import { SignIn } from "./login";
@@ -13,8 +13,12 @@ import { SignIn } from "./login";
 export function ChooseSystem() {
   const me = useMe();
   const location = useLocation();
+  const [params] = useSearchParams();
+  // Add another account (the apps menu's foot, the avatar menu): signed in already, this browser
+  // keeps that account beside the one signed in here, to switch between from the avatar menu.
+  const adding = params.get("add") === "1" && Boolean(me.data);
   const from = (location.state as { from?: string } | null)?.from ?? "/";
-  if (me.data) return <Navigate to={from !== "/" ? from : startOf(me.data)} replace />;
+  if (me.data && !adding) return <Navigate to={from !== "/" ? from : startOf(me.data)} replace />;
 
   return (
     <main className="flex min-h-dvh flex-col bg-white font-[Inter_Variable,Inter,sans-serif] text-[#1f2733] lg:h-dvh lg:flex-row lg:overflow-hidden">
@@ -42,7 +46,16 @@ export function ChooseSystem() {
           <span className="text-[17px] font-semibold tracking-[-0.03em]">Bishnoi One</span>
         </Link>
         <div className="mx-auto w-full max-w-[26rem] pt-8 pb-10 lg:my-auto">
-          <SignIn workspace={null} from={from} pickerSlot={null} />
+          {adding && me.data && (
+            <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
+              Adding another account. <b className="text-[#1f2733]">{me.data.name}</b> stays signed in: switch between them from
+              your picture at the top.{" "}
+              <Link to={startOf(me.data)} className="font-semibold text-[#f36b21] hover:underline">
+                Cancel
+              </Link>
+            </div>
+          )}
+          <SignIn workspace={null} from={from} pickerSlot={null} adding={adding} />
         </div>
       </section>
     </main>

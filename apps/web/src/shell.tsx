@@ -52,7 +52,7 @@ import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
-import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, PORTAL, spaceFor } from "./menus";
+import { allItems, type Badge, folderOpen, inPortal, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -1194,7 +1194,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     onDone();
     // A sign-in form at once (the front page opened before, 1 Dec); any account may be added there:
     // it opens in its own department.
-    navigate(`/login/${workspaceOf(me).key}?add=1`);
+    navigate("/signin?add=1");
   };
   const askOut = me.viewedBy ? (
     null
@@ -1645,10 +1645,33 @@ async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: Re
   queries.removeQueries({ predicate: (query) => query.queryKey[0] !== ME[0] });
 }
 
-/** The systems launcher in the top bar: nine black dots opening every system's tile. */
+/** The apps launcher in the top bar (4 Dec 2026): the person's portal and the apps they may open,
+ *  switched to at once; its foot adds another account. A desk's shared screen (no portal) keeps
+ *  every system, each opening its own sign-in beside this one. */
 function SystemsMenu({ current }: { current: string }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
+  const location = useLocation();
+  const me = useMe().data;
+  if (me && !me.deskScreen) {
+    const apps = workspaceApps(me);
+    const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
+    return (
+      <DepartmentsMenu
+        dots
+        current={here}
+        title="Your apps"
+        systems={[{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }, ...apps.map((one) => ({ key: one.key, label: one.label }))]}
+        homeLabel="Add another account"
+        onPick={(key) => {
+          if (key === null) return navigate("/signin?add=1");
+          if (key === "portal") return navigate(PORTAL);
+          const app = apps.find((one) => one.key === key);
+          if (app) navigate(app.to);
+        }}
+      />
+    );
+  }
   return (
     <DepartmentsMenu
       dots
@@ -1656,8 +1679,6 @@ function SystemsMenu({ current }: { current: string }) {
       homeLabel="Sign out and see every system"
       onPick={(key) => {
         if (key === current) return;
-        // Another system: its account is added beside this one, which stays signed in (1 Dec, as
-        // the old department button); the foot signs out and shows every system.
         if (key) navigate(`/login/${key}?add=1`);
         else void leaveNow(queries, navigate, "/signin");
       }}
