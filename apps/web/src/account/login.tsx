@@ -284,8 +284,8 @@ export function SignIn({
           {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
-        {/* On the company sign-in (/signin) there is no top bar: it sits beside the heading. */}
-        {import.meta.hot && !picked && !adding && (
+        {/* On the company sign-in (/signin, adding an account too) there is no top bar: it sits beside the heading. */}
+        {import.meta.hot && !picked && (
           <span className="relative ml-auto flex shrink-0">
             <DevUserPicker
               workspace={null}
