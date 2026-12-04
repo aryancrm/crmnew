@@ -12,6 +12,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
+import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
 import { startOf } from "../menus";
 import { DESK_KEYS, DeskOrOwn } from "./desk-sign-in";
 import { DevUserPicker } from "./dev-user-picker";
@@ -210,8 +211,16 @@ export function SignIn({
     "h-11 w-full rounded-full border border-[#d5d9e1] bg-white px-5 text-[14px] text-[#1f2733] shadow-none outline-none transition-[border-color,outline-color] placeholder:text-[#6b7380] hover:border-[#b9bfcb] focus:border-[#f36b21] focus:outline-solid! focus:outline-2! focus:outline-offset-2! focus:outline-[#f36b21]! disabled:bg-[#f6f7f9] aria-[invalid=true]:border-rose-500 aria-[invalid=true]:focus:outline-rose-500!";
   const label = "text-[12.5px] font-semibold text-[#1f2733]";
 
-  /** Signed in: the person's own landing, as always. */
+  // Signed in, with a working day to start (5 Dec 2026): the ring plays, then the landing.
+  const [welcome, setWelcome] = useState<{ me: Me; go: () => void } | null>(null);
   const signedInAs = (signedIn: Me) => {
+    const go = () => openLanding(signedIn);
+    if (keepsDay(signedIn)) setWelcome({ me: signedIn, go });
+    else go();
+  };
+
+  /** Signed in: the person's own landing, as always. */
+  const openLanding = (signedIn: Me) => {
     // An account added: the whole app opens afresh as it, nothing of the other account's left on screen.
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
@@ -257,6 +266,9 @@ export function SignIn({
   // Each error sits under the field it is about (proximity); one about neither, under the password.
   const idError = problem?.field === "email" ? problem.message : null;
   const passwordError = problem && !idError ? problem.message : null;
+
+  if (welcome)
+    return <StartingDay busyText="Signing you in…" work={() => dayAfterSignIn(welcome.me)} onDone={welcome.go} />;
 
   if (ticket)
     return (

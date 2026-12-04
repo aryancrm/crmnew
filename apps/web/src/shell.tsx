@@ -52,6 +52,7 @@ import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
+import { DayGate } from "./me/day-start";
 import { allItems, type Badge, folderOpen, inPortal, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
@@ -328,6 +329,8 @@ export function Shell() {
   return (
     <div className="flex min-h-dvh flex-col">
       {viewer && me.data && <LookingBar me={me.data} />}
+      {/* A session still open on a new working day: Start my day first (5 Dec 2026). */}
+      {me.data && <DayGate me={me.data} />}
 
       <div className="flex min-w-0 flex-1">
         <aside

@@ -10,7 +10,7 @@ import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import type { AttendanceMonth, AttendanceToday, Me } from "../types";
-import { forgetSeen, markSeen } from "./attendance";
+import { forgetSeen, markSeen, startOnSignIn } from "./attendance";
 import { manilaMoment } from "./work-time";
 
 const PASSWORD = "test-password-1";
@@ -91,14 +91,21 @@ describe("attendance", () => {
     await db.execute(sql`delete from holiday where name = 'Test holiday'`);
   });
 
-  it("starts the day by itself in working hours only, and keeps the last thing they did", async () => {
+  it("activity alone starts no day (5 Dec): a session still open on a new day asks for Start my day", async () => {
+    forgetSeen();
+    const [irene] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'irene@2mg.test'`);
+    await markSeen(db, { id: irene?.id, name: "irene", role: "inventory" } as unknown as Me);
+    expect(await rows(db, sql`select 1 from attendance where person_id = ${irene?.id} and day = ${todayManila()}::date`)).toHaveLength(0);
+  });
+
+  it("signing in starts the day in working hours only (not on a holiday), and activity keeps the last thing they did", async () => {
     // The insert's working-hours check uses the database's clock: test it on a working day's row
     // that already exists (then any activity moves last seen), and on a holiday (none is made).
     await db.execute(
       sql`insert into holiday (day, name) values (${todayManila()}::date, 'Test holiday')
         on conflict (day) where active do nothing`,
     );
-    await markSeen(db, meOf("marco"));
+    await startOnSignIn(db, meOf("marco"));
     const none = await rows(db, sql`select 1 from attendance where person_id = ${ids.marco}`);
     expect(none).toHaveLength(0);
     await db.execute(sql`delete from holiday`);

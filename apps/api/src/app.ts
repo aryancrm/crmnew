@@ -46,7 +46,7 @@ import { person } from "./db/schema";
 import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
-import { markSeen } from "./hr/attendance";
+import { markSeen, startOnSignIn } from "./hr/attendance";
 import { hrRoutes } from "./hr/routes";
 import { mrRoutes } from "./mr/routes";
 import { allow, type Env, idParam, Refusal, readBody, signedInWith } from "./http";
@@ -396,6 +396,8 @@ export function createApp(db: Database, options: AppOptions) {
     keepMore(c, kept);
     rememberDevice(c, found);
     const me = await whoIs(db, token);
+    // Signing in starts the working day (5 Dec 2026), in its hours.
+    if (me && !options.quiet) await startOnSignIn(db, me);
     await logActivity(db, { kind: "sign_in", what: `Signed in as ${found.name}`, doerId: found.id, sessionId: me?.sessionId, ...whereFrom(c) });
     return c.json({ me });
   }
