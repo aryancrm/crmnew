@@ -14,6 +14,7 @@
 // - Platform Support: sees the companies and the activity, and gives a company's admin a new
 //   one-time password; adds, changes, pauses or resumes nothing, and sees no panel logins.
 // A new or reset login has a one-time password and must choose its own before anything else.
+// Login IDs can change (one's own with the password; anyone's by a Super Admin); sessions stay.
 // Nobody changes their own role or switches themselves off, and one Super Admin always stays.
 
 import { createHash, randomBytes } from "node:crypto";
@@ -348,6 +349,33 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     return c.json({ ok: true });
   });
 
+  /** A login ID nobody else has (a switched-off login keeps its ID). */
+  async function freeLoginId(loginId: string, notId: number) {
+    const [taken] = await rows(
+      control,
+      sql`select 1 as one from control_person where login_id = ${loginId} and id <> ${notId} and (active or deactivated_at is not null)`,
+    );
+    if (taken) throw new Refusal(409, "taken", "That login ID is already used.", "loginId");
+    await control.execute(sql`delete from control_person where not active and deactivated_at is null and login_id = ${loginId}`);
+  }
+
+  // ---- One's own login ID (with the password, as a password change is) ----
+  app.post("/api/control/login-id", signedIn, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({ loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit."), current: z.string().min(1, "Type your password.").max(200) }),
+    );
+    const id = c.get("controlId");
+    const [person] = await rows<PanelPerson>(control, sql`select ${PERSON} from control_person where id = ${id}`);
+    if (!person || !(await passwordMatches(input.current, person.passwordHash)))
+      throw new Refusal(400, "wrong_password", "That isn't your password.", "current");
+    if (input.loginId === person.loginId) return c.json({ loginId: person.loginId });
+    await freeLoginId(input.loginId, id);
+    await control.execute(sql`update control_person set login_id = ${input.loginId} where id = ${id}`);
+    await list.event(id, null, "login_id_changed", { from: person.loginId, to: input.loginId });
+    return c.json({ loginId: input.loginId });
+  });
+
   // ---- The panel's logins (Super Admin only) ----
   const TEAM = sql`id::int as id, login_id as "loginId", name, role, active, must_change_password as "mustChange",
     coalesce(locked_until > now(), false) as locked, deactivated_at as "deactivatedAt", created_at as "createdAt",
@@ -394,9 +422,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         role: roleSchema,
       }),
     );
-    const [taken] = await rows(control, sql`select 1 as one from control_person where login_id = ${input.loginId} and (active or deactivated_at is not null)`);
-    if (taken) throw new Refusal(409, "taken", "That login ID is already used.", "loginId");
-    await control.execute(sql`delete from control_person where not active and deactivated_at is null and login_id = ${input.loginId}`);
+    await freeLoginId(input.loginId, 0);
     const password = freshPassword();
     const [made] = await rows<{ id: number }>(
       control,
@@ -412,7 +438,11 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
   app.patch("/api/control/team/:id", signedIn, superAdmin, async (c) => {
     const input = await readBody(
       c,
-      z.object({ name: z.string().trim().min(1, "Type their name.").max(80).optional(), role: roleSchema.optional() }),
+      z.object({
+        name: z.string().trim().min(1, "Type their name.").max(80).optional(),
+        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit.").optional(),
+        role: roleSchema.optional(),
+      }),
     );
     const one = await memberOf(c);
     const changed: Record<string, unknown> = {};
@@ -422,11 +452,16 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
       changed.role = input.role;
     }
     if (input.name && input.name !== one.name) changed.name = input.name;
+    if (input.loginId && input.loginId !== one.loginId) {
+      await freeLoginId(input.loginId, one.id);
+      changed.loginId = input.loginId;
+    }
     if (!Object.keys(changed).length) return c.json({ ok: true });
     await control.execute(
-      sql`update control_person set name = ${input.name ?? one.name}, role = ${(changed.role as PanelRole) ?? one.role} where id = ${one.id}`,
+      sql`update control_person set name = ${input.name ?? one.name}, role = ${(changed.role as PanelRole) ?? one.role},
+        login_id = ${(changed.loginId as string) ?? one.loginId} where id = ${one.id}`,
     );
-    await list.event(c.get("controlId"), null, "team_changed", { loginId: one.loginId, ...changed });
+    await list.event(c.get("controlId"), null, "team_changed", { of: one.loginId, ...changed });
     return c.json({ ok: true });
   });
 

@@ -404,7 +404,7 @@ describe("the control panel", () => {
     expect((await send("/api/control/login", { body: { loginId: "mia", password: "mias-own-password" } })).status).toBe(401);
     mia = jar("", await send("/api/control/login", { body: { loginId: "mia", password: reset.password } }));
     expect((await send(`/api/control/team/${miaId}/deactivate`, { cookie: panelCookie, body: {} })).status).toBe(200);
-    expect((await send("/api/control/me", { cookie: mia }).then((r) => r.json()))).toMatchObject({ me: null });
+    expect(await (await send("/api/control/me", { cookie: mia })).json()).toMatchObject({ me: null });
     expect((await send("/api/control/login", { body: { loginId: "mia", password: reset.password } })).status).toBe(401);
     const back = (await (await send(`/api/control/team/${miaId}/reactivate`, { cookie: panelCookie, body: {} })).json()) as { password: string };
     expect((await send("/api/control/login", { body: { loginId: "mia", password: back.password } })).status).toBe(200);
@@ -414,9 +414,18 @@ describe("the control panel", () => {
     expect((await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { role: "support" } })).status).toBe(200);
     expect((await send(`/api/control/team/${miaId}/deactivate`, { cookie: panelCookie, body: {} })).status).toBe(200);
 
+    // Login IDs change: a Super Admin changes anyone's (not to one in use), one's own needs the password.
+    expect(await codeOf(await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "1001" } }))).toBe("taken");
+    expect((await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "mia.santos" } })).status).toBe(200);
+    expect(await codeOf(await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "aryan", current: "wrong-one" } }))).toBe("wrong_password");
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "aryan", current: PANEL_PASSWORD } })).status).toBe(200);
+    expect(await (await send("/api/control/me", { cookie: panelCookie })).json()).toMatchObject({ me: { loginId: "aryan" } });
+    expect((await send("/api/control/login", { body: { loginId: "aryan", password: PANEL_PASSWORD } })).status).toBe(200);
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "1001", current: PANEL_PASSWORD } })).status).toBe(200);
+
     const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
     expect(events.events.map((one) => one.what)).toEqual(
-      expect.arrayContaining(["team_added", "password_changed", "team_password", "team_deactivated", "team_reactivated", "team_changed"]),
+      expect.arrayContaining(["team_added", "login_id_changed", "password_changed", "team_password", "team_deactivated", "team_reactivated", "team_changed"]),
     );
   });
 

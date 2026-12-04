@@ -6,6 +6,7 @@ import "@fontsource-variable/inter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
+  AtSign,
   ChevronDown,
   Building2,
   CircleAlert,
@@ -70,6 +71,7 @@ const WHAT: Record<string, string> = {
   panel_login_made: "Control panel login made",
   signed_in: "Signed in to the control panel",
   password_changed: "Changed their own password",
+  login_id_changed: "Changed their own login ID",
   team_added: "Added a person to the team",
   team_changed: "Changed a team member",
   team_password: "Reset a team member's password",
@@ -179,7 +181,7 @@ export default function ControlApp() {
 function AccountMenu({ me }: { me: PanelMe }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState<"password" | "loginId" | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -230,7 +232,18 @@ function AccountMenu({ me }: { me: PanelMe }) {
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              setChanging(true);
+              setChanging("loginId");
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <AtSign size={16} aria-hidden="true" /> Change my login ID
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setChanging("password");
             }}
             className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-slate-800 hover:bg-slate-50"
           >
@@ -246,7 +259,8 @@ function AccountMenu({ me }: { me: PanelMe }) {
           </button>
         </div>
       )}
-      {changing && <ChangePassword onClose={() => setChanging(false)} />}
+      {changing === "password" && <ChangePassword onClose={() => setChanging(null)} />}
+      {changing === "loginId" && <ChangeLoginId me={me} onClose={() => setChanging(null)} />}
     </div>
   );
 }
@@ -807,6 +821,46 @@ function ChooseOwnPassword({ me }: { me: PanelMe }) {
   );
 }
 
+/** Changing one's own login ID, from the account menu: the password confirms it. */
+function ChangeLoginId({ me, onClose }: { me: PanelMe; onClose: () => void }) {
+  const client = useQueryClient();
+  const action = useAction();
+  const [form, setForm] = useState({ loginId: me.loginId, current: "" });
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const ok = await action.run(async () => {
+      const done = await api<{ loginId: string }>("/api/control/login-id", { body: form });
+      client.setQueryData(ME_KEY, { me: { ...me, loginId: done.loginId }, setup: false });
+      void client.invalidateQueries({ queryKey: TEAM_KEY });
+      void client.invalidateQueries({ queryKey: EVENTS_KEY });
+    });
+    if (ok) onClose();
+  }
+  return (
+    <Dialog title="Change my login ID" sub={`You sign in with it from now on, instead of ${me.loginId}. You stay signed in.`} onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <Field label="New login ID (short, not an email)" error={action.at("loginId")}>
+          {(props) => (
+            <input {...props} className="field lowercase" autoComplete="off" spellCheck={false} value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
+          )}
+        </Field>
+        <Field label="Your password, to confirm" error={action.at("current")}>
+          {(props) => <input {...props} type="password" autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
+        </Field>
+        <Problem message={action.general(["loginId", "current"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy}>
+            Change login ID
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Changing one's own password, from the account menu. */
 function ChangePassword({ onClose }: { onClose: () => void }) {
   const action = useAction();
@@ -1005,7 +1059,7 @@ function Team({ me }: { me: PanelMe }) {
                           items={
                             one.active
                               ? [
-                                  { icon: Pencil, label: "Edit name or role", onSelect: () => setEditing(one) },
+                                  { icon: Pencil, label: "Edit details", hint: "Name, login ID and role", onSelect: () => setEditing(one) },
                                   {
                                     icon: KeyRound,
                                     label: "Reset password",
@@ -1122,7 +1176,7 @@ function AddMember({ onClose, onDone }: { onClose: () => void; onDone: (shown: S
 
 function EditMember({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
   const action = useAction();
-  const [form, setForm] = useState({ name: member.name, role: member.role });
+  const [form, setForm] = useState({ name: member.name, loginId: member.loginId, role: member.role });
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (await action.run(() => api(`/api/control/team/${member.id}`, { method: "PATCH", body: form }))) {
@@ -1131,13 +1185,18 @@ function EditMember({ member, onClose, onDone }: { member: Member; onClose: () =
     }
   }
   return (
-    <Dialog title={`Edit ${member.name}`} sub={`Login ID ${member.loginId} doesn't change.`} onClose={onClose} busy={action.busy}>
+    <Dialog title={`Edit ${member.name}`} sub="A new login ID works from their next sign-in; tell them first." onClose={onClose} busy={action.busy}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field label="Name" error={action.at("name")}>
           {(props) => <input {...props} className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
         </Field>
+        <Field label="Login ID (short, not an email)" error={action.at("loginId")}>
+          {(props) => (
+            <input {...props} className="field lowercase" autoComplete="off" spellCheck={false} value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
+          )}
+        </Field>
         <RolePick value={form.role} onChange={(role) => setForm({ ...form, role })} />
-        <Problem message={action.general(["name", "role"])} />
+        <Problem message={action.general(["name", "loginId", "role"])} />
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={action.busy}>
             Cancel
