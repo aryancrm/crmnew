@@ -327,13 +327,13 @@ export function Shell() {
         <aside
           aria-label={`${space.label} menu`}
           // Folded, it narrows to a rail of icons; the width slides between the two (Aryan, 24 Nov).
-          className={`app-sidebar sticky top-0 hidden print:!hidden h-dvh shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-60"}`}
+          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-60"}`}
         >
           {menu(undefined, wide && folded)}
         </aside>
         {/* The top bar sits over the page only; the sidebar runs the full height beside it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
+        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
           {/* On a phone the menu button and the mark sit here; on a computer they are in the sidebar. */}
           {!wide && (
             <>

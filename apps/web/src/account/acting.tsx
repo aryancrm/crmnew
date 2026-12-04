@@ -71,6 +71,20 @@ export function LookingBar({ me }: { me: Me }) {
   const refresh = () => void queries.invalidateQueries({ queryKey: ME });
   useActingAlive(me.acting ?? null, refresh);
   const mayAct = viewer?.role === "admin";
+  // Its height (one line, or two on a phone) is where the sticky top bar and the sidebar start, so
+  // they never slide under it (4 Dec 2026).
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = strip.current;
+    if (!element) return;
+    const root = document.documentElement.style;
+    const watch = new ResizeObserver(() => root.setProperty("--looking-bar", `${element.offsetHeight}px`));
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      root.removeProperty("--looking-bar");
+    };
+  }, []);
   useEffect(() => {
     if (!mayAct) return;
     // Two changes at once ask once.
@@ -105,6 +119,7 @@ export function LookingBar({ me }: { me: Me }) {
   return (
     <>
       <div
+        ref={strip}
         role="status"
         className={`sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-1.5 text-center text-[13px] font-medium print:hidden ${
           acting ? "bg-rose-600 text-white" : "bg-amber-400 text-amber-950"
