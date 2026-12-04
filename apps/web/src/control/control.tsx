@@ -12,6 +12,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Headset,
   History,
   KeyRound,
   LoaderCircle,
@@ -24,6 +25,10 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  UserCheck,
+  UserPlus,
+  UserX,
+  Users,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
@@ -32,7 +37,9 @@ import { RowMenu } from "../admin/accounts";
 import { avatarSolid, initials } from "../look";
 import { Notice } from "../notice";
 
-type PanelMe = { loginId: string; name: string };
+type PanelRole = "super_admin" | "support";
+const PANEL_ROLES: Record<PanelRole, string> = { super_admin: "Super Admin", support: "Platform Support" };
+type PanelMe = { loginId: string; name: string; role: PanelRole; mustChange: boolean };
 type Company = {
   orgId: string;
   name: string;
@@ -62,27 +69,46 @@ const WHAT: Record<string, string> = {
   admin_password: "New one-time password",
   panel_login_made: "Control panel login made",
   signed_in: "Signed in to the control panel",
+  password_changed: "Changed their own password",
+  team_added: "Added a person to the team",
+  team_changed: "Changed a team member",
+  team_password: "Reset a team member's password",
+  team_deactivated: "Switched off a team login",
+  team_reactivated: "Switched a team login on again",
 };
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-PH", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 
-type Page = "companies" | "activity";
+type Page = "companies" | "team" | "activity";
 
 export default function ControlApp() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: () => api<{ me: PanelMe | null; setup: boolean }>("/api/control/me") });
-  const [page, setPage] = useState<Page>(() => (window.location.hash === "#activity" ? "activity" : "companies"));
+  const [page, setPage] = useState<Page>(() => {
+    const hash = window.location.hash.slice(1);
+    return hash === "activity" || hash === "team" ? hash : "companies";
+  });
   const go = (next: Page) => {
     setPage(next);
-    window.history.replaceState(null, "", next === "activity" ? "#activity" : window.location.pathname);
+    window.history.replaceState(null, "", next === "companies" ? window.location.pathname : `#${next}`);
   };
   // Signed out: the sign-in (or the first setup) on its own full page, as the company sign-in is.
   if (me.data && !me.data.me)
     return <Gate>{me.data.setup ? <Setup /> : <SignIn />}</Gate>;
+  if (me.data?.me?.mustChange)
+    return (
+      <Gate>
+        <ChooseOwnPassword me={me.data.me} />
+      </Gate>
+    );
+  const boss = me.data?.me?.role === "super_admin";
+  // Support never sees the Team page.
+  const here: Page = page === "team" && !boss ? "companies" : page;
   // Signed in: the same frame as every Bishnoi One app (4 Dec 2026): the white sidebar on the left,
   // the top bar with the account on the right, the page on white.
   const nav: { key: Page; label: string; icon: LucideIcon }[] = [
     { key: "companies", label: "Companies", icon: Building2 },
+    ...(boss ? [{ key: "team" as const, label: "Team", icon: Users }] : []),
     { key: "activity", label: "Activity", icon: History },
   ];
   return (
@@ -98,18 +124,18 @@ export default function ControlApp() {
         <div className="px-4 pt-6 pb-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Platform</div>
         <nav aria-label="Control panel" className="flex flex-col gap-0.5 px-3">
           {nav.map((item) => {
-            const here = page === item.key;
+            const on = item.key === here;
             return (
               <button
                 key={item.key}
                 type="button"
-                aria-current={here ? "page" : undefined}
+                aria-current={on ? "page" : undefined}
                 onClick={() => go(item.key)}
                 className={`group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors ${
-                  here ? "bg-[#e8f6fc] font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  on ? "bg-[#e8f6fc] font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                <item.icon size={17} aria-hidden="true" className={here ? "text-[#1784b5]" : "text-slate-400 group-hover:text-slate-600"} />
+                <item.icon size={17} aria-hidden="true" className={on ? "text-[#1784b5]" : "text-slate-400 group-hover:text-slate-600"} />
                 <span className="flex-1 truncate">{item.label}</span>
               </button>
             );
@@ -129,17 +155,19 @@ export default function ControlApp() {
           <div className="ml-auto">{me.data?.me && <AccountMenu me={me.data.me} />}</div>
         </header>
         <div className="border-b border-slate-200/80 px-3 pb-2 md:hidden">
-          <Tabs value={page} onChange={go} tabs={nav.map(({ key, label }) => ({ key, label }))} />
+          <Tabs value={here} onChange={go} tabs={nav.map(({ key, label }) => ({ key, label }))} />
         </div>
         <main className="min-w-0 flex-1 bg-white px-4 pt-4 pb-16 md:px-8 md:pt-6 md:pb-10">
           {me.isPending ? (
             <div className="h-40 animate-pulse rounded-2xl bg-slate-50" />
           ) : me.isError ? (
             <Problem message="The control panel can't be reached. Try again in a minute." />
-          ) : page === "activity" ? (
+          ) : here === "activity" ? (
             <Activity />
+          ) : here === "team" && me.data?.me ? (
+            <Team me={me.data.me} />
           ) : (
-            <Companies onActivity={() => go("activity")} />
+            <Companies boss={boss} onActivity={() => go("activity")} />
           )}
         </main>
       </div>
@@ -151,6 +179,7 @@ export default function ControlApp() {
 function AccountMenu({ me }: { me: PanelMe }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -176,14 +205,14 @@ function AccountMenu({ me }: { me: PanelMe }) {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${me.name}, platform administrator`}
+        aria-label={`${me.name}, ${PANEL_ROLES[me.role]}`}
         onClick={() => setOpen((value) => !value)}
         className="flex h-10 items-center gap-2 rounded-lg px-1.5 hover:bg-head"
       >
         <span className={`grid size-8 place-items-center rounded-full text-[12px] font-semibold ${avatarSolid(me.name)}`}>{initials(me.name)}</span>
         <span className="hidden text-left leading-tight sm:block">
           <span className="block text-[13px] font-medium text-slate-900">{me.name}</span>
-          <span className="block text-[11px] text-slate-500">Platform administrator</span>
+          <span className="block text-[11px] text-slate-500">{PANEL_ROLES[me.role]}</span>
         </span>
         <ChevronDown size={15} aria-hidden="true" className="hidden text-slate-400 sm:block" />
       </button>
@@ -191,9 +220,22 @@ function AccountMenu({ me }: { me: PanelMe }) {
         <div role="menu" className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-1 text-[13px] shadow-lg">
           <div className="px-3 py-2.5">
             <div className="font-semibold text-slate-900">{me.name}</div>
-            <div className="text-xs text-slate-500">Login ID {me.loginId}</div>
+            <div className="text-xs text-slate-500">
+              {PANEL_ROLES[me.role]} · Login ID {me.loginId}
+            </div>
           </div>
           <div className="my-1 h-px bg-slate-100" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setChanging(true);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <KeyRound size={16} aria-hidden="true" /> Change my password
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -204,6 +246,7 @@ function AccountMenu({ me }: { me: PanelMe }) {
           </button>
         </div>
       )}
+      {changing && <ChangePassword onClose={() => setChanging(false)} />}
     </div>
   );
 }
@@ -403,7 +446,7 @@ function SignIn() {
         </button>
       </form>
       <p className="mt-5 border-t border-[#eceef3] pt-3 text-[12.5px] text-[#5b6472]">
-        Forgot your password? Ask another platform administrator for a one-time password.
+        Forgot your password? Ask a Super Admin for a one-time password.
       </p>
       <a href="/login" className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c] lg:hidden">
         Company sign-in <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -486,7 +529,7 @@ const stateOf = (one: Company): Exclude<View, "all"> => (one.pausedAt ? "paused"
 
 /** The companies as the apps show a list (4 Dec 2026, as Admin > Accounts): views with counts, a
  *  search, one table, each row's actions behind its ⋯. */
-function Companies({ onActivity }: { onActivity: () => void }) {
+function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void }) {
   const companies = useQuery({ queryKey: COMPANIES_KEY, queryFn: () => api<{ companies: Company[] }>("/api/control/companies") });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
@@ -519,9 +562,11 @@ function Companies({ onActivity }: { onActivity: () => void }) {
         title="Companies"
         sub="Each company has its own database: its own people, stock, orders and money."
         actions={
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden="true" /> Add company
-          </Button>
+          boss && (
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden="true" /> Add company
+            </Button>
+          )
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -613,12 +658,14 @@ function Companies({ onActivity }: { onActivity: () => void }) {
                       <RowMenu
                         label={`Actions for ${one.name}`}
                         items={[
-                          { icon: Pencil, label: "Edit details", hint: "Name, code and admin login", onSelect: () => setEditing(one) },
+                          boss ? { icon: Pencil, label: "Edit details", hint: "Name, code and admin login", onSelect: () => setEditing(one) } : null,
                           one.loginId
                             ? { icon: KeyRound, label: "Reset admin password", hint: "A new one-time password, shown once", onSelect: () => setResetting(one) }
                             : null,
                           // Every company the same, 2MG too (Aryan, 26 Nov: "2MG is normal like the others").
-                          one.pausedAt
+                          !boss
+                            ? null
+                            : one.pausedAt
                             ? {
                                 icon: Play,
                                 label: "Resume company",
@@ -705,6 +752,436 @@ function Activity() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** A one-time password (new or reset login): its own password is chosen before anything opens. */
+function ChooseOwnPassword({ me }: { me: PanelMe }) {
+  const client = useQueryClient();
+  const action = useAction();
+  const [form, setForm] = useState({ current: "", password: "", again: "" });
+  const mismatch = form.again.length > 0 && form.again !== form.password ? "The two passwords aren't the same." : null;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (form.password !== form.again) return;
+    const ok = await action.run(async () => {
+      await api("/api/control/password", { body: { current: form.current, password: form.password } });
+    });
+    if (ok) client.setQueryData(ME_KEY, { me: { ...me, mustChange: false }, setup: false });
+  }
+  return (
+    <>
+      <GateHead title={`Welcome, ${me.name.split(" ")[0]}`} sub="You signed in with a one-time password. Choose your own to continue." />
+      <form onSubmit={submit} className="mt-6 grid gap-3.5" aria-busy={action.busy}>
+        <GateField label="One-time password" error={action.at("current")}>
+          {(props) => (
+            <PasswordInput field={props} autoComplete="current-password" disabled={action.busy} value={form.current} onChange={(current) => setForm({ ...form, current })} />
+          )}
+        </GateField>
+        <GateField label="New password" hint="At least 8 characters." error={action.at("password")}>
+          {(props) => (
+            <PasswordInput field={props} autoComplete="new-password" disabled={action.busy} value={form.password} onChange={(password) => setForm({ ...form, password })} />
+          )}
+        </GateField>
+        <GateField label="New password again" error={mismatch ?? action.general(["current", "password"])}>
+          {(props) => (
+            <PasswordInput field={props} autoComplete="new-password" disabled={action.busy} value={form.again} onChange={(again) => setForm({ ...form, again })} />
+          )}
+        </GateField>
+        <button type="submit" disabled={action.busy || !!mismatch} className={PRIMARY}>
+          {action.busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+          {action.busy ? "Saving…" : "Save and continue"}
+        </button>
+      </form>
+      <button
+        type="button"
+        onClick={async () => {
+          await api("/api/control/logout", { body: {} }).catch(() => undefined);
+          client.setQueryData(ME_KEY, { me: null, setup: false });
+        }}
+        className="mt-4 min-h-11 text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c]"
+      >
+        Not {me.name.split(" ")[0]}? Sign out
+      </button>
+    </>
+  );
+}
+
+/** Changing one's own password, from the account menu. */
+function ChangePassword({ onClose }: { onClose: () => void }) {
+  const action = useAction();
+  const [form, setForm] = useState({ current: "", password: "", again: "" });
+  const [done, setDone] = useState(false);
+  const mismatch = form.again.length > 0 && form.again !== form.password ? "The two passwords aren't the same." : null;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (form.password !== form.again) return;
+    if (await action.run(() => api("/api/control/password", { body: { current: form.current, password: form.password } }))) setDone(true);
+  }
+  if (done)
+    return (
+      <Dialog title="Password changed" sub="Your other sign-ins were signed out. This one stays." onClose={onClose}>
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog title="Change my password" onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <Field label="Current password" error={action.at("current")}>
+          {(props) => <input {...props} type="password" autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
+        </Field>
+        <Field label="New password (at least 8 characters)" error={action.at("password")}>
+          {(props) => <input {...props} type="password" autoComplete="new-password" className="field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
+        </Field>
+        <Field label="New password again" error={mismatch ?? undefined}>
+          {(props) => <input {...props} type="password" autoComplete="new-password" className="field" value={form.again} onChange={(e) => setForm({ ...form, again: e.target.value })} />}
+        </Field>
+        <Problem message={action.general(["current", "password"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy || !!mismatch}>
+            Change password
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+type Member = {
+  id: number;
+  loginId: string;
+  name: string;
+  role: PanelRole;
+  active: boolean;
+  mustChange: boolean;
+  locked: boolean;
+  deactivatedAt: string | null;
+  createdAt: string;
+  lastSignInAt: string | null;
+};
+const TEAM_KEY = ["control-team"];
+
+const ROLE_WHAT: Record<PanelRole, string> = {
+  super_admin: "Everything here: adds, changes, pauses and resumes companies, and manages the team's logins.",
+  support: "Sees the companies and the activity, and resets a company admin's password. Changes nothing else.",
+};
+
+/** The people who run Bishnoi One (Super Admin only): their logins and roles. */
+function Team({ me }: { me: PanelMe }) {
+  const team = useQuery({ queryKey: TEAM_KEY, queryFn: () => api<{ team: Member[] }>("/api/control/team") });
+  const client = useQueryClient();
+  const action = useAction();
+  const [view, setView] = useState<"active" | "off">("active");
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [offing, setOffing] = useState<Member | null>(null);
+  const [given, setGiven] = useState<ShownProps | null>(null);
+  const all = team.data?.team ?? [];
+  const shown = all.filter((one) => (view === "active" ? one.active : !one.active));
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: TEAM_KEY });
+    void client.invalidateQueries({ queryKey: EVENTS_KEY });
+  };
+  const oneTime = (one: Member, path: string, title: string) =>
+    action.run(async () => {
+      const made = await api<{ loginId: string; password: string }>(`/api/control/team/${one.id}/${path}`, { body: {} });
+      refresh();
+      setGiven({
+        title,
+        rows: [
+          ["Login ID", made.loginId],
+          ["One-time password", made.password],
+        ],
+        note: "Shown only this once: give it to them now. They choose their own password when they sign in.",
+      });
+    });
+
+  return (
+    <div>
+      <PageHead
+        title="Team"
+        sub="The people who run Bishnoi One. Each has a login of their own and a role."
+        actions={
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            <UserPlus size={16} aria-hidden="true" /> Add person
+          </Button>
+        }
+      >
+        <div className="flex">
+          <Tabs
+            value={view}
+            onChange={setView}
+            tabs={[
+              { key: "active", label: "Active", count: all.filter((one) => one.active).length },
+              { key: "off", label: "Switched off", count: all.filter((one) => !one.active).length },
+            ]}
+          />
+        </div>
+      </PageHead>
+      <Problem message={team.isError ? "The team didn't load. Try again." : action.problem?.message} />
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[820px] text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th scope="col" className="px-4 py-3">Person</th>
+                <th scope="col" className="px-4 py-3">Role</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Last sign-in</th>
+                <th scope="col" className="px-4 py-3">Added</th>
+                <th scope="col" className="w-14 px-4 py-3">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {team.isPending && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-3">
+                    <div className="h-9 animate-pulse rounded-lg bg-slate-100" />
+                  </td>
+                </tr>
+              )}
+              {team.data && shown.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                    {view === "off" ? "No switched-off logins." : "Nobody yet."}
+                  </td>
+                </tr>
+              )}
+              {shown.map((one) => {
+                const self = one.loginId === me.loginId;
+                return (
+                  <tr key={one.id} className="border-t border-slate-100 hover:bg-slate-50/60">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className={`grid size-9 shrink-0 place-items-center rounded-full text-[12px] font-semibold ${avatarSolid(one.name)}`}>
+                          {initials(one.name)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold whitespace-nowrap text-slate-900">
+                            {one.name} {self && <span className="font-normal text-slate-400">(you)</span>}
+                          </div>
+                          <div className="text-xs text-slate-500">Login ID {one.loginId}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
+                          one.role === "super_admin" ? "bg-brand-tint text-brand-dark" : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {one.role === "super_admin" ? <ShieldCheck size={13} aria-hidden="true" /> : <Headset size={13} aria-hidden="true" />}
+                        {PANEL_ROLES[one.role]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {!one.active ? (
+                        <Status>Switched off</Status>
+                      ) : one.locked ? (
+                        <Status tone="bad">Locked</Status>
+                      ) : one.mustChange ? (
+                        <Status tone="warn">Waiting for first sign-in</Status>
+                      ) : (
+                        <Status tone="good">Active</Status>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                      {one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-slate-400">Never</span>}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">{timeLabel(one.createdAt)}</td>
+                    <td className="px-4 py-3 text-right">
+                      {!self && (
+                        <RowMenu
+                          label={`Actions for ${one.name}`}
+                          items={
+                            one.active
+                              ? [
+                                  { icon: Pencil, label: "Edit name or role", onSelect: () => setEditing(one) },
+                                  {
+                                    icon: KeyRound,
+                                    label: "Reset password",
+                                    hint: "A new one-time password; signed out everywhere",
+                                    disabled: action.busy,
+                                    onSelect: () => void oneTime(one, "password", `New one-time password for ${one.name}`),
+                                  },
+                                  { icon: UserX, label: "Switch off login", hint: "They can't sign in; history stays", danger: true, onSelect: () => setOffing(one) },
+                                ]
+                              : [
+                                  {
+                                    icon: UserCheck,
+                                    label: "Switch on again",
+                                    hint: "With a new one-time password",
+                                    disabled: action.busy,
+                                    onSelect: () => void oneTime(one, "reactivate", `${one.name} can sign in again`),
+                                  },
+                                ]
+                          }
+                        />
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {(["super_admin", "support"] as const).map((role) => (
+          <div key={role} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-900">
+              {role === "super_admin" ? <ShieldCheck size={15} aria-hidden="true" className="text-brand" /> : <Headset size={15} aria-hidden="true" className="text-slate-500" />}
+              {PANEL_ROLES[role]}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{ROLE_WHAT[role]}</p>
+          </div>
+        ))}
+      </div>
+
+      {adding && <AddMember onClose={() => setAdding(false)} onDone={(made) => { setAdding(false); refresh(); setGiven(made); }} />}
+      {editing && <EditMember member={editing} onClose={() => setEditing(null)} onDone={refresh} />}
+      {offing && <SwitchOff member={offing} onClose={() => setOffing(null)} onDone={refresh} />}
+      {given && <Shown {...given} onClose={() => setGiven(null)} />}
+    </div>
+  );
+}
+
+function RolePick({ value, onChange }: { value: PanelRole; onChange: (role: PanelRole) => void }) {
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1.5 text-[13px] font-medium text-slate-700">Role</legend>
+      {(["support", "super_admin"] as const).map((role) => (
+        <label
+          key={role}
+          className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
+            value === role ? "border-brand bg-brand-tint/60" : "border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          <input type="radio" name="role" className="mt-1 accent-[#1d9fda]" checked={value === role} onChange={() => onChange(role)} />
+          <span>
+            <span className="block text-sm font-semibold text-slate-900">{PANEL_ROLES[role]}</span>
+            <span className="block text-xs text-slate-500">{ROLE_WHAT[role]}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function AddMember({ onClose, onDone }: { onClose: () => void; onDone: (shown: ShownProps) => void }) {
+  const action = useAction();
+  const [form, setForm] = useState<{ name: string; loginId: string; role: PanelRole }>({ name: "", loginId: "", role: "support" });
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await action.run(async () => {
+      const made = await api<{ loginId: string; password: string }>("/api/control/team", { body: form });
+      onDone({
+        title: `${form.name} is on the team`,
+        rows: [
+          ["Login ID", made.loginId],
+          ["One-time password", made.password],
+        ],
+        note: "Shown only this once: give it to them now. They choose their own password at their first sign-in, at /control.",
+      });
+    });
+  }
+  return (
+    <Dialog title="Add person" sub="They get a control panel login of their own. It opens no company's data." onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <Field label="Name" error={action.at("name")}>
+          {(props) => <input {...props} className="field" placeholder="Juan dela Cruz" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+        </Field>
+        <Field label="Login ID (short, not an email)" error={action.at("loginId")}>
+          {(props) => (
+            <input {...props} className="field lowercase" placeholder="juan" autoComplete="off" value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
+          )}
+        </Field>
+        <RolePick value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <Problem message={action.general(["name", "loginId", "role"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy}>
+            Add person
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditMember({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
+  const action = useAction();
+  const [form, setForm] = useState({ name: member.name, role: member.role });
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => api(`/api/control/team/${member.id}`, { method: "PATCH", body: form }))) {
+      onDone();
+      onClose();
+    }
+  }
+  return (
+    <Dialog title={`Edit ${member.name}`} sub={`Login ID ${member.loginId} doesn't change.`} onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <Field label="Name" error={action.at("name")}>
+          {(props) => <input {...props} className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+        </Field>
+        <RolePick value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <Problem message={action.general(["name", "role"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function SwitchOff({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
+  const action = useAction();
+  return (
+    <Dialog
+      title={`Switch off ${member.name}'s login?`}
+      sub="They are signed out now and can't sign in. Nothing is deleted; their history stays, and a Super Admin can switch it on again."
+      onClose={onClose}
+      busy={action.busy}
+    >
+      <div className="flex flex-col gap-3">
+        <Problem message={action.problem?.message} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            className="bg-rose-600 hover:bg-rose-700"
+            disabled={action.busy}
+            onClick={async () => {
+              if (await action.run(() => api(`/api/control/team/${member.id}/deactivate`, { body: {} }))) {
+                onDone();
+                onClose();
+              }
+            }}
+          >
+            Switch off
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

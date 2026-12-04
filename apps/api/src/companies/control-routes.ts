@@ -7,6 +7,14 @@
 //
 // The first panel login is made with the setup key the server writes in its log on start while
 // there is none (whoever can read the server's log runs the server); after that, never again.
+//
+// More people run Bishnoi One (4 Dec 2026), each on a login of their own with one of two roles:
+// - Super Admin: everything here, and the panel's logins (add, change role, new one-time
+//   password, switch off, switch on again).
+// - Platform Support: sees the companies and the activity, and gives a company's admin a new
+//   one-time password; adds, changes, pauses or resumes nothing, and sees no panel logins.
+// A new or reset login has a one-time password and must choose its own before anything else.
+// Nobody changes their own role or switches themselves off, and one Super Admin always stays.
 
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -17,6 +25,7 @@ import { z } from "zod";
 import { hashPassword, passwordMatches, passwordProblem } from "../auth/password";
 import { type Database, rows } from "../db/index";
 import { readBody, Refusal } from "../http";
+import { freshPassword } from "../org/service";
 import type { CompanyList } from "./registry";
 
 export const CONTROL_COOKIE = "bo_control";
@@ -27,20 +36,27 @@ const LOGIN_ID = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-type ControlEnv = { Variables: { controlId: number } };
+export type PanelRole = "super_admin" | "support";
+export const PANEL_ROLES: Record<PanelRole, string> = { super_admin: "Super Admin", support: "Platform Support" };
+type ControlEnv = { Variables: { controlId: number; controlRole: PanelRole; mustChange: boolean } };
 type PanelPerson = {
   id: number;
   loginId: string;
   name: string;
   passwordHash: string;
   active: boolean;
+  role: PanelRole;
+  mustChange: boolean;
   failedTries: number;
   /** Locked for a while after too many wrong tries (worked out by the database's clock). */
   locked: boolean;
 };
 
 const PERSON = sql`id::int as id, login_id as "loginId", name, password_hash as "passwordHash",
-  active, failed_tries as "failedTries", coalesce(locked_until > now(), false) as locked`;
+  active, role, must_change_password as "mustChange", failed_tries as "failedTries",
+  coalesce(locked_until > now(), false) as locked`;
+const ME = sql`p.login_id as "loginId", p.name, p.role, p.must_change_password as "mustChange"`;
+type PanelMe = { loginId: string; name: string; role: PanelRole; mustChange: boolean };
 
 export function controlRoutes(control: Database, list: CompanyList, options: { secure: boolean }) {
   const app = new Hono<ControlEnv>();
@@ -89,14 +105,26 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
   const signedIn = async (c: Context<ControlEnv>, next: () => Promise<void>) => {
     const token = getCookie(c, CONTROL_COOKIE);
     const [found] = token
-      ? await rows<{ id: number }>(
+      ? await rows<{ id: number; role: PanelRole; mustChange: boolean }>(
           control,
-          sql`select p.id::int as id from control_session s join control_person p on p.id = s.person_id
+          sql`select p.id::int as id, p.role, p.must_change_password as "mustChange"
+            from control_session s join control_person p on p.id = s.person_id
             where s.token_hash = ${sha(token)} and s.expires_at > now() and p.active`,
         )
       : [];
     if (!found) throw new Refusal(401, "signed_out", "Sign in to the control panel.");
+    // A one-time password opens nothing until its own password is chosen.
+    if (found.mustChange && !c.req.path.endsWith("/api/control/password"))
+      throw new Refusal(403, "must_change_password", "Choose your own password first.");
     c.set("controlId", found.id);
+    c.set("controlRole", found.role);
+    c.set("mustChange", found.mustChange);
+    await next();
+  };
+
+  /** Only a Super Admin goes on. */
+  const superAdmin = async (c: Context<ControlEnv>, next: () => Promise<void>) => {
+    if (c.get("controlRole") !== "super_admin") throw new Refusal(403, "forbidden", "Only a Super Admin can do this.");
     await next();
   };
 
@@ -115,9 +143,9 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     c.header("cache-control", "no-store");
     const token = getCookie(c, CONTROL_COOKIE);
     const [me] = token
-      ? await rows<{ loginId: string; name: string }>(
+      ? await rows<PanelMe>(
           control,
-          sql`select p.login_id as "loginId", p.name from control_session s join control_person p on p.id = s.person_id
+          sql`select ${ME} from control_session s join control_person p on p.id = s.person_id
             where s.token_hash = ${sha(token)} and s.expires_at > now() and p.active`,
         )
       : [];
@@ -146,7 +174,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     const problem = passwordProblem(input.password);
     if (problem) throw new Refusal(400, "invalid", problem, "password");
     // An earlier setup that never finished is replaced.
-    await control.execute(sql`delete from control_person where not active and login_id = ${input.loginId}`);
+    await control.execute(sql`delete from control_person where not active and deactivated_at is null and login_id = ${input.loginId}`);
     const [made] = await rows<{ id: number }>(
       control,
       sql`insert into control_person (login_id, name, password_hash, active)
@@ -157,7 +185,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     await list.event(made?.id as number, null, "panel_login_made", { loginId: input.loginId });
     await startSession(c, made?.id as number);
     c.header("cache-control", "no-store");
-    return c.json({ me: { loginId: input.loginId, name: input.name } });
+    return c.json({ me: { loginId: input.loginId, name: input.name, role: "super_admin", mustChange: false } });
   });
 
   // ---- Signing in: the login ID and the password (no phone code: Aryan, 26 Nov) ----
@@ -189,7 +217,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     if (!(await passwordMatches(input.password, person.passwordHash))) throw wrong;
     await startSession(c, person.id);
     await list.event(person.id, null, "signed_in");
-    return c.json({ me: { loginId: person.loginId, name: person.name } });
+    return c.json({ me: { loginId: person.loginId, name: person.name, role: person.role, mustChange: person.mustChange } });
   });
 
   app.post("/api/control/logout", async (c) => {
@@ -231,7 +259,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     return c.json({ companies: out });
   });
 
-  app.post("/api/control/companies", signedIn, async (c) => {
+  app.post("/api/control/companies", signedIn, superAdmin, async (c) => {
     const input = await readBody(
       c,
       z.object({
@@ -252,7 +280,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     });
   });
 
-  app.patch("/api/control/companies/:orgId", signedIn, async (c) => {
+  app.patch("/api/control/companies/:orgId", signedIn, superAdmin, async (c) => {
     const input = await readBody(
       c,
       z.object({
@@ -265,13 +293,13 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     return c.json({ orgId: one.ref.orgId, name: one.ref.name, code: one.ref.code, loginId: (await list.adminOf(one))?.login ?? null });
   });
 
-  app.post("/api/control/companies/:orgId/pause", signedIn, async (c) => {
+  app.post("/api/control/companies/:orgId/pause", signedIn, superAdmin, async (c) => {
     const input = await readBody(c, z.object({ reason: z.string().trim().max(300).default("") }));
     await list.pause((c.req.param("orgId") ?? ""), input.reason, c.get("controlId"));
     return c.json({ ok: true });
   });
 
-  app.post("/api/control/companies/:orgId/resume", signedIn, async (c) => {
+  app.post("/api/control/companies/:orgId/resume", signedIn, superAdmin, async (c) => {
     await list.resume((c.req.param("orgId") ?? ""), c.get("controlId"));
     return c.json({ ok: true });
   });
@@ -292,6 +320,154 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         order by e.at desc, e.id desc limit 100`,
     );
     return c.json({ events: found });
+  });
+
+  // ---- One's own password ----
+  app.post("/api/control/password", signedIn, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        current: z.string().min(1, "Type your current password.").max(200),
+        password: z.string().min(8, "Use at least 8 characters.").max(200),
+      }),
+    );
+    const id = c.get("controlId");
+    const [person] = await rows<PanelPerson>(control, sql`select ${PERSON} from control_person where id = ${id}`);
+    if (!person || !(await passwordMatches(input.current, person.passwordHash)))
+      throw new Refusal(400, "wrong_password", "That isn't your current password.", "current");
+    if (input.password === input.current) throw new Refusal(400, "invalid", "Choose a password different from the current one.", "password");
+    const problem = passwordProblem(input.password);
+    if (problem) throw new Refusal(400, "invalid", problem, "password");
+    await control.execute(
+      sql`update control_person set password_hash = ${await hashPassword(input.password)}, must_change_password = false where id = ${id}`,
+    );
+    // Every other sign-in of this login ends; this one stays.
+    const token = getCookie(c, CONTROL_COOKIE) ?? "";
+    await control.execute(sql`delete from control_session where person_id = ${id} and token_hash <> ${sha(token)}`);
+    await list.event(id, null, "password_changed");
+    return c.json({ ok: true });
+  });
+
+  // ---- The panel's logins (Super Admin only) ----
+  const TEAM = sql`id::int as id, login_id as "loginId", name, role, active, must_change_password as "mustChange",
+    coalesce(locked_until > now(), false) as locked, deactivated_at as "deactivatedAt", created_at as "createdAt",
+    last_sign_in_at as "lastSignInAt"`;
+  type Member = { id: number; loginId: string; name: string; role: PanelRole; active: boolean };
+  const roleSchema = z.enum(["super_admin", "support"], { message: "Pick Super Admin or Platform Support." });
+
+  async function memberOf(c: Context<ControlEnv>): Promise<Member> {
+    const id = Number(c.req.param("id"));
+    const [one] = Number.isInteger(id)
+      ? await rows<Member>(control, sql`select ${TEAM} from control_person where id = ${id} and (active or deactivated_at is not null)`)
+      : [];
+    if (!one) throw new Refusal(404, "not_found", "There is no such login.");
+    return one;
+  }
+  const notSelf = (c: Context<ControlEnv>, one: Member, what: string) => {
+    if (one.id === c.get("controlId")) throw new Refusal(409, "self", `You can't ${what} yourself. Ask another Super Admin.`);
+  };
+  /** Never the last Super Admin: someone must always be able to run the panel. */
+  async function keepsASuperAdmin(one: Member) {
+    if (one.role !== "super_admin" || !one.active) return;
+    const [left] = await rows<{ n: number }>(
+      control,
+      sql`select count(*)::int as n from control_person where active and role = 'super_admin' and id <> ${one.id}`,
+    );
+    if (!left?.n) throw new Refusal(409, "last_super_admin", "There must always be at least one Super Admin.");
+  }
+
+  app.get("/api/control/team", signedIn, superAdmin, async (c) => {
+    c.header("cache-control", "no-store");
+    const people = await rows(
+      control,
+      sql`select ${TEAM} from control_person where active or deactivated_at is not null order by active desc, name`,
+    );
+    return c.json({ team: people });
+  });
+
+  app.post("/api/control/team", signedIn, superAdmin, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        name: z.string().trim().min(1, "Type their name.").max(80),
+        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit."),
+        role: roleSchema,
+      }),
+    );
+    const [taken] = await rows(control, sql`select 1 as one from control_person where login_id = ${input.loginId} and (active or deactivated_at is not null)`);
+    if (taken) throw new Refusal(409, "taken", "That login ID is already used.", "loginId");
+    await control.execute(sql`delete from control_person where not active and deactivated_at is null and login_id = ${input.loginId}`);
+    const password = freshPassword();
+    const [made] = await rows<{ id: number }>(
+      control,
+      sql`insert into control_person (login_id, name, password_hash, active, role, must_change_password, made_by)
+        values (${input.loginId}, ${input.name}, ${await hashPassword(password)}, true, ${input.role}, true, ${c.get("controlId")})
+        returning id::int as id`,
+    );
+    await list.event(c.get("controlId"), null, "team_added", { loginId: input.loginId, name: input.name, role: input.role });
+    c.header("cache-control", "no-store");
+    return c.json({ id: made?.id, loginId: input.loginId, password });
+  });
+
+  app.patch("/api/control/team/:id", signedIn, superAdmin, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({ name: z.string().trim().min(1, "Type their name.").max(80).optional(), role: roleSchema.optional() }),
+    );
+    const one = await memberOf(c);
+    const changed: Record<string, unknown> = {};
+    if (input.role && input.role !== one.role) {
+      notSelf(c, one, "change the role of");
+      await keepsASuperAdmin(one);
+      changed.role = input.role;
+    }
+    if (input.name && input.name !== one.name) changed.name = input.name;
+    if (!Object.keys(changed).length) return c.json({ ok: true });
+    await control.execute(
+      sql`update control_person set name = ${input.name ?? one.name}, role = ${(changed.role as PanelRole) ?? one.role} where id = ${one.id}`,
+    );
+    await list.event(c.get("controlId"), null, "team_changed", { loginId: one.loginId, ...changed });
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/control/team/:id/password", signedIn, superAdmin, async (c) => {
+    const one = await memberOf(c);
+    notSelf(c, one, "reset the password of");
+    if (!one.active) throw new Refusal(409, "off", "Switch this login on first.");
+    const password = freshPassword();
+    await control.execute(
+      sql`update control_person set password_hash = ${await hashPassword(password)}, must_change_password = true,
+        failed_tries = 0, locked_until = null where id = ${one.id}`,
+    );
+    await control.execute(sql`delete from control_session where person_id = ${one.id}`);
+    await list.event(c.get("controlId"), null, "team_password", { loginId: one.loginId });
+    c.header("cache-control", "no-store");
+    return c.json({ loginId: one.loginId, password });
+  });
+
+  app.post("/api/control/team/:id/deactivate", signedIn, superAdmin, async (c) => {
+    const one = await memberOf(c);
+    notSelf(c, one, "switch off");
+    if (!one.active) return c.json({ ok: true });
+    await keepsASuperAdmin(one);
+    await control.execute(sql`update control_person set active = false, deactivated_at = now() where id = ${one.id}`);
+    await control.execute(sql`delete from control_session where person_id = ${one.id}`);
+    await list.event(c.get("controlId"), null, "team_deactivated", { loginId: one.loginId });
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/control/team/:id/reactivate", signedIn, superAdmin, async (c) => {
+    const one = await memberOf(c);
+    if (one.active) return c.json({ ok: true });
+    // Back with a new one-time password: the old one may be known to whoever it was taken from.
+    const password = freshPassword();
+    await control.execute(
+      sql`update control_person set active = true, deactivated_at = null, password_hash = ${await hashPassword(password)},
+        must_change_password = true, failed_tries = 0, locked_until = null where id = ${one.id}`,
+    );
+    await list.event(c.get("controlId"), null, "team_reactivated", { loginId: one.loginId });
+    c.header("cache-control", "no-store");
+    return c.json({ loginId: one.loginId, password });
   });
 
   return { app, announceSetup };
