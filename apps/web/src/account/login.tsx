@@ -223,9 +223,14 @@ export function SignIn({
     setBusy(true);
     setProblem(null);
     try {
-      const answer = await api<SignInAnswer>("/api/auth/login", {
+      const answer = await api<SignInAnswer | { panel: true }>("/api/auth/login", {
         body: { email, password, ...(picked ? { workspace: picked.key } : {}), ...(adding ? { add: true } : {}) },
       });
+      // A platform team login (the control panel's, 4 Dec 2026): signed in there, opened there.
+      if ("panel" in answer) {
+        window.location.assign("/control");
+        return;
+      }
       if (answer.twoStep) {
         // The password has done its part: it isn't kept on the screen.
         setPassword("");
@@ -269,6 +274,22 @@ export function SignIn({
           {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
+        {/* On the company sign-in (/signin) there is no top bar: it sits beside the heading. */}
+        {import.meta.hot && !picked && !adding && (
+          <span className="relative ml-auto flex shrink-0">
+            <DevUserPicker
+              workspace={null}
+              current={email}
+              onPick={(id, secret) => {
+                setEmail(id);
+                setPassword(secret);
+                setShown(false);
+                setProblem(null);
+                submitButton.current?.focus();
+              }}
+            />
+          </span>
+        )}
         {import.meta.hot &&
           picked &&
           pickerSlot &&

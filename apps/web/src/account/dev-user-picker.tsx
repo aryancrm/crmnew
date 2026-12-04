@@ -71,7 +71,8 @@ export function DevUserPicker({
   current,
   onPick,
 }: {
-  workspace: Workspace;
+  /** The department page it is on; null on the company sign-in (/signin), where any login opens its own systems. */
+  workspace: Workspace | null;
   current: string;
   /** Fills the form: the login ID, and this computer's developer password (VITE_DEV_LOGIN) when set. */
   onPick: (email: string, password: string) => void;
@@ -140,10 +141,12 @@ export function DevUserPicker({
   );
   // This department's people first, then everyone else under their own department.
   const groups = [
-    { label: `${workspace.label} (this page)`, people: matching.filter((one) => workspace.roles.includes(one.role)) },
-    ...WORKSPACES.filter((space) => space.key !== workspace.key).map((space) => ({
+    ...(workspace
+      ? [{ label: `${workspace.label} (this page)`, people: matching.filter((one) => workspace.roles.includes(one.role)) }]
+      : []),
+    ...WORKSPACES.filter((space) => space.key !== workspace?.key).map((space) => ({
       label: space.label,
-      people: matching.filter((one) => !workspace.roles.includes(one.role) && one.home.key === space.key),
+      people: matching.filter((one) => !workspace?.roles.includes(one.role) && one.home.key === space.key),
     })),
   ].filter((group) => group.people.length);
 
@@ -158,7 +161,7 @@ export function DevUserPicker({
     if (!demo) return;
     setShown(false);
     // Someone of another department signs in on their own department's page.
-    if (!workspace.roles.includes(one.role))
+    if (workspace && !workspace.roles.includes(one.role))
       navigate(`/login/${one.home.key}`, { state: location.state, replace: true });
     onPick(emailOf(one.name), demo);
   };

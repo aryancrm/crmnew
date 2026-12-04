@@ -322,6 +322,18 @@ describe("the control panel", () => {
     expect((await send("/api/control/companies", { cookie: jar("", signed) })).status).toBe(200);
   });
 
+  it("the company sign-in page takes a control panel login too, only with its right password", async () => {
+    const wrong = await login("1001", "wrong-password-1");
+    expect(wrong.status).toBe(401);
+    expect(await codeOf(wrong)).toBe("wrong_login");
+    const signed = await login("1001", PANEL_PASSWORD);
+    expect(signed.status).toBe(200);
+    expect(await signed.clone().json()).toEqual({ panel: true });
+    expect((await send("/api/control/companies", { cookie: jar("", signed) })).status).toBe(200);
+    // A company person's sign-in is the company's, as before.
+    expect(((await (await login("naresh@2mg.test", PASSWORD)).json()) as { me?: { role: string } }).me?.role).toBe("ceo");
+  });
+
   it("lists and adds companies, and gives a company's Admin a new one-time password", async () => {
     expect((await send("/api/control/companies")).status).toBe(401);
     const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as {
