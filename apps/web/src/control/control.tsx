@@ -45,7 +45,8 @@ type Company = {
   orgId: string;
   name: string;
   code: string;
-  loginDomain: string;
+  /** Its own email domain; null when it has none (its people use Gmail and the like). */
+  loginDomain: string | null;
   home: boolean;
   pausedAt: string | null;
   pausedReason: string | null;
@@ -642,7 +643,9 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
                         </span>
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-900">{one.name}</div>
-                          <div className="text-xs text-slate-500">Code {one.code}</div>
+                          <div className="text-xs text-slate-500">
+                            Code {one.code} · {one.loginDomain ? `@${one.loginDomain}` : "No own email domain"}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -1257,14 +1260,14 @@ type ShownProps = { title: string; rows: [string, string][]; note: string };
 function AddCompany({ companies, onClose, onDone }: { companies: Company[]; onClose: () => void; onDone: (shown: ShownProps) => void }) {
   const refresh = useRefresh();
   const action = useAction();
-  const [form, setForm] = useState({ name: "", code: "", loginId: "", copyStockFrom: "" });
+  const [form, setForm] = useState({ name: "", code: "", loginId: "", domain: "", copyStockFrom: "" });
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
       const made = await api<{ orgId: string; name: string; loginId: string; password: string; stock: { medicines: number; pieces: number } | null }>(
         "/api/control/companies",
-        { body: { ...form, copyStockFrom: form.copyStockFrom || null } },
+        { body: { ...form, domain: form.domain.trim() || null, copyStockFrom: form.copyStockFrom || null } },
       );
       refresh();
       onDone({
@@ -1289,10 +1292,23 @@ function AddCompany({ companies, onClose, onDone }: { companies: Company[]; onCl
           <Field label="Short code, for documents" error={action.at("code")}>
             {(props) => <input {...props} className="field uppercase" placeholder="GM" maxLength={8} value={form.code} onChange={set("code")} />}
           </Field>
-          <Field label="Login ID (an email on its own domain)" error={action.at("loginId")}>
-            {(props) => <input {...props} className="field lowercase" placeholder="info@getmeds.ph" autoComplete="off" value={form.loginId} onChange={set("loginId")} />}
+          <Field label="Login ID (any email)" error={action.at("loginId")}>
+            {(props) => <input {...props} className="field lowercase" placeholder="info@getmeds.ph or admin@gmail.com" autoComplete="off" value={form.loginId} onChange={set("loginId")} />}
           </Field>
         </div>
+        <Field label="Own email domain (optional)" error={action.at("domain")}>
+          {(props) => (
+            <>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400">@</span>
+                <input {...props} className="field pl-7 lowercase placeholder:normal-case" placeholder="getmeds.ph" autoComplete="off" value={form.domain} onChange={set("domain")} />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Only if the company has its own email domain. Leave it empty if its people use Gmail, Yahoo and the like.
+              </p>
+            </>
+          )}
+        </Field>
         <Field label="Start with" error={action.at("copyStockFrom")}>
           {(props) => (
             <select {...props} className="field" value={form.copyStockFrom} onChange={set("copyStockFrom")}>
@@ -1308,9 +1324,9 @@ function AddCompany({ companies, onClose, onDone }: { companies: Company[]; onCl
           )}
         </Field>
         <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-600">
-          This login ID opens all the company's apps with a one-time password, shown once; they change it at their first sign-in.
+          This login ID opens all the company's apps with a one-time password, shown once; they change it at their first sign-in. Any email works, a Gmail too.
         </div>
-        <Problem message={action.general(["name", "code", "loginId", "copyStockFrom"])} />
+        <Problem message={action.general(["name", "code", "loginId", "domain", "copyStockFrom"])} />
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={action.busy}>
             Cancel
@@ -1327,12 +1343,15 @@ function AddCompany({ companies, onClose, onDone }: { companies: Company[]; onCl
 function EditCompany({ company, onClose }: { company: Company; onClose: () => void }) {
   const refresh = useRefresh();
   const action = useAction();
-  const [form, setForm] = useState({ name: company.name, code: company.code, loginId: company.loginId ?? "" });
+  const [form, setForm] = useState({ name: company.name, code: company.code, loginId: company.loginId ?? "", domain: company.loginDomain ?? "" });
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
   async function submit(event: FormEvent) {
     event.preventDefault();
     const ok = await action.run(async () => {
-      await api(`/api/control/companies/${company.orgId}`, { method: "PATCH", body: { ...form, loginId: typed || undefined } });
+      await api(`/api/control/companies/${company.orgId}`, {
+        method: "PATCH",
+        body: { name: form.name, code: form.code, loginId: typed || undefined, domain: newDomain || null },
+      });
     });
     if (ok) {
       refresh();
@@ -1340,7 +1359,8 @@ function EditCompany({ company, onClose }: { company: Company; onClose: () => vo
     }
   }
   const typed = form.loginId.trim().toLowerCase();
-  const domainChanged = typed.includes("@") && typed.slice(typed.lastIndexOf("@") + 1) !== company.loginDomain;
+  const newDomain = form.domain.trim().toLowerCase().replace(/^@/, "");
+  const domainChanged = newDomain !== (company.loginDomain ?? "");
   return (
     <Dialog title={`Change ${company.name}`} sub={`Org ID ${company.orgId} never changes.`} onClose={onClose} busy={action.busy}>
       <form onSubmit={submit} className="flex flex-col gap-3">
@@ -1350,22 +1370,32 @@ function EditCompany({ company, onClose }: { company: Company; onClose: () => vo
         <Field label="Short code, for documents" error={action.at("code")}>
           {(props) => <input {...props} className="field uppercase" maxLength={8} value={form.code} onChange={set("code")} />}
         </Field>
-        <Field label="Login ID" error={action.at("loginId")}>
+        <Field label="Login ID (any email)" error={action.at("loginId")}>
           {(props) => <input {...props} className="field lowercase" autoComplete="off" value={form.loginId} onChange={set("loginId")} />}
+        </Field>
+        <Field label="Own email domain (optional)" error={action.at("domain")}>
+          {(props) => (
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400">@</span>
+              <input {...props} className="field pl-7 lowercase placeholder:normal-case" placeholder="None: its people use Gmail and the like" autoComplete="off" value={form.domain} onChange={set("domain")} />
+            </div>
+          )}
         </Field>
         {domainChanged && (
           <Notice
             icon={KeyRound}
             title={
-              <>
-                Everyone at {company.name} will sign in with @{typed.slice(typed.lastIndexOf("@") + 1)} instead of @{company.loginDomain}.
-              </>
+              newDomain ? (
+                <>Short logins at {company.name} will end in @{newDomain}{company.loginDomain ? ` instead of @${company.loginDomain}` : ""}.</>
+              ) : (
+                <>Short logins at {company.name} will end in its Org ID (@{company.orgId}) instead of @{company.loginDomain}.</>
+              )
             }
           >
-            Tell them first.
+            People who sign in with their own email (Gmail and the like) aren't affected. Tell the others first.
           </Notice>
         )}
-        <Problem message={action.general(["name", "code", "loginId"])} />
+        <Problem message={action.general(["name", "code", "loginId", "domain"])} />
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={action.busy}>
             Cancel

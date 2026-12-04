@@ -267,8 +267,9 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
       z.object({
         name: z.string().trim().min(1, "Give the company's name.").max(120),
         code: z.string().trim().toUpperCase().min(2, "2 to 8 capital letters or digits, like GM.").max(8, "2 to 8 capital letters or digits, like GM."),
-        loginId: z.string().trim().toLowerCase().min(3, "Type its login ID, like info@getmeds.ph.").max(120),
+        loginId: z.string().trim().toLowerCase().min(3, "Type its login ID: an email, like info@getmeds.ph.").max(120),
         copyStockFrom: z.string().trim().regex(/^[1-9][0-9]{5}$/).nullable().optional(),
+        domain: z.string().trim().toLowerCase().max(120).nullable().optional(),
       }),
     );
     const made = await list.add(input, c.get("controlId"));
@@ -289,6 +290,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         name: z.string().trim().min(1).max(120).optional(),
         code: z.string().trim().toUpperCase().optional(),
         loginId: z.string().trim().toLowerCase().max(120).optional(),
+        domain: z.string().trim().toLowerCase().max(120).nullable().optional(),
       }),
     );
     const one = await list.change((c.req.param("orgId") ?? ""), input, c.get("controlId"));

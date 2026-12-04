@@ -98,7 +98,7 @@ describe("several companies on one server", () => {
     expect(pieces).toBeGreaterThan(0);
 
     const made = await list.add(
-      { name: "GetMeds Philippines Inc.", code: "gm", loginId: "Admin@GetMeds.test", copyStockFrom: list.home().ref.orgId },
+      { name: "GetMeds Philippines Inc.", code: "gm", loginId: "Admin@GetMeds.test", domain: "GetMeds.test", copyStockFrom: list.home().ref.orgId },
       null,
     );
     gm = made.company;
@@ -256,10 +256,13 @@ describe("several companies on one server", () => {
     expect((await login("helen@2mg.test", PASSWORD)).status).toBe(200);
   });
 
-  it("checks a new company's name, code and domain", async () => {
+  it("checks a new company's name, code, login ID and its own domain (optional, 4 Dec)", async () => {
     const base = { name: "Another", code: "AN", loginId: "info@another.test" };
-    await expect(list.add({ ...base, loginId: "info@getmeds.test" }, null)).rejects.toMatchObject({ field: "loginId" });
-    await expect(list.add({ ...base, loginId: "someone@gmail.com" }, null)).rejects.toMatchObject({ field: "loginId" });
+    // One email signs in to one company; a domain is one company's, and never a free mail service's.
+    await expect(list.add({ ...base, loginId: "admin@getmeds.test" }, null)).rejects.toMatchObject({ field: "loginId" });
+    await expect(list.add({ ...base, domain: "getmeds.test" }, null)).rejects.toMatchObject({ field: "domain" });
+    await expect(list.add({ ...base, domain: "gmail.com" }, null)).rejects.toMatchObject({ field: "domain" });
+    await expect(list.add({ ...base, domain: "not a domain" }, null)).rejects.toMatchObject({ field: "domain" });
     await expect(list.add({ ...base, code: "2MG" }, null)).rejects.toMatchObject({ field: "code" });
     await expect(list.add({ ...base, code: "A" }, null)).rejects.toMatchObject({ field: "code" });
     await expect(list.add({ ...base, loginId: "not an email" }, null)).rejects.toMatchObject({ field: "loginId" });
@@ -329,12 +332,24 @@ describe("the control panel", () => {
 
     const added = await send("/api/control/companies", {
       cookie: panelCookie,
-      body: { name: "Third Pharma Inc.", code: "tp", loginId: "boss@third.test" },
+      // No domain of its own (4 Dec): its login ID is a Gmail, and its short logins end in its Org ID.
+      body: { name: "Third Pharma Inc.", code: "tp", loginId: "third.pharma@gmail.com" },
     });
     expect(added.status, await added.clone().text()).toBe(200);
     const third = (await added.json()) as { orgId: string; loginId: string; password: string };
-    expect(third.loginId).toBe("boss@third.test");
-    expect((await login("boss@third.test", third.password)).status).toBe(200);
+    expect(third.loginId).toBe("third.pharma@gmail.com");
+    expect((await login("third.pharma@gmail.com", third.password)).status).toBe(200);
+    const thirdOne = list.byOrgId(third.orgId);
+    expect(thirdOne?.ref.loginDomain).toBe(third.orgId);
+    expect(thirdOne?.row.loginDomain).toBeNull();
+    // The domain is set and taken away on its own; the login ID stays as it was.
+    const withDomain = await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: "thirdpharma.test" } });
+    expect(withDomain.status, await withDomain.clone().text()).toBe(200);
+    expect(list.byOrgId(third.orgId)?.ref.loginDomain).toBe("thirdpharma.test");
+    expect(await codeOf(await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: "yahoo.com" } }))).toBe("invalid");
+    expect((await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: null } })).status).toBe(200);
+    expect(list.byOrgId(third.orgId)?.ref.loginDomain).toBe(third.orgId);
+    expect((await login("third.pharma@gmail.com", third.password)).status).toBe(200);
 
     const given = await send(`/api/control/companies/${gm.ref.orgId}/admin-password`, { cookie: panelCookie, body: {} });
     const fresh = (await given.json()) as { loginId: string; password: string };
