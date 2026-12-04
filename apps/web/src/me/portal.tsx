@@ -23,7 +23,7 @@ export function PortalHome() {
   const me = useMe();
   const person = me.data;
   const self = person ? ownsHrSelf(person) && !person.deskScreen : false;
-  const day = useQuery({ queryKey: ["hr", "my-day"], queryFn: () => api<MyDay>("/api/hr/my-day"), enabled: self });
+  const day = useQuery({ queryKey: ["my-day"], queryFn: () => api<MyDay>("/api/hr/my-day"), enabled: self });
   const leave = useQuery({ queryKey: ["hr", "leave", "mine"], queryFn: () => api<MyLeave>("/api/hr/leave/mine"), enabled: self });
   const slips = useQuery({ queryKey: ["hr", "payslips", "mine"], queryFn: () => api<MyPayslips>("/api/hr/payslips/mine"), enabled: self });
   const papers = useQuery({ queryKey: ["hr", "documents", "mine"], queryFn: () => api<MyDocuments>("/api/hr/documents/mine"), enabled: self });

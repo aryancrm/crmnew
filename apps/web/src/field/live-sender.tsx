@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api } from "../api";
 import { useMe } from "../auth";
+import { useFieldRep } from "../mr/parts";
 
 const FIELD_ROLES = ["medrep", "team_lead", "manager"];
 const EVERY_MS = 5 * 60_000;
@@ -23,7 +24,12 @@ function metres(a: [number, number], b: [number, number]) {
 
 export function LiveLocationSender() {
   const me = useMe().data;
-  const field = Boolean(me && FIELD_ROLES.includes(me.role) && !me.viewedBy);
+  // A MedRep in the office (TeleSales, B2B, Bidding, the Online desk: no My day in their menu)
+  // works at a desk: no place is asked (5 Dec 2026). Leads and heads as before.
+  const fieldRep = useFieldRep();
+  const field = Boolean(
+    me && FIELD_ROLES.includes(me.role) && (me.role !== "medrep" || fieldRep) && me.works !== "office" && !me.viewedBy,
+  );
   const day = useQuery({
     queryKey: ["my-day"],
     queryFn: () => api<MyDay>("/api/hr/my-day"),
