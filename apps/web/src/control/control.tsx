@@ -6,6 +6,7 @@ import "@fontsource-variable/inter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
+  ChevronDown,
   Building2,
   CircleAlert,
   Copy,
@@ -16,15 +17,19 @@ import {
   LoaderCircle,
   Lock,
   LogOut,
+  type LucideIcon,
   Pause,
   Pencil,
   Play,
   Plus,
+  Search,
   ShieldCheck,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Card, Dialog, Field, PageHead, Pill, Problem, useAction } from "../ui";
+import { Button, Dialog, Field, PageHead, Problem, Status, Tabs, timeLabel, useAction } from "../ui";
+import { RowMenu } from "../admin/accounts";
+import { avatarSolid, initials } from "../look";
 import { Notice } from "../notice";
 
 type PanelMe = { loginId: string; name: string };
@@ -62,57 +67,143 @@ const WHAT: Record<string, string> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-PH", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 
+type Page = "companies" | "activity";
+
 export default function ControlApp() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: () => api<{ me: PanelMe | null; setup: boolean }>("/api/control/me") });
+  const [page, setPage] = useState<Page>(() => (window.location.hash === "#activity" ? "activity" : "companies"));
+  const go = (next: Page) => {
+    setPage(next);
+    window.history.replaceState(null, "", next === "activity" ? "#activity" : window.location.pathname);
+  };
   // Signed out: the sign-in (or the first setup) on its own full page, as the company sign-in is.
   if (me.data && !me.data.me)
     return <Gate>{me.data.setup ? <Setup /> : <SignIn />}</Gate>;
+  // Signed in: the same frame as every Bishnoi One app (4 Dec 2026): the white sidebar on the left,
+  // the top bar with the account on the right, the page on white.
+  const nav: { key: Page; label: string; icon: LucideIcon }[] = [
+    { key: "companies", label: "Companies", icon: Building2 },
+    { key: "activity", label: "Activity", icon: History },
+  ];
   return (
-    <div className="min-h-dvh bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-brand text-white">
-              <ShieldCheck size={18} />
-            </span>
-            <div className="leading-tight">
-              <div className="font-semibold text-slate-900">Bishnoi One</div>
-              <div className="text-xs text-slate-500">Control panel</div>
-            </div>
-          </div>
-          {me.data?.me && <SignOut me={me.data.me} />}
+    <div className="flex min-h-dvh bg-white">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex">
+        <div className="flex items-center gap-2 px-4 pt-6 pb-1">
+          <img src="/brand/bishnoi-one-mark.png" alt="" className="size-8 shrink-0 object-contain" />
+          <span className="flex min-w-0 flex-col text-[17px] leading-[1.15] font-semibold tracking-tight text-slate-700">
+            Bishnoi One
+            <span className="text-[13px] font-medium text-slate-500">Control panel</span>
+          </span>
         </div>
-      </header>
-      <main className="mx-auto max-w-screen-2xl px-4 py-6">
-        {me.isPending ? (
-          <div className="h-40 animate-pulse rounded-2xl bg-white" />
-        ) : me.isError ? (
-          <Problem message="The control panel can't be reached. Try again in a minute." />
-        ) : (
-          <Companies />
-        )}
-      </main>
+        <div className="px-4 pt-6 pb-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Platform</div>
+        <nav aria-label="Control panel" className="flex flex-col gap-0.5 px-3">
+          {nav.map((item) => {
+            const here = page === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-current={here ? "page" : undefined}
+                onClick={() => go(item.key)}
+                className={`group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors ${
+                  here ? "bg-[#e8f6fc] font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <item.icon size={17} aria-hidden="true" className={here ? "text-[#1784b5]" : "text-slate-400 group-hover:text-slate-600"} />
+                <span className="flex-1 truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="mt-auto flex items-start gap-2 border-t border-slate-200/80 px-4 py-3 text-[11.5px] leading-snug text-slate-500">
+          <ShieldCheck size={14} aria-hidden="true" className="mt-px shrink-0 text-slate-400" />
+          Platform team only. No company's people or data are shown here.
+        </div>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-white px-3 md:border-b md:border-slate-200/80 md:px-4">
+          <div className="flex items-center gap-2 md:hidden">
+            <img src="/brand/bishnoi-one-mark.png" alt="" className="size-7 object-contain" />
+            <span className="text-[15px] font-semibold tracking-tight text-slate-900">Control panel</span>
+          </div>
+          <div className="ml-auto">{me.data?.me && <AccountMenu me={me.data.me} />}</div>
+        </header>
+        <div className="border-b border-slate-200/80 px-3 pb-2 md:hidden">
+          <Tabs value={page} onChange={go} tabs={nav.map(({ key, label }) => ({ key, label }))} />
+        </div>
+        <main className="min-w-0 flex-1 bg-white px-4 pt-4 pb-16 md:px-8 md:pt-6 md:pb-10">
+          {me.isPending ? (
+            <div className="h-40 animate-pulse rounded-2xl bg-slate-50" />
+          ) : me.isError ? (
+            <Problem message="The control panel can't be reached. Try again in a minute." />
+          ) : page === "activity" ? (
+            <Activity />
+          ) : (
+            <Companies onActivity={() => go("activity")} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
 
-function SignOut({ me }: { me: PanelMe }) {
+/** The account in the top bar, as in the apps: the initials, and a menu with who is signed in and Sign out. */
+function AccountMenu({ me }: { me: PanelMe }) {
   const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const signOut = async () => {
+    await api("/api/control/logout", { body: {} }).catch(() => undefined);
+    client.setQueryData(ME_KEY, { me: null, setup: false });
+    client.removeQueries({ queryKey: COMPANIES_KEY });
+    client.removeQueries({ queryKey: EVENTS_KEY });
+  };
   return (
-    <div className="flex items-center gap-2 text-sm text-slate-600">
-      <span className="hidden sm:inline">
-        {me.name} <span className="text-slate-400">({me.loginId})</span>
-      </span>
-      <Button
-        small
-        onClick={async () => {
-          await api("/api/control/logout", { body: {} }).catch(() => undefined);
-          client.setQueryData(ME_KEY, { me: null, setup: false });
-          client.removeQueries({ queryKey: COMPANIES_KEY });
-        }}
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${me.name}, platform administrator`}
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-10 items-center gap-2 rounded-lg px-1.5 hover:bg-head"
       >
-        <LogOut size={15} /> Sign out
-      </Button>
+        <span className={`grid size-8 place-items-center rounded-full text-[12px] font-semibold ${avatarSolid(me.name)}`}>{initials(me.name)}</span>
+        <span className="hidden text-left leading-tight sm:block">
+          <span className="block text-[13px] font-medium text-slate-900">{me.name}</span>
+          <span className="block text-[11px] text-slate-500">Platform administrator</span>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" className="hidden text-slate-400 sm:block" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-1 text-[13px] shadow-lg">
+          <div className="px-3 py-2.5">
+            <div className="font-semibold text-slate-900">{me.name}</div>
+            <div className="text-xs text-slate-500">Login ID {me.loginId}</div>
+          </div>
+          <div className="my-1 h-px bg-slate-100" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void signOut()}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <LogOut size={16} aria-hidden="true" /> Sign out
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -389,109 +480,231 @@ function Setup() {
   );
 }
 
-function Companies() {
+type View = "all" | "working" | "paused" | "down";
+
+const stateOf = (one: Company): Exclude<View, "all"> => (one.pausedAt ? "paused" : one.running ? "working" : "down");
+
+/** The companies as the apps show a list (4 Dec 2026, as Admin > Accounts): views with counts, a
+ *  search, one table, each row's actions behind its ⋯. */
+function Companies({ onActivity }: { onActivity: () => void }) {
   const companies = useQuery({ queryKey: COMPANIES_KEY, queryFn: () => api<{ companies: Company[] }>("/api/control/companies") });
-  const events = useQuery({ queryKey: EVENTS_KEY, queryFn: () => api<{ events: Event[] }>("/api/control/events") });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
   const [pausing, setPausing] = useState<Company | null>(null);
   const [resetting, setResetting] = useState<Company | null>(null);
-  const [given, setGiven] = useState<{ title: string; rows: [string, string][]; note: string } | null>(null);
+  const [given, setGiven] = useState<ShownProps | null>(null);
+  const [view, setView] = useState<View>("all");
+  const [q, setQ] = useState("");
+  const refresh = useRefresh();
+  const resume = useAction();
   const all = companies.data?.companies ?? [];
+  const counts = { working: 0, paused: 0, down: 0 };
+  for (const one of all) counts[stateOf(one)] += 1;
+  const term = q.trim().toLowerCase();
+  const shown = all.filter(
+    (one) =>
+      (view === "all" || stateOf(one) === view) &&
+      (!term || [one.name, one.code, one.orgId, one.loginId ?? ""].some((text) => text.toLowerCase().includes(term))),
+  );
+  const tabs: { key: View; label: string; count: number }[] = [
+    { key: "all", label: "All", count: all.length },
+    { key: "working", label: "Working", count: counts.working },
+    { key: "paused", label: "Paused", count: counts.paused },
+    ...(counts.down ? [{ key: "down" as const, label: "Can't be reached", count: counts.down }] : []),
+  ];
 
   return (
-    <>
+    <div>
       <PageHead
         title="Companies"
-        sub="Each company's people, stock, orders and money are in a database of its own."
+        sub="Each company has its own database: its own people, stock, orders and money."
         actions={
           <Button variant="primary" onClick={() => setAdding(true)}>
-            <Plus size={16} /> Add a company
+            <Plus size={16} aria-hidden="true" /> Add company
           </Button>
         }
-      />
-      {companies.isError && <Problem message="The companies didn't load. Try again." />}
-      <div className="flex flex-col gap-3">
-        {all.map((one) => (
-          <Card key={one.orgId} className="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand">
-                  <Building2 size={18} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900">{one.name}</span>
-                    <Pill>{one.code}</Pill>
-                    {one.pausedAt ? <Pill tone="warn">Paused</Pill> : one.running ? <Pill tone="good">Working</Pill> : <Pill tone="bad">Can't be reached</Pill>}
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-slate-600">
-                    <span>
-                      Org ID <span className="font-mono font-semibold text-slate-900">{one.orgId}</span>
-                    </span>
-                    {one.loginId && (
-                      <span>
-                        Login ID <span className="font-semibold text-slate-900">{one.loginId}</span>
-                      </span>
-                    )}
-                    {one.people !== null && <span>{one.people} people</span>}
-                    <span>Added {when(one.createdAt)}</span>
-                  </div>
-                  {one.pausedAt && (
-                    <div className="mt-1 text-[13px] text-amber-700">
-                      Paused {when(one.pausedAt)}
-                      {one.pausedReason ? `: ${one.pausedReason}` : ""}
-                    </div>
-                  )}
-                  {one.problem && <div className="mt-1 text-[13px] text-bad">{one.problem}</div>}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                <Button small onClick={() => setEditing(one)}>
-                  <Pencil size={14} /> Change
-                </Button>
-                {one.loginId && (
-                  <Button small onClick={() => setResetting(one)}>
-                    <KeyRound size={14} /> New one-time password
-                  </Button>
-                )}
-                {/* Every company the same, 2MG too (Aryan, 26 Nov: "2MG is normal like the others"). */}
-                {one.pausedAt ? (
-                  <ResumeButton company={one} />
-                ) : (
-                  <Button small variant="danger" onClick={() => setPausing(one)}>
-                    <Pause size={14} /> Pause
-                  </Button>
-                )}
-              </div>
-            </div>
-          </Card>
-        ))}
-        {companies.isPending && <div className="h-24 animate-pulse rounded-2xl bg-white" />}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs value={view} onChange={setView} tabs={tabs} />
+          <label className="relative w-full sm:w-auto">
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+            <input
+              aria-label="Search companies"
+              type="search"
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Search companies"
+              className="field h-9 w-full pl-9 sm:w-80"
+            />
+          </label>
+        </div>
+      </PageHead>
+      <Problem message={companies.isError ? "The companies didn't load. Try again." : resume.problem?.message} />
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th scope="col" className="px-4 py-3">Company</th>
+                <th scope="col" className="px-4 py-3">Org ID</th>
+                <th scope="col" className="px-4 py-3">Admin login</th>
+                <th scope="col" className="px-4 py-3 text-right">People</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Added</th>
+                <th scope="col" className="w-14 px-4 py-3">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {companies.isPending &&
+                [0, 1].map((n) => (
+                  <tr key={n} className="border-t border-slate-100">
+                    <td colSpan={7} className="px-4 py-3">
+                      <div className="h-9 animate-pulse rounded-lg bg-slate-100" />
+                    </td>
+                  </tr>
+                ))}
+              {companies.data && shown.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    {term ? `No company matches "${q.trim()}".` : all.length === 0 ? "No companies yet. Add the first one." : "No companies in this view."}
+                  </td>
+                </tr>
+              )}
+              {shown.map((one) => {
+                const state = stateOf(one);
+                return (
+                  <tr key={one.orgId} className="border-t border-slate-100 align-top hover:bg-slate-50/60">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand">
+                          <Building2 size={17} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">{one.name}</div>
+                          <div className="text-xs text-slate-500">Code {one.code}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-800 tabular-nums">{one.orgId}</td>
+                    <td className="px-4 py-3 text-slate-800">{one.loginId ?? <span className="text-slate-400">None yet</span>}</td>
+                    <td className="px-4 py-3 text-right text-slate-800 tabular-nums">
+                      {one.people ?? <span className="text-slate-400">–</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      {state === "paused" ? (
+                        <Status tone="warn">Paused</Status>
+                      ) : state === "working" ? (
+                        <Status tone="good">Working</Status>
+                      ) : (
+                        <Status tone="bad">Can't be reached</Status>
+                      )}
+                      {one.pausedAt && (
+                        <div className="mt-1 max-w-56 text-xs text-slate-500">
+                          Since {timeLabel(one.pausedAt)}
+                          {one.pausedReason ? `: ${one.pausedReason}` : ""}
+                        </div>
+                      )}
+                      {one.problem && <div className="mt-1 max-w-56 text-xs text-bad">{one.problem}</div>}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">{timeLabel(one.createdAt)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <RowMenu
+                        label={`Actions for ${one.name}`}
+                        items={[
+                          { icon: Pencil, label: "Edit details", hint: "Name, code and admin login", onSelect: () => setEditing(one) },
+                          one.loginId
+                            ? { icon: KeyRound, label: "Reset admin password", hint: "A new one-time password, shown once", onSelect: () => setResetting(one) }
+                            : null,
+                          // Every company the same, 2MG too (Aryan, 26 Nov: "2MG is normal like the others").
+                          one.pausedAt
+                            ? {
+                                icon: Play,
+                                label: "Resume company",
+                                hint: "Its people can sign in again",
+                                disabled: resume.busy,
+                                onSelect: () =>
+                                  void resume.run(async () => {
+                                    await api(`/api/control/companies/${one.orgId}/resume`, { body: {} });
+                                    refresh();
+                                  }),
+                              }
+                            : { icon: Pause, label: "Pause company", hint: "Nobody can sign in; nothing is deleted", danger: true, onSelect: () => setPausing(one) },
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
+      <p className="mt-3 text-xs text-slate-500">
+        <ShieldCheck size={14} aria-hidden="true" className="mr-1.5 inline align-[-3px]" />
+        Every change on this page is recorded under your name.{" "}
+        <button type="button" onClick={onActivity} className="font-medium text-brand-dark hover:underline">
+          See the activity
+        </button>
+      </p>
 
-      <h2 className="mt-8 mb-2 text-sm font-semibold text-slate-700">What was done here</h2>
-      <Card className="divide-y divide-slate-100">
-        {(events.data?.events ?? []).slice(0, 30).map((one) => (
-          <div key={one.id} className="flex flex-wrap justify-between gap-2 px-4 py-2.5 text-[13px]">
-            <span className="text-slate-800">
-              {WHAT[one.what] ?? one.what}
-              {one.company ? `: ${one.company}` : ""}
-            </span>
-            <span className="text-slate-500">
-              {one.by ?? "The server"} · {when(one.at)}
-            </span>
-          </div>
-        ))}
-        {events.data && events.data.events.length === 0 && <div className="px-4 py-3 text-[13px] text-slate-500">Nothing yet.</div>}
-      </Card>
-
-      {adding && <AddCompany companies={all} onClose={() => setAdding(false)} onDone={(shown) => { setAdding(false); setGiven(shown); }} />}
+      {adding && <AddCompany companies={all} onClose={() => setAdding(false)} onDone={(made) => { setAdding(false); setGiven(made); }} />}
       {editing && <EditCompany company={editing} onClose={() => setEditing(null)} />}
       {pausing && <PauseCompany company={pausing} onClose={() => setPausing(null)} />}
-      {resetting && <NewAdminPassword company={resetting} onClose={() => setResetting(null)} onDone={(shown) => { setResetting(null); setGiven(shown); }} />}
+      {resetting && <NewAdminPassword company={resetting} onClose={() => setResetting(null)} onDone={(made) => { setResetting(null); setGiven(made); }} />}
       {given && <Shown {...given} onClose={() => setGiven(null)} />}
-    </>
+    </div>
+  );
+}
+
+/** Every sign-in and change on the control panel, newest first. */
+function Activity() {
+  const events = useQuery({ queryKey: EVENTS_KEY, queryFn: () => api<{ events: Event[] }>("/api/control/events") });
+  const list = events.data?.events ?? [];
+  return (
+    <div>
+      <PageHead title="Activity" sub="Every sign-in and change on the control panel, newest first. Nothing here can be edited or deleted." />
+      <Problem message={events.isError ? "The activity didn't load. Try again." : null} />
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th scope="col" className="px-4 py-3">What</th>
+                <th scope="col" className="px-4 py-3">Company</th>
+                <th scope="col" className="px-4 py-3">By</th>
+                <th scope="col" className="px-4 py-3">When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.isPending && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-3">
+                    <div className="h-9 animate-pulse rounded-lg bg-slate-100" />
+                  </td>
+                </tr>
+              )}
+              {events.data && list.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
+                    Nothing yet.
+                  </td>
+                </tr>
+              )}
+              {list.map((one) => (
+                <tr key={one.id} className="border-t border-slate-100 hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-medium text-slate-900">{WHAT[one.what] ?? one.what}</td>
+                  <td className="px-4 py-3 text-slate-700">{one.company ?? <span className="text-slate-400">–</span>}</td>
+                  <td className="px-4 py-3 text-slate-700">{one.by ?? "The server"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-slate-700">{when(one.at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -666,23 +879,6 @@ function PauseCompany({ company, onClose }: { company: Company; onClose: () => v
         </div>
       </form>
     </Dialog>
-  );
-}
-
-function ResumeButton({ company }: { company: Company }) {
-  const refresh = useRefresh();
-  const action = useAction();
-  return (
-    <Button
-      small
-      disabled={action.busy}
-      onClick={() => action.run(async () => {
-        await api(`/api/control/companies/${company.orgId}/resume`, { body: {} });
-        refresh();
-      })}
-    >
-      <Play size={14} /> Resume
-    </Button>
   );
 }
 

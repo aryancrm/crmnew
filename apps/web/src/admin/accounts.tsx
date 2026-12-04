@@ -265,11 +265,11 @@ export function AdminAccountsPage() {
   );
 }
 
-type MenuItem = { icon: LucideIcon; label: string; hint?: string; danger?: boolean; disabled?: boolean; onSelect: () => void };
+export type MenuItem = { icon: LucideIcon; label: string; hint?: string; danger?: boolean; disabled?: boolean; onSelect: () => void };
 
 /** A row's actions behind one "⋯" button. The list is placed on the page itself (fixed), so the
  *  table's scrolling box never cuts it off; it closes on a choice, a click outside, Esc or a scroll. */
-function RowMenu({ label, items }: { label: string; items: (MenuItem | null)[] }) {
+export function RowMenu({ label, items }: { label: string; items: (MenuItem | null)[] }) {
   const [at, setAt] = useState<{ top: number; right: number; up: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);

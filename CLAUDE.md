@@ -29,6 +29,7 @@ pnpm install
 pnpm --filter @2mg/api test        # vitest, embedded Postgres in memory
 pnpm --filter @2mg/api dev         # API on :4100 (PGlite in .data/pg unless DATABASE_URL is set)
 pnpm --filter @2mg/web dev         # web on :5180
+npm run all                         # database (if DEV_PGDATA is set in apps/api/.env), API and web in one window
 ```
 
 Local: `.claude/launch.json` (`crmnew-api`, `crmnew-web`). Since 17 Nov the local database holds
