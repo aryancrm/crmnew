@@ -26,16 +26,19 @@ export const CHANNELS: [code: string, name: string, division: string | null][] =
 export async function seedDemo(db: Database, password: string): Promise<boolean> {
   const [counted] = await rows<{ count: number }>(
     db,
-    sql`select count(*)::int as count from person`,
+    // A new company already has its first System admin (first-admin.ts): it isn't a demo person.
+    sql`select count(*)::int as count from person where role <> 'admin'`,
   );
   if ((counted?.count ?? 0) > 0) return false;
 
   const hash = await hashPassword(password);
   await db.transaction(async (tx) => {
-    const channels = await tx
+    // A new company's setup may have made the channels already: those are kept, the rest added.
+    await tx
       .insert(channel)
       .values(CHANNELS.map(([code, name, division], sort) => ({ code, name, sort, division })))
-      .returning();
+      .onConflictDoNothing();
+    const channels = await tx.select().from(channel);
     const idOf = (code: string) => channels.find((row) => row.code === code)?.id ?? null;
 
     const [pasay] = await tx

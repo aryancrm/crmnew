@@ -100,30 +100,7 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   if (start.home && process.env.SEED_DEMO === "1") {
     const password = process.env.SEED_PASSWORD;
     if (!password) throw new Error("SEED_DEMO=1 needs SEED_PASSWORD (the demo people's password).");
-    if (await seedDemo(db, password)) say("database: demo people made");
-    if (await seedDemoInventory(db)) say("database: demo stock made");
-    if (await seedDemoCustomers(db)) say("database: demo customers made");
-    if (await seedDemoOrders(db)) say("database: demo orders made");
-    if (await seedDemoFinance(db)) say("database: demo invoices and payments made");
-    if (await seedDemoDispatch(db)) say("database: demo deliveries made");
-    if (await seedDemoPast(db)) say("database: demo history from Zoho made");
-    if (await seedDemoOnline(db)) say("database: demo enquiries made");
-    if (await seedDemoTeam(db, password)) say("database: more demo MedReps and their orders made");
-    if (await seedPapRep(db, password)) say("database: a demo PAP MedRep made");
-    if (await seedRxTeam(db, password)) say("database: the Prescription channel's demo people made");
-    if (await seedB2cTeam(db, password)) say("database: the B2C channel's demo people made");
-    if (await seedB2bTeam(db, password)) say("database: B2B Telesales' demo people made");
-    if (await seedClidp(db, password)) say("database: CLIDP's demo made");
-    if (await seedBidding(db, password)) say("database: Government Bidding's demo made");
-    if (await seedFound(db)) say("database: the tender finder's demo notices made");
-    if (await seedModernTrade(db, password)) say("database: Modern Trade's demo made");
-    if (await seedOfficeStaff(db, password)) say("database: Digital Marketing's and IT's demo people made");
-    if (await seedRegulatory(db, password)) say("database: In-licensing & Regulatory's demo made");
-    if (await seedHospitalBoxes(db, password)) say("database: the Hospital Division's anesthesia telesales and government account made");
-    if (await seedDemoAttendance(db)) say("database: two weeks of demo attendance made");
-    // Older demo databases had invoices dated before their orders: put them right once.
-    const aligned = await alignDemoMoneyDates(db);
-    if (aligned) say(`database: ${aligned} demo invoices dated after their orders`);
+    await seedDemoCompany(db, password, say);
   }
 
   // The tree writes each person's role, boss and area; a cover that ended yesterday stops today.
@@ -167,3 +144,33 @@ export async function ownDetailsIfSeeded(db: Database): Promise<boolean> {
   return true;
 }
 
+
+/** A whole demo company (SEED_DEMO, and a practice company made by scripts/simulate-company.ts):
+ *  its people, stock, customers, orders, money, deliveries, history, enquiries, every channel's
+ *  team and two weeks of attendance. Each part runs once. */
+export async function seedDemoCompany(db: Database, password: string, say: (line: string) => void): Promise<void> {
+  if (await seedDemo(db, password)) say("database: demo people made");
+  if (await seedDemoInventory(db)) say("database: demo stock made");
+  if (await seedDemoCustomers(db)) say("database: demo customers made");
+  if (await seedDemoOrders(db)) say("database: demo orders made");
+  if (await seedDemoFinance(db)) say("database: demo invoices and payments made");
+  if (await seedDemoDispatch(db)) say("database: demo deliveries made");
+  if (await seedDemoPast(db)) say("database: demo history from Zoho made");
+  if (await seedDemoOnline(db)) say("database: demo enquiries made");
+  if (await seedDemoTeam(db, password)) say("database: more demo MedReps and their orders made");
+  if (await seedPapRep(db, password)) say("database: a demo PAP MedRep made");
+  if (await seedRxTeam(db, password)) say("database: the Prescription channel's demo people made");
+  if (await seedB2cTeam(db, password)) say("database: the B2C channel's demo people made");
+  if (await seedB2bTeam(db, password)) say("database: B2B Telesales' demo people made");
+  if (await seedClidp(db, password)) say("database: CLIDP's demo made");
+  if (await seedBidding(db, password)) say("database: Government Bidding's demo made");
+  if (await seedFound(db)) say("database: the tender finder's demo notices made");
+  if (await seedModernTrade(db, password)) say("database: Modern Trade's demo made");
+  if (await seedOfficeStaff(db, password)) say("database: Digital Marketing's and IT's demo people made");
+  if (await seedRegulatory(db, password)) say("database: In-licensing & Regulatory's demo made");
+  if (await seedHospitalBoxes(db, password)) say("database: the Hospital Division's anesthesia telesales and government account made");
+  if (await seedDemoAttendance(db)) say("database: two weeks of demo attendance made");
+  // Older demo databases had invoices dated before their orders: put them right once.
+  const aligned = await alignDemoMoneyDates(db);
+  if (aligned) say(`database: ${aligned} demo invoices dated after their orders`);
+}
