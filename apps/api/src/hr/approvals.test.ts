@@ -8,7 +8,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { Me, PayApprovals, PeopleOverview } from "../types";
+import type { HrDesk, HrPeople, Me, PayApprovals, PeopleOverview } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -65,6 +65,21 @@ describe("a salary change", () => {
     // The same amount as on record asks nothing.
     const same = await send("helen", `/api/hr/people/${ids.daniel}`, { salary: before }, "PATCH");
     expect(await same.json()).toMatchObject({ payWaiting: false });
+  });
+});
+
+describe("HR's dashboard (4 Dec)", () => {
+  it("is HR's alone, and its figures match the pages they open", async () => {
+    const desk = await read<HrDesk>("helen", "/api/hr/desk");
+    const overview = await read<PeopleOverview>("helen", "/api/hr/overview");
+    const people = await read<HrPeople>("helen", "/api/hr/people");
+    expect(desk.people.working).toBe(people.counts.active);
+    expect(desk.people.vacant).toBe(overview.vacant);
+    expect(desk.people.joining).toBe(people.counts.joining);
+    expect(desk.people.detailsMissing).toBe(people.counts.missing);
+    expect(desk.day).toEqual(overview.today);
+    expect(desk.comingUp.starters.length).toBeLessThanOrEqual(people.counts.joining);
+    for (const who of ["naresh", "admin", "ryan"]) expect((await get(who, "/api/hr/desk")).status).toBe(403);
   });
 });
 

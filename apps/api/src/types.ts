@@ -9265,6 +9265,25 @@ export type PayApprovals = {
   can: { decide: boolean; withdraw: boolean };
 };
 
+/** HR's dashboard, its Home (hr/desk.ts, 4 Dec 2026): each figure opens the HR page behind it. */
+export type HrDesk = {
+  today: string;
+  people: { working: number; joining: number; detailsMissing: number; vacant: number; joinedThisMonth: number; leftThisMonth: number };
+  day: { in: number; onLeave: number };
+  /** Waiting for HR itself (leave, forms, fixes routed to HR), sign-ups, and HR's asks at the CEO. */
+  waiting: { leave: number; forms: number; fixes: number; signUps: number; payChanges: number; payrollAtCeo: number };
+  payroll: {
+    current: { key: string; label: string; status: PayPeriod["status"]; payDay: string; people: number | null; net: number | null } | null;
+    toRelease: { key: string; label: string; payDay: string } | null;
+    last: PeopleOverview["payroll"][number] | null;
+  };
+  comingUp: {
+    starters: { personId: number; name: string; position: string | null; on: string }[];
+    holidays: { day: string; name: string; kind: "regular" | "special" }[];
+    leave: { id: number; personId: number; name: string; kind: LeaveKind; from: string; to: string }[];
+  };
+};
+
 /** The CEO's People overview (hr/overview.ts, 1 Dec): read only; the CEO and the Admin not counted. */
 export type PeopleOverview = {
   headcount: number;

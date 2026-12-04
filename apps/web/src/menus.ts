@@ -1755,38 +1755,75 @@ function ownDesk(me: Me): Space {
         ],
       };
     case "hr":
-      // HR's Home is People: everyone's record, new joiners, who left.
+      // HR's Home is its dashboard (4 Dec 2026); People is the first page of its menu.
       return {
-        ...desk([
-          { ...home, label: "People", icon: Users },
-          { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
-          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
-          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+        // HR's menu in groups (4 Dec 2026), as Finance's: its dashboard first, then people, time,
+        // pay, the organisation, and papers.
+        key: "desk",
+        label: seatWords(me).desk,
+        tone: "bg-brand text-white",
+        // A phone's bottom bar: HR's daily pages.
+        tabs: [
+          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/hr/people", label: "People", icon: Users },
+          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
+          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
-          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
-          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
-          { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
-          { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
-          { to: "/hr/positions", label: "Positions", icon: Briefcase },
-          // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
-          { to: "/people", label: "Org chart", icon: Network },
-          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
-          { to: "/hr/channels", label: "Channels", icon: Radio },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
-          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          { to: "/hr/schedules", label: "Schedules", icon: Timer },
-          { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
-          // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
-          folder("Documents & reports", FileText, [
-            { to: "/hr/documents", label: "Documents", icon: FileText },
-            { to: "/hr/reports", label: "Reports", icon: BarChart3 },
-            { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
-          ]),
-        ]),
+        ],
+        groups: [
+          { items: [{ ...home, label: "Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          {
+            title: "People",
+            items: [
+              { to: "/hr/people", label: "People", icon: Users },
+              { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+              // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+              { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
+            ],
+          },
+          {
+            title: "Time & leave",
+            items: [
+              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
+              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+              { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
+              { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
+              { to: "/hr/schedules", label: "Schedules", icon: Timer },
+              { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+            ],
+          },
+          {
+            title: "Pay",
+            items: [
+              { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+              // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+              { to: "/approvals", label: "Approvals", icon: BadgeCheck },
+            ],
+          },
+          {
+            title: "Organisation",
+            items: [
+              // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
+              { to: "/people", label: "Org chart", icon: Network },
+              { to: "/hr/positions", label: "Positions", icon: Briefcase },
+              // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+              { to: "/hr/channels", label: "Channels", icon: Radio },
+              { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+              // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+              { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
+              { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+            ],
+          },
+          {
+            // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
+            title: "Documents & reports",
+            items: [
+              { to: "/hr/documents", label: "Documents", icon: FileText },
+              { to: "/hr/reports", label: "Reports", icon: BarChart3 },
+              { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
+            ],
+          },
+        ],
         icon: Users,
       };
     case "staff":
