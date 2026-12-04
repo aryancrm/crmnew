@@ -6,7 +6,7 @@ import "@fontsource-variable/inter";
 import type { Me, SignInAnswer } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Eye, EyeOff, LoaderCircle } from "lucide-react";
-import { type FormEvent, lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
@@ -21,9 +21,6 @@ import { DepartmentCollage } from "../portal/department-collage";
 import { DepartmentMark } from "../portal/department-side";
 import { rememberWorkspace, type Workspace, WORKSPACES, workspaceOf } from "../workspaces";
 
-// The exported home page's sections, under the current page for now (local only, before the redesign).
-const HomeExport = lazy(() => import("../home-export"));
-const HomeTop = lazy(() => import("../home-export").then((module) => ({ default: module.HomeTop })));
 
 /** The sign-in: the departments, then the one picked (Aryan, 21 Nov: no other way in; the old
  *  "Log in with ID and password" page is gone, so every session is opened for a department). */
@@ -62,6 +59,8 @@ function Launcher() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: on the department changing only
   }, [picked?.key]);
 
+  // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
+  if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
   if (me.data && !adding) {
     const back = returnTo(me.data.id, from);
     return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
@@ -154,24 +153,13 @@ function Launcher() {
             </div>
           </section>
         </div>
-      ) : (
-        <>
-          {/* The first screen is the home page's navbar and hero (home-export, Aryan 23 Nov). */}
-          <Suspense fallback={<div className="min-h-dvh bg-white" />}>
-            <HomeTop />
-          </Suspense>
-
-          <Suspense fallback={null}>
-            <HomeExport />
-          </Suspense>
-        </>
-      )}
+      ) : null}
     </main>
   );
 }
 
-/** The sign-in's address: the launcher, or one department's page. */
-const loginPath = (key?: string | null) => (key ? `/login/${key}` : "/login");
+/** A desk's sign-in page, or the home page (the root since 5 Dec 2026). */
+const loginPath = (key?: string | null) => (key ? `/login/${key}` : "/");
 
 /** The logo, on the portal and on a department's page, goes home (Jakob); 44px to press (Fitts). */
 const HOME_LINK =

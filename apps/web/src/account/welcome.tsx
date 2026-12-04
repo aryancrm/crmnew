@@ -9,6 +9,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { ME } from "../auth";
 import { useAction } from "../ui";
+import { signInPath } from "../workspaces";
 import { Alert, Heading, MAIN_BUTTON, PublicPage, TextField } from "./public-page";
 
 /** The company a link of another company than the first names (`?org=`, its Org ID). */
@@ -84,7 +85,7 @@ export function Welcome() {
     await queries.cancelQueries();
     queries.setQueryData(ME, null);
     queries.removeQueries({ predicate: (query) => query.queryKey[0] !== ME[0] });
-    navigate(info?.department ? `/login/${info.department}` : "/login", { replace: true, state: { loginId: info?.email } });
+    navigate(signInPath(info?.department), { replace: true, state: { loginId: info?.email } });
   }
 
   return (
@@ -95,7 +96,7 @@ export function Welcome() {
           <div className="mt-3">
             <Alert message={dead} />
           </div>
-          <Link to="/login" className={`${MAIN_BUTTON} mt-6`}>
+          <Link to="/signin" className={`${MAIN_BUTTON} mt-6`}>
             Go to sign in
           </Link>
         </>

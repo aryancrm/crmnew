@@ -59,6 +59,11 @@ export const ALL_SYSTEMS: Workspace[] = [...WORKSPACES, ...SOON_SYSTEMS];
 export const workspaceOf = (me: Pick<Me, "role">): Workspace =>
   WORKSPACES.find((one) => one.roles.includes(me.role)) ?? { key: "company", label: "Company", about: "", roles: [] };
 
+/** The desks with a shared screen (Management, Finance, Dispatch): their own sign-in page keeps the
+ *  desk's common password. Everyone else signs in at /signin (5 Dec 2026). */
+export const DESK_SIGN_INS: readonly string[] = ["management", "finance", "dispatch"];
+export const signInPath = (key?: string | null): string => (key && DESK_SIGN_INS.includes(key) ? `/login/${key}` : "/signin");
+
 const LAST = "crm:workspace";
 export const lastWorkspace = (): string | null => {
   try {

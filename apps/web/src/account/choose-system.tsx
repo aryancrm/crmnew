@@ -25,7 +25,7 @@ export function ChooseSystem() {
       {/* The photo (public/signinimage.png, Aryan 25 Nov), pinned to the top; the logo above, the
           words small at the bottom (Aryan, 25 Nov). */}
       <aside className="relative order-2 flex min-h-[640px] flex-col justify-between gap-6 overflow-hidden bg-[#ff5a00] bg-[url('/signinimage.png')] bg-cover bg-top p-[clamp(1.5rem,3.5vw,3rem)] text-white lg:order-1 lg:min-h-0 lg:w-[45%]">
-        <Link to="/login" aria-label="Bishnoi One, home" className="flex min-h-11 w-fit items-center rounded-lg">
+        <Link to="/" aria-label="Bishnoi One, home" className="flex min-h-11 w-fit items-center rounded-lg">
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-10 brightness-0 invert" />
         </Link>
         <div className="max-w-md">
@@ -41,7 +41,7 @@ export function ChooseSystem() {
       </aside>
 
       <section aria-label="Sign in" className="order-1 flex flex-1 flex-col px-6 py-5 lg:order-2 lg:overflow-y-auto lg:px-12 lg:py-8">
-        <Link to="/login" className="flex min-h-11 w-fit items-center gap-2.5 rounded-lg hover:text-[#c2410c] lg:hidden">
+        <Link to="/" className="flex min-h-11 w-fit items-center gap-2.5 rounded-lg hover:text-[#c2410c] lg:hidden">
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-7" />
           <span className="text-[17px] font-semibold tracking-[-0.03em]">Bishnoi One</span>
         </Link>
@@ -55,7 +55,13 @@ export function ChooseSystem() {
               </Link>
             </div>
           )}
-          <SignIn workspace={null} from={from} pickerSlot={null} adding={adding} />
+          <SignIn
+            workspace={null}
+            from={from}
+            loginId={(location.state as { loginId?: string } | null)?.loginId}
+            pickerSlot={null}
+            adding={adding}
+          />
         </div>
       </section>
     </main>

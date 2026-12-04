@@ -7,7 +7,7 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { heroLogo } from "../portal/hero-logos";
-import { type Workspace, WORKSPACES } from "../workspaces";
+import { signInPath, type Workspace, WORKSPACES } from "../workspaces";
 import { OrderLineDemo } from "./order-line-demo";
 import { Icon } from "./HomePage.jsx";
 import "./hero-split.css";
@@ -71,7 +71,7 @@ export function HeroSplit() {
             <ul aria-labelledby="featured-apps">
               {APPS.map((one) => (
                 <li key={one.key}>
-                  <Link className="hero-split__app" to={`/login/${one.key}`} title={one.about}>
+                  <Link className="hero-split__app" to={signInPath(one.key)} title={one.about}>
                     <img src={heroLogo(one.key)} alt="" width={44} height={44} decoding="async" />
                     <span>{one.label}</span>
                   </Link>

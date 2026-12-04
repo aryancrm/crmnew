@@ -45,6 +45,7 @@ import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
+import { PublicHome } from "./account/public-home";
 import { SignedOut } from "./account/signed-out";
 import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
@@ -167,7 +168,8 @@ export function Shell() {
         </div>
       </Centered>
     );
-  if (!me.data) return <SignedOut />;
+  // Nobody signed in: the home page at the root (5 Dec 2026), the sign-in anywhere else.
+  if (!me.data) return location.pathname === "/" ? <PublicHome /> : <SignedOut />;
   if (me.data.mustChangePassword)
     return location.pathname === "/password" ? (
       <div className="flex min-h-dvh items-center bg-ground p-6">

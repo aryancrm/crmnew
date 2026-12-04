@@ -300,7 +300,7 @@ function Gate({ children }: { children: ReactNode }) {
           </ul>
         </div>
         <a
-          href="/login"
+          href="/"
           className="hidden min-h-11 items-center gap-1.5 self-start text-[13px] text-[#aab2c0] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f36b21] lg:inline-flex"
         >
           Looking for your company's sign-in? <span className="font-semibold text-white">Go there</span>
@@ -463,7 +463,7 @@ function SignIn() {
       <p className="mt-5 border-t border-[#eceef3] pt-3 text-[12.5px] text-[#5b6472]">
         Forgot your password? Ask a Super Admin for a one-time password.
       </p>
-      <a href="/login" className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c] lg:hidden">
+      <a href="/" className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c] lg:hidden">
         Company sign-in <ArrowRight className="size-3.5" aria-hidden="true" />
       </a>
     </>
