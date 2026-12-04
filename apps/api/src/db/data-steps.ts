@@ -9,6 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
+import { applyBiddingSheet } from "../org/bidding-sheet";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
@@ -93,6 +94,13 @@ export const DATA_STEPS: DataStep[] = [
     // Hazel; a hospital already on the list here is left as it is.
     name: "2026-12-03 assigned-persons 1-25",
     run: (db, say) => loadAssignedList(db, ASSIGNED_LIST_1, say),
+  },
+  {
+    // Government Bidding's positions, employee IDs and department from HR's sheet (Aryan, 4 Dec:
+    // "Ms. Aljean is not Sales Admin. She is Sales Admin Assistant"): titles only, the seats' work
+    // stays (org/bidding-sheet.ts).
+    name: "2026-12-04 bidding-positions",
+    run: (db, say) => db.transaction((tx) => applyBiddingSheet(tx, say)),
   },
 ];
 
