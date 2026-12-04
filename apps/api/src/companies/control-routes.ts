@@ -1,6 +1,6 @@
 // Bishnoi One's control panel (/control on the website): the companies on the server, added,
 // changed, paused and resumed, and their Admin given a new one-time password. Only for the people
-// who run Bishnoi One, on logins of its own: a short login ID (no email) and their own password of
+// who run Bishnoi One, on logins of its own: a login ID (any, an email too) and their own password of
 // 8 characters or more (Aryan, 26 Nov 2026: no phone code); five wrong tries lock it for 15 minutes.
 // A panel login is not a login of any company: it never clashes with one, and it opens no
 // company's data.
@@ -33,7 +33,8 @@ export const CONTROL_COOKIE = "bo_control";
 const SESSION_HOURS = 12;
 const TRIES = 5;
 const LOCK_MINUTES = 15;
-const LOGIN_ID = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+// Anything without spaces, an email too (4 Dec 2026); kept in small letters.
+const LOGIN_ID = /^\S{2,120}$/;
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -159,7 +160,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
       c,
       z.object({
         key: z.string().trim().min(1, "Type the setup key from the server's log.").max(100),
-        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit."),
+        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 120 characters, no spaces."),
         name: z.string().trim().min(1, "Type your name.").max(80),
         // Aryan, 26 Nov: "the normal 6 or 8, not 12".
         password: z.string().min(8, "Use at least 8 characters.").max(200),
@@ -194,7 +195,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     const input = await readBody(
       c,
       z.object({
-        loginId: z.string().trim().toLowerCase().min(1, "Type your login ID.").max(40),
+        loginId: z.string().trim().toLowerCase().min(1, "Type your login ID.").max(120),
         password: z.string().min(1, "Type your password.").max(200),
       }),
     );
@@ -363,7 +364,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
   app.post("/api/control/login-id", signedIn, async (c) => {
     const input = await readBody(
       c,
-      z.object({ loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit."), current: z.string().min(1, "Type your password.").max(200) }),
+      z.object({ loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 120 characters, no spaces."), current: z.string().min(1, "Type your password.").max(200) }),
     );
     const id = c.get("controlId");
     const [person] = await rows<PanelPerson>(control, sql`select ${PERSON} from control_person where id = ${id}`);
@@ -418,7 +419,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
       c,
       z.object({
         name: z.string().trim().min(1, "Type their name.").max(80),
-        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit."),
+        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 120 characters, no spaces."),
         role: roleSchema,
       }),
     );
@@ -440,7 +441,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
       c,
       z.object({
         name: z.string().trim().min(1, "Type their name.").max(80).optional(),
-        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 32 small letters, digits, dots or dashes, starting with a letter or digit.").optional(),
+        loginId: z.string().trim().toLowerCase().regex(LOGIN_ID, "2 to 120 characters, no spaces.").optional(),
         role: roleSchema.optional(),
       }),
     );

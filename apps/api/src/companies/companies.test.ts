@@ -421,6 +421,10 @@ describe("the control panel", () => {
     expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "aryan", current: PANEL_PASSWORD } })).status).toBe(200);
     expect(await (await send("/api/control/me", { cookie: panelCookie })).json()).toMatchObject({ me: { loginId: "aryan" } });
     expect((await send("/api/control/login", { body: { loginId: "aryan", password: PANEL_PASSWORD } })).status).toBe(200);
+    // An email works as a login ID too (4 Dec), typed in any case; spaces don't.
+    expect(await codeOf(await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "ai 4", current: PANEL_PASSWORD } }))).toBe("invalid");
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "AI4@GetMeds.ph", current: PANEL_PASSWORD } })).status).toBe(200);
+    expect((await send("/api/control/login", { body: { loginId: "ai4@getmeds.ph", password: PANEL_PASSWORD } })).status).toBe(200);
     expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "1001", current: PANEL_PASSWORD } })).status).toBe(200);
 
     const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };

@@ -423,7 +423,7 @@ function SignIn() {
   const passwordError = action.at("password") ?? action.general(["loginId", "password"]);
   return (
     <>
-      <GateHead title="Sign in to the control panel" sub="Use your control panel login ID, not your company email." />
+      <GateHead title="Sign in to the control panel" sub="Use your control panel login ID." />
       <form onSubmit={submit} className="mt-6 grid gap-3.5" aria-busy={action.busy}>
         <GateField label="Login ID" error={action.at("loginId")}>
           {(props) => (
@@ -504,7 +504,7 @@ function Setup() {
         <GateField label="Your name" error={action.at("name")}>
           {(props) => <input {...props} required disabled={action.busy} className={FIELD} autoComplete="name" value={form.name} onChange={set("name")} />}
         </GateField>
-        <GateField label="Login ID" hint="Short, not an email." error={action.at("loginId")}>
+        <GateField label="Login ID" hint="A short ID or an email." error={action.at("loginId")}>
           {(props) => (
             <input {...props} required disabled={action.busy} className={FIELD} autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.loginId} onChange={set("loginId")} />
           )}
@@ -839,7 +839,7 @@ function ChangeLoginId({ me, onClose }: { me: PanelMe; onClose: () => void }) {
   return (
     <Dialog title="Change my login ID" sub={`You sign in with it from now on, instead of ${me.loginId}. You stay signed in.`} onClose={onClose} busy={action.busy}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field label="New login ID (short, not an email)" error={action.at("loginId")}>
+        <Field label="New login ID (a short ID or an email)" error={action.at("loginId")}>
           {(props) => (
             <input {...props} className="field lowercase" autoComplete="off" spellCheck={false} value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
           )}
@@ -1154,7 +1154,7 @@ function AddMember({ onClose, onDone }: { onClose: () => void; onDone: (shown: S
         <Field label="Name" error={action.at("name")}>
           {(props) => <input {...props} className="field" placeholder="Juan dela Cruz" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
         </Field>
-        <Field label="Login ID (short, not an email)" error={action.at("loginId")}>
+        <Field label="Login ID (a short ID or an email)" error={action.at("loginId")}>
           {(props) => (
             <input {...props} className="field lowercase" placeholder="juan" autoComplete="off" value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
           )}
@@ -1190,7 +1190,7 @@ function EditMember({ member, onClose, onDone }: { member: Member; onClose: () =
         <Field label="Name" error={action.at("name")}>
           {(props) => <input {...props} className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
         </Field>
-        <Field label="Login ID (short, not an email)" error={action.at("loginId")}>
+        <Field label="Login ID (a short ID or an email)" error={action.at("loginId")}>
           {(props) => (
             <input {...props} className="field lowercase" autoComplete="off" spellCheck={false} value={form.loginId} onChange={(e) => setForm({ ...form, loginId: e.target.value })} />
           )}
