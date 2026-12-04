@@ -415,7 +415,7 @@ export const freshJob = (module: Role, lead = false): JobState => ({
 });
 
 /** Add a new person to a team (a new seat), or into an empty seat; or put someone already here in it.
- *  A new person joins on HR's Add employee form with an account the Admin made (docs/PLAN.md 35): HR
+ *  A new person joins on HR's Add employee form, which makes their login (4 Dec 2026; was the Admin's): HR
  *  never makes a login or a password. This dialog makes the seat when there is none, then opens it. */
 export function AddPersonDialog({
   tree,
@@ -503,7 +503,7 @@ export function AddPersonDialog({
       sub={
         seat
           ? `In ${unit.name}, reporting to ${seat.boss ?? "nobody above"}. ${seat.customers} customer${seat.customers === 1 ? "" : "s"} and ${seat.openOrders} open order${seat.openOrders === 1 ? "" : "s"} come with the seat.`
-          : "Their place in the team first; then the Add employee form, with the account the Admin made for them."
+          : "Their place in the team first; then the Add employee form, where their login is made."
       }
       onClose={onClose}
       busy={action.busy}
@@ -564,8 +564,8 @@ export function AddPersonDialog({
           <>
             {seat ? (
               <p className="text-sm text-slate-600">
-                Next: the Add employee form, on this seat. You pick the account the Admin made for them; HR
-                never makes a login or a password.
+                Next: the Add employee form, on this seat. You type the email they sign in with and get a
+                one-time password to hand them.
               </p>
             ) : (
               <Section title="Their job">

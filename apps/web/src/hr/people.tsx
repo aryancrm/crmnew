@@ -19,6 +19,7 @@ import type {
   HrRecordInput,
   HrSchedules,
   JoinerForm,
+  JoinerMade,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOwnCompanyName } from "../companies";
@@ -389,12 +390,10 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
     position: "",
     salary: "",
     allowance: "",
+    loginEmail: "",
     accountId: "",
   });
-  const [added, setAdded] = useState<{
-    personId: number;
-    loginEmail: string | null;
-  } | null>(null);
+  const [added, setAdded] = useState<JoinerMade | null>(null);
   const set = (next: Partial<typeof values>) =>
     setValues((now) => ({ ...now, ...next }));
   const teams = useMemo(() => {
@@ -408,12 +407,13 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
-      const made = await api<{ personId: number; loginEmail: string | null }>(
+      const made = await api<JoinerMade>(
         "/api/hr/joiners",
         {
           body: {
             ...values,
-            accountId: Number(values.accountId) || 0,
+            loginEmail: values.accountId ? null : values.loginEmail.trim() || null,
+            accountId: Number(values.accountId) || null,
             seatId: Number(values.seatId) || 0,
             employeeCode: values.employeeCode || null,
             position: values.position || null,
@@ -432,8 +432,8 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
       <HandOver
         name={values.name}
         loginEmail={added.loginEmail ?? ""}
-        password={null}
-        byAdmin
+        password={added.password}
+        byAdmin={!added.password}
         onClose={onClose}
         onOpen={() => {
           onClose();
@@ -446,7 +446,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
   return (
     <Dialog
       title="Add employee"
-      sub="Their seat, their first day and the login you give them."
+      sub="Who they are, their place and the email they sign in with. Their login is made with it."
       onClose={onClose}
       busy={action.busy}
       wide
@@ -488,7 +488,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             >
               <option value="">
                 {form.data && !form.data.seats.length
-                  ? "No vacant seat: the Admin makes one first"
+                  ? "No vacant seat: add one on the Org chart first"
                   : "Pick a vacant seat"}
               </option>
               {teams.map(([team, seats]) => (
@@ -568,28 +568,40 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             </Label>
           </div>
         </Section>
-        {/* The login is the Admin's (docs/PLAN.md 34): HR gives the joiner an account the Admin made. */}
-        <Section title="Their account">
-          <Label text="Account the Admin made *" error={at("accountId")}>
-            <select
-              value={values.accountId}
-              onChange={(event) => set({ accountId: event.target.value })}
+        {/* Their login is made here (4 Dec 2026): any email, Gmail and the like too. */}
+        <Section title="Their login">
+          <Label text="Email they sign in with *" error={at("loginEmail") ?? at("accountId")}>
+            <input
+              type="email"
+              value={values.accountId ? "" : values.loginEmail}
+              onChange={(event) => set({ loginEmail: event.target.value, accountId: "" })}
+              disabled={Boolean(values.accountId)}
               className={FIELD}
-            >
-              <option value="">
-                {form.data && form.data.accounts.length === 0 ? "No open account: ask the Admin to make one" : "Pick the account…"}
-              </option>
-              {(form.data?.accounts ?? []).map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.email ?? account.label}
-                  {account.label && account.label !== account.email ? ` · ${account.label}` : ""}
-                </option>
-              ))}
-            </select>
+              placeholder="juan.delacruz@gmail.com"
+              autoComplete="off"
+            />
           </Label>
           <p className="mt-1.5 text-xs text-slate-500">
-            The Admin makes the login and gives its one-time password; you give it its person and place.
+            Their work email or their own (Gmail, Yahoo…). You get a one-time password to hand them; they choose their
+            own when they first sign in.
           </p>
+          {(form.data?.accounts.length ?? 0) > 0 && (
+            <Label text="Or give them a login the Admin already made" error={undefined}>
+              <select
+                value={values.accountId}
+                onChange={(event) => set({ accountId: event.target.value })}
+                className={FIELD}
+              >
+                <option value="">No, make a new login</option>
+                {(form.data?.accounts ?? []).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.email ?? account.label}
+                    {account.label && account.label !== account.email ? ` · ${account.label}` : ""}
+                  </option>
+                ))}
+              </select>
+            </Label>
+          )}
         </Section>
         <Problem
           message={action.general([
@@ -603,6 +615,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             "position",
             "salary",
             "allowance",
+            "loginEmail",
             "accountId",
           ])}
         />
@@ -611,7 +624,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Adding…" : "Add joiner"}
+            {action.busy ? "Adding…" : "Add employee"}
           </Button>
         </div>
       </form>
@@ -1969,7 +1982,7 @@ function MoveDialog({ person, onClose }: { person: HrPerson; onClose: () => void
         <Label text="To the seat *" error={action.at("seatId")}>
           <select value={values.seatId} onChange={(event) => set({ seatId: event.target.value })} className={FIELD}>
             <option value="">
-              {form.data && !form.data.seats.length ? "No vacant seat: the Admin makes one first" : "Pick a vacant seat"}
+              {form.data && !form.data.seats.length ? "No vacant seat: add one on the Org chart first" : "Pick a vacant seat"}
             </option>
             {teams.map(([team, seats]) => (
               <optgroup key={team} label={team}>

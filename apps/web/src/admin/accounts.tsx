@@ -1,6 +1,6 @@
-// Admin panel > Accounts (docs/PLAN.md 34, 29 Nov; the table, its ⋯ menu and its pages 30 Nov): the
-// Admin makes each account as an empty shell (a login and its one-time password); HR gives it to a
-// person with their record and seat. Here the Admin also changes a login, gives a new password,
+// Admin panel > Accounts (docs/PLAN.md 34, 29 Nov; the table, its ⋯ menu and its pages 30 Nov): sign-in
+// security for everyone. Since 4 Dec 2026 HR makes each employee's login on Add employee; the Admin
+// starts only the company's first HR and its CEO (or a spare login). Here the Admin changes a login, gives a new password,
 // signs an account out everywhere, resets its two-step sign-in, and opens its screen (to look, or to
 // act after typing its own password again). Every change is in the activity log (Audit > Sign-ins
 // and acting).
@@ -82,10 +82,10 @@ export function AdminAccountsPage() {
     <div>
       <PageHead
         title="Accounts"
-        sub="User accounts and sign-in security. Create an account here; HR assigns it to an employee and a position."
+        sub="Sign-in security for everyone: passwords, two-step sign-in, signed-in devices and switching logins off. Employees get their login when HR adds them on People."
         actions={
-          <Button variant="primary" onClick={() => setMaking(true)}>
-            <Plus size={16} aria-hidden="true" /> Create account
+          <Button onClick={() => setMaking(true)}>
+            <Plus size={16} aria-hidden="true" /> New HR or CEO login
           </Button>
         }
       >
@@ -95,7 +95,7 @@ export function AdminAccountsPage() {
             onChange={pick}
             tabs={[
               { key: "all", label: "Active", count: data.counts.all },
-              { key: "open", label: "Unassigned", count: data.counts.open },
+              ...(data.counts.open || view === "open" ? [{ key: "open" as const, label: "Unassigned", count: data.counts.open }] : []),
               { key: "no_two_step", label: "Two-step off", count: data.counts.noTwoStep },
               { key: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
             ]}
@@ -457,7 +457,7 @@ function Pager({
 function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: { id: number; email: string; password: string }) => void }) {
   const [email, setEmail] = useState("");
   const [label, setLabel] = useState("");
-  const [role, setRole] = useState<"" | "hr" | "ceo">("");
+  const [role, setRole] = useState<"" | "hr" | "ceo">("hr");
   const action = useAction();
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -467,8 +467,8 @@ function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: {
   }
   return (
     <Dialog
-      title="Create account"
-      sub="A login email and a temporary password. HR then assigns the account to an employee and a position."
+      title="New HR or CEO login"
+      sub="For the company's first HR or its owner. Everyone else gets their login when HR adds them as an employee."
       onClose={onClose}
       busy={action.busy}
     >
@@ -504,9 +504,9 @@ function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: {
           <legend className="mb-1.5 text-sm font-semibold text-slate-700">Starting role</legend>
           {(
             [
-              ["", "None: HR assigns it", "Most accounts. HR gives it to an employee with a position and a seat."],
-              ["hr", "HR", "For the company's HR when there is none yet. They sign in as HR at once and build the org chart."],
+              ["hr", "HR", "For the company's HR when there is none yet. They sign in as HR at once, build the org chart and add the employees."],
               ["ceo", "CEO", "For the owner. They sign in as the CEO at once."],
+              ["", "A spare login", "Rarely needed: a login with no one yet, which HR can give to a new employee."],
             ] as const
           ).map(([key, title, hint]) => (
             <label

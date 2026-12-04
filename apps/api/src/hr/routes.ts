@@ -677,9 +677,12 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         position: words(120),
         salary: pesos,
         allowance: pesos,
-        accountId: z.number({ error: "Pick the account the Admin made for them." }).int().positive("Pick the account the Admin made for them."),
+        loginEmail: z.string().max(120).nullish(),
+        accountId: z.number().int().positive().nullish(),
       }),
     );
+    if (!input.accountId && !input.loginEmail?.trim())
+      throw new Refusal(400, "invalid", "Type the email they sign in with.", "loginEmail");
     return c.json(await addJoiner(db, c.get("me"), input));
   });
 

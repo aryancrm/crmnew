@@ -5269,10 +5269,11 @@ export type JoinerForm = {
   accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
-/** A new joiner. HR types the login email and password they hand over; nothing is sent. */
+/** A new employee, with their login (4 Dec 2026): HR types the email they sign in with; the CRM
+ *  makes a one-time password that HR hands over (nothing is sent). */
 export type JoinerInput = {
   name: string;
-  mobile: string;
+  mobile?: string | null;
   company: Company;
   employeeCode?: string | null;
   seatId: number;
@@ -5281,9 +5282,14 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  /** The Admin's account the joiner is given (docs/PLAN.md 34): its login and password are the Admin's. */
-  accountId: number;
+  /** The email they sign in with: a new login is made for it. */
+  loginEmail?: string | null;
+  /** Instead: an account the Admin made earlier, still nobody's. */
+  accountId?: number | null;
 };
+
+/** What Add employee gives back: the one-time password is shown once, to hand over. */
+export type JoinerMade = { personId: number; loginEmail: string | null; password: string | null };
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
 export type HrLoginInput = { email?: string | null; password?: string | null };
@@ -5966,6 +5972,8 @@ export type HrImportRow = {
   who: string;
   changes: string[];
   problem?: string;
+  /** A new employee's login, shown once after saving, for HR to hand over. */
+  login?: { email: string; password: string };
 };
 
 export type HrImportResult = {

@@ -5,7 +5,7 @@
 
 import type { HrImportKind, HrImportRead, HrImportResult, HrImportRow, HrSheets } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Check, Copy, Download, FileSpreadsheet, KeyRound, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
@@ -216,6 +216,7 @@ export function ImportPage() {
               )}
             </div>
           )}
+          {result.saved && <NewLogins rows={result.rows} />}
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -254,6 +255,51 @@ export function ImportPage() {
           </div>
         </Panel>
       )}
+    </div>
+  );
+}
+
+/** The logins made for new employees, shown once after saving (4 Dec 2026): HR copies them and
+ *  hands each over; each person chooses their own password when they first sign in. */
+function NewLogins({ rows }: { rows: HrImportRow[] }) {
+  const [copied, setCopied] = useState(false);
+  const made = rows.filter((one): one is HrImportRow & { login: { email: string; password: string } } => Boolean(one.login));
+  if (!made.length) return null;
+  const text = made.map((one) => `${one.who}\t${one.login.email}\t${one.login.password}`).join("\n");
+  return (
+    <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <KeyRound size={16} aria-hidden="true" className="text-emerald-700" />
+        <span className="text-sm font-semibold text-slate-900">
+          {made.length} new login{made.length === 1 ? "" : "s"}: hand these over
+        </span>
+        <Button
+          small
+          onClick={async () => {
+            await navigator.clipboard?.writeText(`Name\tLogin email\tOne-time password\n${text}`).catch(() => undefined);
+            setCopied(true);
+          }}
+        >
+          {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy all"}
+        </Button>
+      </div>
+      <p className="mt-1 text-xs text-slate-600">
+        Shown only now. Each one-time password works once: they choose their own when they first sign in. Lost one? Give a new
+        password from their record.
+      </p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-sm">
+          <tbody className="divide-y divide-emerald-100">
+            {made.map((one) => (
+              <tr key={one.line}>
+                <td className="py-1.5 pr-3 font-medium">{one.who}</td>
+                <td className="py-1.5 pr-3 select-all">{one.login.email}</td>
+                <td className="py-1.5 font-mono font-semibold tracking-wide select-all">{one.login.password}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
