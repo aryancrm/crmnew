@@ -1982,11 +1982,14 @@ function adminPanel(me: Me): Space {
  *  company's papers. Their own department keeps its menu when they sign in there. */
 export const biddingSpace = (me: Me): Space => {
   // Aljean alone looks for the tenders, Jimmy as her back-up (the bidding team, 3 Dec 2026); the
-  // coordinators work the bids handed to them.
-  const finds = me.role !== "medrep";
-  // Aljean (the Sales Admin, at the Management desk) has her old system's sidebar (the bidding
-  // team, 3 Dec 2026: "this is what she should look like only").
-  if (me.role === "management") return aljeanBidding;
+  // coordinators work the bids handed to them. The team's admins by their seat's title, as the
+  // API reads them (tenders/service.ts runsBiddingSql): Jimmy the Government Bidding Admin
+  // Assistant, Aljean the Sales Admin Assistant (HR's sheet, 4 Dec 2026).
+  const admin = /admin/i.test(me.title ?? "");
+  const finds = me.role !== "medrep" || admin;
+  // Aljean (the Sales Admin Assistant) has her old system's sidebar (the bidding team, 3 Dec
+  // 2026: "this is what she should look like only").
+  if (me.role === "management" || /sales admin/i.test(me.title ?? "")) return aljeanBidding;
   return {
   key: "bidding",
   label: "Bidding",

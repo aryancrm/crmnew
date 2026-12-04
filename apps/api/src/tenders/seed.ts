@@ -86,7 +86,7 @@ export async function seedBiddingTeam(db: Database, password: string): Promise<b
     const added = await addPerson(db, asHr(ceo), { ...input, password, startsOn: "2025-06-01" });
     await db.execute(sql`update person set must_change_password = false where id = ${added.personId}`);
   };
-  await demo({ name: "Aljean", email: "aljean@2mg.test", unitId: unit.id, title: "Sales Admin", module: "management" });
+  await demo({ name: "Aljean", email: "aljean@2mg.test", unitId: unit.id, title: "Sales Admin Assistant", module: "medrep" });
   await demo({ name: "Angel", email: "angel@2mg.test", unitId: unit.id, title: "Government Bidding Coachee", module: "medrep", newArea: { name: "Bidding (Angel)", cities: [] } });
   await projectOrg(db);
   return true;

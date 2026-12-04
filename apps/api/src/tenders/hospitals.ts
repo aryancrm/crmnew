@@ -9,7 +9,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import type { Me } from "../types";
 import { agencyKey, agencyMatcher, agencyNames } from "./finder";
-import { biddingPeople, onBiddingTeam, recordsTenders, runsBidding } from "./service";
+import { biddingPeople, onBiddingTeam, recordsTenders, runsBidding, runsBiddingSql } from "./service";
 
 export type BidHospital = {
   id: number;
@@ -52,7 +52,7 @@ export async function bidHospitals(db: Database, me: Me, q: string) {
   const backups = (
     await rows<{ id: number; name: string }>(
       db,
-      sql`select p.id::int as id, p.name from person p where p.active and p.role in ('team_lead', 'management') and ${onBiddingTeam(sql`p.id`)} order by p.name`,
+      sql`select p.id::int as id, p.name from person p where p.active and p.role in ('medrep', 'team_lead', 'management') and ${runsBiddingSql(sql`p.id`)} order by p.name`,
     )
   );
   const [unlisted] = await rows<{ n: number }>(

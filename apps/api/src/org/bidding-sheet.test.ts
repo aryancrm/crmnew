@@ -7,7 +7,9 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
 import { seedBidding, seedBiddingTeam } from "../tenders/seed";
-import { applyBiddingSheet } from "./bidding-sheet";
+import { runsBiddingSql } from "../tenders/service";
+import { applyBiddingSheet, biddingSeatsOffManagement } from "./bidding-sheet";
+import { projectOrg } from "./service";
 
 let db: Database;
 beforeAll(async () => {
@@ -16,6 +18,10 @@ beforeAll(async () => {
   await seedDemo(db, "test-password-1");
   await seedBidding(db, "test-password-1");
   await seedBiddingTeam(db, "test-password-1");
+  // As the real company has her: Aljean's seat at the Management desk, inside Government Bidding.
+  await db.execute(sql`update seat set module = 'management', works = null, title = 'Sales Admin'
+    where id = (select h.seat_id from seat_holder h join person p on p.id = h.person_id where p.email = 'aljean@2mg.test' and h.ends_on is null)`);
+  await projectOrg(db);
   // The demo's people under the real names on the sheet.
   for (const [email, name] of [
     ["aljean@2mg.test", "Aljean Carno"],
@@ -37,12 +43,11 @@ const person = async (email: string) =>
 
 describe("Government Bidding's positions from HR's sheet", () => {
   it("gives each their position, employee ID and department; their work stays", async () => {
-    const before = await person("aljean@2mg.test");
     const said: string[] = [];
     await db.transaction((tx) => applyBiddingSheet(tx, (line) => said.push(line)));
     expect(await person("aljean@2mg.test")).toMatchObject({
-      role: before?.role,
-      module: before?.module,
+      role: "management",
+      module: "management",
       title: "Sales Admin Assistant",
       seatTitle: "Sales Admin Assistant",
       position: "Sales Admin Assistant",
@@ -59,5 +64,22 @@ describe("Government Bidding's positions from HR's sheet", () => {
     const said: string[] = [];
     await db.transaction((tx) => applyBiddingSheet(tx, (line) => said.push(line)));
     expect(said).toEqual([]);
+  });
+
+  it("takes Aljean off the Management desk: an office seat of the team, her login and bidding work stay", async () => {
+    const said: string[] = [];
+    await db.transaction((tx) => biddingSeatsOffManagement(tx, (line) => said.push(line)));
+    expect(await person("aljean@2mg.test")).toMatchObject({ role: "medrep", module: "medrep", title: "Sales Admin Assistant" });
+    expect(said).toEqual(['Aljean Carno: seat "Sales Admin Assistant" is now a Government Bidding office seat, no longer the Management desk.']);
+    const [runs] = await rows<{ aljean: boolean; jimmy: boolean; hazel: boolean }>(
+      db,
+      sql`select ${runsBiddingSql(sql`(select id from person where email = 'aljean@2mg.test')`)} as aljean,
+        ${runsBiddingSql(sql`(select id from person where email = 'jimmy@2mg.test')`)} as jimmy,
+        ${runsBiddingSql(sql`(select id from person where email = 'hazel@2mg.test')`)} as hazel`,
+    );
+    expect(runs).toEqual({ aljean: true, jimmy: true, hazel: false });
+    const again: string[] = [];
+    await db.transaction((tx) => biddingSeatsOffManagement(tx, (line) => again.push(line)));
+    expect(again).toEqual(["No Management seat in the Government Bidding team: nothing done."]);
   });
 });

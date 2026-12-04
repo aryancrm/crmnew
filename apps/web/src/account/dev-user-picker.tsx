@@ -36,7 +36,7 @@ const PEOPLE: [Role, string, string][] = [
   ["team_lead", "Lara", "Sales Coach, MD Telesales"],
   ["team_lead", "Jess", "B2B Sales Coach"],
   ["team_lead", "Jimmy", "Government Bidding Admin"],
-  ["management", "Aljean", "Sales Admin, Government Bidding"],
+  ["medrep", "Aljean", "Sales Admin Assistant, Government Bidding"],
   ["medrep", "Ryan", "Hospital CHC · Field"],
   ["medrep", "Mia", "Hospital CHC · Field"],
   ["medrep", "Carlo", "Hospital CHC, Mindanao · Field"],

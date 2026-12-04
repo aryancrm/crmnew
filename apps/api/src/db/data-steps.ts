@@ -9,7 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
-import { applyBiddingSheet } from "../org/bidding-sheet";
+import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
@@ -101,6 +101,13 @@ export const DATA_STEPS: DataStep[] = [
     // stays (org/bidding-sheet.ts).
     name: "2026-12-04 bidding-positions",
     run: (db, say) => db.transaction((tx) => applyBiddingSheet(tx, say)),
+  },
+  {
+    // Aljean off the Management desk (Aryan, 4 Dec: Management is a team of its own; she works in
+    // Government Bidding): her seat works as the team's office seats do; the Bidding app's work
+    // stays hers (org/bidding-sheet.ts).
+    name: "2026-12-04 bidding-off-management",
+    run: (db, say) => db.transaction((tx) => biddingSeatsOffManagement(tx, say)),
   },
 ];
 

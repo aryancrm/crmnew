@@ -241,22 +241,34 @@ export async function inBiddingTeam(db: Database, personId: number): Promise<boo
   return found?.ok === true;
 }
 
-/** Who runs the bidding team's work (the team's process, 2 Dec 2026): Jimmy and the Sales Admin
- *  (Aljean) hand tenders to the coordinators, step in as backup on any of them, and keep the list
- *  of each coordinator's designated hospitals; the CEO and the Admin too. */
+/** Who runs the bidding team's work (the team's process, 2 Dec 2026): its admins hand tenders to
+ *  the coordinators, step in as backup on any of them, and keep the list of each coordinator's
+ *  designated hospitals; its Associates work the bids handed to them. The admins are its Admin
+ *  seats as HR's sheet names them (4 Dec 2026: Jimmy the Government Bidding Admin Assistant,
+ *  Aljean the Sales Admin Assistant), or a lead of the team; the CEO and the Admin too. Read from
+ *  the seat, not the Management desk: Aljean works in Bidding and approves no orders. */
+export const runsBiddingSql = (personId: SQL) => sql`(${onBiddingTeam(personId)} and (
+    exists (select 1 from person rp where rp.id = ${personId} and rp.role in ('team_lead', 'management'))
+    or exists (select 1 from seat_holder rh join seat rs on rs.id = rh.seat_id and rs.active
+      where rh.person_id = ${personId} and rh.kind = 'holder' and unit_division(rs.unit_id) = 'BID'
+        and rs.title ilike '%admin%'
+        and rh.starts_on <= (now() at time zone 'Asia/Manila')::date
+        and (rh.ends_on is null or rh.ends_on >= (now() at time zone 'Asia/Manila')::date))))`;
+
 export async function runsBidding(db: Database, me: Me): Promise<boolean> {
   if (["ceo", "admin"].includes(me.role)) return true;
-  return ["team_lead", "management"].includes(me.role) && (await inBiddingTeam(db, me.id));
+  const [found] = await rows<{ ok: boolean }>(db, sql`select ${runsBiddingSql(sql`${me.id}`)} as ok`);
+  return found?.ok === true;
 }
 
 /** The bidding team's people, to hand a tender or a hospital to: active, on the team, of the roles
- *  that open the Bidding app. */
+ *  that open the Bidding app; its coordinators first. */
 export async function biddingPeople(db: Database): Promise<{ id: number; name: string; title: string | null }[]> {
   return rows(
     db,
     sql`select p.id::int as id, p.name, p.title from person p
       where p.active and p.role in ('medrep', 'team_lead', 'management') and ${onBiddingTeam(sql`p.id`)}
-      order by case p.role when 'medrep' then 0 else 1 end, p.name`,
+      order by ${runsBiddingSql(sql`p.id`)}, p.name`,
   );
 }
 

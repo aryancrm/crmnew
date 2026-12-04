@@ -69,7 +69,8 @@ describe("each MedRep's menu", () => {
 });
 
 describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
-  const aljean = { ...medrep(MEDREPS["Any other MedRep"] as Seat), role: "management", roleLabel: "Management", workspace: "bidding" } as Me;
+  // An office seat of the team since 4 Dec 2026 (no longer the Management desk).
+  const aljean = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Sales Admin Assistant", workspace: "bidding" } as Me;
 
   it("is her old system's sidebar: its groups and names, no Messages, no Home", () => {
     const space = spaceFor(aljean, "/tenders/finder");
@@ -85,6 +86,13 @@ describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
   it("keeps the same menu on the pages it opens", () => {
     for (const page of ["/bidding/products", "/hospitals", "/bidding/hospitals", "/tenders/12"])
       expect(spaceFor(aljean, page).groups[0]?.items[0]?.label).toBe("Bid Match");
+  });
+
+  it("Jimmy, the team's Admin Assistant, finds tenders too; an Associate works the bids handed to her", () => {
+    const jimmy = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Admin Assistant", workspace: "bidding" } as Me;
+    const hazel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Associate", workspace: "bidding" } as Me;
+    expect(pages(spaceFor(jimmy, "/bidding"))).toContain("/tenders/finder");
+    expect(pages(spaceFor(hazel, "/bidding"))).not.toContain("/tenders/finder");
   });
 
   it("the rest of the team keeps the Bidding menu with Messages", () => {

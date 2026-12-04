@@ -66,3 +66,23 @@ export async function applyBiddingSheet(db: Runner, say: (line: string) => void)
   // The titles everyone reads (person.title) follow the seats.
   await projectOrg(db);
 }
+
+/** A Management desk seat inside the Government Bidding team works as the team does (Aryan, 4 Dec
+ *  2026: Aljean is the Sales Admin Assistant in Government Bidding, and Management is a team of its
+ *  own): an office seat of the team, so she keeps the Bidding app's work (her Admin seat runs it,
+ *  tenders/service.ts runsBiddingSql) and approves no orders. Her login ID stays. */
+export async function biddingSeatsOffManagement(db: Runner, say: (line: string) => void): Promise<void> {
+  const seats = await rows<{ id: number; title: string | null; holder: string | null }>(
+    db,
+    sql`select s.id::int as id, s.title,
+        (select p.name from seat_holder h join person p on p.id = h.person_id
+          where h.seat_id = s.id and h.kind = 'holder' and h.ends_on is null order by h.starts_on desc limit 1) as holder
+      from seat s where s.active and s.module = 'management' and unit_division(s.unit_id) = 'BID' order by s.id`,
+  );
+  if (!seats.length) return say("No Management seat in the Government Bidding team: nothing done.");
+  for (const seat of seats) {
+    await db.execute(sql`update seat set module = 'medrep', works = 'office' where id = ${seat.id}`);
+    say(`${seat.holder ?? "Vacant"}: seat "${seat.title ?? ""}" is now a Government Bidding office seat, no longer the Management desk.`);
+  }
+  await projectOrg(db);
+}
