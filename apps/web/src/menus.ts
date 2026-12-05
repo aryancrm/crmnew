@@ -42,6 +42,7 @@ import {
   HeartHandshake,
   House,
   Inbox,
+  Layers,
   LayoutGrid,
   type LucideIcon,
   MapPin,
@@ -1966,9 +1967,10 @@ function adminPanel(me: Me): Space {
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: "/", label: "Overview", icon: LayoutDashboard },
-          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
-          // Who may do what, by role (5 Dec 2026, access/).
-          { to: "/admin/access", label: "Roles & permissions", icon: ShieldCheck },
+          // Users: each login and its sign-in security.
+          { to: "/admin/accounts", label: "Users", icon: KeyRound },
+          // The structure is HR's to build; here it is read (the org chart).
+          { to: "/company", label: "Organization", icon: Building2 },
           // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.
@@ -1976,6 +1978,16 @@ function adminPanel(me: Me): Space {
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
           // address, saying what it is, with a link to the tree.
+        ],
+      },
+      // Access (5 Dec 2026, docs/architecture-v2/17): who may do what, and why.
+      {
+        title: "Access",
+        items: [
+          { to: "/admin/roles", label: "Roles", icon: ShieldCheck },
+          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers },
+          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck },
+          { to: "/audit", label: "Audit logs", icon: ScrollText },
         ],
       },
       {
@@ -1986,7 +1998,6 @@ function adminPanel(me: Me): Space {
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
           { to: "/admin/slow-screens", label: "Slow screens", icon: Gauge },
-          { to: "/audit", label: "Audit", icon: ScrollText },
           { to: "/calls", label: "Calls", icon: PhoneCall },
         ],
       },

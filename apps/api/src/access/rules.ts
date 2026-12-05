@@ -27,6 +27,8 @@ type Rules = {
   holders: Map<string, Set<Role>>;
   /** person → the roles given on top of their seat's */
   extra: Map<number, Set<Role>>;
+  /** role code → its name (custom roles' too) */
+  labels: Map<string, string>;
   checkedAt: number;
 };
 
@@ -56,7 +58,10 @@ async function read(db: Database): Promise<Rules> {
   );
   const extra = new Map<number, Set<Role>>();
   for (const one of given) (extra.get(one.person) ?? extra.set(one.person, new Set()).get(one.person))?.add(one.role);
-  return { db, version: state?.version ?? 0, holders, extra, checkedAt: Date.now() };
+  const labels = new Map(
+    (await rows<{ code: string; label: string }>(db, sql`select code, label from authz.role`)).map((one) => [one.code, one.label]),
+  );
+  return { db, version: state?.version ?? 0, holders, extra, labels, checkedAt: Date.now() };
 }
 
 /** Reads the company's rules: the first time (after writing the catalogue in), when `again`, or when
@@ -90,6 +95,9 @@ export const companyRules = (): Rules | undefined => RULES.get(companyKey());
 
 /** The roles holding a permission here (empty: nobody). */
 export const holdersOf = (code: string): ReadonlySet<Role> => RULES.get(companyKey())?.holders.get(code) ?? new Set();
+
+/** A role's name here (a custom role's too). */
+export const roleLabelOf = (code: string): string | undefined => RULES.get(companyKey())?.labels.get(code);
 
 /** The roles a person holds on top of their seat's. */
 export const extraRolesOf = (personId: number): ReadonlySet<Role> => RULES.get(companyKey())?.extra.get(personId) ?? new Set();

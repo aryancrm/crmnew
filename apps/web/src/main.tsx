@@ -25,7 +25,7 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
-import { AccessPageView } from "./admin/access";
+import { AssignmentsPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
@@ -264,7 +264,12 @@ createRoot(root).render(
             <Route path="hr/sign-ups" element={<AdminSignUps />} />
             <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
-            <Route path="admin/access" element={<AccessPageView />} />
+            <Route path="admin/access" element={<Navigate to="/admin/roles" replace />} />
+            <Route path="admin/roles" element={<RolesPage />} />
+            <Route path="admin/roles/:code" element={<RolePage />} />
+            <Route path="admin/permission-sets" element={<SetsPage />} />
+            <Route path="admin/permission-sets/:id" element={<SetPage />} />
+            <Route path="admin/assignments" element={<AssignmentsPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />

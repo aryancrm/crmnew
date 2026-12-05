@@ -9309,23 +9309,78 @@ export type PeopleOverview = {
 
 export type AccessKindName = "view" | "create" | "edit" | "delete" | "approve";
 
-/** Admin > Roles & permissions: every action, who may do it by default and now, by module. */
-export type AccessPage = {
-  roles: { key: Role; label: string }[];
+// ---- Access administration (access/admin.ts, phase B, 5 Dec 2026) ----
+
+export type AccessSetRow = {
+  id: number;
+  code: string;
+  label: string;
+  description: string | null;
+  /** Shipped with the system (a role's own set, or a preset). */
+  system: boolean;
+  preset: boolean;
+  /** The role this set belongs to ("role:finance" → finance), else null. */
+  ownRole: string | null;
+  /** The roles using it. */
+  roles: { code: string; label: string }[];
+  permissions: number;
+};
+
+export type AccessRoleRow = {
+  code: string;
+  label: string;
+  description: string | null;
+  system: boolean;
+  adminOnly: boolean;
+  sets: { id: number; code: string; label: string; preset: boolean; own: boolean }[];
+  /** People holding it: from their seat, and given on top. */
+  people: { seat: number; given: number };
+  permissions: number;
+};
+
+export type AccessRoles = { roles: AccessRoleRow[]; sets: AccessSetRow[]; can: { change: boolean } };
+
+export type AccessSetDetail = {
+  set: AccessSetRow;
   modules: string[];
-  actions: {
-    key: string;
-    /** The permission: application.resource.action (sales.order.approve). */
-    code: string;
-    label: string;
-    module: string;
-    kind: AccessKindName;
-    /** The code's roles; null: decided by the system's rules as it runs, not changed here. */
-    defaults: Role[] | null;
-    /** Who may do it now (the company's rule, else the defaults). */
-    roles: Role[] | null;
-    /** Roles that always keep it (the Admin's sign-in security). */
-    locked: Role[];
+  permissions: { code: string; label: string; module: string; kind: AccessKindName; fixed: boolean }[];
+  /** What the set holds now. */
+  items: string[];
+  /** Permissions this set must keep (the Admin's sign-in security). */
+  locked: string[];
+  /** Presets are read-only (copy one to change it). */
+  editable: boolean;
+};
+
+export type AccessGrant = {
+  id: number;
+  role: string;
+  label: string;
+  scope: string;
+  reason: string | null;
+  grantedAt: string;
+  grantedBy: string | null;
+};
+
+export type AccessPeople = {
+  people: {
+    personId: number;
+    name: string;
+    email: string | null;
+    active: boolean;
+    seatRole: string;
+    seatRoleLabel: string;
+    title: string | null;
+    given: AccessGrant[];
   }[];
+  roles: { code: string; label: string; system: boolean }[];
   can: { change: boolean };
+};
+
+export type AccessExplain = {
+  person: { id: number; name: string };
+  permission: { code: string; label: string; module: string };
+  allowed: boolean;
+  /** Plain sentences: which role and set give it, or why not. */
+  reasons: string[];
 };

@@ -12,6 +12,7 @@ import { type Database, rows } from "../db/index";
 import type { Runner } from "../inventory/service";
 import { ROLE_LABEL, ROLES, type Role } from "../people/roles";
 import { ACCESS_ACTIONS } from "./catalogue";
+import { PRESETS, presetPermissions, presetSetCode } from "./presets";
 
 export const systemSetCode = (role: Role) => `role:${role}`;
 
@@ -61,6 +62,30 @@ export async function syncAuthz(db: Database): Promise<{ changed: boolean }> {
       const give = ACCESS_ACTIONS.filter((one) => one.roles?.includes(role) && (!existing || fresh.includes(one.code))).map((one) => one.code);
       for (const permission of give)
         await tx.execute(sql`insert into authz.permission_set_item (set_id, permission) values (${setId}, ${permission}) on conflict do nothing`);
+    }
+
+    // The presets: read-only sets, made again from the catalogue each start (presets.ts).
+    for (const preset of PRESETS) {
+      const code = presetSetCode(preset.code);
+      const [existing] = await rows<{ id: number }>(tx, sql`select id::int as id from authz.permission_set where code = ${code}`);
+      let setId = existing?.id;
+      if (!setId) {
+        const [made] = await rows<{ id: number }>(
+          tx,
+          sql`insert into authz.permission_set (code, label, description, system, preset)
+            values (${code}, ${preset.label}, ${preset.description}, true, true) returning id::int as id`,
+        );
+        setId = made?.id as number;
+        changed = true;
+      } else await tx.execute(sql`update authz.permission_set set label = ${preset.label}, description = ${preset.description} where id = ${setId}`);
+      const want = presetPermissions(preset, ACCESS_ACTIONS);
+      const have = (await rows<{ permission: string }>(tx, sql`select permission from authz.permission_set_item where set_id = ${setId}`)).map((one) => one.permission);
+      const add = want.filter((one) => !have.includes(one));
+      const drop = have.filter((one) => !want.includes(one));
+      for (const permission of add)
+        await tx.execute(sql`insert into authz.permission_set_item (set_id, permission) values (${setId}, ${permission}) on conflict do nothing`);
+      for (const permission of drop) await tx.execute(sql`delete from authz.permission_set_item where set_id = ${setId} and permission = ${permission}`);
+      if (add.length || drop.length) changed = true;
     }
 
     // The 5 Dec page's changes (public.access_rule), carried over once.
