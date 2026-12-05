@@ -447,7 +447,10 @@ export async function grossProfit(
           left join customer c on c.id = d.customer_id
           left join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
           left join channel zch on zch.id = seat_channel_id(zs.seat_id)
-        where d.kind = 'invoice' and d.status not in ('void', 'draft') and d.voided_at is null
+        -- Only invoices made here in Books. Zoho's old invoices stay out, as before: their cost of
+        -- goods is not in these books, and an average of today's batch costs reads as a false loss
+        -- (checked on Zoho's history, 5 Dec 2026: October 2026 showed a 51 million loss).
+        where d.kind = 'invoice' and d.zoho_id is null and d.status not in ('void', 'draft') and d.voided_at is null
           and d.doc_date between ${from}::date and ${to}::date
           and coalesce(bl.amount, 0) > 0
       ),

@@ -342,7 +342,8 @@ describe("End-to-end report tie-out across PO, Receive, Bill, Sales, BIR EWT/VAT
     expect(tbNov.lines.find((r) => r.account === "Inventory Asset")?.debit).toBe(2000_00);
 
     const gpNov = await read<GrossProfit>("fiona", "/api/books/reports/gross-profit?from=2026-11-01&to=2026-11-30&by=medicine");
-    expect(gpNov.totals.revenue).toBe(10000_00);
+    // Zoho's old invoices stay out of Gross Profit: their cost of goods is not in these books.
+    expect(gpNov.totals.revenue).toBe(0);
 
     const sbNov = await read<Insight>("fiona", "/api/books/insights/sales-by-branch?to=2026-11-30");
     expect(sbNov.totals["2026-11"]).toBe(11200_00);
