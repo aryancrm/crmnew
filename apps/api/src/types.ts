@@ -1920,6 +1920,7 @@ export type PaymentRow = {
   payer?: "customer" | "agency";
   /** Why it was deducted, when it is a deduction. */
   deductionKind?: DeductionKind | "retention" | null;
+  paymentGroupId?: string | null;
   active: boolean;
   removedReason: string | null;
 };
@@ -8381,7 +8382,7 @@ export type VendorItems = {
 
 export type BookChoices = {
   today: string;
-  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
+  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
   warehouses: { id: number; name: string }[];
   medicines: { id: number; name: string; sku: string | null; unit: string | null }[];
   accounts: string[];
@@ -8493,9 +8494,9 @@ export type CashFlow = {
 export type VatSummary = {
   from: string;
   to: string;
-  /** Output VAT on sales, input VAT on bills and expenses, other Tax Payable moves, tax withheld from us (2307). */
-  months: { month: string; output: number; input: number; other: number; withheld: number; net: number }[];
-  totals: { output: number; input: number; other: number; withheld: number; net: number };
+  /** Output VAT on sales, input VAT on bills and expenses, other Tax Payable moves, CWT withheld from us (2307), supplier EWT withheld by us (1601-EQ). */
+  months: { month: string; output: number; input: number; other: number; withheld: number; supplierEwt: number; net: number }[];
+  totals: { output: number; input: number; other: number; withheld: number; supplierEwt: number; net: number };
 };
 export type PayablesAging = {
   today: string;
@@ -8640,7 +8641,7 @@ export type LedgerChoices = {
   taxes: { id: number; name: string; pct: number; kind: "vat" | "withholding" | "other" }[];
   options: Record<string, string[]>;
   people: { id: number; name: string }[];
-  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
+  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
   next: { expense: string; journal: string; transfer: string; deposit: string; creditNote: string; refund: string };
   locks: { module: LockModule; lockDate: string }[];
 };
@@ -8699,7 +8700,7 @@ export type TransferInput = { date: string; from: string; to: string; amount: nu
 export type DepositInput = { date: string; to: string; from: string; amount: number; reference?: string | null; notes?: string | null; payer?: string | null };
 
 export type CreditNoteLineInput = { medicineId?: number | null; itemName?: string | null; account?: string | null; description?: string | null; qty: number; rate: number; taxId?: number | null };
-export type CreditNoteInput = { customerId: number; date: string; reference?: string | null; reason: string; notes?: string | null; lines: CreditNoteLineInput[] };
+export type CreditNoteInput = { customerId: number; date: string; reference?: string | null; reason: string; notes?: string | null; taxInclusive?: boolean; lines: CreditNoteLineInput[] };
 export type CreditRefundInput = { date: string; amount: number; from: string; mode?: string | null; reference?: string | null; notes?: string | null };
 
 export type AccountInput = { name: string; code?: string | null; type: string; parentId?: number | null; description?: string | null };
@@ -8972,6 +8973,7 @@ export type OcrResult = {
     defaultAtc: string | null;
     defaultPurchaseType: string | null;
     defaultVatKind: string | null;
+    defaultAccount?: string | null;
     currency: string | null;
     paymentTerms: string | null;
     suggestedMatches?: { id: number; name: string; tin: string | null; reason: string }[];

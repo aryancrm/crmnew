@@ -1305,17 +1305,22 @@ export function UseCreditDialog({
 export function RemovePaymentDialog({
   paymentId,
   what,
+  groupCount = 1,
+  groupTotal = 0,
   onClose,
 }: {
   paymentId: number;
   what: string;
+  groupCount?: number;
+  groupTotal?: number;
   onClose: () => void;
 }) {
   const money = useMoney();
   const [reason, setReason] = useState("");
+  const [wholeSlip, setWholeSlip] = useState(groupCount > 1);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (await money.send(`/api/payments/${paymentId}/remove`, { reason })) onClose();
+    if (await money.send(`/api/payments/${paymentId}/remove`, { reason, group: groupCount > 1 ? wholeSlip : false })) onClose();
   }
   return (
     <Dialog title="Take off this payment" onClose={onClose} busy={money.busy}>
@@ -1323,6 +1328,19 @@ export function RemovePaymentDialog({
         <div className="text-[13px] text-ink-2">
           {what}. It stays in the history, marked taken off, and the invoice is owed again.
         </div>
+        {groupCount > 1 && (
+          <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[12.5px] text-amber-950">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={wholeSlip}
+              onChange={(e) => setWholeSlip(e.target.checked)}
+            />
+            <span>
+              Void entire collection slip ({groupCount} linked entries totaling <b>{peso(groupTotal)}</b>, including tax withheld / retention / deductions)
+            </span>
+          </label>
+        )}
         <Field label="Why" error={money.at("reason")}>
           {(field) => (
             <textarea

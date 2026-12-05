@@ -174,7 +174,7 @@ export function BirBillTaxSection({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-[12px] text-slate-700">
           Supplier Origin
           <select
@@ -220,7 +220,7 @@ export function BirBillTaxSection({
         </label>
 
         <label className="flex flex-col gap-1 text-[12px] text-slate-700">
-          Manual Input VAT Override (₱, optional)
+          Input VAT Override (₱, optional)
           <input
             className={INPUT_CLS}
             inputMode="decimal"

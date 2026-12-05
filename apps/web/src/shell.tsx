@@ -53,6 +53,8 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
+import { LEDGER_ROLES } from "./books/kinds";
+import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -327,7 +329,7 @@ export function Shell() {
         <aside
           aria-label={`${space.label} menu`}
           // Folded, it narrows to a rail of icons; the width slides between the two (Aryan, 24 Nov).
-          className={`app-sidebar sticky top-0 hidden print:!hidden h-dvh shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-60"}`}
+          className={`app-sidebar sticky top-0 hidden print:!hidden h-dvh shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-[260px]"}`}
         >
           {menu(undefined, wide && folded)}
         </aside>
@@ -360,6 +362,7 @@ export function Shell() {
           <div className="ml-auto flex w-full min-w-0 max-w-xl justify-end">
             <SearchBox />
           </div>
+          {LEDGER_ROLES.includes(me.data.role) && !location.pathname.startsWith("/books") && <QuickCreate />}
           {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
               outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
           {wide && me.data.role !== "ceo" && <MyDayButton />}

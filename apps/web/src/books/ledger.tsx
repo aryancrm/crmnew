@@ -242,7 +242,13 @@ export function NewExpensePage() {
                 <VendorPicker
                   vendors={choices.vendors}
                   value={form.supplierId ? Number(form.supplierId) : null}
-                  onChange={(id) => set("supplierId", id ? String(id) : "")}
+                  onChange={(id) => {
+                    set("supplierId", id ? String(id) : "");
+                    const defAcct = id ? choices.vendors.find((v) => v.id === id)?.defaultAccount : null;
+                    if (defAcct) {
+                      setRows((prev) => prev.map((r, i) => (i === 0 && !r.account.trim() ? { ...r, account: defAcct } : r)));
+                    }
+                  }}
                   ocrParty={scan.result?.party}
                   inputClassName={FIN}
                   placeholder="Select or add vendor"
@@ -690,7 +696,7 @@ export function NewCreditNotePage() {
   const [text, setText] = useState("");
   const blank = { itemName: "", account: "Sales", qty: "1", rate: "", taxId: "" };
   const [rows, setRows] = useState([blank]);
-  const [form, setForm] = useState({ date: "", reference: "", reason: "", notes: "" });
+  const [form, setForm] = useState({ date: "", reference: "", reason: "", notes: "", taxInclusive: true });
   const found = useQuery({
     queryKey: ["books", "customers", "pick", text],
     enabled: text.trim().length >= 2 && text !== customer?.name,
@@ -720,12 +726,20 @@ export function NewCreditNotePage() {
     }
   });
   if (!choices) return <Loading />;
-  const lineTotal = (row: typeof blank) => {
+  const lineParts = (row: typeof blank) => {
     const amount = Math.round(Number(row.qty || 0) * cents(row.rate));
     const tax = choices.taxes.find((t) => String(t.id) === row.taxId);
-    return amount + (tax ? Math.round((amount * tax.pct) / 100) : 0);
+    const taxAmount = tax ? Math.round(form.taxInclusive ? (amount * tax.pct) / (100 + tax.pct) : (amount * tax.pct) / 100) : 0;
+    return {
+      net: form.taxInclusive ? amount - taxAmount : amount,
+      taxAmount,
+      total: form.taxInclusive ? amount : amount + taxAmount,
+    };
   };
-  const total = rows.reduce((sum, row) => sum + lineTotal(row), 0);
+  const lineTotal = (row: typeof blank) => lineParts(row).total;
+  const subTotal = rows.reduce((sum, row) => sum + lineParts(row).net, 0);
+  const totalTax = rows.reduce((sum, row) => sum + lineParts(row).taxAmount, 0);
+  const total = subTotal + totalTax;
   const setRow = (at: number, key: string, value: string) => setRows(rows.map((row, i) => (i === at ? { ...row, [key]: value } : row)));
   return (
     <ZPage
@@ -744,6 +758,7 @@ export function NewCreditNotePage() {
                     reference: form.reference || null,
                     reason: form.reason,
                     notes: form.notes || null,
+                    taxInclusive: form.taxInclusive,
                     lines: rows.map((row) => ({ itemName: row.itemName || null, account: row.account || null, qty: Number(row.qty || 0), rate: Number(row.rate.replace(/,/g, "") || 0), taxId: row.taxId ? Number(row.taxId) : null })),
                   },
                 });
@@ -806,6 +821,16 @@ export function NewCreditNotePage() {
               </FormField>
               <FormField label="Reference#">
                 <input className={FIN} placeholder="Invoice or return #" value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
+              </FormField>
+              <FormField label="Tax Pricing">
+                <Segmented
+                  value={form.taxInclusive}
+                  onChange={(v) => setForm({ ...form, taxInclusive: v })}
+                  options={[
+                    { value: true, label: "Tax Inclusive" },
+                    { value: false, label: "Tax Exclusive" },
+                  ]}
+                />
               </FormField>
             </div>
           </FormCard>

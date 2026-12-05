@@ -238,13 +238,27 @@ export async function importAccounts(db: Database, chart: Row[], listed: Record<
   }
   const [before] = await rows<{ n: number }>(db, sql`select count(*)::int as n from book_account`);
   if (apply) {
-    for (const [id, a] of byId)
-      await db.execute(
-        sql`insert into book_account (zoho_id, name, code, type, description, currency, active, fields)
-          values (${id}, ${a.name}, ${a.code}, ${a.type}, ${a.description}, ${a.currency}, ${a.active}, ${JSON.stringify(a.fields)}::jsonb)
-          on conflict (zoho_id) do update set name = excluded.name, code = excluded.code, type = excluded.type, description = excluded.description,
-            currency = excluded.currency, active = excluded.active, fields = book_account.fields || excluded.fields`,
+    for (const [id, a] of byId) {
+      const [existing] = await rows<{ id: number }>(
+        db,
+        sql`select id::int as id from book_account where zoho_id = ${id} or (zoho_id is null and lower(name) = lower(${a.name})) order by (zoho_id = ${id}) desc nulls last limit 1`,
       );
+      if (existing) {
+        await db.execute(
+          sql`update book_account set zoho_id = ${id}, name = ${a.name}, code = coalesce(${a.code}, code), type = ${a.type},
+              description = coalesce(${a.description}, description), currency = ${a.currency}, active = ${a.active},
+              fields = fields || ${JSON.stringify(a.fields)}::jsonb
+            where id = ${existing.id}`,
+        );
+      } else {
+        await db.execute(
+          sql`insert into book_account (zoho_id, name, code, type, description, currency, active, fields)
+            values (${id}, ${a.name}, ${a.code}, ${a.type}, ${a.description}, ${a.currency}, ${a.active}, ${JSON.stringify(a.fields)}::jsonb)
+            on conflict (zoho_id) do update set name = excluded.name, code = excluded.code, type = excluded.type, description = excluded.description,
+              currency = excluded.currency, active = excluded.active, fields = book_account.fields || excluded.fields`,
+        );
+      }
+    }
     for (const [id, a] of byId)
       if (a.parent)
         await db.execute(

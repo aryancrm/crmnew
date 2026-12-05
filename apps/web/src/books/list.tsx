@@ -60,7 +60,7 @@ export const COLUMNS: Record<string, Column[]> = {
   expense: [
     { key: "date", label: "Date", sort: "date", cell: (r) => zDate(r.date) },
     { key: "account", label: "Expense Account", cell: (r) => text(r.extra?.account) },
-    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference ?? "" },
+    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference || text(r.extra?.voucher) || text(r.extra?.orNumber) },
     { key: "party", label: "Vendor Name", sort: "party", cell: (r) => r.party ?? "" },
     { key: "paid", label: "Paid Through", cell: (r) => text(r.extra?.paidThrough) },
     { key: "customer", label: "Customer Name", cell: (r) => text(r.extra?.customer) },
@@ -130,7 +130,7 @@ export const COLUMNS: Record<string, Column[]> = {
   purchase_order: [
     { key: "date", label: "Date", sort: "date", cell: (r) => zDate(r.date) },
     { key: "number", label: "Purchase Order#", sort: "number", cell: num },
-    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference ?? "" },
+    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference || text(r.extra?.voucher) || text(r.extra?.orNumber) },
     { key: "party", label: "Vendor Name", sort: "party", cell: (r) => r.party ?? "" },
     { key: "status", label: "Status", sort: "status", cell: status },
     { key: "received", label: "Received", align: "center", cell: (r) => dot(r.received) },
@@ -160,7 +160,7 @@ export const COLUMNS: Record<string, Column[]> = {
   vendor_payment: [
     { key: "date", label: "Date", sort: "date", cell: (r) => zDate(r.date) },
     { key: "number", label: "Payment #", sort: "number", cell: num },
-    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference ?? "" },
+    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference || text(r.extra?.voucher) || text(r.extra?.orNumber) },
     { key: "party", label: "Vendor Name", sort: "party", cell: (r) => r.party ?? "" },
     { key: "linked", label: "Bill#", cell: (r) => r.linked ?? "" },
     { key: "mode", label: "Mode", cell: (r) => r.mode ?? "" },
@@ -219,7 +219,7 @@ export const COLUMNS: Record<string, Column[]> = {
   sales_order: [
     { key: "date", label: "Date", sort: "date", cell: (r) => zDate(r.date) },
     { key: "number", label: "Sales Order#", sort: "number", cell: num },
-    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference ?? "" },
+    { key: "reference", label: "Reference#", sort: "reference", cell: (r) => r.reference || text(r.extra?.voucher) || text(r.extra?.orNumber) },
     { key: "party", label: "Customer Name", sort: "party", cell: (r) => r.party ?? "" },
     { key: "status", label: "Order Status", sort: "status", cell: status },
     { key: "invoiced", label: "Invoiced", align: "center", cell: (r) => dot(r.invoiced ?? null) },

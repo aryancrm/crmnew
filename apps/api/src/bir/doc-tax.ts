@@ -93,14 +93,14 @@ export async function saveDocBirTaxMeta(
           from book_line l join book_doc d on d.id = l.doc_id where l.doc_id = ${docId} order by l.n`,
     );
     if (docLines.length) {
-      const inclusive = doc.kind === "expense" && docLines[0]!.inclusive;
-      // A line's whole size: an inclusive expense's amount has its tax in it already.
+      const inclusive = docLines[0]!.inclusive;
+      // A line's whole size: an inclusive doc's amount has its tax in it already.
       const gross = docLines.map((line) => (inclusive ? line.amount : line.amount + line.taxAmount));
       const taxes = spread(manualVat, gross);
       const nets = spread(totalPhp - manualVat, gross);
       for (const [n, line] of docLines.entries()) {
-        // A bill's line holds its net; an expense's keeps its own way (inclusive: the whole, tax inside).
-        const amount = doc.kind === "bill" ? nets[n]! : inclusive ? line.amount : gross[n]! - taxes[n]!;
+        // Inclusive bills/expenses keep line.amount as gross; exclusive bills hold net while exclusive expenses hold net.
+        const amount = inclusive ? line.amount : doc.kind === "bill" ? nets[n]! : gross[n]! - taxes[n]!;
         await tx.execute(sql`update book_line set amount = ${amount}, tax_amount = ${taxes[n] || null} where id = ${line.id}`);
       }
       await tx.execute(sql`update book_doc set sub_total = ${totalPhp - manualVat} where id = ${docId}`);

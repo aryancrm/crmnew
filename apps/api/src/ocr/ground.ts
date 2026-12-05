@@ -489,6 +489,7 @@ export async function groundOcrExtraction(
     defaultAtc: null,
     defaultPurchaseType: null,
     defaultVatKind: null,
+    defaultAccount: null,
     currency: null,
     paymentTerms: null,
   };
@@ -504,10 +505,12 @@ export async function groundOcrExtraction(
       defaultAtc: string | null;
       defaultPurchaseType: string | null;
       defaultVatKind: string | null;
+      defaultAccount: string | null;
     }>(
       db,
       sql`select s.id::int as id, s.name, s.company_name as company, s.tin, s.currency, s.payment_terms as "paymentTerms",
-          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind",
+          ba.account as "defaultAccount"
         from supplier s
         left join lateral (
           select t.atc_code, t.purchase_type, t.vat_kind
@@ -516,6 +519,12 @@ export async function groundOcrExtraction(
             and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
           order by d.id desc limit 1
         ) bt on true
+        left join lateral (
+          select l.account
+          from book_line l join book_doc d on d.id = l.doc_id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense') and d.status <> 'void' and l.account is not null
+          order by d.id desc, l.n asc limit 1
+        ) ba on true
         where s.active order by length(s.name) desc`,
     );
 
@@ -541,6 +550,7 @@ export async function groundOcrExtraction(
         defaultAtc: hit.defaultAtc,
         defaultPurchaseType: hit.defaultPurchaseType,
         defaultVatKind: hit.defaultVatKind,
+        defaultAccount: hit.defaultAccount,
         currency: hit.currency,
         paymentTerms: hit.paymentTerms,
       };
@@ -676,7 +686,7 @@ export async function groundOcrExtraction(
   }
 
   // Line items + account guess (multi-line voucher / itemized receipt aware)
-  const accountGuess = guessAccount(text, allAccountNames);
+  const accountGuess = guessAccount(text, allAccountNames) ?? matchedParty.defaultAccount ?? null;
   const extractedLines = !opts.aiDraft?.lines?.length
     ? extractLineItemsFromText(text, allAccountNames, vatKind, isPartialVat)
     : [];
@@ -698,11 +708,11 @@ export async function groundOcrExtraction(
             rateCentavos: Math.round((l.ratePesos || 0) * 100),
             taxPct: l.taxPct ?? (vatKind === "vat" && !isPartialVat ? 12 : 0),
             amountCentavos: amt,
-            accountGuess: guessAccount(l.description, allAccountNames) ?? accountGuess,
+            accountGuess: guessAccount(l.description, allAccountNames) ?? matchedParty.defaultAccount ?? accountGuess,
           };
         })
       : useMultiLines
-        ? extractedLines.map((l) => ({ ...l, accountGuess: l.accountGuess ?? accountGuess }))
+        ? extractedLines.map((l) => ({ ...l, accountGuess: l.accountGuess ?? matchedParty.defaultAccount ?? accountGuess }))
         : effectiveTotalCentavos
           ? (() => {
               const single = extractedLines[0];
@@ -719,7 +729,7 @@ export async function groundOcrExtraction(
                   rateCentavos: isPartialVat ? effectiveTotalCentavos : (subTotalCentavos ?? effectiveTotalCentavos),
                   taxPct: vatKind === "vat" && !isPartialVat ? 12 : 0,
                   amountCentavos: isPartialVat ? effectiveTotalCentavos : (subTotalCentavos ?? effectiveTotalCentavos),
-                  accountGuess: (singleClose ? single.accountGuess : null) ?? accountGuess,
+                  accountGuess: (singleClose ? single.accountGuess : null) ?? matchedParty.defaultAccount ?? accountGuess,
                 },
               ];
             })()

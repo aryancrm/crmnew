@@ -23,7 +23,7 @@ import { addBookFile,
 import { accountDetail, accountList, banking } from "./accounts";
 import { insight } from "./insights";
 import { booksDashboard } from "./dashboard";
-import { bankStatement, categorizeLine, createBankRule, deleteBankRule, finishReconciliation, importStatement, listBankRules, matchLine, reconcileView, setLineStatus, undoReconciliation } from "./bank";
+import { applyBankRules, bankStatement, categorizeLine, createBankRule, deleteBankRule, finishReconciliation, importStatement, listBankRules, matchLine, reconcileView, setLineStatus, undoReconciliation } from "./bank";
 import { recurringMade, setRecurringStatus, takeOverRecurring } from "./recurring";
 import {
   bookLocks,
@@ -73,7 +73,7 @@ export function bookRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.get("/api/books/customers/:id", async (c) => c.json(await customerDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/vendors", async (c) => c.json(await vendorList(db, c.get("me"), listAsked((n) => c.req.query(n)))));
   app.get("/api/books/vendors/duplicates", async (c) =>
-    c.json(await checkVendorDuplicates(db, c.get("me"), c.req.query("name") ?? "", c.req.query("tin") ?? null)),
+    c.json(await checkVendorDuplicates(db, c.get("me"), c.req.query("name") ?? "", c.req.query("tin") ?? null, Number(c.req.query("excludeId")) || 0)),
   );
   app.get("/api/books/vendors/:id", async (c) => c.json(await vendorDetail(db, c.get("me"), Number(c.req.param("id")))));
   app.get("/api/books/files/:id", async (c) => {
@@ -104,7 +104,7 @@ export function bookRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHan
   app.get("/api/books/reports/balance-sheet", async (c) => c.json(await balanceSheet(db, c.get("me"), { asOf: c.req.query("asOf") })));
   app.get("/api/books/reports/cash-flow", async (c) => c.json(await cashFlow(db, c.get("me"), days(c))));
   app.get("/api/books/reports/vat", async (c) => c.json(await vatSummary(db, c.get("me"), days(c))));
-  app.get("/api/books/reports/payables-aging", async (c) => c.json(await payablesAging(db, c.get("me"))));
+  app.get("/api/books/reports/payables-aging", async (c) => c.json(await payablesAging(db, c.get("me"), { asOf: c.req.query("asOf") })));
   app.get("/api/books/reports/gross-profit", async (c) => c.json(await grossProfit(db, c.get("me"), { ...days(c), by: c.req.query("by") })));
   app.get("/api/books/reports/money-summary", async (c) => c.json(await moneySummary(db, c.get("me"))));
   // The old CRM's insight reports (sales, stock, purchases, cases), each for the desks it serves.
@@ -160,6 +160,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
             fxRate: z.number().positive().nullish(),
             notes: TEXT(2000),
             terms: TEXT(4000),
+            taxInclusive: z.boolean().optional(),
             issue: z.boolean(),
             lines: z.array(line).min(1).max(200),
           }),
@@ -217,6 +218,8 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     paymentTerms: TEXT(60),
     fxRate: z.number().positive().nullish(),
     notes: TEXT(2000),
+    taxInclusive: z.boolean().optional(),
+    allowUnreceived: z.boolean().optional(),
     orderLines: z.array(z.object({ lineId: z.number().int().positive(), qty: z.number().min(0), rate: z.number().min(0) })).max(200).optional(),
     receiveId: z.number().int().positive().nullish(),
     lines: z.array(line).max(200).optional(),
@@ -232,7 +235,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
         c.get("me"),
         await readBody(
           c,
-          z.object({ supplierId: z.number().int().min(0), date: DAY, amount: MONEY, mode: TEXT(60), paidThrough: TEXT(120), reference: TEXT(120), notes: TEXT(2000), bills: applied }),
+          z.object({ supplierId: z.number().int().min(0), date: DAY, amount: MONEY, bankCharges: MONEY.optional(), mode: TEXT(60), paidThrough: TEXT(120), reference: TEXT(120), notes: TEXT(2000), bills: applied }),
         ),
       ),
     ),
@@ -254,7 +257,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
       await createVendorCredit(
         db,
         c.get("me"),
-        await readBody(c, z.object({ supplierId: z.number().int().min(0), date: DAY, reference: TEXT(120), notes: TEXT(2000), fxRate: z.number().positive().nullish(), lines: z.array(line).min(1).max(200) })),
+        await readBody(c, z.object({ supplierId: z.number().int().min(0), date: DAY, reference: TEXT(120), notes: TEXT(2000), fxRate: z.number().positive().nullish(), taxInclusive: z.boolean().optional(), lines: z.array(line).min(1).max(200) })),
       ),
     ),
   );
@@ -357,6 +360,7 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
             reference: TEXT(100),
             reason: z.string().max(500),
             notes: TEXT(2000),
+            taxInclusive: z.boolean().optional(),
             lines: z
               .array(
                 z.object({
@@ -492,6 +496,16 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
     await deleteBankRule(db, me(c), Number(c.req.param("id")));
     return c.json({ ok: true });
   });
+  app.post("/api/books-bank/:account/apply-rules", async (c) =>
+    c.json(
+      await applyBankRules(
+        db,
+        me(c),
+        acct(c),
+        await readBody(c, z.object({ costCentre: TEXT(200), type: TEXT(200), department: TEXT(200), pic: TEXT(200) })),
+      ),
+    ),
+  );
   app.post("/api/books-bank/rules/:id/delete", async (c) => {
     await deleteBankRule(db, me(c), Number(c.req.param("id")));
     return c.json({ ok: true });
