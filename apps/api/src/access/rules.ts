@@ -18,6 +18,9 @@ import type { Role } from "../types";
 import { ACTION_BY_KEY, actionKey } from "./catalogue";
 import { syncAuthz } from "./sync";
 
+/** Part of the company a grant covers: its channels, areas and org units (a unit with all under it). */
+export type Limit = { channels: number[]; areas: number[]; units: number[] };
+
 type Rules = {
   /** The database they were read from: another one under the same company (a test's fresh one, a
    *  restored copy) is read anew. */
@@ -25,8 +28,10 @@ type Rules = {
   version: number;
   /** permission code → the roles holding it through their sets */
   holders: Map<string, Set<Role>>;
-  /** person → the roles given on top of their seat's */
+  /** person → the roles given on top of their seat's over the whole company */
   extra: Map<number, Set<Role>>;
+  /** person → the roles given on top over part of the company (phase C), each with its scope */
+  scoped: Map<number, { role: Role; limit: Limit }[]>;
   /** role code → its name (custom roles' too) */
   labels: Map<string, string>;
   checkedAt: number;
@@ -52,16 +57,31 @@ async function read(db: Database): Promise<Rules> {
   );
   const holders = new Map<string, Set<Role>>();
   for (const one of held) (holders.get(one.permission) ?? holders.set(one.permission, new Set()).get(one.permission))?.add(one.role);
-  const given = await rows<{ person: number; role: Role }>(
+  const given = await rows<{ person: number; role: Role; kind: string; channel: number | null; area: number | null; unit: number | null }>(
     db,
-    sql`select person_id::int as person, role from authz.account_role where ended_at is null`,
+    sql`select a.person_id::int as person, a.role, s.kind, s.channel_id::int as channel, s.area_id::int as area, s.org_unit_id::int as unit
+      from authz.account_role a join authz.scope s on s.id = a.scope_id where a.ended_at is null`,
   );
+  // A unit's scope is the unit and every unit under it.
+  const units = await rows<{ id: number; parent: number | null }>(db, sql`select id::int as id, parent_id::int as parent from org_unit`);
+  const under = (id: number): number[] => [id, ...units.filter((one) => one.parent === id).flatMap((one) => under(one.id))];
   const extra = new Map<number, Set<Role>>();
-  for (const one of given) (extra.get(one.person) ?? extra.set(one.person, new Set()).get(one.person))?.add(one.role);
+  const scoped = new Map<number, { role: Role; limit: Limit }[]>();
+  for (const one of given) {
+    if (one.kind === "company") (extra.get(one.person) ?? extra.set(one.person, new Set()).get(one.person))?.add(one.role);
+    else {
+      const limit: Limit = {
+        channels: one.channel ? [one.channel] : [],
+        areas: one.area ? [one.area] : [],
+        units: one.unit ? under(one.unit) : [],
+      };
+      (scoped.get(one.person) ?? scoped.set(one.person, []).get(one.person))?.push({ role: one.role, limit });
+    }
+  }
   const labels = new Map(
     (await rows<{ code: string; label: string }>(db, sql`select code, label from authz.role`)).map((one) => [one.code, one.label]),
   );
-  return { db, version: state?.version ?? 0, holders, extra, labels, checkedAt: Date.now() };
+  return { db, version: state?.version ?? 0, holders, extra, scoped, labels, checkedAt: Date.now() };
 }
 
 /** Reads the company's rules: the first time (after writing the catalogue in), when `again`, or when
@@ -98,6 +118,29 @@ export const holdersOf = (code: string): ReadonlySet<Role> => RULES.get(companyK
 
 /** A role's name here (a custom role's too). */
 export const roleLabelOf = (code: string): string | undefined => RULES.get(companyKey())?.labels.get(code);
+
+/** The roles a person holds on top over part of the company. */
+export const scopedRolesOf = (personId: number): ReadonlySet<Role> =>
+  new Set((RULES.get(companyKey())?.scoped.get(personId) ?? []).map((one) => one.role));
+
+/** Which records of a permission a person reaches (phase C): null, all of them (their seat's role,
+ *  or a role given over the whole company, holds it); else the parts of the company their scoped
+ *  roles cover (empty: none). A list that opts in with allow(…, { scoped: true }) filters by it. */
+export function scopeOf(me: { id: number; role: Role; channel?: { code: string } | null }, code: string): Limit | null {
+  const rules = RULES.get(companyKey());
+  const held = rules?.holders.get(code);
+  if (!rules || !held) return null;
+  const officeMedrep = me.role === "medrep" && me.channel?.code === "ONLINE" && held.has("online");
+  if (held.has(me.role) || officeMedrep || [...(rules.extra.get(me.id) ?? [])].some((role) => held.has(role))) return null;
+  const limit: Limit = { channels: [], areas: [], units: [] };
+  for (const one of rules.scoped.get(me.id) ?? [])
+    if (held.has(one.role)) {
+      limit.channels.push(...one.limit.channels);
+      limit.areas.push(...one.limit.areas);
+      limit.units.push(...one.limit.units);
+    }
+  return limit;
+}
 
 /** The roles a person holds on top of their seat's. */
 export const extraRolesOf = (personId: number): ReadonlySet<Role> => RULES.get(companyKey())?.extra.get(personId) ?? new Set();

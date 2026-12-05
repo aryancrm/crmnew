@@ -1986,6 +1986,7 @@ function adminPanel(me: Me): Space {
         items: [
           { to: "/admin/roles", label: "Roles", icon: ShieldCheck },
           { to: "/admin/permission-sets", label: "Permission sets", icon: Layers },
+          { to: "/admin/data-access", label: "Data access", icon: MapIcon },
           { to: "/admin/assignments", label: "Access assignments", icon: UserCheck },
           { to: "/audit", label: "Audit logs", icon: ScrollText },
         ],

@@ -3,6 +3,8 @@
 // the system sends nothing), and leaving (the record is kept). HR, the CEO and the Admin keep
 // records; pay, bank and government IDs are theirs and the person's own.
 
+import { extraRolesOf, holdersOf, scopeOf } from "../access/rules";
+import { coversNothing, inScope } from "../access/scope";
 import { accountEvent } from "../account/events";
 import { COMPANY_CODES } from "../companies";
 import { askPayChange } from "./approvals";
@@ -46,6 +48,18 @@ import type {
   Me,
   PersonStage,
 } from "../types";
+
+/** The permission behind people's records (access/catalogue.ts). */
+const RECORDS = "hr.people_records.view";
+/** A person's place, for a scope: their channel, their area, the unit of the seat they hold today. */
+const personScope = (today: string) => ({
+  channel: sql`p.channel_id`,
+  area: sql`p.area_id`,
+  unit: sql`(select s.unit_id from seat_holder h join seat s on s.id = h.seat_id where h.person_id = p.id and h.kind = 'holder'
+    and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date) order by s.lead desc limit 1)`,
+});
+/** A role given to them over the whole company holds the records. */
+const hasCompanyWide = (me: Me) => [...extraRolesOf(me.id)].some((role) => holdersOf(RECORDS).has(role));
 
 /** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 34). The Admin, the system's
  *  keeper, reads them only by acting through HR's account, logged. */
@@ -108,7 +122,9 @@ export async function hrPeople(
   me: Me,
   filter: { q?: string | null; stage?: string | null } = {},
 ): Promise<HrPeople> {
-  allow(me, HR_ROLES, "see people's records");
+  // A role given over part of the company (phase C) sees the people of that part.
+  allow(me, HR_ROLES, "see people's records", { scoped: true });
+  const limit = scopeOf(me, RECORDS);
   await ensureRecords(db);
   const today = todayManila();
   const found = await rows<{
@@ -135,7 +151,7 @@ export async function hrPeople(
         ${LAST_USED} is not null as used,
         ${MISSING} as missing
       from person p join employee e on e.person_id = p.id ${seatLateral(today)}
-      where p.role <> 'admin'
+      where p.role <> 'admin' and ${inScope(limit, personScope(today))}
       order by p.name`,
   );
   const all: HrPersonRow[] = found.map((one) => ({
@@ -184,7 +200,15 @@ export async function hrPeople(
 
 /** One person's record: HR, the CEO and the Admin see all of it; a person their own, pay too. */
 export async function hrPerson(db: Database, me: Me, personId: number): Promise<HrPerson> {
-  const hr = HR_ROLES.includes(me.role);
+  // Their seat's role, or a role given to them that holds the records: over the whole company, or
+  // over the part this person is in (phase C, read only).
+  const limit = scopeOf(me, RECORDS);
+  const reaches =
+    limit === null
+      ? holdersOf(RECORDS).has(me.role) || hasCompanyWide(me)
+      : !coversNothing(limit) &&
+      (await rows(db, sql`select 1 from person p where p.id = ${personId} and ${inScope(limit, personScope(todayManila()))}`)).length > 0;
+  const hr = HR_ROLES.includes(me.role) || reaches;
   const works = HR_WRITE_ROLES.includes(me.role);
   if (!hr && me.id !== personId)
     throw new Refusal(403, "not_allowed", "Only HR sees other people's records.");

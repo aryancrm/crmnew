@@ -591,6 +591,7 @@ export function AssignmentsPage() {
                       {one.given.map((grant) => (
                         <span key={grant.id} title={`${grant.scope} · ${grant.reason ?? ""}`} className="inline-flex items-center gap-1 rounded-md bg-violet-50 py-0.5 pr-1 pl-1.5 text-[11px] font-semibold text-violet-700">
                           {grant.label}
+                          {grant.scope !== "Whole company" && <span className="font-medium text-violet-500">· {grant.scope}</span>}
                           {data.can.change && (
                             <button type="button" onClick={() => setEnding({ id: grant.id, name: one.name, label: grant.label })} aria-label={`End ${grant.label} for ${one.name}`} className="grid size-4 place-items-center rounded hover:bg-violet-100">
                               <X size={11} aria-hidden="true" />
@@ -651,13 +652,22 @@ function GiveRoleDialog({
   const action = useAction();
   const [role, setRole] = useState("");
   const [reason, setReason] = useState("");
+  const [kind, setKind] = useState<"company" | "channel" | "area" | "org_unit">("company");
+  const [part, setPart] = useState("");
+  const scopes = useQuery({
+    queryKey: ["access", "scopes"],
+    queryFn: () => api<{ channels: { id: number; label: string }[]; areas: { id: number; label: string }[]; units: { id: number; label: string }[] }>("/api/access/scopes"),
+  });
+  const parts = kind === "channel" ? scopes.data?.channels : kind === "area" ? scopes.data?.areas : kind === "org_unit" ? scopes.data?.units : [];
   return (
-    <Dialog title={`Give ${person.name} a role`} sub="On top of their seat's role, over the whole company. Their permissions add up." onClose={onClose} busy={action.busy}>
+    <Dialog title={`Give ${person.name} a role`} sub="On top of their seat's role. Their permissions add up; over part of the company, they reach only that part." onClose={onClose} busy={action.busy}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
           const done = await action.run(async () => {
-            await api(`/api/access/people/${person.personId}/roles`, { body: { role, reason } });
+            await api(`/api/access/people/${person.personId}/roles`, {
+              body: { role, reason, scope: kind === "company" ? null : { kind, id: Number(part) || null } },
+            });
             await onDone();
           });
           if (done) onClose();
@@ -675,15 +685,42 @@ function GiveRoleDialog({
             ))}
           </select>
         </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Over">
+            <select value={kind} onChange={(event) => (setKind(event.target.value as typeof kind), setPart(""))} className={FIELD}>
+              <option value="company">The whole company</option>
+              <option value="channel">A channel</option>
+              <option value="area">An area</option>
+              <option value="org_unit">A unit and everything under it</option>
+            </select>
+          </Field>
+          {kind !== "company" && (
+            <Field label="Which *" error={action.at("scope")}>
+              <select value={part} onChange={(event) => setPart(event.target.value)} className={FIELD}>
+                <option value="">Pick…</option>
+                {(parts ?? []).map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        {kind !== "company" && (
+          <p className="-mt-2 text-xs text-slate-500">
+            Over part of the company it opens that part's orders and people's records; elsewhere it opens nothing yet.
+          </p>
+        )}
         <Field label="Why *" error={action.at("reason")}>
           <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="Covers Finance while Fiona is on leave" />
         </Field>
-        <Problem message={action.general(["role", "reason"])} />
+        <Problem message={action.general(["role", "reason", "scope"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={action.busy || !role}>
+          <Button type="submit" variant="primary" disabled={action.busy || !role || (kind !== "company" && !part)}>
             {action.busy ? "Giving…" : "Give the role"}
           </Button>
         </div>
@@ -766,3 +803,65 @@ function ExplainDialog({ person, onClose }: { person: { personId: number; name: 
 }
 
 export type { AccessRoleRow };
+
+// ------------------------------------------------------------------ Data access
+
+/** Where a role over part of the company already reaches only that part (phase C, area by area). */
+const SCOPED_AREAS = [
+  { what: "Orders", how: "the orders of the channel, the area, or the seats in the unit and below" },
+  { what: "People's records (HR)", how: "the people of the channel or area, or sitting in the unit and below; read only" },
+];
+
+export function DataAccessPage() {
+  const query = useQuery({ queryKey: ["access", "people", ""], queryFn: () => api<AccessPeople>("/api/access/people?q=") });
+  const data = query.data;
+  if (!data) return <PageState query={query} what="data access" />;
+  const scoped = data.people.flatMap((one) => one.given.filter((grant) => grant.scope !== "Whole company").map((grant) => ({ ...grant, name: one.name })));
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHead
+        title="Data access"
+        sub="A role given over part of the company (a channel, an area, a unit and below) reaches only that part's records. Give one on Access assignments."
+      />
+      <Panel title="Where a part of the company is respected" count={SCOPED_AREAS.length}>
+        <ul className="divide-y divide-slate-100">
+          {SCOPED_AREAS.map((one) => (
+            <li key={one.what} className="px-4 py-3 text-sm">
+              <span className="font-semibold text-slate-900">{one.what}</span>
+              <span className="text-slate-500">: {one.how}.</span>
+            </li>
+          ))}
+          <li className="px-4 py-3 text-xs text-slate-500">Everywhere else a role over part of the company opens nothing, until that area learns to filter by it.</li>
+        </ul>
+      </Panel>
+      <Panel title="Roles over part of the company" count={scoped.length}>
+        {scoped.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs font-semibold text-slate-500">
+                  <th className="px-4 py-2">Person</th>
+                  <th className="px-3 py-2">Role</th>
+                  <th className="px-3 py-2">Over</th>
+                  <th className="px-3 py-2">Why</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {scoped.map((one) => (
+                  <tr key={one.id}>
+                    <td className="px-4 py-2.5 font-medium text-slate-900">{one.name}</td>
+                    <td className="px-3 py-2.5">{one.label}</td>
+                    <td className="px-3 py-2.5">{one.scope}</td>
+                    <td className="px-3 py-2.5 text-slate-500">{one.reason ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="px-4 py-6 text-center text-sm text-slate-500">Nobody holds a role over only part of the company.</p>
+        )}
+      </Panel>
+    </div>
+  );
+}

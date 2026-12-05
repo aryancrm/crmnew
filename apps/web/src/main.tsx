@@ -25,7 +25,7 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
-import { AssignmentsPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
+import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
@@ -270,6 +270,7 @@ createRoot(root).render(
             <Route path="admin/permission-sets" element={<SetsPage />} />
             <Route path="admin/permission-sets/:id" element={<SetPage />} />
             <Route path="admin/assignments" element={<AssignmentsPage />} />
+            <Route path="admin/data-access" element={<DataAccessPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />

@@ -163,7 +163,11 @@ export async function explainAccess(db: Database, me: Me, personId: number, code
     db,
     sql`with mine as (
           select ${person.role}::text as role, 'their seat' as source
-          union select a.role, 'given on top' from authz.account_role a where a.person_id = ${person.id} and a.ended_at is null)
+          union select a.role, case s.kind when 'company' then 'given on top' else 'given on top, only over ' ||
+              case s.kind when 'channel' then 'the ' || (select code from channel where id = s.channel_id) || ' channel'
+                when 'area' then 'the area ' || (select name from area where id = s.area_id)
+                else (select name from org_unit where id = s.org_unit_id) || ' and below' end end
+            from authz.account_role a join authz.scope s on s.id = a.scope_id where a.person_id = ${person.id} and a.ended_at is null)
         select m.role, r.label, m.source as from, s.label as set
         from mine m join authz.role r on r.code = m.role and r.retired_at is null
         join authz.role_permission_set l on l.role = m.role join authz.permission_set s on s.id = l.set_id
@@ -419,8 +423,49 @@ export async function deleteSet(db: Database, me: Me, setId: number, where: Wher
   });
 }
 
-/** A role given to a person on top of their seat's, over the whole company (scopes: phase C). */
-export async function giveRole(db: Database, me: Me, personId: number, input: { role: string; reason: string }, where: Where) {
+export type ScopeAsked = { kind: "company" | "channel" | "area" | "org_unit"; id?: number | null };
+
+/** The scope's row (made the first time it's used) and its words. */
+async function scopeRow(db: Runner, asked: ScopeAsked | null | undefined): Promise<{ id: number; words: string }> {
+  const kind = asked?.kind ?? "company";
+  if (kind === "company") {
+    const [one] = await rows<{ id: number }>(db, sql`select id::int as id from authz.scope where kind = 'company'`);
+    return { id: one?.id as number, words: "the whole company" };
+  }
+  const id = asked?.id;
+  if (!id) throw new Refusal(400, "invalid", "Pick which part of the company.", "scope");
+  const table = { channel: sql`select code || ' (' || name || ')' as name from channel where id = ${id}`, area: sql`select name from area where id = ${id}`, org_unit: sql`select name from org_unit where id = ${id} and active` }[kind];
+  const [named] = await rows<{ name: string }>(db, table);
+  if (!named) throw new Refusal(404, "not_found", "No such part of the company.", "scope");
+  const column = { channel: sql`channel_id`, area: sql`area_id`, org_unit: sql`org_unit_id` }[kind];
+  await db.execute(sql`insert into authz.scope (kind, ${column}) values (${kind}, ${id}) on conflict do nothing`);
+  const [one] = await rows<{ id: number }>(db, sql`select id::int as id from authz.scope where kind = ${kind} and ${column} = ${id}`);
+  const words = { channel: `the ${named.name} channel`, area: `the area ${named.name}`, org_unit: `${named.name} and below` }[kind];
+  return { id: one?.id as number, words };
+}
+
+/** The parts of the company a role can be given over (phase C). */
+export async function accessScopes(db: Database, me: Me) {
+  readable(me);
+  const channels = await rows<{ id: number; label: string }>(db, sql`select id::int as id, code || ' · ' || name as label from channel where active order by sort`);
+  const areas = await rows<{ id: number; label: string }>(db, sql`select id::int as id, name as label from area order by name`);
+  const units = await rows<{ id: number; label: string; parent: number | null }>(
+    db,
+    sql`select id::int as id, name as label, parent_id::int as parent from org_unit where active order by sort, name`,
+  );
+  return { channels, areas, units };
+}
+
+/** A role given to a person on top of their seat's: over the whole company, or over a channel, an
+ *  area, or a unit and all under it (phase C: lists that know the scope show that part; elsewhere a
+ *  role over part of the company opens nothing). */
+export async function giveRole(
+  db: Database,
+  me: Me,
+  personId: number,
+  input: { role: string; reason: string; scope?: ScopeAsked | null },
+  where: Where,
+) {
   changer(me);
   if (personId === me.id || personId === me.viewedBy?.id) throw new Refusal(403, "not_allowed", "Nobody changes their own access: ask another Admin.");
   const role = await roleRow(db, input.role);
@@ -429,8 +474,12 @@ export async function giveRole(db: Database, me: Me, personId: number, input: { 
   const [person] = await rows<{ name: string; role: string; active: boolean }>(db, sql`select name, role, active from person where id = ${personId}`);
   if (!person?.active) throw new Refusal(404, "not_found", "No such person working here.");
   if (person.role === role.code) throw new Refusal(409, "taken", `${person.name} has it already from their seat.`);
-  const [held] = await rows(db, sql`select 1 from authz.account_role where person_id = ${personId} and role = ${role.code} and ended_at is null`);
-  if (held) throw new Refusal(409, "taken", `${person.name} has it already.`);
+  const scope = await scopeRow(db, input.scope);
+  const [held] = await rows(
+    db,
+    sql`select 1 from authz.account_role where person_id = ${personId} and role = ${role.code} and scope_id = ${scope.id} and ended_at is null`,
+  );
+  if (held) throw new Refusal(409, "taken", `${person.name} has it already over ${scope.words}.`);
   // Separation of duties against every role they hold, their seat's too (the table's own guard
   // sees only the roles given on top).
   const [clash] = await rows<{ label: string; reason: string }>(
@@ -441,11 +490,11 @@ export async function giveRole(db: Database, me: Me, personId: number, input: { 
   );
   if (clash)
     throw new Refusal(409, "conflict", `${role.label} can't be held together with ${clash.label} (separation of duties: ${clash.reason}).`);
-  await change(db, me, where, `${person.name} given ${role.label}: ${reason}`, { person: personId, role: role.code, reason }, async (tx) => {
+  await change(db, me, where, `${person.name} given ${role.label} over ${scope.words}: ${reason}`, { person: personId, role: role.code, scope: scope.id, reason }, async (tx) => {
     try {
       await tx.execute(
         sql`insert into authz.account_role (person_id, role, scope_id, source, granted_by, reason)
-          values (${personId}, ${role.code}, (select id from authz.scope where kind = 'company'), 'admin', ${me.viewedBy?.id ?? me.id}, ${reason})`,
+          values (${personId}, ${role.code}, ${scope.id}, 'admin', ${me.viewedBy?.id ?? me.id}, ${reason})`,
       );
     } catch (error) {
       if (String((error as { cause?: { message?: string } }).cause?.message ?? error).includes("conflicts with role"))
@@ -513,7 +562,14 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
   });
   app.get("/api/access/people", signedIn, async (c) => c.json(await accessPeople(db, c.get("me"), { q: c.req.query("q") })));
   app.post("/api/access/people/:id/roles", signedIn, async (c) => {
-    const input = await readBody(c, z.object({ role: z.string().max(60), reason: z.string().max(300) }));
+    const input = await readBody(
+      c,
+      z.object({
+        role: z.string().max(60),
+        reason: z.string().max(300),
+        scope: z.object({ kind: z.enum(["company", "channel", "area", "org_unit"]), id: z.number().int().positive().nullish() }).nullish(),
+      }),
+    );
     await giveRole(db, c.get("me"), idParam(c), input, whereFrom(c));
     return c.json({ ok: true });
   });
@@ -522,6 +578,7 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
     await endGrant(db, c.get("me"), idParam(c), input, whereFrom(c));
     return c.json({ ok: true });
   });
+  app.get("/api/access/scopes", signedIn, async (c) => c.json(await accessScopes(db, c.get("me"))));
   app.get("/api/access/permissions", signedIn, async (c) => {
     readable(c.get("me"));
     return c.json({
