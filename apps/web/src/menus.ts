@@ -687,12 +687,17 @@ const fieldApp: Space = {
   ],
 };
 
+const ADMIN_ONLY_PAGES = ["/channels", "/settings"];
 /** The apps on the Admin's and the CEO's page of apps, in order. */
 export const appsFor = (me: Me): Space[] =>
   APP_ROLES.includes(me.role)
     ? [
         ordersApp(me),
-        onlineApp,
+        // Channels and Company details are the Admin's alone (the server refuses anyone else), so
+        // the CEO's Online app doesn't list two pages that would only say "not allowed".
+        me.role === "admin"
+          ? onlineApp
+          : { ...onlineApp, groups: onlineApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => !ADMIN_ONLY_PAGES.includes(item.to)) })) },
         papApp,
         financeApp,
         dispatchApp,

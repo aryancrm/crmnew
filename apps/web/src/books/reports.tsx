@@ -184,7 +184,8 @@ const pesos = (centavos: number) => (centavos / 100).toFixed(2);
 export function ReportsPage() {
   const { report } = useParams();
   const found = REPORTS.find((one) => one.key === report);
-  return found ? <ReportPage report={found} /> : <ReportsIndex />;
+  // One mount per report: a report never draws with the last report's figures (they have another shape).
+  return found ? <ReportPage key={found.key} report={found} /> : <ReportsIndex />;
 }
 
 function ReportsIndex() {

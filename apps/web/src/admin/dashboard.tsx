@@ -214,7 +214,7 @@ export function AdminDashboardPage() {
             />
             <Health icon={Users} label="Never signed in" value={people.neverSignedIn} tone={people.neverSignedIn ? "warn" : "good"} to="/admin/accounts" />
             <Health icon={Activity} label="Open sessions" value={online.sessions} tone="plain" sub={online.acting ? `${online.acting} acting as a user` : undefined} />
-            <Health icon={UserPlus} label="Sign-ups waiting" value={system.signUpsWaiting} tone={system.signUpsWaiting ? "warn" : "good"} to="/admin/sign-ups" />
+            <Health icon={UserPlus} label="Sign-ups waiting" value={system.signUpsWaiting} tone={system.signUpsWaiting ? "warn" : "good"} sub="HR confirms them" />
             <Health
               icon={Activity}
               label="Slow answers, 14 days"

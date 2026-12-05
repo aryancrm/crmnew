@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { PageProblem } from "./page-problem";
 import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
@@ -391,7 +392,11 @@ export function Shell() {
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
           {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
-          {namesRead ? <Outlet /> : null}
+          {namesRead ? (
+            <PageProblem at={location.pathname + location.search}>
+              <Outlet />
+            </PageProblem>
+          ) : null}
           <UndoConfirmBar />
           <Toasts />
         </main>

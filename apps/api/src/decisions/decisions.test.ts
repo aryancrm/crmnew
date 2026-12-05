@@ -66,6 +66,9 @@ describe("to decide", () => {
   it("shows a leave asked: on the lead's list to approve, on the person's as asked", async () => {
     // A weekday three weeks ahead.
     let day = new Date(Date.now() + 21 * 86_400_000);
+    // A leave stays inside one year (the rule), so in December the week starts in the new year.
+    if (new Date(day.getTime() + 8 * 86_400_000).getUTCFullYear() !== day.getUTCFullYear())
+      day = new Date(Date.UTC(day.getUTCFullYear() + 1, 0, 4));
     while ([0, 6].includes(day.getUTCDay())) day = new Date(day.getTime() + 86_400_000);
     const iso = day.toISOString().slice(0, 10);
     // A week, so a holiday that day still leaves working days in it.
