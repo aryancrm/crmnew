@@ -21,6 +21,8 @@ import { syncAuthz } from "./sync";
 /** Part of the company a grant covers: its channels, areas and org units (a unit with all under it). */
 export type Limit = { channels: number[]; areas: number[]; units: number[] };
 
+type Policy = { label: string; permission: string | null; module: string | null; role: string | null; group: number | null; condition: string };
+
 type Rules = {
   /** The database they were read from: another one under the same company (a test's fresh one, a
    *  restored copy) is read anew. */
@@ -34,6 +36,10 @@ type Rules = {
   scoped: Map<number, { role: Role; limit: Limit }[]>;
   /** role code → its name (custom roles' too) */
   labels: Map<string, string>;
+  /** person → the groups they are in (phase D) */
+  groups: Map<number, Set<number>>;
+  /** active policies: a refusal wins over every grant */
+  policies: Policy[];
   checkedAt: number;
 };
 
@@ -57,10 +63,25 @@ async function read(db: Database): Promise<Rules> {
   );
   const holders = new Map<string, Set<Role>>();
   for (const one of held) (holders.get(one.permission) ?? holders.set(one.permission, new Set()).get(one.permission))?.add(one.role);
+  // Roles given to a person, and (phase D) to a group they are in, each over its scope.
   const given = await rows<{ person: number; role: Role; kind: string; channel: number | null; area: number | null; unit: number | null }>(
     db,
     sql`select a.person_id::int as person, a.role, s.kind, s.channel_id::int as channel, s.area_id::int as area, s.org_unit_id::int as unit
-      from authz.account_role a join authz.scope s on s.id = a.scope_id where a.ended_at is null`,
+        from authz.account_role a join authz.scope s on s.id = a.scope_id where a.ended_at is null
+      union all
+      select m.person_id::int, g.role, s.kind, s.channel_id::int, s.area_id::int, s.org_unit_id::int
+        from authz.group_role g join authz.group_member m on m.group_id = g.group_id join authz.group gr on gr.id = g.group_id and gr.retired_at is null
+        join authz.scope s on s.id = g.scope_id where g.ended_at is null`,
+  );
+  const memberships = await rows<{ person: number; group: number }>(
+    db,
+    sql`select m.person_id::int as person, m.group_id::int as group from authz.group_member m join authz.group g on g.id = m.group_id and g.retired_at is null`,
+  );
+  const groups = new Map<number, Set<number>>();
+  for (const one of memberships) (groups.get(one.person) ?? groups.set(one.person, new Set()).get(one.person))?.add(one.group);
+  const policies = await rows<Policy>(
+    db,
+    sql`select label, permission, module, role, group_id::int as group, condition from authz.policy where active`,
   );
   // A unit's scope is the unit and every unit under it.
   const units = await rows<{ id: number; parent: number | null }>(db, sql`select id::int as id, parent_id::int as parent from org_unit`);
@@ -81,7 +102,7 @@ async function read(db: Database): Promise<Rules> {
   const labels = new Map(
     (await rows<{ code: string; label: string }>(db, sql`select code, label from authz.role`)).map((one) => [one.code, one.label]),
   );
-  return { db, version: state?.version ?? 0, holders, extra, scoped, labels, checkedAt: Date.now() };
+  return { db, version: state?.version ?? 0, holders, extra, scoped, labels, groups, policies, checkedAt: Date.now() };
 }
 
 /** Reads the company's rules: the first time (after writing the catalogue in), when `again`, or when
@@ -118,6 +139,31 @@ export const holdersOf = (code: string): ReadonlySet<Role> => RULES.get(companyK
 
 /** A role's name here (a custom role's too). */
 export const roleLabelOf = (code: string): string | undefined => RULES.get(companyKey())?.labels.get(code);
+
+/** Now, in Manila: outside working hours (before 7 in the morning or from 7 in the evening), and the weekend. */
+function conditionHolds(condition: string): boolean {
+  if (condition === "always") return true;
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }));
+  if (condition === "weekend") return now.getDay() === 0 || now.getDay() === 6;
+  if (condition === "outside_hours") return now.getHours() < 7 || now.getHours() >= 19;
+  return false;
+}
+
+/** The policy that refuses `what` to this person now, if one does (phase D: a refusal wins). */
+export function policyRefusal(me: { id: number; role: Role }, what: string): string | null {
+  const rules = RULES.get(companyKey());
+  const action = ACTION_BY_KEY.get(actionKey(what));
+  if (!rules?.policies.length || !action) return null;
+  const roles = new Set<string>([me.role, ...(rules.extra.get(me.id) ?? []), ...(rules.scoped.get(me.id) ?? []).map((one) => one.role)]);
+  const groups = rules.groups.get(me.id) ?? new Set<number>();
+  for (const policy of rules.policies) {
+    if (policy.permission ? policy.permission !== action.code : policy.module !== action.module) continue;
+    if (policy.role && !roles.has(policy.role)) continue;
+    if (policy.group && !groups.has(policy.group)) continue;
+    if (conditionHolds(policy.condition)) return policy.label;
+  }
+  return null;
+}
 
 /** The roles a person holds on top over part of the company. */
 export const scopedRolesOf = (personId: number): ReadonlySet<Role> =>

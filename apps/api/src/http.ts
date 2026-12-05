@@ -1,6 +1,6 @@
 // What every route shares: the refusal, reading a body, who is asking, who may.
 
-import { extraRolesOf, roleLabelOf, rolesFor, scopedRolesOf, shadowMode } from "./access/rules";
+import { extraRolesOf, policyRefusal, roleLabelOf, rolesFor, scopedRolesOf, shadowMode } from "./access/rules";
 import { sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -129,6 +129,9 @@ export const privateShut = (me: Me): boolean => lookingOnly(me) && me.viewedBy?.
 /** `scoped`: the caller filters what it returns by the person's scope (access/scope.ts), so a role
  *  given over part of the company counts here too; elsewhere only roles over the whole company do. */
 export function allow(me: Me, code: readonly Role[], what: string, options: { scoped?: boolean } = {}): void {
+  // A policy refusing it now wins over every grant (access/rules.ts, phase D).
+  const blocked = shadowMode() ? null : policyRefusal(me, what);
+  if (blocked) throw new Refusal(403, "not_allowed", `Not allowed now: ${blocked}.`);
   // The company's own rule for this action, else the code's roles (access/rules.ts, 5 Dec 2026).
   const roles = rolesFor(what, code);
   if (may(me, roles)) return;

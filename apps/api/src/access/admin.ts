@@ -20,20 +20,20 @@ import { allow, type Env, idParam, lookingOnly, Refusal, readBody } from "../htt
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { AccessExplain, AccessPeople, AccessRoleRow, AccessRoles, AccessSetDetail, AccessSetRow, Me } from "../types";
 import { ACCESS_ACTIONS, ACCESS_MODULES, ACTION_BY_CODE } from "./catalogue";
-import { loadAccessRules, shadowMode } from "./rules";
+import { extraRolesOf, holdersOf, loadAccessRules, policyRefusal, scopedRolesOf, shadowMode } from "./rules";
 import { systemSetCode } from "./sync";
 
 const READERS: Role[] = ["admin", "ceo"];
 const CHANGERS: Role[] = ["admin"];
-type Where = { ip: string | null; device: string | null };
+export type Where = { ip: string | null; device: string | null };
 
 /** The Admin's own set always keeps these (sign-in security, this administration). */
 const LOCKED_FOR_ADMIN = ACCESS_ACTIONS.filter((one) => one.module === "Accounts & sign-in" && one.roles?.includes("admin")).map(
   (one) => one.code,
 );
 
-const readable = (me: Me) => allow(me, READERS, "see roles and permissions");
-function changer(me: Me) {
+export const readable = (me: Me) => allow(me, READERS, "see roles and permissions");
+export function changer(me: Me) {
   allow(me, CHANGERS, "change roles and permissions");
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (me.deskScreen) throw new Refusal(403, "not_allowed", "A desk's shared screen changes no access.");
@@ -167,7 +167,10 @@ export async function explainAccess(db: Database, me: Me, personId: number, code
               case s.kind when 'channel' then 'the ' || (select code from channel where id = s.channel_id) || ' channel'
                 when 'area' then 'the area ' || (select name from area where id = s.area_id)
                 else (select name from org_unit where id = s.org_unit_id) || ' and below' end end
-            from authz.account_role a join authz.scope s on s.id = a.scope_id where a.person_id = ${person.id} and a.ended_at is null)
+            from authz.account_role a join authz.scope s on s.id = a.scope_id where a.person_id = ${person.id} and a.ended_at is null
+          union select g.role, 'through the group ' || gr.label
+            from authz.group_role g join authz.group_member m on m.group_id = g.group_id and m.person_id = ${person.id}
+            join authz.group gr on gr.id = g.group_id and gr.retired_at is null where g.ended_at is null)
         select m.role, r.label, m.source as from, s.label as set
         from mine m join authz.role r on r.code = m.role and r.retired_at is null
         join authz.role_permission_set l on l.role = m.role join authz.permission_set s on s.id = l.set_id
@@ -190,6 +193,11 @@ export async function explainAccess(db: Database, me: Me, personId: number, code
     out.reasons.push(`Denied: none of ${person.name}'s roles (${mine.map((one) => one.label).join(", ")}) holds it.`);
     out.reasons.push(holders.length ? `Roles that do: ${holders.map((one) => one.label).join(", ")}.` : "No role holds it.");
   }
+  const blocked = policyRefusal({ id: person.id, role: person.role as Role }, action.key.replace(/-/g, " "));
+  if (blocked) {
+    out.allowed = false;
+    out.reasons.unshift(`Refused now by the policy "${blocked}" (a policy wins over every role).`);
+  }
   if (shadowMode()) out.reasons.push("This server runs in shadow mode: the code's own roles still decide.");
   return out;
 }
@@ -208,7 +216,7 @@ async function uncovered(tx: Runner): Promise<string[]> {
 }
 
 /** One change: its work, then the guardrails, the record, the version, all or nothing. */
-async function change(db: Database, me: Me, where: Where, what: string, detail: object, work: (tx: Runner) => Promise<void>) {
+export async function change(db: Database, me: Me, where: Where, what: string, detail: object, work: (tx: Runner) => Promise<void>) {
   const before = new Set(await uncovered(db));
   await db.transaction(async (tx) => {
     await work(tx);
@@ -243,7 +251,7 @@ async function change(db: Database, me: Me, where: Where, what: string, detail: 
   });
 }
 
-const slug = (label: string) =>
+export const slug = (label: string) =>
   label
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
@@ -251,7 +259,7 @@ const slug = (label: string) =>
     .replace(/^(\d)/, "r_$1")
     .slice(0, 40) || "role";
 
-async function roleRow(db: Runner, code: string) {
+export async function roleRow(db: Runner, code: string) {
   const [role] = await rows<{ code: string; label: string; system: boolean }>(
     db,
     sql`select code, label, system from authz.role where code = ${code} and retired_at is null`,
@@ -426,7 +434,7 @@ export async function deleteSet(db: Database, me: Me, setId: number, where: Wher
 export type ScopeAsked = { kind: "company" | "channel" | "area" | "org_unit"; id?: number | null };
 
 /** The scope's row (made the first time it's used) and its words. */
-async function scopeRow(db: Runner, asked: ScopeAsked | null | undefined): Promise<{ id: number; words: string }> {
+export async function scopeRow(db: Runner, asked: ScopeAsked | null | undefined): Promise<{ id: number; words: string }> {
   const kind = asked?.kind ?? "company";
   if (kind === "company") {
     const [one] = await rows<{ id: number }>(db, sql`select id::int as id from authz.scope where kind = 'company'`);
@@ -577,6 +585,22 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
     const input = await readBody(c, z.object({ reason: z.string().max(300) }));
     await endGrant(db, c.get("me"), idParam(c), input, whereFrom(c));
     return c.json({ ok: true });
+  });
+  // What the signed-in person holds (menus follow it, phase D): whole, or only over part of the company.
+  app.get("/api/me/permissions", signedIn, async (c) => {
+    const me = c.get("me");
+    await loadAccessRules(db);
+    const whole = new Set<string>([me.role, ...extraRolesOf(me.id)]);
+    const part = scopedRolesOf(me.id);
+    const all: string[] = [];
+    const scoped: string[] = [];
+    for (const action of ACCESS_ACTIONS) {
+      const holders = holdersOf(action.code);
+      if (action.roles === null) continue;
+      if ([...holders].some((role) => whole.has(role))) all.push(action.code);
+      else if ([...holders].some((role) => part.has(role))) scoped.push(action.code);
+    }
+    return c.json({ all, scoped });
   });
   app.get("/api/access/scopes", signedIn, async (c) => c.json(await accessScopes(db, c.get("me"))));
   app.get("/api/access/permissions", signedIn, async (c) => {

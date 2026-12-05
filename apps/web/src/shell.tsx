@@ -55,7 +55,7 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
-import { allItems, type Badge, folderOpen, hasPortal, inPortal, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { allItems, type Badge, folderOpen, hasPortal, inPortal, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -82,6 +82,13 @@ import { unreadIn, useUpdates } from "./updates";
 
 export function Shell() {
   const me = useMe();
+  const permissions = useQuery({
+    queryKey: ["me", "permissions", me.data?.id],
+    queryFn: () => api<{ all: string[]; scoped: string[] }>("/api/me/permissions"),
+    enabled: Boolean(me.data && !me.data.mustChangePassword),
+    staleTime: 60_000,
+  });
+  const held = permissions.data ? new Set([...permissions.data.all, ...permissions.data.scoped]) : null;
   const queries = useQueryClient();
   // The company, when the server has several: its code beside Bishnoi One's name.
   const company = useCompany();
@@ -180,7 +187,8 @@ export function Shell() {
       <Navigate to="/password" replace />
     );
 
-  const space = spaceFor(me.data, location.pathname);
+  // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
+  const space = withPermissions(spaceFor(me.data, location.pathname), held);
   const flat = space.groups.flatMap((group) => group.items);
   // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
   const commonDesk =

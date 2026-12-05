@@ -9384,3 +9384,53 @@ export type AccessExplain = {
   /** Plain sentences: which role and set give it, or why not. */
   reasons: string[];
 };
+
+// ---- Access governance (access/governance.ts, phase D, 5 Dec 2026) ----
+
+export type AccessGroup = {
+  id: number;
+  code: string;
+  label: string;
+  description: string | null;
+  members: { personId: number; name: string; email: string | null }[];
+  roles: { id: number; role: string; label: string; scope: string; reason: string | null }[];
+};
+export type AccessGroups = { groups: AccessGroup[]; can: { change: boolean } };
+
+export type AccessPolicyRow = {
+  id: number;
+  label: string;
+  /** What it refuses: one permission, or a whole module. */
+  what: string;
+  /** To whom: a role, a group, or everyone. */
+  who: string;
+  condition: "always" | "outside_hours" | "weekend";
+  active: boolean;
+};
+export type AccessPolicies = {
+  policies: AccessPolicyRow[];
+  /** Role pairs one person may not hold together (separation of duties). */
+  conflicts: { roleA: string; labelA: string; roleB: string; labelB: string; reason: string; holders: string[] }[];
+  roles: { code: string; label: string }[];
+  groups: { id: number; label: string }[];
+  modules: string[];
+  can: { change: boolean };
+};
+
+export type AccessReviewRow = { id: number; title: string; startedAt: string; startedBy: string | null; closedAt: string | null; items: number; decided: number };
+export type AccessReviewDetail = {
+  review: AccessReviewRow;
+  items: {
+    id: number;
+    /** Whose: a person, or a group. */
+    who: string;
+    role: string;
+    scope: string;
+    reason: string | null;
+    grantedAt: string;
+    decision: "keep" | "remove" | null;
+    decidedBy: string | null;
+    note: string | null;
+  }[];
+  can: { change: boolean };
+};

@@ -47,6 +47,7 @@ import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
 import { accessAdminRoutes } from "./access/admin";
+import { accessGovernanceRoutes } from "./access/governance";
 import { accessRulesLoaded } from "./access/routes";
 import { markSeen, startOnSignIn } from "./hr/attendance";
 import { hrRoutes } from "./hr/routes";
@@ -848,6 +849,7 @@ export function createApp(db: Database, options: AppOptions) {
   });
   accountRoutes(app, db, signedIn, passwordRight);
   accessAdminRoutes(app, db, signedIn);
+  accessGovernanceRoutes(app, db, signedIn);
   signUpRoutes(app, db, signedIn, options.webUrl);
   if (options.localOpen) localOpenRoutes(app, db);
 

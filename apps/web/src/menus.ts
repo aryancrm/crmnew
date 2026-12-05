@@ -63,6 +63,7 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
+  ShieldOff,
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
@@ -131,6 +132,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** The permission it needs (application.resource.action, 5 Dec 2026): the link hides from whoever
+   *  doesn't hold it (shell.tsx, /api/me/permissions). Links without one follow the role, as before. */
+  permission?: string;
   /** On a lead's menu, under Look up whatever its address (the Country Mentor's doctors' refills
    *  beside his patients' refills, 29 Nov); every other lead's call list stays with their work. */
   lookUp?: boolean;
@@ -1956,6 +1960,21 @@ function withoutRepeats(space: Space): Space {
 /** The Admin panel, the Admin login's own desk: where the company is set up (its channels, who
  *  heads each, the teams with their leads and MedReps, the areas, the asks for people, targets
  *  and the company's details), apart from the CEO's figures. The apps stay as folders, to look. */
+/** The permission behind the Access pages (access/catalogue.ts). */
+const ACCESS_VIEW = "iam.roles_permissions.view";
+
+/** The menu without the links whose permission the person doesn't hold (5 Dec 2026, phase D);
+ *  a folder left empty goes too. `held` null: not known yet, nothing hidden. */
+export function withPermissions(space: Space, held: ReadonlySet<string> | null): Space {
+  if (!held) return space;
+  const keep = (items: MenuItem[]): MenuItem[] =>
+    items
+      .filter((item) => !item.permission || held.has(item.permission))
+      .map((item) => (item.children ? { ...item, children: keep(item.children) } : item))
+      .filter((item) => !item.children || item.children.length > 0);
+  return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
+}
+
 function adminPanel(me: Me): Space {
   return {
     key: "desk",
@@ -1984,11 +2003,14 @@ function adminPanel(me: Me): Space {
       {
         title: "Access",
         items: [
-          { to: "/admin/roles", label: "Roles", icon: ShieldCheck },
-          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers },
-          { to: "/admin/data-access", label: "Data access", icon: MapIcon },
-          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck },
-          { to: "/audit", label: "Audit logs", icon: ScrollText },
+          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW },
+          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW },
+          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW },
+          { to: "/admin/data-access", label: "Data access", icon: MapIcon, permission: ACCESS_VIEW },
+          { to: "/admin/policies", label: "Access policies", icon: ShieldOff, permission: ACCESS_VIEW },
+          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck, permission: ACCESS_VIEW },
+          { to: "/admin/reviews", label: "Access reviews", icon: ClipboardCheck, permission: ACCESS_VIEW },
+          { to: "/audit", label: "Audit logs", icon: ScrollText, permission: "audit.audit.view" },
         ],
       },
       {
