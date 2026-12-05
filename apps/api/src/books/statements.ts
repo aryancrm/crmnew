@@ -436,7 +436,7 @@ export async function grossProfit(
       book_rows as (
         select ${bookPick.key} as key, ${bookPick.label} as label, ${bookPick.link} as link,
           coalesce(bl.qty, 1)::bigint as qty,
-          round((coalesce(bl.amount, 0) - case when d.fields->>'Is Inclusive Tax' = 'true' then coalesce(bl.tax_amount, 0) else 0 end) * d.fx_rate)::bigint as revenue,
+          round((coalesce(bl.amount, 0) - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then coalesce(bl.tax_amount, 0) else 0 end) * d.fx_rate)::bigint as revenue,
           coalesce((
             select round(avg(b.unit_cost) * coalesce(bl.qty, 1))::bigint
             from batch b where bl.medicine_id is not null and b.medicine_id = bl.medicine_id and coalesce(b.unit_cost, 0) > 0

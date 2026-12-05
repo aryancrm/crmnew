@@ -287,4 +287,71 @@ describe("End-to-end report tie-out across PO, Receive, Bill, Sales, BIR EWT/VAT
     expect(gl.totals.debit).toBe(gl.totals.credit);
     expect(jr.totals.debit).toBe(jr.totals.credit);
   });
+
+  it("never double-subtracts VAT on Zoho-imported invoices/bills marked Is Inclusive Tax = true while keeping Zoho expenses tax-inclusive", async () => {
+    const invId = (
+      await rows<{ id: number }>(
+        db,
+        sql`insert into book_doc (zoho_id, kind, number, doc_date, due_date, party_name, sub_total, total, balance, status, fields)
+            values ('z-inv-inc-1', 'invoice', 'Z-INV-INC-1', '2026-11-10', '2026-11-25', 'Zoho Hospital', 1000000, 1120000, 1120000, 'sent', '{"Is Inclusive Tax":"true","Warehouse Name":"Main"}'::jsonb)
+            returning id::int as id`,
+      )
+    )[0]!.id;
+    await db.execute(
+      sql`insert into book_line (doc_id, n, item_name, account, qty, rate, tax_pct, tax_amount, amount)
+          values (${invId}, 1, 'Zoho Med', 'Sales', 10, 1000, 12, 120000, 1000000)`,
+    );
+
+    const billId = (
+      await rows<{ id: number }>(
+        db,
+        sql`insert into book_doc (zoho_id, kind, number, doc_date, due_date, party_name, sub_total, total, balance, status, fields)
+            values ('z-bill-inc-1', 'bill', 'Z-BILL-INC-1', '2026-11-11', '2026-11-26', 'Zoho Vendor', 200000, 224000, 224000, 'open', '{"Is Inclusive Tax":"true"}'::jsonb)
+            returning id::int as id`,
+      )
+    )[0]!.id;
+    await db.execute(
+      sql`insert into book_line (doc_id, n, item_name, account, qty, rate, tax_pct, tax_amount, amount)
+          values (${billId}, 1, 'Zoho Stock', 'Inventory Asset', 20, 100, 12, 24000, 200000)`,
+    );
+
+    const expId = (
+      await rows<{ id: number }>(
+        db,
+        sql`insert into book_doc (zoho_id, kind, number, doc_date, party_name, sub_total, total, balance, status, fields)
+            values ('z-exp-inc-1', 'expense', 'Z-EXP-INC-1', '2026-11-12', 'Zoho Utility', 100000, 112000, 0, 'paid', '{"Is Inclusive Tax":"true","Paid Through":"Petty Cash"}'::jsonb)
+            returning id::int as id`,
+      )
+    )[0]!.id;
+    await db.execute(
+      sql`insert into book_line (doc_id, n, item_name, account, qty, rate, tax_pct, tax_amount, amount)
+          values (${expId}, 1, 'Power', 'Utilities Expense', 1, 1120, 12, 12000, 112000)`,
+    );
+    await db.execute(sql`select refresh_book_ledger()`);
+
+    const [si] = await rows<{ net: number; total: number }>(db, sql`select net::float8 as net, total::float8 as total from sale_invoice where id = ${invId}`);
+    expect(si!.total).toBe(11200_00);
+    expect(si!.net).toBe(10000_00);
+
+    const plNov = await read<ProfitAndLoss>("fiona", "/api/books/reports/profit-and-loss?from=2026-11-01&to=2026-11-30");
+    expect(plNov.totals.income).toBe(10000_00);
+    expect(plNov.totals.expenses).toBe(1000_00);
+
+    const tbNov = await read<TrialBalance>("fiona", "/api/books/reports/trial-balance?asOf=2026-11-30");
+    expect(tbNov.totals.difference).toBe(0);
+    expect(tbNov.lines.find((r) => r.account === "Inventory Asset")?.debit).toBe(2000_00);
+
+    const gpNov = await read<GrossProfit>("fiona", "/api/books/reports/gross-profit?from=2026-11-01&to=2026-11-30&by=medicine");
+    expect(gpNov.totals.revenue).toBe(10000_00);
+
+    const sbNov = await read<Insight>("fiona", "/api/books/insights/sales-by-branch?to=2026-11-30");
+    expect(sbNov.totals["2026-11"]).toBe(11200_00);
+
+    const purchNov = await read<Insight>("fiona", "/api/books/insights/purchases?from=2026-11-01&to=2026-11-30&by=item");
+    expect(purchNov.totals.amount).toBe(2240_00);
+
+    const vatNov = await read<VatSummary>("fiona", "/api/books/reports/vat?from=2026-11-01&to=2026-11-30");
+    expect(vatNov.totals.output).toBe(1200_00);
+    expect(vatNov.totals.input).toBe(360_00);
+  });
 });

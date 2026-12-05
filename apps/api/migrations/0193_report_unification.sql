@@ -47,7 +47,7 @@ create or replace view sale_invoice as
     case when d.status = 'void' then 'cancelled' when d.balance <= 0 then 'paid' else 'open' end,
     d.customer_id, zs.seat_id, null::bigint, seat_channel_id(zs.seat_id), null::bigint, false, null::bigint,
     (select coalesce(sum(round((coalesce(l.amount, 0)
-        - case when d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end) * d.fx_rate)), 0)
+        - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end) * d.fx_rate)), 0)
       from book_line l where l.doc_id = d.id and coalesce(l.qty, 1) > 0)::bigint
   from book_doc d
     left join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
@@ -128,15 +128,15 @@ create or replace view book_entry_calc as
   from doc d where d.kind = 'bill' and d.withheld <> 0
   union all
   select d.id, d.kind, d.doc_date, coalesce(l.account, case when l.medicine_id is not null then fin_acct(d.company, 'inventory_asset', 'Inventory Asset') else fin_acct(d.company, 'cogs', 'Cost of Goods Sold') end),
-    case when d.kind = 'bill' then round((l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end,
-    case when d.kind = 'vendor_credit' then round((l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end, d.zoho_id is not null
+    case when d.kind = 'bill' then round((l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end,
+    case when d.kind = 'vendor_credit' then round((l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end, d.zoho_id is not null
   from doc d join line l on l.doc_id = d.id where d.kind in ('bill', 'vendor_credit')
   union all
   select d.id, d.kind, d.doc_date, fin_acct(d.company, 'tax_payable', 'Tax Payable'),
     case when d.kind = 'bill' then greatest(r.rest, 0) else greatest(-r.rest, 0) end,
     case when d.kind = 'bill' then greatest(-r.rest, 0) else greatest(r.rest, 0) end, d.zoho_id is not null
   from doc d join lateral (
-    select round((d.total - coalesce(sum(l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end), 0)) * d.fx_rate)::bigint as rest
+    select round((d.total - coalesce(sum(l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end), 0)) * d.fx_rate)::bigint as rest
     from book_line l where l.doc_id = d.id
   ) r on r.rest <> 0
   where d.kind in ('bill', 'vendor_credit')
@@ -147,15 +147,15 @@ create or replace view book_entry_calc as
   from doc d where d.kind in ('invoice', 'credit_note')
   union all
   select d.id, d.kind, d.doc_date, coalesce(l.account, fin_acct(d.company, 'sales', 'Sales')),
-    case when d.kind = 'credit_note' then round((l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end,
-    case when d.kind = 'invoice' then round((l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end, d.zoho_id is not null
+    case when d.kind = 'credit_note' then round((l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end,
+    case when d.kind = 'invoice' then round((l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then l.tax else 0 end) * d.fx_rate)::bigint else 0 end, d.zoho_id is not null
   from doc d join line l on l.doc_id = d.id where d.kind in ('invoice', 'credit_note')
   union all
   select d.id, d.kind, d.doc_date, fin_acct(d.company, 'tax_payable', 'Tax Payable'),
     case when d.kind = 'credit_note' then greatest(r.rest, 0) else greatest(-r.rest, 0) end,
     case when d.kind = 'credit_note' then greatest(-r.rest, 0) else greatest(r.rest, 0) end, d.zoho_id is not null
   from doc d join lateral (
-    select round((d.total - coalesce(sum(l.amount - case when d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end), 0)) * d.fx_rate)::bigint as rest
+    select round((d.total - coalesce(sum(l.amount - case when d.zoho_id is null and d.fields->>'Is Inclusive Tax' = 'true' then coalesce(l.tax_amount, 0) else 0 end), 0)) * d.fx_rate)::bigint as rest
     from book_line l where l.doc_id = d.id
   ) r on r.rest <> 0
   where d.kind in ('invoice', 'credit_note');

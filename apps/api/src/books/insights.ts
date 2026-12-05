@@ -130,7 +130,7 @@ async function salesByBranch(db: Database, asked: { to?: string | null }): Promi
         where i.status <> 'cancelled' and i.issued_on between ${first}::date and ${to}::date
         union all
         select coalesce(nullif(l.warehouse, ''), nullif(d.fields->>'Warehouse Name', ''), 'No warehouse specified'), to_char(d.doc_date, 'YYYY-MM'),
-          round((coalesce(l.amount, 0) + case when coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate)::bigint
+          round((coalesce(l.amount, 0) + case when d.zoho_id is null and coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate)::bigint
         from book_doc d join book_line l on l.doc_id = d.id
         where d.kind = 'invoice' and d.status not in ('void', 'draft') and d.voided_at is null and d.doc_date between ${first}::date and ${to}::date
       ) x group by 1, 2`,
@@ -267,7 +267,7 @@ async function purchases(db: Database, asked: { from?: string | null; to?: strin
         db,
         sql`select coalesce(m.name, l.item_name, l.description, 'Other') as name, count(distinct d.id)::int as bills,
             coalesce(sum(l.qty), 0)::float8 as qty,
-            sum(round((coalesce(l.amount, 0) + case when coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate))::float8 as amount
+            sum(round((coalesce(l.amount, 0) + case when d.zoho_id is null and coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate))::float8 as amount
           from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
           where d.kind = 'bill' and d.status not in ('void', 'draft', 'pending_approval') and d.voided_at is null and d.doc_date between ${from}::date and ${to}::date
           group by 1 order by 4 desc`,
