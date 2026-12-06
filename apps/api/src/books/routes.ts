@@ -11,7 +11,7 @@ import { addBookFile,
   bookChoices,
   checkVendorDuplicates,
   createBill,
-  createPurchaseOrder,
+  savePurchaseOrder,
   createVendorCredit,
   payVendor,
   receivePayment,
@@ -143,30 +143,24 @@ export function bookActionRoutes(app: Hono<Env>, db: Database): void {
   app.get("/api/books-choices", async (c) => c.json(await bookChoices(db, c.get("me"))));
   app.post("/api/books/vendors", async (c) => c.json(await saveVendor(db, c.get("me"), null, await readBody(c, vendor))));
   app.post("/api/books/vendors/:id", async (c) => c.json(await saveVendor(db, c.get("me"), Number(c.req.param("id")), await readBody(c, vendor))));
-  app.post("/api/books/purchase_order/new", async (c) =>
-    c.json(
-      await createPurchaseOrder(
-        db,
-        c.get("me"),
-        await readBody(
-          c,
-          z.object({
-            supplierId: z.number().int().min(0),
-            reference: TEXT(120),
-            date: DAY,
-            deliveryDate: DAY.nullish(),
-            paymentTerms: TEXT(60),
-            warehouseId: z.number().int().positive(),
-            fxRate: z.number().positive().nullish(),
-            notes: TEXT(2000),
-            terms: TEXT(4000),
-            taxInclusive: z.boolean().optional(),
-            issue: z.boolean(),
-            lines: z.array(line).min(1).max(200),
-          }),
-        ),
-      ),
-    ),
+  const orderBody = z.object({
+    supplierId: z.number().int().min(0),
+    reference: TEXT(120),
+    date: DAY,
+    deliveryDate: DAY.nullish(),
+    paymentTerms: TEXT(60),
+    warehouseId: z.number().int().positive(),
+    fxRate: z.number().positive().nullish(),
+    notes: TEXT(2000),
+    terms: TEXT(4000),
+    taxInclusive: z.boolean().optional(),
+    issue: z.boolean(),
+    lines: z.array(line).min(1).max(200),
+  });
+  app.post("/api/books/purchase_order/new", async (c) => c.json(await savePurchaseOrder(db, c.get("me"), null, await readBody(c, orderBody))));
+  // A draft changed before it is sent to the vendor.
+  app.post("/api/books/purchase_order/:id/edit", async (c) =>
+    c.json(await savePurchaseOrder(db, c.get("me"), Number(c.req.param("id")), await readBody(c, orderBody))),
   );
   app.post("/api/books/purchase_order/:id/status", async (c) => {
     const { to } = await readBody(c, z.object({ to: z.enum(["issued", "cancelled", "closed", "reopen"]) }));

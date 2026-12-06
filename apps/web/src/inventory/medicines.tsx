@@ -329,6 +329,13 @@ function AllMedicines() {
                   <div className="text-xs font-normal text-ink-2">
                     {inPacks(row.total, row.packSize)}
                   </div>
+                  {/* What a seller can still promise (7 Dec: the list showed the shelf only, and an order
+                      for pieces already promised to another was refused). */}
+                  {row.promised > 0 && (
+                    <div className="text-xs font-semibold text-amber-700" title={`${count(row.promised)} of it is on placed orders not packed yet`}>
+                      {count(row.free)} free to sell
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-3">
                   <StatusPill row={{ status: row.status, expiringSoon: false }} />
@@ -514,6 +521,12 @@ function MedicineCard({ row, data }: { row: CatalogueRow; data: Catalogue }) {
             )}
           </dd>
         </div>
+        {row.promised > 0 && (
+          <div className="flex justify-between gap-2">
+            <dt className="text-ink-2">Free to sell</dt>
+            <dd className="font-semibold text-amber-700">{count(row.free)}</dd>
+          </div>
+        )}
       </dl>
     </Link>
   );

@@ -340,7 +340,17 @@ export function StockReportPage({
                         className="num"
                         title={`Packed for orders (less what came back): ${count(row.packed)} · Samples: ${count(row.samples)}`}
                       >
-                        {row.packed + row.samples ? count(row.packed + row.samples) : "—"}
+                        {/* Goods packed out of another warehouse and returned into this one: more came
+                            back here than went out. Said so, not as a minus under "Went out" (7 Dec). */}
+                        {row.packed + row.samples < 0 ? (
+                          <span className="text-good" title="Returned goods put on this warehouse's shelf that were packed out of another warehouse">
+                            +{count(-(row.packed + row.samples))} came back
+                          </span>
+                        ) : row.packed + row.samples ? (
+                          count(row.packed + row.samples)
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     )}
                     {show.counted && (

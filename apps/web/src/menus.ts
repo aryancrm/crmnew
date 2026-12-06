@@ -96,6 +96,8 @@ export type Badge =
   | "sentBack"
   | "requests"
   | "samplesToIssue"
+  | "samplesToDecide"
+  | "stuck"
   | "awaiting"
   | "flagged"
   | "customers"
@@ -285,7 +287,7 @@ const teamFieldItems = (calendar = false): MenuItem[] => [
   // People today: where each one is and the day's places, on a map and listed (30 Nov: one page,
   // "Today's places" no longer listed beside it; its page stays for one person's day).
   { to: "/field/live", label: "People today", icon: MapPin },
-  { to: "/field/samples", label: "Team samples & gifts", icon: Gift },
+  { to: "/field/samples", label: "Team samples & gifts", icon: Gift, badge: "samplesToDecide" },
   { to: "/field", label: "My own day", icon: Smartphone },
 ];
 
@@ -435,7 +437,7 @@ const ordersApp = (me: Me): Space => ({
       items: [
         ...orderLinks,
         { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
-        { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
+        { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer, badge: "stuck" },
         { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
         { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
         { to: "/customers?review=1", label: "Customers to check", icon: UserPlus, badge: "customers" },
@@ -549,7 +551,7 @@ const dispatchApp: Space = {
       items: [
         { to: "/dispatch", label: "Orders to check", icon: ClipboardCheck, badge: "dispatch" },
         { to: "/shipments", label: "On the road", icon: Truck },
-        { to: "/dispatch/hold", label: "On hold", icon: TriangleAlert },
+        { to: "/dispatch/hold", label: "On hold", icon: TriangleAlert, badge: "dispatchHeld" },
         { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
       ],
     },
@@ -682,7 +684,7 @@ const fieldApp: Space = {
         { to: "/field/report", label: "Visits report", icon: CalendarCheck },
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
         { to: "/field/live", label: "People today", icon: MapPin },
-        { to: "/field/samples", label: "Samples & gifts", icon: Gift },
+        { to: "/field/samples", label: "Samples & gifts", icon: Gift, badge: "samplesToDecide" },
       ],
     },
   ],
@@ -1223,7 +1225,7 @@ function ownDesk(me: Me): Space {
                   { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
                   { to: "/on-hold", label: "On hold", icon: TriangleAlert, badge: "flagged" },
                   // Orders that haven't moved for two days at Finance or Dispatch, to chase.
-                  { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer },
+                  { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer, badge: "stuck" },
                   { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
                   // Goods Dispatch has checked, for Management to credit: counted as the page's
                   // "Checked: to credit" (29 Nov, R6: only To decide counted them).
@@ -1239,6 +1241,9 @@ function ownDesk(me: Me): Space {
                 badge: "customers",
                 short: "To check",
               },
+              // Management decides a rep's sample request when the lead is away: it had the right
+              // and no door (7 Dec). The CEO and the Admin open the same page from Field.
+              { to: "/field/samples", label: "Samples & gifts", icon: Gift, badge: "samplesToDecide", short: "Samples" },
             ],
           },
           {
@@ -1504,7 +1509,7 @@ function ownDesk(me: Me): Space {
               [
                 { to: "/field/team", label: "Team today", icon: Users },
                 { to: "/field/report", label: "Visits report", icon: BarChart3 },
-                { to: "/field/samples", label: "Samples & gifts", icon: Gift },
+                { to: "/field/samples", label: "Samples & gifts", icon: Gift, badge: "samplesToDecide" },
               ],
               "Visits",
             ),
@@ -1748,6 +1753,9 @@ function ownDesk(me: Me): Space {
                 badge: "dispatchHeld",
               },
               { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
+              // Dispatch sends samples out of the warehouse as the stock desk does; the page had no
+              // link in its menu (7 Dec). The count is the requests a lead approved, waiting to go.
+              { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
             ],
           },
           {

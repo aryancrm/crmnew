@@ -43,8 +43,8 @@ export function Purchases() {
   return (
     <div className="mx-auto max-w-[88rem]">
       <PageHead
-        title="Purchase orders"
-        sub="What was ordered from suppliers, and what it cost to land"
+        title="Purchase orders · first pages"
+        sub="Orders made here before Purchases. New ones are made in Purchases; these keep their own numbers, marked “first”"
         actions={
           data.can.purchase && (
             <Link
@@ -104,6 +104,8 @@ export function Purchases() {
                     >
                       {row.code}
                     </Link>
+                    {/* Its number is its own: the same number in Purchases is another order (7 Dec). */}
+                    <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">first</span>
                   </td>
                   <td>
                     <div className="font-semibold whitespace-nowrap">{row.supplier}</div>

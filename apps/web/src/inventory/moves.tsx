@@ -2,12 +2,13 @@
 // counted and corrected), Transfers (stock moved between warehouses) and Receives (stock that
 // came in). Nothing is typed here; the lines are written when stock is received, moved or counted.
 
-import type { MoveKind, MoveList } from "@2mg/api/types";
+import type { Catalogue, MoveKind, MoveList } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, Card, count, dayLabel, PageHead, PageState, timeLabel } from "../ui";
 import { EmptyState } from "../no-results";
+import { medicineLabel } from "./names";
 
 /** Where each is done from: a count or a move starts on the medicine in Stock by warehouse, a
  *  receive on its purchase order (Aryan, 23 Nov: the empty list didn't say where to begin). */
@@ -16,6 +17,28 @@ const START: Record<MoveKind, { to: string; label: string }> = {
   transfer: { to: "/inventory", label: "Move stock to another warehouse" },
   receive: { to: "/purchases", label: "Receive a purchase order" },
 };
+
+/** A count or a move starts here: the medicine is picked and its count or move opens at once
+ *  (7 Dec: the button led to the stock list, where the medicine had to be found and opened). */
+function StartOn({ kind }: { kind: "adjust" | "transfer" }) {
+  const navigate = useNavigate();
+  const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
+  return (
+    <select
+      aria-label={START[kind].label}
+      className="h-10 max-w-80 rounded-[10px] border border-brand bg-brand px-3 text-sm font-semibold text-white"
+      value=""
+      onChange={(event) => event.target.value && navigate(`/medicines/${event.target.value}?do=${kind === "adjust" ? "count" : "move"}`)}
+    >
+      <option value="">{START[kind].label}: pick the medicine…</option>
+      {(catalogue.data?.rows ?? []).map((row) => (
+        <option key={row.id} value={row.id} className="bg-white text-slate-900">
+          {medicineLabel(row.name, row.strength)}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 const WORDS: Record<MoveKind, { title: string; sub: string; empty: string; emptySub: string }> = {
   adjust: {
@@ -60,9 +83,13 @@ export function Moves({ kind }: { kind: MoveKind }) {
             : words.sub
         }
         actions={
-          <Link to={START[kind].to} className="inline-flex h-10 items-center rounded-[10px] bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">
-            {START[kind].label}
-          </Link>
+          kind === "receive" ? (
+            <Link to={START[kind].to} className="inline-flex h-10 items-center rounded-[10px] bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">
+              {START[kind].label}
+            </Link>
+          ) : (
+            <StartOn kind={kind} />
+          )
         }
       />
       {!data ? (

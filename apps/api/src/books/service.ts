@@ -53,7 +53,12 @@ const linesDot = (what: string) => sql`(select case when coalesce(sum((l.qty_don
     from book_line l where l.doc_id = d.id)`;
 const salesDots = sql`case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'invoiced_status'`, linesDot("invoiced"))} end as invoiced,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'paid_status'`, sql`(select case when count(*) = 0 then 'none' when sum(i.balance) = 0 then 'full'
-        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'invoice' and i.status <> 'void' where k.to_doc = d.id)`)} end as paid,
+        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'invoice' and i.status <> 'void' where k.to_doc = d.id)`)}
+      -- A purchase order's bills (the goods' and any extra cost's): all paid, part, none (7 Dec: an
+      -- order with every bill paid still read "Billed").
+      when d.kind = 'purchase_order' then (select case when count(*) = 0 then null when sum(i.balance) = 0 then 'full'
+        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'bill' and i.status not in ('void', 'draft') where k.to_doc = d.id)
+      end as paid,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'packed_status'`, linesDot("packed"))} end as packed,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'shipped_status'`, sql`'none'`)} end as shipped,
     case when d.kind = 'sales_order' then coalesce(d.fields->>'Delivery Method', d.fields->>'delivery_method') end as "deliveryMethod",
@@ -155,7 +160,15 @@ export async function bookList(
         : kind === "purchase_order" && asked.stage === "to_bill"
           ? sql`r.status not in ('draft', 'cancelled', 'void') and r.date::date >= ${today}::date - 365 and exists (select 1 from book_line l where l.doc_id = r.id
               and coalesce((l.qty_done->>'received')::numeric, 0) > coalesce((l.qty_done->>'billed')::numeric, 0))`
-          : sql`true`,
+          : kind === "purchase_order" && asked.stage === "done"
+            ? // All of it came and every piece is billed: the order's work is over (7 Dec: such an
+              // order was in no tab but All).
+              sql`r.status not in ('draft', 'cancelled', 'closed', 'void')
+                and exists (select 1 from book_line l where l.doc_id = r.id and coalesce((l.qty_done->>'received')::numeric, 0) > 0)
+                and not exists (select 1 from book_line l where l.doc_id = r.id
+                  and (coalesce(l.qty, 0) - coalesce((l.qty_done->>'cancelled')::numeric, 0) - coalesce((l.qty_done->>'received')::numeric, 0) > 0
+                    or coalesce((l.qty_done->>'received')::numeric, 0) > coalesce((l.qty_done->>'billed')::numeric, 0)))`
+            : sql`true`,
     ],
     sql` and `,
   );

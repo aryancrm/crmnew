@@ -446,8 +446,8 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   </EmptyState>
                 ) : (
                   <EmptyState title="No patient with PAP now.">
-                    A patient paying by a guarantee letter goes to PAP: pick Guarantee letter on the enquiry, or Hand to PAP on a new
-                    order. They show here while PAP works them; the sale stays yours.
+                    A patient paying by a guarantee letter goes to PAP by itself: pick Guarantee letter on the enquiry, or Hand to PAP
+                    on a new order. They show here while PAP works them; the sale stays yours.
                   </EmptyState>
                 )
               ) : (

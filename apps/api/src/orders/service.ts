@@ -456,9 +456,21 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       : Promise.resolve([]),
     // Sample and gift requests a lead approved, waiting for the stock desk to send them: the menu's
     // "Samples to reps" (6 Dec: an approved request sat on the page with no count beside the link).
+    // For a team lead (and Management, who decides when the lead can't): the requests of their own
+    // people waiting for their answer, beside "Team samples & gifts" (7 Dec: only a notification said so).
     ["inventory", "dispatch", "admin"].includes(me.role)
-      ? rows<{ n: number }>(db, sql`select count(*)::int as n from sample_request where status = 'approved'`)
-      : Promise.resolve([]),
+      ? rows<{ n: number; waiting: number }>(db, sql`select count(*)::int as n, 0 as waiting from sample_request where status = 'approved'`)
+      : me.role === "management" && !me.viewedBy
+        ? rows<{ n: number; waiting: number }>(db, sql`select 0 as n, count(*)::int as waiting from sample_request where status = 'submitted'`)
+        : ["team_lead", "manager"].includes(me.role) && !me.viewedBy
+          ? rows<{ n: number; waiting: number }>(
+              db,
+              sql`with recursive team as (select id from person where id = ${me.id}
+                    union all select q.id from person q join team t on q.reports_to = t.id)
+                  select 0 as n, count(*)::int as waiting from sample_request r
+                  where r.status = 'submitted' and r.person_id <> ${me.id} and r.person_id in (select id from team)`,
+            )
+          : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
     counts.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.n, 0);
@@ -473,6 +485,7 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
       samplesToIssue: samples[0]?.n ?? 0,
+      samplesToDecide: samples[0]?.waiting ?? 0,
       returnsToApprove: returnsAsked[0]?.n ?? 0,
       returnsToCredit: returnsAsked[0]?.checked ?? 0,
       ...money,

@@ -385,9 +385,18 @@ export type PurchaseOrderInput = {
   lines: LineInput[];
 };
 
-export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseOrderInput): Promise<{ id: number }> {
-  allow(me, PO_ROLES, "make a purchase order");
+export const createPurchaseOrder = (db: Database, me: Me, input: PurchaseOrderInput) => savePurchaseOrder(db, me, null, input);
+
+/** A new purchase order, or a draft changed before it is sent (7 Dec: a draft could only be sent as
+ *  it was; a wrong quantity meant sending and cancelling it). An order already sent is not changed:
+ *  it is cancelled, or the rest is closed. */
+export async function savePurchaseOrder(db: Database, me: Me, editId: number | null, input: PurchaseOrderInput): Promise<{ id: number }> {
+  allow(me, PO_ROLES, editId === null ? "make a purchase order" : "change a purchase order");
   return db.transaction(async (tx) => {
+    if (editId !== null) {
+      const { order } = await orderOf(tx, editId);
+      if (order.status !== "draft") throw new Refusal(409, "not_draft", `${order.number} was sent to the vendor: only a draft is changed.`);
+    }
     const vendor = await vendorOf(tx, input.supplierId);
     const date = day(input.date, "date") as string;
     const deliveryDate = day(input.deliveryDate, "deliveryDate", false);
@@ -399,6 +408,24 @@ export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseO
     const inclusive = Boolean(input.taxInclusive);
     const lines = await linesOf(tx, input.lines, inclusive);
     const { subTotal, total } = totalsOf(lines, inclusive);
+    if (editId !== null) {
+      // The draft keeps its number; its lines are written afresh (nothing came or was billed on a draft).
+      await tx.execute(
+        sql`update book_doc set reference = ${clean(input.reference)}, doc_date = ${date}::date, due_date = ${deliveryDate ?? null}::date,
+            status = ${input.issue ? "issued" : "draft"}, supplier_id = ${vendor.id}, party_name = ${vendor.name}, currency = ${vendor.currency},
+            fx_rate = ${fxRate}, sub_total = ${subTotal}, total = ${total}, payment_terms = ${clean(input.paymentTerms)}, notes = ${clean(input.notes)},
+            fields = (fields - 'Terms & Conditions') || ${JSON.stringify({
+              ...(clean(input.terms) ? { "Terms & Conditions": clean(input.terms) } : {}),
+              "Warehouse Name": warehouse.name,
+              "Is Inclusive Tax": inclusive ? "true" : "false",
+            })}::jsonb,
+            warehouse_id = ${warehouse.id}
+          where id = ${editId}`,
+      );
+      await tx.execute(sql`delete from book_line where doc_id = ${editId}`);
+      await insertLines(tx, editId, lines.map((line) => ({ ...line, warehouse: warehouse.name })));
+      return { id: editId };
+    }
     const number = await nextNumber(tx, "purchase_order", "PO-", 5);
     const id = await insertDoc(tx, {
       kind: "purchase_order",

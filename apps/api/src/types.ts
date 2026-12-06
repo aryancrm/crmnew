@@ -1226,6 +1226,8 @@ export type OrderDashboard = {
     requests: number;
     /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
     samplesToIssue: number;
+    /** Sample and gift requests waiting for this lead's (or Management's) answer. */
+    samplesToDecide: number;
     toConfirm: number;
     toInvoice: number;
     refunds: number;
@@ -8388,7 +8390,7 @@ export type PurchaseBoard = {
   }[];
   recent: {
     id: number; kind: BookKind; number: string; party: string | null; date: string; total: number; currency: string; status: string; fromZoho: boolean;
-    balance: number; dueDate: string | null; overdueDays: number | null; received: DoneState | null; billed: DoneState | null;
+    balance: number; dueDate: string | null; overdueDays: number | null; received: DoneState | null; billed: DoneState | null; paid: DoneState | null;
   }[];
 };
 export type PurchaseOrderExtra = {
@@ -8596,6 +8598,10 @@ export type TeamSamples = {
   counts: { personId: number; person: string; kind: SampleKind; medicine: string; difference: number; reason: string | null; at: string }[];
   doctors: { customerId: number; doctor: string; personId: number; person: string; medicines: string; pieces: number; visits: number }[];
   can: { send: boolean };
+  /** For the stock desk and Dispatch (who send with no request): the field people to send to and
+   *  the warehouses to send out of, the default one first. Empty for everyone else. */
+  sendTo: { id: number; name: string }[];
+  warehouses: { id: number; name: string }[];
 };
 /** Every file about a customer (ERP phase 4): where it came from, what it is, where it opens. */
 export type CustomerFiles = {

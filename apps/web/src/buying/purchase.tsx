@@ -590,7 +590,7 @@ function PurchaseView({ data, onEdit }: { data: PurchaseDetail; onEdit: () => vo
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
-        title={purchase.code}
+        title={`${purchase.code} · first pages`}
         tags={
           ordered ? (
             <Pill tone={purchase.late ? "bad" : "info"}>{purchase.late ? "Late" : "Issued"}</Pill>

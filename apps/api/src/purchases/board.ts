@@ -127,7 +127,9 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
           case when d.kind = 'purchase_order' then (
             select case when coalesce(sum((l.qty_done->>'billed')::numeric), 0) = 0 then 'none'
               when sum((l.qty_done->>'billed')::numeric) >= sum(coalesce(l.qty, 0) - coalesce((l.qty_done->>'cancelled')::numeric, 0)) then 'full' else 'partial' end
-            from book_line l where l.doc_id = d.id) end as billed
+            from book_line l where l.doc_id = d.id) end as billed,
+          case when d.kind = 'purchase_order' then (select case when count(*) = 0 then null when sum(i.balance) = 0 then 'full'
+            when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'bill' and i.status not in ('void', 'draft') where k.to_doc = d.id) end as paid
         from book_doc d left join supplier s on s.id = d.supplier_id
         where d.kind in ('purchase_order', 'purchase_receive', 'bill', 'vendor_payment', 'vendor_credit')
         order by d.doc_date desc, d.id desc limit 12`,

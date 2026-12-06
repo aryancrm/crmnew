@@ -47,12 +47,75 @@ function useRun() {
   };
 }
 
+type PickedLine = { medicineId: string; qty: string };
+
+/** The medicines and pieces of a request or a send, one row each. */
+function LinesEditor({ kind, lines, setLines, rows, most, free }: { kind: SampleKind; lines: PickedLine[]; setLines: (next: PickedLine[]) => void; rows: Catalogue["rows"]; most: number; free?: boolean }) {
+  const sampleRows = rows.filter((row) => !row.noSamples);
+  // The stock desk sees what can go: the shelf less what placed orders hold.
+  const label = (row: Catalogue["rows"][number]) =>
+    free ? `${medicineLabel(row.name, row.strength)} · ${row.free.toLocaleString("en-PH")} free` : medicineLabel(row.name, row.strength);
+  return (
+    <>
+      {lines.map((line, n) => (
+        <div key={`line-${n}`} className="flex gap-2">
+          <select
+            className="h-9 flex-1 rounded-lg border border-slate-200 px-2 text-sm"
+            value={line.medicineId}
+            onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, medicineId: event.target.value } : one)))}
+          >
+            <option value="">{kind === "gifts" ? "Pick an item…" : "Pick a medicine…"}</option>
+            {/* Samples: what may be given as one (a product marked "never a sample" is refused, so
+                it isn't offered), the prescription medicines first (29 Nov, the walk: every product
+                came in one long list, foods and supplies among the medicines). Gifts: any item. */}
+            {kind === "samples" ? (
+              <>
+                <optgroup label="Prescription medicines">
+                  {sampleRows.filter((row) => row.rx).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {label(row)}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Other products">
+                  {sampleRows.filter((row) => !row.rx).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {label(row)}
+                    </option>
+                  ))}
+                </optgroup>
+              </>
+            ) : (
+              rows.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {label(row)}
+                </option>
+              ))
+            )}
+          </select>
+          <input
+            inputMode="numeric"
+            placeholder="Pieces"
+            className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-sm"
+            value={line.qty}
+            onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, qty: event.target.value } : one)))}
+          />
+        </div>
+      ))}
+      {lines.length < most && (
+        <button type="button" className="self-start text-xs font-semibold text-brand" onClick={() => setLines([...lines, { medicineId: "", qty: "" }])}>
+          + Another medicine
+        </button>
+      )}
+    </>
+  );
+}
+
 function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind }) {
   const run = useRun();
   const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
-  const [lines, setLines] = useState<{ medicineId: string; qty: string }[]>([{ medicineId: "", qty: "" }]);
+  const [lines, setLines] = useState<PickedLine[]>([{ medicineId: "", qty: "" }]);
   const [note, setNote] = useState("");
-  const sampleRows = (catalogue.data?.rows ?? []).filter((row) => !row.noSamples);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const sent = lines.filter((one) => one.medicineId).map((one) => ({ medicineId: Number(one.medicineId), qty: Number(one.qty) }));
@@ -61,56 +124,7 @@ function AskDialog({ onClose, kind }: { onClose: () => void; kind: SampleKind })
   return (
     <Dialog title={`Ask for ${kind}`} onClose={onClose} busy={run.busy}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        {lines.map((line, n) => (
-          <div key={`line-${n}`} className="flex gap-2">
-            <select
-              className="h-9 flex-1 rounded-lg border border-slate-200 px-2 text-sm"
-              value={line.medicineId}
-              onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, medicineId: event.target.value } : one)))}
-            >
-              <option value="">{kind === "gifts" ? "Pick an item…" : "Pick a medicine…"}</option>
-              {/* Samples: what may be given as one (a product marked "never a sample" is refused, so
-                  it isn't offered), the prescription medicines first (29 Nov, the walk: every product
-                  came in one long list, foods and supplies among the medicines). Gifts: any item. */}
-              {kind === "samples" ? (
-                <>
-                  <optgroup label="Prescription medicines">
-                    {sampleRows.filter((row) => row.rx).map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {medicineLabel(row.name, row.strength)}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Other products">
-                    {sampleRows.filter((row) => !row.rx).map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {medicineLabel(row.name, row.strength)}
-                      </option>
-                    ))}
-                  </optgroup>
-                </>
-              ) : (
-                (catalogue.data?.rows ?? []).map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {medicineLabel(row.name, row.strength)}
-                  </option>
-                ))
-              )}
-            </select>
-            <input
-              inputMode="numeric"
-              placeholder="Pieces"
-              className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-sm"
-              value={line.qty}
-              onChange={(event) => setLines(lines.map((one, at) => (at === n ? { ...one, qty: event.target.value } : one)))}
-            />
-          </div>
-        ))}
-        {lines.length < 20 && (
-          <button type="button" className="self-start text-xs font-semibold text-brand" onClick={() => setLines([...lines, { medicineId: "", qty: "" }])}>
-            + Another medicine
-          </button>
-        )}
+        <LinesEditor kind={kind} lines={lines} setLines={setLines} rows={catalogue.data?.rows ?? []} most={20} />
         <textarea className="rounded-lg border border-slate-200 p-2 text-sm" placeholder="Why (the doctors, the launch…)" value={note} onChange={(event) => setNote(event.target.value)} />
         {run.problem && <p className="text-sm text-rose-700">{run.problem.message}</p>}
         <div className="flex justify-end">
@@ -169,6 +183,84 @@ function CountDialog({ data, kind, onClose }: { data: SamplesOfPerson; kind: Sam
         <div className="flex justify-end">
           <button type="submit" className={PRIMARY} disabled={run.busy || !held.length}>
             Save the count
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The stock desk or Dispatch sends samples or gifts to a rep with no request behind it (a launch,
+ *  a lead's word on the phone): they leave the warehouse at once and show "On the way" to the rep,
+ *  who marks them received. The server had this from the start; no screen did (7 Dec). */
+function SendDialog({ data, named, onClose }: { data: TeamSamples; named: (id: number, name: string) => string; onClose: () => void }) {
+  const run = useRun();
+  const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
+  const [personId, setPersonId] = useState("");
+  const [kind, setKind] = useState<SampleKind>("samples");
+  const [warehouseId, setWarehouseId] = useState(String(data.warehouses[0]?.id ?? ""));
+  const [lines, setLines] = useState<PickedLine[]>([{ medicineId: "", qty: "" }]);
+  const [note, setNote] = useState("");
+  const [missing, setMissing] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const sent = lines.filter((one) => one.medicineId).map((one) => ({ medicineId: Number(one.medicineId), qty: Number(one.qty) }));
+    if (!personId) return setMissing("Pick who it goes to.");
+    if (!note.trim()) return setMissing("Say why it is sent: nobody asked for it.");
+    setMissing("");
+    if (await run.go("/api/samples/send", { personId: Number(personId), kind, lines: sent, note, warehouseId: Number(warehouseId) || null })) onClose();
+  }
+  const field = "h-9 w-full rounded-lg border border-slate-200 px-2 text-sm";
+  return (
+    <Dialog title="Send to a rep" onClose={onClose} busy={run.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <p className="text-xs text-slate-500">With no request: it leaves the warehouse now and the rep marks it received.</p>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+          To
+          <select className={field} value={personId} onChange={(event) => setPersonId(event.target.value)}>
+            <option value="">Pick a MedRep or team lead…</option>
+            {data.sendTo.map((one) => (
+              <option key={one.id} value={one.id}>
+                {named(one.id, one.name)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex overflow-hidden rounded-lg border border-slate-200">
+            {(["samples", "gifts"] as const).map((one) => (
+              <button
+                key={one}
+                type="button"
+                onClick={() => {
+                  setKind(one);
+                  setLines([{ medicineId: "", qty: "" }]);
+                }}
+                className={`px-3 py-1.5 text-sm font-semibold capitalize ${kind === one ? "bg-brand text-white" : "text-slate-600"}`}
+              >
+                {one}
+              </button>
+            ))}
+          </div>
+          {data.warehouses.length > 1 && (
+            <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-semibold text-slate-600">
+              Out of
+              <select className={field} value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
+                {data.warehouses.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <LinesEditor kind={kind} lines={lines} setLines={setLines} rows={catalogue.data?.rows ?? []} most={50} free />
+        <textarea className="rounded-lg border border-slate-200 p-2 text-sm" placeholder="Why (the launch, the lead's word…)" value={note} onChange={(event) => setNote(event.target.value)} />
+        {(missing || run.problem) && <p className="text-sm text-rose-700">{missing || run.problem?.message}</p>}
+        <div className="flex justify-end">
+          <button type="submit" className={PRIMARY} disabled={run.busy}>
+            Send
           </button>
         </div>
       </form>
@@ -327,6 +419,7 @@ export function TeamSamplesPage() {
   const run = useRun();
   const [refusing, setRefusing] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const [sending, setSending] = useState(false);
   if (!query.data) return <PageState query={query} what="the team's samples" />;
   const data = query.data;
   const shift = (n: number) => {
@@ -344,6 +437,11 @@ export function TeamSamplesPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm">
+          {data.can.send && (
+            <button type="button" className={`${PRIMARY} mr-2`} onClick={() => setSending(true)}>
+              Send to a rep
+            </button>
+          )}
           <button type="button" className={BTN} onClick={() => setParams({ month: shift(-1) })}>
             ‹
           </button>
@@ -383,7 +481,8 @@ export function TeamSamplesPage() {
         ))}
         {!data.requests.length && <EmptyState title="No request open.">Requests from reps to approve or issue show here.</EmptyState>}
       </section>
-      {run.problem && refusing === null && <p className="text-sm text-rose-700">{run.problem.message}</p>}
+      {run.problem && refusing === null && !sending && <p className="text-sm text-rose-700">{run.problem.message}</p>}
+      {sending && <SendDialog data={data} named={named} onClose={() => setSending(false)} />}
       <section className={CARD}>
         <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Reps</h2>
         <div className="overflow-x-auto">
