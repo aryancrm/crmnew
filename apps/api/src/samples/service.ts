@@ -3,7 +3,7 @@
 //   medicines can't be asked for as samples).
 // - Their lead decides (anyone they report to, up the line; the CEO and the Admin as backup); a
 //   refusal says why. The rep can withdraw while it waits.
-// - The stock desk (Inventory, Dispatch, the Admin) issues it from a warehouse, the batches
+// - The stock desk (Inventory only: Aryan, 7 Dec, "don't give it to Dispatch") issues it from a warehouse, the batches
 //   expiring first, unexpired only: the pieces leave the company's stock. The rep marks them
 //   received. The desk can also send samples with no request.
 // - The rep gives them to a doctor at a visit of their own (1–100 pieces a medicine), the doctor's
@@ -22,13 +22,14 @@ import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
 import { notify } from "../notify/service";
 import type { Me, Role, SampleKind, SampleLineInput, SamplesOfPerson, TeamSamples } from "../types";
 
-/** Who sends samples out of the warehouses. */
-export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch"];
+/** Who sends samples out of the warehouses: Inventory alone. Dispatch has no part in samples
+ *  (Aryan, 7 Dec: "Inventory is enough, remove it from Dispatch completely"). */
+export const ISSUE_ROLES: readonly Role[] = ["inventory"];
 /** Who decides when the rep's lead can't (the old CRM's owners and admins did): Management, since
  *  the CEO looks and the Admin acts only through an account (PLAN 35). */
 const BACKUP_ROLES: readonly Role[] = ["management"];
 /** Who sees every rep's samples. */
-const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory", "dispatch"];
+const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory"];
 
 const KIND_WORD: Record<SampleKind, string> = { samples: "samples", gifts: "gifts" };
 const isKind = (kind: unknown): kind is SampleKind => kind === "samples" || kind === "gifts";
@@ -74,7 +75,7 @@ async function nextCode(tx: Runner): Promise<string> {
 
 async function stockDesk(tx: Runner): Promise<number[]> {
   return (
-    await rows<{ id: number }>(tx, sql`select id::int as id from person where active and role in ('inventory', 'dispatch')`)
+    await rows<{ id: number }>(tx, sql`select id::int as id from person where active and role = 'inventory'`)
   ).map((one) => one.id);
 }
 

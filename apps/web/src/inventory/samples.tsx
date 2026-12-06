@@ -190,7 +190,7 @@ function CountDialog({ data, kind, onClose }: { data: SamplesOfPerson; kind: Sam
   );
 }
 
-/** The stock desk or Dispatch sends samples or gifts to a rep with no request behind it (a launch,
+/** The stock desk (Inventory) sends samples or gifts to a rep with no request behind it (a launch,
  *  a lead's word on the phone): they leave the warehouse at once and show "On the way" to the rep,
  *  who marks them received. The server had this from the start; no screen did (7 Dec). */
 function SendDialog({ data, named, onClose }: { data: TeamSamples; named: (id: number, name: string) => string; onClose: () => void }) {

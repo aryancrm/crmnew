@@ -1753,9 +1753,6 @@ function ownDesk(me: Me): Space {
                 badge: "dispatchHeld",
               },
               { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
-              // Dispatch sends samples out of the warehouse as the stock desk does; the page had no
-              // link in its menu (7 Dec). The count is the requests a lead approved, waiting to go.
-              { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
             ],
           },
           {

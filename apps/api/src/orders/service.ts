@@ -458,7 +458,7 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
     // "Samples to reps" (6 Dec: an approved request sat on the page with no count beside the link).
     // For a team lead (and Management, who decides when the lead can't): the requests of their own
     // people waiting for their answer, beside "Team samples & gifts" (7 Dec: only a notification said so).
-    ["inventory", "dispatch", "admin"].includes(me.role)
+    ["inventory", "admin"].includes(me.role)
       ? rows<{ n: number; waiting: number }>(db, sql`select count(*)::int as n, 0 as waiting from sample_request where status = 'approved'`)
       : me.role === "management" && !me.viewedBy
         ? rows<{ n: number; waiting: number }>(db, sql`select 0 as n, count(*)::int as waiting from sample_request where status = 'submitted'`)
