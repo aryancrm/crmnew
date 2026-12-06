@@ -1536,6 +1536,10 @@ function BuyerPicker({ data, editable }: { data: LeadCase; editable: boolean }) 
   );
 }
 
+// The quotation's four figures under each medicine: quantity, list price, our price, amount.
+const QUOTE_COLS = "grid-cols-[minmax(0,1.25fr)_minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,0.95fr)]";
+const QUOTE_COLS_SM = "sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,0.95fr)]";
+
 function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
   const { lead } = data;
   const editable = data.can.work && !(data.order && data.order.status !== "cancelled");
@@ -1545,10 +1549,11 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
   const catalogue = useQuery({
     queryKey: ["inventory", "medicines"],
     queryFn: () => api<Catalogue>("/api/inventory/medicines"),
-    enabled: editable,
     staleTime: 120_000,
   });
-  // Each line's medicine as Inventory has it now: its pack, its unit, whether it is out.
+  // Each line's medicine as Inventory has it now: its pack, its unit, how many are free to sell.
+  // Read by everyone who opens the step, not only who fills it (Aryan, 6 Dec: "the medicine's name,
+  // quantity, what the price is, what we gave: make it detailed").
   const rowOf = useMemo(
     () => new Map((catalogue.data?.rows ?? []).map((row) => [row.id, row])),
     [catalogue.data],
@@ -1565,6 +1570,8 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
     vat: line.vat,
   }));
   const totals = totalsOf(typed, lead.road);
+  const listTotal = lines.reduce((sum, line, index) => sum + (typed[index]?.qty ?? 0) * line.listPrice, 0);
+  const pieces = typed.reduce((sum, line) => sum + line.qty, 0);
   const quoted = data.quote.lines.length > 0 && !data.quote.stale && !dirty;
   // Priced from the buyer's own list: the patient price, or a business's (a drugstore's).
   const buyer = data.buyers.find((one) => one.key === lead.buyerKind) ?? null;
@@ -1661,12 +1668,11 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
 
         {lines.length > 0 ? (
           <div className="rounded-xl border border-slate-200">
-            <div className="hidden grid-cols-[minmax(0,1fr)_10.5rem_10rem_6.5rem_2rem] gap-3 rounded-t-xl border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid">
-              <span>Medicine</span>
+            <div className={`hidden ${QUOTE_COLS} gap-3 rounded-t-xl border-b border-slate-200 bg-slate-50 py-2 pr-3 pl-10 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid`}>
               <span>Quantity</span>
-              <span>Price each</span>
+              <span className="text-right">{listWord} price</span>
+              <span className={editable ? "" : "text-right"}>Our price</span>
               <span className="text-right">Amount</span>
-              <span />
             </div>
             <ul className="divide-y divide-slate-100">
               {lines.map((line, index) => {
@@ -1674,6 +1680,8 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
                 const price = typed[index]?.unitPrice ?? 0;
                 const qty = typed[index]?.qty ?? 0;
                 const below = price < line.listPrice;
+                const off = line.listPrice - price;
+                const offPart = line.listPrice > 0 ? Math.round((Math.abs(off) / line.listPrice) * 1000) / 10 : 0;
                 const step = Math.max(1, line.packSize);
                 const pack = row ? packWord(row) : "";
                 const box = pack.split(" ")[0] || "pack";
@@ -1688,130 +1696,174 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
                         : `part of a ${box}`
                     : "";
                 const units = row ? unitWord(row, true) : "pieces";
+                const unit = row ? unitWord(row) : "piece";
+                const short = row && row.free > 0 && qty > row.free;
+                const relieved = totals.relief ? qty * reliefPrice(price, line.vat) : null;
+                const LABEL = "text-[11px] text-slate-500 sm:hidden";
                 return (
-                  <li
-                    key={line.medicineId}
-                    className="relative grid grid-cols-2 gap-x-3 gap-y-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_10.5rem_10rem_6.5rem_2rem] sm:items-start"
-                  >
-                    <div className="col-span-2 min-w-0 pr-8 sm:col-span-1 sm:pr-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-semibold text-slate-900">{line.medicine}</span>
-                        {row?.rx && (
-                          <span className="rounded bg-sky-100 px-1 text-[10px] font-bold text-sky-800">Rx</span>
-                        )}
-                        {row && row.free <= 0 && (
-                          <span className="rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">
-                            Out of stock
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] leading-snug text-slate-500">
-                        {[row?.generic, pack && `${pack.charAt(0).toUpperCase()}${pack.slice(1)}`]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex h-9 items-stretch overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
-                        {editable && (
-                          <button
-                            type="button"
-                            aria-label={line.packSize > 1 ? `One ${box} less` : "One less"}
-                            title={line.packSize > 1 ? `One ${box} less` : "One less"}
-                            onClick={() => change(index, { qty: String(Math.max(0, qty - step)) })}
-                            className="w-8 shrink-0 text-slate-500 hover:bg-slate-50"
-                          >
-                            −
-                          </button>
-                        )}
-                        <input
-                          aria-label={`${line.medicine}: how many ${units}`}
-                          className="w-full min-w-0 border-0 bg-transparent text-center text-[13px] font-semibold tabular-nums focus:outline-none disabled:text-slate-500"
-                          inputMode="numeric"
-                          disabled={!editable}
-                          value={line.qty}
-                          onChange={(event) => change(index, { qty: event.target.value })}
-                        />
-                        {editable && (
-                          <button
-                            type="button"
-                            aria-label={line.packSize > 1 ? `One ${box} more` : "One more"}
-                            title={line.packSize > 1 ? `One ${box} more` : "One more"}
-                            onClick={() => change(index, { qty: String(qty + step) })}
-                            className="w-8 shrink-0 text-slate-500 hover:bg-slate-50"
-                          >
-                            +
-                          </button>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {units}
-                        {inPacks ? ` · ${inPacks}` : ""}
-                      </div>
-                      {write.at(`lines.${index}.qty`) && (
-                        <div className="text-[11px] text-rose-700">{write.at(`lines.${index}.qty`)}</div>
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex h-9 items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
-                        <span className="pl-2.5 text-[13px] text-slate-400">₱</span>
-                        <input
-                          aria-label={`${line.medicine}: price for one ${row ? unitWord(row) : "piece"}`}
-                          className="w-full min-w-0 border-0 bg-transparent px-1 text-right text-[13px] font-semibold tabular-nums focus:outline-none disabled:text-slate-500"
-                          inputMode="decimal"
-                          disabled={!editable}
-                          value={line.price}
-                          onChange={(event) => change(index, { price: event.target.value })}
-                        />
-                        <span className="shrink-0 pr-2.5 text-[11px] text-slate-400">
-                          / {row ? unitWord(row) : "piece"}
-                        </span>
-                      </div>
-                      <div className={`mt-0.5 text-[11px] ${below ? "font-semibold text-amber-700" : "text-slate-500"}`}>
-                        {below
-                          ? `Below the ${listWord} price ${peso(line.listPrice)}`
-                          : `${listWord.charAt(0).toUpperCase()}${listWord.slice(1)} price`}
-                      </div>
-                      {write.at(`lines.${index}.unitPrice`) && (
-                        <div className="text-[11px] text-rose-700">{write.at(`lines.${index}.unitPrice`)}</div>
-                      )}
-                    </div>
-                    <div className="col-span-2 flex items-center justify-between sm:col-span-1 sm:block sm:pt-2 sm:text-right">
-                      <span className="text-[11px] text-slate-500 sm:hidden">Amount</span>
-                      <span className="text-[14px] font-bold text-slate-900 tabular-nums">{peso(qty * price)}</span>
-                    </div>
-                    {editable && (
-                      <button
-                        type="button"
-                        aria-label={`Take ${line.medicine} off`}
-                        onClick={() => {
-                          setLines((current) => current.filter((_, at) => at !== index));
-                          setDirty(true);
-                        }}
-                        className="absolute top-2.5 right-2 grid size-7 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700 sm:static sm:mt-1"
-                      >
-                        <X className="size-4" />
-                      </button>
-                    )}
-                    {below && (
-                      <div className="col-span-2 sm:col-span-5">
-                        <Field
-                          label={`Why below the ${listWord} price (Management reads it)`}
-                          error={write.at(`lines.${index}.reason`)}
-                        >
-                          {(field) => (
-                            <input
-                              {...field}
-                              className={INPUT}
-                              disabled={!editable}
-                              value={line.reason}
-                              placeholder="e.g. a loyal patient, matched a pharmacy's price"
-                              onChange={(event) => change(index, { reason: event.target.value })}
-                            />
+                  <li key={line.medicineId} className="px-3 py-3">
+                    {/* The medicine on its own row, in full: it was squeezed beside the boxes. */}
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 w-5 shrink-0 text-right text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {index + 1}.
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13.5px] font-semibold text-slate-900">{line.medicine}</span>
+                          {(row?.rx ?? data.quote.lines.find((one) => one.medicineId === line.medicineId)?.rx) && (
+                            <span className="rounded bg-sky-100 px-1 text-[10px] font-bold text-sky-800">Rx</span>
                           )}
-                        </Field>
+                          {row && row.free <= 0 && (
+                            <span className="rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">
+                              Out of stock
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] leading-snug text-slate-500">
+                          {[
+                            row?.generic,
+                            pack && `${pack.charAt(0).toUpperCase()}${pack.slice(1)}`,
+                            line.vat === "vat12" ? "VAT 12% inside" : "VAT-exempt",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          {row && row.free > 0 && (
+                            <span className={short ? "font-semibold text-rose-700" : ""}>
+                              {" · "}
+                              {short ? `only ${row.free.toLocaleString()} in stock` : `${row.free.toLocaleString()} in stock`}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    )}
+                      {editable && (
+                        <button
+                          type="button"
+                          aria-label={`Take ${line.medicine} off`}
+                          onClick={() => {
+                            setLines((current) => current.filter((_, at) => at !== index));
+                            setDirty(true);
+                          }}
+                          className="grid size-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <X className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                    <div className={`mt-2 grid grid-cols-2 gap-x-3 gap-y-2 pl-7 ${QUOTE_COLS_SM} sm:items-start`}>
+                      <div>
+                        <div className={LABEL}>Quantity</div>
+                        {editable ? (
+                          <div className="flex h-9 items-stretch overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+                            <button
+                              type="button"
+                              aria-label={line.packSize > 1 ? `One ${box} less` : "One less"}
+                              title={line.packSize > 1 ? `One ${box} less` : "One less"}
+                              onClick={() => change(index, { qty: String(Math.max(0, qty - step)) })}
+                              className="w-8 shrink-0 text-slate-500 hover:bg-slate-50"
+                            >
+                              −
+                            </button>
+                            <input
+                              aria-label={`${line.medicine}: how many ${units}`}
+                              className="w-full min-w-0 border-0 bg-transparent text-center text-[13px] font-semibold tabular-nums focus:outline-none"
+                              inputMode="numeric"
+                              value={line.qty}
+                              onChange={(event) => change(index, { qty: event.target.value })}
+                            />
+                            <button
+                              type="button"
+                              aria-label={line.packSize > 1 ? `One ${box} more` : "One more"}
+                              title={line.packSize > 1 ? `One ${box} more` : "One more"}
+                              onClick={() => change(index, { qty: String(qty + step) })}
+                              className="w-8 shrink-0 text-slate-500 hover:bg-slate-50"
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-[14px] font-bold text-slate-900 tabular-nums">
+                            {qty.toLocaleString()} <span className="text-[12px] font-medium text-slate-600">{qty === 1 ? unit : units}</span>
+                          </div>
+                        )}
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {editable ? units : ""}
+                          {inPacks ? `${editable ? " · " : ""}${inPacks}` : ""}
+                        </div>
+                        {write.at(`lines.${index}.qty`) && (
+                          <div className="text-[11px] text-rose-700">{write.at(`lines.${index}.qty`)}</div>
+                        )}
+                      </div>
+                      <div className="sm:text-right">
+                        <div className={LABEL}>{listWord.charAt(0).toUpperCase()}{listWord.slice(1)} price</div>
+                        <div className={`text-[13px] tabular-nums sm:pt-2 ${below ? "text-slate-500 line-through decoration-slate-400" : "text-slate-800"}`}>
+                          {peso(line.listPrice)}
+                        </div>
+                        <div className="text-[11px] text-slate-500">a {unit}</div>
+                      </div>
+                      <div className={editable ? "" : "sm:text-right"}>
+                        <div className={LABEL}>Our price</div>
+                        {editable ? (
+                          <div className="flex h-9 items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+                            <span className="pl-2.5 text-[13px] text-slate-400">₱</span>
+                            <input
+                              aria-label={`${line.medicine}: price for one ${unit}`}
+                              className="w-full min-w-0 border-0 bg-transparent px-1 text-right text-[13px] font-semibold tabular-nums focus:outline-none"
+                              inputMode="decimal"
+                              value={line.price}
+                              onChange={(event) => change(index, { price: event.target.value })}
+                            />
+                            <span className="shrink-0 pr-2.5 text-[11px] text-slate-400">/ {unit}</span>
+                          </div>
+                        ) : (
+                          <div className="text-[14px] font-bold text-slate-900 tabular-nums sm:pt-1.5">{peso(price)}</div>
+                        )}
+                        <div className={`mt-0.5 text-[11px] ${off > 0 ? `font-semibold ${LESS}` : off < 0 ? `font-semibold ${MORE}` : "text-slate-500"}`}>
+                          {off > 0
+                            ? `−${peso(off)} a ${unit} · ${offPart}% off`
+                            : off < 0
+                              ? `+${peso(-off)} a ${unit} above the list`
+                              : `Same as the ${listWord} price`}
+                        </div>
+                        {write.at(`lines.${index}.unitPrice`) && (
+                          <div className="text-[11px] text-rose-700">{write.at(`lines.${index}.unitPrice`)}</div>
+                        )}
+                      </div>
+                      <div className="sm:text-right">
+                        <div className={LABEL}>Amount</div>
+                        <div className="text-[14px] font-bold text-slate-900 tabular-nums sm:pt-1.5">{peso(qty * price)}</div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          {qty.toLocaleString()} × {peso(price)}
+                        </div>
+                        {relieved !== null && (
+                          <div className="text-[11px] font-semibold text-slate-700 tabular-nums">
+                            {peso(relieved)} after senior / PWD
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {below &&
+                      (editable ? (
+                        <div className="mt-2 pl-7">
+                          <Field
+                            label={`Why below the ${listWord} price (Management reads it)`}
+                            error={write.at(`lines.${index}.reason`)}
+                          >
+                            {(field) => (
+                              <input
+                                {...field}
+                                className={INPUT}
+                                value={line.reason}
+                                placeholder="e.g. a loyal patient, matched a pharmacy's price"
+                                onChange={(event) => change(index, { reason: event.target.value })}
+                              />
+                            )}
+                          </Field>
+                        </div>
+                      ) : (
+                        <div className="mt-1.5 pl-7 text-[12px] text-amber-800">
+                          Why below the {listWord} price: <span className="font-semibold">{line.reason || "no reason written"}</span>
+                        </div>
+                      ))}
                   </li>
                 );
               })}
@@ -1843,8 +1895,26 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
 
         {lines.length > 0 && (
           <dl className="mt-4 flex flex-col gap-1 rounded-xl bg-slate-50 px-3 py-2.5 text-[13px]">
+            {/* From the list price down to what is paid, each step said (what comes off red, what is added green). */}
+            {listTotal !== totals.subtotal && (
+              <>
+                <div className="flex justify-between">
+                  <dt className="text-slate-600">At the {listWord} price</dt>
+                  <dd className="tabular-nums">{peso(listTotal)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-600">{listTotal > totals.subtotal ? "Our discount" : "Above the list price"}</dt>
+                  <dd className={`tabular-nums ${listTotal > totals.subtotal ? LESS : MORE}`}>
+                    {listTotal > totals.subtotal ? "−" : "+"}
+                    {peso(Math.abs(listTotal - totals.subtotal))}
+                  </dd>
+                </div>
+              </>
+            )}
             <div className="flex justify-between">
-              <dt className="text-slate-600">Medicines</dt>
+              <dt className="text-slate-600">
+                Medicines · {lines.length} {lines.length === 1 ? "line" : "lines"} · {pieces.toLocaleString()} {pieces === 1 ? "piece" : "pieces"}
+              </dt>
               <dd className="tabular-nums">{peso(totals.subtotal)}</dd>
             </div>
             {totals.relief && (
