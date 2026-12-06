@@ -7,8 +7,7 @@ import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import type { Runner } from "../inventory/service";
 import { type CompanyCode, OWN } from "../companies";
-import { deskPasswordState } from "../auth/desk-password";
-import type { CaseMailSettings, CompanyInfo, DeskPasswordState, Letterhead, Me, PointsProgram } from "../types";
+import type { CaseMailSettings, CompanyInfo, Letterhead, Me, PointsProgram } from "../types";
 
 /** The company's settings: the Admin's, the system's keeper (docs/PLAN.md 34). */
 export const SETTING_ROLES = ["admin"] as const;
@@ -99,16 +98,14 @@ export async function settingsOf(
   company: CompanyInfo;
   points: PointsProgram;
   caseEmails: CaseMailSettings;
-  deskPassword: DeskPasswordState;
 }> {
   allow(me, SETTING_ROLES, "see the settings");
-  const [company, points, caseEmails, deskPassword] = await Promise.all([
+  const [company, points, caseEmails] = await Promise.all([
     companyInfo(db),
     pointsProgram(db),
     caseMailSettings(db),
-    deskPasswordState(db),
   ]);
-  return { company, points, caseEmails, deskPassword };
+  return { company, points, caseEmails };
 }
 
 /** The Admin or the CEO saves the company's own details. */

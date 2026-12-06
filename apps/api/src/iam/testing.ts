@@ -43,6 +43,8 @@ export async function applyControlSchema(control: Database): Promise<void> {
   await record(control, "03-CENTRAL-IAM.sql", "03-CENTRAL-IAM");
   await pg.transaction(async (tx) => tx.exec(ddl("10-BACKFILL-CONTROL.sql")));
   await record(control, "10-BACKFILL-CONTROL.sql", "10-BACKFILL-CONTROL");
+  await pg.transaction(async (tx) => tx.exec(ddl("16-CUTOVER-CONTROL.sql")));
+  await record(control, "16-CUTOVER-CONTROL.sql", "16-CUTOVER-CONTROL");
 }
 
 export async function applyTenantSchema(tenant: Database): Promise<void> {

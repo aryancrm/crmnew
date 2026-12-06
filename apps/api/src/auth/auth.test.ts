@@ -64,9 +64,9 @@ afterEach(() => {
 });
 
 describe("the one way in", () => {
-  it("has no door or PIN way in; a desk's screen opens only with the desks' own password (desk.test.ts)", async () => {
-    // Nobody's own password opens a desk's screen, and none opens it until the Admin sets one.
-    expect(await codeOf(await post("/api/auth/desk", { desk: "finance", password: PASSWORD }))).toBe("desk_off");
+  it("has no door, PIN or desk password way in (the desks' password taken off 7 Dec)", async () => {
+    expect((await post("/api/auth/desk", { desk: "finance", password: PASSWORD })).status).toBe(404);
+    expect((await post("/api/settings/desk-password", { password: PASSWORD }, await signIn("admin"))).status).toBe(404);
     expect((await post("/api/auth/door", { door: "heads", password: PASSWORD })).status).toBe(404);
     const admin = await signIn("admin");
     expect((await post(`/api/org/people/${await idOf("ryan")}/pin`, {}, admin)).status).toBe(404);
@@ -133,11 +133,17 @@ describe("nobody in without a password of their own", () => {
     expect(await whoIs(db, token)).toBeNull();
   });
 
-  it("keeps a desk's screen to the desk: its seat's person moved to another role opens nothing", async () => {
-    const token = await startSession(db, await idOf("marco"), undefined, "dispatch", undefined, "dispatch");
-    expect((await whoIs(db, token))?.deskScreen).toBe("dispatch");
-    await db.execute(sql`update person set role = 'inventory' where id = ${await idOf("marco")}`);
+  it("opens no desk's shared screen any more (the desks' password, taken off 7 Dec)", async () => {
+    const token = await startSession(db, await idOf("marco"));
+    expect(await whoIs(db, token)).not.toBeNull();
+    await db.execute(sql`update session set desk = 'dispatch'`);
     expect(await whoIs(db, token)).toBeNull();
+    // Migration 0197 takes the password off and ends any desk screen left open.
+    await db.execute(sql`insert into setting (key, value) values ('desk_password', '{"hash":"x"}'::jsonb) on conflict (key) do update set value = excluded.value`);
+    await db.execute(sql`delete from schema_migration where name = '0197_desk_password_off.sql'`);
+    expect(await migrate(db)).toEqual(["0197_desk_password_off.sql"]);
+    expect(await rows(db, sql`select 1 as one from setting where key = 'desk_password'`)).toEqual([]);
+    expect(await rows(db, sql`select 1 as one from session where desk is not null`)).toEqual([]);
   });
 
   it("marks everyone who was here before the change, and nobody added after it", async () => {

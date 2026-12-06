@@ -15,7 +15,7 @@ import { clock } from "../hr/parts";
 
 /** Whose day the app keeps: not the CEO's (1 Dec), not a desk's shared screen, not someone looked at. */
 export const keepsDay = (me: Me): boolean =>
-  me.role !== "ceo" && !me.deskScreen && !me.viewedBy && !lookingOnly(me) && !me.mustChangePassword;
+  me.role !== "ceo" && !me.viewedBy && !lookingOnly(me) && !me.mustChangePassword;
 
 const FILL_MS = 1300;
 const HOLD_MS = 1100;

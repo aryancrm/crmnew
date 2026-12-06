@@ -121,9 +121,6 @@ export type Me = {
   sessionId?: number;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
-  /** A desk's shared screen (Management, Finance or Dispatch), opened with the desks' common
-   *  password (Aryan, 27 Nov): nobody's own, so no one person's leave, payslips or messages on it. */
-  deskScreen?: "management" | "finance" | "dispatch" | null;
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
    *  seats in it and under it (org/scope.ts). */
   unit?: number | null;
@@ -427,8 +424,6 @@ export type GlMarkInput = {
 /** A case's own steps the customer hears of by email (Aryan, 26 Nov, as the old CRM). */
 export type CaseMailEvent = "enquiry" | "quotation" | "gl_received" | "gl_verified";
 /** Automatic emails on a case: off until the Admin switches them on, then each step its own. */
-/** The desks' common password, as the Admin panel shows it: whether it is set, never the password. */
-export type DeskPasswordState = { on: boolean; savedAt: string | null; savedBy: string | null };
 
 export type CaseMailSettings = { enabled: boolean; events: Record<CaseMailEvent, boolean> };
 
@@ -9338,7 +9333,11 @@ export type AccessRoleRow = {
   permissions: number;
 };
 
-export type AccessRoles = { roles: AccessRoleRow[]; sets: AccessSetRow[]; can: { change: boolean } };
+export type AccessRoles = {
+  roles: AccessRoleRow[];
+  sets: AccessSetRow[];
+  can: { change: boolean };
+};
 
 export type AccessSetDetail = {
   set: AccessSetRow;
@@ -9434,3 +9433,43 @@ export type AccessReviewDetail = {
   }[];
   can: { change: boolean };
 };
+
+/** What removing a role, a set or a group touches (access/remove.ts): shown before it is done. */
+export type AccessImpact = {
+  kind: "role" | "set" | "group";
+  label: string;
+  /** Always kept: the Admin's or CEO's role, a system set or a role's own set. */
+  system: boolean;
+  /** One of the 13 roles the system ships with (goes only when no seat does its work). */
+  builtIn: boolean;
+  /** Active seats, filled or empty, that do this role's work. */
+  seats: number;
+  retired: boolean;
+  /** People whose seat gives them this role (a system role only). */
+  seatHolders: number;
+  /** A role's holders (each grant), or a group's members (grantId 0, no scope). */
+  holders: { grantId: number; personId: number; name: string; scope: string }[];
+  /** Groups holding the role. */
+  groups: { id: number; label: string; members: number }[];
+  /** Policies naming it, switched on. */
+  policies: { id: number; label: string }[];
+  /** Roles it is kept apart from (separation of duties). */
+  pairs: string[];
+  /** A set's roles using it; a group's roles. */
+  roles: { code: string; label: string }[];
+};
+
+/** The Admin's recycle bin (access/recycle-bin.ts): what waits to be restored or deleted for good. */
+export type RecycleBin = {
+  items: {
+    id: number;
+    kind: "role" | "set" | "group" | "policy" | "pair";
+    kindLabel: string;
+    label: string;
+    removedAt: string;
+    removedBy: string | null;
+    /** What restoring it does, in a line. */
+    note: string;
+  }[];
+};
+export type RecycleBinResult = { done: number; failed: { id: number; label: string; message: string }[] };

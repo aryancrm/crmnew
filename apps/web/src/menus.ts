@@ -85,6 +85,7 @@ import {
   Map as MapIcon,
   Smartphone,
   CalendarHeart,
+  Trash2,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
@@ -794,9 +795,7 @@ function deskFor(me: Me): Space {
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
-  // A desk's shared screen (the desks' common password, 27 Nov) is nobody's own: no "Me", no one
-  // person's messages (Aryan, 19 Nov). Each person's own login keeps them.
-  const personal = me.deskScreen ? [] : [messagesLink];
+  const personal = [messagesLink];
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
@@ -2011,6 +2010,8 @@ function adminPanel(me: Me): Space {
           { to: "/admin/assignments", label: "Access assignments", icon: UserCheck, permission: ACCESS_VIEW },
           { to: "/admin/reviews", label: "Access reviews", icon: ClipboardCheck, permission: ACCESS_VIEW },
           { to: "/audit", label: "Audit logs", icon: ScrollText, permission: "audit.audit.view" },
+          // What the Admin removed waits here: restored, or deleted for good with their password.
+          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete" },
         ],
       },
       {
@@ -2044,11 +2045,11 @@ export const inPortal = (path: string): boolean =>
   path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
 
 /** Who has no portal (5 Dec 2026): the Admin, the system's keeper, isn't an employee with leave
- *  and pay here; it opens Administration straight away. A desk's shared screen is nobody's. */
-export const hasPortal = (me: Pick<Me, "role" | "deskScreen">): boolean => !me.deskScreen && me.role !== "admin";
+ *  and pay here; it opens Administration straight away. */
+export const hasPortal = (me: Pick<Me, "role">): boolean => me.role !== "admin";
 
-/** Where a sign-in opens: the person's portal; the Admin and a desk's shared screen, their app. */
-export const startOf = (me: Pick<Me, "role" | "deskScreen">): string => (hasPortal(me) ? PORTAL : "/");
+/** Where a sign-in opens: the person's portal; the Admin, their app. */
+export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : "/");
 
 /** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
 export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";

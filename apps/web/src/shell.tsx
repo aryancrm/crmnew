@@ -342,7 +342,7 @@ export function Shell() {
       {viewer && me.data && <LookingBar me={me.data} />}
       {/* A session still open on a new working day: Start my day first (5 Dec 2026). */}
       {me.data && <DayGate me={me.data} />}
-      {me.data && !me.data.viewedBy && !me.data.deskScreen && <RememberHere />}
+      {me.data && !me.data.viewedBy && <RememberHere />}
 
       <div className="flex min-w-0 flex-1">
         <aside
@@ -1175,7 +1175,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   }).data;
   // Remembered here once signed out or expired (5 Dec 2026, "like Google"): not a desk's shared
   // screen, nor someone looked at.
-  const remembers = !me.viewedBy && !me.deskScreen;
+  const remembers = !me.viewedBy;
   useEffect(() => {
     if (remembers && accounts) noteSignedIn(accounts.accounts);
   }, [accounts, remembers]);
@@ -1573,7 +1573,6 @@ const roleWords = (me: Me) => (["team_lead", "manager", "medrep"].includes(me.ro
 export function AccountPage() {
   const me = useMe().data;
   if (!me) return null;
-  if (me.deskScreen) return <Navigate to="/" replace />;
   return (
     <div className="mx-auto max-w-md">
       <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">Account</h1>
@@ -1607,21 +1606,6 @@ function Account({ me, role }: { me: Me; role: string }) {
     };
   }, [open]);
 
-  // A desk's shared screen (the desks' common password): the desk's name and Sign out, nothing of
-  // one person's (no profile, password or other accounts).
-  if (me.deskScreen)
-    return (
-      <button
-        type="button"
-        onClick={() => void leaveNow(queries, navigate)}
-        title={`Sign out of the ${me.name.toLowerCase()} screen`}
-        className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-head hover:text-ink"
-      >
-        <span className="hidden sm:inline">{me.name}</span>
-        <LogOut size={15} aria-hidden="true" /> Sign out
-      </button>
-    );
-
   return (
     <div ref={box} className="relative">
       <button
@@ -1636,7 +1620,7 @@ function Account({ me, role }: { me: Me; role: string }) {
         <span className="relative">
           <Avatar person={me} />
           {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
-          {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
+          {me.twoStep === false && !me.viewedBy && (
             <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
           )}
         </span>
@@ -1701,7 +1685,7 @@ function SystemsMenu({ current }: { current: string }) {
   const queries = useQueryClient();
   const location = useLocation();
   const me = useMe().data;
-  if (me && !me.deskScreen) {
+  if (me) {
     const apps = workspaceApps(me);
     const portal = hasPortal(me);
     const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;

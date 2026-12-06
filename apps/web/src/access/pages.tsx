@@ -4,15 +4,19 @@
 
 import type { AccessExplain, AccessPeople, AccessRoleRow, AccessRoles, AccessSetDetail, AccessSetRow } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, HelpCircle, Layers, Plus, Search, ShieldCheck, UserPlus, X } from "lucide-react";
+import { ChevronRight, HelpCircle, Layers, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, Tabs, useAction } from "../ui";
+import { RemoveDialog } from "./remove-dialog";
 import { type GridPermission, SetGrid } from "./set-grid";
 
 const FIELD = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand";
 const OUTLINED = "border border-slate-200 bg-white";
+
+/** Built-in roles that never go: the Admin's (sign-in security) and the CEO's (the top). */
+const KEPT_ROLES = ["admin", "ceo"];
 
 function Badge({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "brand" | "violet" }) {
   const look = tone === "brand" ? "bg-brand-tint text-brand-dark" : tone === "violet" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600";
@@ -54,6 +58,7 @@ export function RolesPage() {
   const [find, setFind] = useState("");
   const [view, setView] = useState<"all" | "system" | "custom">("all");
   const [making, setMaking] = useState(false);
+  const [removing, setRemoving] = useState<{ code: string; label: string } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the roles" />;
   const words = find.trim().toLowerCase();
@@ -96,12 +101,12 @@ export function RolesPage() {
               <th className="px-3 py-3">Permission sets</th>
               <th className="px-3 py-3 text-right">People</th>
               <th className="px-3 py-3 text-right">Permissions</th>
-              <th className="w-10" />
+              <th className="w-20" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {list.map((one) => (
-              <tr key={one.code} className="hover:bg-slate-50/60">
+              <tr key={one.code} className="group hover:bg-slate-50/60">
                 <td className="px-4 py-3">
                   <Link to={`/admin/roles/${one.code}`} className="font-semibold text-slate-900 hover:text-brand-dark">
                     {one.label}
@@ -130,9 +135,27 @@ export function RolesPage() {
                 </td>
                 <td className="px-3 py-3 text-right tabular-nums">{one.permissions}</td>
                 <td className="pr-3">
-                  <Link to={`/admin/roles/${one.code}`} aria-label={`Open ${one.label}`} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </Link>
+                  <div className="flex items-center justify-end gap-0.5">
+                    {data.can.change &&
+                      (KEPT_ROLES.includes(one.code) ? (
+                        <span title="Always kept: sign-in security and the top of the company" className="grid size-8 place-items-center text-slate-300">
+                          <Lock size={14} aria-label={`${one.label} is always kept`} />
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRemoving({ code: one.code, label: one.label })}
+                          title="Retire (to the recycle bin)"
+                          aria-label={`Retire ${one.label}`}
+                          className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      ))}
+                    <Link to={`/admin/roles/${one.code}`} aria-label={`Open ${one.label}`} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -147,6 +170,14 @@ export function RolesPage() {
         </table>
       </div>
       {making && <NewRoleDialog data={data} onClose={() => setMaking(false)} />}
+      {removing && (
+        <RemoveDialog
+          target={{ kind: "role", ...removing }}
+          roles={data.roles.map((one) => ({ code: one.code, label: one.label }))}
+          onClose={() => setRemoving(null)}
+          onDone={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }
@@ -234,6 +265,7 @@ export function RolePage() {
   const query = useRoles();
   const action = useAction();
   const [adding, setAdding] = useState("");
+  const [retiring, setRetiring] = useState(false);
   const data = query.data;
   if (!data) return <PageState query={query} what="the role" />;
   const role = data.roles.find((one) => one.code === code);
@@ -248,19 +280,9 @@ export function RolePage() {
         title={role.label}
         sub={role.description ?? (role.system ? "One of the system's roles: people get it from their seat." : "A custom role: people get it when it's given to them.")}
         actions={
-          data.can.change && !role.system ? (
-            <Button
-              className={OUTLINED}
-              onClick={() =>
-                window.confirm(`Retire ${role.label}? It can't be given any more.`) &&
-                void action.run(async () => {
-                  await api(`/api/access/roles/${role.code}/retire`, { body: {} });
-                  await refresh();
-                  navigate("/admin/roles");
-                })
-              }
-            >
-              Retire the role
+          data.can.change && !KEPT_ROLES.includes(role.code) ? (
+            <Button className={OUTLINED} onClick={() => setRetiring(true)}>
+              <Trash2 size={15} aria-hidden="true" /> Retire the role
             </Button>
           ) : null
         }
@@ -328,6 +350,14 @@ export function RolePage() {
           )}
         </Panel>
       </div>
+      {retiring && (
+        <RemoveDialog
+          target={{ kind: "role", code: role.code, label: role.label }}
+          roles={data.roles.map((one) => ({ code: one.code, label: one.label }))}
+          onClose={() => setRetiring(false)}
+          onDone={() => navigate("/admin/roles")}
+        />
+      )}
     </div>
   );
 }
@@ -342,6 +372,7 @@ export function SetsPage() {
   const [find, setFind] = useState("");
   const [view, setView] = useState<"all" | "own" | "preset" | "custom">("all");
   const [making, setMaking] = useState<null | { copyFrom: AccessSetRow | null }>(null);
+  const [deleting, setDeleting] = useState<AccessSetRow | null>(null);
   const [label, setLabel] = useState("");
   const data = query.data;
   if (!data) return <PageState query={query} what="the permission sets" />;
@@ -387,7 +418,7 @@ export function SetsPage() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {list.map((one) => (
-              <tr key={one.id} className="hover:bg-slate-50/60">
+              <tr key={one.id} className="group hover:bg-slate-50/60">
                 <td className="px-4 py-3">
                   <Link to={`/admin/permission-sets/${one.id}`} className="font-semibold text-slate-900 hover:text-brand-dark">
                     {one.label}
@@ -401,9 +432,22 @@ export function SetsPage() {
                 <td className="px-3 py-3 text-right tabular-nums">{one.permissions}</td>
                 <td className="pr-3 text-right">
                   {data.can.change && (
-                    <Button small className={OUTLINED} onClick={() => setMaking({ copyFrom: one })}>
-                      Copy
-                    </Button>
+                    <div className="flex items-center justify-end gap-0.5">
+                      {kind(one) === "custom" && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(one)}
+                          title="Remove (to the recycle bin)"
+                          aria-label={`Remove ${one.label}`}
+                          className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                      <Button small className={OUTLINED} onClick={() => setMaking({ copyFrom: one })}>
+                        Copy
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -441,6 +485,9 @@ export function SetsPage() {
           </form>
         </Dialog>
       )}
+      {deleting && (
+        <RemoveDialog target={{ kind: "set", id: deleting.id, label: deleting.label }} onClose={() => setDeleting(null)} onDone={() => setDeleting(null)} />
+      )}
     </div>
   );
 }
@@ -453,6 +500,8 @@ export function SetPage() {
   const roles = useRoles();
   const [draft, setDraft] = useState<Set<string> | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const data = query.data;
   const saved = useMemo(() => new Set(data?.items ?? []), [data]);
   const held = draft ?? saved;
@@ -486,7 +535,21 @@ export function SetPage() {
             ? "A preset: ready-made and read-only. Copy it on Permission sets to change it."
             : `Used by ${data.set.roles.map((one) => one.label).join(", ") || "no role yet"}. ${data.set.description ?? ""}`
         }
+        actions={
+          roles.data?.can.change && !data.set.preset && !data.set.ownRole ? (
+            <Button className={OUTLINED} onClick={() => setDeleting(true)}>
+              <Trash2 size={15} aria-hidden="true" /> Remove the set
+            </Button>
+          ) : null
+        }
       />
+      {deleting && (
+        <RemoveDialog
+          target={{ kind: "set", id: data.set.id, label: data.set.label }}
+          onClose={() => setDeleting(false)}
+          onDone={() => navigate("/admin/permission-sets")}
+        />
+      )}
       <SetGrid modules={data.modules} permissions={data.permissions} held={held} locked={data.locked} editable={canChange} onChange={setDraft} what={data.set.label} />
       {!canChange && !data.set.preset && <p className="text-xs text-slate-500">Only the Admin changes permission sets.</p>}
       {changed > 0 && (

@@ -118,7 +118,7 @@ export async function markSeen(db: Database, me: Me): Promise<void> {
  * offers Start my day instead.
  */
 export async function startOnSignIn(db: Database, me: Me): Promise<void> {
-  if (me.viewedBy || me.deskScreen || me.role === "ceo") return;
+  if (me.viewedBy || me.role === "ceo") return;
   const today = todayManila();
   // Their own holiday (a local one of their town too) isn't a working day: nothing starts by itself.
   if ((await holidayNamesOf(db, me.id, today, today)).has(today)) return;

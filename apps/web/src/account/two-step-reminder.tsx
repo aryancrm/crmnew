@@ -25,7 +25,7 @@ export function TwoStepReminder({ me }: { me: Me }) {
   const queries = useQueryClient();
   const [later, setLater] = useState(() => laterToday(me.id));
   const [setting, setSetting] = useState(false);
-  if (me.twoStep !== false || me.viewedBy || me.deskScreen || me.mustChangePassword) return null;
+  if (me.twoStep !== false || me.viewedBy || me.mustChangePassword) return null;
   return (
     <>
       {!later && (

@@ -191,7 +191,9 @@ export function planCompany(snapshots: Snapshot[], orgId: string): CompanyPlan {
       // A seat of the e-mail domain's company with the same login ID takes precedence in that company.
       const domainCompany = snapshots.find((one) => one.company.loginDomain === email.alias.slice(email.alias.lastIndexOf("@") + 1));
       const local = email.alias.slice(0, email.alias.lastIndexOf("@"));
-      if (domainCompany?.seats.some((s) => s.active && s.login !== null && s.login.toLowerCase() === local))
+      // Not when that seat is the person's own (6 Dec: Gilbert's hr2 seat and hr2@getmeds.ph reach the same person).
+      const ownSeat = domainCompany?.company.orgId === orgId && seatHolderToday(domainCompany, local) === person.id;
+      if (!ownSeat && domainCompany?.seats.some((s) => s.active && s.login !== null && s.login.toLowerCase() === local))
         conflict({
           kind: "alias_email_seat_shadow", personId: person.id, alias: local,
           otherCompanyId: domainCompany.company.id, otherPersonId: seatHolderToday(domainCompany, local),

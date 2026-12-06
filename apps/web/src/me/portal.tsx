@@ -22,7 +22,7 @@ const manilaToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "As
 export function PortalHome() {
   const me = useMe();
   const person = me.data;
-  const self = person ? ownsHrSelf(person) && !person.deskScreen : false;
+  const self = person ? ownsHrSelf(person) : false;
   const day = useQuery({ queryKey: ["my-day"], queryFn: () => api<MyDay>("/api/hr/my-day"), enabled: self });
   const leave = useQuery({ queryKey: ["hr", "leave", "mine"], queryFn: () => api<MyLeave>("/api/hr/leave/mine"), enabled: self });
   const slips = useQuery({ queryKey: ["hr", "payslips", "mine"], queryFn: () => api<MyPayslips>("/api/hr/payslips/mine"), enabled: self });

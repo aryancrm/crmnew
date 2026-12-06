@@ -2,7 +2,7 @@
 -- 11-BACKFILL-TENANT.sql · Bishnoi One V2 phase 2 (identity backfill support) · target: EACH company DB
 --   psql -v ON_ERROR_STOP=1 -v script_sha=<sha256 of this file> -d <company db> -f 11-BACKFILL-TENANT.sql
 --
--- Requires 04-TENANT-AUTHZ applied. Adds v2_migration.iam_link_provenance: which backfill run wrote which
+-- Requires authz (the app's migration 0192, or the superseded 04-TENANT-AUTHZ). Adds v2_migration.iam_link_provenance: which backfill run wrote which
 -- authz.identity_link row (ids and a one-way digest only). Durable: NOT removed by 08-TENANT-ROLLBACK.
 -- Touches nothing in public, authz or the experimental schema iam. Lock, checksum, one transaction.
 -- =====================================================================================================
@@ -21,16 +21,32 @@ select exists (select 1 from pg_tables where schemaname = 'public' and tablename
 \endif
 select pg_advisory_lock(hashtextextended('bishnoi-v2-iam-migration', 0)) is not null as locked \gset
 
-select exists (select 1 from pg_namespace where nspname = 'v2_migration') as has_ledger \gset
-\if :has_ledger
-\else
-  do $$ begin raise exception '04-TENANT-AUTHZ has not been applied here (no ledger)'; end $$;
-\endif
-select coalesce((select action = 'apply' from v2_migration.ledger where name = '04-TENANT-AUTHZ' order by id desc limit 1), false) as authz_applied,
+-- Since 5 Dec 2026 the app's migration 0192 makes authz (marker version 2) and execution/04 is
+-- superseded: the ledger is made here when 04 never ran, and either way of making authz is ready.
+create schema if not exists v2_migration;
+create table if not exists v2_migration.ledger (
+  id        bigint generated always as identity primary key,
+  name      text not null check (name ~ '^[0-9]{2}-[A-Z-]+$'),
+  action    text not null check (action in ('apply', 'rollback')),
+  sha256    text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  at        timestamptz not null default now(),
+  by_role   text not null default current_user
+);
+create or replace function v2_migration.append_only() returns trigger language plpgsql as $$
+begin raise exception 'v2_migration.ledger is append-only'; end $$;
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'ledger_append_only') then
+    create trigger ledger_append_only before update or delete on v2_migration.ledger
+      for each row execute function v2_migration.append_only();
+  end if;
+end $$;
+select coalesce((select action = 'apply' from v2_migration.ledger where name = '04-TENANT-AUTHZ' order by id desc limit 1), false)
+         or exists (select 1 from pg_tables where schemaname = 'authz' and tablename = 'schema_marker')
+            and exists (select 1 from authz.schema_marker where version = 2) as authz_applied,
        coalesce((select action = 'apply' and sha256 <> :'script_sha' from v2_migration.ledger where name = '11-BACKFILL-TENANT' order by id desc limit 1), false) as other_sha \gset
 \if :authz_applied
 \else
-  do $$ begin raise exception '04-TENANT-AUTHZ is not applied (ledger): apply it first'; end $$;
+  do $$ begin raise exception 'authz is not there: start the app on this database (migration 0192)'; end $$;
 \endif
 \if :other_sha
   do $$ begin raise exception '11-BACKFILL-TENANT was applied from a DIFFERENT file (checksum differs). Refusing.'; end $$;

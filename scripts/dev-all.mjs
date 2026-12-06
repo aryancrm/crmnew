@@ -1,6 +1,8 @@
 // `npm run all` (development only): the database if it is a local Postgres that isn't running,
 // then the API and the web app in this one window, their lines marked [api] and [web].
 // Ctrl+C stops all of it (and the database, if this started it).
+// `npm run practice` is the same, then fills the central sign-in's data once the API is up
+// (scripts/practice-fill.mjs; the practice copy on this computer only).
 //
 // Reads apps/api/.env: PORT (the API's, default 4100), DATABASE_URL, and two of its own:
 //   DEV_PGDATA  the local Postgres folder to start (e.g. C:/Users/me/v2-data/pg); left out, no database is started
@@ -12,12 +14,19 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fillPractice } from "./practice-fill.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const win = process.platform === "win32";
 
 const env = {};
-const envFile = join(root, "apps/api/.env");
+// --env <file>: another settings file (npm run practice:live uses apps/api/.env.live-copy).
+const envAt = process.argv.indexOf("--env");
+const envFile = envAt > -1 ? join(root, process.argv[envAt + 1]) : join(root, "apps/api/.env");
+if (!existsSync(envFile)) {
+  console.error(`No ${envFile}.${envAt > -1 ? " Make the live copy first: npm run live-copy" : ""}`);
+  process.exit(1);
+}
 if (existsSync(envFile))
   for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
@@ -80,8 +89,24 @@ function run(tag, color, args, extra = {}) {
   children.push(child);
 }
 
-run("api", "36", ["--filter", "@2mg/api", "dev"]);
+// The API reads apps/api/.env itself; with --env, these settings win over it.
+run("api", "36", ["--filter", "@2mg/api", "dev"], envAt > -1 ? env : {});
 run("web", "35", ["--filter", "@2mg/web", "exec", "vite", "--port", webPort, "--strictPort"], { API_URL: `http://localhost:${apiPort}` });
+if (process.argv.includes("--fill")) {
+  (async () => {
+    const until = Date.now() + 180_000;
+    while (!(await open(apiPort))) {
+      if (stopping || Date.now() > until) return console.log("[fill] the API didn't come up: nothing filled");
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    const say = (line) => console.log(`\x1b[33m[fill]\x1b[0m ${line}`);
+    try {
+      fillPractice(root, env, say);
+    } catch (error) {
+      say(`stopped: ${String(error?.stderr || error?.message || error).trim().split(/\r?\n/).slice(-3).join(" ")}`);
+    }
+  })();
+}
 console.log(`\nWeb app:  http://localhost:${webPort}\nControl:  http://localhost:${webPort}/control\nAPI:      http://localhost:${apiPort}\nCtrl+C stops everything.\n`);
 
 let stopping = false;

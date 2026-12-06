@@ -2,7 +2,7 @@
 
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
-import { companyKey, companyNow, otherCompanies } from "./companies/context";
+import { companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
@@ -47,7 +47,12 @@ import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
 import { accessAdminRoutes } from "./access/admin";
+import { authSourceHere } from "./iam/auth-source";
+import { centralCheck, centralEvent, centralSessionAlive, linkCentralSession, revokeCentralSession } from "./iam/central-auth";
+import { shadowCompare } from "./iam/shadow";
 import { accessGovernanceRoutes } from "./access/governance";
+import { recycleBinRoutes } from "./access/recycle-bin";
+import { accessRemoveRoutes } from "./access/remove";
 import { accessRulesLoaded } from "./access/routes";
 import { markSeen, startOnSignIn } from "./hr/attendance";
 import { hrRoutes } from "./hr/routes";
@@ -87,8 +92,7 @@ import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
 import { targetRoutes } from "./targets/routes";
 import { teamRoutes } from "./team/routes";
-import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, deskStandIn, deskTeam, shareOut, shareOutAll, startPerson, takeFinanceOrder } from "./desks/service";
-import { DESK_SCREENS, DESK_WORDS, deskPasswordRight, deskPasswordState } from "./auth/desk-password";
+import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, deskTeam, shareOut, shareOutAll, startPerson, takeFinanceOrder } from "./desks/service";
 import { portalDepartment } from "./portal/service";
 import type { ApiError, Me } from "./types";
 
@@ -117,12 +121,6 @@ const atMost = (maxSize: number) =>
 
 /** An answer slower than this (on the server) is noted for the Admin's Slow screens page. */
 const SLOW_MS = 800;
-
-/** What a desk's shared screen may not open (Aryan, 19 Nov: "no Me, no payslips on the common
- *  screen"): a person's own leave, forms, payslips, documents, day, numbers, messages, profile,
- *  picture, password, two-step, sessions and accounts, and looking as someone. */
-const DESK_SCREEN_REFUSES =
-  /^\/api\/(?:auth\/(?:password|two-step|sessions|accounts|switch|view)|me\/|messages|hr\/|kpis\/me|mr\/me)/;
 
 export function createApp(db: Database, options: AppOptions) {
   const app = new Hono<Env>();
@@ -189,22 +187,15 @@ export function createApp(db: Database, options: AppOptions) {
   );
 
   // Every signed-in request notes who is working (their day starts with the first one).
-  // A desk's shared screen marks nobody present: it is nobody's own day.
-  const signedInOnly = signedInWith(db, (me) => (me.deskScreen || options.quiet ? Promise.resolve() : markSeen(db, me)));
+  const signedInOnly = signedInWith(db, (me) => (options.quiet ? Promise.resolve() : markSeen(db, me)));
   // A lead's page reading one box of the team switch (?unit=): checked once here, then every
   // service's team is that box and what is under it (org/scope.ts).
   const signedIn = createMiddleware<Env>((c, next) =>
     signedInOnly(c, async () => {
-      // A desk's shared screen (the desks' common password) does the desk's work only: nobody's
-      // own leave, forms, payslips, documents, messages, profile or password on it, and what is
-      // done on an order is written in the name of the person it was given to (desks/service.ts).
       const me = c.get("me");
-      if (me.deskScreen) {
-        if (DESK_SCREEN_REFUSES.test(c.req.path) && !(c.req.method === "GET" && c.req.path === "/api/auth/accounts"))
-          throw new Refusal(403, "desk_screen", "This is the desk's shared screen. Sign in with your own ID for your own things.");
-        const standIn = await deskStandIn(db, me, c.req.method, c.req.path);
-        if (standIn) c.set("me", standIn);
-      }
+      // A session opened by a central sign-in lives while its central session does (phase E).
+      if (!(await centralSessionAlive(db, me.sessionId)))
+        throw new Refusal(401, "sign_in_again", "Your sign-in has ended. Sign in again.");
       const asked = c.req.method === "GET" ? c.req.query("unit") : undefined;
       if (asked) c.set("me", { ...c.get("me"), unit: await pickedUnit(db, c.get("me"), asked) });
       await next();
@@ -261,7 +252,7 @@ export function createApp(db: Database, options: AppOptions) {
     const desk = deskParam(c.req.param("desk"));
     // A person starts themselves, on their own login (the Admin may start anyone); anyone at the
     // desk may stop someone.
-    if (input.on && (c.get("me").deskScreen || c.get("me").id !== idParam(c)))
+    if (input.on && c.get("me").id !== idParam(c))
       throw new Refusal(403, "not_allowed", "Each person starts themselves, on their own login.");
     await startPerson(db, c.get("me"), desk, idParam(c), input.on);
     return c.json(await deskTeam(db, c.get("me"), desk));
@@ -349,7 +340,14 @@ export function createApp(db: Database, options: AppOptions) {
   };
 
   /** The end of every sign-in, with or without a code. `add`: kept beside the account in use. */
-  async function letIn(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
+  async function letIn(
+    c: Context<Env>,
+    found: typeof person.$inferSelect,
+    workspace: string | null,
+    add = false,
+    /** A central sign-in links its central session to the company one (iam/central-auth.ts). */
+    link?: (sessionId: number) => Promise<void>,
+  ) {
     // A password changed or a person switched off while this one was being checked: not signed in.
     const still = await db
       .update(person)
@@ -364,11 +362,17 @@ export function createApp(db: Database, options: AppOptions) {
       )
       .returning({ id: person.id });
     if (!still.length) throw new Refusal(401, "wrong_login", "Wrong login ID or password.");
-    return openFor(c, found, workspace, add);
+    return openFor(c, found, workspace, add, link);
   }
 
   /** The session itself, the accounts kept beside it when added, and the cookies: a sign-in's end. */
-  async function openFor(c: Context<Env>, found: typeof person.$inferSelect, workspace: string | null, add = false) {
+  async function openFor(
+    c: Context<Env>,
+    found: typeof person.$inferSelect,
+    workspace: string | null,
+    add = false,
+    link?: (sessionId: number) => Promise<void>,
+  ) {
     const role = found.role as Role;
     // The accounts already on this browser: kept beside the new one when it is added (each still
     // good, never twice), else signed out, so a plain sign-in starts this browser afresh.
@@ -401,6 +405,7 @@ export function createApp(db: Database, options: AppOptions) {
     keepMore(c, kept);
     rememberDevice(c, found);
     const me = await whoIs(db, token);
+    if (me?.sessionId && link) await link(me.sessionId);
     // Signing in starts the working day (5 Dec 2026), in its hours.
     if (me && !options.quiet) await startOnSignIn(db, me);
     await logActivity(db, { kind: "sign_in", what: `Signed in as ${found.name}`, doerId: found.id, sessionId: me?.sessionId, ...whereFrom(c) });
@@ -411,59 +416,9 @@ export function createApp(db: Database, options: AppOptions) {
   const refusedSignIn = (c: Context<Env>, who: number | null, typed: string, why: string) =>
     logActivity(db, { kind: "sign_in_failed", what: `${why} (login "${typed.slice(0, 120)}")`, doerId: who, ...whereFrom(c) });
 
-  // ---- A desk's shared screen (Aryan, 19 Nov; back on 27 Nov: "Management, Finance and Dispatch had
-  // a common password only, bring it back"). The desks' password, set by the company's Admin in the
-  // Admin panel, opens Management's, Finance's or Dispatch's screen alone, as the desk's lead seat;
-  // each person's own login stays theirs. Five wrong passwords close that desk's screen for 15
-  // minutes, never anyone's own login. It lasts until the end of the working day. ----
-  const deskTries = new Map<string, { wrong: number; until: number }>();
-  app.get("/api/auth/desk", async (c) => c.json({ on: (await deskPasswordState(db)).on }));
-  app.post("/api/auth/desk", async (c) => {
-    const input = await readBody(
-      c,
-      z.object({
-        desk: z.enum(DESK_SCREENS, { error: "Pick the desk." }),
-        password: z.string().min(1, "Type the password.").max(200),
-      }),
-    );
-    const words = DESK_WORDS[input.desk];
-    if (!(await deskPasswordState(db)).on)
-      throw new Refusal(409, "desk_off", `${words}'s desk screen isn't open: sign in with your own ID.`, "password");
-    const key = companyKey(`desk:${input.desk}`);
-    const now = Date.now();
-    const before = deskTries.get(key);
-    if (before && before.until > now) {
-      const minutes = Math.ceil((before.until - now) / 60000);
-      throw new Refusal(429, "locked", `Too many wrong passwords on ${words}'s desk screen. Try again in ${minutes} minutes, or sign in with your own ID.`, "password");
-    }
-    // Counted before it is checked, so tries sent together can't slip past the lock.
-    const wrong = (before && before.until === 0 ? before.wrong : 0) + 1;
-    deskTries.set(key, wrong >= 5 ? { wrong: 0, until: now + 15 * 60 * 1000 } : { wrong, until: 0 });
-    if (!(await deskPasswordRight(db, input.password))) throw new Refusal(401, "wrong_login", "Wrong password.", "password");
-    deskTries.delete(key);
-
-    // The desk's lead seat today, else whoever works at the desk: the screen opens as them, in the
-    // desk's name.
-    const [found] = await rows<{ personId: number }>(
-      db,
-      sql`select p.id::int as "personId" from person p
-        left join seat_holder h on h.person_id = p.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
-          and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
-        left join seat s on s.id = h.seat_id and s.active and s.module = ${input.desk}
-        where p.active and p.role = ${input.desk}
-        order by (s.id is not null) desc, s.lead desc nulls last, s.sort nulls last, s.id nulls last, p.id limit 1`,
-    );
-    if (!found) throw new Refusal(409, "no_seat", `Nobody works at ${words} yet. Ask the administrator.`, "password");
-    // A desk's screen starts this browser afresh, as a plain sign-in does.
-    const current = currentKept(c);
-    for (const one of [...(current ? [current] : []), ...moreOf(c)]) await endKept(one);
-    const until = endOfWorkingDay();
-    const token = await startSession(db, found.personId, undefined, input.desk, until, input.desk);
-    setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "Lax", path: "/", expires: until });
-    deleteCookie(c, BACK_COOKIE, { path: "/" });
-    keepMore(c, []);
-    return c.json({ me: await whoIs(db, token) });
-  });
+  // The desks' common password (27 Nov) was taken off on 7 Dec (the developer): one account per
+  // person, so every desk action has a name on it. Management, Finance and Dispatch sign in with their
+  // own login; their sign-in lasts the working day, and a shared computer switches between accounts.
 
   // The one way in: a person's own login ID and their own password (and, for whoever turned on
   // two-step sign-in, their code). It opens one session, theirs, good in every app their role has;
@@ -484,6 +439,72 @@ export function createApp(db: Database, options: AppOptions) {
     const wrong = new Refusal(401, "wrong_login", "Wrong login ID or password.");
     if (input.add && getCookie(c, BACK_COOKIE))
       throw new Refusal(400, "invalid", "Go back to your own screens before adding an account.");
+
+    /** After the password: the department, two-step sign-in, then the session (both paths). */
+    const afterPassword = async (found: typeof person.$inferSelect, link?: (sessionId: number) => Promise<void>) => {
+      // Checked only after the password is right, so a wrong page never tells a stranger whose login
+      // it is. A right password on the wrong department isn't a wrong try: it opens nothing.
+      const role = found.role as Role;
+      const own = ownWorkspace(role);
+      // Another account added beside the one in use (the avatar menu's Add another account) opens in
+      // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
+      // page was refused as "no access to CEO" (1 Dec).
+      const workspace = input.add && input.workspace && !workspaceAllows(input.workspace, role) ? own?.key : input.workspace;
+      if (workspace && !workspaceAllows(workspace, role))
+        throw new Refusal(
+          403,
+          "wrong_department",
+          `This login has no access to ${workspaceByKey(workspace)?.label ?? "this department"}.${own ? ` Sign in on the ${own.label} page.` : ""}`,
+          "email",
+        );
+      // Two-step sign-in: the password was right; the session waits for the code.
+      if (await twoStepOn(db, found.id)) {
+        const ticket = await makeTicket(db, found, workspace ?? null);
+        c.header("cache-control", "no-store");
+        return c.json({ twoStep: true, ticket });
+      }
+      return letIn(c, found, workspace ?? null, input.add ?? false, link);
+    };
+
+    // The central sign-in (phase E, iam/central-auth.ts), for a company switched to it: it decides
+    // when sure, else this request goes the legacy way below (the bridge).
+    const auth = await authSourceHere();
+    if (auth.source === "central" && auth.companyId) {
+      const companyId = auth.companyId;
+      const central = await centralCheck(db, companyId, input.email, input.password);
+      if (central.kind === "locked") throw new Refusal(429, "locked", "Too many wrong tries. Try again in 15 minutes.");
+      if (central.kind === "wrong") {
+        await refusedSignIn(c, null, input.email, "Wrong password");
+        await centralEvent(companyId, "sign_in.failed", central.accountId);
+        throw wrong;
+      }
+      if (central.kind === "ok") {
+        const [found] = await db.select().from(person).where(eq(person.id, central.personId)).limit(1);
+        if (found?.active) return afterPassword(found, (sessionId) => linkCentralSession(db, companyId, central, sessionId));
+      }
+      await centralEvent(companyId, "sign_in.legacy_bridge", central.kind === "bridge" ? (central.accountId ?? null) : null, {
+        reason: central.kind === "bridge" ? central.reason : "person",
+      });
+    }
+    // Shadow (phase E): the legacy answer decides; the central one is compared after it.
+    const shadow = auth.source === "shadow" && auth.companyId ? auth.companyId : null;
+    let legacyPerson: number | null = null;
+    try {
+      const answered = await legacySignIn();
+      if (shadow) void shadowCompare(db, shadow, input.email, { personId: legacyPerson, outcome: "signed_in" });
+      return answered;
+    } catch (error) {
+      if (shadow) {
+        const code = error instanceof Refusal ? error.code : "";
+        void shadowCompare(db, shadow, input.email, {
+          personId: legacyPerson,
+          outcome: code === "wrong_login" ? "wrong_login" : code === "password_pending" ? "password_pending" : "refused",
+        });
+      }
+      throw error;
+    }
+
+    async function legacySignIn() {
     // A seat's login ID (hos1, tl2@2mginc.com) signs in whoever holds the seat today.
     const seatHolder = await personOfSeatLogin(db, input.email);
     const [found] = await db
@@ -499,6 +520,7 @@ export function createApp(db: Database, options: AppOptions) {
       await refusedSignIn(c, null, input.email, "Unknown or closed login");
       throw wrong;
     }
+    legacyPerson = found.id;
     // Said before any password is checked, so this is no way to test the company's old one.
     if (found.passwordPending)
       throw new Refusal(
@@ -512,29 +534,8 @@ export function createApp(db: Database, options: AppOptions) {
       throw wrong;
     }
 
-    // Checked only after the password is right, so a wrong page never tells a stranger whose login
-    // it is. A right password on the wrong department isn't a wrong try: it opens nothing.
-    const role = found.role as Role;
-    const own = ownWorkspace(role);
-    // Another account added beside the one in use (the avatar menu's Add another account) opens in
-    // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
-    // page was refused as "no access to CEO" (1 Dec).
-    const workspace = input.add && input.workspace && !workspaceAllows(input.workspace, role) ? own?.key : input.workspace;
-    if (workspace && !workspaceAllows(workspace, role))
-      throw new Refusal(
-        403,
-        "wrong_department",
-        `This login has no access to ${workspaceByKey(workspace)?.label ?? "this department"}.${own ? ` Sign in on the ${own.label} page.` : ""}`,
-        "email",
-      );
-
-    // Two-step sign-in: the password was right; the session waits for the code.
-    if (await twoStepOn(db, found.id)) {
-      const ticket = await makeTicket(db, found, workspace ?? null);
-      c.header("cache-control", "no-store");
-      return c.json({ twoStep: true, ticket });
+    return afterPassword(found);
     }
-    return letIn(c, found, workspace ?? null, input.add ?? false);
   });
 
   // The second step: the code from their app, or a recovery code, for the ticket the password got.
@@ -571,6 +572,7 @@ export function createApp(db: Database, options: AppOptions) {
         sessionId: leaving.sessionId,
         ...whereFrom(c),
       });
+    if (leaving) await revokeCentralSession(db, leaving.sessionId);
     if (token) await endSession(db, token);
     for (const one of moreOf(c)) await endKept(one);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
@@ -850,6 +852,8 @@ export function createApp(db: Database, options: AppOptions) {
   accountRoutes(app, db, signedIn, passwordRight);
   accessAdminRoutes(app, db, signedIn);
   accessGovernanceRoutes(app, db, signedIn);
+  accessRemoveRoutes(app, db, signedIn);
+  recycleBinRoutes(app, db, signedIn);
   signUpRoutes(app, db, signedIn, options.webUrl);
   if (options.localOpen) localOpenRoutes(app, db);
 

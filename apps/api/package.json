@@ -21,6 +21,7 @@
     "passwords": "tsx scripts/give-passwords.ts",
     "two-step-off": "tsx scripts/two-step-off.ts",
     "iam-backfill": "tsx scripts/iam-backfill.ts",
+    "iam-auth": "tsx --env-file=.env scripts/iam-auth.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

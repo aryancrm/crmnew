@@ -26,6 +26,7 @@ import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
 import { GroupsPage, PoliciesPage, ReviewPage, ReviewsPage } from "./access/governance-pages";
+import { RecycleBinPage } from "./access/recycle-bin";
 import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
@@ -274,6 +275,7 @@ createRoot(root).render(
             <Route path="admin/data-access" element={<DataAccessPage />} />
             <Route path="admin/groups" element={<GroupsPage />} />
             <Route path="admin/policies" element={<PoliciesPage />} />
+            <Route path="admin/recycle-bin" element={<RecycleBinPage />} />
             <Route path="admin/reviews" element={<ReviewsPage />} />
             <Route path="admin/reviews/:id" element={<ReviewPage />} />
             <Route path="inventory" element={<Inventory />} />

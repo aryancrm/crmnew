@@ -30,6 +30,7 @@ import {
   Gauge,
   HandCoins,
   Mail,
+  Map as MapIcon,
   MapPin,
   MessageCircle,
   Network,
@@ -37,6 +38,7 @@ import {
   Phone,
   Plus,
   ShoppingCart,
+  Target,
   Truck,
   Undo2,
   UserPlus,
@@ -869,25 +871,25 @@ export function MyTeamPage() {
               <UserPlus className="size-4" /> Change its people
             </Link>
           )}
-          <Link
-            to="/targets"
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
-          >
-            Targets
-          </Link>
-          {/* The same people as a tree, and the Philippines map (30 Nov: it replaced the old map). */}
-          <Link
-            to={`/company/sales${unit ? `?unit=${unit}` : ""}`}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
-          >
-            Tree
-          </Link>
-          <Link
-            to="/places"
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
-          >
-            Map
-          </Link>
+          {/* Less used views: icons, named on hover (the same people as a tree, and the Philippines map,
+              30 Nov: it replaced the old map). */}
+          <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Other views">
+            {[
+              { to: "/targets", label: "Targets", Icon: Target },
+              { to: `/company/sales${unit ? `?unit=${unit}` : ""}`, label: "Tree", Icon: Network },
+              { to: "/places", label: "Map", Icon: MapIcon },
+            ].map(({ to, label, Icon }) => (
+              <Link
+                key={label}
+                to={to}
+                title={label}
+                aria-label={label}
+                className="grid size-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Icon className="size-4" />
+              </Link>
+            ))}
+          </div>
           {places && (
             <Link to="/orders/new" className={PRIMARY_SM}>
               <Plus className="size-4" /> New order
@@ -897,8 +899,6 @@ export function MyTeamPage() {
       </header>
 
       {/* The hub's switch: All · each team by its lead, one press turns the whole page. */}
-      <TeamSwitch />
-
       {unit && rootLead && !rootLead.person && (
         <Notice
           icon={UserRoundX}
@@ -917,7 +917,11 @@ export function MyTeamPage() {
           }
         />
       )}
-      <RangePicker />
+      {/* What the page looks at: the team and the days, side by side. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <TeamSwitch />
+        <RangePicker />
+      </div>
 
       {/* A team that moves orders (Management, Finance, Dispatch, Inventory) by its desk work; an
           office team (IT, HR, Digital Marketing, Regulatory) by its work logs. */}

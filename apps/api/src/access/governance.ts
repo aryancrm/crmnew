@@ -14,6 +14,7 @@ import type { Role } from "../people/roles";
 import type { AccessGroups, AccessPolicies, AccessReviewDetail, AccessReviewRow, Me } from "../types";
 import { change, changer, readable, roleRow, type ScopeAsked, scopeRow, slug, type Where } from "./admin";
 import { ACCESS_MODULES, ACTION_BY_CODE } from "./catalogue";
+import { toBin } from "./remove";
 
 const CHANGERS: Role[] = ["admin"];
 const canChange = (me: Me) => CHANGERS.includes(me.role) && !lookingOnly(me);
@@ -146,16 +147,6 @@ export async function endGroupRole(db: Database, me: Me, id: number, input: { re
   });
 }
 
-export async function retireGroup(db: Database, me: Me, groupId: number, where: Where) {
-  changer(me);
-  const group = await groupRow(db, groupId);
-  const [live] = await rows<{ n: number }>(db, sql`select count(*)::int as n from authz.group_role where group_id = ${groupId} and ended_at is null`);
-  if ((live?.n ?? 0) > 0) throw new Refusal(409, "in_use", "The group still holds roles: end them first.");
-  await change(db, me, where, `Group ${group.label} retired`, { group: groupId }, async (tx) => {
-    await tx.execute(sql`update authz.group set retired_at = now() where id = ${groupId}`);
-  });
-}
-
 // ------------------------------------------------------------------ policies and separation of duties
 
 const CONDITION_WORDS = { always: "always", outside_hours: "outside working hours (before 7 am, from 7 pm)", weekend: "on weekends" } as const;
@@ -253,7 +244,18 @@ export async function setConflict(db: Database, me: Me, input: { roleA: string; 
       await tx.execute(
         sql`insert into authz.role_conflict (role_a, role_b, reason) values (${first.code}, ${second.code}, ${reason}) on conflict (role_a, role_b) do update set reason = excluded.reason`,
       );
-    else await tx.execute(sql`delete from authz.role_conflict where role_a = ${first.code} and role_b = ${second.code}`);
+    else {
+      // Into the Admin's recycle bin, with its reason, to restore.
+      const [was] = await rows<{ reason: string }>(tx, sql`select reason from authz.role_conflict where role_a = ${first.code} and role_b = ${second.code}`);
+      await tx.execute(sql`delete from authz.role_conflict where role_a = ${first.code} and role_b = ${second.code}`);
+      if (was) await toBin(tx, me, "pair", `${first.code}|${second.code}`, `${first.label} and ${second.label}`, { roleA: first.code, roleB: second.code, reason: was.reason });
+    }
+    // Added again by hand: an old line for it in the bin is no longer waiting.
+    if (input.on)
+      await tx.execute(
+        sql`update public.recycle_bin set restored_at = now(), restored_by = ${me.viewedBy?.id ?? me.id}
+          where kind = 'pair' and ref = ${`${first.code}|${second.code}`} and restored_at is null and purged_at is null`,
+      );
   });
 }
 
@@ -365,10 +367,6 @@ export function accessGovernanceRoutes(app: Hono<Env>, db: Database, signedIn: M
   });
   app.post("/api/access/group-grants/:id/end", signedIn, async (c) => {
     await endGroupRole(db, c.get("me"), idParam(c), await readBody(c, reason), whereFrom(c));
-    return c.json({ ok: true });
-  });
-  app.post("/api/access/groups/:id/retire", signedIn, async (c) => {
-    await retireGroup(db, c.get("me"), idParam(c), whereFrom(c));
     return c.json({ ok: true });
   });
   app.get("/api/access/policies", signedIn, async (c) => c.json(await accessPolicies(db, c.get("me"))));

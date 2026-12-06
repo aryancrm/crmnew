@@ -1,11 +1,11 @@
 // The days a page looks at: Today, This week, This month, Last month, Last 30 days, This year,
-// or two dates picked; kept in the address as ?from= and ?to= (Manila days).
+// or two dates picked; kept in the address as ?from= and ?to= (Manila days). One dropdown since
+// 5 Dec (it was seven buttons in a row).
 
 import { CalendarRange } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-
-const CARD = "rounded-2xl border border-slate-200/90 bg-white";
+import { Choice, Dropdown } from "../popover";
 
 export const manilaToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
@@ -54,8 +54,8 @@ export function RangePicker() {
   const list = presets(today);
   const from = params.get("from") ?? list[2]?.from ?? today;
   const to = params.get("to") ?? today;
-  const picked = list.find((one) => one.from === from && one.to === to)?.key ?? "custom";
-  const [custom, setCustom] = useState(picked === "custom");
+  const preset = list.find((one) => one.from === from && one.to === to);
+  const [custom, setCustom] = useState(!preset);
   const set = (next: { from: string; to: string }) =>
     setParams(
       (now) => {
@@ -66,51 +66,64 @@ export function RangePicker() {
       },
       { replace: true },
     );
+  const span = (a: string, b: string) => (a === b ? short(a) : `${short(a)} – ${short(b)}`);
   return (
-    <div className={`${CARD} flex flex-wrap items-center gap-1 p-1.5`}>
-      <CalendarRange className="mx-1.5 size-4 text-slate-400" aria-hidden="true" />
-      {list.map((one) => (
-        <button
-          key={one.key}
-          type="button"
-          onClick={() => {
-            setCustom(false);
-            set(one);
-          }}
-          className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ${picked === one.key && !custom ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
-        >
-          {one.label}
-        </button>
-      ))}
-      <button
-        type="button"
-        onClick={() => setCustom(true)}
-        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ${custom || picked === "custom" ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"}`}
-      >
-        Pick dates
-      </button>
-      {(custom || picked === "custom") && (
-        <span className="flex items-center gap-1.5 px-1 text-xs text-slate-500">
-          <input
-            type="date"
-            value={from}
-            max={to}
-            onChange={(event) => event.target.value && set({ from: event.target.value, to })}
-            className="h-8 rounded-lg border border-slate-300 px-2 text-xs text-slate-800"
-            aria-label="From"
-          />
-          to
-          <input
-            type="date"
-            value={to}
-            min={from}
-            max={today}
-            onChange={(event) => event.target.value && set({ from, to: event.target.value })}
-            className="h-8 rounded-lg border border-slate-300 px-2 text-xs text-slate-800"
-            aria-label="To"
-          />
-        </span>
+    <Dropdown
+      icon={<CalendarRange />}
+      label="Days"
+      value={
+        <>
+          {preset ? preset.label : span(from, to)}
+          {preset && <span className="font-normal text-slate-400"> · {span(from, to)}</span>}
+        </>
+      }
+      width="w-72"
+    >
+      {(close) => (
+        <div role="listbox" aria-label="Pick the days">
+          {list.map((one) => (
+            <Choice
+              key={one.key}
+              picked={!custom && preset?.key === one.key}
+              aside={span(one.from, one.to)}
+              onPick={() => {
+                setCustom(false);
+                set(one);
+                close();
+              }}
+            >
+              {one.label}
+            </Choice>
+          ))}
+          <div className="mt-1 border-t border-slate-100 pt-1">
+            <Choice picked={custom || !preset} onPick={() => setCustom(true)}>
+              Pick dates
+            </Choice>
+            {(custom || !preset) && (
+              <div className="flex items-center gap-1.5 px-3 pt-1 pb-2 text-xs text-slate-500">
+                <input
+                  type="date"
+                  value={from}
+                  max={to}
+                  onChange={(event) => event.target.value && set({ from: event.target.value, to })}
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 px-2 text-xs text-slate-800"
+                  aria-label="From"
+                />
+                to
+                <input
+                  type="date"
+                  value={to}
+                  min={from}
+                  max={today}
+                  onChange={(event) => event.target.value && set({ from, to: event.target.value })}
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 px-2 text-xs text-slate-800"
+                  aria-label="To"
+                />
+              </div>
+            )}
+          </div>
+        </div>
       )}
-    </div>
+    </Dropdown>
   );
 }

@@ -9,6 +9,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction } from "../ui";
+import { RemoveDialog } from "./remove-dialog";
 
 const FIELD = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand";
 const OUTLINED = "border border-slate-200 bg-white";
@@ -57,6 +58,7 @@ export function GroupsPage() {
   const [giving, setGiving] = useState<{ id: number; label: string } | null>(null);
   const [role, setRole] = useState("");
   const [reason, setReason] = useState("");
+  const [retiring, setRetiring] = useState<{ id: number; label: string } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the groups" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
@@ -79,7 +81,24 @@ export function GroupsPage() {
       {!data.groups.length && <p className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">No groups yet.</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         {data.groups.map((group) => (
-          <Panel key={group.id} title={group.label} count={group.members.length}>
+          <Panel
+            key={group.id}
+            title={group.label}
+            count={group.members.length}
+            actions={
+              data.can.change ? (
+                <button
+                  type="button"
+                  onClick={() => setRetiring({ id: group.id, label: group.label })}
+                  title="Retire (to the recycle bin)"
+                  aria-label={`Retire ${group.label}`}
+                  className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              ) : null
+            }
+          >
             <div className="flex flex-col gap-3 px-4 py-3 text-sm">
               <div>
                 <p className="mb-1 text-xs font-semibold text-slate-500">Roles</p>
@@ -149,6 +168,7 @@ export function GroupsPage() {
           </Panel>
         ))}
       </div>
+      {retiring && <RemoveDialog target={{ kind: "group", ...retiring }} onClose={() => setRetiring(null)} onDone={() => setRetiring(null)} />}
       {making && (
         <FormDialog
           title="New group"
@@ -211,6 +231,7 @@ export function PoliciesPage() {
   const [pairing, setPairing] = useState(false);
   const [form, setForm] = useState({ label: "", target: "", who: "", condition: "always" as keyof typeof CONDITIONS });
   const [pair, setPair] = useState({ roleA: "", roleB: "", reason: "" });
+  const [removing, setRemoving] = useState<{ id: number; label: string } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the policies" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
@@ -241,9 +262,20 @@ export function PoliciesPage() {
                   </span>
                 </span>
                 {data.can.change && (
-                  <Button small className={OUTLINED} onClick={() => void action.run(async () => (await api(`/api/access/policies/${one.id}/switch`, { body: { active: !one.active } }), await refresh()))}>
-                    {one.active ? "Switch off" : "Switch on"}
-                  </Button>
+                  <span className="flex items-center gap-1">
+                    <Button small className={OUTLINED} onClick={() => void action.run(async () => (await api(`/api/access/policies/${one.id}/switch`, { body: { active: !one.active } }), await refresh()))}>
+                      {one.active ? "Switch off" : "Switch on"}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setRemoving({ id: one.id, label: one.label })}
+                      title="Remove"
+                      aria-label={`Remove ${one.label}`}
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </span>
                 )}
               </li>
             ))}
@@ -286,6 +318,26 @@ export function PoliciesPage() {
           <p className="px-4 py-6 text-center text-sm text-slate-500">No pairs: any roles may be held together.</p>
         )}
       </Panel>
+      {removing && (
+        <Dialog title={`Remove "${removing.label}"?`} sub="It stops refusing at once and goes to the recycle bin (Admin panel), where you can restore it. To keep it here but not in force, switch it off instead." onClose={() => setRemoving(null)} busy={action.busy}>
+          <Problem message={action.problem?.message} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button onClick={() => setRemoving(null)}>Cancel</Button>
+            <button
+              type="button"
+              disabled={action.busy}
+              onClick={() =>
+                void action
+                  .run(async () => (await api(`/api/access/policies/${removing.id}/remove`, { body: {} }), await refresh()))
+                  .then((done) => done && setRemoving(null))
+              }
+              className="inline-flex h-10 items-center rounded-[10px] bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              Remove the policy
+            </button>
+          </div>
+        </Dialog>
+      )}
       {making && (
         <FormDialog
           title="New policy"

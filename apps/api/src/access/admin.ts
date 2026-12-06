@@ -36,7 +36,6 @@ export const readable = (me: Me) => allow(me, READERS, "see roles and permission
 export function changer(me: Me) {
   allow(me, CHANGERS, "change roles and permissions");
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
-  if (me.deskScreen) throw new Refusal(403, "not_allowed", "A desk's shared screen changes no access.");
 }
 
 // ------------------------------------------------------------------ reading
@@ -47,7 +46,7 @@ async function setRows(db: Runner): Promise<AccessSetRow[]> {
     sql`select s.id::int as id, s.code, s.label, s.description, s.system, s.preset,
         (select count(*)::int from authz.permission_set_item i join authz.permission p on p.code = i.permission and p.retired_at is null
           where i.set_id = s.id) as permissions
-      from authz.permission_set s order by s.preset, s.system desc, s.label`,
+      from authz.permission_set s where s.retired_at is null order by s.preset, s.system desc, s.label`,
   );
   const links = await rows<{ set: number; code: string; label: string }>(
     db,
@@ -271,7 +270,7 @@ export async function roleRow(db: Runner, code: string) {
 async function setRow(db: Runner, id: number) {
   const [set] = await rows<{ id: number; code: string; label: string; preset: boolean; system: boolean }>(
     db,
-    sql`select id::int as id, code, label, preset, system from authz.permission_set where id = ${id}`,
+    sql`select id::int as id, code, label, preset, system from authz.permission_set where id = ${id} and retired_at is null`,
   );
   if (!set) throw new Refusal(404, "not_found", "No such permission set.");
   return set;
@@ -349,19 +348,6 @@ export async function linkSet(db: Database, me: Me, code: string, setId: number,
   });
 }
 
-/** A custom role no one holds goes; its own set with it. */
-export async function retireRole(db: Database, me: Me, code: string, where: Where) {
-  changer(me);
-  const role = await roleRow(db, code);
-  if (role.system) throw new Refusal(400, "invalid", "The system's roles stay.");
-  const [held] = await rows<{ n: number }>(db, sql`select count(*)::int as n from authz.account_role where role = ${code} and ended_at is null`);
-  if ((held?.n ?? 0) > 0) throw new Refusal(409, "in_use", `${held?.n} people hold it: end their grants first.`);
-  await change(db, me, where, `Role ${role.label} retired`, { role: code }, async (tx) => {
-    await tx.execute(sql`update authz.role set retired_at = now() where code = ${code}`);
-    await tx.execute(sql`delete from authz.role_permission_set where role = ${code}`);
-  });
-}
-
 export async function makeSet(db: Database, me: Me, input: { label: string; description?: string | null; copyFrom?: number | null }, where: Where) {
   changer(me);
   const label = input.label.trim().replace(/\s+/g, " ");
@@ -417,17 +403,6 @@ export async function changeSet(
     if (input.label?.trim()) await tx.execute(sql`update authz.permission_set set label = ${input.label.trim()} where id = ${setId}`);
     if (input.description !== undefined)
       await tx.execute(sql`update authz.permission_set set description = ${input.description?.trim() || null} where id = ${setId}`);
-  });
-}
-
-export async function deleteSet(db: Database, me: Me, setId: number, where: Where) {
-  changer(me);
-  const set = await setRow(db, setId);
-  if (set.system || set.code.startsWith("role:")) throw new Refusal(400, "invalid", "The system's sets and a role's own set stay.");
-  const [used] = await rows<{ n: number }>(db, sql`select count(*)::int as n from authz.role_permission_set where set_id = ${setId}`);
-  if ((used?.n ?? 0) > 0) throw new Refusal(409, "in_use", "Roles use this set: take it off them first.");
-  await change(db, me, where, `Set ${set.label} deleted`, { set: set.code }, async (tx) => {
-    await tx.execute(sql`delete from authz.permission_set where id = ${setId}`);
   });
 }
 
@@ -550,10 +525,6 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
     await linkSet(db, c.get("me"), c.req.param("code"), input.setId, input.on, whereFrom(c));
     return c.json({ ok: true });
   });
-  app.post("/api/access/roles/:code/retire", signedIn, async (c) => {
-    await retireRole(db, c.get("me"), c.req.param("code"), whereFrom(c));
-    return c.json({ ok: true });
-  });
   app.get("/api/access/sets/:id", signedIn, async (c) => c.json(await accessSet(db, c.get("me"), idParam(c))));
   app.post("/api/access/sets", signedIn, async (c) => {
     const input = await readBody(c, z.object({ label, description: text, copyFrom: z.number().int().positive().nullish() }));
@@ -563,10 +534,6 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
     const input = await readBody(c, z.object({ label: label.optional(), description: text, grant: z.array(z.string().max(120)).max(1000).optional() }));
     await changeSet(db, c.get("me"), idParam(c), input, whereFrom(c));
     return c.json(await accessSet(db, c.get("me"), idParam(c)));
-  });
-  app.post("/api/access/sets/:id/delete", signedIn, async (c) => {
-    await deleteSet(db, c.get("me"), idParam(c), whereFrom(c));
-    return c.json({ ok: true });
   });
   app.get("/api/access/people", signedIn, async (c) => c.json(await accessPeople(db, c.get("me"), { q: c.req.query("q") })));
   app.post("/api/access/people/:id/roles", signedIn, async (c) => {

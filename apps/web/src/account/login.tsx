@@ -14,7 +14,6 @@ import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
 import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
 import { startOf } from "../menus";
-import { DESK_KEYS, DeskOrOwn } from "./desk-sign-in";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
 import { DepartmentCollage } from "../portal/department-collage";
@@ -65,10 +64,10 @@ function Launcher() {
     const back = returnTo(me.data.id, from);
     return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
   }
-  // One sign-in for people (4 Dec 2026): a department's page is the shared desk screens' only
-  // (Management, Finance, Dispatch: the desk's common password); any other opens /signin, an old
-  // link or bookmark too. Adding another account keeps the page it was opened on.
-  if (picked && !DESK_KEYS.includes(picked.key) && !adding)
+  // One sign-in for people (4 Dec 2026): a department's page opens /signin, an old link or bookmark
+  // too (the desks' common password, the last one kept, was taken off on 7 Dec). Adding another
+  // account keeps the page it was opened on.
+  if (picked && !adding)
     return <Navigate to="/signin" state={location.state} replace />;
   // An old link, an unknown department or other capitals: the one right address, without a step back to the wrong one.
   if (location.pathname !== address || params.has("dept"))
@@ -145,9 +144,7 @@ function Launcher() {
                       adding={adding}
                     />
                   );
-                  // Management, Finance and Dispatch: the desks' common password first, when the
-                  // company's Admin has set one (desk-sign-in.tsx).
-                  return DESK_KEYS.includes(picked.key) && !adding ? <DeskOrOwn workspace={picked} own={own} /> : own;
+                  return own;
                 })()}
               </div>
             </div>

@@ -1,4 +1,5 @@
-// The hub's team switch (Aryan, 17 Nov, from Subir Dey's hub page): one row at the top of a lead's
+// The hub's team switch (Aryan, 17 Nov, from Subir Dey's hub page; a dropdown since 5 Dec, when its
+// chips had grown to three rows): at the top of a lead's
 // team page — All · each team under them, by its lead ("B2B Telesales · Jessa Domino") — and one
 // press turns the whole page to that team. A team with teams of its own opens the next row
 // (B2B Telesales › CRR, NBD). Read from the chart (the same boxes as the sidebar), kept in the
@@ -8,8 +9,11 @@
 
 import type { OrgMenuUnit } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
+import { Search, Users } from "lucide-react";
+import { useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Choice, Dropdown } from "../popover";
 
 /** The box picked on the team switch (?unit=), to send with the page's own reads: the server
  *  counts that box and every box under it (org/scope.ts). */
@@ -55,10 +59,6 @@ export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { w
   const tops = childrenOf(null);
   // A lead with one box: All is that box, its teams the first row. The CEO: All is the company.
   const root = tops.length === 1 ? (tops[0] as OrgMenuUnit) : null;
-  // The boxes from the top down to the one picked.
-  const chain: OrgMenuUnit[] = [];
-  for (let at = picked ? byId.get(picked) : undefined; at; at = at.parentId ? byId.get(at.parentId) : undefined)
-    chain.unshift(at);
   const go = (unit: number | null) => {
     const next = new URLSearchParams(params);
     const target = unit === null || unit === root?.id ? null : unit;
@@ -67,66 +67,102 @@ export function TeamSwitch({ wholeLabel = "All", field = false, drop = [] }: { w
     else next.set("unit", String(unit));
     navigate(`${location.pathname}${next.size ? `?${next}` : ""}`);
   };
-  // One row per level that has teams: the first under the lead (or the company), then under each
-  // box picked on the way down.
-  const rows: { owner: OrgMenuUnit | null; teams: OrgMenuUnit[] }[] = [];
-  const first = root ? childrenOf(root.id) : tops;
-  if (first.length) rows.push({ owner: root, teams: first });
-  for (const box of chain) {
-    if (box.id === root?.id) continue;
-    const under = childrenOf(box.id);
-    if (under.length) rows.push({ owner: box, teams: under });
-  }
-  const active = (id: number | null) =>
-    id === null ? !picked || picked === root?.id : chain.some((one) => one.id === id);
-  const chip = (key: string, label: string, people: number, on: boolean, onClick: () => void) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${on ? "bg-brand text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
-    >
-      {label} <span className="ml-0.5 tabular-nums opacity-75">({people})</span>
-    </button>
-  );
+  // Every box under the lead (or the company), top down, each under its parent: one list.
+  const list: { unit: OrgMenuUnit; depth: number }[] = [];
+  const walk = (parent: number | null, depth: number) => {
+    for (const one of parent === null ? tops : childrenOf(parent)) {
+      list.push({ unit: one, depth });
+      walk(one.id, depth + 1);
+    }
+  };
+  walk(root ? root.id : null, 0);
+  const allLabel = root
+    ? `${wholeLabel} · ${root.name}`
+    : query.data?.whole
+      ? `${wholeLabel} · the company`
+      : `${wholeLabel} · my ${tops.length} teams`;
+  // Everyone once: the board's count with no box picked (on the field pages, where an office team is
+  // no choice, the teams shown added up as before).
+  const allPeople = root?.people ?? (counts && !field ? counts.whole : tops.reduce((sum, one) => sum + one.people, 0));
+  const current = picked && picked !== root?.id ? byId.get(picked) : null;
   return (
-    <div className="flex flex-col gap-1.5" role="group" aria-label="Pick a team">
-      {rows.map((row, n) => (
-        <div
-          key={row.owner?.id ?? "top"}
-          className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1"
-        >
-          {n === 0
-            ? chip(
-                "all",
-                // A lead of two teams (Honey: RX Business, MD Telesales): All is both.
-                root ? `${wholeLabel} · ${root.name}` : query.data?.whole ? `${wholeLabel} · the company` : `${wholeLabel} · my ${tops.length} teams`,
-                // Everyone once: the board's count with no box picked (on the field pages, where an
-                // office team is no choice, the teams shown added up as before).
-                root?.people ?? (counts && !field ? counts.whole : tops.reduce((sum, one) => sum + one.people, 0)),
-                active(null),
-                () => go(null),
-              )
-            : row.owner &&
-              chip(
-                `all-${row.owner.id}`,
-                `All of ${row.owner.name}`,
-                row.owner.people,
-                picked === row.owner.id,
-                () => go(row.owner?.id ?? null),
-              )}
-          {row.teams.map((team) =>
-            chip(
-              String(team.id),
-              team.lead ? `${team.name} · ${team.lead}` : team.name,
-              team.people,
-              active(team.id) && !(n > 0 && picked === row.owner?.id),
-              () => go(team.id),
-            ),
-          )}
+    <Dropdown
+      icon={<Users />}
+      label="Team"
+      value={
+        <>
+          {current ? current.name : allLabel}{" "}
+          <span className="font-normal tabular-nums text-slate-400">({current ? current.people : allPeople})</span>
+        </>
+      }
+    >
+      {(close) => (
+        <TeamList
+          all={{ label: allLabel, people: allPeople, picked: !current }}
+          list={list}
+          picked={current?.id ?? null}
+          onPick={(id) => {
+            close();
+            go(id);
+          }}
+        />
+      )}
+    </Dropdown>
+  );
+}
+
+/** The dropdown's list: All first, then each team under its parent, a search when it is long. */
+function TeamList({
+  all,
+  list,
+  picked,
+  onPick,
+}: {
+  all: { label: string; people: number; picked: boolean };
+  list: { unit: OrgMenuUnit; depth: number }[];
+  picked: number | null;
+  onPick: (id: number | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  const shown = words
+    ? list.filter(({ unit }) => `${unit.name} ${unit.lead ?? ""}`.toLowerCase().includes(words))
+    : list;
+  return (
+    <div role="listbox" aria-label="Pick a team">
+      {list.length > 8 && (
+        <div className="relative mb-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            autoFocus
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Find a team or its lead"
+            aria-label="Find a team"
+            className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 text-[13px] outline-none focus:border-brand focus:bg-white"
+          />
         </div>
-      ))}
+      )}
+      <div className="max-h-80 overflow-y-auto">
+        {!words && (
+          <Choice picked={all.picked} onPick={() => onPick(null)} aside={all.people}>
+            {all.label}
+          </Choice>
+        )}
+        {shown.map(({ unit, depth }) => (
+          <Choice
+            key={unit.id}
+            picked={picked === unit.id}
+            onPick={() => onPick(unit.id)}
+            aside={unit.people}
+            indent={words ? 0 : depth}
+          >
+            {unit.name}
+            {unit.lead && <span className="font-normal text-slate-400"> · {unit.lead}</span>}
+          </Choice>
+        ))}
+        {words && !shown.length && <p className="px-3 py-2 text-[13px] text-slate-500">No team by that name.</p>}
+      </div>
     </div>
   );
 }
