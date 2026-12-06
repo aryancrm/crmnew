@@ -2747,8 +2747,8 @@ export type LeadCase = {
     /** May fill the guarantee letter's boxes (the application, the letter, its check): the PAP
      *  person on her case; the desk only in a company with nobody on PAP. */
     gl: boolean;
-    /** The PAP person's name when this guarantee-letter case is still on the desk and I may hand
-     *  it over; null otherwise. */
+    /** The PAP person this guarantee-letter case is going to by itself, while it is still on the
+     *  desk (a few minutes at most); null otherwise. Nobody hands it over (Aryan, 6 Dec). */
     toPap: string | null;
     placeOrder: boolean;
     placeWhy: string | null;

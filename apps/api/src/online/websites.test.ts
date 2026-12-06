@@ -6,6 +6,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
+import { seedPapRep } from "../orders/seed-team";
 import { seedDemo } from "../seed";
 import type { ChannelsData, LeadCase, LeadDesk, OrderDetail } from "../types";
 import { pushCatalog } from "./catalog";
@@ -551,5 +552,29 @@ describe("a guarantee letter's customer (the old CRM's quotation_sent)", () => {
     const sent = posted.length;
     await pushWebsites(db);
     expect(posted.length).toBe(sent);
+  });
+});
+
+describe("a guarantee-letter order from the website, with a PAP person seated", () => {
+  it("goes to the PAP person by itself; the desk presses nothing and still reads it (Aryan, 6 Dec)", async () => {
+    // "PAP's go to her automatically, why does Mary Jane need to click?"
+    expect(await seedPapRep(db, PASSWORD)).toBe(true);
+    expect(
+      (await call("order.created", order("2MG-100190", { assistance: { program: "pcso", status: "pending", letterStatus: "needed" } }))).status,
+    ).toBe(200);
+    const id = (await caseOfRef("2MG-100190")) as number;
+    const [now] = await rows<{ desk: string; road: string; fromDesk: boolean; holder: string | null; channel: string | null }>(
+      db,
+      sql`select l.desk, l.road, l.from_desk as "fromDesk", p.name as holder, (select code from channel where id = p.channel_id) as channel
+        from lead l left join person p on p.id = l.assigned_to where l.id = ${id}`,
+    );
+    expect(now).toMatchObject({ desk: "pap", road: "gl", fromDesk: true, channel: "PAP" });
+    const seen = (await (await app.request(`/api/leads/${id}`, { headers: { cookie: cookies.jane as string } })).json()) as LeadCase;
+    expect(seen.lead).toMatchObject({ desk: "pap", fromDesk: true });
+    expect(seen.can).toMatchObject({ work: false, gl: false, toPap: null });
+    // A regular website order stays on the desk.
+    expect((await call("order.created", order("2MG-100191"))).status).toBe(200);
+    const regular = (await caseOfRef("2MG-100191")) as number;
+    expect((await rows<{ desk: string }>(db, sql`select desk from lead where id = ${regular}`))[0]?.desk).toBe("online");
   });
 });

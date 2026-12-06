@@ -32,7 +32,7 @@ import { AGENCY_SHORT, journeyStops } from "./journey";
 import { CHANNEL_ROLES } from "./messenger";
 import { LEAD_WORK_ROLES, SOURCE_LABEL } from "./rules";
 import { seal, unseal } from "./secrets";
-import { caseProgress } from "./service";
+import { caseProgress, deskLettersToPap } from "./service";
 
 // ---------------------------------------------------------------- small pieces
 
@@ -876,6 +876,9 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
       leadId,
       `${unmatched} item${unmatched > 1 ? "s aren't" : " isn't"} in the catalogue: check the quotation against the website order and save it.`,
     );
+  // A guarantee-letter order is the PAP person's from the start: nobody on the desk hands it over
+  // (Aryan, 6 Dec: "PAP's go to her automatically, why does Mary Jane need to click?").
+  if (road === "gl") await deskLettersToPap(tx);
   return leadId;
 }
 

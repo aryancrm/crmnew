@@ -1919,29 +1919,18 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
 
 // ---------------------------------------------------------------- guarantee letter
 
-/** Who fills the guarantee letter, said to everyone who only reads it: the PAP person. On a case
- *  still on the desk, the one button that hands it to her (Aryan, 6 Dec: "this is not Mary Jane's
- *  work; she can see what was filled"). */
+/** Who fills the guarantee letter, said to everyone who only reads it: the PAP person. Nobody hands
+ *  the case over: it goes to her by itself (Aryan, 6 Dec: "PAP's go to her automatically, why does
+ *  Mary Jane need to click?"). A case still on the desk says so for the few minutes it takes. */
 function PapFills({ data }: { data: LeadCase }) {
-  const write = useCaseWrite(data.lead.id);
   if (data.can.gl) return null;
-  const pap = data.can.toPap;
+  const coming = data.can.toPap;
   const owner = data.lead.desk === "pap" ? data.lead.assignedName : null;
   return (
-    <Notice
-      className="mb-3"
-      icon={HeartHandshake}
-      title={`${pap ?? owner ?? "PAP"} (PAP) fills this`}
-      actions={
-        pap ? (
-          <Button small variant="primary" disabled={write.busy} onClick={() => write.send(`/api/leads/${data.lead.id}/to-pap`)}>
-            {write.busy ? "Handing over…" : `Hand to ${pap}`}
-          </Button>
-        ) : undefined
-      }
-    >
-      {pap ? "Guarantee-letter work is PAP's. Hand the case over; you still see everything here." : "You see what is filled here."}
-      <Problem message={write.general([])} />
+    <Notice className="mb-3" icon={HeartHandshake} title={`${coming ?? owner ?? "PAP"} (PAP) fills this`}>
+      {coming
+        ? `Guarantee-letter work is PAP's: this case goes to ${coming} by itself in a few minutes. You see everything here.`
+        : "You see what is filled here."}
     </Notice>
   );
 }

@@ -13,7 +13,6 @@ import {
   addLeadFile,
   addLeadNote,
   caseRefill,
-  caseToPap,
   closeLead,
   findBuyers,
   LEAD_FILE_MAX_BYTES,
@@ -169,11 +168,6 @@ export function onlineRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
       if (input.letterNo || input.letterOn) await tellCase(db, me, id, "gl_received");
       if (input.verify) await tellCase(db, me, id, "gl_verified");
     })();
-    return c.json({ ok: true });
-  });
-  // The desk hands a guarantee-letter case to the PAP person (6 Dec).
-  app.post("/api/leads/:id/to-pap", async (c) => {
-    await caseToPap(db, c.get("me"), idParam(c));
     return c.json({ ok: true });
   });
   app.post("/api/leads/:id/claim", async (c) => {

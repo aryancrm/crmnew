@@ -1358,29 +1358,37 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
   return true;
 }
 
-/** One time (Aryan, 6 Dec: "All 291"): every open guarantee-letter case still on the Online desk
- *  with no order yet goes to the PAP person ("any guarantee-letter patient, whatever guarantee-letter
- *  work there is, the PAP person handles it"). Its agent, where it has one, stays whose sale it is;
- *  the desk still reads and counts every one (from_desk). Their last-activity time is left alone, so
- *  an old enquiry doesn't read as worked today. */
-export async function deskLettersToPap(tx: Runner, say: (line: string) => void): Promise<void> {
+/** A guarantee letter goes to the PAP person by itself (Aryan, 6 Dec: "why does Mary Jane need to
+ *  click? PAP's go to her automatically"): every open guarantee-letter case still on the Online desk
+ *  with no order yet goes to the PAP person. Run where such a case can appear without an agent
+ *  picking the road (a website order, the old hub's enquiries), on every start and every quarter of
+ *  an hour, and once for the 291 old ones ("All 291"). Its agent, where it has one, stays whose sale
+ *  it is; the desk still reads and counts every one (from_desk). Their last-activity time is left
+ *  alone, so an old enquiry doesn't read as worked today. Answers how many moved. */
+export async function deskLettersToPap(tx: Runner, say: (line: string) => void = () => {}): Promise<number> {
   const cases = await rows<{ id: number; agent: number | null }>(
     tx,
     sql`select l.id::int as id, (case when ${deskPersonSql(sql`l.assigned_to`)} then l.assigned_to end)::int as agent
       from lead l where l.road = 'gl' and l.desk = 'online' and l.state = 'open' and l.order_id is null order by l.id`,
   );
-  if (!cases.length) return say("No open guarantee-letter case on the Online desk: nothing done.");
+  if (!cases.length) {
+    say("No open guarantee-letter case on the Online desk: nothing done.");
+    return 0;
+  }
   const moved = new Map<string, number>();
   let owned = 0;
   for (const one of cases) {
     const pap = await papPerson(tx);
-    if (!pap) return say(`Nobody is on PAP: ${cases.length} guarantee-letter cases stay on the Online desk.`);
+    if (!pap) {
+      say(`Nobody is on PAP: ${cases.length} guarantee-letter cases stay on the Online desk.`);
+      return 0;
+    }
     await tx.execute(
       sql`update lead set from_desk = true, desk = 'pap', assigned_to = ${pap.id}, origin_person_id = coalesce(origin_person_id, ${one.agent}) where id = ${one.id}`,
     );
     await tx.execute(
       sql`insert into lead_event (lead_id, kind, message, by_person)
-        values (${one.id}, 'status', ${`Guarantee letter: ${pap.name} (PAP) works this case from here (every guarantee-letter case on the Online desk moved, 6 Dec). The Online desk still reads it.`}, null)`,
+        values (${one.id}, 'status', ${`Guarantee letter: ${pap.name} (PAP) works this case from here; it went to PAP by itself. The Online desk still reads it.`}, null)`,
     );
     moved.set(pap.name, (moved.get(pap.name) ?? 0) + 1);
     if (one.agent) owned += 1;
@@ -1388,6 +1396,7 @@ export async function deskLettersToPap(tx: Runner, say: (line: string) => void):
   for (const [name, n] of moved)
     say(`${n} guarantee-letter case${n === 1 ? "" : "s"} moved from the Online desk to ${name} (PAP).`);
   say(`${owned} keep their agent as whose sale it is; ${cases.length - owned} had no owner.`);
+  return cases.length;
 }
 
 /** A seller hands their patient to PAP (Aryan, 22 Nov: "a guarantee-letter case from any channel,
@@ -1746,34 +1755,13 @@ export async function quoteSent(db: Database, me: Me, id: number, via: string): 
 }
 
 /** The guarantee letter is the PAP person's to fill (Aryan, 6 Dec): a case on that road still on
- *  the desk is handed over first. A company with nobody on PAP keeps it where it is. */
+ *  the desk goes to her by itself (deskLettersToPap). A company with nobody on PAP keeps it where it is. */
 async function letterIsPaps(tx: Runner, id: number): Promise<void> {
   const [lead] = await rows<{ desk: string }>(tx, sql`select desk from lead where id = ${id}`);
   if (lead?.desk === "pap") return;
   const pap = await papPerson(tx);
   if (pap)
-    throw new Refusal(403, "forbidden", `The guarantee letter is PAP's to fill: hand the case to ${pap.name}.`);
-}
-
-/** The desk hands a guarantee-letter case to the PAP person (the button on the case): the same
- *  move as picking the road does, for a case that got onto the road another way (a website order,
- *  an old enquiry). The sale stays with the case's agent, or whoever handed it. */
-export async function caseToPap(db: Database, me: Me, id: number): Promise<void> {
-  await leadGate(db, me, id, "work", "hand a case to PAP");
-  await db.transaction(async (tx) => {
-    const lead = await lockLead(tx, id);
-    if (lead.state !== "open") throw new Refusal(409, "not_now", "The case is closed.");
-    if (lead.road !== "gl")
-      throw new Refusal(409, "not_now", "This case doesn't pay by a guarantee letter.");
-    if (lead.ordered) throw new Refusal(409, "not_now", "The order is placed already.");
-    const [now] = await rows<{ desk: string; assignedTo: number | null }>(
-      tx,
-      sql`select desk, assigned_to::int as "assignedTo" from lead where id = ${id}`,
-    );
-    if (now?.desk === "pap") return;
-    if (!(await toPap(tx, id, me, now?.assignedTo ?? me.id)))
-      throw new Refusal(409, "not_now", "Nobody is on PAP yet. Ask the Admin to seat the PAP person.");
-  });
+    throw new Refusal(403, "forbidden", `The guarantee letter is PAP's to fill: the case goes to ${pap.name} by itself.`);
 }
 
 /** The guarantee letter's road: the application, the letter, its check. */
