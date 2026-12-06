@@ -13,7 +13,7 @@ import type {
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, FileText } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
@@ -597,6 +597,7 @@ export function RecordPaymentDialog({
     queryFn: () =>
       api<{
         order: Pick<OrderDetail["order"], "code" | "type" | "customerKind" | "paymentTerms" | "paymentDays" | "source" | "glClaim">;
+        money: Pick<OrderDetail["money"], "payments">;
       }>(`/api/orders/${orderId}`),
   });
   const invDetail = useQuery({
@@ -632,6 +633,17 @@ export function RecordPaymentDialog({
           ? "Paid in advance"
           : `${theOrder.paymentDays ?? 30} days`;
   const [payer, setPayer] = useState<"agency" | "patient">("agency");
+  // Once the agency has paid, what is left is the patient's (6 Dec: the rest of a letter paid short
+  // opened on "The agency" again). Set once, when the order is read; Finance can still change it.
+  const agencyPaid = Boolean(
+    about.data?.money.payments.some((one) => one.active && one.method !== "deduction" && one.payer === "agency"),
+  );
+  const payerSet = useRef(false);
+  useEffect(() => {
+    if (!about.data || payerSet.current) return;
+    payerSet.current = true;
+    if (agencyPaid) setPayer("patient");
+  }, [about.data, agencyPaid]);
   const typed = amount.trim() ? centavos(amount) : 0;
   const withheldTyped = withheld.trim() ? centavos(withheld) : 0;
   const retentionTyped = retention.trim() ? centavos(retention) : 0;

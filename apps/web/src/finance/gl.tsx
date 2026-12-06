@@ -16,7 +16,7 @@ import type { GlMark, GlMoneyList, GlMoneyRow, GlStage, PaymentMethod } from "@2
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, CARD, Dialog, Field, INPUT, PageHead, PageState, Problem, peso, Tabs, useAction, useOpenOnPress } from "../ui";
 import { HowFields, todayManila, useMoneyAccount } from "./parts";
@@ -34,7 +34,7 @@ const TABS: { key: Tab; label: string; hint: string }[] = [
   { key: "claim", label: "Claim to send", hint: "Delivered: the claim goes to the agency (PAP or Finance marks it sent)." },
   { key: "agency", label: "Waiting for the agency", hint: "Claim sent, nothing paid yet. Agencies take weeks, often months." },
   { key: "confirm", label: "To confirm", hint: "Money PAP marked as received: check it in the bank, then confirm it, or say why not." },
-  { key: "short", label: "Paid short", hint: "The agency paid less than its letter: the patient pays the rest, or Finance lets it go." },
+  { key: "short", label: "Paid short", hint: "The agency paid less than the bill: the patient pays the rest, or Finance lets it go." },
   { key: "done", label: "Done", hint: "Nothing owed." },
   { key: "all", label: "All", hint: "Every guarantee letter." },
 ];
@@ -229,11 +229,18 @@ function DeliveredClaim({ row }: { row: GlMoneyRow }) {
   );
 }
 
-/** Its buttons: the claim sent, money received (PAP). */
-function RowActions({ claim, mark, onClaim, onMark }: Pick<RowProps, "claim" | "mark" | "onClaim" | "onMark">) {
-  if (!claim && !mark) return null;
+/** Its buttons: the claim sent, money received (PAP); for Finance on a letter paid short, the way
+ *  to its order's Paid step, where the rest is recorded or let go (6 Dec: the row had no button). */
+function RowActions({ claim, mark, rest, onClaim, onMark }: Pick<RowProps, "claim" | "mark" | "onClaim" | "onMark"> & { rest?: string | null }) {
+  const go = useNavigate();
+  if (!claim && !mark && !rest) return null;
   return (
     <span className="inline-flex flex-wrap justify-end gap-1">
+      {rest && (
+        <Button small variant="primary" onClick={() => go(rest)}>
+          Record the rest
+        </Button>
+      )}
       {claim && (
         <Button small variant="primary" onClick={onClaim}>
           Claim sent
@@ -323,7 +330,7 @@ function Row({ row, can, columns, claim, mark, onClaim, onMark, onConfirm, onRef
         {columns.letGo && <td className="px-3 py-2 text-right tabular-nums">{row.letGo ? peso(row.letGo) : "—"}</td>}
         {columns.owed && <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{owedWords(row)}</td>}
         <td className="px-3 py-2 text-right">
-          <RowActions claim={claim} mark={mark} onClaim={onClaim} onMark={onMark} />
+          <RowActions claim={claim} mark={mark} rest={can.confirm && row.stage === "short" && row.owed > 0 && !row.marks.some((one) => one.state === "waiting") ? `/orders/${row.orderId}` : null} onClaim={onClaim} onMark={onMark} />
         </td>
       </tr>
       {marks.map((one) => (
@@ -369,7 +376,7 @@ function LetterCard({ row, can, claim, mark, onClaim, onMark, onConfirm, onRefus
       {paid.length > 0 && <div className="mt-0.5 text-[12px] text-slate-600">{paid.join(" · ")}</div>}
       {(claim || mark) && (
         <div className="mt-2 flex justify-end">
-          <RowActions claim={claim} mark={mark} onClaim={onClaim} onMark={onMark} />
+          <RowActions claim={claim} mark={mark} rest={can.confirm && row.stage === "short" && row.owed > 0 && !row.marks.some((one) => one.state === "waiting") ? `/orders/${row.orderId}` : null} onClaim={onClaim} onMark={onMark} />
         </div>
       )}
       {marks.map((one) => (

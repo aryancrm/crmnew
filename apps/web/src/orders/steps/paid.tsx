@@ -190,7 +190,9 @@ function GlSettlement({
   const [sentOn, setSentOn] = useState(claim?.sentOn ?? "");
   const [ref, setRef] = useState(claim?.ref ?? "");
   const delivered = order.status === "completed";
-  const short = figures.letter != null && figures.byAgency > 0 && figures.byAgency < figures.letter;
+  // Short against the bill, not the letter: a letter often grants more than the order came to (6 Dec:
+  // "paid ₱10,000 less than its letter" on a ₱31,500 order with ₱1,500 left).
+  const short = figures.byAgency > 0 && figures.owed > 0;
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-sky-50 px-3 py-3 text-[13px] text-sky-950">
       <div className="font-semibold">
@@ -213,10 +215,10 @@ function GlSettlement({
           </div>
         ))}
       </dl>
-      {short && figures.owed > 0 && (
+      {short && (
         <div>
-          The agency paid {peso((figures.letter ?? 0) - figures.byAgency)} less than its letter: record the rest as the
-          patient's payment, or let it go.
+          The agency paid less than the bill: <b>{peso(figures.owed)}</b> is left. Record it as the patient's payment, or
+          let it go.
         </div>
       )}
       {claim && (
