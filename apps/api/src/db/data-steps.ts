@@ -10,6 +10,7 @@
 import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
+import { deskLettersToPap } from "../online/service";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
@@ -108,6 +109,12 @@ export const DATA_STEPS: DataStep[] = [
     // stays hers (org/bidding-sheet.ts).
     name: "2026-12-04 bidding-off-management",
     run: (db, say) => db.transaction((tx) => biddingSeatsOffManagement(tx, say)),
+  },
+  {
+    // Every open guarantee-letter case still on the Online desk goes to the PAP person (Aryan,
+    // 6 Dec: "All 291"; online/service.ts deskLettersToPap). The desk still reads them.
+    name: "2026-12-06 desk-letters-to-pap",
+    run: (db, say) => db.transaction((tx) => deskLettersToPap(tx, say)),
   },
 ];
 

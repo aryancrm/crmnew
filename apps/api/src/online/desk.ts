@@ -19,7 +19,8 @@ export const deskPersonSql = (column: SQL): SQL =>
 /** The Online desk's enquiries: its own, and those it handed to PAP. */
 export const deskEnquirySql = (alias = "l"): SQL => {
   const l = sql.raw(alias);
-  return sql`(${l}.desk = 'online' or (${l}.desk = 'pap' and ${deskPersonSql(sql`${l}.origin_person_id`)}))`;
+  // from_desk: handed over from the desk, whoever owned it or nobody (6 Dec, migration 0194).
+  return sql`(${l}.desk = 'online' or (${l}.desk = 'pap' and (${l}.from_desk or ${deskPersonSql(sql`${l}.origin_person_id`)})))`;
 };
 
 /** Who a desk enquiry counts for: its agent, or (handed to PAP) the agent it came from. */

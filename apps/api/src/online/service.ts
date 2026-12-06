@@ -128,6 +128,7 @@ type LeadRow = {
   originName: string | null;
   originChannel: string | null;
   originDesk: boolean;
+  fromDesk: boolean;
   doctorId: number | null;
   doctorName: string | null;
   state: "open" | "lost";
@@ -187,6 +188,7 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
     order by (oh.kind = 'holder') desc, os.lead desc, oh.starts_on, oh.id limit 1) as "originChannel",
   -- Whether they are on the Online desk (else a MedRep): the case names them so (29 Nov, R6).
   (l.origin_person_id is not null and ${deskPersonSql(sql`l.origin_person_id`)}) as "originDesk",
+  (l.desk = 'pap' and l.from_desk) as "fromDesk",
   -- The doctor who sent the patient (a guarantee letter handed to PAP): their order names them.
   (select d.id from customer d where d.id = l.doctor_id and d.kind = 'doctor' and d.active)::int as "doctorId",
   (select d.name from customer d where d.id = l.doctor_id) as "doctorName",
@@ -1003,6 +1005,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       canvass: row.canvass,
       desk: row.desk,
       cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel, desk: Boolean(row.originDesk) } : null,
+      fromDesk: Boolean(row.fromDesk),
       doctor: row.doctorName ? row.doctorName : null,
       state: row.state,
       lostReason: row.lostReason,
@@ -1337,7 +1340,9 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
     return false;
   }
   await tx.execute(
-    sql`update lead set desk = 'pap', assigned_to = ${pap.id}, origin_person_id = coalesce(origin_person_id, ${originId}) where id = ${id}`,
+    // from_desk: it was the Online desk's when handed over (the right side reads the old desk).
+    sql`update lead set from_desk = (from_desk or desk = 'online'), desk = 'pap', assigned_to = ${pap.id},
+        origin_person_id = coalesce(origin_person_id, ${originId}) where id = ${id}`,
   );
   const [from] = await rows<{ name: string | null }>(
     tx,
@@ -1351,6 +1356,38 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
     `Guarantee letter: ${pap.name} (PAP) works this case from here.${from?.name ? ` The sale stays with ${from.name}.` : ""}`,
   );
   return true;
+}
+
+/** One time (Aryan, 6 Dec: "All 291"): every open guarantee-letter case still on the Online desk
+ *  with no order yet goes to the PAP person ("any guarantee-letter patient, whatever guarantee-letter
+ *  work there is, the PAP person handles it"). Its agent, where it has one, stays whose sale it is;
+ *  the desk still reads and counts every one (from_desk). Their last-activity time is left alone, so
+ *  an old enquiry doesn't read as worked today. */
+export async function deskLettersToPap(tx: Runner, say: (line: string) => void): Promise<void> {
+  const cases = await rows<{ id: number; agent: number | null }>(
+    tx,
+    sql`select l.id::int as id, (case when ${deskPersonSql(sql`l.assigned_to`)} then l.assigned_to end)::int as agent
+      from lead l where l.road = 'gl' and l.desk = 'online' and l.state = 'open' and l.order_id is null order by l.id`,
+  );
+  if (!cases.length) return say("No open guarantee-letter case on the Online desk: nothing done.");
+  const moved = new Map<string, number>();
+  let owned = 0;
+  for (const one of cases) {
+    const pap = await papPerson(tx);
+    if (!pap) return say(`Nobody is on PAP: ${cases.length} guarantee-letter cases stay on the Online desk.`);
+    await tx.execute(
+      sql`update lead set from_desk = true, desk = 'pap', assigned_to = ${pap.id}, origin_person_id = coalesce(origin_person_id, ${one.agent}) where id = ${one.id}`,
+    );
+    await tx.execute(
+      sql`insert into lead_event (lead_id, kind, message, by_person)
+        values (${one.id}, 'status', ${`Guarantee letter: ${pap.name} (PAP) works this case from here (every guarantee-letter case on the Online desk moved, 6 Dec). The Online desk still reads it.`}, null)`,
+    );
+    moved.set(pap.name, (moved.get(pap.name) ?? 0) + 1);
+    if (one.agent) owned += 1;
+  }
+  for (const [name, n] of moved)
+    say(`${n} guarantee-letter case${n === 1 ? "" : "s"} moved from the Online desk to ${name} (PAP).`);
+  say(`${owned} keep their agent as whose sale it is; ${cases.length - owned} had no owner.`);
 }
 
 /** A seller hands their patient to PAP (Aryan, 22 Nov: "a guarantee-letter case from any channel,
@@ -1478,9 +1515,9 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
       throw new Refusal(409, "not_now", "Locked: the order is placed with this road.", "road");
     if (road === "gl" && !input.agency)
       throw new Refusal(400, "invalid", "Pick the agency that gives the letter.", "agency");
-    const [kept] = await rows<{ desk: string; assignedTo: number | null }>(
+    const [kept] = await rows<{ desk: string; assignedTo: number | null; fromDesk: boolean }>(
       tx,
-      sql`select desk, assigned_to::int as "assignedTo" from lead where id = ${id}`,
+      sql`select desk, assigned_to::int as "assignedTo", from_desk as "fromDesk" from lead where id = ${id}`,
     );
     const pap = kept?.desk === "pap";
     // A case that came to PAP from the Online desk goes back to its agent when the patient won't
@@ -1493,7 +1530,10 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
               where l.id = ${id} and (p.role in ('online', 'admin') or (p.role = 'medrep' and p.channel_id = (select id from channel where code = 'ONLINE')))`,
           )
         : [];
-    if (pap && road !== "gl" && !back)
+    // One the desk handed over with no agent of its own (a website order, an old Messenger enquiry)
+    // goes back to the desk with no owner (6 Dec).
+    const backToDesk = pap && road !== "gl" && !back && Boolean(kept?.fromDesk);
+    if (pap && road !== "gl" && !back && !backToDesk)
       throw new Refusal(400, "invalid", "A PAP case is paid by a guarantee letter.", "road");
     const [buyer] = await rows<{ kind: string | null }>(tx, sql`select buyer_kind as kind from lead where id = ${id}`);
     if (buyer?.kind && road !== "regular")
@@ -1536,8 +1576,11 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
     // person, its agent kept as where the sale counts; off that road it goes back to the agent.
     if (!pap && road === "gl") await toPap(tx, id, me, kept?.assignedTo ?? me.id);
     if (back) {
-      await tx.execute(sql`update lead set desk = 'online', assigned_to = ${back.id}, origin_person_id = null where id = ${id}`);
+      await tx.execute(sql`update lead set desk = 'online', assigned_to = ${back.id}, origin_person_id = null, from_desk = false where id = ${id}`);
       await note(tx, id, me, "status", `No guarantee letter after all: the case is back with ${back.name} on the Online desk.`);
+    } else if (backToDesk) {
+      await tx.execute(sql`update lead set desk = 'online', assigned_to = null, origin_person_id = null, from_desk = false where id = ${id}`);
+      await note(tx, id, me, "status", "No guarantee letter after all: the case is back on the Online desk, for an agent to take.");
     }
   });
 }

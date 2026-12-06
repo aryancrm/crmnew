@@ -9,6 +9,7 @@ import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
 import { seedPapRep } from "../orders/seed-team";
 import { seedDemo } from "../seed";
+import { deskLettersToPap } from "./service";
 import { attachReceipt } from "../testing/receipt";
 import { duesSql } from "../finance/dues";
 import type { Catalogue, GlMoneyList, LeadCase, LeadDesk, OrderDetail } from "../types";
@@ -487,6 +488,57 @@ describe("PAP cases", () => {
     // A regular case is nobody's to hand over.
     const regular = ((await (await post("jane", "/api/leads", { source: "phone", name: "Regular One", phone: "0917 000 6613", noEmail: true })).json()) as { id: number }).id;
     if (regular) expect((await post("jane", `/api/leads/${regular}/to-pap`)).status).toBe(409);
+  });
+
+  it("every open guarantee-letter case on the desk moves to PAP in one go; the desk still reads the ones nobody owned (6 Dec)", async () => {
+    // Aryan, 6 Dec, of live's 291 guarantee-letter cases still on the Online desk (283 old Messenger
+    // enquiries with no owner): "All 291".
+    const add = async (name: string, more: { owner?: boolean; state?: string; road?: string } = {}) =>
+      (
+        await rows<{ id: number }>(
+          db,
+          sql`insert into lead (desk, source, name, phone, road, agency, state, assigned_to)
+            values ('online', 'messenger', ${name}, null, ${more.road ?? "gl"}, ${more.road ? null : "dswd"}, ${more.state ?? "open"},
+              ${more.owner ? sql`(select id from person where name = 'Jane')` : sql`null`}) returning id::int as id`,
+        )
+      )[0]?.id as number;
+    const unowned = await add("Old Messenger One");
+    const owned = await add("Jane's Letter Patient", { owner: true });
+    const lost = await add("Closed Long Ago", { state: "lost" });
+    const regular = await add("Pays Herself", { road: "regular" });
+    const said: string[] = [];
+    await db.transaction((tx) => deskLettersToPap(tx, (line) => said.push(line)));
+    expect(said.some((line) => /moved from the Online desk to .+ \(PAP\)/.test(line))).toBe(true);
+    const now = async (id: number) =>
+      (
+        await rows<{ desk: string; fromDesk: boolean; origin: string | null; worker: string | null }>(
+          db,
+          sql`select l.desk, l.from_desk as "fromDesk", (select name from person where id = l.origin_person_id) as origin,
+              (select name from person where id = l.assigned_to) as worker
+            from lead l where l.id = ${id}`,
+        )
+      )[0];
+    expect(await now(unowned)).toMatchObject({ desk: "pap", fromDesk: true, origin: null });
+    expect(await now(owned)).toMatchObject({ desk: "pap", fromDesk: true, origin: "Jane" });
+    expect(await now(lost)).toMatchObject({ desk: "online", fromDesk: false });
+    expect(await now(regular)).toMatchObject({ desk: "online", fromDesk: false });
+    // The desk still reads one nobody owned, sees it in its list, and can't work it; PAP works it.
+    const seen = await lead("jane", unowned);
+    expect(seen.lead).toMatchObject({ desk: "pap", road: "gl" });
+    expect(seen.can).toMatchObject({ work: false, gl: false, toPap: null });
+    const list = await read<{ cards: { id: number }[] }>("jane", "/api/leads?road=gl&shown=600");
+    expect(list.cards.map((card) => card.id)).toEqual(expect.arrayContaining([unowned, owned]));
+    const worker = ((await now(unowned))?.worker ?? "").toLowerCase().startsWith("pia") ? "pia" : "paula";
+    expect((await lead(worker, unowned)).can).toMatchObject({ work: true, gl: true });
+    // Nothing is left to move the second time.
+    const again: string[] = [];
+    await db.transaction((tx) => deskLettersToPap(tx, (line) => again.push(line)));
+    expect(again).toEqual(["No open guarantee-letter case on the Online desk: nothing done."]);
+    // Not a guarantee letter after all: with no agent to go back to, it returns to the desk for one to take.
+    const back = await post(worker, `/api/leads/${unowned}`, { source: "messenger", name: "Old Messenger One", road: "regular" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect(await now(unowned)).toMatchObject({ desk: "online", fromDesk: false, origin: null, worker: null });
+    expect((await lead("jane", unowned)).can.work).toBe(true);
   });
 
   it("the doctor who sent a guarantee-letter patient goes with the case to PAP's order", async () => {
