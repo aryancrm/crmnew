@@ -21,7 +21,7 @@ import { ApproveDialog, shipsFromOf } from "./approve-dialog";
 import { FINANCE_HOLDS, PapChip, ReasonDialog, StatusPill, shortSpan, useOrderAction } from "./parts";
 import { AskUpBox } from "./asks";
 import { agencyOf, CustomerOrders, OrderJourney, PayRoadBox, payRoadOf } from "./order-head";
-import { OrderReturnsBox, RefundButton } from "./returns";
+import { OrderReturnsBox, RefundButton, ReturnsNotice } from "./returns";
 import { SendToCustomer } from "./send-update";
 import { OrderVersions } from "./versions";
 import { withHq } from "../team/hq-name";
@@ -917,6 +917,7 @@ export function Order() {
             </div>
           </div>
 
+          <ReturnsNotice orderId={order.id} onOpen={() => open("delivered")} />
           {/* 2. What stops it or needs someone, straight under whose order it is. */}
           {order.status === "draft" && (order.sentBackReason ?? order.flagReason) ? (
             // Sent back: Management's reason in the hub's yellow band, and the MedRep's two answers.

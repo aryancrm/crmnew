@@ -80,6 +80,16 @@ export async function biddingSeatsOffManagement(db: Runner, say: (line: string) 
       from seat s where s.active and s.module = 'management' and unit_division(s.unit_id) = 'BID' order by s.id`,
   );
   if (!seats.length) return say("No Management seat in the Government Bidding team: nothing done.");
+  // Never leave the Management desk empty (6 Dec, before this went live): somebody else must hold a
+  // Management seat first. Refused, the step stays undone and is tried again on the next start.
+  const [others] = await rows<{ n: number }>(
+    db,
+    sql`select count(*)::int as n from seat s
+      where s.active and s.module = 'management' and unit_division(s.unit_id) is distinct from 'BID'
+        and exists (select 1 from seat_holder h join person p on p.id = h.person_id
+          where h.seat_id = s.id and h.kind = 'holder' and h.ends_on is null and p.active)`,
+  );
+  if (!others?.n) throw new Error("Nobody else holds a Management seat yet: the Government Bidding seat stays on the Management desk until one does.");
   for (const seat of seats) {
     await db.execute(sql`update seat set module = 'medrep', works = 'office' where id = ${seat.id}`);
     say(`${seat.holder ?? "Vacant"}: seat "${seat.title ?? ""}" is now a Government Bidding office seat, no longer the Management desk.`);

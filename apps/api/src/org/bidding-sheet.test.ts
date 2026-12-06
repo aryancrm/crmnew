@@ -66,6 +66,16 @@ describe("Government Bidding's positions from HR's sheet", () => {
     expect(said).toEqual([]);
   });
 
+  it("leaves her on the Management desk while nobody else holds a Management seat (6 Dec)", async () => {
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`update seat set active = false where module = 'management' and unit_division(unit_id) is distinct from 'BID'`);
+        await biddingSeatsOffManagement(tx, () => {});
+      }),
+    ).rejects.toThrow(/Nobody else holds a Management seat/);
+    expect((await person("aljean@2mg.test"))?.module).toBe("management");
+  });
+
   it("takes Aljean off the Management desk: an office seat of the team, her login and bidding work stay", async () => {
     const said: string[] = [];
     await db.transaction((tx) => biddingSeatsOffManagement(tx, (line) => said.push(line)));

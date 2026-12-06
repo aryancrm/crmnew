@@ -251,8 +251,9 @@ export function LeadJourney({
           ? does("claim the medicine", `${worker} places the order`)
           : undefined
         : // Ready only once there is a quotation to order from (6 Dec: it said "ready to place"
-          // as soon as the prescription was filed, before any medicine was quoted).
-          quoted
+          // as soon as the prescription was filed, before any medicine was quoted), the prescription
+          // is in, and on the discount road the senior citizen or PWD ID too.
+          quoted && rxDone && (road !== "discount" || docsApproved)
           ? does("ready to place", `${worker} places it`)
           : undefined,
     // Packing, the delivery and the money are the office's, for every case's order as the order

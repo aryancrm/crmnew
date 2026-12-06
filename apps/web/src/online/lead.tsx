@@ -486,7 +486,11 @@ export function LeadPage() {
               {!lost && (
                 <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-slate-700">
                   <ArrowRight className="mt-px size-3.5 shrink-0 text-emerald-600" />
-                  {data.next}
+                  {/* To someone who only follows the case, the next step says whose it is (6 Dec: a
+                      MedRep read "Answer the enquiry and save the quotation" on a case PAP works). */}
+                  {watching && data.lead.state === "open" && !data.order
+                    ? `${lead.desk === "pap" ? (lead.assignedName ?? "PAP") : worker}'s next: ${data.next.charAt(0).toLowerCase()}${data.next.slice(1)}`
+                    : data.next}
                 </p>
               )}
             </div>

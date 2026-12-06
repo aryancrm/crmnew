@@ -1350,7 +1350,12 @@ export function OrderNew({
     }
     // Management changing an order saves at once; the field confirms what goes (the hub's window).
     if (management) void place();
-    else setConfirming(true);
+    else {
+      // Fixing a sent-back order: the answer just written to Management is also why it goes on short
+      // (6 Dec, the walk: the same thing was asked twice); it can still be changed in the window.
+      if (fixId && shortLines.length > 0 && !stockReason.trim() && answer.trim()) setStockReason(answer.trim());
+      setConfirming(true);
+    }
   }
   async function place() {
     let id = 0;

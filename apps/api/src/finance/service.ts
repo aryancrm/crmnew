@@ -1598,7 +1598,7 @@ export async function refundsOwed(db: Database, me: Me): Promise<RefundList> {
           least(i.paid - i.refunded - i.total,
             i.paid - i.refunded - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')))::float8 as owed,
           case when i.credited > 0
-            then 'Goods returned: ' || coalesce((select string_agg(r.code, ', ') from sales_return r where r.order_id = i.order_id and r.status = 'received'), 'credit')
+            then 'Return credited: ' || coalesce((select string_agg(r.code, ', ') from sales_return r where r.order_id = i.order_id and r.status = 'received'), 'credit')
             else 'Paid more than the bill' end as reason,
           ${iso("(select max(coalesce(r.credited_at, r.received_at)) from sales_return r where r.order_id = i.order_id)")} as "cancelledAt",
           to_char((select max(coalesce(r.credited_at, r.received_at)) from sales_return r where r.order_id = i.order_id) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "cancelledDay"
