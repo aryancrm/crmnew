@@ -19,6 +19,7 @@ import type {
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  HeartHandshake,
   ArrowLeft,
   ArrowRight,
   Calculator,
@@ -58,7 +59,7 @@ import { AGENCIES, LeadForm, RELATIONS, uploadLeadFile } from "./parts";
 import { WebsiteOrderCard } from "./website";
 import { MedicineFinder, packWord, unitWord } from "../orders/medicine-finder";
 import { SendToCustomer } from "../orders/send-update";
-import { MoneySummary } from "../orders/money";
+import { LESS, MORE, MoneySummary } from "../orders/money";
 import { MoneyCard as OrderMoneyCard } from "../orders/steps/side";
 import { PAPER_ACCEPT } from "../photo";
 import {
@@ -1847,14 +1848,14 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
                 {totals.relief.vatRemoved > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-slate-600">VAT removed</dt>
-                    <dd className="tabular-nums">−{peso(totals.relief.vatRemoved)}</dd>
+                    <dd className={`tabular-nums ${LESS}`}>−{peso(totals.relief.vatRemoved)}</dd>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <dt className="text-slate-600">
                     20% senior citizen / PWD discount
                   </dt>
-                  <dd className="tabular-nums">−{peso(totals.relief.discount)}</dd>
+                  <dd className={`tabular-nums ${LESS}`}>−{peso(totals.relief.discount)}</dd>
                 </div>
               </>
             )}
@@ -1914,6 +1915,33 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
 
 // ---------------------------------------------------------------- guarantee letter
 
+/** Who fills the guarantee letter, said to everyone who only reads it: the PAP person. On a case
+ *  still on the desk, the one button that hands it to her (Aryan, 6 Dec: "this is not Mary Jane's
+ *  work; she can see what was filled"). */
+function PapFills({ data }: { data: LeadCase }) {
+  const write = useCaseWrite(data.lead.id);
+  if (data.can.gl) return null;
+  const pap = data.can.toPap;
+  const owner = data.lead.desk === "pap" ? data.lead.assignedName : null;
+  return (
+    <Notice
+      className="mb-3"
+      icon={HeartHandshake}
+      title={`${pap ?? owner ?? "PAP"} (PAP) fills this`}
+      actions={
+        pap ? (
+          <Button small variant="primary" disabled={write.busy} onClick={() => write.send(`/api/leads/${data.lead.id}/to-pap`)}>
+            {write.busy ? "Handing over…" : `Hand to ${pap}`}
+          </Button>
+        ) : undefined
+      }
+    >
+      {pap ? "Guarantee-letter work is PAP's. Hand the case over; you still see everything here." : "You see what is filled here."}
+      <Problem message={write.general([])} />
+    </Notice>
+  );
+}
+
 function GlStep({
   data,
   part,
@@ -1924,7 +1952,8 @@ function GlStep({
   onNext: () => void;
 }) {
   const { lead } = data;
-  const editable = data.can.work && !(data.order && data.order.status !== "cancelled");
+  // The letter's boxes are the PAP person's: everyone else reads what was filled (6 Dec).
+  const editable = data.can.gl && !(data.order && data.order.status !== "cancelled");
   const write = useCaseWrite(lead.id);
   const [appliedOn, setAppliedOn] = useState(lead.glAppliedOn ?? "");
   const [letterNo, setLetterNo] = useState(lead.glLetterNo ?? "");
@@ -1961,7 +1990,8 @@ function GlStep({
           />
         }
       >
-        {!quoted && (
+        <PapFills data={data} />
+        {!quoted && data.can.gl && (
           <Notice className="mb-3" icon={FileText} title="Save the quotation first">
             the patient applies with it.
           </Notice>
@@ -2008,12 +2038,13 @@ function GlStep({
       title="Guarantee letter"
       footer={<NextButton label="Next: Order & delivery" onClick={onNext} disabled={!verified} />}
     >
-      {!lead.glAppliedOn && (
-        <Notice className="mb-3" icon={ClipboardList} title="Record the application first (1.1)." />
+      <PapFills data={data} />
+      {!lead.glAppliedOn && data.can.gl && (
+        <Notice className="mb-3" icon={ClipboardList} title="Record the application first (2.1)." />
       )}
       {letter && (
         <PaperRow
-          data={data}
+          data={data.can.gl ? data : { ...data, can: { ...data.can, work: false } }}
           kind="gl_letter"
           label="Photo of the letter"
           needed
@@ -2532,7 +2563,7 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
               {data.quote.relief && (
                 <li className="flex justify-between gap-3 text-slate-600">
                   <span>No VAT and 20% off</span>
-                  <span className="tabular-nums">
+                  <span className={`tabular-nums ${LESS}`}>
                     −{peso(data.quote.relief.vatRemoved + data.quote.relief.discount)}
                   </span>
                 </li>
@@ -2540,11 +2571,11 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
               {fee > 0 && (
                 <li className="flex justify-between gap-3 text-slate-600">
                   <span>Delivery fee (the website's)</span>
-                  <span className="tabular-nums">{peso(fee)}</span>
+                  <span className={`tabular-nums ${MORE}`}>+{peso(fee)}</span>
                 </li>
               )}
               {data.points.toUse > 0 && !gl && (
-                <li className="flex justify-between gap-3 text-emerald-700">
+                <li className={`flex justify-between gap-3 ${LESS}`}>
                   <span>{data.points.toUse.toLocaleString("en-PH")} points</span>
                   <span className="tabular-nums">−{peso(data.points.toUse * 100)}</span>
                 </li>
@@ -2908,7 +2939,7 @@ function MoneyCard({ data }: { data: LeadCase }) {
           </div>
         )}
         {data.lead.road === "regular" && data.points.toUse > 0 && (
-          <div className="flex justify-between gap-3 text-emerald-700">
+          <div className={`flex justify-between gap-3 ${LESS}`}>
             <dt>{data.points.toUse.toLocaleString("en-PH")} points</dt>
             <dd className="tabular-nums">−{peso(data.points.toUse * 100)}</dd>
           </div>

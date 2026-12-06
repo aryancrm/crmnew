@@ -9,6 +9,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Notice } from "../notice";
 import { Button, Problem, peso, timeLabel, useAction } from "../ui";
+import { LESS } from "../orders/money";
 
 const PUSH_WORDS: Record<string, string> = {
   confirmed: "Confirmed",
@@ -199,7 +200,7 @@ function Row({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex justify-between text-slate-600">
       <dt>{label}</dt>
-      <dd className="tabular-nums">{value < 0 ? `−${peso(-value)}` : peso(value)}</dd>
+      <dd className={`tabular-nums ${value < 0 ? LESS : ""}`}>{value < 0 ? `−${peso(-value)}` : peso(value)}</dd>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { billSettled, wentBack } from "../../finance/money";
 import { count, dayLabel, peso, timeLabel } from "../../ui";
-import { type MoneyLine, MoneySummary } from "../money";
+import { LESS, type MoneyLine, MoneySummary } from "../money";
 
 /** An order's lines as the Money card adds them up: a line with no list price (a cold box,
  *  priced by hand) counts at its own price, so it is never read as given above the list. */
@@ -87,7 +87,7 @@ export function MoneyCard({
           </div>
         )}
         {order.pointsUsed > 0 && (
-          <div className={`${row} text-emerald-700`}>
+          <div className={`${row} ${LESS}`}>
             <dt>{order.pointsUsed.toLocaleString("en-PH")} points</dt>
             <dd className="tabular-nums">−{peso(order.pointsUsed * 100)}</dd>
           </div>
@@ -96,7 +96,7 @@ export function MoneyCard({
           // Goods that came back: credited on the bill.
           <div className={`${row} text-slate-600`}>
             <dt>Returned</dt>
-            <dd className="tabular-nums">−{peso(goods + order.deliveryFee - invoice.total)}</dd>
+            <dd className={`tabular-nums ${LESS}`}>−{peso(goods + order.deliveryFee - invoice.total)}</dd>
           </div>
         )}
         {invoice ? (

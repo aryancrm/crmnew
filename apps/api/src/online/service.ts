@@ -874,6 +874,9 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
   await leadGate(db, me, id, "read", "see a case");
   const row = await readLead(db, id);
   const work = mayOnCase(me, row, "work");
+  // A guarantee letter's boxes are the PAP person's (Aryan, 6 Dec: "this is not Mary Jane's work;
+  // she can see what was filled"): a case on that road still on the desk is handed over first.
+  const papName = row.road === "gl" && row.desk !== "pap" ? ((await papPerson(db))?.name ?? null) : null;
   // Opened by the desk when it works the case (it counts for the reply time); not when someone is
   // only looking as them.
   if (work && row.unopened && !me.viewedBy)
@@ -1062,6 +1065,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
     buyers: BUYER_BUSINESSES,
     can: {
       work: work && row.state === "open",
+      gl: work && row.state === "open" && !papName,
+      toPap: work && row.state === "open" && !liveOrder ? papName : null,
       placeOrder: placeWhy === null,
       placeWhy,
       // Every case's order goes the way every channel's does (Aryan, 19 Nov: "why are Online
@@ -1697,6 +1702,37 @@ export async function quoteSent(db: Database, me: Me, id: number, via: string): 
   });
 }
 
+/** The guarantee letter is the PAP person's to fill (Aryan, 6 Dec): a case on that road still on
+ *  the desk is handed over first. A company with nobody on PAP keeps it where it is. */
+async function letterIsPaps(tx: Runner, id: number): Promise<void> {
+  const [lead] = await rows<{ desk: string }>(tx, sql`select desk from lead where id = ${id}`);
+  if (lead?.desk === "pap") return;
+  const pap = await papPerson(tx);
+  if (pap)
+    throw new Refusal(403, "forbidden", `The guarantee letter is PAP's to fill: hand the case to ${pap.name}.`);
+}
+
+/** The desk hands a guarantee-letter case to the PAP person (the button on the case): the same
+ *  move as picking the road does, for a case that got onto the road another way (a website order,
+ *  an old enquiry). The sale stays with the case's agent, or whoever handed it. */
+export async function caseToPap(db: Database, me: Me, id: number): Promise<void> {
+  await leadGate(db, me, id, "work", "hand a case to PAP");
+  await db.transaction(async (tx) => {
+    const lead = await lockLead(tx, id);
+    if (lead.state !== "open") throw new Refusal(409, "not_now", "The case is closed.");
+    if (lead.road !== "gl")
+      throw new Refusal(409, "not_now", "This case doesn't pay by a guarantee letter.");
+    if (lead.ordered) throw new Refusal(409, "not_now", "The order is placed already.");
+    const [now] = await rows<{ desk: string; assignedTo: number | null }>(
+      tx,
+      sql`select desk, assigned_to::int as "assignedTo" from lead where id = ${id}`,
+    );
+    if (now?.desk === "pap") return;
+    if (!(await toPap(tx, id, me, now?.assignedTo ?? me.id)))
+      throw new Refusal(409, "not_now", "Nobody is on PAP yet. Ask the Admin to seat the PAP person.");
+  });
+}
+
 /** The guarantee letter's road: the application, the letter, its check. */
 export async function saveGl(db: Database, me: Me, id: number, input: GlInput): Promise<void> {
   await leadGate(db, me, id, "work", "record a guarantee letter");
@@ -1712,6 +1748,7 @@ export async function saveGl(db: Database, me: Me, id: number, input: GlInput): 
     if (lead.road !== "gl")
       throw new Refusal(409, "not_now", "This case doesn't pay by a guarantee letter.");
     if (lead.ordered) throw new Refusal(409, "not_now", "The order is placed with this letter.");
+    await letterIsPaps(tx, id);
     const [before] = await rows<{ letters: number; verified: boolean }>(
       tx,
       sql`select (select count(*) from lead_file where lead_id = ${id} and kind = 'gl_letter' and active)::int as letters, gl_verified_at is not null as verified from lead where id = ${id}`,
@@ -1864,6 +1901,8 @@ export async function addLeadFile(
       throw new Refusal(409, "not_now", `${lead.code} is closed. Reopen it first.`);
     if (file.kind === "pickup_photo" && lead.orderStatus !== "completed")
       throw new Refusal(409, "not_now", "The pick-up photo comes after the delivery.", "kind");
+    // The letter's photo is filed by whoever fills the letter.
+    if (file.kind === "gl_letter") await letterIsPaps(tx, leadId);
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)

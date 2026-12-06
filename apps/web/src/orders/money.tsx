@@ -38,6 +38,11 @@ export function moneyOf(lines: MoneyLine[], reliefOff = 0) {
 
 const row = "flex items-baseline justify-between gap-3";
 
+/** An amount that comes off reads red, one that is added reads green, on every money box (Aryan,
+ *  6 Dec: "what is deducted in a little red, what is added in green"). */
+export const LESS = "text-rose-600";
+export const MORE = "text-emerald-700";
+
 /** The rows from the list price down to the total, then the card's own rows. */
 export function MoneySummary({
   lines,
@@ -59,7 +64,7 @@ export function MoneySummary({
     amount !== 0 && (
       <div className={row} title={hint}>
         <dt className="text-slate-600">{amount > 0 ? label : label.replace("below", "above")}</dt>
-        <dd className={`tabular-nums ${amount > 0 ? "text-emerald-700" : "text-slate-900"}`}>
+        <dd className={`tabular-nums ${amount > 0 ? LESS : MORE}`}>
           {amount > 0 ? `−${peso(amount)}` : `+${peso(-amount)}`}
         </dd>
       </div>
@@ -77,7 +82,7 @@ export function MoneySummary({
       {offRow("Free goods", money.free, "Given at no charge (a promo)")}
       {/* Said once more in one figure when more than one thing came off. */}
       {kinds > 1 && money.belowList >= 0 && money.belowList + money.relief + money.free > 0 && (
-        <div className={`${row} text-emerald-700`}>
+        <div className={`${row} ${LESS}`}>
           <dt>Total discount</dt>
           <dd className="tabular-nums">−{peso(money.belowList + money.relief + money.free)}</dd>
         </div>
@@ -91,7 +96,7 @@ export function MoneySummary({
       {deliveryFee > 0 && (
         <div className={row}>
           <dt className="text-slate-600">Delivery fee</dt>
-          <dd className="tabular-nums">+{peso(deliveryFee)}</dd>
+          <dd className={`tabular-nums ${MORE}`}>+{peso(deliveryFee)}</dd>
         </div>
       )}
       <div className={`${row} font-semibold text-slate-900 ${anyOff && deliveryFee === 0 ? "border-t border-slate-200 pt-1" : ""}`}>

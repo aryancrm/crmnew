@@ -92,6 +92,7 @@ import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { LESS } from "./money";
 
 /** The price a kind of customer usually gets. */
 
@@ -3320,7 +3321,7 @@ export function OrderNew({
           {listTotal > total && (
             <div className="flex justify-between">
               <span className="text-slate-500">Lower price given</span>
-              <span className="tabular-nums">−{peso(listTotal - total)}</span>
+              <span className={`tabular-nums ${LESS}`}>−{peso(listTotal - total)}</span>
             </div>
           )}
           <div className="flex justify-between">

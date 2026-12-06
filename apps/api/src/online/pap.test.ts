@@ -454,6 +454,41 @@ describe("PAP cases", () => {
     expect((await post("paula", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(400);
   });
 
+  it("a guarantee-letter case left on the desk: the desk reads the letter's boxes and hands it to PAP (6 Dec)", async () => {
+    // Aryan, 6 Dec, of ENQ-01011 (a website order with PCSO picked, still on the Online desk): "why
+    // can Mary Jane fill the application and the letter? That is the PAP person's work; she can
+    // see what was filled."
+    const [made] = await rows<{ id: number }>(
+      db,
+      sql`insert into lead (desk, source, case_type, name, phone, road, agency) values ('online', 'website', 'website_order', 'Lita Ramos', '0917 000 6612', 'gl', 'pcso') returning id::int as id`,
+    );
+    const id = made?.id as number;
+    const jane = await lead("jane", id);
+    expect(jane.can).toMatchObject({ work: true, gl: false });
+    expect(typeof jane.can.toPap).toBe("string");
+    // The desk can't record the application or file the letter.
+    const refused = await post("jane", `/api/leads/${id}/gl`, { appliedOn: todayManila() });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toMatch(/PAP's to fill/);
+    expect((await file("jane", id, "gl_letter")).status).toBe(403);
+    // Not a seller's or Finance's to hand over; the desk hands it, and from then on only reads.
+    expect((await post("ryan", `/api/leads/${id}/to-pap`)).status).toBe(403);
+    expect((await post("fiona", `/api/leads/${id}/to-pap`)).status).toBe(403);
+    expect((await post("jane", `/api/leads/${id}/to-pap`)).status).toBe(200);
+    const after = await lead("jane", id);
+    expect(after.lead).toMatchObject({ desk: "pap", road: "gl" });
+    expect(after.lead.cameFrom?.name).toBe("Jane");
+    expect(after.can).toMatchObject({ work: false, gl: false, toPap: null });
+    // The PAP person fills it; the desk sees what she filled.
+    const worker = (after.lead.assignedName ?? "").toLowerCase().startsWith("pia") ? "pia" : "paula";
+    expect((await lead(worker, id)).can).toMatchObject({ work: true, gl: true, toPap: null });
+    expect((await post(worker, `/api/leads/${id}/gl`, { appliedOn: todayManila() })).status).toBe(200);
+    expect((await lead("jane", id)).lead.glAppliedOn).toBe(todayManila());
+    // A regular case is nobody's to hand over.
+    const regular = ((await (await post("jane", "/api/leads", { source: "phone", name: "Regular One", phone: "0917 000 6613", noEmail: true })).json()) as { id: number }).id;
+    if (regular) expect((await post("jane", `/api/leads/${regular}/to-pap`)).status).toBe(409);
+  });
+
   it("the doctor who sent a guarantee-letter patient goes with the case to PAP's order", async () => {
     // Codex's review for Aryan, 28 Nov: a guarantee letter is a referral's, and a referral names its
     // doctor. An Rx CHC can't hand the patient over without them (here Ryan, moved to RX for it).

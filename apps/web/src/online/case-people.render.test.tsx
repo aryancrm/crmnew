@@ -76,7 +76,7 @@ function letterCase(over: { work: boolean; canSet: boolean; desk?: boolean }): L
     history: { number: "9170000003", customerId: 92401, orders: [], enquiries: [], ordersTotal: 0, cancelledTotal: 0, enquiriesTotal: 0 },
     refill: { lastOn: "2026-11-29", orders: 1, usual: 28, suggestedOn: "2026-12-27", setOn: null, note: null, setBy: null, setAt: null, nextOn: "2026-12-27", canSet: over.canSet },
     buyers: [],
-    can: { work: over.work, placeOrder: false, placeWhy: "The order is placed.", deliver: false, pay: false },
+    can: { work: over.work, gl: over.work, toPap: null, placeOrder: false, placeWhy: "The order is placed.", deliver: false, pay: false },
   } as unknown as LeadCase;
 }
 
