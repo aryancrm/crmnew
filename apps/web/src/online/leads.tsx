@@ -652,7 +652,7 @@ function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
             </span>
           )}
           <span
-            className="max-w-[140px] truncate text-[10px] font-semibold text-slate-600"
+            className="max-w-[220px] truncate text-[10px] font-semibold text-slate-600"
             title={`Came in through ${card.sourceLabel}`}
           >
             {card.sourceLabel}

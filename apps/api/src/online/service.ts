@@ -206,6 +206,11 @@ const leadFrom = sql`from lead l left join person maker on maker.id = l.created_
   left join channel_account ca on ca.id = l.chat_account_id left join channel_account site on site.id = l.site_account_id
   left join sales_order o on o.id = l.order_id left join invoice i on i.order_id = o.id`;
 
+/** Where a case came in: the website's name, or for a chat the channel and the page or mailbox it
+ *  wrote to ("Messenger · Capsandpills"; Aryan, 6 Dec: "it should say which page it came from"). */
+const sourceLabelOf = (row: Pick<LeadRow, "siteName" | "source" | "chatAccount">): string =>
+  row.siteName ?? (row.chatAccount ? `${SOURCE_LABEL[row.source]} · ${row.chatAccount}` : SOURCE_LABEL[row.source]);
+
 /** A case's quotation is for its road (and agency) as it is now. */
 const quotedFor = (row: LeadRow) =>
   row.quoteLines.length > 0 &&
@@ -292,7 +297,7 @@ function cardOf(row: LeadRow): LeadCard {
     patient: row.patientName && row.patientName !== row.name ? row.patientName : null,
     phone: row.phone,
     source: row.source,
-    sourceLabel: row.siteName ?? SOURCE_LABEL[row.source],
+    sourceLabel: sourceLabelOf(row),
     caseType: row.caseType,
     road: row.road,
     buyer: row.buyerKind,
@@ -961,7 +966,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       id: row.id,
       code: row.code,
       source: row.source,
-      sourceLabel: row.siteName ?? SOURCE_LABEL[row.source],
+      sourceLabel: sourceLabelOf(row),
       caseType: row.caseType,
       name: row.name,
       relation: row.relation,

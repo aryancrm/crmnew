@@ -8,7 +8,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Camera,
-  ChevronDown,
   ExternalLink,
   Mail,
   MessageCircle,
@@ -134,6 +133,33 @@ export function InboxPage() {
             className={`min-h-0 flex-col border-slate-100 lg:flex lg:border-r ${open ? "hidden" : "flex"}`}
           >
             <div className="border-b border-slate-100 p-2.5">
+              {/* Which page or mailbox: one pill each, in a row (Aryan, 6 Dec: "as before, not a
+                  drop-down"). A mailbox says "mail": it can carry the same name as the page. */}
+              {data.accounts.length > 1 && (
+                <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Page or mailbox">
+                  {[
+                    { id: "", kind: null, name: "All" },
+                    // The Facebook pages first, the mailboxes after.
+                    ...[...data.accounts].sort((a, b) => Number(a.kind === "email") - Number(b.kind === "email")),
+                  ].map((item) => {
+                    const on = account === String(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={on}
+                        title={item.kind === "email" ? "Mailbox" : item.kind === "messenger" ? "Facebook page" : "Every page and mailbox"}
+                        onClick={() => set({ account: String(item.id) })}
+                        className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                      >
+                        {item.kind === "email" && <Mail className="size-3 shrink-0" />}
+                        {item.kind === "messenger" && <MessageCircle className="size-3 shrink-0" />}
+                        <span className="truncate">{item.kind === "email" ? `${item.name} mail` : item.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flex gap-1">
                 {FILTERS.map((item) => (
                   <button
@@ -163,24 +189,6 @@ export function InboxPage() {
                     className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50/70 pr-2 pl-8 text-sm placeholder:text-slate-400 focus:border-brand focus:bg-white focus:outline-none"
                   />
                 </div>
-                {data.accounts.length > 1 && (
-                  <label className="relative inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white text-xs text-slate-600">
-                    <span className="sr-only">Page or mailbox</span>
-                    <select
-                      value={account}
-                      onChange={(event) => set({ account: event.target.value })}
-                      className="h-8 max-w-[8rem] appearance-none rounded-lg bg-transparent pr-6 pl-2 outline-none"
-                    >
-                      <option value="">All channels</option>
-                      {data.accounts.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-1.5 size-3.5 text-slate-400" />
-                  </label>
-                )}
               </div>
             </div>
             <ul className="min-h-0 flex-1 overflow-y-auto">
