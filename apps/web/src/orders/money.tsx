@@ -41,7 +41,8 @@ const row = "flex items-baseline justify-between gap-3";
 /** An amount that comes off reads red, one that is added reads green, on every money box (Aryan,
  *  6 Dec: "what is deducted in a little red, what is added in green"). */
 export const LESS = "text-rose-600";
-export const MORE = "text-emerald-700";
+// A true green: the "emerald" scale is the app's blue (styles.css), so it never read green.
+export const MORE = "text-green-700";
 
 /** The rows from the list price down to the total, then the card's own rows. */
 export function MoneySummary({

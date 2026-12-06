@@ -625,7 +625,10 @@ function labelled(me: Me, row: Row): ReturnRow {
     statusLabel:
       row.status === "received" && row.goods === "not_shipped"
         ? "Order cancelled: Finance gives back what was paid"
-        : RETURN_STATUS_LABEL[row.status],
+        : // Refused after Dispatch checked the goods: it was approved, only the credit was not (6 Dec).
+          row.status === "rejected" && row.receivedAt
+          ? "Goods checked: not credited"
+          : RETURN_STATUS_LABEL[row.status],
     goodsLabel: RETURN_GOODS_LABEL[row.goods],
     reasonLabel: RETURN_REASON_LABEL[row.reason],
     can: {
