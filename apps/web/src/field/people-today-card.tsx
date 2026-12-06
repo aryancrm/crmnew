@@ -24,6 +24,7 @@ const OFF_WORDS: Record<string, string> = { rest: "Rest day", holiday: "Holiday"
 export function PeopleTodayCard({ businesses }: { businesses?: { id: number; name: string; head: string | null }[] }) {
   // The CEO's businesses as tabs (each one's people a screen of its own); a head's own team.
   const [picked, setPicked] = useState<number | null>(businesses?.[0]?.id ?? null);
+  const [showMap, setShowMap] = useState(false);
   const unit = businesses ? (picked ? String(picked) : null) : null;
   const team = useQuery({ queryKey: ["home", "people-today", "team", unit], queryFn: () => api<TeamToday>(withUnit("/api/mr/team", unit)), refetchInterval: 60_000 });
   const today = team.data?.today;
@@ -77,6 +78,12 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
     : [];
   // Nobody in the field here (a desk, a team with no field day): no card.
   if (team.data && team.data.totals.people === 0 && !businesses) return null;
+  // A day with nothing to draw (a Sunday, a holiday: nobody working, no visit planned, nobody's
+  // place known): the map folds to one line, so the figures under it are on the first screen (the
+  // walk, 6 Dec: a blank map filled the Home). "Show the map" opens it as before.
+  const nothingToDraw =
+    Boolean(totals) && totals?.started === 0 && totals?.visits === 0 && spots.length === 0 && mapPeople.every((one) => !one.now && one.day.length === 0);
+  const mapOpen = !nothingToDraw || showMap;
 
   return (
     <section className={`${CARD} overflow-hidden`}>
@@ -129,6 +136,15 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
       {/* The map across the width, the people under it (Aryan, 30 Nov: "horizontal, as People today,
           the data a little below"). */}
       <div>
+        {!mapOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12.5px] text-slate-500">
+            <span>Nobody is out today and no visit is planned, so the map has nothing to show.</span>
+            <button type="button" onClick={() => setShowMap(true)} className="font-semibold text-sky-700 hover:underline">
+              Show the map
+            </button>
+          </div>
+        )}
+        {mapOpen && (
         <div className="relative p-2">
           <PeopleMap people={mapPeople} visits={spots} className="h-[46vh] min-h-[320px]" />
           <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-x-3 gap-y-1 rounded-lg bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-600 shadow">
@@ -146,6 +162,7 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
             </span>
           </div>
         </div>
+        )}
         <ul className="grid gap-2 border-t border-slate-100 p-3 sm:grid-cols-2 xl:grid-cols-3">
           {team.isLoading && <li className="px-1 py-2 text-[12.5px] text-slate-500">Loading…</li>}
           {!team.isLoading && people.length === 0 && <li className="px-1 py-2 text-[12.5px] text-slate-500">Nobody in the field here.</li>}

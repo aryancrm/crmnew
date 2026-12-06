@@ -31,6 +31,7 @@ import { DeskBoard } from "./desk-board";
 import { DeskTable, deskSortOf, sortDeskCards } from "./desk-table";
 import { AGENCIES, NewLeadDialog, ROAD_BADGE, ROAD_TRACK, ROADS, SOURCES } from "./parts";
 import { count, PageState, timeLabel } from "../ui";
+import { waited } from "../orders/parts";
 import { EmptyState, NoResults } from "../no-results";
 
 const QUEUES: { key: LeadQueue; label: string; dot?: string }[] = [
@@ -624,11 +625,9 @@ function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
                 .filter(Boolean)
                 .join(" · ")}
             >
-              {new Intl.DateTimeFormat("en-PH", {
-                hour: "numeric",
-                minute: "2-digit",
-                timeZone: "Asia/Manila",
-              }).format(new Date(card.firstContactAt))}
+              {/* How long ago, as the order cards say it ("29m", "2h", "3d"; Aryan, 6 Dec); the
+                  exact times stay in the tooltip. */}
+              {waited(card.firstContactAt) === "now" ? "just now" : `${waited(card.firstContactAt)} ago`}
             </span>
           </div>
         </div>

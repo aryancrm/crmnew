@@ -250,7 +250,9 @@ export function LeadJourney({
         ? glDone
           ? does("claim the medicine", `${worker} places the order`)
           : undefined
-        : rxDone || quoted
+        : // Ready only once there is a quotation to order from (6 Dec: it said "ready to place"
+          // as soon as the prescription was filed, before any medicine was quoted).
+          quoted
           ? does("ready to place", `${worker} places it`)
           : undefined,
     // Packing, the delivery and the money are the office's, for every case's order as the order

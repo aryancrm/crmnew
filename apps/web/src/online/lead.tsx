@@ -2606,6 +2606,10 @@ function OrderStep({ data, onNext }: { data: LeadCase; onNext: () => void }) {
               >
                 {write.busy ? "Placing…" : "Place the order"}
               </Button>
+              {/* Why the button is grey (the walk, 6 Dec: nothing said to pick the way first). */}
+              {data.can.placeOrder && !gl && !pay && (
+                <span className="ml-3 text-[12.5px] text-slate-500">Pick how they pay first.</span>
+              )}
             </div>
           )}
         </div>
