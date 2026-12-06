@@ -1222,7 +1222,9 @@ export function NewPurchaseOrder() {
       <Problem message={action.problem && !action.problem.field ? action.problem.message : action.general(["supplierId", "deliveryDate", "fxRate"])} />
       <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.35)] backdrop-blur">
         <div className="flex flex-col">
-          <span className="text-[11px] text-slate-500">Total · {rows.filter((row) => row.medicineId || row.text.trim()).length} lines</span>
+          <span className="text-[11px] text-slate-500">Total · {rows.filter((row) => row.medicineId || row.text.trim()).length}{" "}
+            {rows.filter((row) => row.medicineId || row.text.trim()).length === 1 ? "line" : "lines"}
+          </span>
           <span className="text-xl font-bold tabular-nums">{money(subTotal + taxTotal, currency)}</span>
         </div>
         <span className="flex-1" />
@@ -1236,6 +1238,7 @@ export function NewPurchaseOrder() {
       </div>
       {adding && (
         <NewVendorDialog
+          name={vendor ? undefined : vendorText}
           onClose={() => setAdding(false)}
           onSaved={async (id, name) => {
             await queries.invalidateQueries({ queryKey: ["books", "choices"] });

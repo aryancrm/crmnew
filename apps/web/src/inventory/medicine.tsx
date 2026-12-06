@@ -54,6 +54,7 @@ const MOVE: Record<string, string> = {
   count: "Stock count",
   deliver: "Packed for an order",
   return: "Back from an order",
+  sample_out: "Samples to a rep",
 };
 
 type EditKind = "edit" | "prices" | "promo" | "offer";

@@ -551,7 +551,7 @@ describe("a guarantee letter whose rest was let go reads Settled, never Paid (29
 
   it("the Money box says what was received, what was let go, and Settled; the road's last stop and the head say Settled", () => {
     const page = draw(ceo, settled);
-    expect(section(page, "Money")).toContain("Received | ₱200 | Let go (letter paid short) | ₱15.59 | Still owed | Settled");
+    expect(section(page, "Money")).toContain("Received | ₱200 | Let go (letter paid short) | −₱15.59 | Still owed | Settled");
     expect(section(page, "Money")).not.toMatch(/\bPaid\b/);
     // The road's last stop (the phone list says its words in full): Settled, what was let go.
     expect(words(page)).toContain("Settled | ₱15.59 let go");

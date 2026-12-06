@@ -59,9 +59,10 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
           coalesce(sum(round(d.balance * d.fx_rate)) filter (where d.due_date between ${today}::date and ${today}::date + 7), 0)::bigint::float8 as "dueThisWeek"
         from book_doc d where d.kind = 'bill' and d.balance > 0 and d.status not in ('void', 'draft', 'paid', 'closed')`,
     ),
-    rows<{ amount: number }>(
+    rows<{ amount: number; advances: number }>(
       db,
-      sql`select coalesce(sum(round(d.balance * d.fx_rate)), 0)::bigint::float8 as amount
+      sql`select coalesce(sum(round(d.balance * d.fx_rate)), 0)::bigint::float8 as amount,
+          coalesce(sum(round(d.balance * d.fx_rate)) filter (where d.kind = 'vendor_payment'), 0)::bigint::float8 as advances
         from book_doc d where d.kind in ('vendor_credit', 'vendor_payment') and d.balance > 0 and d.status not in ('void', 'draft', 'closed')`,
     ),
     // Low on the shelf (at or under its low-stock level): how fast it sells, how long it lasts,
@@ -113,7 +114,20 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
     rows<PurchaseBoard["recent"][number]>(
       db,
       sql`select d.id::int as id, d.kind, d.number, coalesce(s.name, d.party_name) as party, to_char(d.doc_date, 'YYYY-MM-DD') as date,
-          d.total::bigint::float8 as total, d.currency, d.status, (d.zoho_id is not null) as "fromZoho"
+          d.total::bigint::float8 as total, d.currency, d.status, (d.zoho_id is not null) as "fromZoho",
+          -- What each row's own page goes by, so this list says the same word as the page it opens
+          -- (7 Dec: a part-received order read "Issued" here, a payment with an advance left "Paid").
+          d.balance::bigint::float8 as balance, to_char(d.due_date, 'YYYY-MM-DD') as "dueDate",
+          case when d.kind = 'bill' and d.balance > 0 and d.due_date < ${today}::date and d.status not in ('void', 'draft', 'paid', 'closed')
+            then (${today}::date - d.due_date)::int end as "overdueDays",
+          case when d.kind = 'purchase_order' then (
+            select case when coalesce(sum((l.qty_done->>'received')::numeric), 0) = 0 then 'none'
+              when sum((l.qty_done->>'received')::numeric) >= sum(coalesce(l.qty, 0) - coalesce((l.qty_done->>'cancelled')::numeric, 0)) then 'full' else 'partial' end
+            from book_line l where l.doc_id = d.id) end as received,
+          case when d.kind = 'purchase_order' then (
+            select case when coalesce(sum((l.qty_done->>'billed')::numeric), 0) = 0 then 'none'
+              when sum((l.qty_done->>'billed')::numeric) >= sum(coalesce(l.qty, 0) - coalesce((l.qty_done->>'cancelled')::numeric, 0)) then 'full' else 'partial' end
+            from book_line l where l.doc_id = d.id) end as billed
         from book_doc d left join supplier s on s.id = d.supplier_id
         where d.kind in ('purchase_order', 'purchase_receive', 'bill', 'vendor_payment', 'vendor_credit')
         order by d.doc_date desc, d.id desc limit 12`,
@@ -125,6 +139,7 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
     toBill: bill[0] ?? { orders: 0, value: 0 },
     bills: owed[0] ?? { open: 0, owed: 0, overdue: 0, overdueAmount: 0, dueThisWeek: 0 },
     unusedCredits: credits[0]?.amount ?? 0,
+    unusedAdvances: credits[0]?.advances ?? 0,
     buyMore,
     recent,
   };
@@ -175,6 +190,11 @@ export async function vendorItems(db: Database, me: Me, id: number): Promise<Ven
       from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
       where d.supplier_id = ${id} and d.kind in ('purchase_order', 'bill') and d.status not in ('void', 'cancelled')
         and coalesce(l.qty, 0) > 0
+        -- A bill entered on a purchase order is the same goods again: the order counts them once
+        -- (6 Dec: 600 pieces ordered and billed read "3 orders, 1,200 pieces"). A bill of its own stays.
+        and not (d.kind = 'bill' and exists (
+          select 1 from book_link k join book_doc o on o.id = k.to_doc
+          where k.from_doc = d.id and o.kind = 'purchase_order' and o.status not in ('void', 'cancelled')))
       group by 1, 2 order by max(d.doc_date) desc, 2 limit 200`,
   );
   return { items };

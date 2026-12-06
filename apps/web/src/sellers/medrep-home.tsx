@@ -695,12 +695,11 @@ export function MedrepHome() {
                   key={item.id}
                   className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-xs last:border-b-0"
                 >
-                  <Link
-                    to={`/medicines/${item.medicineId}`}
-                    className="min-w-0 truncate text-slate-800 hover:text-slate-950"
-                    title={item.message ?? undefined}
-                  >
-                    {item.medicine}
+                  {/* What Inventory wrote reads under the medicine (6 Dec: it was only a hover, so a
+                      "Note" said nothing). */}
+                  <Link to={`/medicines/${item.medicineId}`} className="min-w-0 text-slate-800 hover:text-slate-950">
+                    <span className="block truncate">{item.medicine}</span>
+                    {item.message && <span className="mt-0.5 block text-[11px] leading-snug text-slate-600">{item.message}</span>}
                   </Link>
                   <span
                     className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-medium ${NEWS[item.kind].style}`}

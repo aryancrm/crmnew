@@ -11,7 +11,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Tile } from "../ui";
-import { Box, docPath, KIND_WORD, plainState, money, shortMoney, StatePill, TD, TH, TABLE, when, ZohoLink } from "./shared";
+import { Box, docPath, docState, KIND_WORD, money, orderStage, shortMoney, StatePill, TD, TH, TABLE, when, ZohoLink } from "./shared";
 
 export function PurchasesBoard() {
   const may = useMay();
@@ -60,19 +60,27 @@ export function PurchasesBoard() {
               tone={data.toBill.orders ? "violet" : "good"}
             />
             <Tile
-              to="/purchases/bills?view=overdue"
+              // The tile counts every bill with money still to pay, so it opens that list (6 Dec: it
+              // opened the overdue ones, an empty page under "₱37.4K, 1 bill").
+              to="/purchases/bills?view=open"
               icon={ReceiptText}
               label="Bills to pay"
               value={shortMoney(data.bills.owed)}
-              sub={`${count(data.bills.open)} bills · ${data.bills.overdue ? `${shortMoney(data.bills.overdueAmount)} overdue` : "none overdue"} · ${shortMoney(data.bills.dueThisWeek)} due this week`}
+              sub={`${count(data.bills.open)} ${data.bills.open === 1 ? "bill" : "bills"} · ${data.bills.overdue ? `${shortMoney(data.bills.overdueAmount)} overdue` : "none overdue"} · ${shortMoney(data.bills.dueThisWeek)} due this week`}
               tone={data.bills.overdue ? "bad" : "plain"}
             />
             <Tile
-              to="/purchases/credits"
+              // An advance is a payment, listed under Payments made: when that is all there is, the
+              // tile opens that list (6 Dec: ₱2.3K of advance opened an empty credits page).
+              to={data.unusedAdvances > 0 && data.unusedAdvances === data.unusedCredits ? "/purchases/payments" : "/purchases/credits"}
               icon={Undo2}
               label="Vendor credits & advances"
               value={shortMoney(data.unusedCredits)}
-              sub="Not put on a bill yet: use them on the next bills"
+              sub={
+                data.unusedAdvances > 0 && data.unusedAdvances !== data.unusedCredits
+                  ? `${shortMoney(data.unusedAdvances)} of it advances, under Payments made`
+                  : "Not put on a bill yet: use them on the next bills"
+              }
               tone={data.unusedCredits ? "violet" : "plain"}
             />
           </section>
@@ -163,7 +171,7 @@ export function PurchasesBoard() {
                     <span className="w-28 shrink-0 font-semibold text-brand">{row.number}</span>
                     <span className="min-w-0 flex-1 truncate">{row.party}</span>
                     <span className="text-[12px] text-slate-500">{when(row.date, data.today)}</span>
-                    <StatePill state={plainState(row.status)} />
+                    <StatePill state={row.kind === "purchase_order" ? orderStage(row, data.today) : docState(row, row.kind)} />
                     <span className="w-32 text-right font-semibold tabular-nums">{row.kind === "purchase_receive" ? "" : money(row.total, row.currency)}</span>
                   </Link>
                 </li>

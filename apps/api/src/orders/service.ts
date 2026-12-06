@@ -414,7 +414,7 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
 }
 
 export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboard> {
-  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked] = await Promise.all([
+  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked, samples] = await Promise.all([
     rows<{ status: OrderStatus; n: number }>(
       db,
       sql`${team(me)} select o.status, count(*)::int as n from sales_order o where ${seen(me)} group by o.status`,
@@ -454,6 +454,11 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
           sql`select count(*) filter (where status = 'requested')::int as n, count(*) filter (where status = 'checked')::int as checked from sales_return`,
         )
       : Promise.resolve([]),
+    // Sample and gift requests a lead approved, waiting for the stock desk to send them: the menu's
+    // "Samples to reps" (6 Dec: an approved request sat on the page with no count beside the link).
+    ["inventory", "dispatch", "admin"].includes(me.role)
+      ? rows<{ n: number }>(db, sql`select count(*)::int as n from sample_request where status = 'approved'`)
+      : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
     counts.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.n, 0);
@@ -467,6 +472,7 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       customers: unchecked[0]?.n ?? 0,
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
+      samplesToIssue: samples[0]?.n ?? 0,
       returnsToApprove: returnsAsked[0]?.n ?? 0,
       returnsToCredit: returnsAsked[0]?.checked ?? 0,
       ...money,
@@ -957,6 +963,9 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   (case when o.status in ('finance_check', 'ready_for_invoice') then o.finance_by else o.manage_by end)::int as "handledById",
   o.came_back_count::int as "cameBackCount", o.came_back_reason as "cameBackReason", c.kind as "customerKind", c.city as "customerCity", ${SHOWN_CHANNEL} as channel, a.name as area,
   o.payment_terms as "paymentTerms", o.payment_days::int as "paymentDays", ${day("o.pay_by")} as "payBy",
+  -- What is still owed on its open invoice (less the customer's credit used on it, a part paid):
+  -- what a cash-on-delivery card says is collected at the door (6 Dec: it said the whole total).
+  (select (iv.total - iv.paid + iv.refunded)::float8 from invoice iv where iv.order_id = o.id and iv.status = 'open' order by iv.id desc limit 1) as "leftOnInvoice",
   ${iso("coalesce(o.submitted_at, o.created_at)")} as "submittedAt", o.held_from as "heldFrom", c.review,
   to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
   c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",

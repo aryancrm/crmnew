@@ -113,7 +113,8 @@ export function Moves({ kind }: { kind: MoveKind }) {
                       {count(kind === "transfer" ? Math.abs(row.qty) : row.qty)}
                     </td>
                     <td className="text-ink-2">
-                      {(kind === "receive" ? row.ref : row.note) ?? row.note ?? row.ref ?? "—"}
+                      {/* A transfer's own code is no reason: its typed why, or nothing. */}
+                      {kind === "transfer" ? (row.note ?? "—") : ((kind === "receive" ? row.ref : row.note) ?? row.note ?? row.ref ?? "—")}
                     </td>
                     <td className="whitespace-nowrap">{row.by}</td>
                   </tr>

@@ -534,6 +534,16 @@ export async function receiveReturn(
           by: me.id,
         });
       }
+      if (outcome === "damaged") {
+        // Written off, not back on the shelf: still the batch it left from, so a batch trace counts
+        // these pieces as no longer with the customer (6 Dec). No stock moves.
+        const [pick] = await rows<{ batchId: number }>(
+          tx,
+          sql`select batch_id::int as "batchId" from order_pick
+            where order_item_id = ${line.orderItemId} order by active desc, qty desc, id limit 1`,
+        );
+        batchId = pick?.batchId ?? null;
+      }
       if (outcome !== "missing") credit += line.qty * line.unitPrice;
       said.push(
         `${line.medicine} × ${line.qty} ${outcome === "restocked" ? "back on the shelf" : outcome === "damaged" ? "damaged, written off" : "not received"}`,

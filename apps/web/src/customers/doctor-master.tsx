@@ -186,7 +186,11 @@ export function DoctorMaster({
 
   async function review() {
     const done = await action.run(() => api(`/api/customers/${customer.id}/review`, { method: "POST" }));
-    if (done) await queries.invalidateQueries({ queryKey: ["customers"] });
+    if (done)
+      await Promise.all([
+        queries.invalidateQueries({ queryKey: ["customers"] }),
+        queries.invalidateQueries({ queryKey: ["orders", "dashboard"] }),
+      ]);
   }
 
   const pickMonth = (picked: string) => {

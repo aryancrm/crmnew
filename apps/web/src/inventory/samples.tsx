@@ -40,6 +40,8 @@ function useRun() {
         await api(path, { body });
       });
       await queries.invalidateQueries({ queryKey: ["samples"] });
+      // The menu's count of requests to send is read with the orders' dashboard.
+      await queries.invalidateQueries({ queryKey: ["orders", "dashboard"] });
       return done;
     },
   };
@@ -249,7 +251,7 @@ export function MySamplesPage() {
       )}
       {coming.length > 0 && (
         <section className={CARD}>
-          <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">On the way to you</h2>
+          <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">{data.own ? "On the way to you" : "On the way"}</h2>
           {coming.map((one) => (
             <div key={one.id} className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
               <span>
@@ -265,7 +267,7 @@ export function MySamplesPage() {
         </section>
       )}
       <section className={CARD}>
-        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">{kind === "gifts" ? "Gifts" : "Samples"} you hold</h2>
+        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">{kind === "gifts" ? "Gifts" : "Samples"} {data.own ? "you hold" : "held"}</h2>
         {[...byMedicine.entries()].map(([medicine, batches]) => (
           <div key={medicine} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-sm last:border-b-0">
             <span className="min-w-48 flex-1 font-medium">{medicine}</span>
@@ -281,7 +283,7 @@ export function MySamplesPage() {
             ))}
           </div>
         ))}
-        {!held.length && <EmptyState title="Nothing held.">What is issued to you shows here, by {kind === "gifts" ? "item" : "medicine"} and batch.</EmptyState>}
+        {!held.length && <EmptyState title="Nothing held.">What is issued {data.own ? "to you" : `to ${data.person}`} shows here, by {kind === "gifts" ? "item" : "medicine"} and batch.</EmptyState>}
       </section>
       <section className={CARD}>
         <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Requests</h2>
@@ -338,7 +340,7 @@ export function TeamSamplesPage() {
           <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Samples & gifts</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             Given {data.reps.reduce((sum, one) => sum + one.given, 0).toLocaleString("en-PH")} pieces to {data.doctors.length} doctors in {monthWords(month)} ·{" "}
-            {data.reps.filter((one) => !one.counted).length} reps not counted
+            {data.reps.filter((one) => !one.counted).length} {data.reps.filter((one) => !one.counted).length === 1 ? "rep" : "reps"} not counted
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm">
@@ -381,7 +383,7 @@ export function TeamSamplesPage() {
         ))}
         {!data.requests.length && <EmptyState title="No request open.">Requests from reps to approve or issue show here.</EmptyState>}
       </section>
-      {run.problem && <p className="text-sm text-rose-700">{run.problem.message}</p>}
+      {run.problem && refusing === null && <p className="text-sm text-rose-700">{run.problem.message}</p>}
       <section className={CARD}>
         <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Reps</h2>
         <div className="overflow-x-auto">
@@ -469,6 +471,8 @@ export function TeamSamplesPage() {
             }}
           >
             <textarea className="rounded-lg border border-slate-200 p-2 text-sm" value={reason} onChange={(event) => setReason(event.target.value)} />
+            {/* The refusal reads here, in the box: it showed on the page behind it (6 Dec, the walk). */}
+            {run.problem && <p className="text-sm text-rose-700">{run.problem.message}</p>}
             <div className="flex justify-end">
               <button type="submit" className={PRIMARY}>
                 Reject

@@ -1102,7 +1102,7 @@ function financeStepsOf(card: OrderCard) {
             ? "Proof attached: match it with the bank"
             : "Pays in advance"
           : card.paymentTerms === "cod"
-            ? `Cash on delivery: ${peso(card.total)} collected at the door`
+            ? `Cash on delivery: ${peso(card.leftOnInvoice ?? card.total)} collected at the door`
             : `On credit: ${card.paymentDays ?? 30} days from delivery`;
     if (key === "credit")
       return card.paymentTerms !== "days" && !card.payBy

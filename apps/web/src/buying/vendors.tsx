@@ -44,7 +44,9 @@ export function VendorsPage() {
         actions={
           <>
             <ZohoLink to="/books/vendors" />
-            {may.order && (
+            {/* Who may add or change a vendor is the server's rule: the stock desk and Finance (7 Dec:
+                Finance, who pays them and types their bills, saw neither button). */}
+            {may.bill && (
               <Button variant="primary" onClick={() => setAdding(true)}>
                 <Plus size={16} aria-hidden="true" /> New vendor
               </Button>
@@ -141,7 +143,7 @@ export function VendorPage() {
         actions={
           <>
             <ZohoLink to={`/books/vendors/${id}`} />
-            {may.order && (
+            {may.bill && (
               <Button onClick={() => setEditing(true)}>
                 <Pencil size={16} aria-hidden="true" /> Edit
               </Button>
@@ -293,17 +295,20 @@ export function VendorPage() {
 
 export function NewVendorDialog({
   vendor,
+  name,
   onClose,
   onSaved,
 }: {
   vendor?: VendorDetail;
+  /** The name already typed on the form this was opened from, so it is not typed twice. */
+  name?: string;
   onClose: () => void;
   onSaved: (id: number, name: string) => void | Promise<void>;
 }) {
   const queries = useQueryClient();
   const action = useAction();
   const [form, setForm] = useState({
-    name: vendor?.name ?? "",
+    name: vendor?.name ?? name?.trim() ?? "",
     company: vendor?.company ?? "",
     email: vendor?.email ?? "",
     phone: vendor?.phone ?? "",

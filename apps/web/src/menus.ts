@@ -95,6 +95,7 @@ export type Badge =
   | "dispatchHeld"
   | "sentBack"
   | "requests"
+  | "samplesToIssue"
   | "awaiting"
   | "flagged"
   | "customers"
@@ -367,7 +368,7 @@ function inventoryApp(me: Me): Space {
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
           // Where a batch went, for a recall (ERP phase 3).
           { to: "/inventory/trace", label: "Batch trace", icon: ScanSearch },
-          { to: "/field/samples", label: "Samples to reps", icon: Gift },
+          { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
         ],
       },
       // Purchases in this CRM's own look (Aryan, 18 Nov): the same records as Zoho's screens,

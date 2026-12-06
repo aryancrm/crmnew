@@ -97,11 +97,11 @@ describe("the Money box says where money beyond the bill went (29 Nov, R6: 2MG-5
     const kept = order({ total: 63378, paid: 105630, refunded: 42252, refunds: [back({ usedOn: "2MG-SI-000059" })] });
     const text = box(finance, kept);
     expect(text).toContain("Returned | −₱422.52");
-    expect(text).toContain("Received | ₱1,056.30 | Kept as credit · used on 2MG-SI-000059 | ₱422.52 | Still owed | Paid");
+    expect(text).toContain("Received | ₱1,056.30 | Kept as credit · used on 2MG-SI-000059 | −₱422.52 | Still owed | Paid");
     expect(text).not.toContain("Given back");
     // Not used yet: it waits for their next invoice.
     expect(box(finance, order({ total: 63378, paid: 105630, refunded: 42252, refunds: [back({})] }))).toContain(
-      "Kept as credit · not used yet | ₱422.52",
+      "Kept as credit · not used yet | −₱422.52",
     );
   });
 
@@ -112,7 +112,7 @@ describe("the Money box says where money beyond the bill went (29 Nov, R6: 2MG-5
       refunded: 31689,
       refunds: [back({ id: 35, amount: 31689, method: "bank", methodLabel: "Bank transfer", reference: "R6 test refund 0001" })],
     });
-    expect(box(seller, given)).toContain("Received | ₱1,056.30 | Given back · Bank transfer | ₱316.89 | Still owed | Paid");
+    expect(box(seller, given)).toContain("Received | ₱1,056.30 | Given back · Bank transfer | −₱316.89 | Still owed | Paid");
   });
 
   it("money paid beyond the bill that Finance hasn't given back or kept yet is still to give back", () => {
@@ -155,7 +155,7 @@ describe("Received is money that came in (29 Nov, R6: 2MG-500085)", () => {
       ],
     });
     expect(box(finance, parts)).toContain(
-      "Received | ₱1,000 | Tax withheld (2307) | ₱20 | Deducted by the customer | ₱36.30 | Still owed | Paid",
+      "Received | ₱1,000 | Tax withheld (2307) | −₱20 | Deducted by the customer | −₱36.30 | Still owed | Paid",
     );
   });
 });

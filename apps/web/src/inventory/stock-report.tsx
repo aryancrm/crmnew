@@ -236,7 +236,8 @@ export function StockReportPage({
           tone={totals.soon > 0 ? "warn" : "plain"}
         />
         <Tile
-          label="Free to sell"
+          // Orders promise a medicine, not a shelf: with one warehouse picked this stays the company's figure, and says so.
+          label={warehouse ? "Free to sell · all warehouses" : "Free to sell"}
           value={count(totals.free)}
           sub={
             totals.promised > 0

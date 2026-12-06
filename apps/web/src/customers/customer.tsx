@@ -198,7 +198,12 @@ export function Customer() {
     const done = await action.run(async () => {
       await api(`/api/customers/${customer.id}/review`, { method: "POST" });
     });
-    if (done) await queries.invalidateQueries({ queryKey: ["customers"] });
+    // The menu's "Customers to check" count is read with the orders' dashboard: refresh it too.
+    if (done)
+      await Promise.all([
+        queries.invalidateQueries({ queryKey: ["customers"] }),
+        queries.invalidateQueries({ queryKey: ["orders", "dashboard"] }),
+      ]);
   }
 
   // A guarantee-letter patient pays by the letter, named as any way is ("Guarantee letter · PCSO"),
@@ -983,7 +988,7 @@ function PapCases({ data, handOver }: { data: CustomerPage; handOver: boolean })
     >
       {cases.length === 0 ? (
         <p className="px-4 py-3 text-sm text-slate-500 sm:px-5">
-          No case at PAP. A patient paying by a guarantee letter goes to PAP: Hand to PAP, and PAP gets the letter. The sale stays yours.
+          No guarantee-letter case yet. If this patient pays by a guarantee letter, press Hand to PAP once: that is how we know. Who at PAP works it is picked by itself, and the sale stays yours.
         </p>
       ) : (
         <ul className="divide-y divide-slate-100">

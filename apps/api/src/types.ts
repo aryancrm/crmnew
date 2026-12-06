@@ -794,7 +794,7 @@ export type MyArea = {
 export type MoveRow = {
   id: number;
   at: string;
-  kind: "receive" | "move_out" | "move_in" | "count" | "deliver" | "return";
+  kind: "receive" | "move_out" | "move_in" | "count" | "deliver" | "return" | "sample_out";
   medicineId: number;
   medicine: string;
   unit: string | null;
@@ -1039,6 +1039,8 @@ export type OrderCard = OrderRow & {
   paymentDays: number | null;
   /** Agreed to be paid by this day (in place of a number of days). */
   payBy: string | null;
+  /** Still owed on its open invoice (centavos); null while it has none. */
+  leftOnInvoice: number | null;
   /** When it was placed (or placed again). */
   submittedAt: string;
   /** When it reached the step it is at now: its waiting time at this desk counts from here. */
@@ -1222,6 +1224,8 @@ export type OrderDashboard = {
     sentBack: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
+    /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
+    samplesToIssue: number;
     toConfirm: number;
     toInvoice: number;
     refunds: number;
@@ -8320,6 +8324,10 @@ export type BookDoc = BookRow & {
   fields: Record<string, unknown>;
   fromZoho: boolean;
   zohoCreated: string | null;
+  /** A voided one: why, by whom and on which day. */
+  voidReason?: string | null;
+  voidedBy?: string | null;
+  voidedOn?: string | null;
   vendor: { id: number; name: string; company: string | null; email: string | null; phone: string | null; address: string | null; country: string | null } | null;
   /** Files on it (Zoho's, and any added here). */
   files?: { id: number; name: string; mime: string; size: number; uploadedBy: string | null; uploadedOn: string | null }[];
@@ -8356,6 +8364,8 @@ export type PurchaseBoard = {
   bills: { open: number; owed: number; overdue: number; overdueAmount: number; dueThisWeek: number };
   /** Vendor credits and payments not put on a bill yet. */
   unusedCredits: number;
+  /** The part of it that is advances: payments made with money not put on a bill yet. */
+  unusedAdvances: number;
   buyMore: {
     id: number;
     name: string;
@@ -8376,7 +8386,10 @@ export type PurchaseBoard = {
     lastCurrency: string | null;
     lastOn: string | null;
   }[];
-  recent: { id: number; kind: BookKind; number: string; party: string | null; date: string; total: number; currency: string; status: string; fromZoho: boolean }[];
+  recent: {
+    id: number; kind: BookKind; number: string; party: string | null; date: string; total: number; currency: string; status: string; fromZoho: boolean;
+    balance: number; dueDate: string | null; overdueDays: number | null; received: DoneState | null; billed: DoneState | null;
+  }[];
 };
 export type PurchaseOrderExtra = {
   batches: { receiveId: number; receive: string; date: string; lineId: number | null; batchNo: string | null; expiresOn: string | null; qty: number; warehouse: string | null; orderCost: number; costNow: number | null }[];
