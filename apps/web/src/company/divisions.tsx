@@ -27,7 +27,7 @@ export function DivisionsPage() {
     <div className="mx-auto w-full max-w-screen-2xl space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Divisions</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Divisions</h1>
           <p className="mt-1 text-[13px] text-slate-500">
             Each channel of the sales tracker, {month}: press one for all of its data.
           </p>

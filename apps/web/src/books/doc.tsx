@@ -163,6 +163,8 @@ const fieldLabel = (key: string) => {
 const fieldValue = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === "true") return "Yes";
+  if (value === "false") return "No";
   if (Array.isArray(value)) return value.map(fieldValue).filter(Boolean).join(", ");
   if (typeof value === "object") return Object.entries(value as Record<string, unknown>).map(([k, v]) => `${fieldLabel(k)}: ${fieldValue(v)}`).join(" · ");
   return String(value);
@@ -170,7 +172,7 @@ const fieldValue = (value: unknown): string => {
 
 function Fields({ fields }: { fields: Record<string, unknown> }) {
   // Zoho fills many fields with a zero or "false" that says nothing: those are left out.
-  const entries = Object.entries(fields).filter(([key, value]) => !SHOWN_ELSEWHERE.has(key) && !key.startsWith("_") && !/^(0+(\.0+)?|false)$/i.test(fieldValue(value)) && fieldValue(value) !== "");
+  const entries = Object.entries(fields).filter(([key, value]) => !SHOWN_ELSEWHERE.has(key) && !key.startsWith("_") && !/^(0+(\.0+)?|false)$/i.test(String(value ?? "")) && fieldValue(value) !== "");
   if (!entries.length) return null;
   return (
     <dl className="grid gap-x-8 gap-y-1.5 sm:grid-cols-2">

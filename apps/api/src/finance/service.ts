@@ -133,7 +133,7 @@ const shown = (row: InvoiceSql, today: string): InvoiceRow => {
 const paymentColumns = sql`p.id::int as id, p.invoice_id::int as "invoiceId", i.code as "invoiceCode",
   i.order_id::int as "orderId", o.code as "orderCode", p.customer_id::int as "customerId", c.name as customer,
   p.amount::float8 as amount, p.method, p.reference, ${day("p.paid_on")} as "paidOn", p.note, p.proof_id::int as "proofId",
-  who.name as by, ${iso("p.at")} as at, p.active, p.removed_reason as "removedReason", p.payer, p.deduction_kind as "deductionKind"`;
+  who.name as by, ${iso("p.at")} as at, p.active, p.removed_reason as "removedReason", p.payer, p.deduction_kind as "deductionKind", p.payment_group_id as "paymentGroupId"`;
 const paymentFrom = sql`from payment p join invoice i on i.id = p.invoice_id join sales_order o on o.id = i.order_id
   join customer c on c.id = p.customer_id join person who on who.id = p.by_person`;
 /** A payment's way in words; a guarantee letter's rest let go is the company's, never "Deducted by
@@ -1096,30 +1096,43 @@ export async function removePayment(
   me: Me,
   paymentId: number,
   reason: string | null,
+  group = false,
 ): Promise<void> {
   allow(me, FINANCE_ROLES, "take off a payment");
   const why = clean(reason);
   if (!why) throw new Refusal(400, "invalid", "Say why it is taken off.", "reason");
   await db.transaction(async (tx) => {
     const [payment] = await rows<{
+      id: number;
       invoiceId: number;
       amount: number;
       method: keyof typeof METHOD_LABEL;
       paidOn: string;
       active: boolean;
+      paymentGroupId: string | null;
     }>(
       tx,
-      sql`select invoice_id::int as "invoiceId", amount::float8 as amount, method, ${day("paid_on")} as "paidOn", active from payment where id = ${paymentId} for update`,
+      sql`select id::int as id, invoice_id::int as "invoiceId", amount::float8 as amount, method, ${day("paid_on")} as "paidOn", active, payment_group_id as "paymentGroupId" from payment where id = ${paymentId} for update`,
     );
     if (!payment?.active) throw new Refusal(404, "not_found", "That payment isn't there any more.");
-    await assertOpen(tx, "customer_payment", payment.paidOn);
-    await guardCleared(tx, `crm:crm_payment:${paymentId}`);
-    if (payment.method === "points")
-      throw new Refusal(
-        409,
-        "not_now",
-        "Points paid on an order come back only when the order is cancelled.",
-      );
+    const targets =
+      group && payment.paymentGroupId
+        ? await rows<{ id: number; amount: number; method: keyof typeof METHOD_LABEL; paidOn: string }>(
+            tx,
+            sql`select id::int as id, amount::float8 as amount, method, ${day("paid_on")} as "paidOn"
+                from payment where invoice_id = ${payment.invoiceId} and payment_group_id = ${payment.paymentGroupId} and active order by id for update`,
+          )
+        : [payment];
+    for (const row of targets) {
+      await assertOpen(tx, "customer_payment", row.paidOn);
+      await guardCleared(tx, `crm:crm_payment:${row.id}`);
+      if (row.method === "points")
+        throw new Refusal(
+          409,
+          "not_now",
+          "Points paid on an order come back only when the order is cancelled.",
+        );
+    }
     const invoice = await lockInvoice(tx, payment.invoiceId);
     if (invoice.status === "cancelled")
       throw new Refusal(
@@ -1127,19 +1140,19 @@ export async function removePayment(
         "not_now",
         `Invoice ${invoice.code} was cancelled: give the money back from Refunds owed instead.`,
       );
+    const totalRemoved = targets.reduce((sum, r) => sum + r.amount, 0);
+    const ids = sql.join(targets.map((r) => sql`${r.id}`), sql`, `);
     await tx.execute(
-      sql`update payment set active = false, removed_reason = ${why}, removed_by = ${me.id}, removed_at = now() where id = ${paymentId}`,
+      sql`update payment set active = false, removed_reason = ${why}, removed_by = ${me.id}, removed_at = now() where id in (${ids})`,
     );
     await tx.execute(
-      sql`update invoice set paid = paid - ${payment.amount}, status = 'open' where id = ${invoice.id}`,
+      sql`update invoice set paid = paid - ${totalRemoved}, status = 'open' where id = ${invoice.id}`,
     );
-    await logEvent(
-      tx,
-      invoice.orderId,
-      me,
-      "payment",
-      `Payment of ${peso(payment.amount)} (${METHOD_LABEL[payment.method].toLowerCase()}, ${dated(payment.paidOn)}) taken off ${invoice.code}: ${why}. ${peso(invoice.total - invoice.paid + payment.amount)} owed now.`,
-    );
+    const detailText =
+      targets.length > 1
+        ? `Collection slip (${targets.length} entries, total ${peso(totalRemoved)}) taken off ${invoice.code}: ${why}. ${peso(invoice.total - invoice.paid + totalRemoved)} owed now.`
+        : `Payment of ${peso(payment.amount)} (${METHOD_LABEL[payment.method].toLowerCase()}, ${dated(payment.paidOn)}) taken off ${invoice.code}: ${why}. ${peso(invoice.total - invoice.paid + payment.amount)} owed now.`;
+    await logEvent(tx, invoice.orderId, me, "payment", detailText);
     await settleOrderPoints(tx, invoice.orderId);
   });
 }
@@ -1585,7 +1598,7 @@ export async function refundsOwed(db: Database, me: Me): Promise<RefundList> {
           least(i.paid - i.refunded - i.total,
             i.paid - i.refunded - (select coalesce(sum(pp.amount), 0) from payment pp where pp.invoice_id = i.id and pp.active and pp.method in ('points', 'withholding', 'credit', 'deduction')))::float8 as owed,
           case when i.credited > 0
-            then 'Goods returned: ' || coalesce((select string_agg(r.code, ', ') from sales_return r where r.order_id = i.order_id and r.status = 'received'), 'credit')
+            then 'Return credited: ' || coalesce((select string_agg(r.code, ', ') from sales_return r where r.order_id = i.order_id and r.status = 'received'), 'credit')
             else 'Paid more than the bill' end as reason,
           ${iso("(select max(coalesce(r.credited_at, r.received_at)) from sales_return r where r.order_id = i.order_id)")} as "cancelledAt",
           to_char((select max(coalesce(r.credited_at, r.received_at)) from sales_return r where r.order_id = i.order_id) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "cancelledDay"

@@ -56,3 +56,27 @@ export const PRIMARY_SM =
 /** The old CRM's Export / Import buttons. */
 export const QUIET_SM =
   "inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50";
+
+/** A name written all in capitals ("MAKATI MEDICAL CENTER", as the Department of Health lists
+ *  them) said in plain case: "Makati Medical Center" (Aryan, 2 Dec: no all-capitals text). Short
+ *  letter names without a vowel ("PGH", "BGC") and a few known ones stay as they are. A name
+ *  already in mixed case is left alone. */
+const KEEP_CAPS = new Set(["UP", "UST", "UERM", "FEU", "NKTI", "OB", "ER", "ICU", "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII"]);
+/** Short words said as words, not letters: "St.", "Dr.", "Sta.". */
+const TITLES = new Set(["ST", "STA", "STO", "DR", "DRA", "MT", "SR", "JR"]);
+const SMALL_WORDS = new Set(["of", "and", "the", "de", "del", "la", "las", "los", "ng", "sa", "in", "at", "for"]);
+export function plainCase(name: string): string {
+  if (!/[A-Z]/.test(name) || /[a-z]/.test(name)) return name;
+  let first = true;
+  return name.replace(/[A-ZÑ'.]+/g, (word) => {
+    const bare = word.replace(/[.']/g, "");
+    const lower = word.toLowerCase();
+    let out: string;
+    if (KEEP_CAPS.has(bare)) out = word;
+    else if (!first && SMALL_WORDS.has(lower)) out = lower;
+    else if (!TITLES.has(bare) && bare.length <= 4 && !/[AEIOUY]/.test(bare)) out = word;
+    else out = lower.charAt(0).toUpperCase() + lower.slice(1);
+    first = false;
+    return out;
+  });
+}

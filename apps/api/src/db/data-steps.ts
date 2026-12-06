@@ -9,8 +9,12 @@
 
 import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
+import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
+import { deskLettersToPap } from "../online/service";
 import { hqPhase1 } from "../org/hq-phase1";
 import { followMap } from "../places/follow";
+import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
+import { loadAssignedList } from "../tenders/hospitals";
 import { type Database, rows } from "./index";
 
 export type DataStep = { name: string; run: (db: Database, say: (line: string) => void) => Promise<unknown> };
@@ -84,6 +88,33 @@ export const DATA_STEPS: DataStep[] = [
     // beside them (Aryan, 1 Dec: "put it live"), only where no demo is yet (local has it already).
     name: "2026-12-01 demo-for-the-ceo beside orders",
     run: (db, say) => ceoDemo(db, say, { besideOrders: true }),
+  },
+  {
+    // The bidding team's Assigned Persons list from its old system (the team, 3 Dec 2026: "there is a
+    // list of personnel assigned to that hospital"): rows 1 to 25, each hospital with Angelica or
+    // Hazel; a hospital already on the list here is left as it is.
+    name: "2026-12-03 assigned-persons 1-25",
+    run: (db, say) => loadAssignedList(db, ASSIGNED_LIST_1, say),
+  },
+  {
+    // Government Bidding's positions, employee IDs and department from HR's sheet (Aryan, 4 Dec:
+    // "Ms. Aljean is not Sales Admin. She is Sales Admin Assistant"): titles only, the seats' work
+    // stays (org/bidding-sheet.ts).
+    name: "2026-12-04 bidding-positions",
+    run: (db, say) => db.transaction((tx) => applyBiddingSheet(tx, say)),
+  },
+  {
+    // Aljean off the Management desk (Aryan, 4 Dec: Management is a team of its own; she works in
+    // Government Bidding): her seat works as the team's office seats do; the Bidding app's work
+    // stays hers (org/bidding-sheet.ts).
+    name: "2026-12-04 bidding-off-management",
+    run: (db, say) => db.transaction((tx) => biddingSeatsOffManagement(tx, say)),
+  },
+  {
+    // Every open guarantee-letter case still on the Online desk goes to the PAP person (Aryan,
+    // 6 Dec: "All 291"; online/service.ts deskLettersToPap). The desk still reads them.
+    name: "2026-12-06 desk-letters-to-pap",
+    run: (db, say) => db.transaction((tx) => deskLettersToPap(tx, say)),
   },
 ];
 

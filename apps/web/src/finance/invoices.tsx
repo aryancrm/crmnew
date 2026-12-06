@@ -381,7 +381,7 @@ export function Invoice() {
   });
   const [paying, setPaying] = useState(false);
   const [refunding, setRefunding] = useState(false);
-  const [removing, setRemoving] = useState<{ id: number; what: string } | null>(null);
+  const [removing, setRemoving] = useState<{ id: number; what: string; groupCount?: number; groupTotal?: number } | null>(null);
   // Drawn inside its order's page (29 Nov): the order's own "Send to customer", its number and its
   // state are already on that page, so the invoice doesn't say them a second time.
   const inPlace = useContext(RecordInPlace);
@@ -524,12 +524,17 @@ export function Invoice() {
                         <Button
                           small
                           variant="quiet"
-                          onClick={() =>
+                          onClick={() => {
+                            const siblings = payment.paymentGroupId
+                              ? active.filter((p) => p.paymentGroupId === payment.paymentGroupId)
+                              : [payment];
                             setRemoving({
                               id: payment.id,
                               what: `${peso(payment.amount)} by ${payment.methodLabel.toLowerCase()} on ${dayLabel(payment.paidOn)}`,
-                            })
-                          }
+                              groupCount: siblings.length,
+                              groupTotal: siblings.reduce((sum, p) => sum + p.amount, 0),
+                            });
+                          }}
                         >
                           Take off
                         </Button>
@@ -589,6 +594,8 @@ export function Invoice() {
         <RemovePaymentDialog
           paymentId={removing.id}
           what={removing.what}
+          groupCount={removing.groupCount}
+          groupTotal={removing.groupTotal}
           onClose={() => setRemoving(null)}
         />
       )}

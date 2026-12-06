@@ -3,7 +3,7 @@
 //   medicines can't be asked for as samples).
 // - Their lead decides (anyone they report to, up the line; the CEO and the Admin as backup); a
 //   refusal says why. The rep can withdraw while it waits.
-// - The stock desk (Inventory, Dispatch, the Admin) issues it from a warehouse, the batches
+// - The stock desk (Inventory only: Aryan, 7 Dec, "don't give it to Dispatch") issues it from a warehouse, the batches
 //   expiring first, unexpired only: the pieces leave the company's stock. The rep marks them
 //   received. The desk can also send samples with no request.
 // - The rep gives them to a doctor at a visit of their own (1–100 pieces a medicine), the doctor's
@@ -17,18 +17,19 @@ import { keepFile } from "../files/store";
 import type { IncomingFile } from "../files/store";
 import { allow, Refusal, lookingOnly } from "../http";
 import { todayManila } from "../inventory/rules";
-import type { Runner } from "../inventory/service";
+import { PROMISED_ORDER, type Runner } from "../inventory/service";
 import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
 import { notify } from "../notify/service";
 import type { Me, Role, SampleKind, SampleLineInput, SamplesOfPerson, TeamSamples } from "../types";
 
-/** Who sends samples out of the warehouses. */
-export const ISSUE_ROLES: readonly Role[] = ["inventory", "dispatch"];
+/** Who sends samples out of the warehouses: Inventory alone. Dispatch has no part in samples
+ *  (Aryan, 7 Dec: "Inventory is enough, remove it from Dispatch completely"). */
+export const ISSUE_ROLES: readonly Role[] = ["inventory"];
 /** Who decides when the rep's lead can't (the old CRM's owners and admins did): Management, since
  *  the CEO looks and the Admin acts only through an account (PLAN 35). */
 const BACKUP_ROLES: readonly Role[] = ["management"];
 /** Who sees every rep's samples. */
-const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory", "dispatch"];
+const ALL_ROLES: readonly Role[] = ["ceo", "admin", "management", "inventory"];
 
 const KIND_WORD: Record<SampleKind, string> = { samples: "samples", gifts: "gifts" };
 const isKind = (kind: unknown): kind is SampleKind => kind === "samples" || kind === "gifts";
@@ -74,7 +75,7 @@ async function nextCode(tx: Runner): Promise<string> {
 
 async function stockDesk(tx: Runner): Promise<number[]> {
   return (
-    await rows<{ id: number }>(tx, sql`select id::int as id from person where active and role in ('inventory', 'dispatch')`)
+    await rows<{ id: number }>(tx, sql`select id::int as id from person where active and role = 'inventory'`)
   ).map((one) => one.id);
 }
 
@@ -197,6 +198,34 @@ async function pickFromShelf(tx: Runner, warehouseId: number, lines: SampleLineI
   return picked;
 }
 
+/** Pieces on placed orders not packed yet are sold: a sample or a gift never takes them. The same
+ *  "free to sell" the stock pages say (7 Dec: 1,000 went out to a rep where 305 were free). */
+async function keepPromised(tx: Runner, lines: SampleLineInput[]): Promise<void> {
+  const asked = new Map<number, number>();
+  for (const line of lines) asked.set(line.medicineId, (asked.get(line.medicineId) ?? 0) + line.qty);
+  const today = todayManila();
+  for (const [medicineId, qty] of asked) {
+    const [row] = await rows<{ name: string; shelf: number; promised: number }>(
+      tx,
+      sql`select m.name,
+          coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
+            where b.medicine_id = m.id and s.qty > 0 and (b.expires_on is null or b.expires_on >= ${today}::date)), 0)::int as shelf,
+          coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
+            where i.medicine_id = m.id and ${PROMISED_ORDER}), 0)::int as promised
+        from medicine m where m.id = ${medicineId}`,
+    );
+    if (!row || row.promised === 0) continue;
+    const free = Math.max(0, row.shelf - row.promised);
+    if (qty > free)
+      throw new Refusal(
+        409,
+        "not_now",
+        `Only ${free.toLocaleString("en-PH")} ${row.name} free to give: ${row.shelf.toLocaleString("en-PH")} on the shelf, ${row.promised.toLocaleString("en-PH")} on placed orders not packed yet.`,
+        "lines",
+      );
+  }
+}
+
 async function defaultWarehouse(tx: Runner, asked?: number | null): Promise<{ id: number; name: string }> {
   const [found] = await rows<{ id: number; name: string }>(
     tx,
@@ -208,27 +237,31 @@ async function defaultWarehouse(tx: Runner, asked?: number | null): Promise<{ id
   return found;
 }
 
+/** An approved request leaves the warehouse: the pieces come off the shelf, the rep is told. */
+async function issueIn(tx: Runner, me: Me, id: number, warehouseId?: number | null): Promise<void> {
+  const request = await lockRequest(tx, id);
+  if (request.status !== "approved") throw new Refusal(409, "not_now", `${request.code} isn't approved and waiting to go out.`);
+  await noSamplesRefused(tx, request.kind, request.lines.map((line) => line.medicineId));
+  const warehouse = await defaultWarehouse(tx, warehouseId);
+  await keepPromised(tx, request.lines);
+  const picked = await pickFromShelf(tx, warehouse.id, request.lines, request.code, `${KIND_WORD[request.kind]} for ${request.person}`, me);
+  await tx.execute(
+    sql`update sample_request set status = 'issued', issued_by = ${me.id}, issued_at = now(), issued_from = ${warehouse.id},
+        issued_lines = ${JSON.stringify(picked)}::jsonb where id = ${id}`,
+  );
+  await notify(tx, {
+    to: [request.personId],
+    kind: "sample_request",
+    title: `${request.code}: your ${KIND_WORD[request.kind]} are on the way`,
+    body: "Mark them received when they reach you.",
+    link: "/me/samples",
+    key: `sample:${id}:issued`,
+  });
+}
+
 export async function issueSamples(db: Database, me: Me, id: number, input: { warehouseId?: number | null }): Promise<void> {
   allow(me, ISSUE_ROLES, "issue samples");
-  await db.transaction(async (tx) => {
-    const request = await lockRequest(tx, id);
-    if (request.status !== "approved") throw new Refusal(409, "not_now", `${request.code} isn't approved and waiting to go out.`);
-    await noSamplesRefused(tx, request.kind, request.lines.map((line) => line.medicineId));
-    const warehouse = await defaultWarehouse(tx, input.warehouseId);
-    const picked = await pickFromShelf(tx, warehouse.id, request.lines, request.code, `${KIND_WORD[request.kind]} for ${request.person}`, me);
-    await tx.execute(
-      sql`update sample_request set status = 'issued', issued_by = ${me.id}, issued_at = now(), issued_from = ${warehouse.id},
-          issued_lines = ${JSON.stringify(picked)}::jsonb where id = ${id}`,
-    );
-    await notify(tx, {
-      to: [request.personId],
-      kind: "sample_request",
-      title: `${request.code}: your ${KIND_WORD[request.kind]} are on the way`,
-      body: "Mark them received when they reach you.",
-      link: "/me/samples",
-      key: `sample:${id}:issued`,
-    });
-  });
+  await db.transaction((tx) => issueIn(tx, me, id, input.warehouseId));
 }
 
 /** The stock desk sends samples or gifts to a rep with no request (the old CRM's "Send stock"). */
@@ -241,8 +274,14 @@ export async function sendSamples(
   if (!isKind(input.kind)) throw new Refusal(400, "invalid", "Samples or gifts?", "kind");
   checkLines(input.lines, 1000, 50);
   const made = await db.transaction(async (tx) => {
-    const [rep] = await rows<{ role: Role }>(tx, sql`select role from person where id = ${input.personId} and active`);
+    const [rep] = await rows<{ role: Role; name: string; works: string | null }>(
+      tx,
+      sql`select role, name, person_works(id) as works from person where id = ${input.personId} and active`,
+    );
     if (!rep || !FIELD_ROLES.includes(rep.role)) throw new Refusal(400, "invalid", "Pick a MedRep or team lead.", "personId");
+    // A seat that works from the office visits no doctor, so it holds no samples (as when it asks).
+    if (rep.role === "medrep" && rep.works === "office")
+      throw new Refusal(400, "invalid", `${rep.name}'s seat works from the office: samples go to field seats.`, "personId");
     const code = await nextCode(tx);
     const [row] = await rows<{ id: number }>(
       tx,
@@ -250,9 +289,11 @@ export async function sendSamples(
         values (${code}, ${input.personId}, ${input.kind}, ${JSON.stringify(input.lines)}::jsonb, ${input.note?.trim() || null}, 'approved', ${me.id}, ${me.id}, now())
         returning id::int as id`,
     );
+    // Sent in the same step: if the shelf is short nothing is left behind (it was two steps, so a
+    // refused send left an approved request with nobody's ask behind it, and a second try made two).
+    await issueIn(tx, me, row?.id as number, input.warehouseId);
     return { id: row?.id as number, code };
   });
-  await issueSamples(db, me, made.id, { warehouseId: input.warehouseId });
   return made;
 }
 
@@ -489,7 +530,19 @@ export async function teamSamples(db: Database, me: Me, asked: { month?: string 
       where x.what = 'given' and to_char(x.at at time zone 'Asia/Manila', 'YYYY-MM') = ${month} and ${scope}
       group by c.id, c.name, p.id, p.name order by pieces desc`,
   );
-  return { month, reps, requests, counts, doctors, can: { send: ISSUE_ROLES.includes(me.role) } };
+  const send = ISSUE_ROLES.includes(me.role) && !me.viewedBy;
+  const [sendTo, warehouses] = send
+    ? await Promise.all([
+        rows<TeamSamples["sendTo"][number]>(
+          db,
+          sql`select p.id::int as id, p.name from person p
+            where p.active and p.role in ('medrep', 'team_lead', 'manager') and not (p.role = 'medrep' and person_works(p.id) = 'office')
+            order by p.name`,
+        ),
+        rows<TeamSamples["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
+      ])
+    : [[], []];
+  return { month, reps, requests, counts, doctors, can: { send }, sendTo, warehouses };
 }
 
 /** The doctor's signed acknowledgement of a give. */

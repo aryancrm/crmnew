@@ -28,6 +28,15 @@ export const RENAMED: Record<string, string> = {
   // 1 Dec 2026: main used 0180-0188 while feat/finance-unify used 0180-0181; move finance-unify after main.
   "0180_bigint_money.sql": "0189_bigint_money.sql",
   "0181_finance_automations.sql": "0190_finance_automations.sql",
+  // 7 Dec 2026: main used 0191-0194 (Bidding, reports, leads) while structure used 0191-0197; move
+  // structure's after main's (only practice and copy databases ran the old names).
+  "0191_access_rules.sql": "0195_access_rules.sql",
+  "0192_authz.sql": "0196_authz.sql",
+  "0193_authz_roles_admin.sql": "0197_authz_roles_admin.sql",
+  "0194_authz_governance.sql": "0198_authz_governance.sql",
+  "0195_authz_session_link.sql": "0199_authz_session_link.sql",
+  "0196_recycle_bin.sql": "0200_recycle_bin.sql",
+  "0197_desk_password_off.sql": "0201_desk_password_off.sql",
 };
 
 export async function migrate(db: Database, dir = DIR): Promise<string[]> {

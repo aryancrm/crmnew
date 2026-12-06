@@ -27,8 +27,19 @@ export function PayrollGlPage() {
   });
   const data = query.data;
 
-  const pick = (patterns: string[]) =>
-    data?.accounts.find((a) => patterns.some((p) => a.toLowerCase().includes(p))) ?? data?.accounts[0] ?? "";
+  const pick = (patterns: string[], exclude: string[] = []) => {
+    const accounts = data?.accounts ?? [];
+    for (const p of patterns) {
+      const exact = accounts.find((a) => a.toLowerCase() === p);
+      if (exact) return exact;
+      const match = accounts.find((a) => {
+        const lower = a.toLowerCase();
+        return lower.includes(p) && !exclude.some((ex) => lower.includes(ex));
+      });
+      if (match) return match;
+    }
+    return accounts[0] ?? "";
+  };
 
   const [expenseAccount, setExpenseAccount] = useState("");
   const [payableAccount, setPayableAccount] = useState("");
@@ -37,10 +48,10 @@ export function PayrollGlPage() {
 
   if (!data) return <PageState query={query} what="payroll journals" />;
 
-  const exp = expenseAccount || pick(["salaries", "payroll", "wages"]);
-  const pay = payableAccount || pick(["payroll payable", "accrued payroll", "salaries payable", "employee"]);
-  const tax = taxAccount || pick(["withholding tax payable", "tax payable"]);
-  const con = contribAccount || pick(["sss", "philhealth", "pag-ibig", "payroll", "other current liabilities"]);
+  const exp = expenseAccount || pick(["salaries and wages", "payroll expense", "wages", "salaries", "payroll"], ["payable", "withholding"]);
+  const pay = payableAccount || pick(["salaries payable", "payroll payable", "accrued payroll", "salaries", "employee"]);
+  const tax = taxAccount || pick(["withholding tax payable", "1601-c", "withholding tax", "tax payable"]);
+  const con = contribAccount || pick(["statutory contributions payable", "sss", "philhealth", "pag-ibig", "contributions payable"]);
 
   const post = (month: string) => {
     void action.run(async () => {
@@ -137,7 +148,7 @@ export function PayrollGlPage() {
                         <CheckCircle2 size={13} /> {run.journalNumber ?? `Journal #${run.journalDocId}`}
                       </Link>
                     ) : (
-                      <Button variant="primary" disabled={action.busy} onClick={() => post(run.month)}>
+                      <Button variant="primary" disabled={action.busy || run.gross + run.employerTotal <= 0} onClick={() => post(run.month)}>
                         Post to Books
                       </Button>
                     )}

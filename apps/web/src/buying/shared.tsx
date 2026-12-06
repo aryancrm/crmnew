@@ -56,7 +56,7 @@ export const qty = (value: number | null | undefined) =>
   value === null || value === undefined ? "—" : Number.isInteger(value) ? count(value) : value.toLocaleString("en-PH", { maximumFractionDigits: 2 });
 
 /** Where a purchase order stands, in one word, from its status and its received and billed dots. */
-export function orderStage(row: Pick<BookRow, "status" | "received" | "billed" | "dueDate">, today: string): { word: string; tone: Tone } {
+export function orderStage(row: Pick<BookRow, "status" | "received" | "billed" | "dueDate" | "paid">, today: string): { word: string; tone: Tone } {
   if (row.status === "cancelled") return { word: "Cancelled", tone: "plain" };
   if (row.status === "void") return { word: "Void", tone: "plain" };
   if (row.status === "draft") return { word: "Draft", tone: "plain" };
@@ -67,6 +67,11 @@ export function orderStage(row: Pick<BookRow, "status" | "received" | "billed" |
     return { word: late ? "Late" : "Ordered", tone: late ? "bad" : "info" };
   }
   if (row.billed !== "full") return { word: "To bill", tone: "violet" };
+  // Every bill paid: the order is done. Until then it says what is left (7 Dec: it stayed "Billed").
+  if (row.paid === "full") return { word: "Paid", tone: "good" };
+  if (row.paid === "partial") return { word: "Billed · part paid", tone: "info" };
+  if (row.paid === "none") return { word: "Billed · to pay", tone: "info" };
+  // An old order whose bills were never tied to it: billed is all that is known.
   return { word: "Billed", tone: "good" };
 }
 

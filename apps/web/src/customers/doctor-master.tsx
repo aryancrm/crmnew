@@ -186,7 +186,11 @@ export function DoctorMaster({
 
   async function review() {
     const done = await action.run(() => api(`/api/customers/${customer.id}/review`, { method: "POST" }));
-    if (done) await queries.invalidateQueries({ queryKey: ["customers"] });
+    if (done)
+      await Promise.all([
+        queries.invalidateQueries({ queryKey: ["customers"] }),
+        queries.invalidateQueries({ queryKey: ["orders", "dashboard"] }),
+      ]);
   }
 
   const pickMonth = (picked: string) => {
@@ -416,7 +420,7 @@ function Head({
     <header className={`${CARD} flex flex-col gap-3 p-3.5 md:flex-row md:items-start md:gap-5 md:p-5`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h1 className="text-[20px] leading-tight font-semibold tracking-tight text-slate-900 md:text-[26px]">{customer.name}</h1>
+          <h1 className="text-[20px] leading-tight font-semibold tracking-tight text-slate-900 md:text-[24px]">{customer.name}</h1>
           {customer.licenceNo && <span className={`${FLAG} ${FLAG_TONE.grey}`}>PRC {customer.licenceNo}</span>}
           {(customer.channel || customer.hq) && (
             <span className={`${FLAG} ${FLAG_TONE.grey}`} title="The channel and HQ he belongs to">

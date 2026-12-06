@@ -31,6 +31,7 @@ import { DeskBoard } from "./desk-board";
 import { DeskTable, deskSortOf, sortDeskCards } from "./desk-table";
 import { AGENCIES, NewLeadDialog, ROAD_BADGE, ROAD_TRACK, ROADS, SOURCES } from "./parts";
 import { count, PageState, timeLabel } from "../ui";
+import { waited } from "../orders/parts";
 import { EmptyState, NoResults } from "../no-results";
 
 const QUEUES: { key: LeadQueue; label: string; dot?: string }[] = [
@@ -196,7 +197,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">
             {pap
               ? head
                 ? "Guarantee letters"
@@ -445,8 +446,8 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                   </EmptyState>
                 ) : (
                   <EmptyState title="No patient with PAP now.">
-                    A patient paying by a guarantee letter goes to PAP: pick Guarantee letter on the enquiry, or Hand to PAP on a new
-                    order. They show here while PAP works them; the sale stays yours.
+                    A patient paying by a guarantee letter goes to PAP by itself: pick Guarantee letter on the enquiry, or Hand to PAP
+                    on a new order. They show here while PAP works them; the sale stays yours.
                   </EmptyState>
                 )
               ) : (
@@ -624,11 +625,9 @@ function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
                 .filter(Boolean)
                 .join(" · ")}
             >
-              {new Intl.DateTimeFormat("en-PH", {
-                hour: "numeric",
-                minute: "2-digit",
-                timeZone: "Asia/Manila",
-              }).format(new Date(card.firstContactAt))}
+              {/* How long ago, as the order cards say it ("29m", "2h", "3d"; Aryan, 6 Dec); the
+                  exact times stay in the tooltip. */}
+              {waited(card.firstContactAt) === "now" ? "just now" : `${waited(card.firstContactAt)} ago`}
             </span>
           </div>
         </div>
@@ -652,7 +651,7 @@ function LeadCardItem({ card, pap }: { card: LeadCard; pap: boolean }) {
             </span>
           )}
           <span
-            className="max-w-[140px] truncate text-[10px] font-semibold text-slate-600"
+            className="max-w-[220px] truncate text-[10px] font-semibold text-slate-600"
             title={`Came in through ${card.sourceLabel}`}
           >
             {card.sourceLabel}

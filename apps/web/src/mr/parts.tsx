@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
-import { Dialog } from "../ui";
+import { Dialog, HEAD_ACTIONS } from "../ui";
 
 export { FIELD } from "../org/dialogs";
 
@@ -153,11 +153,11 @@ export function MrHead({ title, sub, actions }: { title: string; sub?: ReactNode
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-2">
         <div className="min-w-0">
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">{title}</h1>
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">{title}</h1>
           {sub && <div className="mt-0.5 text-sm text-slate-500">{sub}</div>}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className={`flex flex-wrap items-center gap-2 ${HEAD_ACTIONS}`}>{actions}</div>}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemoInventory } from "../inventory/seed";
 import { seedDemo } from "../seed";
-import type { BookChoices, BookDoc, VendorDetail } from "../types";
+import type { BookChoices, BookDoc, BookList, VendorDetail } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -115,6 +115,69 @@ describe("making Purchases documents", () => {
     expect(paid).toMatchObject({ status: "partially_paid", balance: 190000 });
     vendorNow = await json<VendorDetail>(await get("naresh", `/api/books/vendors/${vendor.id}`));
     expect(vendorNow).toMatchObject({ payables: 190000, credits: 0 });
+  });
+
+  it("a draft order is changed and keeps its number, a sent one is not; the order says paid once its bills are; the done list holds it (7 Dec)", async () => {
+    const vendor = await json<{ id: number }>(await post("irene", "/api/books/vendors", { name: "Draft Check Pharma", currency: "PHP" }));
+    const choices = await json<BookChoices>(await get("irene", "/api/books-choices"));
+    const medicine = choices.medicines[0] as BookChoices["medicines"][number];
+    const warehouse = choices.warehouses[0] as BookChoices["warehouses"][number];
+    const head = { supplierId: vendor.id, date: choices.today, warehouseId: warehouse.id };
+    const draft = await json<{ id: number }>(
+      await post("irene", "/api/books/purchase_order/new", { ...head, issue: false, terms: "First words", lines: [{ medicineId: medicine.id, qty: 10, rate: 20 }] }),
+    );
+    let po = await json<BookDoc>(await get("irene", `/api/books/purchase_order/${draft.id}`));
+    expect(po).toMatchObject({ status: "draft", total: 20000 });
+    const number = po.number;
+    // Only who orders changes it.
+    expect((await post("fiona", `/api/books/purchase_order/${draft.id}/edit`, { ...head, issue: false, lines: [{ medicineId: medicine.id, qty: 1, rate: 1 }] })).status).toBe(403);
+    // Changed: the same order, the same number, the new lines and words; still a draft.
+    const edited = await json<{ id: number }>(
+      await post("irene", `/api/books/purchase_order/${draft.id}/edit`, {
+        ...head,
+        issue: false,
+        terms: "Advance only",
+        lines: [
+          { medicineId: medicine.id, qty: 15, rate: 20 },
+          { itemName: "Freight", account: "Freight Charges", qty: 1, rate: 100 },
+        ],
+      }),
+    );
+    expect(edited.id).toBe(draft.id);
+    po = await json<BookDoc>(await get("irene", `/api/books/purchase_order/${draft.id}`));
+    expect(po).toMatchObject({ number, status: "draft", total: 40000 });
+    expect(po.lines).toHaveLength(2);
+    expect(po.fields["Terms & Conditions"]).toBe("Advance only");
+    // Saved and sent from the same form: one line now, issued.
+    await json(await post("irene", `/api/books/purchase_order/${draft.id}/edit`, { ...head, issue: true, lines: [{ medicineId: medicine.id, qty: 15, rate: 20 }] }));
+    po = await json<BookDoc>(await get("irene", `/api/books/purchase_order/${draft.id}`));
+    expect(po).toMatchObject({ number, status: "issued", total: 30000 });
+    expect(po.lines).toHaveLength(1);
+    // Sent to the vendor: no longer changed.
+    expect((await post("irene", `/api/books/purchase_order/${draft.id}/edit`, { ...head, issue: false, lines: [{ medicineId: medicine.id, qty: 99, rate: 20 }] })).status).toBe(409);
+
+    // Its row says whether its bills are paid: none yet, to pay, part, in full.
+    const row = async (stage?: string) =>
+      (await json<BookList>(await get("irene", `/api/books/purchase_order?perPage=200${stage ? `&stage=${stage}` : ""}`))).rows.find((one) => one.id === draft.id);
+    expect((await row())?.paid ?? null).toBeNull();
+    expect(await row("done")).toBeUndefined();
+    const line = po.lines[0];
+    await json(await post("irene", `/api/books/purchase_order/${draft.id}/receive`, { date: choices.today, lines: [{ lineId: line?.id, qty: 15, batchNo: "dc-2031", expiresOn: "2031-01-31" }] }));
+    // All in, not billed: not done yet.
+    expect(await row("done")).toBeUndefined();
+    const bill = await json<{ id: number }>(
+      await post("irene", `/api/books/purchase_order/${draft.id}/bill`, { number: "DC-INV-1", date: choices.today, orderLines: [{ lineId: line?.id, qty: 15, rate: 20 }] }),
+    );
+    expect((await row())?.paid).toBe("none");
+    expect((await row("done"))?.paid).toBe("none");
+    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 10000, mode: "Bank Transfer", bills: [{ billId: bill.id, amount: 10000 }] }));
+    expect((await row())?.paid).toBe("partial");
+    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 20000, mode: "Bank Transfer", bills: [{ billId: bill.id, amount: 20000 }] }));
+    expect((await row("done"))?.paid).toBe("full");
+    // A draft is dropped without ever being sent.
+    const second = await json<{ id: number }>(await post("irene", "/api/books/purchase_order/new", { ...head, issue: false, lines: [{ medicineId: medicine.id, qty: 1, rate: 20 }] }));
+    await json(await post("irene", `/api/books/purchase_order/${second.id}/status`, { to: "cancelled" }));
+    expect(await json<BookDoc>(await get("irene", `/api/books/purchase_order/${second.id}`))).toMatchObject({ status: "cancelled" });
   });
 
   it("names only the chart's accounts: a typo is refused, a different spelling takes the chart's (27 Nov)", async () => {

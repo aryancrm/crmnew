@@ -29,10 +29,11 @@ import { lockDue } from "../scores/service";
 import { seedDemo } from "../seed";
 import { seedHospitalBoxes } from "../sellers/seed";
 import { closeLocalAsks } from "../tenders/fetch-now";
-import { seedBidding, seedFound } from "../tenders/seed";
+import { seedBidding, seedBiddingTeam, seedFound } from "../tenders/seed";
 import { seedDemoPast } from "../zoho/seed";
 import { seedOfficeStaff } from "../worklog/seed";
 import { runDataSteps } from "../db/data-steps";
+import { deskLettersToPap } from "../online/service";
 
 export type CompanyStart = {
   /** The first company (the server's own database): the environment's first Admin, the demo, the
@@ -78,6 +79,14 @@ const automate = (db: Database, start: CompanyStart) =>
     })
     .catch((error) => console.error("automations: couldn't run", error));
 
+// A guarantee-letter case goes to the PAP person by itself (Aryan, 6 Dec): the net under every way
+// one can land on the Online desk, and for the day a PAP person is seated after the cases came.
+const lettersToPap = (db: Database, start: CompanyStart) =>
+  db
+    .transaction((tx) => deskLettersToPap(tx))
+    .then((moved) => moved && sayer(start.label)(`guarantee letters: ${moved} case${moved === 1 ? "" : "s"} went from the Online desk to PAP by themselves`))
+    .catch((error) => console.error("guarantee letters: couldn't send them to PAP", error));
+
 /** Brings a company's database up to date and readies what it needs before it answers. */
 export async function readyCompany(db: Database, start: CompanyStart): Promise<void> {
   const say = sayer(start.label);
@@ -108,6 +117,7 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   await fillOrderSeats(db);
   await lockScores(db, start);
   await endOpenDays(db, start);
+  await lettersToPap(db, start);
   void automate(db, start);
 }
 
@@ -116,6 +126,7 @@ export function companyTick(db: Database, start: CompanyStart): void {
   projectOrg(db).catch((error) => console.error("org: couldn't bring the tree up to date", error));
   void lockScores(db, start);
   void endOpenDays(db, start);
+  void lettersToPap(db, start);
   void freshen(db, start);
   void automate(db, start);
 }
@@ -164,6 +175,7 @@ export async function seedDemoCompany(db: Database, password: string, say: (line
   if (await seedB2bTeam(db, password)) say("database: B2B Telesales' demo people made");
   if (await seedClidp(db, password)) say("database: CLIDP's demo made");
   if (await seedBidding(db, password)) say("database: Government Bidding's demo made");
+  if (await seedBiddingTeam(db, password)) say("database: Government Bidding's Aljean and Angel added");
   if (await seedFound(db)) say("database: the tender finder's demo notices made");
   if (await seedModernTrade(db, password)) say("database: Modern Trade's demo made");
   if (await seedOfficeStaff(db, password)) say("database: Digital Marketing's and IT's demo people made");

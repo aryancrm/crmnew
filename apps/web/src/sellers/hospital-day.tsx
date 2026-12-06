@@ -53,7 +53,7 @@ export function TodaysPulse() {
             })()}
             <span className="min-w-0 flex-1">
               <span className="block text-[10px] leading-tight font-medium break-words text-slate-900 sm:truncate sm:text-[11px]">{tile.label}</span>
-              <span className="mt-0.5 block text-base leading-tight font-medium tracking-tight break-words text-slate-900 tabular-nums sm:truncate sm:text-xl">{tile.value}</span>
+              <span className="mt-0.5 block text-base leading-tight font-medium tracking-tight break-words text-slate-900 tabular-nums sm:truncate sm:text-base">{tile.value}</span>
               <span className="mt-0.5 block text-[10px] leading-tight font-medium break-words text-slate-600 sm:mt-0 sm:truncate sm:text-[11px]" title={tile.sub}>
                 {tile.sub}
               </span>

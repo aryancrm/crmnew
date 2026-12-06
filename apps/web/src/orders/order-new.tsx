@@ -92,6 +92,7 @@ import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
+import { LESS } from "./money";
 
 /** The price a kind of customer usually gets. */
 
@@ -471,6 +472,9 @@ export function OrderNew({
     staleTime: 60_000,
   });
   const lastOrder = usual.data?.last ?? null;
+  // Their senior citizen's or PWD's ID from their last such order (4 Dec, the team's feedback: an
+  // existing client isn't asked for it every time): filled in again, and changed as any field.
+  const reliefOnFile = usual.data?.relief ?? null;
   // The company's working days and holidays: "Date needed" starts on the next delivery day.
   const calendar = useQuery({
     queryKey: ["work-calendar"],
@@ -508,6 +512,9 @@ export function OrderNew({
   const [stockReason, setStockReason] = useState("");
   const [invoiceFrom, setInvoiceFrom] = useState<InvoiceFrom>("2mg");
   const [doctor, setDoctor] = useState<{ id: number; name: string } | null>(null);
+  // A doctor not in the CRM yet is added right here (2 Dec: a referral needs its doctor, and a
+  // new doctor could not be named, so the order could not be placed).
+  const [addingDoctor, setAddingDoctor] = useState(false);
   // Where the doctor saw the patient, when he sits in more than one HQ (Aryan, 30 Nov: the HQ is the
   // base; the order counts for that HQ's person). Empty: the rule picks (yours when it is one of his,
   // else his own).
@@ -641,6 +648,16 @@ export function OrderNew({
   const ownArea = forRep ? forRep.area : (me?.area?.name ?? null);
   const ownHq = rule?.ownHq && ownArea ? hqName(ownArea, forRep ? forRep.name : (me?.name ?? null)) : null;
   const shownHq = ownHq ?? headquarter ?? rule?.hq ?? "";
+  // The doctor's HQ, when the order names a doctor (not on the Online desk's, which keeps its own):
+  // the one he sits in, or the one picked where he saw the patient.
+  const doctorHqList = doctor && me?.role !== "online" ? (doctorHqs.data?.hqs ?? []) : [];
+  const doctorHqPicked =
+    doctorHqList.length === 1 ? doctorHqList[0] : doctorHqList.find((one) => one.areaId === doctorAreaId);
+  const doctorHqShown = doctorHqPicked
+    ? `${doctorHqPicked.hq} · ${doctorHqPicked.holder ?? "vacant"} · the doctor's`
+    : doctorHqList.length > 1
+      ? "The doctor's: pick where he saw the patient"
+      : null;
   // A prescription Division's order (RX Business, MD Telesales) carries the prescription, or says why.
   const rxDivision = RX_DIVISIONS.includes(pickedDivision);
   /** Another Division (or type) picked: its own Sub-division and Headquarter, as the hub does. */
@@ -669,6 +686,18 @@ export function OrderNew({
       api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(findDoctor.trim())}`),
     enabled: !doctor && findDoctor.trim().length >= 1,
   });
+  // Whether this seller may add a doctor, and the kinds the add window knows.
+  const doctorBook = useQuery({
+    queryKey: ["customers", "doctors", "can-add"],
+    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor`),
+    enabled: !doctor,
+    staleTime: 5 * 60_000,
+  });
+  const canAddDoctor = Boolean(
+    doctorBook.data?.can.add && doctorBook.data.kinds.some((entry) => entry.key === "doctor"),
+  );
+  const noDoctorFound =
+    findDoctor.trim().length >= 2 && doctors.isFetched && !doctors.isFetching && (doctors.data?.rows.length ?? 0) === 0;
 
   // An order placed at a visit to a doctor names that doctor (Aryan, 23 Nov: the order is made
   // right there on the call): if the buyer is then changed to the doctor's patient, the doctor stays.
@@ -916,6 +945,15 @@ export function OrderNew({
     autoFilled.current = next;
     setFilledFrom(last && what.length ? { code: last.code, on: last.placedOn, what } : null);
   }, [picked?.id, usual.data, usual.isFetching]);
+
+  // A Senior / PWD order for someone whose ID is on an earlier order: it comes filled in (4 Dec, the
+  // team's feedback), the law's price on the lines as when Senior or PWD is pressed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the type and their ID are known
+  useEffect(() => {
+    if (fixId || management || !picked || orderType !== "senior_pwd" || relief || !reliefOnFile) return;
+    setRelief({ kind: reliefOnFile.kind, idNo: reliefOnFile.idNo, name: reliefOnFile.name || (picked.kind === "patient" ? picked.name : patientName) });
+    setLines((all) => all.map((line) => (line.free ? line : { ...line, lower: false, given: "", reason: "" })));
+  }, [orderType, picked?.id, reliefOnFile?.idNo]);
 
   // From a patient's page's "Hand to PAP" (?pap=1): the hand-over window opens by itself, the
   // patient filled in, once they are read (29 Nov; the card's button stays for a second try). Who
@@ -1312,7 +1350,12 @@ export function OrderNew({
     }
     // Management changing an order saves at once; the field confirms what goes (the hub's window).
     if (management) void place();
-    else setConfirming(true);
+    else {
+      // Fixing a sent-back order: the answer just written to Management is also why it goes on short
+      // (6 Dec, the walk: the same thing was asked twice); it can still be changed in the window.
+      if (fixId && shortLines.length > 0 && !stockReason.trim() && answer.trim()) setStockReason(answer.trim());
+      setConfirming(true);
+    }
   }
   async function place() {
     let id = 0;
@@ -1469,7 +1512,7 @@ export function OrderNew({
       {/* No back arrow beside the title (Aryan, 1 Dec): the menu and the browser go back. */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-ink">
             {sentBack
               ? `Fix order ${sentBack.code}`
               : changing
@@ -1607,7 +1650,8 @@ export function OrderNew({
                 <option key={rep.id} value={rep.id}>
                   {rep.name}
                   {rep.login ? ` · ${rep.login}` : ""}
-                  {rep.area ? ` · ${rep.area}` : ""}
+                  {/* Their HQ as the map names it, as the part's header does (never the Zoho-era "RX | TAFT"). */}
+                  {rep.area ? ` · ${hqName(rep.area, rep.name)}` : ""}
                   {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
                 </option>
               ))}
@@ -1711,7 +1755,14 @@ export function OrderNew({
             )}
             <label className="flex flex-col gap-1">
               <Label text="Headquarter" />
-              {ownHq ? (
+              {doctorHqShown ? (
+                // An order through a doctor counts for his HQ's person, whoever takes it (30 Nov):
+                // the box says so, as the server records it (4 Dec, the team's feedback: the box
+                // offered every place, or a blank to type in).
+                <div className={FIXED} title="The doctor's HQ: the order counts for its person.">
+                  {doctorHqShown}
+                </div>
+              ) : ownHq ? (
                 // The MedRep's own HQ: it follows where the head puts them (Headquarters).
                 <div className={FIXED} title={forRep ? "Their HQ: the order counts for it." : "Your HQ: the order counts for it."}>
                   {ownHq}
@@ -1726,6 +1777,13 @@ export function OrderNew({
                     </option>
                   ))}
                 </select>
+              ) : rxDivision ? (
+                // A prescription Division's HQ is a seat's, never typed (4 Dec, the team's feedback:
+                // "exclusive to the MedRep's area"): a lead picks whose order it is above and their
+                // HQ follows; a seat with none yet waits for its head to give it one.
+                <div className={`${FIXED} text-slate-500`}>
+                  {forWhom.data?.can ? "Pick whose order it is: their HQ follows" : "Your seat has no HQ yet"}
+                </div>
               ) : (
                 <input
                   value={shownHq}
@@ -2426,6 +2484,28 @@ export function OrderNew({
                   )}
               </div>
             )}
+            {!doctor && noDoctorFound && (
+              <span className="text-xs text-slate-500">No doctor named "{findDoctor.trim()}" in the CRM yet.</span>
+            )}
+            {/* A name typed is not a doctor named until one is pressed (4 Dec, the team's feedback: a
+                typed "Ma. Milagros D. Uy" still showed "Missing"): one doctor, one entry, by PRC. */}
+            {!doctor && findDoctor.trim() && !noDoctorFound && (doctors.data?.rows ?? []).length > 0 && (
+              <span className="text-xs font-medium text-amber-700">Press the doctor in the list, or add a new doctor.</span>
+            )}
+            {!doctor && canAddDoctor && (
+              <button
+                type="button"
+                onClick={() => setAddingDoctor(true)}
+                className={`inline-flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  noDoctorFound
+                    ? "bg-emerald-700 text-white shadow-2xs hover:bg-emerald-800"
+                    : "text-brand-dark ring-1 ring-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                {noDoctorFound ? `Add "${findDoctor.trim()}" as a new doctor` : "Add a new doctor"}
+              </button>
+            )}
             {action.at("doctorId") && (
               <span className="text-xs text-rose-700">{action.at("doctorId")}</span>
             )}
@@ -2546,10 +2626,14 @@ export function OrderNew({
                           choice.kind
                             ? {
                                 kind: choice.kind,
-                                idNo: relief?.idNo ?? "",
+                                idNo: relief?.idNo ?? (reliefOnFile?.kind === choice.kind ? reliefOnFile.idNo : ""),
                                 name:
                                   relief?.name ??
-                                  (picked.kind === "patient" ? picked.name : patientName),
+                                  (reliefOnFile?.kind === choice.kind && reliefOnFile.name
+                                    ? reliefOnFile.name
+                                    : picked.kind === "patient"
+                                      ? picked.name
+                                      : patientName),
                               }
                             : null,
                         );
@@ -2599,14 +2683,21 @@ export function OrderNew({
                 {action.at("relief.idNo") ?? action.at("relief")}
               </div>
             )}
+            {relief && !management && reliefOnFile && relief.kind === reliefOnFile.kind && relief.idNo === reliefOnFile.idNo && (
+              <span className="text-[11px] font-medium text-emerald-700">
+                Their ID number is from their order {reliefOnFile.from}: change it if they show another.
+              </span>
+            )}
             {relief && (
               <span className="text-[11px] text-slate-500">
                 {management
                   ? "As the MedRep placed it. "
                   : ""}
                 Every paid medicine at its patient price without VAT and 20% off, or its promo
-                without VAT when lower (never both). Attach a photo of their ID under Papers:
-                Management checks it.
+                without VAT when lower (never both).{" "}
+                {customer.data?.papers.some((paper) => paper.kind === "senior_id")
+                  ? "Their ID's photo is on their file: Management checks it."
+                  : "Attach a photo of their ID under Papers: Management checks it."}
               </span>
             )}
           </div>
@@ -3235,7 +3326,7 @@ export function OrderNew({
           {listTotal > total && (
             <div className="flex justify-between">
               <span className="text-slate-500">Lower price given</span>
-              <span className="tabular-nums">−{peso(listTotal - total)}</span>
+              <span className={`tabular-nums ${LESS}`}>−{peso(listTotal - total)}</span>
             </div>
           )}
           <div className="flex justify-between">
@@ -3493,6 +3584,24 @@ export function OrderNew({
           onClose={() => setAdding(false)}
           onSaved={(id) => setCustomerId(id)}
           onPick={(id) => setCustomerId(id)}
+        />
+      )}
+      {addingDoctor && doctorBook.data && (
+        <CustomerDialog
+          can={doctorBook.data.can}
+          kinds={doctorBook.data.kinds}
+          kind="doctor"
+          onlyKind
+          name={findDoctor.trim()}
+          onClose={() => setAddingDoctor(false)}
+          onSaved={(id, name) => {
+            setDoctor({ id, name });
+            setFindDoctor("");
+          }}
+          onPick={(id, name) => {
+            setDoctor({ id, name });
+            setFindDoctor("");
+          }}
         />
       )}
     </>

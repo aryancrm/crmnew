@@ -11,7 +11,7 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import type { Catalogue, CustomerFiles, SamplesOfPerson, TeamSamples } from "../types";
+import type { Catalogue, CustomerFiles, OrderDashboard, SamplesOfPerson, TeamSamples } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -66,7 +66,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "daniel", "sarla", "marco", "naresh"]) {
+  for (const name of ["ryan", "daniel", "sarla", "marco", "irene", "naresh"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -89,13 +89,13 @@ describe("samples and gifts", () => {
     // through an account (PLAN 35); the stock desk can't issue before.
     expect((await post("ryan", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
     expect((await post("naresh", `/api/samples/requests/${asked.id}/decide`, { approve: true })).status).toBe(403);
-    expect((await post("marco", `/api/samples/requests/${asked.id}/issue`)).status).toBe(409);
+    expect((await post("irene", `/api/samples/requests/${asked.id}/issue`)).status).toBe(409);
     expect((await post("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: false })).status).toBe(400);
     await ok("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: true });
     // Issued from the shelf: the pieces leave the company's stock.
     const before = await onShelf();
     expect((await post("ryan", `/api/samples/requests/${asked.id}/issue`)).status).toBe(403);
-    await ok("marco", `/api/samples/requests/${asked.id}/issue`);
+    await ok("irene", `/api/samples/requests/${asked.id}/issue`);
     expect(await onShelf()).toBe(before - 30);
     // In the books: their cost from Inventory Asset onto the samples expense, balanced.
     const posted = await rows<{ account: string; debit: number; credit: number }>(
@@ -151,12 +151,72 @@ describe("samples and gifts", () => {
     await db.execute(sql`update medicine set no_samples = false where id = ${medicine}`);
 
     // The stock desk can send with no request; the data still agrees with itself.
-    const sent = (await ok("marco", "/api/samples/send", { personId: ryanId, kind: "gifts", lines: [{ medicineId: medicine, qty: 3 }] })) as { code: string };
+    const sent = (await ok("irene", "/api/samples/send", { personId: ryanId, kind: "gifts", lines: [{ medicineId: medicine, qty: 3 }] })) as { code: string };
     expect(sent.code).toMatch(/^SRQ-/);
     const checks = await runChecks(db);
     expect(checks.checks.filter((one) => !one.ok).map((one) => one.key)).toEqual(
       (await runChecks(db)).checks.filter((one) => !one.ok).map((one) => one.key),
     );
     expect(checks.checks.find((one) => one.key.includes("shelf"))?.ok ?? true).toBe(true);
+  });
+
+  it("a send with no request goes out in one step, leaves nothing behind when refused, and keeps what placed orders hold (7 Dec)", async () => {
+    const requests = async () => (await rows<{ n: number }>(db, sql`select count(*)::int as n from sample_request`))[0]?.n ?? 0;
+    // The stock desk's page offers the send: who it may go to, and out of which warehouse; a lead's doesn't.
+    const desk = await read<TeamSamples>("irene", "/api/samples/team");
+    expect(desk.can.send).toBe(true);
+    expect(desk.sendTo.some((one) => one.id === ryanId)).toBe(true);
+    expect(desk.warehouses.length).toBeGreaterThan(0);
+    expect((await read<TeamSamples>("daniel", "/api/samples/team")).can.send).toBe(false);
+    // One step: it is on the way at once and the pieces have left the shelf.
+    const shelf = await onShelf();
+    const before = await requests();
+    const sent = (await ok("irene", "/api/samples/send", { personId: ryanId, kind: "samples", lines: [{ medicineId: medicine, qty: 2 }], note: "Launch" })) as { id: number };
+    expect((await rows<{ status: string }>(db, sql`select status from sample_request where id = ${sent.id}`))[0]?.status).toBe("issued");
+    expect(await onShelf()).toBe(shelf - 2);
+    expect(await requests()).toBe(before + 1);
+    // Pieces on a placed order not packed yet are sold: a sample never takes them, and a refused
+    // send leaves no request behind.
+    const customer = (await ok("sarla", "/api/customers", { kind: "hospital", name: "Promise Check Hospital", city: "Pasay" })) as { id: number };
+    const sold = (await read<Catalogue>("sarla", "/api/inventory/medicines")).rows.find((row) => row.prices.hospital !== undefined && row.total >= 10);
+    const order = (await ok("ryan", "/api/orders", { customerId: customer.id, items: [{ medicineId: sold?.id, qty: 2, priceKind: "hospital" }] })) as { id: number };
+    // The order now holds more than the shelf has: nothing of it is free to give.
+    await db.execute(sql`update order_item set qty = ${(sold?.total ?? 0) + 5} where order_id = ${order.id}`);
+    const refused = await post("irene", "/api/samples/send", { personId: ryanId, kind: "gifts", lines: [{ medicineId: sold?.id, qty: 1 }], note: "Launch" });
+    expect(refused.status, await refused.clone().text()).toBe(409);
+    expect(await refused.text()).toContain("free to give");
+    expect(await requests()).toBe(before + 1);
+    // With the order's two pieces only, the rest is free again.
+    await db.execute(sql`update order_item set qty = 2 where order_id = ${order.id}`);
+    await ok("irene", "/api/samples/send", { personId: ryanId, kind: "gifts", lines: [{ medicineId: sold?.id, qty: 1 }], note: "Launch" });
+    expect(await requests()).toBe(before + 2);
+  });
+
+  it("a request waiting for the lead counts on the lead's and Management's menu until it is decided (7 Dec)", async () => {
+    const waiting = async (who: string) => (await read<OrderDashboard>(who, "/api/orders/dashboard")).attention.samplesToDecide;
+    const [lead, management] = [await waiting("daniel"), await waiting("sarla")];
+    const asked = (await ok("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 1 }] })) as { id: number };
+    expect(await waiting("daniel")).toBe(lead + 1);
+    expect(await waiting("sarla")).toBe(management + 1);
+    // The stock desk decides nothing: its count is what is approved and waits to go out.
+    expect(await waiting("irene")).toBe(0);
+    const toIssue = (await read<OrderDashboard>("irene", "/api/orders/dashboard")).attention.samplesToIssue;
+    await ok("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: true });
+    expect(await waiting("daniel")).toBe(lead);
+    expect(await waiting("sarla")).toBe(management);
+    expect((await read<OrderDashboard>("irene", "/api/orders/dashboard")).attention.samplesToIssue).toBe(toIssue + 1);
+  });
+
+  it("Dispatch has no part in samples: it can't issue, send or open the page, and counts nothing (7 Dec)", async () => {
+    const asked = (await ok("ryan", "/api/samples/requests", { kind: "samples", lines: [{ medicineId: medicine, qty: 1 }] })) as { id: number };
+    await ok("daniel", `/api/samples/requests/${asked.id}/decide`, { approve: true });
+    expect((await post("marco", `/api/samples/requests/${asked.id}/issue`)).status).toBe(403);
+    expect((await post("marco", "/api/samples/send", { personId: ryanId, kind: "gifts", lines: [{ medicineId: medicine, qty: 1 }], note: "Launch" })).status).toBe(403);
+    expect((await app.request("/api/samples/team", { headers: { cookie: cookies.marco as string } })).status).toBe(403);
+    const dispatch = (await read<OrderDashboard>("marco", "/api/orders/dashboard")).attention;
+    expect([dispatch.samplesToIssue, dispatch.samplesToDecide]).toEqual([0, 0]);
+    // Inventory's count has it, and Inventory sends it.
+    expect((await read<OrderDashboard>("irene", "/api/orders/dashboard")).attention.samplesToIssue).toBeGreaterThan(0);
+    await ok("irene", `/api/samples/requests/${asked.id}/issue`);
   });
 });

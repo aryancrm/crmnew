@@ -534,6 +534,16 @@ export async function receiveReturn(
           by: me.id,
         });
       }
+      if (outcome === "damaged") {
+        // Written off, not back on the shelf: still the batch it left from, so a batch trace counts
+        // these pieces as no longer with the customer (6 Dec). No stock moves.
+        const [pick] = await rows<{ batchId: number }>(
+          tx,
+          sql`select batch_id::int as "batchId" from order_pick
+            where order_item_id = ${line.orderItemId} order by active desc, qty desc, id limit 1`,
+        );
+        batchId = pick?.batchId ?? null;
+      }
       if (outcome !== "missing") credit += line.qty * line.unitPrice;
       said.push(
         `${line.medicine} × ${line.qty} ${outcome === "restocked" ? "back on the shelf" : outcome === "damaged" ? "damaged, written off" : "not received"}`,
@@ -625,7 +635,10 @@ function labelled(me: Me, row: Row): ReturnRow {
     statusLabel:
       row.status === "received" && row.goods === "not_shipped"
         ? "Order cancelled: Finance gives back what was paid"
-        : RETURN_STATUS_LABEL[row.status],
+        : // Refused after Dispatch checked the goods: it was approved, only the credit was not (6 Dec).
+          row.status === "rejected" && row.receivedAt
+          ? "Goods checked: not credited"
+          : RETURN_STATUS_LABEL[row.status],
     goodsLabel: RETURN_GOODS_LABEL[row.goods],
     reasonLabel: RETURN_REASON_LABEL[row.reason],
     can: {

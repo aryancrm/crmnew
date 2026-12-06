@@ -85,6 +85,7 @@ import { ocrRoutes } from "./ocr/routes";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
+import { inBiddingTeam } from "./tenders/service";
 import { rxRoutes } from "./rx/routes";
 import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
@@ -281,6 +282,10 @@ export function createApp(db: Database, options: AppOptions) {
     c.json(await portalDepartment(db, c.req.param("key"))),
   );
 
+  /** A department only one team of its roles opens (Bidding: the Government Bidding team). */
+  const teamLetsIn = async (key: WorkspaceKey, personId: number) =>
+    workspaceByKey(key)?.team !== "bidding" || inBiddingTeam(db, personId);
+
   /** This browser is one of theirs from now on (auth/guard.ts). */
   const rememberDevice = (c: Context<Env>, who: { id: number; passwordHash: string }) =>
     setCookie(c, deviceCookie(who.id), deviceMark(who), {
@@ -449,8 +454,9 @@ export function createApp(db: Database, options: AppOptions) {
       // Another account added beside the one in use (the avatar menu's Add another account) opens in
       // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
       // page was refused as "no access to CEO" (1 Dec).
-      const workspace = input.add && input.workspace && !workspaceAllows(input.workspace, role) ? own?.key : input.workspace;
-      if (workspace && !workspaceAllows(workspace, role))
+      const opens = async (key: WorkspaceKey) => workspaceAllows(key, role) && (await teamLetsIn(key, found.id));
+      const workspace = input.add && input.workspace && !(await opens(input.workspace)) ? own?.key : input.workspace;
+      if (workspace && !(await opens(workspace)))
         throw new Refusal(
           403,
           "wrong_department",
@@ -554,7 +560,11 @@ export function createApp(db: Database, options: AppOptions) {
     const [found] = await db.select().from(person).where(eq(person.id, waiting.personId)).limit(1);
     const workspace = waiting.workspace as WorkspaceKey | null;
     // A new password or another role since the password step: start again.
-    if (!found || found.passwordHash !== waiting.passwordHash || (workspace && !workspaceAllows(workspace, found.role as Role)))
+    if (
+      !found ||
+      found.passwordHash !== waiting.passwordHash ||
+      (workspace && !(workspaceAllows(workspace, found.role as Role) && (await teamLetsIn(workspace, found.id))))
+    )
       throw new Refusal(401, "sign_in_again", "Your account changed meanwhile. Sign in again.");
     return letIn(c, found, workspace, input.add ?? false);
   });

@@ -53,7 +53,12 @@ const linesDot = (what: string) => sql`(select case when coalesce(sum((l.qty_don
     from book_line l where l.doc_id = d.id)`;
 const salesDots = sql`case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'invoiced_status'`, linesDot("invoiced"))} end as invoiced,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'paid_status'`, sql`(select case when count(*) = 0 then 'none' when sum(i.balance) = 0 then 'full'
-        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'invoice' and i.status <> 'void' where k.to_doc = d.id)`)} end as paid,
+        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'invoice' and i.status <> 'void' where k.to_doc = d.id)`)}
+      -- A purchase order's bills (the goods' and any extra cost's): all paid, part, none (7 Dec: an
+      -- order with every bill paid still read "Billed").
+      when d.kind = 'purchase_order' then (select case when count(*) = 0 then null when sum(i.balance) = 0 then 'full'
+        when sum(i.balance) < sum(i.total) then 'partial' else 'none' end from book_link k join book_doc i on i.id = k.from_doc and i.kind = 'bill' and i.status not in ('void', 'draft') where k.to_doc = d.id)
+      end as paid,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'packed_status'`, linesDot("packed"))} end as packed,
     case when d.kind = 'sales_order' then ${dotOf(sql`d.fields->>'shipped_status'`, sql`'none'`)} end as shipped,
     case when d.kind = 'sales_order' then coalesce(d.fields->>'Delivery Method', d.fields->>'delivery_method') end as "deliveryMethod",
@@ -68,6 +73,7 @@ const salesDots = sql`case when d.kind = 'sales_order' then ${dotOf(sql`d.fields
       when d.kind in ('expense', 'recurring_expense', 'recurring_bill') then jsonb_build_object(
         'account', (select case when count(distinct l.account) > 1 then 'Itemized' else max(l.account) end from book_line l where l.doc_id = d.id),
         'paidThrough', d.fields->>'Paid Through', 'customer', d.fields->>'Customer Name', 'by', d.fields->>'user_name', 'report', d.fields->>'report_number',
+        'voucher', d.fields->>'CF.Voucher', 'orNumber', d.fields->>'CF.OR Number',
         'frequency', d.fields->>'Recurrence Frequency', 'every', d.fields->>'Repeat Every', 'last', d.fields->>'Last Sent Date')
       when d.kind = 'journal' then jsonb_build_object('notes', d.notes, 'by', d.fields->>'Journal Created By', 'type', d.fields->>'Journal Type')
       when d.kind in ('transfer_fund', 'deposit') then jsonb_build_object('from', d.fields->>'From Account', 'to', d.fields->>'To Account', 'type', d.fields->>'Transaction Type', 'description', d.notes)
@@ -154,7 +160,15 @@ export async function bookList(
         : kind === "purchase_order" && asked.stage === "to_bill"
           ? sql`r.status not in ('draft', 'cancelled', 'void') and r.date::date >= ${today}::date - 365 and exists (select 1 from book_line l where l.doc_id = r.id
               and coalesce((l.qty_done->>'received')::numeric, 0) > coalesce((l.qty_done->>'billed')::numeric, 0))`
-          : sql`true`,
+          : kind === "purchase_order" && asked.stage === "done"
+            ? // All of it came and every piece is billed: the order's work is over (7 Dec: such an
+              // order was in no tab but All).
+              sql`r.status not in ('draft', 'cancelled', 'closed', 'void')
+                and exists (select 1 from book_line l where l.doc_id = r.id and coalesce((l.qty_done->>'received')::numeric, 0) > 0)
+                and not exists (select 1 from book_line l where l.doc_id = r.id
+                  and (coalesce(l.qty, 0) - coalesce((l.qty_done->>'cancelled')::numeric, 0) - coalesce((l.qty_done->>'received')::numeric, 0) > 0
+                    or coalesce((l.qty_done->>'received')::numeric, 0) > coalesce((l.qty_done->>'billed')::numeric, 0)))`
+            : sql`true`,
     ],
     sql` and `,
   );
@@ -209,10 +223,13 @@ export async function bookDoc(db: Database, me: Me, kind: BookKind, id: number):
   mayRead(me, kind);
   const today = todayManila();
   if (id < 0) return crmDoc(db, kind, -id, today);
-  const [row] = await rows<BookRow & { kind: BookKind; fxRate: number; subTotal: number | null; withheld: number; paymentTerms: string | null; notes: string | null; fields: Record<string, unknown>; fromZoho: boolean; zohoCreated: string | null; supplierId: number | null }>(
+  const [row] = await rows<BookRow & { kind: BookKind; fxRate: number; subTotal: number | null; withheld: number; paymentTerms: string | null; notes: string | null; fields: Record<string, unknown>; fromZoho: boolean; zohoCreated: string | null; supplierId: number | null; voidReason: string | null; voidedBy: string | null; voidedOn: string | null }>(
     db,
     sql`select r.*, d.kind, d.fx_rate::float8 as "fxRate", d.sub_total::bigint::float8 as "subTotal", coalesce(d.withheld, 0)::bigint::float8 as withheld, d.payment_terms as "paymentTerms", d.notes, d.fields,
-        d.zoho_id is not null as "fromZoho", to_char(d.zoho_created at time zone 'Asia/Manila', 'YYYY-MM-DD HH24:MI') as "zohoCreated", d.supplier_id::int as "supplierId"
+        d.zoho_id is not null as "fromZoho", to_char(d.zoho_created at time zone 'Asia/Manila', 'YYYY-MM-DD HH24:MI') as "zohoCreated", d.supplier_id::int as "supplierId",
+        -- Why it was voided, by whom and when: asked for at the void, so it is shown (6 Dec: kept, never read).
+        d.void_reason as "voidReason", (select p.name from person p where p.id = d.voided_by) as "voidedBy",
+        to_char(d.voided_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "voidedOn"
       from (${rowSelect(today)} where d.id = ${id} and d.kind = ${kind}) r join book_doc d on d.id = r.id`,
   );
   if (!row) throw new Refusal(404, "not_found", "That document is not in the books.");

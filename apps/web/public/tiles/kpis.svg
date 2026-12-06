@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="gs" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<radialGradient id="tr" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ff7a7a"/><stop offset="1" stop-color="#d11f2f"/></radialGradient>
+<linearGradient id="dt" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#1b5fd1"/></linearGradient></defs><ellipse cx="30" cy="58" rx="20" ry="3" fill="url(#gs)"/>
+<circle cx="30" cy="35" r="21" fill="#9b1622"/>
+<circle cx="29" cy="33" r="21" fill="url(#tr)"/>
+<circle cx="29" cy="33" r="15" fill="#fff"/>
+<circle cx="29" cy="33" r="10" fill="url(#tr)"/>
+<circle cx="29" cy="33" r="5" fill="#fff"/>
+<circle cx="29" cy="33" r="2.4" fill="#d11f2f"/>
+<path d="M30 32L52 12" stroke="#374151" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M48 9L56 7L54 15L50 14Z" fill="url(#dt)"/>
+<ellipse cx="20" cy="22" rx="5" ry="2.4" fill="#fff" opacity=".45" transform="rotate(-35 20 22)"/></svg>

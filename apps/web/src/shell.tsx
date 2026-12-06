@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { PageProblem } from "./page-problem";
 import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
@@ -56,6 +57,8 @@ import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
 import { allItems, type Badge, folderOpen, hasPortal, inPortal, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { LEDGER_ROLES } from "./books/kinds";
+import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
 import { Dialog } from "./ui";
@@ -348,7 +351,7 @@ export function Shell() {
         <aside
           aria-label={`${space.label} menu`}
           // Folded, it narrows to a rail of icons; the width slides between the two (Aryan, 24 Nov).
-          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-60"}`}
+          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-[260px]"}`}
         >
           {menu(undefined, wide && folded)}
         </aside>
@@ -381,6 +384,7 @@ export function Shell() {
           <div className="ml-auto flex w-full min-w-0 max-w-xl justify-end">
             <SearchBox />
           </div>
+          {LEDGER_ROLES.includes(me.data.role) && !location.pathname.startsWith("/books") && <QuickCreate />}
           {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
               outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
           {wide && me.data.role !== "ceo" && <MyDayButton />}
@@ -409,7 +413,11 @@ export function Shell() {
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
           {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
-          {namesRead ? <Outlet /> : null}
+          {namesRead ? (
+            <PageProblem at={location.pathname + location.search}>
+              <Outlet />
+            </PageProblem>
+          ) : null}
           <UndoConfirmBar />
           <Toasts />
         </main>
@@ -553,6 +561,8 @@ const OWN_BACK = [
   // 19 Nov, "Messages is cut off at the top on every screen").
   /^\/messages$/,
   /^\/company$/,
+  // My territory / the Territory Map: no ‹ above the map (Aryan, 2 Dec).
+  /^\/places$/,
   // My day: its own title, no trail above it (Aryan, 27 Nov).
   /^\/field$/,
   // The portal's Home is a home: no way back above it (4 Dec 2026).
@@ -1575,7 +1585,7 @@ export function AccountPage() {
   if (!me) return null;
   return (
     <div className="mx-auto max-w-md">
-      <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">Account</h1>
+      <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">Account</h1>
       <AccountPanel page me={me} role={roleWords(me)} onDone={() => undefined} />
     </div>
   );

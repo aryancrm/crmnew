@@ -442,6 +442,12 @@ export function LeadForm({
           </fieldset>
         )}
         <Err message={at("road") ?? at("agency")} />
+        {/* Nobody hands it over (PLAN 373): said here, where the road is picked (7 Dec). */}
+        {!pap && !lockRoad && value.road === "gl" && (
+          <p className="text-[11px] text-slate-500">
+            A guarantee-letter case goes to the PAP person by itself, as soon as it is saved. It stays on your list to read.
+          </p>
+        )}
         {lockRoad ? (
           <p className="flex items-center gap-2 text-xs text-slate-600">
             <Lock aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" />

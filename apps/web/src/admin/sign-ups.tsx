@@ -5,7 +5,6 @@ import type { OrgTree, OrgUnit, Role, SignUpList, SignUpRow, SignUpSent } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, MailCheck, MailX, TriangleAlert } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
@@ -67,13 +66,10 @@ export function AdminSignUps() {
         <Notice
           icon={MailX}
           title="No mailbox is connected, so emails can't be sent."
-          actions={
-            <Link to="/channels" className="inline-flex min-h-11 items-center font-semibold text-brand-dark hover:underline">
-              Connect a mailbox
-            </Link>
-          }
         >
-          You can still accept, and pass the link on yourself.
+          {/* Connecting a mailbox is the Admin's (the server refuses anyone else), and this page is
+              HR's: say who does it, with no link that would only refuse. */}
+          You can still accept, and pass the link on yourself. The Admin connects a mailbox in the Admin panel, under Online pages &amp; mail.
         </Notice>
       )}
       <Tabs

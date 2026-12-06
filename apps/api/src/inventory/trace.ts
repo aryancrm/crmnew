@@ -47,12 +47,17 @@ export async function traceBatch(db: Database, me: Me, asked: { batch?: string |
       db,
       sql`select c.id::int as "customerId", c.name, c.kind, c.phone, coalesce(o.delivery_address, c.address) as address, c.city,
           string_agg(distinct o.code, ', ') as orders, sum(-m.qty)::int as pieces,
-          to_char(min((m.at at time zone 'Asia/Manila')::date), 'YYYY-MM-DD') as first, to_char(max((m.at at time zone 'Asia/Manila')::date), 'YYYY-MM-DD') as last,
+          to_char(min((m.at at time zone 'Asia/Manila')::date) filter (where m.kind = 'deliver'), 'YYYY-MM-DD') as first,
+          to_char(max((m.at at time zone 'Asia/Manila')::date) filter (where m.kind = 'deliver'), 'YYYY-MM-DD') as last,
           coalesce((select sum(l.qty) from sales_return_line l join sales_return r on r.id = l.return_id
-            where l.batch_id in (${ids}) and r.order_id = any(array_agg(o.id)) and l.outcome = 'restocked'), 0)::int as returned
+            where l.batch_id in (${ids}) and r.order_id = any(array_agg(o.id)) and l.outcome in ('restocked', 'damaged')), 0)::int as returned
         from stock_move m join sales_order o on o.code = m.ref join customer c on c.id = o.customer_id
-        where m.batch_id in (${ids}) and m.kind = 'deliver'
+        -- Packed for the order, less what was unpacked again (a parcel that came back undelivered goes
+        -- back on the shelf under the order's own number): a customer nothing reached is not listed
+        -- (6 Dec: an unpacked parcel still showed its patient with every piece).
+        where m.batch_id in (${ids}) and m.kind in ('deliver', 'return')
         group by c.id, c.name, c.kind, c.phone, coalesce(o.delivery_address, c.address), c.city
+        having sum(-m.qty) > 0
         order by pieces desc`,
     ),
   ]);

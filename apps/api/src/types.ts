@@ -789,7 +789,7 @@ export type MyArea = {
 export type MoveRow = {
   id: number;
   at: string;
-  kind: "receive" | "move_out" | "move_in" | "count" | "deliver" | "return";
+  kind: "receive" | "move_out" | "move_in" | "count" | "deliver" | "return" | "sample_out";
   medicineId: number;
   medicine: string;
   unit: string | null;
@@ -1034,6 +1034,8 @@ export type OrderCard = OrderRow & {
   paymentDays: number | null;
   /** Agreed to be paid by this day (in place of a number of days). */
   payBy: string | null;
+  /** Still owed on its open invoice (centavos); null while it has none. */
+  leftOnInvoice: number | null;
   /** When it was placed (or placed again). */
   submittedAt: string;
   /** When it reached the step it is at now: its waiting time at this desk counts from here. */
@@ -1217,6 +1219,10 @@ export type OrderDashboard = {
     sentBack: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
+    /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
+    samplesToIssue: number;
+    /** Sample and gift requests waiting for this lead's (or Management's) answer. */
+    samplesToDecide: number;
     toConfirm: number;
     toInvoice: number;
     refunds: number;
@@ -1394,6 +1400,8 @@ export type OrderUsual = {
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
    *  PCSO"); his own plain order starts on cash on delivery, not on those terms (29 Nov). null otherwise. */
   letter: string | null;
+  /** Their senior citizen's or PWD's ID from their last such order (its code in `from`), or null. */
+  relief: { kind: "senior" | "pwd"; idNo: string; name: string; from: string } | null;
 };
 
 /** A sent-back order fixed by its MedRep: the whole order again, and their answer to Management. */
@@ -1913,6 +1921,7 @@ export type PaymentRow = {
   payer?: "customer" | "agency";
   /** Why it was deducted, when it is a deduction. */
   deductionKind?: DeductionKind | "retention" | null;
+  paymentGroupId?: string | null;
   active: boolean;
   removedReason: string | null;
 };
@@ -2662,6 +2671,9 @@ export type LeadCase = {
     /** Who the case came to PAP from (an Online agent, a MedRep) and the channel the sale counts in.
      *  `desk`: they are on the Online desk (else a MedRep), so the case names them so (29 Nov, R6). */
     cameFrom: { id: number; name: string; channel: string | null; desk?: boolean } | null;
+    /** A PAP case the Online desk handed over (with an agent of its own or none): not a guarantee
+     *  letter after all, it goes back to the desk (6 Dec). */
+    fromDesk: boolean;
     /** The doctor who sent the patient (a guarantee letter an Rx CHC handed over): the order names them. */
     doctor: string | null;
     state: "open" | "lost";
@@ -2733,6 +2745,12 @@ export type LeadCase = {
   buyers: { key: BuyerBusiness; label: string; price: string }[];
   can: {
     work: boolean;
+    /** May fill the guarantee letter's boxes (the application, the letter, its check): the PAP
+     *  person on her case; the desk only in a company with nobody on PAP. */
+    gl: boolean;
+    /** The PAP person this guarantee-letter case is going to by itself, while it is still on the
+     *  desk (a few minutes at most); null otherwise. Nobody hands it over (Aryan, 6 Dec). */
+    toPap: string | null;
     placeOrder: boolean;
     placeWhy: string | null;
     deliver: boolean;
@@ -7896,6 +7914,10 @@ export type FoundTender = {
   docsStatus: string | null;
   /** Its page was read (always, on PhilGEPS): with no molecule of ours it is "none of ours", else "not read yet". */
   read: boolean;
+  /** Bought as one package or lot: no opportunity of ours (Filtered leaves it out; General shows it, LOT). */
+  lot: boolean;
+  /** Once its papers are read: our molecules with no complete line, and why (no ABC, no Qty, named by the notice only). */
+  toCheck: { product: string; why: string }[];
 };
 
 /** The bidding system's document chips: all, with papers, pick-up only, none yet. */
@@ -7904,7 +7926,7 @@ export type FoundDocs = "all" | "with" | "pickup" | "none";
 export type FoundSort = "latest" | "oldest" | "closing" | "budget";
 
 /** opportunities: every tender found that is ours, any state: asking for one of our medicines, or on PS-PhilGEPS's Bid Match. */
-export type FoundView = "opportunities" | "screened" | "tenders" | "all";
+export type FoundView = "opportunities" | "general" | "screened" | "tenders" | "all";
 
 /** One run of the robot, as it reported it. */
 export type FindRun = { id: number; source: "philgeps" | "ps"; trigger: string | null; status: "success" | "failed"; summary: string | null; found: number; matched: number; fresh: number; at: string };
@@ -7923,7 +7945,7 @@ export type FoundList = {
   docCounts: Record<FoundDocs, number>;
   /** The summary cards over what is listed: how many, of how many of ours (medicines left out excluded);
    *  our medicines asked for, of how many in the tab; the budgets' total (centavos); papers and of how many tenders. */
-  stats: { listed: number; ours: number; products: number; productsAll: number; abc: number; files: number; withFiles: number };
+  stats: { listed: number; ours: number; products: number; productsAll: number; abc: number; files: number; withFiles: number; toScreen: number; newToday: number };
   /** Our medicines in the tab, most asked for first (Our product, Exclude products), and the types present. */
   products: { name: string; n: number }[];
   types: { code: string; n: number }[];
@@ -8307,6 +8329,10 @@ export type BookDoc = BookRow & {
   fields: Record<string, unknown>;
   fromZoho: boolean;
   zohoCreated: string | null;
+  /** A voided one: why, by whom and on which day. */
+  voidReason?: string | null;
+  voidedBy?: string | null;
+  voidedOn?: string | null;
   vendor: { id: number; name: string; company: string | null; email: string | null; phone: string | null; address: string | null; country: string | null } | null;
   /** Files on it (Zoho's, and any added here). */
   files?: { id: number; name: string; mime: string; size: number; uploadedBy: string | null; uploadedOn: string | null }[];
@@ -8343,6 +8369,8 @@ export type PurchaseBoard = {
   bills: { open: number; owed: number; overdue: number; overdueAmount: number; dueThisWeek: number };
   /** Vendor credits and payments not put on a bill yet. */
   unusedCredits: number;
+  /** The part of it that is advances: payments made with money not put on a bill yet. */
+  unusedAdvances: number;
   buyMore: {
     id: number;
     name: string;
@@ -8363,7 +8391,10 @@ export type PurchaseBoard = {
     lastCurrency: string | null;
     lastOn: string | null;
   }[];
-  recent: { id: number; kind: BookKind; number: string; party: string | null; date: string; total: number; currency: string; status: string; fromZoho: boolean }[];
+  recent: {
+    id: number; kind: BookKind; number: string; party: string | null; date: string; total: number; currency: string; status: string; fromZoho: boolean;
+    balance: number; dueDate: string | null; overdueDays: number | null; received: DoneState | null; billed: DoneState | null; paid: DoneState | null;
+  }[];
 };
 export type PurchaseOrderExtra = {
   batches: { receiveId: number; receive: string; date: string; lineId: number | null; batchNo: string | null; expiresOn: string | null; qty: number; warehouse: string | null; orderCost: number; costNow: number | null }[];
@@ -8378,7 +8409,7 @@ export type VendorItems = {
 
 export type BookChoices = {
   today: string;
-  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
+  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
   warehouses: { id: number; name: string }[];
   medicines: { id: number; name: string; sku: string | null; unit: string | null }[];
   accounts: string[];
@@ -8490,9 +8521,9 @@ export type CashFlow = {
 export type VatSummary = {
   from: string;
   to: string;
-  /** Output VAT on sales, input VAT on bills and expenses, other Tax Payable moves, tax withheld from us (2307). */
-  months: { month: string; output: number; input: number; other: number; withheld: number; net: number }[];
-  totals: { output: number; input: number; other: number; withheld: number; net: number };
+  /** Output VAT on sales, input VAT on bills and expenses, other Tax Payable moves, CWT withheld from us (2307), supplier EWT withheld by us (1601-EQ). */
+  months: { month: string; output: number; input: number; other: number; withheld: number; supplierEwt: number; net: number }[];
+  totals: { output: number; input: number; other: number; withheld: number; supplierEwt: number; net: number };
 };
 export type PayablesAging = {
   today: string;
@@ -8570,6 +8601,10 @@ export type TeamSamples = {
   counts: { personId: number; person: string; kind: SampleKind; medicine: string; difference: number; reason: string | null; at: string }[];
   doctors: { customerId: number; doctor: string; personId: number; person: string; medicines: string; pieces: number; visits: number }[];
   can: { send: boolean };
+  /** For the stock desk and Dispatch (who send with no request): the field people to send to and
+   *  the warehouses to send out of, the default one first. Empty for everyone else. */
+  sendTo: { id: number; name: string }[];
+  warehouses: { id: number; name: string }[];
 };
 /** Every file about a customer (ERP phase 4): where it came from, what it is, where it opens. */
 export type CustomerFiles = {
@@ -8637,7 +8672,7 @@ export type LedgerChoices = {
   taxes: { id: number; name: string; pct: number; kind: "vat" | "withholding" | "other" }[];
   options: Record<string, string[]>;
   people: { id: number; name: string }[];
-  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null }[];
+  vendors: { id: number; name: string; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
   next: { expense: string; journal: string; transfer: string; deposit: string; creditNote: string; refund: string };
   locks: { module: LockModule; lockDate: string }[];
 };
@@ -8696,7 +8731,7 @@ export type TransferInput = { date: string; from: string; to: string; amount: nu
 export type DepositInput = { date: string; to: string; from: string; amount: number; reference?: string | null; notes?: string | null; payer?: string | null };
 
 export type CreditNoteLineInput = { medicineId?: number | null; itemName?: string | null; account?: string | null; description?: string | null; qty: number; rate: number; taxId?: number | null };
-export type CreditNoteInput = { customerId: number; date: string; reference?: string | null; reason: string; notes?: string | null; lines: CreditNoteLineInput[] };
+export type CreditNoteInput = { customerId: number; date: string; reference?: string | null; reason: string; notes?: string | null; taxInclusive?: boolean; lines: CreditNoteLineInput[] };
 export type CreditRefundInput = { date: string; amount: number; from: string; mode?: string | null; reference?: string | null; notes?: string | null };
 
 export type AccountInput = { name: string; code?: string | null; type: string; parentId?: number | null; description?: string | null };
@@ -8969,6 +9004,7 @@ export type OcrResult = {
     defaultAtc: string | null;
     defaultPurchaseType: string | null;
     defaultVatKind: string | null;
+    defaultAccount?: string | null;
     currency: string | null;
     paymentTerms: string | null;
     suggestedMatches?: { id: number; name: string; tin: string | null; reason: string }[];

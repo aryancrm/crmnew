@@ -6,8 +6,9 @@ import type { LeadCase, LeadInput, LeadRoad } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Lock } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
+import { sayNext } from "../toast";
 import { dayLabel, peso, manilaDay } from "../ui";
 import { AGENCIES, roadOf } from "./parts";
 
@@ -32,14 +33,20 @@ export function inputOf(lead: LeadCase["lead"]): LeadInput {
 /** Saves a few of the case's details, keeping the rest as they are. */
 export function useCaseDetails(data: LeadCase | undefined) {
   const queries = useQueryClient();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(changes: Partial<LeadInput>) {
     if (!data || busy) return;
     setBusy(true);
     setError(null);
+    // A PAP case taken off the guarantee-letter road goes back to the Online desk and leaves the
+    // PAP person's list: say so and go to the list (6 Dec: the page stayed, on a case no longer theirs).
+    const leaves = data.lead.desk === "pap" && changes.road !== undefined && changes.road !== "gl";
     try {
+      if (leaves) sayNext(`/api/leads/${data.lead.id}`, "Not a guarantee letter: back on the Online desk");
       await api(`/api/leads/${data.lead.id}`, { body: { ...inputOf(data.lead), ...changes } });
+      if (leaves) navigate("/pap");
       await queries.invalidateQueries({ queryKey: ["leads"] });
     } catch (failure) {
       setError(failure instanceof ApiFailure ? failure.message : "That didn't save. Try again.");
@@ -104,8 +111,9 @@ export function RoadPicker({
       }`}
     >
       <legend className="sr-only">Payment road</legend>
-      {/* A PAP case is always a guarantee letter: only its agency is chosen. */}
-      <div className={`grid grid-cols-3 gap-1 ${lead.desk === "pap" ? "hidden" : ""}`}>
+      {/* A PAP case is always a guarantee letter: only its agency is chosen. One the Online desk
+          handed over can turn out not to be one: off this road it goes back to the desk (6 Dec). */}
+      <div className={`grid grid-cols-3 gap-1 ${lead.desk === "pap" && !lead.fromDesk ? "hidden" : ""}`}>
         <button
           type="button"
           disabled={details.busy || off}

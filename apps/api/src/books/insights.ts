@@ -1,8 +1,6 @@
-// The old CRM's insight reports brought back (docs/ERP-PLAN.md phase 2, docs/OLD-CRM-GAPS.md):
-// sales by channel month by month, top medicines against the days before, stock by age and expiry,
-// days of stock left, ABC classes, purchases by supplier and by item, online cases by source and
-// by person, and senior / PWD sales. Each reads Zoho's history and the CRM's own work together
-// where both hold it, so a month before the switch and a month after read the same way.
+// Operational and commercial insight reports: sales by channel & branch, top medicines, stock
+// age & turnover, ABC classification, purchases, online cases, and BIR Senior/PWD relief.
+// Reads canonical CRM and Books/historical tables together so all entries reflect consistently.
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
@@ -27,12 +25,18 @@ function period(asked: { from?: string | null; to?: string | null }) {
   return { from, to, beforeFrom: shift(from, -days), beforeTo: shift(from, -1) };
 }
 
-/** Every medicine line sold, the CRM's billed orders and Zoho's invoiced orders, with its day. */
+/** Every medicine line sold across CRM invoices, manual Books invoices, and historical orders. */
 const SOLD_LINES = sql`(
   select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine, oi.medicine_id,
     oi.qty::bigint as qty, (oi.qty::bigint * oi.unit_price) as amount
   from invoice i join order_item oi on oi.order_id = i.order_id join medicine m on m.id = oi.medicine_id
   where i.status <> 'cancelled'
+  union all
+  select d.doc_date, coalesce(m.name || coalesce(' ' || m.strength, ''), l.item_name, l.description, 'Item'), l.medicine_id,
+    coalesce(l.qty, 0)::bigint,
+    round((coalesce(l.amount, 0) + case when coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate)::bigint
+  from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
+  where d.kind = 'invoice' and d.zoho_id is null and d.status not in ('void', 'draft') and d.voided_at is null and coalesce(l.qty, 0) > 0
   union all
   select o.ordered_on, coalesce(m.name || coalesce(' ' || m.strength, ''), p.name), m.id, p.qty::bigint, (p.qty::bigint * p.unit_price)
   from past_order o join past_order_item p on p.past_order_id = o.id
@@ -41,9 +45,7 @@ const SOLD_LINES = sql`(
   where o.status in ('invoiced', 'partially_invoiced', 'closed') and not p.free
 ) s`;
 
-/** The same lines with who sold each and where the customer is: the order's seat as the target
- *  sheet names it ("HOS | PASAY", Zoho's own salesperson word, so the old orders and the new ones
- *  fall under one name), else the MedRep's name. Free pieces left out. */
+/** The same lines with salesperson and customer city across CRM, manual Books, and historical orders. */
 const SOLD_BY = sql`(
   select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine,
     coalesce(a.name, rep.name) as seller, coalesce(nullif(trim(c.city), ''), 'No city written') as city, i.id as invoice,
@@ -52,6 +54,14 @@ const SOLD_BY = sql`(
     join medicine m on m.id = oi.medicine_id join customer c on c.id = i.customer_id join person rep on rep.id = o.medrep_id
     left join seat st on st.id = o.seat_id left join area a on a.id = st.area_id
   where i.status <> 'cancelled' and not oi.free
+  union all
+  select d.doc_date, coalesce(m.name || coalesce(' ' || m.strength, ''), l.item_name, l.description, 'Item'),
+    coalesce(nullif(trim(coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')), ''), 'Books Direct'),
+    coalesce(nullif(trim(c.city), ''), 'No city written'), d.id,
+    coalesce(l.qty, 0)::bigint,
+    round((coalesce(l.amount, 0) + case when coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate)::bigint
+  from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id left join customer c on c.id = d.customer_id
+  where d.kind = 'invoice' and d.zoho_id is null and d.status not in ('void', 'draft') and d.voided_at is null and coalesce(l.qty, 0) > 0
   union all
   select o.ordered_on, coalesce(m.name || coalesce(' ' || m.strength, ''), p.name),
     coalesce(nullif(trim(o.seller), ''), 'No salesperson written'), coalesce(nullif(trim(c.city), ''), 'No city written'), -o.id,
@@ -100,15 +110,14 @@ async function salesTrend(db: Database, asked: { to?: string | null }): Promise<
   for (const key of [...months, "total"]) totals[key] = table.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   return {
     title: "Sales by channel, month by month",
-    note: "Billed, Zoho's invoices and the CRM's, by the channel of the seat that sold. 'No channel yet' is Zoho's sales by salespeople not yet tied to a seat.",
+    note: "Total billed across CRM & Books invoices, grouped by the selling seat's channel ('Not tied to a seat yet' reflects unassigned salespeople).",
     columns: [col("channel", "Channel"), ...months.map((month) => col(month, month, "money")), col("total", "Six months", "money")],
     rows: table,
     totals,
   };
 }
 
-/** Sales by branch (a branch is a warehouse), month by month: the CRM's billed orders by the
- *  warehouse they went out of, Zoho's invoice lines by the warehouse Zoho wrote on them. */
+/** Sales by branch (warehouse), month by month: CRM & Books invoices unified on tax-inclusive totals. */
 async function salesByBranch(db: Database, asked: { to?: string | null }): Promise<Insight> {
   const to = isDay(asked.to) ? (asked.to as string) : todayManila();
   const last = `${to.slice(0, 7)}-01`;
@@ -120,9 +129,10 @@ async function salesByBranch(db: Database, asked: { to?: string | null }): Promi
         from invoice i join sales_order o on o.id = i.order_id left join warehouse w on w.id = o.warehouse_id
         where i.status <> 'cancelled' and i.issued_on between ${first}::date and ${to}::date
         union all
-        select coalesce(nullif(l.warehouse, ''), 'Not written in Zoho'), to_char(d.doc_date, 'YYYY-MM'), round(coalesce(l.amount, 0) * d.fx_rate)::bigint
+        select coalesce(nullif(l.warehouse, ''), nullif(d.fields->>'Warehouse Name', ''), 'No warehouse specified'), to_char(d.doc_date, 'YYYY-MM'),
+          round((coalesce(l.amount, 0) + case when d.zoho_id is null and coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate)::bigint
         from book_doc d join book_line l on l.doc_id = d.id
-        where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('void', 'draft') and d.doc_date between ${first}::date and ${to}::date
+        where d.kind = 'invoice' and d.status not in ('void', 'draft') and d.voided_at is null and d.doc_date between ${first}::date and ${to}::date
       ) x group by 1, 2`,
   );
   const months: string[] = [];
@@ -146,7 +156,7 @@ async function salesByBranch(db: Database, asked: { to?: string | null }): Promi
   for (const key of [...months, "total"]) totals[key] = table.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   return {
     title: "Sales by branch, month by month",
-    note: "A branch is a warehouse. The CRM's orders by the warehouse they went out of; Zoho's invoices by the warehouse on each line (lines before VAT).",
+    note: "Total billed across CRM & Books invoices by dispatch/line warehouse (tax-inclusive).",
     columns: [col("branch", "Branch (warehouse)"), ...months.map((month) => col(month, month, "money")), col("total", "Six months", "money")],
     rows: table,
     totals,
@@ -168,7 +178,7 @@ async function topMedicines(db: Database, asked: { from?: string | null; to?: st
   );
   return {
     title: "Top medicines",
-    note: `Sold ${from} to ${to} against the same number of days before (${beforeFrom} to ${beforeTo}); Zoho's invoiced orders and the CRM's billed ones, free pieces left out.`,
+    note: `Sold ${from} to ${to} vs. the prior period (${beforeFrom} to ${beforeTo}) across CRM & Books invoices (excluding freebies).`,
     columns: [col("medicine", "Medicine"), col("qty", "Pieces", "number"), col("amount", "Sold", "money"), col("amountBefore", "Before", "money"), col("change", "Change", "percent")],
     rows: found.map((row) => ({ ...row, change: row.amountBefore ? Math.round(((row.amount - row.amountBefore) / row.amountBefore) * 1000) / 10 : "new" })),
     totals: { medicine: "Total", qty: found.reduce((n, row) => n + row.qty, 0), amount: found.reduce((n, row) => n + row.amount, 0), amountBefore: found.reduce((n, row) => n + row.amountBefore, 0) },
@@ -219,7 +229,7 @@ async function stockTurnover(db: Database): Promise<Insight> {
   );
   return {
     title: "Days of stock left",
-    note: "What is on the shelves against what sold in the last 90 days (Zoho's and the CRM's): how many days it lasts at that pace. Slow movers last longest.",
+    note: "Current stock on hand compared with the last 90 days of sales velocity (CRM & Books).",
     columns: [col("medicine", "Medicine"), col("onHand", "On hand", "number"), col("value", "Value at cost", "money"), col("sold90", "Sold in 90 days", "number"), col("days", "Days of stock", "number")],
     rows: found.map((row) => ({ ...row, days: row.sold90 ? Math.round(row.onHand / (row.sold90 / 90)) : row.onHand ? "Not selling" : 0 })),
     totals: { medicine: "Total", value: found.reduce((sum, row) => sum + row.value, 0) },
@@ -256,22 +266,24 @@ async function purchases(db: Database, asked: { from?: string | null; to?: strin
     ? await rows<Record<string, string | number>>(
         db,
         sql`select coalesce(m.name, l.item_name, l.description, 'Other') as name, count(distinct d.id)::int as bills,
-            coalesce(sum(l.qty), 0)::float8 as qty, sum(round(coalesce(l.amount, 0) * d.fx_rate))::float8 as amount
+            coalesce(sum(l.qty), 0)::float8 as qty,
+            sum(round((coalesce(l.amount, 0) + case when d.zoho_id is null and coalesce(d.fields->>'Is Inclusive Tax', 'false') = 'true' then 0 else coalesce(l.tax_amount, 0) end) * d.fx_rate))::float8 as amount
           from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
-          where d.kind = 'bill' and d.status not in ('void', 'draft') and d.voided_at is null and d.doc_date between ${from}::date and ${to}::date
+          where d.kind = 'bill' and d.status not in ('void', 'draft', 'pending_approval') and d.voided_at is null and d.doc_date between ${from}::date and ${to}::date
           group by 1 order by 4 desc`,
       )
     : await rows<Record<string, string | number>>(
         db,
-        sql`select coalesce(s.name, d.party_name, 'Supplier') as name, count(*)::int as bills, null::float8 as qty,
-            sum(round(d.total * d.fx_rate))::float8 as amount, sum(round(d.balance * d.fx_rate))::float8 as unpaid
+        sql`select s.id::int as "supplierId", coalesce(s.name, d.party_name, 'Supplier') as name, count(*)::int as bills, null::float8 as qty,
+            sum(round(d.total * d.fx_rate))::float8 as amount, sum(round(d.balance * d.fx_rate))::float8 as unpaid,
+            case when s.id is not null then '/books/vendors/' || s.id end as "_link"
           from book_doc d left join supplier s on s.id = d.supplier_id
-          where d.kind = 'bill' and d.status not in ('void', 'draft') and d.voided_at is null and d.doc_date between ${from}::date and ${to}::date
-          group by 1 order by 4 desc`,
+          where d.kind = 'bill' and d.status not in ('void', 'draft', 'pending_approval') and d.voided_at is null and d.doc_date between ${from}::date and ${to}::date
+          group by 1, 2, 7 order by 5 desc`,
       );
   return {
     title: byItem ? "Purchases by item" : "Purchases by supplier",
-    note: `Bills dated ${from} to ${to}, in pesos.`,
+    note: `Approved bills dated ${from} to ${to}, in pesos (excludes draft, void & pending-approval bills).`,
     columns: byItem
       ? [col("name", "Item"), col("bills", "Bills", "number"), col("qty", "Quantity", "number"), col("amount", "Billed", "money")]
       : [col("name", "Supplier"), col("bills", "Bills", "number"), col("amount", "Billed", "money"), col("unpaid", "Still unpaid", "money")],
@@ -368,7 +380,7 @@ async function customersReport(db: Database, asked: { from?: string | null; to?:
   const kindWord = kind ? (KIND_WORD[kind] as string) : "";
   return {
     title: kind ? `Customers: ${kindWord}s` : "Customers",
-    note: `Every customer who ever bought${kind ? ` (${kindWord.toLowerCase()}s)` : ", every kind"} (${never.toLocaleString("en-PH")} more on file never bought): bought ${from} to ${to}, this year and in all (Zoho's invoices and the CRM's, with tax), owed now, last bought. Biggest buyers first.`,
+    note: `Every customer who has purchased${kind ? ` (${kindWord.toLowerCase()}s)` : ""} (${never.toLocaleString("en-PH")} more on file with no orders yet): ${from} to ${to}, year-to-date, all-time, balance owed, and last order across CRM & Books (with tax).`,
     columns: [
       col("customer", "Customer"),
       col("kind", "Kind"),
@@ -442,7 +454,7 @@ async function channelsReport(db: Database, asked: { from?: string | null; to?: 
   const total = (key: string) => found.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   return {
     title: `Channels: ${named.length}`,
-    note: `The channels as the target sheet has them: each box under a business on the Company tree, with its head and manager. Sales: Zoho's invoices and ours, with tax, by the seat that sold. "Not tied to a seat yet": Zoho sales by salespeople not yet tied to a seat (Admin panel → Old customers to seats).`,
+    note: `Active sales channels on the Company tree with heads, managers, headcount, billed sales (CRM & Books, tax-inclusive), and customer receivables.`,
     columns: [
       col("business", "Business"),
       col("head", "Head"),
@@ -472,8 +484,7 @@ async function channelsReport(db: Database, asked: { from?: string | null; to?: 
   };
 }
 
-/** Zoho's "Sales Person item Sale" (its Analytics tab the office used): who sold which medicine,
- *  how many and for how much, with what came back and was credited here. */
+/** Sales by salesperson and medicine across CRM, Books, and historical orders, including returns credited in period. */
 async function salesByPersonMedicine(db: Database, asked: { from?: string | null; to?: string | null }): Promise<Insight> {
   const { from, to } = period(asked);
   const [sold, back] = await Promise.all([
@@ -496,21 +507,30 @@ async function salesByPersonMedicine(db: Database, asked: { from?: string | null
     ),
   ]);
   const returned = new Map(back.map((row) => [`${row.seller}|${row.medicine}`, row]));
+  const seen = new Set<string>();
   const found = sold.map((row) => {
-    const came = returned.get(`${row.seller}|${row.medicine}`);
+    const key = `${row.seller}|${row.medicine}`;
+    seen.add(key);
+    const came = returned.get(key);
     return { ...row, returnedQty: came?.qty ?? 0, credited: came?.amount ?? 0 };
   });
+  for (const row of back) {
+    const key = `${row.seller}|${row.medicine}`;
+    if (!seen.has(key)) {
+      found.push({ seller: row.seller, medicine: row.medicine, qty: 0, amount: 0, returnedQty: row.qty, credited: row.amount });
+    }
+  }
   const sum = (key: "qty" | "amount" | "returnedQty" | "credited") => found.reduce((n, row) => n + row[key], 0);
   return {
     title: "Sales by salesperson and medicine",
-    note: `Sold ${from} to ${to}: the old system's invoiced orders and this CRM's billed ones, free pieces left out, under the salesperson's name on the target sheet. Returned and credited: this CRM's returns only.`,
+    note: `Sold ${from} to ${to} across CRM & Books invoices (excluding freebies), with CRM returns credited in the same period.`,
     columns: [col("seller", "Salesperson"), col("medicine", "Medicine"), col("qty", "Pieces", "number"), col("amount", "Sold", "money"), col("returnedQty", "Returned", "number"), col("credited", "Credited", "money")],
     rows: found,
     totals: { seller: "Total", qty: sum("qty"), amount: sum("amount"), returnedQty: sum("returnedQty"), credited: sum("credited") },
   };
 }
 
-/** Zoho's "City Sale": what was sold into each city, by the customer's city. */
+/** What was sold into each city, by the customer's city. */
 async function salesByCity(db: Database, asked: { from?: string | null; to?: string | null }): Promise<Insight> {
   const { from, to } = period(asked);
   const found = await rows<{ city: string; orders: number; qty: number; amount: number }>(
@@ -520,7 +540,7 @@ async function salesByCity(db: Database, asked: { from?: string | null; to?: str
   );
   return {
     title: "Sales by city",
-    note: `Sold ${from} to ${to}, by the city on the customer's record (the old system's invoiced orders and this CRM's billed ones, free pieces left out).`,
+    note: `Sold ${from} to ${to}, by the city on the customer's record across CRM & Books invoices (excluding freebies).`,
     columns: [col("city", "City"), col("orders", "Orders", "number"), col("qty", "Pieces", "number"), col("amount", "Sold", "money")],
     rows: found,
     totals: { city: "Total", orders: found.reduce((n, row) => n + row.orders, 0), qty: found.reduce((n, row) => n + row.qty, 0), amount: found.reduce((n, row) => n + row.amount, 0) },

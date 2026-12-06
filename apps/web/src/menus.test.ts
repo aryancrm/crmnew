@@ -68,6 +68,39 @@ describe("each MedRep's menu", () => {
     });
 });
 
+describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
+  // An office seat of the team since 4 Dec 2026 (no longer the Management desk).
+  const aljean = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Sales Admin Assistant", workspace: "bidding" } as Me;
+
+  it("is her old system's sidebar: its groups and names, no Messages, no Home", () => {
+    const space = spaceFor(aljean, "/tenders/finder");
+    expect(space.groups.map((group) => [group.title, group.items.map((one) => one.label)])).toEqual([
+      ["Tenders", ["Bid Match"]],
+      ["Screening & Matching", ["Screened Tenders"]],
+      ["Catalog Management", ["Product List", "Hospital List", "Assigned Persons"]],
+      ["History & Logs", ["PhilGEPS History", "PS-PhilGEPS History"]],
+    ]);
+    expect(space.cta).toBeUndefined();
+  });
+
+  it("keeps the same menu on the pages it opens", () => {
+    for (const page of ["/bidding/products", "/hospitals", "/bidding/hospitals", "/tenders/12"])
+      expect(spaceFor(aljean, page).groups[0]?.items[0]?.label).toBe("Bid Match");
+  });
+
+  it("Jimmy, the team's Admin Assistant, finds tenders too; an Associate works the bids handed to her", () => {
+    const jimmy = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Admin Assistant", workspace: "bidding" } as Me;
+    const hazel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Associate", workspace: "bidding" } as Me;
+    expect(pages(spaceFor(jimmy, "/bidding"))).toContain("/tenders/finder");
+    expect(pages(spaceFor(hazel, "/bidding"))).not.toContain("/tenders/finder");
+  });
+
+  it("the rest of the team keeps the Bidding menu with Messages", () => {
+    const angel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), workspace: "bidding" } as Me;
+    expect(pages(spaceFor(angel, "/bidding"))).toContain("/messages");
+  });
+});
+
 /** Every page a menu links to, folders opened. */
 const pages = (space: Space) => allItems(space.groups.flatMap((group) => group.items)).map((one) => one.to);
 

@@ -7,7 +7,7 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { billSettled, wentBack } from "../../finance/money";
 import { count, dayLabel, peso, timeLabel } from "../../ui";
-import { type MoneyLine, MoneySummary } from "../money";
+import { LESS, MORE, type MoneyLine, MoneySummary } from "../money";
 
 /** An order's lines as the Money card adds them up: a line with no list price (a cold box,
  *  priced by hand) counts at its own price, so it is never read as given above the list. */
@@ -87,7 +87,7 @@ export function MoneyCard({
           </div>
         )}
         {order.pointsUsed > 0 && (
-          <div className={`${row} text-emerald-700`}>
+          <div className={`${row} ${LESS}`}>
             <dt>{order.pointsUsed.toLocaleString("en-PH")} points</dt>
             <dd className="tabular-nums">−{peso(order.pointsUsed * 100)}</dd>
           </div>
@@ -96,7 +96,7 @@ export function MoneyCard({
           // Goods that came back: credited on the bill.
           <div className={`${row} text-slate-600`}>
             <dt>Returned</dt>
-            <dd className="tabular-nums">−{peso(goods + order.deliveryFee - invoice.total)}</dd>
+            <dd className={`tabular-nums ${LESS}`}>−{peso(goods + order.deliveryFee - invoice.total)}</dd>
           </div>
         )}
         {invoice ? (
@@ -121,7 +121,8 @@ export function MoneyCard({
                 "Still owed: Paid" on 2MG-500036, ₱200 received and ₱15.59 let go). */}
             <div className={row}>
               <dt className="text-slate-600">Received</dt>
-              <dd className="tabular-nums">{peso(settled.money)}</dd>
+              {/* Money in reads green; what never came or went back reads red (Aryan, 6 Dec). */}
+              <dd className={`tabular-nums ${settled.money > 0 ? MORE : ""}`}>{peso(settled.money)}</dd>
             </div>
             {settled.credit > 0 && (
               <div className={row}>
@@ -132,19 +133,19 @@ export function MoneyCard({
             {settled.withheld > 0 && (
               <div className={row}>
                 <dt className="text-slate-600">Tax withheld (2307)</dt>
-                <dd className="tabular-nums">{peso(settled.withheld)}</dd>
+                <dd className={`tabular-nums ${LESS}`}>−{peso(settled.withheld)}</dd>
               </div>
             )}
             {settled.deducted > 0 && (
               <div className={row}>
                 <dt className="text-slate-600">Deducted by the customer</dt>
-                <dd className="tabular-nums">{peso(settled.deducted)}</dd>
+                <dd className={`tabular-nums ${LESS}`}>−{peso(settled.deducted)}</dd>
               </div>
             )}
             {letGo > 0 && (
               <div className={row}>
                 <dt className="text-slate-600">Let go (letter paid short)</dt>
-                <dd className="tabular-nums">{peso(letGo)}</dd>
+                <dd className={`tabular-nums ${LESS}`}>−{peso(letGo)}</dd>
               </div>
             )}
             {/* Where money paid beyond the bill (a return lowered it) went, each as it is: given back,
@@ -154,7 +155,7 @@ export function MoneyCard({
             {data.money.refunds.map((refund) => (
               <div key={refund.id} className={`${row} text-slate-600`}>
                 <dt>{wentBack(refund)}</dt>
-                <dd className="tabular-nums">{peso(refund.amount)}</dd>
+                <dd className={`tabular-nums ${LESS}`}>−{peso(refund.amount)}</dd>
               </div>
             ))}
             {settled.toGiveBack > 0 && (

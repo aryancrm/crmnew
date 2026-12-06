@@ -1,5 +1,5 @@
 -- SUPERSEDED (5 Dec 2026): the schema authz is now made by the app's own migration
--- apps/api/migrations/0192_authz.sql on every company database (docs/architecture-v2/17 §9).
+-- apps/api/migrations/0196_authz.sql on every company database (docs/architecture-v2/17 §9).
 -- Do not run this file: it refuses once authz exists.
 -- =====================================================================================================
 -- 04-TENANT-AUTHZ.sql · Bishnoi One V2 · company-local authorization · target: EACH company database

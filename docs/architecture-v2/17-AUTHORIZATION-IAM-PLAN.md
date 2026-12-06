@@ -153,7 +153,7 @@ Expand → shadow → enforce → contract, **per company**, with a switch like 
 
 | Piece | Where |
 |---|---|
-| Schema `authz` as an **app migration** (every company database gets it on start: 2MG, GPI, any added) | `apps/api/migrations/0192_authz.sql`; supersedes `execution/04-TENANT-AUTHZ.sql`, which must not be run (it refuses once `authz` exists) |
+| Schema `authz` as an **app migration** (every company database gets it on start: 2MG, GPI, any added) | `apps/api/migrations/0196_authz.sql`; supersedes `execution/04-TENANT-AUTHZ.sql`, which must not be run (it refuses once `authz` exists) |
 | 256 permissions named `application.resource.action` (`sales.order.approve`, `books.journal.publish`), each with its kind and module | `apps/api/src/access/catalogue.ts` (the code is their source) |
 | Written into each company on start; each of the 13 system roles gets its own permission set (`role:finance`) holding the code's defaults; a permission new in a deploy joins the sets of the roles the code gives it; the 5 Dec page's `public.access_rule` carried over once | `apps/api/src/access/sync.ts` |
 | The engine: roles → permission sets → permissions, plus roles given on top of the seat's (`authz.account_role`), default deny, kept in memory per company, read again when `authz.state.version` moved; `AUTHZ_MODE=shadow` lets the code's roles decide and logs differences | `apps/api/src/access/rules.ts`; `allow()` in `http.ts` |

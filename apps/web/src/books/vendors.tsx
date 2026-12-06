@@ -4,12 +4,12 @@
 
 import type { BookKind, VendorDetail, VendorList } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, Pencil, Plus, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { kindInfo, statusClass, statusText, zDate, zMoney } from "./kinds";
-import { useMay } from "./forms";
+import { useMay, VendorForm } from "./forms";
 import { Pager, ViewMenu } from "./list";
 
 const COUNT_LABEL: Partial<Record<BookKind, string>> = {
@@ -18,6 +18,10 @@ const COUNT_LABEL: Partial<Record<BookKind, string>> = {
   bill: "Bills",
   vendor_payment: "Payments Made",
   vendor_credit: "Vendor Credits",
+  expense: "Expenses",
+  journal: "Manual Journals",
+  credit_note: "Credit Notes",
+  refund: "Refunds",
 };
 
 export function VendorsPage() {
@@ -86,7 +90,7 @@ export function VendorsPage() {
           </ul>
           {data && <Pager page={data.page} perPage={data.perPage} total={data.total} onPage={(page) => set({ page: String(page) })} onPer={(per) => set({ perPage: String(per), page: null })} />}
         </aside>
-        <section className="min-w-0 flex-1 overflow-y-auto">
+        <section className="h-full min-w-0 flex-1 overflow-hidden">
           <Vendor id={Number(id)} onClose={() => navigate(`/books/vendors${search}`)} />
         </section>
       </div>
@@ -126,17 +130,58 @@ export function VendorsPage() {
 }
 
 function Vendor({ id, onClose }: { id: number; onClose: () => void }) {
+  const may = useMay();
   const query = useQuery({ queryKey: ["books", "vendor", id], queryFn: () => api<VendorDetail>(`/api/books/vendors/${id}`) });
   const [tab, setTab] = useState<"overview" | "transactions">("overview");
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [id]);
   const v = query.data;
   if (!v) return <p className="p-6 text-slate-500">{query.isError ? query.error.message : "Loading…"}</p>;
+  if (editing) {
+    return (
+      <VendorForm
+        vendorId={v.id}
+        title={`Edit Vendor · ${v.name}`}
+        initial={{
+          name: v.name ?? "",
+          company: v.company ?? "",
+          email: v.email ?? "",
+          phone: v.phone ?? "",
+          mobile: v.mobile ?? "",
+          website: v.website ?? "",
+          currency: v.currency ?? "PHP",
+          paymentTerms: v.paymentTerms ?? "Due on Receipt",
+          tin: v.tin ?? "",
+          country: v.country ?? "Philippines",
+          billingAddress: v.billingAddress ?? "",
+          shippingAddress: v.shippingAddress ?? "",
+        }}
+        onCancel={() => setEditing(false)}
+        onSaved={async () => {
+          await query.refetch();
+          setEditing(false);
+        }}
+      />
+    );
+  }
   return (
-    <div>
+    <div className="h-full overflow-y-auto">
       <div className="sticky top-0 z-10 flex h-[60px] items-center justify-between border-b border-slate-200 bg-white px-5">
         <h1 className="text-[20px] font-medium">{v.name}</h1>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-warn hover:bg-slate-100">
-          <X size={18} />
-        </button>
+        <div className="flex items-center gap-2">
+          {may.bill && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Pencil size={13} aria-hidden="true" /> Edit
+            </button>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-warn hover:bg-slate-100">
+            <X size={18} />
+          </button>
+        </div>
       </div>
       <div className="flex gap-6 border-b border-slate-200 px-5">
         {(["overview", "transactions"] as const).map((key) => (

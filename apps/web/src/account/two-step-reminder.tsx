@@ -5,9 +5,10 @@
 
 import type { Me } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { ME } from "../auth";
+import { NoticeMark } from "../notice";
 import { SetUpTwoStep } from "./two-step";
 
 const LATER_KEY = "bo:two-step-later";
@@ -29,15 +30,19 @@ export function TwoStepReminder({ me }: { me: Me }) {
   return (
     <>
       {!later && (
-        <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-950 print:hidden">
-          <ShieldAlert size={16} aria-hidden="true" className="shrink-0 text-amber-700" />
-          <span className="min-w-0 flex-1">
-            <b>Turn on two-step sign-in.</b> With a code from an app on your phone, a stolen password alone can't open your account.
+        // Light blue with the app's drawing (three dots and a shield), as every note (Aryan, 2 Dec).
+        // On a phone the words take the whole line and the two buttons go to their own line under
+        // them, lined up with the words (Aryan, 2 Dec: they were squeezed into a narrow column).
+        <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-blue-100 bg-[#e8f1fd] px-4 py-2 text-[12px] text-slate-700 sm:py-1.5 print:hidden">
+          <NoticeMark icon={ShieldCheck} small />
+          <span className="min-w-0 flex-1 leading-snug max-sm:basis-[calc(100%-2.75rem)]">
+            <span className="font-medium text-slate-900">Turn on two-step sign-in.</span> With a code from an app on your phone, a stolen password alone can't open your account.
           </span>
+          <div className="flex items-center gap-2 max-sm:pl-11">
           <button
             type="button"
             onClick={() => setSetting(true)}
-            className="rounded-md bg-amber-900 px-2.5 py-1 text-xs font-semibold text-amber-50 hover:bg-amber-800"
+            className="rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
           >
             Turn it on
           </button>
@@ -51,10 +56,11 @@ export function TwoStepReminder({ me }: { me: Me }) {
               }
               setLater(true);
             }}
-            className="rounded-md px-2 py-1 text-xs font-semibold text-amber-900 underline hover:bg-amber-100"
+            className="rounded-md px-2 py-1 text-xs font-semibold text-blue-700 underline hover:bg-blue-100"
           >
             Later
           </button>
+          </div>
         </div>
       )}
       {setting && (

@@ -30,8 +30,11 @@ export function BirReturnsPage() {
   const queries = useQueryClient();
   const [dlError, setDlError] = useState<string | null>(null);
 
-  const year = Number(params.get("year")) || 2026;
-  const q = Number(params.get("q")) || 1;
+  const manilaToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+  const defaultYear = Number(manilaToday.slice(0, 4)) || 2026;
+  const defaultQ = Math.floor(((Number(manilaToday.slice(5, 7)) || 1) - 1) / 3) + 1;
+  const year = Number(params.get("year")) || defaultYear;
+  const q = Number(params.get("q")) || defaultQ;
   const month = Number(params.get("month")) || (q - 1) * 3 + 1;
   const sawtForm = params.get("sawtForm") === "2550Q" ? "2550Q" : "1702Q";
   const rateBp = params.get("rateBp") === "2000" ? 2000 : 2500;

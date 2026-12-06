@@ -5,8 +5,8 @@
 import type { MedicineDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, ClipboardCheck, Megaphone, PackagePlus, Pencil } from "lucide-react";
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import {
   CountDialog,
@@ -54,6 +54,7 @@ const MOVE: Record<string, string> = {
   count: "Stock count",
   deliver: "Packed for an order",
   return: "Back from an order",
+  sample_out: "Samples to a rep",
 };
 
 type EditKind = "edit" | "prices" | "promo" | "offer";
@@ -117,6 +118,19 @@ export function Medicine() {
   const queries = useQueryClient();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
+  // Opened from Adjustments' or Transfers' start button with the work named (?do=count / ?do=move):
+  // the count or the move opens at once, where it led only to the stock list before (7 Dec).
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("do");
+  const ready = query.data;
+  useEffect(() => {
+    if (!ready || !asked) return;
+    if (ready.can.stock && ready.batches.length > 0) {
+      if (asked === "count") setOpen({ kind: "count" });
+      if (asked === "move" && ready.warehouses.length > 1) setOpen({ kind: "move" });
+    }
+    setParams({}, { replace: true });
+  }, [ready, asked, setParams]);
 
   const data = query.data;
   if (!data) return <PageState query={query} what="this medicine" />;

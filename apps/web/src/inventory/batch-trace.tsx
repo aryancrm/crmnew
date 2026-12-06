@@ -7,10 +7,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Printer, Search } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { timeLabel } from "../ui";
+import { dayLabel, timeLabel } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
 
 const CARD = "rounded-xl border border-slate-200 bg-white";
+// The same words the medicine's own page uses for each move.
+const MOVE_WORD: Record<string, string> = {
+  receive: "Received",
+  deliver: "Packed for an order",
+  return: "Back from an order",
+  move_out: "Moved out",
+  move_in: "Moved in",
+  count: "Stock count",
+  sample_out: "Samples to a rep",
+};
 const TH = "px-3 py-2 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase";
 
 function downloadCsv(name: string, rows: (string | number | null)[][]) {
@@ -38,7 +48,7 @@ export function BatchTracePage() {
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <header className="print:hidden">
-        <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">Batch trace</h1>
+        <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">Batch trace</h1>
         <p className="mt-1 text-[13px] text-slate-500">For a recall or a complaint: where a batch is now, every customer it reached, every move it made.</p>
       </header>
       <form
@@ -70,7 +80,7 @@ export function BatchTracePage() {
                 <Link to={`/medicines/${one.medicineId}`} className="font-medium text-brand hover:underline">
                   {one.medicine}
                 </Link>
-                <span className="text-slate-600">Expires {one.expires ?? "—"}</span>
+                <span className="text-slate-600">Expires {one.expires ? dayLabel(one.expires) : "—"}</span>
                 <span className="text-slate-600">{one.onHand.toLocaleString("en-PH")} on the shelves</span>
                 <span className="text-slate-500">
                   {data.places
@@ -111,7 +121,7 @@ export function BatchTracePage() {
                     <th className={TH}>Address</th>
                     <th className={TH}>Orders</th>
                     <th className={`${TH} text-right`}>Pieces</th>
-                    <th className={`${TH} text-right`}>Came back</th>
+                    <th className={`${TH} text-right`} title="Back on the shelf or written off as damaged: no longer with the customer">Came back</th>
                     <th className={TH}>When</th>
                   </tr>
                 </thead>
@@ -129,7 +139,7 @@ export function BatchTracePage() {
                       <td className="px-3 py-2">{one.orders}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{one.pieces.toLocaleString("en-PH")}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{one.returned ? one.returned.toLocaleString("en-PH") : ""}</td>
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-600">{one.first === one.last ? one.first : `${one.first} – ${one.last}`}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-600">{one.first === one.last ? dayLabel(one.first) : `${dayLabel(one.first)} – ${dayLabel(one.last)}`}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -155,7 +165,7 @@ export function BatchTracePage() {
                   {data.moves.map((one, n) => (
                     <tr key={`${one.at}-${n}`} className="border-t border-slate-100">
                       <td className="px-3 py-2 whitespace-nowrap text-slate-600">{timeLabel(one.at)}</td>
-                      <td className="px-3 py-2 capitalize">{one.kind.replace("_", " ")}</td>
+                      <td className="px-3 py-2">{MOVE_WORD[one.kind] ?? one.kind.replace("_", " ")}</td>
                       <td className={`px-3 py-2 text-right tabular-nums ${one.qty < 0 ? "text-rose-700" : "text-emerald-700"}`}>{one.qty.toLocaleString("en-PH")}</td>
                       <td className="px-3 py-2">{one.warehouse}</td>
                       <td className="px-3 py-2">

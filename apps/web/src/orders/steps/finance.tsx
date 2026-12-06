@@ -26,6 +26,17 @@ export const FINANCE_TITLE: Record<FinancePart, string> = {
   credit: "Credit limit",
 };
 
+/** What a cash-on-delivery order's rider collects: what is still owed on its invoice (less the
+ *  customer's credit used on it, a return credited, a part already paid), the order's total until
+ *  there is one. The same figure Dispatch is told to collect (6 Dec: Finance's line said the whole
+ *  total after the customer's credit was used on the bill). */
+function atTheDoor(data: OrderDetail): number {
+  const invoice = data.money.invoice;
+  // Once delivered the line is history (what was to be collected), not what is left of a part payment.
+  const onItsWay = !["delivered", "completed", "cancelled"].includes(data.order.status);
+  return invoice && invoice.status === "open" && onItsWay ? invoice.balance : data.order.total;
+}
+
 /** When Finance checked the order and sent it on (Confirm payment, or Approve), and who. */
 export function financeChecked(data: OrderDetail): { at: string; by: string } | null {
   const at = data.stages.find((stage) => stage.key === "finance_verified")?.at ?? null;
@@ -201,7 +212,7 @@ export function FinanceStep({
                   ? letterWay(agencyOf(order))
                   : order.paymentTerms === "days"
                   ? `On credit: pays ${order.paymentDays ?? 30} days after delivery`
-                  : `Cash on delivery: ${peso(order.total)} at the door`}
+                  : `Cash on delivery: ${peso(atTheDoor(data))} at the door`}
               </b>{" "}
               · Approve sends it to Dispatch (its invoice is made already)
             </Fact>
@@ -323,7 +334,7 @@ export function financeChecks(
         ? { key: "payment", label: label.payment, tone: "ok", note: "Paid first: match the slip with the bank" }
         : { key: "payment", label: label.payment, tone: "warn", note: why ? `Paid first, no slip: ${why}` : "Paid first: no slip yet" }
       : order.paymentTerms === "cod"
-        ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(order.total)} at the door` }
+        ? { key: "payment", label: label.payment, tone: "ok", note: `Cash on delivery: ${peso(atTheDoor(data))} at the door` }
         : order.type === "gl"
           ? // A letter is one way of paying, named as the others are (29 Nov).
             { key: "payment", label: label.payment, tone: "ok", note: letterWay(agencyOf(order)) }

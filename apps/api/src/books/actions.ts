@@ -48,7 +48,8 @@ export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
     rows<BookChoices["vendors"][number]>(
       db,
       sql`select s.id::int as id, s.name, s.currency, s.payment_terms as "paymentTerms",
-          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind"
+          bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind",
+          ba.account as "defaultAccount"
         from supplier s
         left join lateral (
           select t.atc_code, t.purchase_type, t.vat_kind
@@ -57,6 +58,12 @@ export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
             and (t.atc_code is not null or t.purchase_type is not null or t.vat_kind is not null)
           order by d.id desc limit 1
         ) bt on true
+        left join lateral (
+          select l.account
+          from book_line l join book_doc d on d.id = l.doc_id
+          where d.supplier_id = s.id and d.kind in ('bill', 'expense') and d.status <> 'void' and l.account is not null
+          order by d.id desc, l.n asc limit 1
+        ) ba on true
         where s.active order by lower(s.name)`,
     ),
     rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
@@ -120,7 +127,7 @@ export type LineInput = { medicineId?: number | null; itemName?: string | null; 
 export type MadeLine = { medicineId: number | null; itemName: string; sku: string | null; description: string | null; account: string | null; unit: string | null; qty: number; rate: number; taxPct: number | null; taxAmount: number; amount: number };
 
 /** Lines as typed: a medicine (its name and SKU come with it) or an item or account by name. */
-export async function linesOf(tx: Runner, input: LineInput[]): Promise<MadeLine[]> {
+export async function linesOf(tx: Runner, input: LineInput[], inclusive = false): Promise<MadeLine[]> {
   if (!input.length) throw new Refusal(400, "invalid", "Add at least one item.", "lines");
   const out: MadeLine[] = [];
   for (const [at, line] of input.entries()) {
@@ -144,7 +151,7 @@ export async function linesOf(tx: Runner, input: LineInput[]): Promise<MadeLine[
     if (!(line.qty > 0)) throw new Refusal(400, "invalid", "Type how many.", `lines.${at}.qty`);
     if (!(line.rate >= 0)) throw new Refusal(400, "invalid", "Type the rate.", `lines.${at}.rate`);
     const amount = centsOf(line.qty * line.rate);
-    const taxAmount = line.taxPct ? Math.round((amount * line.taxPct) / 100) : 0;
+    const taxAmount = line.taxPct ? Math.round(inclusive ? (amount * line.taxPct) / (100 + line.taxPct) : (amount * line.taxPct) / 100) : 0;
     out.push({
       medicineId: line.medicineId ?? null,
       itemName: itemName ?? (account as string),
@@ -160,6 +167,12 @@ export async function linesOf(tx: Runner, input: LineInput[]): Promise<MadeLine[
     });
   }
   return out;
+}
+
+function totalsOf(lines: { amount: number; taxAmount: number }[], inclusive: boolean) {
+  const sumAmount = lines.reduce((sum, line) => sum + line.amount, 0);
+  const sumTax = lines.reduce((sum, line) => sum + line.taxAmount, 0);
+  return inclusive ? { subTotal: sumAmount - sumTax, total: sumAmount } : { subTotal: sumAmount, total: sumAmount + sumTax };
 }
 
 async function insertDoc(
@@ -312,9 +325,9 @@ export async function findVendorDuplicates(
   return hits;
 }
 
-export async function checkVendorDuplicates(db: Database, me: Me, name: string, tin?: string | null) {
+export async function checkVendorDuplicates(db: Database, me: Me, name: string, tin?: string | null, excludeId = 0) {
   allow(me, READ_ROLES, "check vendors");
-  return findVendorDuplicates(db, name, tin);
+  return findVendorDuplicates(db, name, tin, excludeId);
 }
 
 export async function saveVendor(db: Database, me: Me, id: number | null, input: VendorInput): Promise<{ id: number }> {
@@ -323,8 +336,8 @@ export async function saveVendor(db: Database, me: Me, id: number | null, input:
   if (!name) throw new Refusal(400, "invalid", "Type the vendor's name.", "name");
   const [twin] = await rows<{ id: number }>(db, sql`select id::int as id from supplier where lower(name) = lower(${name}) and id <> ${id ?? 0}`);
   if (twin) throw new Refusal(409, "duplicate", "A vendor with this name is already on the list.", "name");
-  if (!id && !input.force) {
-    const dups = await findVendorDuplicates(db, name, input.tin, 0);
+  if (!input.force) {
+    const dups = await findVendorDuplicates(db, name, input.tin, id ?? 0);
     const blocker = dups.find((d) => d.strong);
     if (blocker) {
       const msg =
@@ -367,13 +380,23 @@ export type PurchaseOrderInput = {
   fxRate?: number | null;
   notes?: string | null;
   terms?: string | null;
+  taxInclusive?: boolean;
   issue: boolean;
   lines: LineInput[];
 };
 
-export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseOrderInput): Promise<{ id: number }> {
-  allow(me, PO_ROLES, "make a purchase order");
+export const createPurchaseOrder = (db: Database, me: Me, input: PurchaseOrderInput) => savePurchaseOrder(db, me, null, input);
+
+/** A new purchase order, or a draft changed before it is sent (7 Dec: a draft could only be sent as
+ *  it was; a wrong quantity meant sending and cancelling it). An order already sent is not changed:
+ *  it is cancelled, or the rest is closed. */
+export async function savePurchaseOrder(db: Database, me: Me, editId: number | null, input: PurchaseOrderInput): Promise<{ id: number }> {
+  allow(me, PO_ROLES, editId === null ? "make a purchase order" : "change a purchase order");
   return db.transaction(async (tx) => {
+    if (editId !== null) {
+      const { order } = await orderOf(tx, editId);
+      if (order.status !== "draft") throw new Refusal(409, "not_draft", `${order.number} was sent to the vendor: only a draft is changed.`);
+    }
     const vendor = await vendorOf(tx, input.supplierId);
     const date = day(input.date, "date") as string;
     const deliveryDate = day(input.deliveryDate, "deliveryDate", false);
@@ -382,9 +405,27 @@ export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseO
     if (!warehouse) throw new Refusal(400, "invalid", "Pick the warehouse it is delivered to.", "warehouseId");
     const fxRate = vendor.currency === "PHP" ? 1 : (input.fxRate ?? 0);
     if (!(fxRate > 0)) throw new Refusal(400, "invalid", `Type how many pesos one ${vendor.currency} is.`, "fxRate");
-    const lines = await linesOf(tx, input.lines);
-    const subTotal = lines.reduce((sum, line) => sum + line.amount, 0);
-    const total = subTotal + lines.reduce((sum, line) => sum + line.taxAmount, 0);
+    const inclusive = Boolean(input.taxInclusive);
+    const lines = await linesOf(tx, input.lines, inclusive);
+    const { subTotal, total } = totalsOf(lines, inclusive);
+    if (editId !== null) {
+      // The draft keeps its number; its lines are written afresh (nothing came or was billed on a draft).
+      await tx.execute(
+        sql`update book_doc set reference = ${clean(input.reference)}, doc_date = ${date}::date, due_date = ${deliveryDate ?? null}::date,
+            status = ${input.issue ? "issued" : "draft"}, supplier_id = ${vendor.id}, party_name = ${vendor.name}, currency = ${vendor.currency},
+            fx_rate = ${fxRate}, sub_total = ${subTotal}, total = ${total}, payment_terms = ${clean(input.paymentTerms)}, notes = ${clean(input.notes)},
+            fields = (fields - 'Terms & Conditions') || ${JSON.stringify({
+              ...(clean(input.terms) ? { "Terms & Conditions": clean(input.terms) } : {}),
+              "Warehouse Name": warehouse.name,
+              "Is Inclusive Tax": inclusive ? "true" : "false",
+            })}::jsonb,
+            warehouse_id = ${warehouse.id}
+          where id = ${editId}`,
+      );
+      await tx.execute(sql`delete from book_line where doc_id = ${editId}`);
+      await insertLines(tx, editId, lines.map((line) => ({ ...line, warehouse: warehouse.name })));
+      return { id: editId };
+    }
     const number = await nextNumber(tx, "purchase_order", "PO-", 5);
     const id = await insertDoc(tx, {
       kind: "purchase_order",
@@ -400,7 +441,11 @@ export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseO
       balance: 0,
       paymentTerms: input.paymentTerms,
       notes: input.notes,
-      fields: { ...(clean(input.terms) ? { "Terms & Conditions": clean(input.terms) } : {}), "Warehouse Name": warehouse.name },
+      fields: {
+        ...(clean(input.terms) ? { "Terms & Conditions": clean(input.terms) } : {}),
+        "Warehouse Name": warehouse.name,
+        "Is Inclusive Tax": inclusive ? "true" : "false",
+      },
       warehouseId: warehouse.id,
       by: me.id,
     });
@@ -412,10 +457,10 @@ export async function createPurchaseOrder(db: Database, me: Me, input: PurchaseO
 type OrderLine = { id: number; medicineId: number | null; itemName: string | null; sku: string | null; description: string | null; account: string | null; unit: string | null; qty: number; rate: number; taxPct: number | null; done: Record<string, number> };
 
 async function orderOf(tx: Runner, id: number) {
-  const [order] = await rows<{ id: number; number: string; status: string; supplierId: number; party: string; currency: string; fxRate: number; warehouseId: number | null; paymentTerms: string | null }>(
+  const [order] = await rows<{ id: number; number: string; status: string; supplierId: number; party: string; currency: string; fxRate: number; warehouseId: number | null; paymentTerms: string | null; fields: Record<string, unknown> }>(
     tx,
     sql`select id::int as id, number, status, supplier_id::int as "supplierId", party_name as party, currency, fx_rate::float8 as "fxRate",
-        warehouse_id::int as "warehouseId", payment_terms as "paymentTerms"
+        warehouse_id::int as "warehouseId", payment_terms as "paymentTerms", fields
       from book_doc where id = ${id} and kind = 'purchase_order' for update`,
   );
   if (!order) throw new Refusal(404, "not_found", "That purchase order is not in the books.");
@@ -578,9 +623,11 @@ export type BillInput = {
   paymentTerms?: string | null;
   fxRate?: number | null;
   notes?: string | null;
+  taxInclusive?: boolean;
   /** From a purchase order: its lines and how many of each are billed (at what rate). */
   orderLines?: { lineId: number; qty: number; rate: number }[];
   receiveId?: number | null;
+  allowUnreceived?: boolean;
   /** A bill on its own (rent, a utility, freight): its lines. */
   lines?: LineInput[];
   /** Landed cost: this bill (freight, customs, insurance…) is part of what the goods on this
@@ -594,7 +641,7 @@ async function billNumberFree(tx: Runner, supplierId: number, number: string) {
   if (twin) throw new Refusal(409, "duplicate", "This vendor already has a bill with this number.", "number");
 }
 
-/** Convert to Bill: a bill for what the order still has to be billed for. */
+/** Convert to Bill: a bill for what the order still has to be billed for (matching Pharmacy receive by default for medicines). */
 export async function billOrder(db: Database, me: Me, id: number, input: BillInput): Promise<{ id: number }> {
   allow(me, BILL_ROLES, "make a bill");
   return db.transaction(async (tx) => {
@@ -609,6 +656,7 @@ export async function billOrder(db: Database, me: Me, id: number, input: BillInp
     const vendor = await vendorOf(tx, order.supplierId);
     const billed = (input.orderLines ?? []).filter((line) => line.qty > 0);
     if (!billed.length) throw new Refusal(400, "invalid", "Bill at least one item.", "orderLines");
+    const inclusive = input.taxInclusive ?? (order.fields?.["Is Inclusive Tax"] === "true");
     const made: Parameters<typeof insertLines>[2] = [];
     for (const entry of billed) {
       const at = (input.orderLines ?? []).indexOf(entry);
@@ -616,9 +664,14 @@ export async function billOrder(db: Database, me: Me, id: number, input: BillInp
       if (!line) throw new Refusal(400, "invalid", "That line is not on this order.", `orderLines.${at}.lineId`);
       if (entry.qty > left(line, "billed") + 1e-9)
         throw new Refusal(400, "invalid", `Only ${left(line, "billed")} of ${line.itemName} are still to be billed.`, `orderLines.${at}.qty`);
+      if (line.medicineId != null && !input.allowUnreceived) {
+        const receivedLeft = (line.done.received ?? 0) - (line.done.billed ?? 0);
+        if (entry.qty > receivedLeft + 1e-9)
+          throw new Refusal(400, "invalid", `Only ${Math.max(0, receivedLeft)} of ${line.itemName} were received by Pharmacy (ordered ${line.qty}). Wait for Pharmacy Receive or allow billing unreceived stock.`, `orderLines.${at}.qty`);
+      }
       if (!(entry.rate >= 0)) throw new Refusal(400, "invalid", "Type the rate.", `orderLines.${at}.rate`);
       const amount = centsOf(entry.qty * entry.rate);
-      const taxAmount = line.taxPct ? Math.round((amount * line.taxPct) / 100) : 0;
+      const taxAmount = line.taxPct ? Math.round(inclusive ? (amount * line.taxPct) / (100 + line.taxPct) : (amount * line.taxPct) / 100) : 0;
       const done = { ...line.done, billed: (line.done.billed ?? 0) + entry.qty };
       line.done = done;
       await tx.execute(sql`update book_line set qty_done = ${JSON.stringify(done)}::jsonb where id = ${line.id}`);
@@ -637,8 +690,7 @@ export async function billOrder(db: Database, me: Me, id: number, input: BillInp
         fromLine: line.id,
       });
     }
-    const subTotal = made.reduce((sum, line) => sum + line.amount, 0);
-    const total = subTotal + made.reduce((sum, line) => sum + line.taxAmount, 0);
+    const { subTotal, total } = totalsOf(made, inclusive);
     const billId = await insertDoc(tx, {
       kind: "bill",
       number,
@@ -653,6 +705,7 @@ export async function billOrder(db: Database, me: Me, id: number, input: BillInp
       balance: total,
       paymentTerms: input.paymentTerms ?? order.paymentTerms,
       notes: input.notes,
+      fields: { "Is Inclusive Tax": inclusive ? "true" : "false" },
       by: me.id,
     });
     await insertLines(tx, billId, made);
@@ -683,12 +736,12 @@ export async function createBill(db: Database, me: Me, input: BillInput): Promis
     if (dueDate < date) throw new Refusal(400, "invalid", "The due date comes after the bill date.", "dueDate");
     const fxRate = vendor.currency === "PHP" ? 1 : (input.fxRate ?? 0);
     if (!(fxRate > 0)) throw new Refusal(400, "invalid", `Type how many pesos one ${vendor.currency} is.`, "fxRate");
+    const inclusive = Boolean(input.taxInclusive);
     // A landed-cost bill's lines all go to Inventory Asset (below), so an account typed on them is
     // not asked of the chart: the line keeps its words as the item.
     const asked = input.landedOn ? (input.lines ?? []).map((line) => ({ ...line, itemName: clean(line.itemName) ?? clean(line.account), account: null })) : (input.lines ?? []);
-    const typed = await linesOf(tx, asked);
-    const subTotal = typed.reduce((sum, line) => sum + line.amount, 0);
-    const total = subTotal + typed.reduce((sum, line) => sum + line.taxAmount, 0);
+    const typed = await linesOf(tx, asked, inclusive);
+    const { subTotal, total } = totalsOf(typed, inclusive);
     // Landed cost: the bill sits in the stock's value (Inventory Asset) and each piece of that
     // order's goods still on the shelf costs more, so the sale takes it to Cost of Goods Sold.
     const landed = input.landedOn ? await landOn(tx, input.landedOn, Math.round(subTotal * fxRate)) : null;
@@ -707,7 +760,10 @@ export async function createBill(db: Database, me: Me, input: BillInput): Promis
       balance: total,
       paymentTerms: input.paymentTerms,
       notes: input.notes,
-      fields: landed ? { "Landed cost on": landed.order, _landed: landed.batches, _extras: landed.extras, _pending: landed.pending } : undefined,
+      fields: {
+        ...(landed ? { "Landed cost on": landed.order, _landed: landed.batches, _extras: landed.extras, _pending: landed.pending } : {}),
+        "Is Inclusive Tax": inclusive ? "true" : "false",
+      },
       by: me.id,
     });
     await insertLines(tx, id, lines);
@@ -866,7 +922,7 @@ async function billsFor(tx: Runner, partyId: number, applied: { billId: number; 
 const settle = (tx: Runner, bill: OpenBill, amount: number) =>
   tx.execute(sql`update book_doc set balance = ${bill.balance - amount}, status = ${bill.balance - amount <= 0 ? "paid" : "partially_paid"} where id = ${bill.id}`);
 
-export type PaymentInput = { supplierId: number; date: string; amount: number; mode?: string | null; paidThrough?: string | null; reference?: string | null; notes?: string | null; bills: { billId: number; amount: number }[] };
+export type PaymentInput = { supplierId: number; date: string; amount: number; bankCharges?: number; mode?: string | null; paidThrough?: string | null; reference?: string | null; notes?: string | null; bills: { billId: number; amount: number }[] };
 
 /** Money paid to a vendor (centavos), put on bills; what is not put on a bill stays unused. */
 export async function payVendor(db: Database, me: Me, input: PaymentInput): Promise<{ id: number }> {
@@ -894,6 +950,7 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
               where supplier_id = ${vendor.id} and currency = ${vendor.currency} and kind in ('bill', 'purchase_order') and fx_rate > 0 and fx_rate <> 1
               order by (id in (${bills.length ? sql.join(bills.map((bill) => sql`${bill.id}`), sql`, `) : sql`0`})) desc, doc_date desc, id desc limit 1`,
           );
+    const charges = input.bankCharges && input.bankCharges > 0 ? input.bankCharges : 0;
     const id = await insertDoc(tx, {
       kind: "vendor_payment",
       number,
@@ -905,7 +962,11 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
       total: input.amount,
       balance: input.amount - used,
       notes: input.notes,
-      fields: { ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}), ...(paidThrough ? { "Paid Through": paidThrough } : {}) },
+      fields: {
+        ...(clean(input.mode) ? { Mode: clean(input.mode) } : {}),
+        ...(paidThrough ? { "Paid Through": paidThrough } : {}),
+        ...(charges > 0 ? { "Bank Charges": (charges / 100).toFixed(2) } : {}),
+      },
       by: me.id,
     });
     for (const [at, bill] of bills.entries()) {
@@ -917,7 +978,7 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
   });
 }
 
-export type CreditInput = { supplierId: number; date: string; reference?: string | null; notes?: string | null; fxRate?: number | null; lines: LineInput[] };
+export type CreditInput = { supplierId: number; date: string; reference?: string | null; notes?: string | null; fxRate?: number | null; taxInclusive?: boolean; lines: LineInput[] };
 
 export async function createVendorCredit(db: Database, me: Me, input: CreditInput): Promise<{ id: number }> {
   allow(me, PAY_ROLES, "record a vendor credit");
@@ -927,11 +988,25 @@ export async function createVendorCredit(db: Database, me: Me, input: CreditInpu
     await assertOpen(tx, "vendor_credit", date);
     const fxRate = vendor.currency === "PHP" ? 1 : (input.fxRate ?? 0);
     if (!(fxRate > 0)) throw new Refusal(400, "invalid", `Type how many pesos one ${vendor.currency} is.`, "fxRate");
-    const lines = await linesOf(tx, input.lines);
-    const subTotal = lines.reduce((sum, line) => sum + line.amount, 0);
-    const total = subTotal + lines.reduce((sum, line) => sum + line.taxAmount, 0);
+    const inclusive = Boolean(input.taxInclusive);
+    const lines = await linesOf(tx, input.lines, inclusive);
+    const { subTotal, total } = totalsOf(lines, inclusive);
     const number = await nextNumber(tx, "vendor_credit", "DN-", 5);
-    const id = await insertDoc(tx, { kind: "vendor_credit", number, reference: input.reference, date, status: "open", vendor, fxRate, subTotal, total, balance: total, notes: input.notes, by: me.id });
+    const id = await insertDoc(tx, {
+      kind: "vendor_credit",
+      number,
+      reference: input.reference,
+      date,
+      status: "open",
+      vendor,
+      fxRate,
+      subTotal,
+      total,
+      balance: total,
+      notes: input.notes,
+      fields: { "Is Inclusive Tax": inclusive ? "true" : "false" },
+      by: me.id,
+    });
     await insertLines(tx, id, lines);
     return { id };
   });

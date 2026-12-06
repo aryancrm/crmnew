@@ -171,6 +171,12 @@ const WHY: Partial<Record<OrderAction, { title: string; button: string; hint: st
   },
 };
 
+/** Why an order is cancelled, most times: one press each; any other reason is typed. */
+const CANCEL_REASONS = ["The customer cancelled", "Placed twice by mistake", "Wrong customer or medicines", "No stock, the customer won't wait"];
+
+/** Why a held or cancelled order can go on, most times. */
+const GO_ON_REASONS = ["The problem is fixed", "The customer confirmed", "Stock arrived", "Payment received", "Approved by the head"];
+
 /** Asks why, then does it. Used by Send back, Reject, Put on hold, Mark exception, Cancel. */
 export function ReasonDialog({
   orderId,
@@ -203,6 +209,10 @@ export function ReasonDialog({
   onClose: () => void;
 }) {
   const [reason, setReason] = useState(initial);
+  // A cancel offers the usual reasons to press, as Send back and Hold do (6 Dec); anything else is typed.
+  if (presets.length === 0 && (what === "cancel" || what === "withdraw")) presets = CANCEL_REASONS;
+  // Taking it off hold or bringing a cancelled one back: the same, one press (6 Dec, the walk).
+  if (presets.length === 0 && (what === "resume" || what === "restore")) presets = GO_ON_REASONS;
   const [to, setTo] = useState<OrderStatus | "">(choices[0]?.status ?? "");
   const [shots, setShots] = useState<File[]>([]);
   const [shotProblem, setShotProblem] = useState<string | null>(null);

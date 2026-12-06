@@ -66,56 +66,47 @@ export function MrExpensesPage() {
         sub={waiting ? `${data.rows.length} waiting${data.person ? ` · ${named(data.person.id, data.person.name)}` : ""}` : data.person ? named(data.person.id, data.person.name) : "Everyone"}
         actions={
           <>
+            {/* The month and the head, on the right beside Add expense (Aryan, 2 Dec). */}
+            {!waiting && (
+              <>
+                <Button small variant="quiet" aria-label="Month before" onClick={() => set({ month: shiftMonth(data.month, -1), from: null, to: null })}><ChevronLeft size={16} /></Button>
+                <span className="text-sm font-semibold">{monthWords(data.month)}</span>
+                <Button small variant="quiet" aria-label="Month after" onClick={() => set({ month: shiftMonth(data.month, 1), from: null, to: null })}><ChevronRight size={16} /></Button>
+              </>
+            )}
+            <select aria-label="Head" className="select-arrow h-9 w-44 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-sm" value={head} onChange={(event) => setHead(event.target.value)}>
+              <option value="">All</option>
+              {/* The heads in use, and any the month's lines were filed under (an old one keeps its name). */}
+              {data.heads.filter((one) => one.active || data.rows.some((row) => row.head === one.code)).map((one) => (
+                <option key={one.code} value={one.code}>{one.name}</option>
+              ))}
+            </select>
+            {data.people.length > 0 && (
+              <select aria-label="Whose expenses" className="select-arrow h-9 w-44 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-sm" value={person ?? ""} onChange={(event) => set({ person: event.target.value || null })}>
+                <option value="">Mine</option>
+                <option value="all">Everyone</option>
+                {data.people.map((one) => (
+                  <option key={one.id} value={one.id}>{named(one.id, one.name)}</option>
+                ))}
+              </select>
+            )}
             {data.can.decide && !waiting && <Button small onClick={() => set({ waiting: "1", month: null })}>To approve</Button>}
             {waiting && <Button small variant="quiet" onClick={() => set({ waiting: null })}>The month</Button>}
             {data.can.setRates && <Button small onClick={() => setOpen({ what: "rates" })}>Allowance rates</Button>}
+            {data.can.add && (
+              // Beside the title, black as Add customer (Aryan, 2 Dec).
+              <button
+                type="button"
+                onClick={() => setOpen({ what: "add" })}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-black"
+              >
+                <Plus size={15} /> Add expense
+              </button>
+            )}
           </>
         }
       />
       {(waiting || person === "all") && <TeamSwitch field />}
-      <div className="flex flex-wrap items-center gap-2">
-        {!waiting && (
-          <>
-            <Button small variant="quiet" aria-label="Month before" onClick={() => set({ month: shiftMonth(data.month, -1), from: null, to: null })}><ChevronLeft size={16} /></Button>
-            <span className="text-sm font-semibold">{monthWords(data.month)}</span>
-            <Button small variant="quiet" aria-label="Month after" onClick={() => set({ month: shiftMonth(data.month, 1), from: null, to: null })}><ChevronRight size={16} /></Button>
-          </>
-        )}
-        <select aria-label="Head" className="select-arrow h-9 w-44 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-sm" value={head} onChange={(event) => setHead(event.target.value)}>
-          <option value="">All</option>
-          {/* The heads in use, and any the month's lines were filed under (an old one keeps its name). */}
-          {data.heads.filter((one) => one.active || data.rows.some((row) => row.head === one.code)).map((one) => (
-            <option key={one.code} value={one.code}>{one.name}</option>
-          ))}
-        </select>
-        {data.people.length > 0 && (
-          <select aria-label="Whose expenses" className="select-arrow h-9 w-44 rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-sm" value={person ?? ""} onChange={(event) => set({ person: event.target.value || null })}>
-            <option value="">Mine</option>
-            <option value="all">Everyone</option>
-            {data.people.map((one) => (
-              <option key={one.id} value={one.id}>{named(one.id, one.name)}</option>
-            ))}
-          </select>
-        )}
-      </div>
-      <div className={`${CARD} flex items-center justify-between gap-2 px-4 py-3`}>
-        <div className="text-center">
-          <div className="font-bold text-rose-600">{peso(data.totals.claimed)}</div>
-          <div className="text-[11px] font-semibold text-rose-600">Claimed amount</div>
-          {/* A rejected line is no longer claimed: it shows apart (29 Nov, the walk: ₱350 counted ₱200 rejected). */}
-          {rejected > 0 && <div className="text-[11px] text-slate-500">{peso(rejected)} rejected</div>}
-        </div>
-        {data.can.add && (
-          // A worded button (29 Nov, the flow: a bare "+").
-          <button
-            type="button"
-            onClick={() => setOpen({ what: "add" })}
-            className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-sky-500 px-3 text-[13px] font-semibold whitespace-nowrap text-white shadow-md hover:bg-sky-600"
-          >
-            <Plus size={16} /> Add expense
-          </button>
-        )}
-      </div>
       {/* The two amounts as the coloured tiles of the other pages (Aryan, 27 Nov): touching, square,
           each with its icon white in a glassy circle and the amount large. */}
       <div className="grid grid-cols-2">
@@ -132,6 +123,11 @@ export function MrExpensesPage() {
             <span className="min-w-0">
               <span className="block text-[28px] leading-tight font-medium tracking-tight tabular-nums">{peso(amount)}</span>
               <span className="block truncate text-xs text-white/85">{label}</span>
+              {/* A rejected line is no longer claimed: it shows apart (29 Nov, the walk: ₱350 counted
+                  ₱200 rejected); on the Claimed card since its own box went (Aryan, 2 Dec). */}
+              {label === "Claimed amount" && rejected > 0 && (
+                <span className="block truncate text-[11px] text-white/85">{peso(rejected)} rejected</span>
+              )}
             </span>
             {/* Thin white lines on the right, as the customers page's tiles (Aryan, 27 Nov). Only a
                 pattern: they stand for no figure. */}

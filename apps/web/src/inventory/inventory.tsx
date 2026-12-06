@@ -208,7 +208,7 @@ export function Inventory() {
                 </th>
               ))}
               <th className="border-b border-line px-3 py-3 text-right font-medium">
-                On the shelf
+                {place ? "All warehouses" : "On the shelf"}
               </th>
               <th className="border-b border-line px-3 py-3 text-right font-medium">Promised</th>
               <th className="border-b border-line px-3 py-3 text-right font-medium">

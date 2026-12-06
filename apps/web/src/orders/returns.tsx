@@ -412,7 +412,9 @@ function ReceiveDialog({ row, onClose }: { row: ReturnRow; onClose: () => void }
                     onClick={() =>
                       setParts((all) => ({
                         ...all,
-                        [line.id]: { restocked: String(line.qty), damaged: "0", missing: "0", kept: "0" },
+                        // Counting starts from what was picked above (6 Dec, the walk: a damaged
+                        // return opened its count as all good, a press from the sellable shelf).
+                        [line.id]: { restocked: "0", damaged: "0", missing: "0", kept: "0", [outcomes[line.id] ?? "restocked"]: String(line.qty) },
                       }))
                     }
                   >
@@ -461,6 +463,37 @@ export function RefundButton({ orderId }: { orderId: number }) {
       </button>
       {asking && <AskDialog orderId={orderId} data={data} onClose={() => setAsking(false)} />}
     </>
+  );
+}
+
+/** A return still under way, said on the order's top (6 Dec, the walk: after "Ask Management" the
+ *  order showed nothing unless its Delivered stop was opened). Pressed, it opens the returns. */
+export function ReturnsNotice({ orderId, onOpen }: { orderId: number; onOpen: () => void }) {
+  const query = useQuery({
+    queryKey: ["orders", "returns", orderId],
+    queryFn: () => api<OrderReturns>(`/api/orders/${orderId}/returns`),
+  });
+  const open = (query.data?.returns ?? []).filter((row) => ["requested", "approved", "checked"].includes(row.status));
+  if (!open.length) return null;
+  return (
+    <div className="mt-3 flex flex-col gap-1.5">
+      {open.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          onClick={onOpen}
+          className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-left text-sm text-amber-950 hover:bg-amber-100"
+        >
+          <Undo2 className="size-4 shrink-0" aria-hidden="true" />
+          <b>
+            {row.goods === "coming_back" ? "Return" : "Refund"} {row.code}
+          </b>
+          <span>{row.statusLabel}</span>
+          <span className="tabular-nums">· {peso(row.credit || row.lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0))}</span>
+          <span className="ml-auto text-xs font-semibold text-amber-900">See it</span>
+        </button>
+      ))}
+    </div>
   );
 }
 

@@ -5,9 +5,9 @@
 
 import type { BookDoc, InventoryList, PurchaseList, PurchaseOrderExtra } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CircleSlash, ClipboardList, PackageCheck, Plus, Printer, ReceiptText, RotateCcw, Trash2, Truck, Wallet } from "lucide-react";
+import { Check, CircleSlash, ClipboardList, PackageCheck, Pencil, Plus, Printer, ReceiptText, RotateCcw, Trash2, Truck, Wallet } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useChoices, useMay } from "../books/forms";
 import { EmptyState, NoResults } from "../no-results";
@@ -39,7 +39,7 @@ import {
 
 // ------------------------------------------------------------------ the list
 
-type ListTab = "all" | "to_receive" | "to_bill" | "draft" | "closed" | "cancelled";
+type ListTab = "all" | "to_receive" | "to_bill" | "done" | "draft" | "closed" | "cancelled";
 
 export function PurchaseOrdersPage() {
   const [params, setParams] = useSearchParams();
@@ -48,12 +48,13 @@ export function PurchaseOrdersPage() {
   const tab = (params.get("stage") ?? params.get("view") ?? "all") as ListTab;
   const q = params.get("q") ?? "";
   const page = Number(params.get("page")) || 1;
-  const stage = tab === "to_receive" || tab === "to_bill" ? tab : undefined;
+  const stage = tab === "to_receive" || tab === "to_bill" || tab === "done" ? tab : undefined;
   const view = ["draft", "closed", "cancelled"].includes(tab) ? tab : undefined;
   const query = useBookList("purchase_order", { stage, view, q, page, perPage: 50 });
   const counts = useBookList("purchase_order", { perPage: 10 }).data;
   const toReceive = useBookList("purchase_order", { stage: "to_receive", perPage: 10 }).data?.total;
   const toBill = useBookList("purchase_order", { stage: "to_bill", perPage: 10 }).data?.total;
+  const done = useBookList("purchase_order", { stage: "done", perPage: 10 }).data?.total;
   const viewCount = (key: string) => counts?.views.find((one) => one.key === key)?.count ?? 0;
   const set = (next: Record<string, string | undefined>) => {
     const out = new URLSearchParams(params);
@@ -95,11 +96,12 @@ export function PurchaseOrdersPage() {
       >
         <Tabs<ListTab>
           value={tab}
-          onChange={(key) => set({ stage: key === "to_receive" || key === "to_bill" ? key : undefined, view: ["draft", "closed", "cancelled"].includes(key) ? key : undefined, page: undefined })}
+          onChange={(key) => set({ stage: key === "to_receive" || key === "to_bill" || key === "done" ? key : undefined, view: ["draft", "closed", "cancelled"].includes(key) ? key : undefined, page: undefined })}
           tabs={[
             { key: "all", label: "All", count: counts?.total },
             { key: "to_receive", label: "To receive", count: toReceive },
             { key: "to_bill", label: "Received, to bill", count: toBill },
+            { key: "done", label: "All in and billed", count: done },
             { key: "draft", label: "Drafts", count: viewCount("draft") },
             { key: "closed", label: "Closed", count: viewCount("closed") },
             { key: "cancelled", label: "Cancelled", count: viewCount("cancelled") },
@@ -253,13 +255,26 @@ export function PurchaseOrderPage() {
                 <Plus size={16} aria-hidden="true" /> Add extra cost
               </Button>
             )}
+            {/* A draft is changed before it goes, or dropped (7 Dec: it could only be sent as it was). */}
+            {may.order && order.status === "draft" && (
+              <Button disabled={action.busy} onClick={() => navigate(`/purchases/orders/new?edit=${id}`)}>
+                <Pencil size={16} aria-hidden="true" /> Edit
+              </Button>
+            )}
             {may.order && order.status === "draft" && (
               <Button variant="primary" disabled={action.busy} onClick={() => setStatus("issued")}>
                 <Truck size={16} aria-hidden="true" /> Send it (issued)
               </Button>
             )}
-            {may.order && open && received === 0 && (order.billed ?? "none") === "none" && (
-              <Button variant="danger" disabled={action.busy} onClick={() => window.confirm(`Cancel ${order.number}? Nothing came or was billed on it.`) && setStatus("cancelled")}>
+            {may.order && (open || order.status === "draft") && received === 0 && (order.billed ?? "none") === "none" && (
+              <Button
+                variant="danger"
+                disabled={action.busy}
+                onClick={() =>
+                  window.confirm(order.status === "draft" ? `Cancel ${order.number}? It was never sent to the vendor.` : `Cancel ${order.number}? Nothing came or was billed on it.`) &&
+                  setStatus("cancelled")
+                }
+              >
                 <CircleSlash size={16} aria-hidden="true" /> Cancel order
               </Button>
             )}
@@ -934,6 +949,36 @@ export function NewPurchaseOrder() {
     const asked = Number(params.get("medicine"));
     return [asked ? { ...first, medicineId: asked } : first];
   });
+  // Opened from a draft's "Edit": the same form, filled with the draft, saved back onto it.
+  const editId = Number(params.get("edit")) || 0;
+  const draft = useBookDoc("purchase_order", editId);
+  const [filled, setFilled] = useState(false);
+  useEffect(() => {
+    const doc = draft.data;
+    if (!doc || !choices || filled) return;
+    setVendorId(doc.partyId ?? doc.vendor?.id ?? null);
+    setForm({
+      reference: doc.reference ?? "",
+      date: doc.date ?? "",
+      deliveryDate: doc.dueDate ?? "",
+      paymentTerms: doc.paymentTerms ?? "",
+      warehouseId: String(choices.warehouses.find((one) => one.name === doc.fields["Warehouse Name"])?.id ?? ""),
+      fxRate: doc.currency !== "PHP" && doc.fxRate ? String(doc.fxRate) : "",
+      notes: doc.notes ?? "",
+      terms: typeof doc.fields["Terms & Conditions"] === "string" ? (doc.fields["Terms & Conditions"] as string) : "",
+    });
+    setRows(
+      doc.lines.map((line) => ({
+        key: ++rowKey,
+        medicineId: line.medicineId,
+        text: line.medicineId ? "" : (line.itemName ?? ""),
+        qty: line.qty === null ? "" : String(line.qty),
+        rate: line.rate === null ? "" : String(line.rate),
+        taxPct: line.taxPct ? String(line.taxPct) : "",
+      })),
+    );
+    setFilled(true);
+  }, [draft.data, choices, filled]);
   const rates = useQuery({
     queryKey: ["books", "rates", vendorId],
     queryFn: () => api<Record<number, { rate: number; currency: string; on: string; vendor: string | null }>>(`/api/buying/rates${vendorId ? `?supplierId=${vendorId}` : ""}`),
@@ -957,6 +1002,9 @@ export function NewPurchaseOrder() {
     );
   }, [rates.data, anyRates.data, vendorCurrency]);
   if (!choices) return <PageState query={choicesQuery} what="the vendors" />;
+  if (editId > 0 && !draft.data) return <PageState query={draft} what="the purchase order" />;
+  // Only a draft is changed: one already sent opens as it is.
+  if (draft.data && draft.data.status !== "draft") return <Navigate to={docPath("purchase_order", editId)} replace />;
   const vendor = choices.vendors.find((one) => one.id === vendorId);
   const currency = vendor?.currency ?? "PHP";
   const warehouseId = form.warehouseId || String(choices.warehouses[0]?.id ?? "");
@@ -969,7 +1017,7 @@ export function NewPurchaseOrder() {
   const last = (medicineId: number | null) => (medicineId ? (rates.data?.[medicineId] ?? anyRates.data?.[medicineId]) : undefined);
   const save = (issue: boolean) =>
     void action.run(async () => {
-      const made = await api<{ id: number }>("/api/books/purchase_order/new", {
+      const made = await api<{ id: number }>(editId > 0 ? `/api/books/purchase_order/${editId}/edit` : "/api/books/purchase_order/new", {
         body: {
           supplierId: vendorId ?? 0,
           reference: form.reference || null,
@@ -1011,8 +1059,8 @@ export function NewPurchaseOrder() {
   return (
     <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <PageHead
-        title="New purchase order"
-        sub={`Number ${choices.next.purchaseOrder} · what we buy, from whom, delivered where`}
+        title={draft.data ? `Change ${draft.data.number}` : "New purchase order"}
+        sub={draft.data ? "A draft, not sent to the vendor yet: change it, then save or send" : `Number ${choices.next.purchaseOrder} · what we buy, from whom, delivered where`}
         actions={<ZohoLink to="/books/purchaseorders/new" />}
       />
       <section className={card}>
@@ -1222,13 +1270,15 @@ export function NewPurchaseOrder() {
       <Problem message={action.problem && !action.problem.field ? action.problem.message : action.general(["supplierId", "deliveryDate", "fxRate"])} />
       <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.35)] backdrop-blur">
         <div className="flex flex-col">
-          <span className="text-[11px] text-slate-500">Total · {rows.filter((row) => row.medicineId || row.text.trim()).length} lines</span>
+          <span className="text-[11px] text-slate-500">Total · {rows.filter((row) => row.medicineId || row.text.trim()).length}{" "}
+            {rows.filter((row) => row.medicineId || row.text.trim()).length === 1 ? "line" : "lines"}
+          </span>
           <span className="text-xl font-bold tabular-nums">{money(subTotal + taxTotal, currency)}</span>
         </div>
         <span className="flex-1" />
-        <Button onClick={() => navigate("/purchases/orders")}>Cancel</Button>
+        <Button onClick={() => navigate(editId > 0 ? docPath("purchase_order", editId) : "/purchases/orders")}>{editId > 0 ? "Back, no change" : "Cancel"}</Button>
         <Button disabled={action.busy} onClick={() => save(false)}>
-          Save as draft
+          {editId > 0 ? "Save the draft" : "Save as draft"}
         </Button>
         <Button variant="primary" disabled={action.busy} onClick={() => save(true)}>
           <Truck size={16} aria-hidden="true" /> {action.busy ? "Saving…" : "Save and send"}
@@ -1236,6 +1286,7 @@ export function NewPurchaseOrder() {
       </div>
       {adding && (
         <NewVendorDialog
+          name={vendor ? undefined : vendorText}
           onClose={() => setAdding(false)}
           onSaved={async (id, name) => {
             await queries.invalidateQueries({ queryKey: ["books", "choices"] });

@@ -15,6 +15,7 @@ import { LEDGER_ROLES } from "../books/kinds";
 import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 import { Notice } from "../notice";
 import { useChoices, useMay } from "../books/forms";
+import { NewVendorDialog } from "./vendors";
 import { Button, count, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import {
   Box,
@@ -301,6 +302,8 @@ export function DocPage({ kind }: { kind: DocKind }) {
       {doc.status === "void" && (
         <Notice icon={Ban} title="Void">
           it stays here, its money no longer counts.
+          {doc.voidReason ? ` Why: ${doc.voidReason}` : ""}
+          {doc.voidedBy ? ` · ${doc.voidedBy}${doc.voidedOn ? `, ${when(doc.voidedOn, today)}` : ""}` : ""}
         </Notice>
       )}
       {box === "apply" && <ApplyBox doc={doc} kind={kind as "vendor_payment" | "vendor_credit"} today={today} onDone={() => setBox(null)} />}
@@ -319,7 +322,8 @@ export function DocPage({ kind }: { kind: DocKind }) {
             <span className={left > 0 ? (kind === "bill" ? "text-rose-700" : "text-violet-700") : "text-slate-500"}>{money(left, doc.currency)}</span>
           </Fact>
         )}
-        {doc.currency !== "PHP" && <Fact label="Rate">₱{doc.fxRate} a {doc.currency}</Fact>}
+        {/* A receive carries no money, so no rate of its own (6 Dec: it read "₱1 a USD"). */}
+        {doc.currency !== "PHP" && kind !== "purchase_receive" && <Fact label="Rate">₱{doc.fxRate} a {doc.currency}</Fact>}
       </dl>
 
       <div className="grid items-start gap-4 lg:grid-cols-[1fr_22rem]">
@@ -428,7 +432,12 @@ function useOpenBills(vendorId: number | null) {
   );
 }
 
-function BillPicker({ bills, amounts, setAmounts, error, today }: { bills: ReturnType<typeof useOpenBills>; amounts: Record<number, string>; setAmounts: (next: Record<number, string>) => void; error?: (at: number) => string | undefined; today: string }) {
+function BillPicker({ bills, amounts, setAmounts, error, today, limit }: { bills: ReturnType<typeof useOpenBills>; amounts: Record<number, string>; setAmounts: (next: Record<number, string>) => void; error?: (at: number) => string | undefined; today: string; /** The money there is to put (a credit or an advance): "All" never puts more than is left of it. */ limit?: number }) {
+  const all = (bill: (typeof bills)[number]) => {
+    if (limit === undefined) return bill.balance;
+    const others = bills.reduce((sum, one) => sum + (one.id === bill.id ? 0 : Math.round((Number(amounts[one.id]) || 0) * 100)), 0);
+    return Math.max(0, Math.min(bill.balance, limit - others));
+  };
   if (!bills.length)
     return (
       <div className="rounded-xl border border-dashed border-slate-200">
@@ -462,7 +471,7 @@ function BillPicker({ bills, amounts, setAmounts, error, today }: { bills: Retur
               <td className={TD}>
                 <div className="flex items-center gap-1">
                   <input className={`${FIELD} h-10 text-right`} inputMode="decimal" placeholder="0.00" value={amounts[bill.id] ?? ""} onChange={(event) => setAmounts({ ...amounts, [bill.id]: event.target.value })} />
-                  <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand-tint" onClick={() => setAmounts({ ...amounts, [bill.id]: (bill.balance / 100).toFixed(2) })}>
+                  <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand-tint" onClick={() => setAmounts({ ...amounts, [bill.id]: (all(bill) / 100).toFixed(2) })}>
                     All
                   </button>
                 </div>
@@ -486,7 +495,7 @@ function ApplyBox({ doc, kind, today, onDone }: { doc: BookDoc; kind: "vendor_pa
   return (
     <Box title={`Use ${money(available, doc.currency)} on their bills`} aside={<Button small onClick={onDone}>Close</Button>}>
       <div className="flex flex-col gap-3 p-4">
-        <BillPicker bills={bills} amounts={amounts} setAmounts={setAmounts} today={today} />
+        <BillPicker bills={bills} amounts={amounts} setAmounts={setAmounts} today={today} limit={available} />
         <Problem message={action.problem?.message} />
         <div className="flex items-center justify-end gap-3">
           <span className={`text-[13.5px] ${used > available ? "font-semibold text-rose-700" : "text-slate-600"}`}>
@@ -555,26 +564,52 @@ const freshLine = (): Line => ({ key: ++lineKey, medicineId: null, text: "", acc
 
 function VendorField({ vendors, value, onChange, error }: { vendors: { id: number; name: string; currency: string }[]; value: number | null; onChange: (id: number | null) => void; error?: string }) {
   const [text, setText] = useState(vendors.find((one) => one.id === value)?.name ?? "");
+  // A vendor not in the list yet is added from here, as on a purchase order (7 Dec: a bill from a
+  // new vendor was refused with "Pick the vendor." and no way to add them without leaving the form).
+  const [adding, setAdding] = useState(false);
+  const unknown = text.trim() !== "" && value === null;
   return (
-    <label className="flex flex-col gap-1">
-      <span className={LABEL}>Vendor *</span>
-      <input
-        className={FIELD}
-        list="docs-vendors"
-        placeholder="Type the vendor's name"
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          onChange(vendors.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase())?.id ?? null);
-        }}
-      />
+    <div className="flex flex-col gap-1">
+      <label className="flex flex-col gap-1">
+        <span className={LABEL}>Vendor *</span>
+        <span className="flex gap-2">
+          <input
+            className={FIELD}
+            list="docs-vendors"
+            placeholder="Type the vendor's name"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              onChange(vendors.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase())?.id ?? null);
+            }}
+          />
+          <Button onClick={() => setAdding(true)}>
+            <Plus size={16} aria-hidden="true" /> New vendor
+          </Button>
+        </span>
+      </label>
       <datalist id="docs-vendors">
         {vendors.map((one) => (
           <option key={one.id} value={one.name} />
         ))}
       </datalist>
-      {error && <span className="text-[12px] text-rose-700">{error}</span>}
-    </label>
+      {error ? (
+        <span className="text-[12px] text-rose-700">{unknown ? `"${text.trim()}" is not in the vendors list yet: pick one from the list, or press New vendor.` : error}</span>
+      ) : (
+        unknown && <span className="text-[12px] text-slate-500">Not in the vendors list yet: pick one from the list, or press New vendor.</span>
+      )}
+      {adding && (
+        <NewVendorDialog
+          name={unknown ? text : undefined}
+          onClose={() => setAdding(false)}
+          onSaved={(id, name) => {
+            setText(name);
+            onChange(id);
+            setAdding(false);
+          }}
+        />
+      )}
+    </div>
   );
 }
 

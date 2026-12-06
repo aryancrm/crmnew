@@ -390,3 +390,68 @@ export async function deleteBankRule(db: Database, me: Me, id: number): Promise<
   allow(me, LEDGER_WRITE_ROLES, "remove a bank rule");
   await db.execute(sql`update bank_rule set active = false where id = ${id}`);
 }
+
+export async function applyBankRules(
+  db: Database,
+  me: Me,
+  account: string,
+  defaults: { costCentre?: string | null; type?: string | null; department?: string | null; pic?: string | null },
+): Promise<{ applied: number }> {
+  allow(me, LEDGER_WRITE_ROLES, "apply bank rules");
+  const name = await bankAccount(db, account);
+  const [open, rules] = await Promise.all([
+    rows<{ id: number; date: string; description: string | null; reference: string | null; amount: number }>(
+      db,
+      sql`select id::int as id, to_char(on_date, 'YYYY-MM-DD') as date, description, reference, amount::float8 as amount
+          from bank_line where lower(account) = lower(${name}) and status = 'uncategorized' order by on_date, id limit 500`,
+    ),
+    rows<{ id: number; name: string; pattern: string; direction: "out" | "in"; accountName: string }>(
+      db,
+      sql`select id::int as id, name, pattern, direction, account_name as "accountName" from bank_rule where active order by id`,
+    ),
+  ]);
+  if (!open.length || !rules.length) return { applied: 0 };
+
+  const opts = await rows<{ field: string; value: string }>(
+    db,
+    sql`select field, value from book_option where active and field in ('Cost Centre', 'Type', 'Department') order by field, sort, value`,
+  );
+  const firstOpt = (field: string) => opts.find((o) => o.field === field)?.value ?? "";
+  const costCentre = defaults.costCentre?.trim() || firstOpt("Cost Centre");
+  const type = defaults.type?.trim() || firstOpt("Type") || "Services";
+  const department = defaults.department?.trim() || firstOpt("Department");
+  const pic = defaults.pic?.trim() || me.name;
+
+  let applied = 0;
+  for (const line of open) {
+    const hay = `${line.description ?? ""} ${line.reference ?? ""}`.toLowerCase();
+    const dir = line.amount < 0 ? "out" : "in";
+    const rule = rules.find((r) => r.direction === dir && hay.includes(r.pattern.toLowerCase()));
+    if (!rule) continue;
+    await categorizeLine(
+      db,
+      me,
+      line.id,
+      dir === "out"
+        ? {
+            as: "expense",
+            expense: {
+              account: rule.accountName,
+              taxInclusive: false,
+              costCentre,
+              type,
+              department,
+              pic,
+              reference: line.reference,
+            },
+          }
+        : {
+            as: "deposit",
+            from: rule.accountName,
+            payer: line.description ?? null,
+          },
+    );
+    applied += 1;
+  }
+  return { applied };
+}

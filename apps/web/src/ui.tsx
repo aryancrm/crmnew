@@ -204,6 +204,11 @@ export function Button({
 
 export const INPUT = "field";
 
+/** A page top's buttons and boxes, all one size: 32 high, rounded, 14px words (Aryan, 2 Dec: as
+ *  All my customers' Table and Add customer). */
+export const HEAD_ACTIONS =
+  "[&_a]:h-8 [&_a]:rounded-lg [&_a]:px-3 [&_a]:text-sm [&_button]:h-8 [&_button]:rounded-lg [&_button]:px-3 [&_button]:text-sm [&_input]:h-8 [&_select]:h-8 [&_input]:rounded-lg [&_select]:rounded-lg";
+
 /** The page's top band: its title, what it holds, its buttons, and tabs under it. */
 export function PageHead({
   title,
@@ -224,15 +229,16 @@ export function PageHead({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
               {title}
             </h1>
             {tags}
           </div>
           {sub && <div className="text-sm text-slate-500">{sub}</div>}
         </div>
-        {/* Never wider than the screen: a row of buttons too long for a phone scrolls inside itself. */}
-        {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
+        {/* Never wider than the screen: a row of buttons too long for a phone scrolls inside itself.
+            Every button and box here one size, as All my customers' Table and Add customer (Aryan, 2 Dec). */}
+        {actions && <div className={`flex max-w-full min-w-0 flex-wrap items-center gap-2 ${HEAD_ACTIONS}`}>{actions}</div>}
       </div>
       {children}
     </div>

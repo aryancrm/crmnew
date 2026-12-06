@@ -71,6 +71,27 @@ export async function seedBidding(db: Database, password: string): Promise<boole
   return true;
 }
 
+/** The rest of the bidding team as it works (its process, 2 Dec 2026): Aljean, the Sales Admin who
+ *  finds the tenders and hands them out (and steps in as backup), and Angel, the second coordinator
+ *  beside Hazel. Added to a demo that already has Jimmy's team; runs once. */
+export async function seedBiddingTeam(db: Database, password: string): Promise<boolean> {
+  const [done] = await rows<{ n: number }>(db, sql`select count(*)::int as n from person where email = 'aljean@2mg.test'`);
+  if (done?.n) return false;
+  const [naresh] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where email = 'naresh@2mg.test'`);
+  const [unit] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where name = 'Government Bidding' and active`);
+  const [jimmy] = await rows<{ id: number }>(db, sql`select id::int as id from person where email = 'jimmy@2mg.test'`);
+  if (!naresh || !unit || !jimmy) return false;
+  const ceo = { id: naresh.id, name: naresh.name, role: "ceo" } as Me;
+  const demo = async (input: Parameters<typeof addPerson>[2]) => {
+    const added = await addPerson(db, asHr(ceo), { ...input, password, startsOn: "2025-06-01" });
+    await db.execute(sql`update person set must_change_password = false where id = ${added.personId}`);
+  };
+  await demo({ name: "Aljean", email: "aljean@2mg.test", unitId: unit.id, title: "Sales Admin Assistant", module: "medrep" });
+  await demo({ name: "Angel", email: "angel@2mg.test", unitId: unit.id, title: "Government Bidding Coachee", module: "medrep", newArea: { name: "Bidding (Angel)", cities: [] } });
+  await projectOrg(db);
+  return true;
+}
+
 /** The tender finder's demo (docs/PLAN.md 24): notices as the robot hands them in, on both
  *  portals: three open ones asking for our medicines (one whose agency is no customer yet and
  *  whose strength we do not keep), one read from its papers and already screened, one closed, one

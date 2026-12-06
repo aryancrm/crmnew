@@ -5,9 +5,9 @@
 // in the company ("Sales by person").
 
 import { PeopleTodayCard } from "../field/people-today-card";
-import type { TeamBoard, TeamSales } from "@2mg/api/types";
+import type { OrderDashboard, TeamBoard, TeamSales } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, CirclePause, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, CirclePause, Gift, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { MyKpis } from "../kpis/my-kpis";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -77,6 +77,14 @@ export function TeamSalesPage() {
     refetchInterval: 120_000,
   });
   const top = useTeamTree(board.data);
+  // Sample and gift requests of the team waiting for this lead's yes or no: the menu's own count,
+  // said on the Home too (7 Dec: a rep's request showed nowhere until the lead opened the page).
+  const waiting = useQuery({
+    queryKey: ["orders", "dashboard"],
+    queryFn: () => api<OrderDashboard>("/api/orders/dashboard"),
+    enabled: Boolean(me && (me.role === "team_lead" || me.role === "manager")),
+  });
+  const samplesWaiting = waiting.data?.attention.samplesToDecide ?? 0;
   const data = query.data;
   if (!data || !me) return <PageState query={query} what="the team's sales" />;
   const whole = data.lead === null;
@@ -167,7 +175,7 @@ export function TeamSalesPage() {
         <p className="text-sm text-slate-500">
           {whole ? "Every seller in the company" : todayWords()}
         </p>
-        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[28px]">
+        <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">
           {whole ? "Sales by person" : `${greeting()}, ${me.name.split(" ")[0]}`}
         </h1>
         {data.lead && (
@@ -195,6 +203,19 @@ export function TeamSalesPage() {
           </span>
         )}
       </nav>
+      {samplesWaiting > 0 && (
+        <Link
+          to="/field/samples"
+          className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 hover:shadow-sm"
+        >
+          <Gift className="size-5 shrink-0" aria-hidden="true" />
+          <span className="text-lg font-bold">{samplesWaiting}</span>
+          <span className="text-[13px] font-semibold">
+            sample or gift {samplesWaiting === 1 ? "request waits" : "requests wait"} for your yes or no
+          </span>
+          <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden="true" />
+        </Link>
+      )}
     </header>
   );
 

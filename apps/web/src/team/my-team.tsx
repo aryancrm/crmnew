@@ -840,7 +840,7 @@ export function MyTeamPage() {
               ))}
             </nav>
           )}
-          <h1 className="text-[22px] sm:text-[28px] leading-tight font-semibold tracking-tight text-slate-900">
+          <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
             {data.viewing ?? ownName}
           </h1>
           <p className="mt-1 text-[13px] text-slate-500">
@@ -1542,7 +1542,7 @@ export function TeamSeatPage() {
               {share === null ? "—" : `${Math.round(share * 100)}%`}
             </Ring>
             <div className="min-w-0">
-              <h1 className="flex flex-wrap items-center gap-2 text-[22px] sm:text-[28px] font-semibold tracking-tight text-slate-900">
+              <h1 className="flex flex-wrap items-center gap-2 text-[22px] sm:text-[24px] font-semibold tracking-tight text-slate-900">
                 {[hqOfSeat(seat), seat.person?.name ?? "Nobody sits here yet"].filter(Boolean).join(" · ")}
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${TONE[tone].pill}`}

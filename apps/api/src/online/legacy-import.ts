@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { phoneKey } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { keepFile } from "../files/store";
+import { deskLettersToPap } from "./service";
 
 export type OldLead = {
   id: string;
@@ -257,6 +258,8 @@ export async function importOldLeads(
     }
   }
 
+  // The old hub's guarantee-letter enquiries are the PAP person's here too, by themselves (6 Dec).
+  if (apply) await db.transaction((tx) => deskLettersToPap(tx));
   return said;
 }
 

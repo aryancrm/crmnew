@@ -266,18 +266,19 @@ export function MoveDialog({ detail, onClose }: { detail: MedicineDetail; onClos
   const others = detail.warehouses.filter((warehouse) => warehouse.id !== from);
   const [to, setTo] = useState("");
   const [qty, setQty] = useState("");
+  const [note, setNote] = useState("");
   const target = to && Number(to) !== from ? to : String(others[0]?.id ?? "");
 
   return (
     <Form
       title="Move between warehouses"
       action={action}
-      fields={["batchId", "toWarehouseId", "qty"]}
+      fields={["batchId", "toWarehouseId", "qty", "note"]}
       submit="Move"
       onClose={onClose}
       onSubmit={action.save(() =>
         api("/api/inventory/move", {
-          body: { batchId, fromWarehouseId: from, toWarehouseId: Number(target), qty: whole(qty) },
+          body: { batchId, fromWarehouseId: from, toWarehouseId: Number(target), qty: whole(qty), note: note.trim() || null },
         }),
       )}
     >
@@ -313,6 +314,18 @@ export function MoveDialog({ detail, onClose }: { detail: MedicineDetail; onClos
           )}
         </Field>
       </Row>
+      {/* Why it moves, read on the Transfers list (it showed the move's code as the reason). */}
+      <Field label="Why (optional)" error={action.at("note")}>
+        {(field) => (
+          <input
+            {...field}
+            className={INPUT}
+            value={note}
+            placeholder="e.g. Cebu is running low"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        )}
+      </Field>
     </Form>
   );
 }

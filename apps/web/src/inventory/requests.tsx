@@ -65,6 +65,10 @@ export function MedicineRequestDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // A name typed and not picked from the list (a customer not with us yet) goes with the note,
+    // so Inventory still reads who it is for (6 Dec: it was dropped without a word).
+    const typed = !customer && find.trim() ? `For ${find.trim()}` : "";
+    const words = [typed, note.trim()].filter(Boolean).join(" · ");
     const sent = await action.run(() =>
       api("/api/inventory/requests", {
         body: {
@@ -73,7 +77,7 @@ export function MedicineRequestDialog({
           strength: strength || null,
           qty: qty ? Number(qty) : null,
           customerId: customer?.id ?? null,
-          note: note || null,
+          note: words || null,
         },
       }),
     );
@@ -94,7 +98,7 @@ export function MedicineRequestDialog({
           <CircleCheck className="size-10 text-emerald-600" />
           <div className="text-sm font-semibold text-slate-900">Inventory has your request</div>
           <div className="text-[13px] text-slate-500">
-            {name} {strength}: you'll see their answer under "What I asked for".
+            {[name.trim(), strength.trim()].filter(Boolean).join(" ")}: you'll see their answer under "What I asked for".
           </div>
           <Button onClick={onClose}>Close</Button>
         </div>

@@ -138,10 +138,10 @@ describe("nobody in without a password of their own", () => {
     expect(await whoIs(db, token)).not.toBeNull();
     await db.execute(sql`update session set desk = 'dispatch'`);
     expect(await whoIs(db, token)).toBeNull();
-    // Migration 0197 takes the password off and ends any desk screen left open.
+    // Migration 0201 takes the password off and ends any desk screen left open.
     await db.execute(sql`insert into setting (key, value) values ('desk_password', '{"hash":"x"}'::jsonb) on conflict (key) do update set value = excluded.value`);
-    await db.execute(sql`delete from schema_migration where name = '0197_desk_password_off.sql'`);
-    expect(await migrate(db)).toEqual(["0197_desk_password_off.sql"]);
+    await db.execute(sql`delete from schema_migration where name = '0201_desk_password_off.sql'`);
+    expect(await migrate(db)).toEqual(["0201_desk_password_off.sql"]);
     expect(await rows(db, sql`select 1 as one from setting where key = 'desk_password'`)).toEqual([]);
     expect(await rows(db, sql`select 1 as one from session where desk is not null`)).toEqual([]);
   });

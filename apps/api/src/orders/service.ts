@@ -431,7 +431,7 @@ export async function listOrders(db: Database, me: Me, filter: OrderFilter): Pro
 }
 
 export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboard> {
-  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked] = await Promise.all([
+  const [counts, figures, unchecked, money, dispatch, requests, returnsAsked, samples] = await Promise.all([
     rows<{ status: OrderStatus; n: number }>(
       db,
       sql`${team(me)} select o.status, count(*)::int as n from sales_order o where ${seen(me)} group by o.status`,
@@ -471,6 +471,23 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
           sql`select count(*) filter (where status = 'requested')::int as n, count(*) filter (where status = 'checked')::int as checked from sales_return`,
         )
       : Promise.resolve([]),
+    // Sample and gift requests a lead approved, waiting for the stock desk to send them: the menu's
+    // "Samples to reps" (6 Dec: an approved request sat on the page with no count beside the link).
+    // For a team lead (and Management, who decides when the lead can't): the requests of their own
+    // people waiting for their answer, beside "Team samples & gifts" (7 Dec: only a notification said so).
+    ["inventory", "admin"].includes(me.role)
+      ? rows<{ n: number; waiting: number }>(db, sql`select count(*)::int as n, 0 as waiting from sample_request where status = 'approved'`)
+      : me.role === "management" && !me.viewedBy
+        ? rows<{ n: number; waiting: number }>(db, sql`select 0 as n, count(*)::int as waiting from sample_request where status = 'submitted'`)
+        : ["team_lead", "manager"].includes(me.role) && !me.viewedBy
+          ? rows<{ n: number; waiting: number }>(
+              db,
+              sql`with recursive team as (select id from person where id = ${me.id}
+                    union all select q.id from person q join team t on q.reports_to = t.id)
+                  select 0 as n, count(*)::int as waiting from sample_request r
+                  where r.status = 'submitted' and r.person_id <> ${me.id} and r.person_id in (select id from team)`,
+            )
+          : Promise.resolve([]),
   ]);
   const of = (...statuses: OrderStatus[]) =>
     counts.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.n, 0);
@@ -484,6 +501,8 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       customers: unchecked[0]?.n ?? 0,
       sentBack: of("draft"),
       requests: requests[0]?.n ?? 0,
+      samplesToIssue: samples[0]?.n ?? 0,
+      samplesToDecide: samples[0]?.waiting ?? 0,
       returnsToApprove: returnsAsked[0]?.n ?? 0,
       returnsToCredit: returnsAsked[0]?.checked ?? 0,
       ...money,
@@ -974,6 +993,9 @@ const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${approve
   (case when o.status in ('finance_check', 'ready_for_invoice') then o.finance_by else o.manage_by end)::int as "handledById",
   o.came_back_count::int as "cameBackCount", o.came_back_reason as "cameBackReason", c.kind as "customerKind", c.city as "customerCity", ${SHOWN_CHANNEL} as channel, a.name as area,
   o.payment_terms as "paymentTerms", o.payment_days::int as "paymentDays", ${day("o.pay_by")} as "payBy",
+  -- What is still owed on its open invoice (less the customer's credit used on it, a part paid):
+  -- what a cash-on-delivery card says is collected at the door (6 Dec: it said the whole total).
+  (select (iv.total - iv.paid + iv.refunded)::float8 from invoice iv where iv.order_id = o.id and iv.status = 'open' order by iv.id desc limit 1) as "leftOnInvoice",
   ${iso("coalesce(o.submitted_at, o.created_at)")} as "submittedAt", o.held_from as "heldFrom", c.review,
   to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
   c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
@@ -2432,6 +2454,19 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         and o.status not in ('draft', 'cancelled') and o.created_at > now() - interval '180 days'
       group by o.payment_term order by count(*) desc, max(o.created_at) desc limit 4`,
   );
+  // The senior citizen's or PWD's ID on their last such order (4 Dec, the team's feedback: "so that we
+  // won't ask an existing client their ID every time they order"): the form fills it again. Read
+  // only where the order itself may be seen, as the ID number is on it.
+  const [relief] = customerId
+    ? await rows<{ kind: "senior" | "pwd"; idNo: string; name: string | null; code: string }>(
+        db,
+        sql`${team(me)} select o.relief_kind as kind, o.relief_id_no as "idNo", o.relief_name as name, o.code
+          from sales_order o
+          where o.customer_id = ${customerId} and o.relief_kind is not null and coalesce(o.relief_id_no, '') <> ''
+            and o.status not in ('draft', 'cancelled') and ${seen(me)}
+          order by coalesce(o.submitted_at, o.created_at) desc, o.id desc limit 1`,
+      )
+    : [];
   // Read only by someone who may see the customer (anyone else: nothing to say).
   const letter = customerId
     ? await customerDetail(db, me, customerId).then(
@@ -2453,6 +2488,7 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
       : null,
     myTerms: mine.map((row) => row.term),
     letter,
+    relief: relief ? { kind: relief.kind, idNo: relief.idNo, name: relief.name ?? "", from: relief.code } : null,
   };
 }
 

@@ -91,7 +91,7 @@ function Frame({ title, children }: { title: string; children: React.ReactNode }
       >
         <ArrowLeft size={15} aria-hidden="true" /> Purchases
       </Link>
-      <h1 className="text-[22px] sm:text-[28px] font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight">{title}</h1>
       {children}
     </div>
   );
@@ -590,7 +590,7 @@ function PurchaseView({ data, onEdit }: { data: PurchaseDetail; onEdit: () => vo
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
-        title={purchase.code}
+        title={`${purchase.code} · first pages`}
         tags={
           ordered ? (
             <Pill tone={purchase.late ? "bad" : "info"}>{purchase.late ? "Late" : "Issued"}</Pill>

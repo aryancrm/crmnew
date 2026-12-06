@@ -9,4 +9,5 @@ export const MOVE_WORDS: Record<MoveRow["kind"], string> = {
   count: "Adjusted",
   deliver: "Packed for an order",
   return: "Back from an order",
+  sample_out: "Samples to a rep",
 };

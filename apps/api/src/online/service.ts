@@ -128,6 +128,7 @@ type LeadRow = {
   originName: string | null;
   originChannel: string | null;
   originDesk: boolean;
+  fromDesk: boolean;
   doctorId: number | null;
   doctorName: string | null;
   state: "open" | "lost";
@@ -187,6 +188,7 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
     order by (oh.kind = 'holder') desc, os.lead desc, oh.starts_on, oh.id limit 1) as "originChannel",
   -- Whether they are on the Online desk (else a MedRep): the case names them so (29 Nov, R6).
   (l.origin_person_id is not null and ${deskPersonSql(sql`l.origin_person_id`)}) as "originDesk",
+  (l.desk = 'pap' and l.from_desk) as "fromDesk",
   -- The doctor who sent the patient (a guarantee letter handed to PAP): their order names them.
   (select d.id from customer d where d.id = l.doctor_id and d.kind = 'doctor' and d.active)::int as "doctorId",
   (select d.name from customer d where d.id = l.doctor_id) as "doctorName",
@@ -205,6 +207,11 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
 const leadFrom = sql`from lead l left join person maker on maker.id = l.created_by left join person who on who.id = l.assigned_to
   left join channel_account ca on ca.id = l.chat_account_id left join channel_account site on site.id = l.site_account_id
   left join sales_order o on o.id = l.order_id left join invoice i on i.order_id = o.id`;
+
+/** Where a case came in: the website's name, or for a chat the channel and the page or mailbox it
+ *  wrote to ("Messenger · Capsandpills"; Aryan, 6 Dec: "it should say which page it came from"). */
+const sourceLabelOf = (row: Pick<LeadRow, "siteName" | "source" | "chatAccount">): string =>
+  row.siteName ?? (row.chatAccount ? `${SOURCE_LABEL[row.source]} · ${row.chatAccount}` : SOURCE_LABEL[row.source]);
 
 /** A case's quotation is for its road (and agency) as it is now. */
 const quotedFor = (row: LeadRow) =>
@@ -292,7 +299,7 @@ function cardOf(row: LeadRow): LeadCard {
     patient: row.patientName && row.patientName !== row.name ? row.patientName : null,
     phone: row.phone,
     source: row.source,
-    sourceLabel: row.siteName ?? SOURCE_LABEL[row.source],
+    sourceLabel: sourceLabelOf(row),
     caseType: row.caseType,
     road: row.road,
     buyer: row.buyerKind,
@@ -869,6 +876,9 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
   await leadGate(db, me, id, "read", "see a case");
   const row = await readLead(db, id);
   const work = mayOnCase(me, row, "work");
+  // A guarantee letter's boxes are the PAP person's (Aryan, 6 Dec: "this is not Mary Jane's work;
+  // she can see what was filled"): a case on that road still on the desk is handed over first.
+  const papName = row.road === "gl" && row.desk !== "pap" ? ((await papPerson(db))?.name ?? null) : null;
   // Opened by the desk when it works the case (it counts for the reply time); not when someone is
   // only looking as them.
   if (work && row.unopened && !me.viewedBy)
@@ -961,7 +971,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       id: row.id,
       code: row.code,
       source: row.source,
-      sourceLabel: row.siteName ?? SOURCE_LABEL[row.source],
+      sourceLabel: sourceLabelOf(row),
       caseType: row.caseType,
       name: row.name,
       relation: row.relation,
@@ -995,6 +1005,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       canvass: row.canvass,
       desk: row.desk,
       cameFrom: row.originPersonId ? { id: row.originPersonId, name: row.originName ?? "", channel: row.originChannel, desk: Boolean(row.originDesk) } : null,
+      fromDesk: Boolean(row.fromDesk),
       doctor: row.doctorName ? row.doctorName : null,
       state: row.state,
       lostReason: row.lostReason,
@@ -1057,6 +1068,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
     buyers: BUYER_BUSINESSES,
     can: {
       work: work && row.state === "open",
+      gl: work && row.state === "open" && !papName,
+      toPap: work && row.state === "open" && !liveOrder ? papName : null,
       placeOrder: placeWhy === null,
       placeWhy,
       // Every case's order goes the way every channel's does (Aryan, 19 Nov: "why are Online
@@ -1327,7 +1340,9 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
     return false;
   }
   await tx.execute(
-    sql`update lead set desk = 'pap', assigned_to = ${pap.id}, origin_person_id = coalesce(origin_person_id, ${originId}) where id = ${id}`,
+    // from_desk: it was the Online desk's when handed over (the right side reads the old desk).
+    sql`update lead set from_desk = (from_desk or desk = 'online'), desk = 'pap', assigned_to = ${pap.id},
+        origin_person_id = coalesce(origin_person_id, ${originId}) where id = ${id}`,
   );
   const [from] = await rows<{ name: string | null }>(
     tx,
@@ -1341,6 +1356,47 @@ async function toPap(tx: Runner, id: number, me: Me, originId: number | null): P
     `Guarantee letter: ${pap.name} (PAP) works this case from here.${from?.name ? ` The sale stays with ${from.name}.` : ""}`,
   );
   return true;
+}
+
+/** A guarantee letter goes to the PAP person by itself (Aryan, 6 Dec: "why does Mary Jane need to
+ *  click? PAP's go to her automatically"): every open guarantee-letter case still on the Online desk
+ *  with no order yet goes to the PAP person. Run where such a case can appear without an agent
+ *  picking the road (a website order, the old hub's enquiries), on every start and every quarter of
+ *  an hour, and once for the 291 old ones ("All 291"). Its agent, where it has one, stays whose sale
+ *  it is; the desk still reads and counts every one (from_desk). Their last-activity time is left
+ *  alone, so an old enquiry doesn't read as worked today. Answers how many moved. */
+export async function deskLettersToPap(tx: Runner, say: (line: string) => void = () => {}): Promise<number> {
+  const cases = await rows<{ id: number; agent: number | null }>(
+    tx,
+    sql`select l.id::int as id, (case when ${deskPersonSql(sql`l.assigned_to`)} then l.assigned_to end)::int as agent
+      from lead l where l.road = 'gl' and l.desk = 'online' and l.state = 'open' and l.order_id is null order by l.id`,
+  );
+  if (!cases.length) {
+    say("No open guarantee-letter case on the Online desk: nothing done.");
+    return 0;
+  }
+  const moved = new Map<string, number>();
+  let owned = 0;
+  for (const one of cases) {
+    const pap = await papPerson(tx);
+    if (!pap) {
+      say(`Nobody is on PAP: ${cases.length} guarantee-letter cases stay on the Online desk.`);
+      return 0;
+    }
+    await tx.execute(
+      sql`update lead set from_desk = true, desk = 'pap', assigned_to = ${pap.id}, origin_person_id = coalesce(origin_person_id, ${one.agent}) where id = ${one.id}`,
+    );
+    await tx.execute(
+      sql`insert into lead_event (lead_id, kind, message, by_person)
+        values (${one.id}, 'status', ${`Guarantee letter: ${pap.name} (PAP) works this case from here; it went to PAP by itself. The Online desk still reads it.`}, null)`,
+    );
+    moved.set(pap.name, (moved.get(pap.name) ?? 0) + 1);
+    if (one.agent) owned += 1;
+  }
+  for (const [name, n] of moved)
+    say(`${n} guarantee-letter case${n === 1 ? "" : "s"} moved from the Online desk to ${name} (PAP).`);
+  say(`${owned} keep their agent as whose sale it is; ${cases.length - owned} had no owner.`);
+  return cases.length;
 }
 
 /** A seller hands their patient to PAP (Aryan, 22 Nov: "a guarantee-letter case from any channel,
@@ -1468,9 +1524,9 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
       throw new Refusal(409, "not_now", "Locked: the order is placed with this road.", "road");
     if (road === "gl" && !input.agency)
       throw new Refusal(400, "invalid", "Pick the agency that gives the letter.", "agency");
-    const [kept] = await rows<{ desk: string; assignedTo: number | null }>(
+    const [kept] = await rows<{ desk: string; assignedTo: number | null; fromDesk: boolean }>(
       tx,
-      sql`select desk, assigned_to::int as "assignedTo" from lead where id = ${id}`,
+      sql`select desk, assigned_to::int as "assignedTo", from_desk as "fromDesk" from lead where id = ${id}`,
     );
     const pap = kept?.desk === "pap";
     // A case that came to PAP from the Online desk goes back to its agent when the patient won't
@@ -1483,7 +1539,10 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
               where l.id = ${id} and (p.role in ('online', 'admin') or (p.role = 'medrep' and p.channel_id = (select id from channel where code = 'ONLINE')))`,
           )
         : [];
-    if (pap && road !== "gl" && !back)
+    // One the desk handed over with no agent of its own (a website order, an old Messenger enquiry)
+    // goes back to the desk with no owner (6 Dec).
+    const backToDesk = pap && road !== "gl" && !back && Boolean(kept?.fromDesk);
+    if (pap && road !== "gl" && !back && !backToDesk)
       throw new Refusal(400, "invalid", "A PAP case is paid by a guarantee letter.", "road");
     const [buyer] = await rows<{ kind: string | null }>(tx, sql`select buyer_kind as kind from lead where id = ${id}`);
     if (buyer?.kind && road !== "regular")
@@ -1526,8 +1585,11 @@ export async function saveLead(db: Database, me: Me, id: number, input: LeadInpu
     // person, its agent kept as where the sale counts; off that road it goes back to the agent.
     if (!pap && road === "gl") await toPap(tx, id, me, kept?.assignedTo ?? me.id);
     if (back) {
-      await tx.execute(sql`update lead set desk = 'online', assigned_to = ${back.id}, origin_person_id = null where id = ${id}`);
+      await tx.execute(sql`update lead set desk = 'online', assigned_to = ${back.id}, origin_person_id = null, from_desk = false where id = ${id}`);
       await note(tx, id, me, "status", `No guarantee letter after all: the case is back with ${back.name} on the Online desk.`);
+    } else if (backToDesk) {
+      await tx.execute(sql`update lead set desk = 'online', assigned_to = null, origin_person_id = null, from_desk = false where id = ${id}`);
+      await note(tx, id, me, "status", "No guarantee letter after all: the case is back on the Online desk, for an agent to take.");
     }
   });
 }
@@ -1692,6 +1754,16 @@ export async function quoteSent(db: Database, me: Me, id: number, via: string): 
   });
 }
 
+/** The guarantee letter is the PAP person's to fill (Aryan, 6 Dec): a case on that road still on
+ *  the desk goes to her by itself (deskLettersToPap). A company with nobody on PAP keeps it where it is. */
+async function letterIsPaps(tx: Runner, id: number): Promise<void> {
+  const [lead] = await rows<{ desk: string }>(tx, sql`select desk from lead where id = ${id}`);
+  if (lead?.desk === "pap") return;
+  const pap = await papPerson(tx);
+  if (pap)
+    throw new Refusal(403, "forbidden", `The guarantee letter is PAP's to fill: the case goes to ${pap.name} by itself.`);
+}
+
 /** The guarantee letter's road: the application, the letter, its check. */
 export async function saveGl(db: Database, me: Me, id: number, input: GlInput): Promise<void> {
   await leadGate(db, me, id, "work", "record a guarantee letter");
@@ -1707,6 +1779,7 @@ export async function saveGl(db: Database, me: Me, id: number, input: GlInput): 
     if (lead.road !== "gl")
       throw new Refusal(409, "not_now", "This case doesn't pay by a guarantee letter.");
     if (lead.ordered) throw new Refusal(409, "not_now", "The order is placed with this letter.");
+    await letterIsPaps(tx, id);
     const [before] = await rows<{ letters: number; verified: boolean }>(
       tx,
       sql`select (select count(*) from lead_file where lead_id = ${id} and kind = 'gl_letter' and active)::int as letters, gl_verified_at is not null as verified from lead where id = ${id}`,
@@ -1859,6 +1932,8 @@ export async function addLeadFile(
       throw new Refusal(409, "not_now", `${lead.code} is closed. Reopen it first.`);
     if (file.kind === "pickup_photo" && lead.orderStatus !== "completed")
       throw new Refusal(409, "not_now", "The pick-up photo comes after the delivery.", "kind");
+    // The letter's photo is filed by whoever fills the letter.
+    if (file.kind === "gl_letter") await letterIsPaps(tx, leadId);
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
