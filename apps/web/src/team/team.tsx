@@ -350,9 +350,13 @@ export function TeamSalesPage() {
                   style={{ paddingLeft: `${Math.min(person.depth, 4) * 18}px` }}
                 >
                   <span
-                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${avatarTone(person.name)}`}
+                    className={`flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[11px] font-bold ${avatarTone(person.name)}`}
                   >
-                    {initials(person.name)}
+                    {person.photo ? (
+                      <img src={`/api/people/${person.personId}/photo/${person.photo}`} alt="" className="size-full object-cover" />
+                    ) : (
+                      initials(person.name)
+                    )}
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold text-slate-900">
