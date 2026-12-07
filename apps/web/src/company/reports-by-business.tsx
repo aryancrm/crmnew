@@ -14,7 +14,7 @@ import { counted, exactPeso, shortPeso } from "../ceo";
 import { useBoard } from "../team/glance";
 import { withUnit } from "../team/switch";
 import { CARD, PageState } from "../ui";
-import { chainOf } from "./chain";
+import { chainOf, useNotTeams } from "./chain";
 import { pagesFor } from "./report-list";
 
 type Door = { to: string; name: string; about: string; field?: boolean };
@@ -42,7 +42,7 @@ const OF_DIVISION: Record<string, string[]> = {
 type Line = { id: number; depth: number; name: string; sub: string; placed: number; sold: number; pct: number | null; people: number };
 
 /** The chain's boxes, top down, without the people. */
-export function businessLines(board: TeamBoard): Line[] {
+export function businessLines(board: TeamBoard, notTeams: ReadonlySet<number> = new Set()): Line[] {
   const out: Line[] = [];
   const walk = (rows: ReturnType<typeof chainOf>) => {
     for (const row of rows) {
@@ -60,7 +60,7 @@ export function businessLines(board: TeamBoard): Line[] {
       walk(row.children);
     }
   };
-  walk(chainOf(board));
+  walk(chainOf(board, notTeams));
   return out;
 }
 
@@ -68,8 +68,9 @@ export function ReportsByBusiness({ role }: { role: string }) {
   const board = useBoard();
   const menu = useQuery({ queryKey: ["org", "menu"], queryFn: () => api<{ units: OrgMenuUnit[] }>("/api/org/menu"), staleTime: 5 * 60_000 });
   const [params, setParams] = useSearchParams();
-  if (!board.data) return <PageState query={board} what="the businesses" />;
-  const lines = businessLines(board.data);
+  const notTeams = useNotTeams(board.data);
+  if (!board.data || !notTeams) return <PageState query={board} what="the businesses" />;
+  const lines = businessLines(board.data, notTeams);
   if (!lines.length) return <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-[13px] text-slate-500">No selling business is on the company tree yet.</p>;
   const picked = lines.find((line) => String(line.id) === params.get("unit")) ?? (lines[0] as Line);
   const pick = (id: number) =>

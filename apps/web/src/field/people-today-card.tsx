@@ -19,6 +19,9 @@ import { PeopleMap, type PersonPlaces, type VisitSpot } from "./people-map";
 const clock = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }) : null;
 
+/** With nobody started yet, how many people the card shows before "Show all". */
+const FIRST_QUIET = 6;
+
 const OFF_WORDS: Record<string, string> = { rest: "Rest day", holiday: "Holiday", leave: "On leave", wfh: "Working from home", ob: "Official business" };
 
 export function PeopleTodayCard({ businesses }: { businesses?: { id: number; name: string; head: string | null }[] }) {
@@ -45,6 +48,13 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
   const { named } = useHqNames();
 
   const people = team.data?.people ?? [];
+  // Who has something to say today (started, ended, off, a visit planned or done, an order booked)
+  // first; the rest fold into one line. With nobody started, the first few and a "show all".
+  const [all, setAll] = useState(false);
+  const saysSomething = (one: (typeof people)[number]) => Boolean(one.started || one.ended || one.off || one.visits || one.booked);
+  const busy = people.filter(saysSomething);
+  const quiet = people.filter((one) => !saysSomething(one));
+  const shown = all ? [...busy, ...quiet] : busy.length ? busy : quiet.slice(0, FIRST_QUIET);
   const ids = useMemo(() => new Set(people.map((one) => one.id)), [people]);
   const mapPeople: PersonPlaces[] = useMemo(() => {
     const now = new Map((live.data?.people ?? []).map((one) => [one.personId, one.place]));
@@ -166,7 +176,7 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
         <ul className="grid gap-2 border-t border-slate-100 p-3 sm:grid-cols-2 xl:grid-cols-3">
           {team.isLoading && <li className="px-1 py-2 text-[12.5px] text-slate-500">Loading…</li>}
           {!team.isLoading && people.length === 0 && <li className="px-1 py-2 text-[12.5px] text-slate-500">Nobody in the field here.</li>}
-          {people.map((one) => {
+          {shown.map((one) => {
             const own = visitsOf(one.id);
             const next = own.filter((visit) => visit.status === "planned");
             const state = one.ended ? `Day ended ${clock(one.ended)}` : one.started ? `Working since ${clock(one.started)}` : one.off ? OFF_WORDS[one.off] : "Not started";
@@ -201,6 +211,19 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
             );
           })}
         </ul>
+        {/* The people with nothing to say yet today (not started, no visit planned), in one line
+            (7 Dec: thirty "Not started" cards stood on a head's Home before the first figure); a
+            press shows them, nobody is left out. */}
+        {quiet.length > 0 && busy.length > 0 && (
+          <button type="button" onClick={() => setAll((now) => !now)} aria-expanded={all} className="block w-full border-t border-slate-100 px-4 py-2.5 text-left text-[12.5px] font-semibold text-brand-dark hover:bg-slate-50">
+            {all ? `Hide the ${quiet.length} not started` : `${quiet.length} more not started, no visit planned · Show them`}
+          </button>
+        )}
+        {quiet.length > FIRST_QUIET && busy.length === 0 && (
+          <button type="button" onClick={() => setAll((now) => !now)} aria-expanded={all} className="block w-full border-t border-slate-100 px-4 py-2.5 text-left text-[12.5px] font-semibold text-brand-dark hover:bg-slate-50">
+            {all ? `Show the first ${FIRST_QUIET} only` : `Nobody has started yet · Show all ${quiet.length} people`}
+          </button>
+        )}
       </div>
     </section>
   );

@@ -42,6 +42,8 @@ const board = {
     seat(11, 4, "Daniel"),
     seat(12, 4, "Ryan", { placed: 2, placedValue: 300, sold: 200, target: 1000, customers: 4, owed: 30, area: { name: "HOS | PASAY", cities: ["Pasay", "Manila"] } }),
     seat(13, 4, null, { target: 500, area: { name: "HOS | MAKATI", cities: [] } }),
+    // A team's assistant: no target, no order.
+    seat(16, 4, "Jomari", { title: "Customer Happiness Coachee" }),
     seat(14, 5, "Fhaye"),
     seat(15, 6, "Irene", { placed: 0 }),
   ],
@@ -52,15 +54,19 @@ describe("the sales chain", () => {
 
   it("starts at the selling businesses, each with its head, its people and its vacant seats", () => {
     expect(rows.map((row) => row.name)).toEqual(["Hospital Division"]);
-    expect(rows[0]?.sub).toBe("Head: Vanessa · 4 people · 1 vacant");
+    expect(rows[0]?.sub).toBe("Head: Vanessa · 5 people · 1 empty seat");
     expect(rows[0]?.to).toBe("/my-team?unit=2");
   });
 
-  it("leaves out a line that only groups teams: its teams move up one step", () => {
-    const team = rows[0]?.children[0];
+  it("keeps a line that only groups teams as a level of its own, saying whose it is", () => {
+    const line = rows[0]?.children[0];
+    expect(line?.name).toBe("HOSP");
+    expect(line?.depth).toBe(1);
+    expect(line?.sub).toBe("1 team: NCR 1 · under Vanessa · 3 people · 1 empty seat");
+    const team = line?.children[0];
     expect(team?.name).toBe("NCR 1");
-    expect(team?.depth).toBe(1);
-    expect(team?.sub).toBe("Team lead: Daniel · 2 people · 1 vacant");
+    expect(team?.depth).toBe(2);
+    expect(team?.sub).toBe("Team lead: Daniel · 3 people · 1 empty seat");
   });
 
   it("adds up: a line's orders, value and sales are its lines' together", () => {
@@ -69,25 +75,41 @@ describe("the sales chain", () => {
     expect(top?.sum.placedValue).toBe(400);
     expect(top?.sum.sold).toBe(250);
     expect(top?.children.reduce((sum, row) => sum + row.sum.placed, 0)).toBe(3);
-    const team = top?.children[0];
+    const line = top?.children[0];
+    expect(line?.children.reduce((sum, row) => sum + row.sum.placed, 0)).toBe(line?.sum.placed);
+    const team = line?.children[0];
     expect(team?.children.reduce((sum, row) => sum + row.sum.placed, 0)).toBe(team?.sum.placed);
   });
 
-  it("shows a head's own orders as a line, and a lead with none not at all; the vacant seat last", () => {
-    expect(rows[0]?.children.map((row) => row.name)).toEqual(["NCR 1", "Vanessa"]);
+  it("shows a head's own orders as a line, and a lead with none not at all; the empty seat last", () => {
+    expect(rows[0]?.children.map((row) => row.name)).toEqual(["HOSP", "Vanessa"]);
     expect(rows[0]?.children[1]?.sub).toContain("their own orders");
-    expect(rows[0]?.children[0]?.children.map((row) => row.name)).toEqual(["Ryan", "Vacant"]);
+    expect(rows[0]?.children[0]?.children[0]?.children.map((row) => row.name)).toEqual(["Ryan", "Empty seat"]);
   });
 
   it("says a box with no target and no order in one quiet line, not as a row of zeros", () => {
-    expect(rows[0]?.quiet).toEqual([{ name: "Letters desk", to: "/my-team?unit=5", people: 1 }]);
+    expect(rows[0]?.quiet).toEqual([{ name: "Letters desk", to: "/my-team?unit=5", note: "1 person" }]);
     expect(rows[0]?.children.some((row) => row.name === "Letters desk")).toBe(false);
+  });
+
+  it("names a person with no target and no order in the quiet line of their team", () => {
+    const team = rows[0]?.children[0]?.children[0];
+    expect(team?.quiet).toEqual([{ name: "Jomari", to: "/my-team/seat/16", note: "Customer Happiness Coachee" }]);
+    expect(team?.children.some((row) => row.name === "Jomari")).toBe(false);
+  });
+
+  it("makes no line of a box the tree's own pages leave out: its person stays in the business's whole", () => {
+    const top = chainOf(board, new Set([5]))[0];
+    expect(top?.quiet).toEqual([{ name: "Fhaye", to: "/my-team/seat/14", note: "Hospital CHC" }]);
+    expect(top?.sub).toBe("Head: Vanessa · 5 people · 1 empty seat");
+    expect(top?.sum.placed).toBe(3);
   });
 
   it("is the same chain on All reports, by business: the boxes top down, without the people", () => {
     expect(businessLines(board).map((line) => [line.id, line.depth, line.placed, line.pct])).toEqual([
       [2, 0, 3, 17],
-      [4, 1, 2, 13],
+      [3, 1, 2, 13],
+      [4, 2, 2, 13],
     ]);
   });
 });

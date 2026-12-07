@@ -7,7 +7,7 @@ import type { TeamBoard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { shortPeso } from "../ceo";
+import { counted, shortPeso } from "../ceo";
 import { reportRange } from "../team/range";
 import { PageState } from "../ui";
 import { build, COLOR, face, type Node, pctOf, toneOfNode } from "./sales-tree";
@@ -105,7 +105,8 @@ function Tile({ channel, pace }: { channel: Node; pace: number }) {
           {channel.figures.target ? shortPeso(channel.figures.target) : "no target"}
         </span>
         <span>
-          {channel.figures.people} people{channel.figures.vacant ? ` · ${channel.figures.vacant} vacant` : ""}
+          {counted(channel.figures.people, "person", "people")}
+          {channel.figures.vacant ? ` · ${channel.figures.vacant} vacant` : ""}
         </span>
       </div>
     </Link>

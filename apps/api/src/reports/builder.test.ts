@@ -12,7 +12,8 @@ import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import { ticked } from "../testing/approve";
-import type { Catalogue, CompanyGlance, Insight, OrderDetail, ReportAsk, ReportCatalog, ReportResult, SavedReport, TeamBoard } from "../types";
+import { STATUS_LABEL } from "../orders/rules";
+import type { Catalogue, CeoHome, CompanyGlance, Insight, InventoryList, OrderDetail, PersonReport, ReportAsk, ReportCatalog, ReportResult, SavedReport, TeamBoard } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -375,5 +376,94 @@ describe("the CEO Home's chain (PLAN 40): a number is the list it opens", () => 
     // The most stock first, each warehouse once.
     expect(home.stock.map((one) => one.value)).toEqual([...home.stock.map((one) => one.value)].sort((a, b) => b - a));
     expect(new Set(home.stock.map((one) => one.id)).size).toBe(home.stock.length);
+  });
+
+  // The walk of 7 Dec ("check the order flow, I don't think it is wired all the way"): one order
+  // followed from the seller to the top, and every count on the way against the list it opens.
+  it("an order just placed rises on its seller's line and the company's, waits in Management's own list, and leaves the count when it is sent back", async () => {
+    const boardNow = () => read<TeamBoard>("naresh", `/api/team/board?from=${from}&to=${today}`);
+    const before = await boardNow();
+    const response = await post("ryan", "/api/orders", { customerId: hospital, items: [{ medicineId: medicine.id, qty: 2, priceKind: "hospital" }] });
+    expect(response.status, await response.clone().text()).toBeLessThan(300);
+    const { id } = (await response.json()) as { id: number };
+    const detail = await read<OrderDetail>("ryan", `/api/orders/${id}`);
+
+    const placed = await boardNow();
+    expect(placed.totals.placed).toBe(before.totals.placed + 1);
+    expect(placed.totals.placedValue).toBe(before.totals.placedValue + detail.order.total);
+    // On one seat only, its seller's: one more order, by its value; and that seat's list has it.
+    const was = new Map(before.seats.map((seat) => [seat.seatId, seat]));
+    const moved = placed.seats.filter((seat) => seat.placed !== (was.get(seat.seatId)?.placed ?? 0));
+    expect(moved.length).toBe(1);
+    const seat = moved[0] as TeamBoard["seats"][number];
+    expect(seat.placed).toBe((was.get(seat.seatId)?.placed ?? 0) + 1);
+    expect(seat.placedValue).toBe((was.get(seat.seatId)?.placedValue ?? 0) + detail.order.total);
+    const own = await run("naresh", { ...placedBy(seat.seatId), columns: ["code", "status", "total"] });
+    expect(own.count).toBe(seat.placed);
+    const line = own.rows.find((row) => row.code === detail.order.code);
+    // The step in the house's words, the same as on the order's own page.
+    expect(line?.status).toBe(STATUS_LABEL.pending_approval);
+    expect(placed.byKind.reduce((sum, kind) => sum + kind.orders, 0)).toBe(placed.totals.placed);
+    // The ring's "At Management" is the list its count opens.
+    expect(placed.stagesNow.management).toBe(before.stagesNow.management + 1);
+    const waiting = await run("naresh", { source: "orders", range: "all", filters: [{ field: "status", op: "in", value: ["pending_approval"] }], columns: ["code"] });
+    expect(waiting.count).toBe(placed.stagesNow.management);
+    expect(waiting.rows.some((row) => row.code === detail.order.code)).toBe(true);
+
+    // Sent back to its seller: no longer an order placed, and counted and listed as Sent back.
+    expect((await post("sarla", `/api/orders/${id}/send_back`, { reason: "The price is to be checked again." })).status).toBe(200);
+    const back = await boardNow();
+    expect(back.totals.placed).toBe(before.totals.placed);
+    expect(back.totals.placedValue).toBe(before.totals.placedValue);
+    expect(back.stagesNow.management).toBe(before.stagesNow.management);
+    expect(back.stagesNow.sentBack).toBe(before.stagesNow.sentBack + 1);
+    const sentBack = await run("naresh", { source: "orders", range: "all", filters: [{ field: "sentBack", op: "yes" }], columns: ["code"] });
+    expect(sentBack.count).toBe(back.stagesNow.sentBack);
+    expect(sentBack.rows.some((row) => row.code === detail.order.code)).toBe(true);
+
+    // The Person report counts as the chain does: the sent-back order is in its list, said apart,
+    // and not in Orders or Total.
+    const person = back.seats.find((one) => one.seatId === seat.seatId)?.person;
+    const report = await read<PersonReport>("naresh", `/api/reports/person?person=${person?.id}&from=${from}&to=${today}&parts=orders`);
+    const part = report.sections.find((one) => one.key === "orders");
+    const total = (label: string) => part?.totals.find((one) => one.label === label)?.value;
+    const row = part?.rows.find((cells) => cells[1] === detail.order.code);
+    expect(row?.[3]).toBe("Sent back");
+    const counted = (part?.rows ?? []).filter((cells) => !["Draft", "Sent back", "Cancelled"].includes(String(cells[3])));
+    expect(total("Orders")).toBe(counted.length);
+    expect(total("Total")).toBe(counted.reduce((sum, cells) => sum + Number(cells[4]), 0));
+    expect(Number(total("Sent back or still a draft"))).toBeGreaterThanOrEqual(1);
+    expect((total("Orders") ?? 0) + (total("Sent back or still a draft") ?? 0) + (total("Cancelled") ?? 0)).toBe(part?.rows.length);
+  });
+
+  it("Home's waited-over-2-days tile and its other tiles open lists that run, the stuck ones as many as it says", async () => {
+    const home = await read<CeoHome>("naresh", "/api/ceo/home");
+    const stuck = await run("naresh", {
+      source: "orders",
+      range: "all",
+      filters: [
+        { field: "status", op: "in", value: ["pending_approval", "finance_check", "ready_for_invoice"] },
+        { field: "stuck", op: "yes" },
+      ],
+    });
+    expect(stuck.count).toBe(home.orders.stuck);
+    for (const alert of home.alerts.filter((one) => one.href.startsWith("/reports/new?"))) {
+      const ask = JSON.parse(new URL(alert.href, "http://x").searchParams.get("a") as string) as ReportAsk;
+      const list = await run("naresh", ask);
+      expect(alert.text.startsWith(`${list.count} `), alert.text).toBe(true);
+    }
+    // A Division far behind opens its own team page, never one page for all.
+    for (const alert of home.alerts.filter((one) => one.kind === "channel")) expect(alert.href).toMatch(/^\/my-team\?unit=\d+$/);
+  });
+
+  it("each warehouse on Home holds the pieces its stock page shows: what can be sold, the expired apart", async () => {
+    const home = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    const shelf = await read<InventoryList>("irene", "/api/inventory");
+    for (const one of home.stock) {
+      const id = Number(one.id);
+      expect(one.pieces, one.name).toBe(shelf.medicines.reduce((sum, row) => sum + (row.stock[id] ?? 0), 0));
+      expect(one.expired ?? 0, one.name).toBe(shelf.medicines.reduce((sum, row) => sum + (row.expiredAt[id] ?? 0), 0));
+    }
+    expect(home.stock.reduce((sum, one) => sum + one.pieces, 0)).toBe(shelf.medicines.reduce((sum, row) => sum + row.total, 0));
   });
 });

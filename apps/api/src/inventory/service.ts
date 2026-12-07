@@ -157,6 +157,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
   const list: MedicineRow[] = medicines.map((medicine) => {
     const lines = byMedicine.get(medicine.id) ?? [];
     const perWarehouse: Record<number, number> = {};
+    const expiredAt: Record<number, number> = {};
     let total = 0;
     let expired = 0;
     let nearest: string | null = null;
@@ -164,6 +165,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       perWarehouse[line.warehouse] = line.sellable;
       total += line.sellable;
       expired += line.expired;
+      if (line.expired) expiredAt[line.warehouse] = line.expired;
       if (line.nearest && (!nearest || line.nearest < nearest)) nearest = line.nearest;
     }
     return {
@@ -182,6 +184,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       promisedOrders: promisedBy.get(medicine.id)?.orders ?? 0,
       free: Math.max(0, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
       expired,
+      expiredAt,
       coming: comingBy.get(medicine.id) ?? null,
       nearestExpiry: nearest,
       expiringSoon: nearest !== null && nearest <= soon,

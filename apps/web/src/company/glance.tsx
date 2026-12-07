@@ -1,34 +1,17 @@
 // The company at a glance on the CEO's Home (Aryan, 19 Nov: "put everything about the company on
-// the Home, colourful, pictures"): coloured bars and blocks for the people by department and who is
-// working today, each channel against its target, the month's sales day by day, the top sellers,
-// customers and medicines, the Online desk's enquiries, the orders by step, the stock by warehouse
-// and the customers by kind. Each card opens its own page; each bar opens what it stands for (the
-// customer, the person, the medicine) and each count its list (7 Dec: "I click him and learn nothing").
+// the Home, colourful, pictures"): the month's sales day by day and the Online desk's enquiries
+// (the trends part), and who is working today, by department, with the desks and the week (the
+// people part). The rest it once held is Home's own parts now (company/chain.tsx), each once.
 
 import type { CompanyGlance as Data } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
 import { counted, shortPeso } from "../ceo";
-import { reportHref } from "./report-maker";
 
 const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4";
 const PALETTE = ["#1f9d55", "#1d9fda", "#f59e0b", "#e11d48", "#7c3aed", "#0d9488", "#ea580c", "#0891b2", "#65a30d", "#db2777"];
-const STEP: Record<string, string> = {
-  pending_approval: "At Management",
-  finance_check: "At Finance",
-  ready_for_invoice: "Credit check",
-  ready_for_dispatch: "To pack",
-  packing: "Packing",
-  shipped: "On the road",
-  completed: "Delivered",
-  on_hold: "On hold",
-  exception: "Exception",
-  cancelled: "Cancelled",
-};
 const SOURCE: Record<string, string> = { messenger: "Messenger", website: "Website", website_2mg: "2MG website", email: "Email", phone: "Phone", viber: "Viber", other: "Other" };
-const KIND: Record<string, string> = { hospital: "Hospitals", government: "Government", doctor: "Doctors", patient: "Patients", distributor: "Distributors", drugstore: "Drugstores" };
 
 function Head({ title, to, sub }: { title: string; to?: string; sub?: string }) {
   return (
@@ -42,43 +25,6 @@ function Head({ title, to, sub }: { title: string; to?: string; sub?: string }) 
         <span className="text-[11.5px] text-slate-500">{sub}</span>
       ) : null}
     </div>
-  );
-}
-
-/** Horizontal bars, each its own colour. A bar with a page behind it (`to`) opens it, pressed anywhere. */
-function Bars({ rows, money }: { rows: { key?: string | number; label: string; value: number; extra?: string; to?: string | null }[]; money?: boolean }) {
-  const top = Math.max(1, ...rows.map((row) => row.value));
-  if (!rows.length) return <p className="text-[12.5px] text-slate-400">Nothing yet this month.</p>;
-  return (
-    <ul className="flex flex-col gap-2">
-      {rows.map((row, at) => {
-        const inside = (
-          <>
-            <div className="mb-0.5 flex justify-between gap-2">
-              <span className={`truncate text-slate-700 ${row.to ? "group-hover:text-brand-dark group-hover:underline" : ""}`}>{row.label}</span>
-              <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-                {money ? shortPeso(row.value) : row.value.toLocaleString("en-PH")}
-                {row.extra ? <span className="ml-1 font-normal text-slate-400">{row.extra}</span> : null}
-              </span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full rounded-full" style={{ width: `${Math.max(3, (row.value / top) * 100)}%`, background: PALETTE[at % PALETTE.length] }} />
-            </div>
-          </>
-        );
-        return (
-          <li key={row.key ?? row.label} className="text-[12.5px]">
-            {row.to ? (
-              <Link to={row.to} state={{ from: "/" }} title={`Open ${row.label}`} className="group -mx-1.5 -my-1 block rounded-lg px-1.5 py-1 hover:bg-slate-50">
-                {inside}
-              </Link>
-            ) : (
-              inside
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -117,17 +63,16 @@ function Stack({ rows }: { rows: { label: string; value: number; to?: string | n
   );
 }
 
-/** The trends part (the month day by day, the channels against their targets, the Online desk's
- *  enquiries, the customers by kind) or the people part (headcount, who's in today, people by
- *  department): the CEO's Home shows the business first and the people at its foot (Aryan, 19 Nov).
- *  Since 7 Dec the top sellers, customers and medicines, the orders by step and the stock by
- *  warehouse are Home's own parts higher up (company/chain.tsx), each figure once. */
+/** The trends part (the month day by day, the Online desk's enquiries) or the people part
+ *  (headcount, who's in today by department, the desks, the week): the CEO's Home shows the
+ *  business first and the people at its foot (Aryan, 19 Nov). Since 7 Dec the top sellers,
+ *  customers and medicines, the stock by warehouse and the customers by kind are Home's own parts
+ *  higher up (company/chain.tsx), and what showed twice is gone from here: the channels against
+ *  their targets (the Sales card), the orders by step (Orders right now), the people by department
+ *  (each department's line under "Who's in today" says how many it has). */
 export function CompanyGlance({ part = "trends" }: { part?: "trends" | "people" }) {
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
-  const role = useMe().data?.role ?? "";
-  // A person's own report is the CEO's and the Admin's; the lists behind the counts are the report maker's.
-  const top = role === "ceo" || role === "admin";
   if (!data) return null;
   // Each person once (29 Nov: the departments added up counted someone in two of them twice).
   const people = data.people ?? data.departments.reduce((sum, one) => sum + one.people, 0);
@@ -156,17 +101,13 @@ export function CompanyGlance({ part = "trends" }: { part?: "trends" | "people" 
           ))}
         </div>
         <Attendance data={data.attendance} />
-        <div className={CARD}>
-          <Head title="People by department" to="/company" sub="Chart" />
-          <Bars rows={data.departments.map((one) => ({ label: one.name, value: one.people }))} />
-        </div>
       </section>
     );
   return (
     <section aria-labelledby="company-glance" id="trends" className="scroll-mt-28 space-y-3">
       <div>
         <h2 id="company-glance" className="text-[17px] font-semibold tracking-tight text-slate-900">
-          The month day by day, channels and enquiries
+          The month day by day, and the online enquiries
         </h2>
         <p className="text-[12.5px] text-slate-500">
           {shortPeso(monthSold)} sold this month on {counted(data.days.length, "day")} · {data.enquiries.month.toLocaleString("en-PH")} online enquiries, {data.enquiries.waiting} waiting for a reply
@@ -216,44 +157,6 @@ export function CompanyGlance({ part = "trends" }: { part?: "trends" | "people" 
         </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-3">
-        {/* Each channel against its target. */}
-        <div className={`${CARD} lg:col-span-2`}>
-          <Head title="Channels: sold against the month's target" to="/key-reports/target-sheet" sub="Target sheet" />
-          <ul className="flex flex-col gap-2.5">
-            {data.channels.map((one, at) => {
-              const pct = one.target > 0 ? (one.sold / one.target) * 100 : null;
-              return (
-                <li key={one.code || one.name} className="text-[12.5px]">
-                  <div className="mb-0.5 flex justify-between gap-2">
-                    <span className="truncate">
-                      <b className="text-slate-900">{one.code || one.name}</b> {one.code && <span className="text-slate-500">{one.name}</span>}
-                    </span>
-                    <span className="shrink-0 tabular-nums">
-                      <b className="text-slate-900">{shortPeso(one.sold)}</b>
-                      <span className="text-slate-400"> of {one.target ? shortPeso(one.target) : "no target"}</span>
-                      {pct !== null && <span className="ml-1.5 font-semibold" style={{ color: PALETTE[at % PALETTE.length] }}>{pct.toFixed(1)}%</span>}
-                    </span>
-                  </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(pct ?? 0, one.sold ? 2 : 0))}%`, background: PALETTE[at % PALETTE.length] }} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        <div className={CARD}>
-          <Head title="Customers by kind" to="/customers" sub={`${data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH")} in all`} />
-          <Stack
-            rows={data.kinds.map((one) => ({
-              label: KIND[one.kind] ?? one.kind,
-              value: one.count,
-              to: top ? reportHref({ source: "customers", range: "all", filters: [{ field: "active", op: "yes" }, { field: "kind", op: "in", value: [one.kind] }] }, `Customers: ${KIND[one.kind] ?? one.kind}`) : null,
-            }))}
-          />
-        </div>
-      </div>
     </section>
   );
 }

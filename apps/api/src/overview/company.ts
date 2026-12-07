@@ -116,11 +116,18 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
     ),
     // Every warehouse holding stock, the most first, with its id so its line opens its own stock
     // (7 Dec: "which stock is where"; it was the six biggest, by name only).
-    rows<{ id: number; name: string; value: number; pieces: number }>(
+    // Pieces and value are what can still be sold, the stock page's own rule (7 Dec, the walk: a
+    // home-stock tile said 3 pieces and its page showed none, the 3 were expired); the expired
+    // pieces beside them, so a warehouse holding only expired stock still shows.
+    rows<{ id: number; name: string; value: number; pieces: number; expired: number }>(
       db,
-      sql`select w.id, w.name, coalesce(sum(st.qty * coalesce(b.unit_cost, 0)), 0)::float8 as value, coalesce(sum(st.qty), 0)::int as pieces
+      sql`select w.id, w.name,
+          coalesce(sum(st.qty * coalesce(b.unit_cost, 0)) filter (where b.expires_on >= ${today}::date), 0)::float8 as value,
+          coalesce(sum(st.qty) filter (where b.expires_on >= ${today}::date), 0)::int as pieces,
+          coalesce(sum(st.qty) filter (where b.expires_on < ${today}::date), 0)::int as expired
         from warehouse w join stock st on st.warehouse_id = w.id join batch b on b.id = st.batch_id
-        where w.active and st.qty > 0 group by w.id, w.name order by 3 desc`,
+          join medicine m on m.id = b.medicine_id and m.active
+        where w.active and st.qty > 0 group by w.id, w.name order by 3 desc, 4 desc, 5 desc`,
     ),
     rows<{ kind: string; count: number }>(
       db,

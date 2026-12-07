@@ -12,6 +12,8 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
+import { STUCK_WORK_MINUTES } from "../orders/late";
+import { NEVER_STUCK, STATUS_LABEL } from "../orders/rules";
 import type { Me, Role } from "../types";
 import type { FieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter as Filter, ReportOp, ReportResult, ReportRow, SavedReport } from "./ask";
 import { type Cell, workbook } from "./xlsx";
@@ -38,6 +40,9 @@ type Field = {
   needs?: string;
   /** Under which heading the field shows in the pickers. */
   group?: string;
+  /** A choice's values in the house's own words (an order's step: "On the way", never "Shipped"),
+   *  so a list opened from a page says the step as that page does. Without it, the value tidied. */
+  words?: Record<string, string>;
 };
 type Source = {
   key: string;
@@ -93,7 +98,7 @@ const SOURCES: Source[] = [
       // The day the teams' pages count an order on (sent in; a draft's day until then), so a seat's
       // "orders placed" on Home and My team opens exactly these rows.
       { key: "placed", label: "Placed on", kind: "date", expr: MANILA("coalesce(o.submitted_at, o.created_at)"), group: "Order" },
-      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order" },
+      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order", words: STATUS_LABEL },
       { key: "total", label: "Order total (with VAT)", kind: "money", expr: "o.total::bigint", sum: true, group: "Order" },
       { key: "items", label: "Medicines on it", kind: "number", expr: "(select count(*) from order_item x where x.order_id = o.id)::int", sum: true, group: "Order" },
       { key: "terms", label: "Payment terms", kind: "choice", expr: "coalesce(nullif(o.payment_terms, ''), '—')", group: "Order" },
@@ -101,6 +106,18 @@ const SOURCES: Source[] = [
       { key: "orderType", label: "Order type", kind: "choice", expr: "coalesce(nullif(o.order_type, ''), '—')", group: "Order" },
       { key: "patientOrder", label: "A patient's order", kind: "yesno", expr: "coalesce(o.patient_order, false)", group: "Order" },
       { key: "customerPo", label: "Customer's PO no.", kind: "text", expr: "coalesce(o.customer_po, '')", group: "Order" },
+      // Sent back to its seller to put right (a draft again, with the day it came back): the teams'
+      // pages count these as "Sent back", so that count has a list to open.
+      { key: "sentBack", label: "Sent back to its seller", kind: "yesno", expr: "(o.status = 'draft' and o.sent_back_at is not null)", group: "Order" },
+      // Not moved from its step for two working days: the orders list's "Stuck over 2 days" rule
+      // (orders/clock.ts stuckNow), so Home's "have waited over 2 days" opens the orders it counts.
+      {
+        key: "stuck",
+        label: "Not moved for over 2 days",
+        kind: "yesno",
+        expr: `(o.status not in (${NEVER_STUCK.map((status) => `'${status}'`).join(", ")}) and work_minutes(coalesce(o.status_since, o.updated_at), now()) > ${STUCK_WORK_MINUTES})`,
+        group: "Order",
+      },
       { key: "approved", label: "Approved on", kind: "date", expr: MANILA("o.approved_at"), group: "Order" },
       { key: "delivered", label: "Delivered on", kind: "date", expr: "o.delivered_on", group: "Order" },
       { key: "warehouse", label: "Warehouse", kind: "choice", expr: "coalesce(w.name, '—')", group: "Order" },
@@ -154,7 +171,7 @@ const SOURCES: Source[] = [
       { key: "free", label: "Free piece", kind: "yesno", expr: "coalesce(oi.free, false)", group: "Line" },
       { key: "code", label: "Order no.", kind: "text", expr: "o.code", group: "Order" },
       { key: "ordered", label: "Ordered on", kind: "date", expr: MANILA("o.created_at"), group: "Order" },
-      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order" },
+      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order", words: STATUS_LABEL },
       { key: "delivered", label: "Delivered on", kind: "date", expr: "o.delivered_on", group: "Order" },
       ...CUSTOMER,
       SELLER,
@@ -538,6 +555,7 @@ const pretty = (value: string) => {
   const words = value.replace(/_/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "—";
 };
+const said = (field: Field, value: string) => field.words?.[value] ?? pretty(value);
 const sourceOf = (me: Me, key: unknown): Source => {
   const found = SOURCES.find((one) => one.key === key);
   if (!found) throw new Refusal(400, "invalid", "Pick what to report on.", "source");
@@ -585,7 +603,7 @@ export async function reportChoices(db: Database, me: Me, asked: { source?: stri
     db,
     sql.raw(`select (${field.expr})::text as value, count(*)::int as count from ${fromOf(source, [field])} group by 1 order by 2 desc, 1 limit 300`),
   );
-  return found.filter((one) => one.value !== null).map((one) => ({ value: String(one.value), label: pretty(String(one.value)), count: one.count }));
+  return found.filter((one) => one.value !== null).map((one) => ({ value: String(one.value), label: said(field, String(one.value)), count: one.count }));
 }
 
 // ---------------------------------------------------------------- running a report
@@ -802,7 +820,7 @@ export async function runReport(db: Database, me: Me, input: unknown, limit = SC
       const links: Record<string, string> = {};
       groups.forEach((group, at) => {
         const value = row[`g${at}`];
-        made[`g${at}`] = value === null ? "—" : group.field.kind === "choice" ? pretty(String(value)) : String(value);
+        made[`g${at}`] = value === null ? "—" : group.field.kind === "choice" ? said(group.field, String(value)) : String(value);
         if (group.field.id && row[`l${at}`]) links[`g${at}`] = String(row[`l${at}`]);
         if (group.bucket && value !== null) {
           // The list behind a month's row: the same report, that month's days only.
@@ -870,7 +888,7 @@ export async function runReport(db: Database, me: Me, input: unknown, limit = SC
     const links: Record<string, string> = {};
     shown.forEach((field, at) => {
       const value = row[`f${at}`];
-      made[field.key] = value === null ? null : field.kind === "choice" ? pretty(String(value)) : field.kind === "money" || field.kind === "number" ? Number(value) : String(value);
+      made[field.key] = value === null ? null : field.kind === "choice" ? said(field, String(value)) : field.kind === "money" || field.kind === "number" ? Number(value) : String(value);
       if (row[`l${at}`]) links[field.key] = String(row[`l${at}`]);
     });
     if (Object.keys(links).length) made._links = links;

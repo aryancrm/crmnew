@@ -75,7 +75,7 @@ export function Inventory() {
       if (show === "low" && row.status !== "low") return false;
       if (show === "expiring" && !row.expiringSoon) return false;
       if (show === "expired" && row.expired === 0) return false;
-      if (place && !(row.stock[place] ?? 0)) return false;
+      if (place && !(row.stock[place] ?? 0) && !(row.expiredAt?.[place] ?? 0)) return false;
       const text = `${row.name} ${row.strength ?? ""} ${row.code}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
@@ -242,6 +242,9 @@ export function Inventory() {
                 {warehouses.map((warehouse) => (
                   <td key={warehouse.id} className="px-3 py-3 text-right">
                     {count(row.stock[warehouse.id] ?? 0)}
+                    {place > 0 && (row.expiredAt?.[warehouse.id] ?? 0) > 0 && (
+                      <span className="block text-[11px] font-medium text-bad">+ {count(row.expiredAt[warehouse.id] ?? 0)} expired</span>
+                    )}
                   </td>
                 ))}
                 <td className="px-3 py-3 text-right tabular-nums">{count(row.total)}</td>

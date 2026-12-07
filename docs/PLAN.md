@@ -3254,7 +3254,15 @@ each shown twice, stock twice, the people three times.
    - The tree is read as the Admin drew it: nothing renamed, nothing re-divided (section 32).
    - **Every line is the sum of the lines under it**, and the businesses add up to the company's orders placed. A head or
      team lead who took orders themself is a line ("their own orders") so this holds.
-   - A box with no lead and no seat of its own (a line that only groups teams) is left out; its teams move up a step.
+   - A box with no lead and no seat of its own (a line that only groups teams: Hospital Division's HOSP) **is a level
+     of its own**, saying its teams by name and whose it is ("HOSP · 5 teams: North & Central Luzon, NCR 1, Mindanao,
+     South Luzon, NCR 2 · under Vanessa Escalderon"); so is a team with teams under it (B2B Telesales: Client Retention
+     & Reorder, New Business Development). (Second pass, 381; it was left out and its teams moved up a step, which hid
+     what Hospital Division is made of.)
+   - A box the company tree's own pages leave out (the Patient Assistance Program's: PAP is no team, 30 Nov) is no line:
+     its person stays in the business's whole and is named in the quiet line.
+   - A person with no target and no order in the days is named in their team's quiet line, with their job, not shown
+     as a row of zeros; an empty seat with a target stays a row.
    - A box with no target, no order and no sale in the days is not a row of zeros: it is named in one quiet line at the
      foot of its business ("Also here…"), each name opening its page.
    - A seat's orders are the orders that count for the seat (the order's seat: its HQ's holder, whoever took it, as
@@ -3265,13 +3273,54 @@ each shown twice, stock twice, the people three times.
 5. **Hospitals, doctors, orders, stock**, one block each. Hospitals: how many are ours (opens the list), their orders
    in the days, the government accounts, every hospital in the country. Doctors: how many, their orders, their
    patients, the Territory Map. Orders: placed in the days and from which kind of customer (the kinds add up to the
-   total, each opening its orders), then where this month's orders stand, step by step. Stock: its value at cost,
-   **every warehouse with its pieces and value, each opening that warehouse's stock** (it was the six biggest, by name),
-   then out of stock, running low, expiring.
-6. Needs you.
-7. Money and orders in detail (the four boxes, open, as before), KPIs and profit, the desks with delivery and what we
-   owe, then the month day by day with the channels, the Online desk's enquiries and the customers by kind.
-8. The people, together at the foot: where the field people are today (the map), who is at work, the departments.
+   total, each opening its orders); where the orders stand now is the ring of part 6, once. Stock: its value at cost,
+   the medicines we keep, out of stock, running low, expiring; under the four cards one strip of the customers by kind
+   and **every warehouse with its pieces and value, each opening that warehouse's stock** (it was the six biggest, by
+   name).
+6. Money and orders: sales by channel (a channel's bar opens its team page) beside what was collected and what we
+   owe; what customers owe beside **Orders right now**, whose ring's counts each open the orders they count.
+7. KPIs and profit; the desks with delivery; the month day by day and the Online desk's enquiries.
+8. **Needs you**, three tiles a row, each opening what it counts (see the second pass).
+9. The people, together at the foot: where the field people are today (the map), who is at work.
+
+**Second pass, the same day** (change log 381). Aryan: "why is the middle of the cards so empty; throw Needs you down;
+check what repeats; Activity on their orders becomes a very big block, make it show more; check the order flow, I
+don't think it is wired all the way; Hospital Division: which departments are inside isn't clear; in the sales chain
+you didn't open things and look: click Hospital Division, then TeleSales, see what comes inside, then inside that,
+where the orders came from; the same for every section, however long it takes; and on the screen you have open 'Change
+its people' is written, it should not be there, and see the clutter: at HOSP so many rows on top, another under it,
+only then the data." My miss: I had pressed links and not opened each line and looked. What changed:
+
+- **Repeats cut from Home** (each figure once; nothing lost, each still on its own page): the channels against target
+  stood three times, the customers by kind twice, the orders by step beside Orders right now, a second "At work today",
+  "People by department", a second "KPIs and profit" title. The four cards are filled (no empty middle), with one strip
+  of the customers by kind and the warehouses as tiles under them.
+- **A count is the list it opens**, checked for every count on Home (18 in the four cards, 6 kinds, 10 warehouses, 6 on
+  the ring, 10 "Needs you" tiles, 53 seats' order lists). Put right: the ring's counts opened the whole order list;
+  "30 orders have waited over 2 days" opened the 64 stuck at any desk (now its own 30: the report maker's new field
+  "Not moved for over 2 days", the orders list's own rule); "customers over 60 days late" opened everyone who owes (now
+  the late ones); the five "Division far behind" tiles all opened one page (now each its own team page); a warehouse
+  tile counted expired pieces and its page did not (**both count what can be sold; expired pieces are said beside**,
+  and a warehouse picked on Stock by warehouse shows the medicines it holds only expired too).
+- **One word for a step everywhere**: the report maker and the Person report say the order pages' own words (To pack,
+  On the way, Delivered…), and "Sent back" for an order sent back to its seller.
+- **The Person report counts orders as the chain does**: Orders and Total are the placed ones; an order sent back or
+  still a draft, and a cancelled one, are in the list and said apart (a seller's line said 1 order, her report 2).
+- **The team page** (`team/my-team.tsx`, `team/switch.tsx`): "Change its people" is off it (that is the Company
+  tree's work). **The team switch is one row, always**: the teams of the box picked, and a first button back up to the
+  box above ("‹ Hospital Division"); it was a row for every level on the way down. On a phone the row slides sideways.
+  The performance table shows the first 10 people, Who sold most 10, the cards 12, each with "Show all". A box with no
+  lead seat says whom it is under ("Under Vanessa Escalderon"), not "Led by nobody yet". Sales performance says the
+  team picked, not "the whole company".
+- **A customer's page**: Activity shows the first 6, then "Show more".
+- **People today** (a head's Home and the CEO's): the people with nothing to say yet today (not started, no visit
+  planned) fold into one line that opens them; it was thirty "Not started" cards before a head's first figure.
+- Under a person in the chain: the customers, and under each customer **every order** with its number, day, step and
+  amount, each opening the order; "All N orders of X, as a list" at the foot.
+- On a phone the chain's page link sits under the name.
+
+Left as it is, for Aryan (questions 80 to 82): what an office seller's "place" should be; the people on the photo who
+are not on the tree; a head's Home in Hospital Division and Sales & Marketing.
 
 Nothing the old Home held is gone; a figure shows once. Off Home because the same figure is now higher up: the second
 lists of top sellers, top customers and top medicines, "Orders by step" and "Stock by warehouse" of the glance, the
@@ -3296,8 +3345,11 @@ be read by the day they were placed and for one seat, and the board's top medici
 
 Tests: `apps/api/src/reports/builder.test.ts` (each seat's orders and value equal the list its line opens and the
 seats add up to the company; the kinds add up; a seat names its holder; the warehouses and top medicines carry what
-they open) and `apps/web/src/company/chain.test.ts` (the chain adds up, the grouping line is left out, the quiet line,
-the head's own orders, the same chain on All reports, a seat's towns in words).
+they open; **one order followed from its seller to the company's total and back when it is sent back**, with the
+ring's and the Person report's counts; the "waited over 2 days" tile against its list; each warehouse's pieces against
+the stock page) and `apps/web/src/company/chain.test.ts` (the chain adds up, the grouping line a level of its own
+naming its teams, the quiet lines for a box and for a person, the box the tree leaves out, the head's own orders, the
+same chain on All reports, a seat's towns in words).
 
 ## 13. Questions waiting for Aryan
 
@@ -3505,6 +3557,23 @@ the head's own orders, the same chain on All reports, a seat's towns in words).
     back its price there, as on every order.
 79. Should a kept report be **emailed on a schedule** (Zoho does this), and to whom? Example: "Sales by seller" to the
     CEO every Monday at 8. Not built: nothing is sent until Aryan says who gets what. (39)
+80. **An office seller's "place".** Field people (Hospital CHCs, Rx CHCs) have towns, and the pages lead with them
+    ("Davao North · Rubelyn Ramos"). Office sellers (Hospital TeleSales, B2B, CLIDP, Government Bidding) have a "place"
+    that is only their own name or nickname from the old list, so their rows read "Aila Jane Zaragosa · Aila Zaragoza",
+    "LONIE · Lonie Ann Neri", "FAITH · Winbelle Faith Gomez". Shall office sellers show their name alone, with
+    "Office" where a place would be, and towns stay for field people only? Not built: matching names by guess is
+    refused (27 Nov), so it needs his yes and a one-time step on those seats. Also: the five Hospital TeleSales seats
+    carry the job title "MD Telesales", the name of Javed's team; what should it say? (40)
+81. **The photo against the Company tree** (nobody invented, so left as it is): the photo has Arlene and Jasper
+    selling in Modern Trade (the tree: two empty seats); Pillow, Khayzee and Joana in B2B (the tree: empty seats DHON,
+    PILLOW, CHARLE, and Winbelle Faith Gomez and Benjie Dan Lacebal with no target); RX | ILOILO (not on the tree);
+    Zamboanga vacant (the tree: Maycarl Degamo). On the tree and not on the photo: Saurav Kumar (District Sales Coach,
+    Mindanao) and Claire Gallana's second seat "CRR – Mindanao". Who sits where? (40)
+82. **A head's Home in Hospital Division and Sales & Marketing** is the Prescription business's, as built with Aryan
+    for Javed: "How the month's orders came" (doctor referral, doctor dispense) is all zeros for hospitals ("Others:
+    not said 47"), and "Orders by person" is 35 rows before the KPIs. Proposed, not built: for those heads, orders by
+    kind of customer (hospital, government account, doctor, patient) in its place, and the chain of their own business
+    (team, lead, person, customer) as on the CEO's Home. (40)
 
 ## 14. Change log
 
@@ -5209,3 +5278,4 @@ the head's own orders, the same chain on All reports, a seat's towns in words).
 - 7 Dec (378), Aryan, on question 78 (he first pressed "Management first", then, once told it meant an Approve button on the quotation itself): "why make it so complicated; a quotation is also a kind of order the MedRep makes; Management already checks an order's price: a low one it rejects, a right one it approves; the same here; why take it as a separate order; put it in the process already built". **A quotation has no approval step of its own.** The seller writes it and gives it to the customer; on their yes it becomes the normal order, and Management approves or sends back its price there as on every order (section 18). Nothing was built for an approval on the quotation; section 38 stays as built in 377, and question 78 is closed.
 - 7 Dec (379), Aryan: "work on the CEO's screens, specially Reports: not easy to understand, not easy to reach, I can't tell what is where; Top customers opens in the middle and its first customer opens nothing; did you remove any reports?; the left menu is messy; see how Zoho makes a custom report and build it better in ours". **Nothing had been deleted; the CEO's menu was hiding Finance's pages** (since the 1 Dec Finance menu rebuild a folder inside a folder showed as one dead link: Financial reports, Invoices, Chart of accounts and more). Built: **All reports** (one list of every report, search, groups, stars, kept reports), every page opens at its top, **every row opens the record or the list behind it** with a Back, and the **report maker** (nine things to report on, days and compare, group by two, any columns, any filters, sort, save and share, CSV, Excel, Print; 25 ready-made ones). The CEO's menu: one short Reports group, Finance's folders back, the repeated Customers folder and the History folder gone with every page still reached. One name for one thing ("Top customers", "Person report"). Management and Finance get an All reports link. Interim defaults: CEO, Admin, Management and Finance make reports, a seller is refused. Question 79: emailed on a schedule? (PLAN 39)
 - 7 Dec (380), Aryan, on 379 as delivered: "it still isn't good, you didn't put life into it; Home is as it was, on top this big 'who is where'; my data is scattered, I can't tell what the most useful things are, who bought the most is far down in a small box; think practically; who is whose head, whose MedRep brought how many orders, from where: the whole chain, none of it is there; proper sections: the hospitals under us, the doctors, the orders, which stock is where; on Reports: All, Starred, Kept reports, what is written there? Javed's business, Vanessa's, isn't clear; CRR, NBD, all in one chain; everything is scattered." **My miss: 379 fixed Reports and left Home as it was.** Built (section 40): the CEO's Home in a new order: four small figures; who bought most, who sold most, what sold most; **the sales chain** (business and head, team and team lead, each person, and under a person the customers the orders came from, every line the sum of the lines under it and equal to the list it opens); one block each for hospitals, doctors, orders (by kind of customer, by step) and stock (every warehouse, each opening its own stock); Needs you; then the detail, the KPIs, the desks; the people (the "who is where" map) at the foot. Each figure once, nothing removed. All reports: four plain choices in place of twelve tabs (By business, By subject, My favourites, Reports I made); By business shows the same chain and, for the business or team pressed, its reports, each opened for it alone. Pressed on a copy of the local data as the CEO: every link on Home (the four figures, the 27 rows of the three lists, all 291 links of the chain with every line open, the 37 of the sections, the 93 of the lower parts, every button), with Today and Last month; every seat's count against its list (53 seats this month, 11 last month, none differing; 91 orders = the businesses = the kinds); on All reports each of the 17 businesses and teams with every one of its reports, the nine subjects, a favourite put and taken, a report made and found by the search; Management, Finance and the Admin each have the three choices (By business is the CEO's) and Management and Finance are refused the CEO's figures; Home and All reports at a phone's width (the by-business list ran off the side and was fixed; names in the chain wrap). Seen, not changed: a team's Division pages (B2B team, CLIDP…) show the Division whole, so they are listed apart and said so.
+- 7 Dec (381), Aryan, on 380 as delivered (three messages): "why is the middle of the cards so empty; throw Needs you down; check repetition; Activity on their orders becomes a very big block, make it show more; check the order flow, I don't think it is wired all the way; Hospital Division, which departments are inside isn't clear, it is still not built properly; this photo you must treat as God; in the sales chain you didn't open things and look: click Hospital Division, then TeleSales, see what comes inside, then inside that; the same in every section, however long it takes; 'Change its people' should not be here, and see the clutter at HOSP, so many rows on top". **Second pass on the CEO's Home, the chain and the pages behind it** (section 40). Home: repeats cut (channels three times, customers by kind twice, orders by step, a second At work today, People by department), the four cards filled, Needs you below the money, the KPIs and the desks. The chain: HOSP is a level of its own naming its five teams and whose it is, so is B2B Telesales with CRR and NBD; a person with no target and no order goes in the quiet line; the PAP box is no line; under a person every customer and under each every order with its step. A count is the list it opens, put right where it was not: the ring's six counts, "waited over 2 days" (said 30, opened 64), "over 60 days late", the Division tiles, the warehouses (expired pieces counted on Home and not on the stock page). One word for a step in the report maker and the Person report; the Person report counts orders as the chain does. Team page: "Change its people" off, the team switch one row with a button up (a sliding row on a phone), first 10 rows and 12 cards with Show all, "Under Vanessa Escalderon" for HOSP. Customer's page: Activity 6 rows, then Show more. People today folds the not-started. Pressed on a test copy as the CEO and, read-only, as Vanessa, at desktop and phone width: every count on Home against its list (18 in the cards, 6 kinds, 10 warehouses, 6 ring, 10 tiles, 53 seats' order lists, 91 orders in all), the nine jumps, the top-three rows, each business of the chain to its people and their orders, the team page of TeleSales, HOSP, Mindanao, RX Business and B2B Telesales, the switch on the seven other lead pages, All reports by business for HOSP, a seat's page, the Person report, the stock page by warehouse. Not changed, for Aryan: questions 80 (an office seller's place and the "MD Telesales" title in Hospital TeleSales), 81 (the photo against the tree) and 82 (a head's Home in Hospital Division and Sales & Marketing). Tests: the API's and the web's whole suites.

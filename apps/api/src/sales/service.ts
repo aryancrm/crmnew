@@ -605,7 +605,8 @@ export async function ceoHome(
         kind: "channel",
         text: `${channel.name} is far behind: ${Math.round(channel.pct ?? 0)}% of ${peso(channel.target ?? 0)}`,
         note: `${facts.daysLeft} ${facts.daysLeft === 1 ? "day" : "days"} left${channel.head ? ` · ${channel.head}` : ""}`,
-        href: "/divisions",
+        // Its own team page (7 Dec: every one of these opened the same Divisions page).
+        href: channel.id > 0 ? `/my-team?unit=${channel.id}` : "/divisions",
         tone: "bad",
       });
   if (waiting.stuck > 0)
@@ -613,7 +614,18 @@ export async function ceoHome(
       kind: "orders",
       text: `${waiting.stuck} ${waiting.stuck === 1 ? "order has" : "orders have"} waited over 2 days`,
       note: "For Management or Finance",
-      href: "/orders?stuck=1",
+      // The orders it counts, as a list (7 Dec, the walk: it opened "Stuck over 2 days", every
+      // desk's, 64 where the tile said 30).
+      href: `/reports/new?a=${encodeURIComponent(
+        JSON.stringify({
+          source: "orders",
+          range: "all",
+          filters: [
+            { field: "status", op: "in", value: ["pending_approval", "finance_check", "ready_for_invoice"] },
+            { field: "stuck", op: "yes" },
+          ],
+        }),
+      )}&t=${encodeURIComponent("Waiting over 2 days for Management or Finance")}`,
       tone: "bad",
     });
   if (owed.late > 0)
@@ -621,7 +633,8 @@ export async function ceoHome(
       kind: "money",
       text: `${owed.late} ${owed.late === 1 ? "customer is" : "customers are"} over 60 days late`,
       note: `${peso(owed.overdue)} overdue in all`,
-      href: "/owed",
+      // The late customers alone, days late in columns (7 Dec: it opened every customer who owes).
+      href: "/owed?only=late",
       tone: "bad",
     });
   if (owed.refunds > 0)

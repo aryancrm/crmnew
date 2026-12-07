@@ -179,6 +179,8 @@ export type MedicineRow = {
   free: number;
   /** Pieces in expired batches still on the shelf. */
   expired: number;
+  /** Of them, per warehouse id (only the warehouses holding some). */
+  expiredAt: Record<number, number>;
   coming: { qty: number; on: string } | null;
   nearestExpiry: string | null;
   /** A sellable batch expires within 90 days. */
@@ -2383,7 +2385,8 @@ export type CompanyGlance = {
   enquiries: { bySource: { source: string; count: number }[]; all: number; waiting: number; ordered: number; month: number; pap?: number };
   orders: { status: string; count: number }[];
   /** Every warehouse holding stock, the most first; `id` so its line opens that warehouse's stock. */
-  stock: { id?: number; name: string; value: number; pieces: number }[];
+  /** Each warehouse holding stock: the pieces that can be sold and their cost, and the expired pieces beside them. */
+  stock: { id?: number; name: string; value: number; pieces: number; expired?: number }[];
   kinds: { kind: string; count: number }[];
   /** Who came in today and when (Aryan, 19 Nov: "who came late, who came early, in colour"). */
   attendance: {

@@ -538,6 +538,9 @@ export function ChannelSalesCard({
             value: row.sold,
             mark: row.target,
             tone: TONE_BAR[row.tone] ?? "bg-slate-400",
+            // A channel that is a box of the Company tree opens that box's team page (7 Dec: the rows
+            // opened nothing, only the card's corner did).
+            to: !row.code && row.id > 0 ? `/my-team?unit=${row.id}` : undefined,
           };
         })}
       />

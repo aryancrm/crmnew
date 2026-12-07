@@ -12,7 +12,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { api } from "../api";
 import { counted } from "../ceo";
 import { EmptyState } from "../no-results";
-import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
+import { TeamSwitch, useTeamUnit, useTeamUnitName, withUnit } from "../team/switch";
 import { useHqNames } from "../team/hq-name";
 import { CARD, PageHead, PageState } from "../ui";
 import { STRIP } from "../home/figures";
@@ -138,6 +138,8 @@ export function SalesPerformancePage() {
   const channel = params.get("channel") ?? "";
   const tab = params.get("tab") ?? "values";
   const unit = useTeamUnit();
+  // The team picked on the switch, in the page's first line (it said "the whole company" on HOSP's).
+  const unitName = useTeamUnitName();
   const qs = new URLSearchParams({ from, to, ...(channel ? { channel } : {}), ...(unit ? { unit } : {}) });
   const query = useQuery({
     queryKey: ["sales-performance", qs.toString()],
@@ -215,7 +217,7 @@ export function SalesPerformancePage() {
             <TrendingUp className="size-6 text-brand" /> Sales performance
           </span>
         }
-        sub={r ? `${from === to ? dayHead(from) : `${dayHead(from)} – ${dayHead(to)}`} · before VAT · ${r.scope === "company" ? (r.channel ? r.channel : "the whole company") : r.scope === "team" ? "your team" : "you"}` : undefined}
+        sub={r ? `${from === to ? dayHead(from) : `${dayHead(from)} – ${dayHead(to)}`} · before VAT · ${unitName ?? (r.scope === "company" ? (r.channel ? r.channel : "the whole company") : r.scope === "team" ? "your team" : "you")}` : undefined}
       >
         {/* The periods in our tabs, the dates after them, on one line (Aryan, 27 Nov); it scrolls
             sideways on a narrow screen rather than wrapping. */}

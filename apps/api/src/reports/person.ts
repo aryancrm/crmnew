@@ -9,6 +9,7 @@ import { TRAIL } from "../audit/trail";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
+import { STATUS_LABEL } from "../orders/rules";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type { Me, PersonReport } from "../types";
 import { NOT_CASH } from "../finance/rules";
@@ -28,6 +29,16 @@ type Section = PersonReport["sections"][number];
 type Column = Section["columns"][number];
 
 const isDay = (value?: string | null): value is string => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+
+/** An order's step in the house's words (orders/rules.ts), "Sent back" for a draft that came back
+ *  from a desk: the same words as the orders' own pages and the report maker. */
+const SENT_BACK = "Sent back";
+const NOT_PLACED = [STATUS_LABEL.draft, SENT_BACK, STATUS_LABEL.cancelled];
+const STEP_WORD = sql.raw(
+  `case when o.status = 'draft' and o.sent_back_at is not null then '${SENT_BACK}' ${Object.entries(STATUS_LABEL)
+    .map(([status, word]) => `when o.status = '${status}' then '${word.replace(/'/g, "''")}'`)
+    .join(" ")} else initcap(replace(o.status::text, '_', ' ')) end`,
+);
 
 export async function personReport(
   db: Database,
@@ -89,14 +100,21 @@ export async function personReport(
         "orders",
         [day("Placed"), text("Order"), text("Customer"), text("Status"), money("Total")],
         sql`select '/orders/' || o.id as link,
-            json_build_array(to_char(o.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD'), o.code, c.name, initcap(replace(o.status, '_', ' ')), o.total::bigint) as cells
+            json_build_array(to_char(o.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD'), o.code, c.name, ${STEP_WORD}, o.total::bigint) as cells
           from sales_order o join customer c on c.id = o.customer_id
           where o.medrep_id = ${id} and ${within(sql`o.created_at`)} order by o.created_at desc`,
-        (list) => [
-          { label: "Orders", value: list.length },
-          { label: "Total", value: sum(list, 4), money: true },
-          { label: "Cancelled", value: list.filter((row) => row[3] === "Cancelled").length },
-        ],
+        // Orders and Total are the placed ones, as Home, the team pages and the sales chain count
+        // them (7 Dec, the walk: a seller's line said 1 order, ₱405K; here 2, ₱450K, the second
+        // sent back to her and not placed again). The rest are said apart, and stay in the list.
+        (list) => {
+          const placed = list.filter((row) => !NOT_PLACED.includes(String(row[3])));
+          return [
+            { label: "Orders", value: placed.length },
+            { label: "Total", value: sum(placed, 4), money: true },
+            { label: "Sent back or still a draft", value: list.filter((row) => row[3] === SENT_BACK || row[3] === STATUS_LABEL.draft).length },
+            { label: "Cancelled", value: list.filter((row) => row[3] === STATUS_LABEL.cancelled).length },
+          ];
+        },
       ),
     sales: () =>
       part(
