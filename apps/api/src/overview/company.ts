@@ -69,23 +69,25 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
       sql`select to_char(s.issued_on, 'YYYY-MM-DD') as day, sum(s.net)::float8 as amount from sale_invoice s
         where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1 order by 1`,
     ),
-    rows<{ name: string; amount: number }>(
+    // Each seller, customer and medicine by its own number (two of the same name stay two), so
+    // its bar opens its page (7 Dec).
+    rows<{ id: number | null; name: string; amount: number }>(
       db,
-      sql`select coalesce(p.name, 'Not tied to a seat') as name, sum(s.net)::float8 as amount from sale_invoice s
+      sql`select p.id::int as id, coalesce(p.name, 'Not tied to a seat') as name, sum(s.net)::float8 as amount from sale_invoice s
           left join lateral (select h.person_id from seat_holder h where h.seat_id = s.seat_id and h.kind = 'holder' order by h.ends_on desc nulls first, h.starts_on desc limit 1) h on true
           left join person p on p.id = coalesce(s.medrep_id, h.person_id)
-        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1 order by 2 desc limit 5`,
+        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1, 2 order by 3 desc, 2 limit 5`,
     ),
-    rows<{ name: string; amount: number }>(
+    rows<{ id: number; name: string; amount: number }>(
       db,
-      sql`select c.name, sum(s.net)::float8 as amount from sale_invoice s join customer c on c.id = s.customer_id
-        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by c.name order by 2 desc limit 5`,
+      sql`select c.id::int as id, c.name, sum(s.net)::float8 as amount from sale_invoice s join customer c on c.id = s.customer_id
+        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by c.id, c.name order by 3 desc, 2 limit 5`,
     ),
-    rows<{ name: string; amount: number }>(
+    rows<{ id: number; name: string; amount: number }>(
       db,
-      sql`select m.name, sum(oi.qty * oi.unit_price)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
+      sql`select m.id::int as id, m.name, sum(oi.qty * oi.unit_price)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
         where o.status not in ('draft', 'cancelled') and (o.created_at at time zone 'Asia/Manila')::date >= ${first}::date and not oi.free
-        group by m.name order by 2 desc limit 5`,
+        group by m.id, m.name order by 3 desc, 2 limit 5`,
     ),
     // The Online desk's enquiries, the ones its list (/leads) shows, by the day they first came in as
     // the list's month does (29 Nov, the full check: "Enquiries this month 16" counted 7 PAP referral
@@ -112,11 +114,20 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
       db,
       sql`select status, count(*)::int as count from sales_order where status <> 'draft' and (created_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc`,
     ),
-    rows<{ name: string; value: number; pieces: number }>(
+    // Every warehouse holding stock, the most first, with its id so its line opens its own stock
+    // (7 Dec: "which stock is where"; it was the six biggest, by name only).
+    // Pieces and value are what can still be sold, the stock page's own rule (7 Dec, the walk: a
+    // home-stock tile said 3 pieces and its page showed none, the 3 were expired); the expired
+    // pieces beside them, so a warehouse holding only expired stock still shows.
+    rows<{ id: number; name: string; value: number; pieces: number; expired: number }>(
       db,
-      sql`select w.name, coalesce(sum(st.qty * coalesce(b.unit_cost, 0)), 0)::float8 as value, coalesce(sum(st.qty), 0)::int as pieces
+      sql`select w.id, w.name,
+          coalesce(sum(st.qty * coalesce(b.unit_cost, 0)) filter (where b.expires_on >= ${today}::date), 0)::float8 as value,
+          coalesce(sum(st.qty) filter (where b.expires_on >= ${today}::date), 0)::int as pieces,
+          coalesce(sum(st.qty) filter (where b.expires_on < ${today}::date), 0)::int as expired
         from warehouse w join stock st on st.warehouse_id = w.id join batch b on b.id = st.batch_id
-        where w.active and st.qty > 0 group by w.name order by 2 desc limit 6`,
+          join medicine m on m.id = b.medicine_id and m.active
+        where w.active and st.qty > 0 group by w.id, w.name order by 3 desc, 4 desc, 5 desc`,
     ),
     rows<{ kind: string; count: number }>(
       db,

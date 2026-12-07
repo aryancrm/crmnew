@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
+import { useOpenPerson } from "../company/open-person";
 import { withUnit } from "../team/switch";
 import { ClidpRoadCard } from "./clidp-road";
 import { EmptyState, NoInvoicesArt } from "../no-results";
@@ -236,6 +237,7 @@ export function ClidpListingsPage() {
 
 /** The Mentor's card: each CLIDP coach. */
 export function ClidpTeamCard({ unit = null }: { unit?: number | null } = {}) {
+  const person = useOpenPerson();
   const query = useQuery({
     queryKey: ["clidp", "team", unit ?? ""],
     queryFn: () => api<ClidpTeam>(withUnit("/api/clidp/team", unit ? String(unit) : null)),
@@ -261,7 +263,7 @@ export function ClidpTeamCard({ unit = null }: { unit?: number | null } = {}) {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {data.rows.map((row) => (
-            <tr key={row.personId}>
+            <tr key={row.personId} {...person(row.personId)} className="hover:bg-slate-50/60">
               <td className="px-4 py-2.5 font-semibold text-slate-900 sm:px-5">{row.name}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{row.pace === null ? "No target" : `${row.pace}%`}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{shortPeso(row.owed)}</td>

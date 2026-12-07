@@ -48,7 +48,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { hqOfSeat, useAreasByMap } from "./hq-name";
-import { TeamSwitch } from "./switch";
+import { TeamSwitch, useLeadAbove } from "./switch";
 import { placesOrders, useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
 
@@ -460,6 +460,29 @@ const KIND_WORD: Record<string, string> = {
   government: "Government",
 };
 
+/** A long list of the same people shows its first few, then one press for the rest (Aryan, 7 Dec,
+ *  on the CEO's HOSP page: "so much clutter, and only then the data"): a team of 29 was listed
+ *  whole three times, as a table, as bars and as cards, 9,000 pixels of page. Ten or fewer show
+ *  as before. */
+const FIRST_ROWS = 10;
+/** The people's cards: three rows of four on a wide screen. */
+const FIRST_CARDS = 12;
+function ShowAll({ all, shown, open, onToggle, what }: { all: number; shown: number; open: boolean; onToggle: () => void; what: string }) {
+  if (all <= shown && !open) return null;
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <button type="button" onClick={onToggle} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+        {open ? `Show the first ${FIRST_ROWS}` : `Show all ${all} ${what}`}
+      </button>
+      {!open && (
+        <span className="text-[11.5px] text-slate-400">
+          The first {shown} of {all}, most sold first
+        </span>
+      )}
+    </div>
+  );
+}
+
 // ---- Team performance (the hub's table) ----
 
 /** Person by person, the hub's Team performance: today, the days picked, the target and how much
@@ -541,9 +564,12 @@ function PerformanceTable({
   const unitName = new Map(units.map((one) => [one.id, one.name]));
   // A press anywhere on a row opens the person's page, not only their name (28 Nov, PLAN 271).
   const open = useOpenOnPress();
-  const rows = seats
+  const [whole, setWhole] = useState(false);
+  const every = seats
     .filter((seat) => seat.person && (!onlyLow || lowOf(seat, low).length > 0))
     .sort((a, b) => b.sold - a.sold || b.today - a.today);
+  // The low scores show whole: they are the few to act on.
+  const rows = whole || onlyLow ? every : every.slice(0, FIRST_ROWS);
   if (!rows.length)
     return onlyLow ? (
       <EmptyState title="No low score.">Nobody is below 60, failing a gate or due an improvement plan.</EmptyState>
@@ -553,6 +579,7 @@ function PerformanceTable({
       </EmptyState>
     );
   return (
+    <>
     <div className="-mx-4 overflow-x-auto sm:-mx-5">
       <table className="t">
         <thead>
@@ -643,6 +670,8 @@ function PerformanceTable({
         </tbody>
       </table>
     </div>
+    {!onlyLow && <ShowAll all={every.length} shown={rows.length} open={whole} onToggle={() => setWhole((now) => !now)} what="people" />}
+    </>
   );
 }
 
@@ -653,6 +682,7 @@ export function MyTeamPage() {
   const unit = params.get("unit");
   // In map mode a new area is a split on the Territory Map, not an "Area" request (30 Nov).
   const areasByMap = useAreasByMap();
+  const leadAbove = useLeadAbove();
   const query = useBoard(unit, params.get("from"), params.get("to"));
   // Team performance shows everyone, or only the low scores (?people=low), which were a list of
   // their own (29 Nov); in the address, so a way back keeps it.
@@ -674,6 +704,9 @@ export function MyTeamPage() {
   const [allHqs, setAllHqs] = useState<{ before: boolean | null } | null>(null);
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
+  // The long lists start short (ShowAll, above).
+  const [allLeaders, setAllLeaders] = useState(false);
+  const [allCards, setAllCards] = useState(false);
   // The chart: boxes of teams (a big view), or every person (a team's own view).
   const [chartAll, setChartAll] = useState<boolean | null>(null);
   const navigate = useNavigate();
@@ -847,7 +880,10 @@ export function MyTeamPage() {
             {[
               // Looking into a box: who leads it; else whose team this is.
               unit
-                ? `Led by ${rootLead?.person?.name ?? (rootLead?.acting ? `${rootLead.acting.name} (covering)` : "nobody yet")}`
+                ? // A box with no lead seat of its own (HOSP) is under the lead of the box above it.
+                  !rootLead && leadAbove
+                  ? `Under ${leadAbove}`
+                  : `Led by ${rootLead?.person?.name ?? (rootLead?.acting ? `${rootLead.acting.name} (covering)` : "nobody yet")}`
                 : data.lead.units.length && !whole
                   ? `${data.lead.name} · leads ${data.lead.units.join(", ")}`
                   : null,
@@ -862,15 +898,9 @@ export function MyTeamPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {whole && unit && (
-            <Link
-              to={`/people?unit=${unit}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-              title="Add, move or replace its people"
-            >
-              <UserPlus className="size-4" /> Change its people
-            </Link>
-          )}
+          {/* "Change its people" stood here (the CEO looking into a box): this page reads a team, it
+              doesn't staff it (Aryan, 7 Dec: "this should not be here"). Who sits where is changed on
+              the Company tree, one press away: Tree. */}
           {/* Less used views: icons, named on hover (the same people as a tree, and the Philippines map,
               30 Nov: it replaced the old map). */}
           <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Other views">
@@ -1179,7 +1209,10 @@ export function MyTeamPage() {
         <div className="grid gap-5 xl:grid-cols-2">
           <Panel title="Who sold most" note="Sold (invoiced); the line marks each target">
             {leaders.length ? (
-              <Bars rows={leaders} />
+              <>
+                <Bars rows={allLeaders ? leaders : leaders.slice(0, FIRST_ROWS)} />
+                <ShowAll all={leaders.length} shown={Math.min(FIRST_ROWS, leaders.length)} open={allLeaders} onToggle={() => setAllLeaders((now) => !now)} what="people" />
+              </>
             ) : (
               <EmptyState small title="Nobody sold yet.">Who sold most shows here, against each target.</EmptyState>
             )}
@@ -1248,10 +1281,15 @@ export function MyTeamPage() {
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {cards.map((seat) => (
+          {(allCards ? cards : cards.slice(0, FIRST_CARDS)).map((seat) => (
             <PersonCard key={seat.seatId} seat={seat} pace={pace} to={seatHref(seat.seatId)} walk={cards.map((one) => one.seatId)} />
           ))}
         </div>
+        {(cards.length > FIRST_CARDS || allCards) && (
+          <button type="button" onClick={() => setAllCards((now) => !now)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+            {allCards ? `Show the first ${FIRST_CARDS}` : `Show all ${cards.length} cards`}
+          </button>
+        )}
       </section>
 
       {selling && (

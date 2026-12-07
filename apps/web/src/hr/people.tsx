@@ -2,6 +2,7 @@
 // HR adds a joiner into a vacant seat with the login email and password HR made for them and
 // hands them over; the system sends nothing. Leaving keeps the record.
 
+import { areaPlace } from "../team/hq-name";
 import { sayNext } from "../toast";
 import type {
   CivilStatus,
@@ -424,6 +425,8 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
       );
       setAdded(made);
       await queries.invalidateQueries({ queryKey: ["hr"] });
+      // The seat they took shows them at once on the chart and the seat list (7 Dec: it stayed "Empty" until a reload).
+      await queries.invalidateQueries({ queryKey: ["org"] });
     });
   }
 
@@ -495,7 +498,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
                 <optgroup key={team} label={team}>
                   {seats.map((one) => (
                     <option key={one.id} value={one.id}>
-                      {[one.title, one.area].filter(Boolean).join(" · ")}
+                      {[areaPlace(one.area), one.title].filter(Boolean).join(" · ")}
                     </option>
                   ))}
                 </optgroup>
@@ -2092,7 +2095,7 @@ function MoveDialog({ person, onClose }: { person: HrPerson; onClose: () => void
               <optgroup key={team} label={team}>
                 {seats.map((one) => (
                   <option key={one.id} value={one.id}>
-                    {[one.title, one.area].filter(Boolean).join(" · ")}
+                    {[areaPlace(one.area), one.title].filter(Boolean).join(" · ")}
                   </option>
                 ))}
               </optgroup>

@@ -3083,6 +3083,345 @@ the way back at each step, is **[docs/ACCOUNTS-DESIGN.md](ACCOUNTS-DESIGN.md)**.
 - **`session.role`**: each sign-in works as one of the account's roles, so the server's role checks stay as they are.
 - Nothing built yet; four decisions are open (section 9 of the design).
 
+## 38. A business's quotation, then its sales order (7 Dec 2026, built)
+
+Aryan, 7 Dec: "for a B2B bulk order (say a big hospital) the customer first sends what they need; we write back our
+quotation with our rates; they approve it or ask for the rate to go up or down; then it becomes an order (sales order or
+purchase order, I don't know which) and its work goes forward; I think through Inventory. Check whether the system has it.
+Build it well; it connects in many places." (Sections 36 and 37 are the team's, on their branch.)
+
+**What was there.** Only the Online desk's case had a quotation (one version, for a patient's enquiry; no answer from the
+customer kept, no PO). The old hub had none for businesses, and nobody used Zoho's estimates. A field or B2B seller went
+straight to the order form.
+
+**The words.** What we send is our **quotation** (QT-000001…). When the customer agrees it becomes our **sales order**
+(the order line's own order, 2MG-…). The customer's own paper is **their purchase order**: its number and its file are
+kept on our sales order. (A purchase order of ours is what we send to a vendor: Inventory's purchases, section 17.)
+
+**The road.**
+1. *They ask.* The seller opens **Quotations → New quotation** (or the customer's page → New quotation): the customer
+   (a business: hospital, clinic, drugstore, distributor, government, a doctor's clinic; never a patient, whose quotation
+   is written on their enquiry), what they asked for in their words and their reference. Their file (a photo or PDF of
+   their list) is attached on the quotation's own page, under "Their papers".
+2. *Our rates.* A line per medicine: pieces, the buyer's list price filled by itself, our rate beside it. The order
+   form's own price rules (section 18): a rate that isn't the list's needs its reason; a free line says why; an offer's
+   free pieces come by themselves. Each line shows what is free to sell today and "short by N" when the shelf can't
+   cover it. The last day the rates hold (15 days unless changed), payment terms, where it is delivered, a note.
+3. *Sent.* Print / PDF (the sales order's own paper, headed Quotation, with "Rates valid until"; pieces an offer gives
+   free are named on it, "(Free: Christmas offer · Buy 1 Take 1)"), then **Mark as sent**
+   with how it went (email, Viber, WhatsApp, Messenger, SMS, printed, told). A sent version is never changed again.
+4. *Their answer*, written by the seller: **accepted** (their PO number, typed then or later), **asked for another
+   rate** (what they asked, in words), or **refused** (why). No answer by the last day: it shows as "No answer · rates
+   ran out" and comes back to the seller's To do.
+5. *Another rate.* **Make a new version**: the same form, filled; version 2 (3, 4…) is a new draft. Every earlier version
+   stays as the customer saw it, with when it was sent and what they answered, and prints as it was ("Replaced").
+6. *Accepted.* Their purchase order's number and file go on the quotation. **Make the sales order** opens the order form
+   filled from the quotation: customer, medicines, pieces, rates and their reasons, PO number, payment terms, address,
+   note. Nothing is typed again; the seller adds only what an order needs (date needed, source, remarks). On placing,
+   the quotation's files go onto the order by themselves (their PO as the order's PO paper), the order says "Made from
+   quotation QT-… (version n)", and the quotation says "Sales order made" with the order's number. One quotation makes
+   one order. **If that order is cancelled or taken back**, the quotation reads "Accepted" again (never "Sales order
+   made · Cancelled"): it is back on the seller's To do and menu count, its pieces count as quoted again on the
+   medicine's page, and it can get a new order, a new version, or be cancelled. The order form does not ask for the PO
+   paper again when it is on the quotation ("On the quotation: it comes onto the order by itself").
+7. *From there it is an order like any other*: Management approves (its price check says "Priced as the customer
+   accepted on quotation QT-…", or plainly that the lines are no longer the same), stock is held, Finance invoices,
+   Dispatch ships, the money is collected. The sale counts for the seller when it becomes an order, as today; a
+   quotation counts for nothing in sales or KPIs.
+
+**Rules kept, none new.** A rate under the list follows section 18 as it is: the seller writes the reason, and
+Management decides when the order comes, approving or sending back the price as on every order. Aryan, 7 Dec: no step
+of its own for a quotation ("put it in the process already built"; question 78, change log 378).
+Payment terms are the customer's and the order form's own. VAT is inside the rates as on an order; a senior's or PWD's
+price is a patient's matter and is not on a quotation. **A quotation holds no stock**: pieces are held when the order is
+placed (the medicine's page says how many pieces sit on open quotations, "not held", so Inventory can buy ahead).
+
+**Who.** Writes and works one: whoever places orders (the sellers; a lead or head for their team, as the seller would).
+Reads: the seller their own, a lead or head their team's (the team switch), Management, the CEO and the Admin all.
+Finance, Dispatch and Inventory have no quotations page: they meet the quotation as a line on the order, and Inventory
+as pieces on the medicine's page. The server checks each of these on every call.
+
+**Where it shows.** *Quotations* in the menu right under the orders link, for those who sell to businesses and their
+leads and heads, with the count of what waits on them (drafts, another rate asked, accepted with no order yet, rates run
+out); it equals the page's To do tab. Management and the CEO's Orders app have Quotations to read (it opens on All).
+The page's tabs: To do · With the customer · Sales orders made · Refused or cancelled · All, each count the rows it
+opens. The customer's page has a Quotations block above its orders. The order's page names its quotation. Data checks
+(Admin panel): a quotation's versions run 1..n with none missing, an answered version was sent, an ordered quotation
+points at one order of the same customer.
+
+**Built as** its own tables (`quotation`, `quotation_version`, `quotation_file`, `quotation_event`; migration 0202)
+beside the order line, not inside it: the order only gets a `quotationId` when placed (`quotations/link.ts`), so it fits
+the team's version of the order code too. Nothing is deleted: a quotation is cancelled with its reason, a file taken off
+is kept.
+
+## 39. Reports: one place, every row opens, the report maker (7 Dec 2026, built)
+
+Aryan, 7 Dec: "work on the CEO's screens, specially Reports. They are not easy to understand, not easy to reach, I
+can't tell what is where. 'Top customers this month': I open it and it starts in the middle, I have to scroll up; I click
+the first customer and learn nothing, his whole record should open. Many like it. Did you remove any reports? Things feel
+missing. The CEO's left menu is odd and messy. Open Zoho's reports (Create New Report; Sales by Customer, More Filters),
+understand it fully, and build it better than Zoho in ours."
+
+**What was wrong (walked as the CEO, every link pressed).**
+- A page opened where the page before had been scrolled to, not at its top.
+- Rows, names and numbers on most reports opened nothing: Top customers, the Home's bars (medicines, sellers,
+  customers, orders by step, customers by kind), the Target sheet, the huddle, the B2B and CLIDP team cards, the money
+  reports' tables.
+- Reports sat in four places (the Reports group, a "More" page, the Reports app, Finance's Financial reports), under
+  different names for one thing ("Customers report" in the menu, "Customers" on the page, "Top customers" on Home).
+- **Nothing was deleted, but much was hidden.** On 1 Dec the team's rebuild of the Finance menu put Finance's pages in
+  five folders (Sales & Collections … Accounting & BIR). The CEO's menu showed a folder inside a folder as one dead
+  link, so Financial reports, Invoices, Money received, Chart of accounts, Journals and the rest could not be reached
+  from the CEO's menu. That is why reports felt missing.
+- The CEO's menu repeated itself: a second Customers folder with the same four links, a History folder for one page.
+- No way to make a report of one's own: only the fixed ones.
+
+**Built.**
+1. **All reports** (`/reports`, first under Reports in the CEO's menu): every report the person opens, in one list,
+   in groups (Sales, Customers, Money, Stock & buying, Field & people, Tenders, Taxes & accounts, Office, Before this
+   CRM), with a search that goes by the words that matter ("top customers this month" finds Top customers), a tab per
+   group, a star to keep a report at the top, and the reports kept from the report maker. A report that was listed
+   twice is listed once. The old CRM's reports are one line at the foot.
+2. **Every page opens at its top.** Back still returns to where the person was.
+3. **Every row opens what is behind it**, the whole row and not only the name, and each opened page has its Back:
+   a customer opens the customer's page (who they are, who looks after them, every order, medicine, invoice, payment,
+   visit and file); an order, an invoice, a medicine, a visit, an enquiry, a purchase order, a supplier each open their
+   own page; a seller opens the Person report (CEO and Admin); a channel opens its team; a number that counts a list
+   (Home's "Orders this month, by step", "Customers by kind", a group in the report maker, a city, a branch, an online
+   source) opens that list, and the list's count and total equal the number pressed.
+4. **The report maker** (`/reports/new`, "Create a report"): ours, from our own data, nothing from Zoho.
+   - Report on: orders, medicines sold, invoices, payments received, customers, medicines & stock, field visits, leads
+     & enquiries, purchase orders.
+   - The days: today to all time, or picked days; which date counts (ordered, approved, delivered…); compare with the
+     days before or the same days last year (each tile and each group says its "before" and the change).
+   - Group by one thing, then by a second (customer, seller, kind, city, Division, channel, headquarter, medicine,
+     category, step… or a date by day, week, month, year), with a bar chart of the first twelve.
+   - Columns: tick any field, put them in order. Filters: any field, the comparison that fits it (is any of with the
+     values that are in the data and how many rows each has, contains, more than, between, before, is empty…), all of
+     them or any of them.
+   - Sort by any column; totals under the table; a grouped row opens the list behind its number.
+   - Save under a name: for me only, for the desks ticked, or for everyone who can make reports. The maker changes or
+     removes it; the others open it and may save their own copy. A removed report is taken off the lists, not deleted.
+   - CSV, Excel (every row, not only the ones shown) and Print.
+   - The choices are in the page's address, so Back from an opened record brings the report back as it was.
+   - 25 ready-made reports made with it are on All reports ("Can be changed").
+5. **The CEO's menu.** Reports: All reports, Create a report, Top customers, Sales by channel, Sales performance, Calls,
+   Person report, Speed. A folder inside an app's folder is shown as a folder (Finance's five, with Financial reports
+   inside Accounting & BIR). The repeated Customers folder and the one-page History folder are gone from the menu;
+   every page they held is still reached (a test checks that every page of every app is in the CEO's menu).
+6. One name for one thing: "Top customers", "Sales by channel", "Channels against their targets", "Person report" say
+   the same in the menu, on All reports, on Home and on the page.
+7. Management and Finance have an **All reports** link too (Look up; Accounting & BIR).
+
+**Interim defaults (mine, change on Aryan's word).** Who makes reports: CEO, Admin, Management, Finance; a seller and
+the other desks are refused by the server on every address. Field visits and enquiries: CEO and Admin only. Purchase
+orders: CEO, Admin, Finance. A report can never be shared with a desk that may not report on its source. The Person
+report and a channel's team stay the CEO's and the Admin's.
+
+**Not built, waiting for Aryan (question 79):** Zoho can email a kept report on a schedule. Ours does not send any.
+
+**Where.** `apps/api/src/reports/` (`ask.ts` what can be asked, `builder.ts` the nine sources and the run, `routes.ts`;
+migration 0203 `saved_report`, `report_star`), `apps/web/src/company/` (`reports-centre.tsx`, `report-list.ts`,
+`report-maker.tsx`, `open-person.ts`), links added in `books/insights.ts`, `overview/company.ts`, `sales/`.
+
+**Pressed (on a test copy with test visits and enquiries added), as the CEO:** all 81 reports on All reports, each from
+the list, each at its top; the search, every tab, a star on and off; in the report maker every choice (each of the nine
+sources and a row of each, the days and picked days, count by, both compares, group by and then by, the Columns window
+with search, tick, up, down, off, the usual ones, cancel; the Filters window with each kind of comparison, all and any,
+the missing-value message, off in the window and off on the page; sort; a grouped row to its list to an order and back
+twice); save for me, for a desk, for everyone, the empty-desk message, save the changes, save as a new one, remove with
+its yes and no, the removed report's old address; CSV, Excel, Print; Home's five cards and each number against its list
+(orders by step 27+19+11+11+10+9+4 = 91, customers by kind 181); the Target sheet, Sales by channel, Channels against
+their targets (a channel opened, a person, a customer, a medicine, the month before), the huddle, B2B team, CLIDP,
+Sales performance; all 28 pages in Finance's five folders. **As Management:** its menu link, its 33 reports each
+opened, the report the CEO shared (opened, its list, an order, save as its own only). **As a seller:** refused on the
+report maker, a kept report, Top customers and the Person report. **As Finance:** its menu link in Accounting & BIR, its 51
+reports each opened, the report maker with its seven sources and purchase orders; it does not see the report shared
+with Management only.
+
+## 40. The CEO's Home: the useful first, the sales chain, clear sections; All reports by business (7 Dec 2026, built)
+
+Aryan, 7 Dec, on section 39 as delivered: "it still isn't good; you didn't put life into it. Look at Home: it is as it
+was, on top this big 'who is where'. My data is scattered, it doesn't show properly, I can't tell what the most useful
+things are; who bought the most is far down in a small box. Think practically. Who is whose head, whose MedRep brought
+how many orders, from where: a whole chain is formed, none of that is there. We can't make out proper sections: how many
+hospitals are under us, how many doctors, how many orders, which stock is where. On Reports too it isn't clear: on top
+you wrote All, Starred, Kept reports, what is that? The business under Javed, under Vanessa, isn't clear. CRR, NBD, all
+of it should be in one chain. Now everything is scattered." My miss: section 39 fixed Reports and left Home as it was.
+
+**Home, top to bottom** (`apps/web/src/company/ceo-home.tsx`, the new parts in `company/chain.tsx`). It was 13 parts
+with the 900-pixel "People today" map first and Top customers 4,900 pixels down, the top sellers, customers and medicines
+each shown twice, stock twice, the people three times.
+
+1. The greeting, the days, and a row of jumps, one to each part below.
+2. Four figures, small, each opening its page: sold against the target with the pace, collected, what customers owe,
+   the open orders.
+3. **Who bought most, who sold most, what sold most**, three lists side by side, eight rows each, for the days picked.
+   Bought: the Top customers report's own figure (invoiced, without VAT), with the kind, the town and who looks after
+   them; a row opens the customer. Sold: the seats, with their towns, who they are under and their orders; a row opens
+   the Person report. What sold: the medicines by value with their pieces; a row opens the medicine. What the customers
+   bought, what the seats sold and Sales above are one figure.
+4. **The sales chain.** Each selling business of the company tree with its head; under it its teams with their team
+   lead ("under Jessa Domino" where a team has no lead of its own); under a team its people; under a person **the
+   customers the orders came from**, each with its town, its orders and their value, the count opening those orders and
+   the name the customer. Columns: orders placed and their value (with VAT) in the days, sold (invoiced, without VAT),
+   the share of the target against the month's pace, customers, owed. Rules:
+   - The tree is read as the Admin drew it: nothing renamed, nothing re-divided (section 32).
+   - **Every line is the sum of the lines under it**, and the businesses add up to the company's orders placed. A head or
+     team lead who took orders themself is a line ("their own orders") so this holds.
+   - A box with no lead and no seat of its own (a line that only groups teams: Hospital Division's HOSP) **is a level
+     of its own**, saying its teams by name and whose it is ("HOSP · 5 teams: North & Central Luzon, NCR 1, Mindanao,
+     South Luzon, NCR 2 · under Vanessa Escalderon"); so is a team with teams under it (B2B Telesales: Client Retention
+     & Reorder, New Business Development). (Second pass, 381; it was left out and its teams moved up a step, which hid
+     what Hospital Division is made of.)
+   - A box the company tree's own pages leave out (the Patient Assistance Program's: PAP is no team, 30 Nov) is no line:
+     its person stays in the business's whole and is named in the quiet line.
+   - A person with no target and no order in the days is named in their team's quiet line, with their job, not shown
+     as a row of zeros; an empty seat with a target stays a row.
+   - A box with no target, no order and no sale in the days is not a row of zeros: it is named in one quiet line at the
+     foot of its business ("Also here…"), each name opening its page.
+   - A seat's orders are the orders that count for the seat (the order's seat: its HQ's holder, whoever took it, as
+     the team pages count, section 32). The count on a line **is** the list it opens: the report maker's orders, by
+     the day placed, for that seat.
+   - Press a line to open what is under it; "Open" beside a name goes to its page; Open all, Close all. What is open
+     is kept in the address, so Back from a page returns to the chain as it was.
+5. **Hospitals, doctors, orders, stock**, one block each. Hospitals: how many are ours (opens the list), their orders
+   in the days, the government accounts, every hospital in the country. Doctors: how many, their orders, their
+   patients, the Territory Map. Orders: placed in the days and from which kind of customer (the kinds add up to the
+   total, each opening its orders); where the orders stand now is the ring of part 6, once. Stock: its value at cost,
+   the medicines we keep, out of stock, running low, expiring; under the four cards one strip of the customers by kind
+   and **every warehouse with its pieces and value, each opening that warehouse's stock** (it was the six biggest, by
+   name).
+6. Money and orders: sales by channel (a channel's bar opens its team page) beside what was collected and what we
+   owe; what customers owe beside **Orders right now**, whose ring's counts each open the orders they count.
+7. KPIs and profit; the desks with delivery; the month day by day and the Online desk's enquiries.
+8. **Needs you**, three tiles a row, each opening what it counts (see the second pass).
+9. The people, together at the foot: where the field people are today (the map), who is at work.
+
+**Second pass, the same day** (change log 381). Aryan: "why is the middle of the cards so empty; throw Needs you down;
+check what repeats; Activity on their orders becomes a very big block, make it show more; check the order flow, I
+don't think it is wired all the way; Hospital Division: which departments are inside isn't clear; in the sales chain
+you didn't open things and look: click Hospital Division, then TeleSales, see what comes inside, then inside that,
+where the orders came from; the same for every section, however long it takes; and on the screen you have open 'Change
+its people' is written, it should not be there, and see the clutter: at HOSP so many rows on top, another under it,
+only then the data." My miss: I had pressed links and not opened each line and looked. What changed:
+
+- **Repeats cut from Home** (each figure once; nothing lost, each still on its own page): the channels against target
+  stood three times, the customers by kind twice, the orders by step beside Orders right now, a second "At work today",
+  "People by department", a second "KPIs and profit" title. The four cards are filled (no empty middle), with one strip
+  of the customers by kind and the warehouses as tiles under them.
+- **A count is the list it opens**, checked for every count on Home (18 in the four cards, 6 kinds, 10 warehouses, 6 on
+  the ring, 10 "Needs you" tiles, 53 seats' order lists). Put right: the ring's counts opened the whole order list;
+  "30 orders have waited over 2 days" opened the 64 stuck at any desk (now its own 30: the report maker's new field
+  "Not moved for over 2 days", the orders list's own rule); "customers over 60 days late" opened everyone who owes (now
+  the late ones); the five "Division far behind" tiles all opened one page (now each its own team page); a warehouse
+  tile counted expired pieces and its page did not (**both count what can be sold; expired pieces are said beside**,
+  and a warehouse picked on Stock by warehouse shows the medicines it holds only expired too).
+- **One word for a step everywhere**: the report maker and the Person report say the order pages' own words (To pack,
+  On the way, Delivered…), and "Sent back" for an order sent back to its seller.
+- **The Person report counts orders as the chain does**: Orders and Total are the placed ones; an order sent back or
+  still a draft, and a cancelled one, are in the list and said apart (a seller's line said 1 order, her report 2).
+- **The team page** (`team/my-team.tsx`, `team/switch.tsx`): "Change its people" is off it (that is the Company
+  tree's work). **The team switch is one row, always**: the teams of the box picked, and a first button back up to the
+  box above ("‹ Hospital Division"); it was a row for every level on the way down. On a phone the row slides sideways.
+  The performance table shows the first 10 people, Who sold most 10, the cards 12, each with "Show all". A box with no
+  lead seat says whom it is under ("Under Vanessa Escalderon"), not "Led by nobody yet". Sales performance says the
+  team picked, not "the whole company".
+- **A customer's page**: Activity shows the first 6, then "Show more".
+- **People today** (a head's Home and the CEO's): the people with nothing to say yet today (not started, no visit
+  planned) fold into one line that opens them; it was thirty "Not started" cards before a head's first figure.
+- Under a person in the chain: the customers, and under each customer **every order** with its number, day, step and
+  amount, each opening the order; "All N orders of X, as a list" at the foot.
+- On a phone the chain's page link sits under the name.
+
+Left as it is, for Aryan (questions 80 to 82): what an office seller's "place" should be; the people on the photo who
+are not on the tree; a head's Home in Hospital Division and Sales & Marketing.
+
+Nothing the old Home held is gone; a figure shows once. Off Home because the same figure is now higher up: the second
+lists of top sellers, top customers and top medicines, "Orders by step" and "Stock by warehouse" of the glance, the
+Stock card, and the My team cards "who sells / which team is ahead / medicines" (all still on My team).
+
+**All reports** (`company/reports-centre.tsx`, `company/reports-by-business.tsx`). The row of twelve tabs ("All,
+Starred, Kept reports, Sales…") is four choices, each with a line saying what it is:
+
+- **By business** (the CEO's, where he starts): on the left the same chain as Home's, business by business with its
+  head and its teams (Sales & Marketing › B2B Telesales › Client Retention & Reorder, New Business Development), each
+  with the month's sales and orders; press one and its reports list on the right, each opening for that business or
+  team alone (Team page, Sales performance, Scorecards, Targets, Collections, Calls, Visits report for a field team,
+  Who's working). Under them the pages its Division has of its own (Rx field team, B2B team, CLIDP, CLIDP pharmacies,
+  Tenders, Bid report, Tender finder), said to show the Division whole.
+- **By subject**: the list there was, with its subjects (Sales, Customers, Money…).
+- **My favourites**: the starred ones. **Reports I made**: made with Create a report, one's own or shared.
+
+The search looks through every report whichever choice is open. Management and Finance have the last three.
+
+Small things with it: in the report maker a seat is said with who holds it ("Hospital CHC · Ryan Aninon"), orders can
+be read by the day they were placed and for one seat, and the board's top medicines carry the medicine they open.
+
+Tests: `apps/api/src/reports/builder.test.ts` (each seat's orders and value equal the list its line opens and the
+seats add up to the company; the kinds add up; a seat names its holder; the warehouses and top medicines carry what
+they open; **one order followed from its seller to the company's total and back when it is sent back**, with the
+ring's and the Person report's counts; the "waited over 2 days" tile against its list; each warehouse's pieces against
+the stock page) and `apps/web/src/company/chain.test.ts` (the chain adds up, the grouping line a level of its own
+naming its teams, the quiet lines for a box and for a person, the box the tree leaves out, the head's own orders, the
+same chain on All reports, a seat's towns in words).
+
+## 41. The place is the big thing, the person is who sits there now (7 Dec 2026, built)
+
+Aryan, 7 Dec: "people can leave the company, so we take the place as the big thing: the place is where he works,
+that desk, that screen, not the people's names. I go to one place from where I can see it, where the business or the
+place is big, not their name. Someone leaves, I simply take him out there and bring a new person. If it is not built,
+build it well; see whether it goes in HR or in Admin."
+
+**What was already there** (12.2, 26, 34): every job is a seat in a team; its customers, open orders, target and login
+ID stay with the seat; "No longer with us" empties it, "Fill" puts a new joiner (on an account the Admin made) or
+someone already here into it; an empty seat waits with its lead and is flagged after 7 and 14 days.
+
+**Whose work it is** (34, 35, unchanged; **Aryan confirmed it, 7 Dec: "HR only"**, asked whether the CEO should also
+take people out and put them in): **HR** takes a person out of a seat and puts one in (the Admin by acting
+through HR's account; the Admin itself only makes the login and its one-time password). **The CEO sees it** and is
+refused by the server; the CEO's page showed "Add person", "Fill" and the rest, which only refused when pressed: those
+buttons are gone for whoever only looks.
+
+**What was wrong, and is built**
+- **A place was named after the person in it.** An office seat's area was typed after whoever sat there
+  ("B2B | LONIE", "TeleSales | Aila Jane Zaragosa", "BID | JIMMY"), so pages read "LONIE · Lonie Ann Neri", and the
+  seat stayed "LONIE" after she left. **An office seat's place is now its desk: "Desk b2b5", the seat's own login ID**,
+  which stays when the person changes. One rule on both sides (`places/area-names.ts` reads the desks once for every
+  screen, `team/hq-name.ts` on the server and the web name with it), so every page that says a place says the desk:
+  Home's chain, the team pages, a seat's page, orders, visits, Vacant seats, the new joiner's seat list. **No name is
+  matched by guess** (27 Nov): such an area carries a mark (`area.person_named`, migration 0204), put once on every
+  server by a one-time step ("2026-12-07 office-desks": every office seat's area with no towns and no places on the
+  map, as they stood that day: 21 on the copy of the real company, each a person's name or nickname). A name given
+  after that is a name of its own: an office HQ the head names on Headquarters ("Oncology") or HR renames on Areas
+  shows as named, and loses the mark. A field seat keeps its HQ or its towns; a lead's seat and a seat with no place
+  of its own is said by its job. The area's own name is not renamed.
+- **The person was big and the place small.** On Teams & people every seat's row now leads with the place (its desk,
+  HQ or job, with its login ID), and under it who sits there now and since when, or "Empty: nobody sits here; its work
+  waits with (its lead)".
+- **No one list of every place.** Teams & people has a new tab, **All seats** (`/people?tab=seats`; the CEO's menu:
+  Company → "Seats & who sits there"; HR's menu: the same name): every seat of the company, team by team, with All,
+  Someone sits and Empty (the Empty seats figure opens it), and the page's search. A team's name opens it on Teams.
+- **Taking a person out was hidden** in the "…" menu as "No longer with us…". HR has it on the row, "Has left" (the
+  same box: why, and what stays with the seat), and "Put a person in" on an empty one (was "Fill"). Not on the CEO's
+  or the Admin's own seat.
+- Small things found on the walk: after a new joiner was added the seat still said empty until a reload; the leaving
+  box said "1 customers and 1 open orders".
+
+**Modern Trade's two empty field seats** were called after people too ("ARLENE", "JASPER"). Aryan, 7 Dec: "you name
+it accordingly". They carry the same mark (one-time step "2026-12-07 modern-trade-seats", by their exact names) and
+are said by their seat, **"Seat mt1" and "Seat mt2"**: a marked field seat with no HQ and no towns reads "Seat" and its
+login ID, an office one "Desk". Given towns on the map or an HQ's name, they read that.
+
+**Tests**: the server's (`org/vacancies.test.ts`): a name HR types is its own until the one-time step marks it; then
+an office seat is its desk with her in it, with nobody and with the next person, a field seat is no desk, a seat
+turned field is a desk no more, and the CEO is refused taking out and putting in. The head's Headquarters tests
+(`team/headquarters.test.ts`) keep a named office HQ's name. The web's (`company/chain.test.ts`): the same name before and after the person changes.
+
+**Pressed on a copy** as HR and as the CEO: a test seller marked as left (the seat empty, its customer and open order
+kept), the Admin's open account, a new joiner put into the same desk; then the seat list, the team page, the seat's
+page, Home and Vacant seats read against each other (8 empty everywhere, 118 + 8 = 126 seats), and a phone's width.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -3284,6 +3623,28 @@ the way back at each step, is **[docs/ACCOUNTS-DESIGN.md](ACCOUNTS-DESIGN.md)**.
 76. **A guarantee-letter patient's own page** says "Owed now ₱0" while Collections and the CEO's
     card list the agency's money under his name ("The agency pays"). Keep it so?
 77. ~~Questions 55–76~~ answered by Aryan on 29 Nov afternoon (change log 306): each built or decided as he said; what he left to me ("see it your way") decided by the rule nearest to it.
+78. ~~A quotation with a rate under the list: should it wait for Management before it goes to the customer?~~ Answered
+    by Aryan, 7 Dec (change log 378): no step of its own. It becomes a normal order and Management approves or sends
+    back its price there, as on every order.
+79. Should a kept report be **emailed on a schedule** (Zoho does this), and to whom? Example: "Sales by seller" to the
+    CEO every Monday at 8. Not built: nothing is sent until Aryan says who gets what. (39)
+80. ~~An office seller's "place"~~ **closed 7 Dec** (Aryan: "see it your own way; the place is the big thing, not
+    the people's names"): an office seat's place is its desk, "Desk b2b5", the seat's own login ID (41). Still open
+    from it: the five Hospital TeleSales seats carry the job title "MD Telesales", the name of Javed's team; what
+    should it say? (40)
+81. **The photo against the Company tree** (nobody invented, so left as it is): the photo has Arlene and Jasper
+    selling in Modern Trade (the tree: two empty seats); Pillow, Khayzee and Joana in B2B (the tree: empty seats DHON,
+    PILLOW, CHARLE, and Winbelle Faith Gomez and Benjie Dan Lacebal with no target); RX | ILOILO (not on the tree);
+    Zamboanga vacant (the tree: Maycarl Degamo). On the tree and not on the photo: Saurav Kumar (District Sales Coach,
+    Mindanao) and Claire Gallana's second seat "CRR – Mindanao". Who sits where? (40)
+82. **A head's Home in Hospital Division and Sales & Marketing** is the Prescription business's, as built with Aryan
+    for Javed: "How the month's orders came" (doctor referral, doctor dispense) is all zeros for hospitals ("Others:
+    not said 47"), and "Orders by person" is 35 rows before the KPIs. Proposed, not built: for those heads, orders by
+    kind of customer (hospital, government account, doctor, patient) in its place, and the chain of their own business
+    (team, lead, person, customer) as on the CEO's Home. (40)
+83. ~~Two field seats still named after people~~ **closed 7 Dec** (Aryan: "you name it accordingly"): Modern
+    Trade's two empty seats are said by their seat, "Seat mt1" and "Seat mt2", until they get towns on the map or an
+    HQ's name (41).
 
 ## 14. Change log
 
@@ -5004,3 +5365,11 @@ the way back at each step, is **[docs/ACCOUNTS-DESIGN.md](ACCOUNTS-DESIGN.md)**.
 - 7 Dec (structure branch), the developer: **the split goes by Employee ID**, not HR's sheet: 2MG-… stays in 2MG, GPI-… goes to Getmeds (`align-companies.ts --by-id`, used by `live-copy --split`); emails stay as they are, nobody is added, and someone with no ID stays where they are (listed). Someone in Getmeds without an ID (Gilbert) is found by name, not made twice. Bosses left as they are for now. On a scratch copy of the last live copy: 84 2MG and 32 GPI people each in their own company, 162 accounts, none held back, 4,732 of 4,732 sign-in names the same.
 - 7 Dec (structure branch), the developer: **the desks' common password is taken off** (reverses 231). One account per person: one password opened all three desks, and what was done on the screen was written in someone else's name. Management, Finance and Dispatch sign in with their own login like everyone (it already lasts their working day, and a shared computer keeps up to five accounts to switch between). Gone: the desk screen's sign-in, the Admin panel's "Desk password" box, and their API (`/api/auth/desk`, `/api/settings/desk-password`, now 404). Migration 0201 removes the stored password and ends any desk screen still open.
 - 7 Dec (review of the structure branch, for Aryan): **eight errors found in the new access pages are fixed.** (1) The login of the Admin, the CEO or HR is changed or moved by the Admin alone; HR no longer can, and sees no login button on their pages. (2) Nobody adds to their own access: the Admin cannot tick a permission into, or link a set to, a role it holds itself. (3) The CEO and Admin roles are never given on top of a seat, to a person or a group, and never copied; the CEO is told of every role given. (4) A role given on top now shows its pages under "Given to you" in the menu and the company's orders in full; an order's own steps (approve, confirm payment, invoice, pack, ship) stay with the people seated at Management, Finance and Dispatch, and the refusal says so. (5) The ready-made set "Order approver" is named for what it does: "Returns and customers approver". (6) A refusing policy asks first, saying how many people and which things it stops; switching one on asks too. (7) "Why remove it?" in an access review and "End role" on a group are the page's own box: Cancel keeps the role. A review no longer lists a retired group's roles. (8) HR's dashboard says "not in yet" out of the people who clock in (the CEO does not), as Attendance does.
+- 7 Dec (377), Aryan: "for a B2B bulk order (say a big hospital) the customer first sends what they need; we write back our quotation with our rates; they approve it or ask for the rate to go up or down; then it becomes an order (sales order or purchase order, I don't know which) … check whether the system has it; build it well; it connects in many places". **It was missing for businesses** (only the Online desk's patient enquiry had a one-version quotation; a seller went straight to the order form). **Built: section 38.** The words: what we send is our **quotation** (QT-…); when they agree it is our **sales order**; the customer's own paper is **their purchase order**, its number and file kept on our sales order. A seller writes a quotation for a business (Quotations → New quotation, or the customer's page), a rate per medicine beside the list price, the last day the rates hold, terms; prints it or marks it sent; writes the customer's answer (accepted, another rate asked, refused); another rate is a new version and every earlier version stays as the customer saw it; once accepted, with their PO number and file, **Make the sales order** opens the order form filled, nothing typed again, and from there it is an order like any other (Management, stock held, Finance's invoice with the PO number, Dispatch, collection). A quotation holds no stock and counts for no sale; the medicine's page tells Inventory how many pieces sit on open quotations. An order cancelled or taken back puts its quotation back to Accepted, on the seller's To do. Connected: the customer's page (its quotations and New quotation), the menu link with its count (equal to the To do tab) for those who sell to businesses and their leads and heads, Management's and the CEO's read-only list, the order's page and Management's price check ("Priced as the customer accepted on quotation QT-…"), the medicine's page, three data checks (a quotation and its order agree; one order per quotation; every sent version kept). No new business rule: a rate under the list follows section 18 (the seller's reason, Management decides on the order); **question 78** asks whether such a quotation should wait for Management before it goes out. Pressed on a test copy with test data: as Ryan (hospital seller) every button of the list, the form (new, change, new version), the quotation's page, each box (sent, sent again, the three answers, PO number, cancel), papers (attach, take off, open), the print page of the current and a replaced version, Make the sales order and Place order; as Management the read-only list, the order's price check and both approvals; as Inventory no menu link, "No such page", and the medicine page's quoted pieces opened; as the team lead Daniel the menu count and the team's quotations; the list, the page and the form at phone size. Two orders were followed to the end. The first (short stock held by Management, received by Inventory, approved, invoiced, packed, delivered with the DR photo, paid in two payments) through the server as each seat; the second on Finance's and Dispatch's own screens: Finance (Sarla) saw the quotation's number as plain words and the hospital's PO paper under Papers, come from the quotation by itself, the PO number on the invoice, and approved; Dispatch (Tiara) packed, shipped, opened the delivery receipt (the PO number on it), attached the signed receipt and marked it delivered; Finance recorded the payment and the order read Completed, the quotation "Sales order made". The printer's own box was not opened. Counts equal their lists for the seller, the lead, Management and the CEO. Tests: 21 new for quotations, and the menu, render and medicine tests extended. Checked: API 1,214 tests in the full run (the 130-person test among them), web 297 tests, both type-checks. Not live.
+- 7 Dec (378), Aryan, on question 78 (he first pressed "Management first", then, once told it meant an Approve button on the quotation itself): "why make it so complicated; a quotation is also a kind of order the MedRep makes; Management already checks an order's price: a low one it rejects, a right one it approves; the same here; why take it as a separate order; put it in the process already built". **A quotation has no approval step of its own.** The seller writes it and gives it to the customer; on their yes it becomes the normal order, and Management approves or sends back its price there as on every order (section 18). Nothing was built for an approval on the quotation; section 38 stays as built in 377, and question 78 is closed.
+- 7 Dec (379), Aryan: "work on the CEO's screens, specially Reports: not easy to understand, not easy to reach, I can't tell what is where; Top customers opens in the middle and its first customer opens nothing; did you remove any reports?; the left menu is messy; see how Zoho makes a custom report and build it better in ours". **Nothing had been deleted; the CEO's menu was hiding Finance's pages** (since the 1 Dec Finance menu rebuild a folder inside a folder showed as one dead link: Financial reports, Invoices, Chart of accounts and more). Built: **All reports** (one list of every report, search, groups, stars, kept reports), every page opens at its top, **every row opens the record or the list behind it** with a Back, and the **report maker** (nine things to report on, days and compare, group by two, any columns, any filters, sort, save and share, CSV, Excel, Print; 25 ready-made ones). The CEO's menu: one short Reports group, Finance's folders back, the repeated Customers folder and the History folder gone with every page still reached. One name for one thing ("Top customers", "Person report"). Management and Finance get an All reports link. Interim defaults: CEO, Admin, Management and Finance make reports, a seller is refused. Question 79: emailed on a schedule? (PLAN 39)
+- 7 Dec (380), Aryan, on 379 as delivered: "it still isn't good, you didn't put life into it; Home is as it was, on top this big 'who is where'; my data is scattered, I can't tell what the most useful things are, who bought the most is far down in a small box; think practically; who is whose head, whose MedRep brought how many orders, from where: the whole chain, none of it is there; proper sections: the hospitals under us, the doctors, the orders, which stock is where; on Reports: All, Starred, Kept reports, what is written there? Javed's business, Vanessa's, isn't clear; CRR, NBD, all in one chain; everything is scattered." **My miss: 379 fixed Reports and left Home as it was.** Built (section 40): the CEO's Home in a new order: four small figures; who bought most, who sold most, what sold most; **the sales chain** (business and head, team and team lead, each person, and under a person the customers the orders came from, every line the sum of the lines under it and equal to the list it opens); one block each for hospitals, doctors, orders (by kind of customer, by step) and stock (every warehouse, each opening its own stock); Needs you; then the detail, the KPIs, the desks; the people (the "who is where" map) at the foot. Each figure once, nothing removed. All reports: four plain choices in place of twelve tabs (By business, By subject, My favourites, Reports I made); By business shows the same chain and, for the business or team pressed, its reports, each opened for it alone. Pressed on a copy of the local data as the CEO: every link on Home (the four figures, the 27 rows of the three lists, all 291 links of the chain with every line open, the 37 of the sections, the 93 of the lower parts, every button), with Today and Last month; every seat's count against its list (53 seats this month, 11 last month, none differing; 91 orders = the businesses = the kinds); on All reports each of the 17 businesses and teams with every one of its reports, the nine subjects, a favourite put and taken, a report made and found by the search; Management, Finance and the Admin each have the three choices (By business is the CEO's) and Management and Finance are refused the CEO's figures; Home and All reports at a phone's width (the by-business list ran off the side and was fixed; names in the chain wrap). Seen, not changed: a team's Division pages (B2B team, CLIDP…) show the Division whole, so they are listed apart and said so.
+- 7 Dec (381), Aryan, on 380 as delivered (three messages): "why is the middle of the cards so empty; throw Needs you down; check repetition; Activity on their orders becomes a very big block, make it show more; check the order flow, I don't think it is wired all the way; Hospital Division, which departments are inside isn't clear, it is still not built properly; this photo you must treat as God; in the sales chain you didn't open things and look: click Hospital Division, then TeleSales, see what comes inside, then inside that; the same in every section, however long it takes; 'Change its people' should not be here, and see the clutter at HOSP, so many rows on top". **Second pass on the CEO's Home, the chain and the pages behind it** (section 40). Home: repeats cut (channels three times, customers by kind twice, orders by step, a second At work today, People by department), the four cards filled, Needs you below the money, the KPIs and the desks. The chain: HOSP is a level of its own naming its five teams and whose it is, so is B2B Telesales with CRR and NBD; a person with no target and no order goes in the quiet line; the PAP box is no line; under a person every customer and under each every order with its step. A count is the list it opens, put right where it was not: the ring's six counts, "waited over 2 days" (said 30, opened 64), "over 60 days late", the Division tiles, the warehouses (expired pieces counted on Home and not on the stock page). One word for a step in the report maker and the Person report; the Person report counts orders as the chain does. Team page: "Change its people" off, the team switch one row with a button up (a sliding row on a phone), first 10 rows and 12 cards with Show all, "Under Vanessa Escalderon" for HOSP. Customer's page: Activity 6 rows, then Show more. People today folds the not-started. Pressed on a test copy as the CEO and, read-only, as Vanessa, at desktop and phone width: every count on Home against its list (18 in the cards, 6 kinds, 10 warehouses, 6 ring, 10 tiles, 53 seats' order lists, 91 orders in all), the nine jumps, the top-three rows, each business of the chain to its people and their orders, the team page of TeleSales, HOSP, Mindanao, RX Business and B2B Telesales, the switch on the seven other lead pages, All reports by business for HOSP, a seat's page, the Person report, the stock page by warehouse. Not changed, for Aryan: questions 80 (an office seller's place and the "MD Telesales" title in Hospital TeleSales), 81 (the photo against the tree) and 82 (a head's Home in Hospital Division and Sales & Marketing). Tests: the API's and the web's whole suites.
+- 7 Dec (382), Aryan: "people can leave, so the place is the big thing, not the people's names: that desk, that screen; one place where I see it, take a person out and bring a new one; see whether it is HR's or the Admin's; build it well". Found: it was there but hidden and person-first (12.2, 26, 34). Built (41): an office seat's place is its desk ("Desk b2b5", its own login ID) on every screen, never the name of whoever sat there ("LONIE · Lonie Ann Neri"); Teams & people leads every row with the place and says who sits there now; a new tab All seats lists every seat with Empty alone; HR has "Has left" and "Put a person in" on the row; the CEO, who is refused by the server, sees no change buttons (HR's work by 34; the Admin through HR). Question 80 closed, 83 added (Modern Trade's two seats named after people).
+- 7 Dec (383), Aryan, asked whether the CEO should also take people out of a seat and put new ones in: "HR only". As built (41): HR does it, the Admin through HR's account, the CEO sees it.
+- 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.

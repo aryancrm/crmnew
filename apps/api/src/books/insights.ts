@@ -47,7 +47,7 @@ const SOLD_LINES = sql`(
 
 /** The same lines with salesperson and customer city across CRM, manual Books, and historical orders. */
 const SOLD_BY = sql`(
-  select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine,
+  select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine, oi.medicine_id,
     coalesce(a.name, rep.name) as seller, coalesce(nullif(trim(c.city), ''), 'No city written') as city, i.id as invoice,
     oi.qty::bigint as qty, (oi.qty::bigint * oi.unit_price) as amount
   from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = i.order_id
@@ -55,7 +55,7 @@ const SOLD_BY = sql`(
     left join seat st on st.id = o.seat_id left join area a on a.id = st.area_id
   where i.status <> 'cancelled' and not oi.free
   union all
-  select d.doc_date, coalesce(m.name || coalesce(' ' || m.strength, ''), l.item_name, l.description, 'Item'),
+  select d.doc_date, coalesce(m.name || coalesce(' ' || m.strength, ''), l.item_name, l.description, 'Item'), l.medicine_id,
     coalesce(nullif(trim(coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')), ''), 'Books Direct'),
     coalesce(nullif(trim(c.city), ''), 'No city written'), d.id,
     coalesce(l.qty, 0)::bigint,
@@ -63,7 +63,7 @@ const SOLD_BY = sql`(
   from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id left join customer c on c.id = d.customer_id
   where d.kind = 'invoice' and d.zoho_id is null and d.status not in ('void', 'draft') and d.voided_at is null and coalesce(l.qty, 0) > 0
   union all
-  select o.ordered_on, coalesce(m.name || coalesce(' ' || m.strength, ''), p.name),
+  select o.ordered_on, coalesce(m.name || coalesce(' ' || m.strength, ''), p.name), m.id,
     coalesce(nullif(trim(o.seller), ''), 'No salesperson written'), coalesce(nullif(trim(c.city), ''), 'No city written'), -o.id,
     p.qty::bigint, (p.qty::bigint * p.unit_price)
   from past_order o join past_order_item p on p.past_order_id = o.id join customer c on c.id = o.customer_id
@@ -79,11 +79,12 @@ async function salesTrend(db: Database, asked: { to?: string | null }): Promise<
   const to = isDay(asked.to) ? (asked.to as string) : todayManila();
   const last = `${to.slice(0, 7)}-01`;
   const first = new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 6, 1)).toISOString().slice(0, 10);
-  const found = await rows<{ channel: string; month: string; amount: number }>(
+  const found = await rows<{ channel: string; month: string; amount: number; box: number | null }>(
     db,
     // By the target sheet's channel: the seller's seat's box on the Company tree, as Sales by channel.
     sql`with recursive ${SHEET_PLACE}
-      select case when biz.id is not null then ${sheetNameOfBox(sql`box.id`)} else 'Not tied to a seat yet' end as channel, to_char(s.issued_on, 'YYYY-MM') as month, sum(s.total)::float8 as amount
+      select case when biz.id is not null then ${sheetNameOfBox(sql`box.id`)} else 'Not tied to a seat yet' end as channel, to_char(s.issued_on, 'YYYY-MM') as month, sum(s.total)::float8 as amount,
+        max(case when biz.id is not null then box.id end)::int as box
       from sale_invoice s left join seat st on st.id = s.seat_id left join place pl on pl.id = st.unit_id
         left join org_unit biz on biz.id = pl.business and biz.kind = 'business' left join org_unit box on box.id = pl.box
       where s.status <> 'cancelled' and s.issued_on >= ${first}::date and s.issued_on <= ${to}::date
@@ -95,7 +96,9 @@ async function salesTrend(db: Database, asked: { to?: string | null }): Promise<
   const channels = [...new Set(found.map((one) => one.channel))];
   const table = channels
     .map((channel) => {
-      const row: Record<string, string | number> = { channel };
+      // The channel's row opens the channel: its people, each against their target.
+      const box = found.find((one) => one.channel === channel && one.box)?.box;
+      const row: Record<string, string | number | null> = { channel, _link: box ? `/my-team?unit=${box}` : null };
       let total = 0;
       for (const month of months) {
         const amount = found.find((one) => one.channel === channel && one.month === month)?.amount ?? 0;
@@ -141,7 +144,17 @@ async function salesByBranch(db: Database, asked: { to?: string | null }): Promi
   const branches = [...new Set(found.map((one) => one.branch))];
   const table = branches
     .map((branch) => {
-      const row: Record<string, string | number> = { branch };
+      // A warehouse's row opens this CRM's orders sent from it in the same months, by month (the
+      // report maker's list; a warehouse written only on a Books invoice has no order of ours).
+      const ours = !/^No warehouse/.test(branch);
+      const row: Record<string, string | number | null> = {
+        branch,
+        _link: ours
+          ? `/reports/new?a=${encodeURIComponent(
+              JSON.stringify({ source: "orders", range: "custom", from: first, to, dateField: "ordered", groupBy: ["ordered@month"], columns: ["total"], filters: [{ field: "status", op: "not_in", value: ["draft", "cancelled"] }, { field: "warehouse", op: "in", value: [branch] }] }),
+            )}&t=${encodeURIComponent(`This CRM's orders from ${branch}, by month`)}`
+          : null,
+      };
       let total = 0;
       for (const month of months) {
         const amount = found.find((one) => one.branch === branch && one.month === month)?.amount ?? 0;
@@ -167,14 +180,14 @@ async function topMedicines(db: Database, asked: { from?: string | null; to?: st
   const { from, to, beforeFrom, beforeTo } = period(asked);
   const found = await rows<{ medicine: string; qty: number; amount: number; qtyBefore: number; amountBefore: number }>(
     db,
-    sql`select s.medicine,
+    sql`select s.medicine, '/medicines/' || min(s.medicine_id) as "_link",
         coalesce(sum(s.qty) filter (where s.day between ${from}::date and ${to}::date), 0)::float8 as qty,
         coalesce(sum(s.amount) filter (where s.day between ${from}::date and ${to}::date), 0)::float8 as amount,
         coalesce(sum(s.qty) filter (where s.day between ${beforeFrom}::date and ${beforeTo}::date), 0)::float8 as "qtyBefore",
         coalesce(sum(s.amount) filter (where s.day between ${beforeFrom}::date and ${beforeTo}::date), 0)::float8 as "amountBefore"
       from ${SOLD_LINES} where s.day between ${beforeFrom}::date and ${to}::date
       group by 1 having sum(s.amount) filter (where s.day between ${from}::date and ${to}::date) > 0
-      order by 3 desc limit 100`,
+      order by 4 desc limit 100`,
   );
   return {
     title: "Top medicines",
@@ -190,7 +203,7 @@ async function stockAging(db: Database): Promise<Insight> {
   const found = await rows<Record<string, string | number>>(
     db,
     sql`select m.name || coalesce(' ' || m.strength, '') as medicine, w.name as warehouse, b.batch_no as batch,
-        to_char(b.expires_on, 'YYYY-MM-DD') as expires, s.qty::float8 as qty, (s.qty::bigint * coalesce(b.unit_cost, 0))::float8 as value,
+        to_char(b.expires_on, 'YYYY-MM-DD') as expires, s.qty::float8 as qty, (s.qty::bigint * coalesce(b.unit_cost, 0))::float8 as value, '/medicines/' || m.id as "_link",
         (${today}::date - (b.created_at at time zone 'Asia/Manila')::date)::int as "daysHeld",
         case when b.expires_on is null then 'No expiry'
           when b.expires_on < ${today}::date then 'Expired'
@@ -222,7 +235,7 @@ async function stockTurnover(db: Database): Promise<Insight> {
       sold as (select s.medicine_id, sum(s.qty)::float8 as qty from ${SOLD_LINES}
         where s.day > ${today}::date - 90 and s.medicine_id is not null group by 1)
       select m.name || coalesce(' ' || m.strength, '') as medicine, coalesce(h.qty, 0) as "onHand", coalesce(h.value, 0) as value,
-        coalesce(x.qty, 0) as sold90
+        coalesce(x.qty, 0) as sold90, '/medicines/' || m.id as "_link"
       from medicine m left join held h on h.medicine_id = m.id left join sold x on x.medicine_id = m.id
       where coalesce(h.qty, 0) > 0 or coalesce(x.qty, 0) > 0
       order by 3 desc`,
@@ -240,7 +253,7 @@ async function abc(db: Database): Promise<Insight> {
   const today = todayManila();
   const found = await rows<{ medicine: string; amount: number; qty: number }>(
     db,
-    sql`select s.medicine, sum(s.amount)::float8 as amount, sum(s.qty)::float8 as qty from ${SOLD_LINES}
+    sql`select s.medicine, sum(s.amount)::float8 as amount, sum(s.qty)::float8 as qty, '/medicines/' || min(s.medicine_id) as "_link" from ${SOLD_LINES}
       where s.day > ${today}::date - 365 group by 1 having sum(s.amount) > 0 order by 2 desc`,
   );
   const total = found.reduce((sum, row) => sum + row.amount, 0);
@@ -296,20 +309,34 @@ async function cases(db: Database, asked: { from?: string | null; to?: string | 
   const { from, to } = period(asked);
   const byPerson = asked.by === "person";
   const key: SQL = byPerson ? sql`coalesce(p.name, 'Not given to anyone')` : sql`initcap(replace(l.source, '_', ' '))`;
-  const found = await rows<{ name: string; cases: number; ordered: number; sold: number }>(
+  const found = await rows<{ name: string; raw: string | null; cases: number; ordered: number; sold: number }>(
     db,
-    sql`select ${key} as name, count(*)::int as cases,
+    sql`select ${key} as name, ${byPerson ? sql`p.id::text` : sql`l.source`} as raw, count(*)::int as cases,
         count(*) filter (where exists (select 1 from sales_order o where o.lead_id = l.id and o.status <> 'cancelled'))::int as ordered,
         coalesce(sum((select sum(o.total) from sales_order o where o.lead_id = l.id and o.status <> 'cancelled')), 0)::float8 as sold
       from lead l left join person p on p.id = l.assigned_to
       where (l.created_at at time zone 'Asia/Manila')::date between ${from}::date and ${to}::date
-      group by 1 order by 2 desc`,
+      group by 1, 2 order by 3 desc`,
   );
+  // A row opens its enquiries: the same ones, in the report maker (the CEO's and the Admin's, see insight()).
+  const behind = (row: { name: string; raw: string | null }) =>
+    row.raw === null
+      ? null
+      : `/reports/new?a=${encodeURIComponent(
+          JSON.stringify({
+            source: "enquiries",
+            range: "custom",
+            from,
+            to,
+            dateField: "created",
+            filters: [byPerson ? { field: "assigned", op: "id", value: row.raw } : { field: "source", op: "in", value: [row.raw] }],
+          }),
+        )}&t=${encodeURIComponent(`Online cases: ${row.name}`)}`;
   return {
     title: byPerson ? "Online cases by person" : "Online cases by source",
     note: `Cases opened ${from} to ${to}: how many became an order, and what those orders came to.`,
     columns: [col("name", byPerson ? "Person" : "Source"), col("cases", "Cases", "number"), col("ordered", "Became an order", "number"), col("rate", "Conversion", "percent"), col("sold", "Ordered", "money")],
-    rows: found.map((row) => ({ ...row, rate: row.cases ? Math.round((row.ordered / row.cases) * 1000) / 10 : 0 })),
+    rows: found.map(({ raw, ...row }) => ({ ...row, rate: row.cases ? Math.round((row.ordered / row.cases) * 1000) / 10 : 0, _link: behind({ name: row.name, raw }) })),
     totals: { name: "Total", cases: found.reduce((n, row) => n + row.cases, 0), ordered: found.reduce((n, row) => n + row.ordered, 0), sold: found.reduce((n, row) => n + row.sold, 0) },
   };
 }
@@ -319,7 +346,7 @@ async function seniorPwd(db: Database, asked: { from?: string | null; to?: strin
   const found = await rows<Record<string, string | number>>(
     db,
     sql`select o.code as "order", to_char(i.issued_on, 'YYYY-MM-DD') as day, upper(coalesce(o.relief_kind, '')) as kind,
-        o.relief_name as name, o.relief_id_no as "idNo", sum(oi.qty)::float8 as qty,
+        o.relief_name as name, o.relief_id_no as "idNo", '/orders/' || o.id as "_link", sum(oi.qty)::float8 as qty,
         sum(oi.qty::bigint * oi.list_price)::float8 as list, sum(oi.qty::bigint * oi.unit_price)::float8 as billed
       from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id and oi.relief
       where i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
@@ -355,18 +382,20 @@ async function customersReport(db: Database, asked: { from?: string | null; to?:
     sql`with s as (
         select customer_id, count(*) filter (where status <> 'cancelled')::int as invoices,
           coalesce(sum(total) filter (where status <> 'cancelled' and issued_on between ${from}::date and ${to}::date), 0)::float8 as period,
+          -- The same days without VAT, as the Home's "Top customers" and every sales figure counts (7 Dec).
+          coalesce(sum(net) filter (where status <> 'cancelled' and issued_on between ${from}::date and ${to}::date), 0)::float8 as net,
           coalesce(sum(total) filter (where status <> 'cancelled' and issued_on >= date_trunc('year', ${to}::date)), 0)::float8 as year,
           coalesce(sum(total) filter (where status <> 'cancelled'), 0)::float8 as alltime,
           coalesce(sum(greatest(total - paid, 0)) filter (where status not in ('cancelled', 'paid')), 0)::float8 as owed,
           to_char(max(issued_on) filter (where status <> 'cancelled'), 'YYYY-MM-DD') as last
         from sale_invoice where customer_id is not null group by 1)
-      select c.name as customer, c.kind,
+      select c.name as customer, c.kind, '/customers/' || c.id as "_link",
         -- The sheet's channel of the seat that has the customer's area; PAP and an area on no seat: the area's first channel.
         coalesce(case when ch.code = 'PAP' then ch.name else coalesce((select seat_division(ds.id) from seat ds
           where ds.area_id = c.area_id and ds.active order by ds.id limit 1), ch.name) end, '—') as channel,
         coalesce((select p.name from seat st join seat_holder h on h.seat_id = st.id and h.ends_on is null and h.kind = 'holder'
           join person p on p.id = h.person_id where st.area_id = c.area_id and st.active order by st.id limit 1), '—') as "lookedAfter",
-        coalesce(c.city, '') as city, coalesce(s.invoices, 0) as invoices, coalesce(s.period, 0) as period, coalesce(s.year, 0) as year,
+        coalesce(c.city, '') as city, coalesce(s.invoices, 0) as invoices, coalesce(s.period, 0) as period, coalesce(s.net, 0) as net, coalesce(s.year, 0) as year,
         coalesce(s.alltime, 0) as alltime, coalesce(s.owed, 0) as owed, coalesce(s.last, '') as last
       from customer c left join s on s.customer_id = c.id
         left join area a on a.id = c.area_id left join channel ch on ch.id = a.channel_id
@@ -389,6 +418,7 @@ async function customersReport(db: Database, asked: { from?: string | null; to?:
       col("city", "City"),
       col("invoices", "Invoices", "number"),
       col("period", "Bought in the days", "money"),
+      col("net", "The same, without VAT", "money"),
       col("year", "This year", "money"),
       col("alltime", "All time", "money"),
       col("owed", "Owes now", "money"),
@@ -399,6 +429,7 @@ async function customersReport(db: Database, asked: { from?: string | null; to?:
       customer: `${rowsOut.length.toLocaleString("en-PH")} customers`,
       invoices: rowsOut.reduce((sum, row) => sum + Number(row.invoices ?? 0), 0),
       period: rowsOut.reduce((sum, row) => sum + Number(row.period ?? 0), 0),
+      net: rowsOut.reduce((sum, row) => sum + Number(row.net ?? 0), 0),
       year: rowsOut.reduce((sum, row) => sum + Number(row.year ?? 0), 0),
       alltime: rowsOut.reduce((sum, row) => sum + Number(row.alltime ?? 0), 0),
       owed: rowsOut.reduce((sum, row) => sum + Number(row.owed ?? 0), 0),
@@ -469,7 +500,8 @@ async function channelsReport(db: Database, asked: { from?: string | null; to?: 
       col("year", "Sales this year", "money"),
       col("owed", "Customers owe", "money"),
     ],
-    rows: found,
+    // A channel's row opens the channel: its people, each against their target.
+    rows: found.map((row) => ({ ...row, _link: Number(row.box_id) > 0 ? `/my-team?unit=${row.box_id}` : null })),
     totals: {
       business: "Total",
       people: total("people"),
@@ -490,7 +522,7 @@ async function salesByPersonMedicine(db: Database, asked: { from?: string | null
   const [sold, back] = await Promise.all([
     rows<{ seller: string; medicine: string; qty: number; amount: number }>(
       db,
-      sql`select s.seller, s.medicine, sum(s.qty)::float8 as qty, sum(s.amount)::float8 as amount
+      sql`select s.seller, s.medicine, sum(s.qty)::float8 as qty, sum(s.amount)::float8 as amount, '/medicines/' || min(s.medicine_id) as "_link"
         from ${SOLD_BY} where s.day between ${from}::date and ${to}::date group by 1, 2 order by 1, 4 desc`,
     ),
     // Goods back and credited in this CRM, by the day Management credited them.
@@ -512,6 +544,7 @@ async function salesByPersonMedicine(db: Database, asked: { from?: string | null
     const key = `${row.seller}|${row.medicine}`;
     seen.add(key);
     const came = returned.get(key);
+    // The row opens its medicine.
     return { ...row, returnedQty: came?.qty ?? 0, credited: came?.amount ?? 0 };
   });
   for (const row of back) {
@@ -542,7 +575,13 @@ async function salesByCity(db: Database, asked: { from?: string | null; to?: str
     title: "Sales by city",
     note: `Sold ${from} to ${to}, by the city on the customer's record across CRM & Books invoices (excluding freebies).`,
     columns: [col("city", "City"), col("orders", "Orders", "number"), col("qty", "Pieces", "number"), col("amount", "Sold", "money")],
-    rows: found,
+    // A city's row opens its customers, with what each bought and owes (the report maker's list).
+    rows: found.map((row) => ({
+      ...row,
+      _link: `/reports/new?a=${encodeURIComponent(
+        JSON.stringify({ source: "customers", range: "all", columns: ["customer", "kind", "city", "invoices", "bought", "owed", "last"], filters: [{ field: "city", op: "is", value: row.city }], sort: { key: "bought", dir: "desc" } }),
+      )}&t=${encodeURIComponent(`Customers in ${row.city}`)}`,
+    })),
     totals: { city: "Total", orders: found.reduce((n, row) => n + row.orders, 0), qty: found.reduce((n, row) => n + row.qty, 0), amount: found.reduce((n, row) => n + row.amount, 0) },
   };
 }
@@ -569,5 +608,11 @@ export async function insight(db: Database, me: Me, key: string, asked: { from?:
   const found = INSIGHTS[key];
   if (!found) throw new Refusal(404, "not_found", "There is no such report.");
   allow(me, found.roles, "read this report");
-  return found.run(db, asked);
+  const made = await found.run(db, asked);
+  // A channel's own page, a person's report and the enquiries behind a count are the CEO's and
+  // the Admin's: nobody else gets a link that would refuse them.
+  if (["channels", "sales-trend", "cases"].includes(key) && me.role !== "ceo" && me.role !== "admin") return { ...made, rows: made.rows.map((row) => ({ ...row, _link: null })) };
+  // A city's customers are the report maker's list: for those who open it.
+  if (["sales-by-city", "sales-by-branch"].includes(key) && !["ceo", "admin", "management", "finance"].includes(me.role)) return { ...made, rows: made.rows.map((row) => ({ ...row, _link: null })) };
+  return made;
 }

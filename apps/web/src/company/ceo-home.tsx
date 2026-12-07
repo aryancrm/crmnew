@@ -1,8 +1,19 @@
-// The CEO Home, brought over from the old CRM as it was (frontend/components/ceo-home.tsx, the
-// shape the owner approved): the greeting and the month picker; four figures for the month
-// (sales against target with the pace, collected, what customers owe, the orders waiting); the
-// company as eight summaries, each opening its app; the channels against their targets; and
-// what needs the CEO now. One read, `/api/ceo/home`.
+// The CEO Home (docs/PLAN.md 40, rebuilt 7 Dec on Aryan's words: "who is where is so big on top; my
+// data is scattered; I can't tell what matters most; who bought the most is far down, small; the
+// whole chain, who is whose head and whose MedRep brought how many orders from where, is not there;
+// hospitals, doctors, orders, stock and where it is need a proper section"). Top to bottom:
+//  1. the greeting, the days, and a row of jumps to each part;
+//  2. four figures: sold against target, collected, what customers owe, the open orders;
+//  3. who bought most, who sold most, what sold most;
+//  4. the sales chain: business and head, channel, team and team lead, each person, their customers;
+//  5. hospitals, doctors, orders, stock and where it is;
+//  6. the money and the orders in detail (with what we owe), the KPIs, the desks, the days;
+//  7. what needs the CEO, small, low on the page (7 Dec: "throw it down, it takes the space oddly");
+//  8. the people: where the field people are today, who is in, the departments.
+// What shows twice was cut the same day ("check the repeats, look at every section again"): the
+// channels against their targets (the Sales card has them), the customers by kind and the orders by
+// step (the cards above and Orders right now have them), the second "who came in" card.
+// Nothing the old Home held is gone: it is lower down, inside a part, or one press away.
 
 import type { PlaceHolders } from "@2mg/api/types";
 import { PeopleTodayCard } from "../field/people-today-card";
@@ -22,27 +33,24 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { EmptyState } from "../no-results";
 import { collectedChange, counted, exactPeso, monthShort, shortPeso } from "../ceo";
-import { AtWorkCard } from "../hr/parts";
+import { receivedRead } from "../finance/received";
 import {
   ChannelSalesCard,
   CollectedCard,
-  CustomersCard,
-  MedicinesCard,
   OrdersNowCard,
   OwedCard,
-  PeopleCard,
   PlacedToDeliveredCard,
   SpeedCards,
-  TeamsCard,
   useBoard,
   useSpeed,
 } from "../team/glance";
 import { RangePicker } from "../team/range";
 import { PageState } from "../ui";
+import { CompanySections, SalesChain, SectionTitle, TopThree } from "./chain";
 import { CompanyGlance } from "./glance";
 import { KpiCard } from "./kpi-card";
+import { reportHref } from "./report-maker";
 import { MyKpis } from "../kpis/my-kpis";
 import { greeting, todayWords } from "../home/home";
 
@@ -51,68 +59,128 @@ const num = (n: number) => n.toLocaleString("en-PH");
 /** A white card with a hairline border, flat. */
 const CARD = "rounded-xl border border-slate-200 bg-white";
 
-/** The company at a glance for the days picked: orders right now, how long each desk takes, who
- *  sells most, which team is ahead, the medicines and the customers; each card opens its page. */
-function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"] }) {
-  const board = useBoard();
+/** How long each desk takes, and placed to delivered (the cards of Speed). */
+function Desks() {
   const speed = useSpeed();
+  if (!speed.data) return null;
   return (
-    <>
-      {speed.data && (
-        <section aria-label="Desks" className="space-y-3">
-          <SpeedCards report={speed.data} />
-        </section>
-      )}
-      <section aria-label="Delivery, what we owe, stock" className="grid gap-3 lg:grid-cols-3">
-        {speed.data ? <PlacedToDeliveredCard report={speed.data} /> : <span />}
-        <MoneySide
-          title="We owe"
-          tone="out"
-          total={money.refundsOwed + money.billsValue + (money.openingPayables?.amount ?? 0)}
-          rows={[
-            {
-              label: `Supplier bills unpaid (${num(money.billsOpen)})`,
-              value: money.billsValue,
-              to: "/books/bills?view=unpaid",
-            },
-            // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
-            // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.
-            ...(money.openingPayables && money.openingPayables.amount > 0
-              ? [
-                  {
-                    label: `Owed to suppliers from before (${num(money.openingPayables.suppliers)})`,
-                    value: money.openingPayables.amount,
-                    to: "/books/vendors?sort=payables&dir=desc",
-                    note: "Zoho Books' opening balances",
-                  },
-                ]
-              : []),
-            {
-              label: "Refunds to customers",
-              value: money.refundsOwed,
-              to: "/refunds",
-              bad: money.refundsOwed > 0,
-            },
-            {
-              label: `Ordered from suppliers, not received (${money.purchasesOpen})`,
-              value: money.purchasesValue,
-              to: "/books/purchaseorders",
-              note: "Billed when it comes in",
-            },
-          ]}
-        />
-        <StockCard stock={stock} />
-      </section>
-      <AtWorkCard />
-      {board.data && (
-        <section aria-label="Who and what sells" className="grid gap-3 lg:grid-cols-2">
-          <PeopleCard board={board.data} />
-          <TeamsCard board={board.data} />
-          <MedicinesCard board={board.data} />
-          <CustomersCard board={board.data} />
-        </section>
-      )}
-    </>
+    <section aria-labelledby="desks-title" id="desks" className="scroll-mt-28 space-y-3">
+      <SectionTitle id="desks-title" title="The desks and delivery" sub="How long an order waits at each desk, and from placed to delivered." />
+      <SpeedCards report={speed.data} />
+      <PlacedToDeliveredCard report={speed.data} />
+    </section>
+  );
+}
+
+/** What we owe: suppliers' bills, what Zoho Books had us owing before, refunds, what is ordered
+ *  and not in yet. Beside the money that came in and what customers owe us. */
+function WeOwe({ money }: { money: Data["money"] }) {
+  return (
+    <MoneySide
+      title="We owe"
+      tone="out"
+      total={money.refundsOwed + money.billsValue + (money.openingPayables?.amount ?? 0)}
+      rows={[
+        {
+          label: `Supplier bills unpaid (${num(money.billsOpen)})`,
+          value: money.billsValue,
+          to: "/books/bills?view=unpaid",
+        },
+        // What Zoho Books had us owing suppliers before its bills, apart from the bills (29 Nov:
+        // "Supplier bills unpaid (0) ₱1.6M" opened an empty list): the suppliers, most owed first.
+        ...(money.openingPayables && money.openingPayables.amount > 0
+          ? [
+              {
+                label: `Owed to suppliers from before (${num(money.openingPayables.suppliers)})`,
+                value: money.openingPayables.amount,
+                to: "/books/vendors?sort=payables&dir=desc",
+                note: "Zoho Books' opening balances",
+              },
+            ]
+          : []),
+        {
+          label: "Refunds to customers",
+          value: money.refundsOwed,
+          to: "/refunds",
+          bad: money.refundsOwed > 0,
+        },
+        {
+          label: `Ordered from suppliers, not received (${money.purchasesOpen})`,
+          value: money.purchasesValue,
+          to: "/books/purchaseorders",
+          note: "Billed when it comes in",
+        },
+      ]}
+    />
+  );
+}
+
+/** The parts of Home, each a press away (7 Dec: "I can't tell what is where"). */
+const JUMPS: [id: string, label: string][] = [
+  ["top", "Who bought and sold most"],
+  ["chain", "The sales chain"],
+  ["sections", "Hospitals, doctors, orders, stock"],
+  ["money", "Money and orders"],
+  ["kpi-part", "KPIs and profit"],
+  ["desks", "Desks and delivery"],
+  ["trends", "Days and enquiries"],
+  ["needs", "Needs you"],
+  ["people", "People today"],
+];
+function Jumps({ needs }: { needs: number }) {
+  return (
+    <nav aria-label="On this page" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      {JUMPS.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => document.getElementById(id)?.scrollIntoView({ block: "start" })}
+          className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+        >
+          {label}
+          {id === "needs" && needs > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10.5px] font-bold text-white tabular-nums">{needs}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** One of the four figures on top: its name, the figure large, a line under it; opens its page. */
+function Figure({ label, to, value, title, tone = "text-slate-900", children }: { label: string; to: string; value: string; title?: string; tone?: string; children?: ReactNode }) {
+  return (
+    <Link to={to} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-emerald-300 sm:p-5">
+      <span className="text-[12.5px] font-medium text-slate-500">{label}</span>
+      <span title={title} className={`mt-1 text-[28px] leading-tight font-bold tracking-tight tabular-nums ${tone}`}>
+        {value}
+      </span>
+      <span className="mt-auto pt-1.5 text-xs leading-snug text-slate-500">{children}</span>
+    </Link>
+  );
+}
+
+/** What customers owe, small: the "Customers owe us" card's own figure (one read, one number). */
+function OwedFigure() {
+  const data = useQuery({ queryKey: ["finance", "owed", "glance"], queryFn: () => api<OwedGlance>("/api/finance/owed/glance") }).data;
+  return (
+    <Figure label="Customers owe us" to="/owed" value={data ? shortPeso(data.totals.owed) : "…"} title={data ? exactPeso(data.totals.owed) : undefined}>
+      {data ? (
+        <span className={data.totals.overdue ? "font-semibold text-rose-600" : ""}>
+          {data.totals.overdue ? `${shortPeso(data.totals.overdue)} past due` : "Nothing past due"} · {counted(data.totals.customers, "customer")}
+        </span>
+      ) : null}
+    </Figure>
+  );
+}
+
+/** The open orders, small: the count of "Orders right now" below, opening the same list. */
+function OpenOrdersFigure({ waiting, stuck }: { waiting: number; stuck: number }) {
+  const board = useBoard().data;
+  return (
+    <Figure label="Orders open right now" to="/orders?stage=open" value={board ? num(board.totals.waiting + board.totals.stopped) : "…"}>
+      <span className={stuck ? "font-semibold text-rose-600" : ""}>
+        {[waiting ? `${num(waiting)} waiting for a decision` : "None waiting for a decision", stuck ? `${num(stuck)} stuck over 2 days` : null].filter(Boolean).join(" · ")}
+      </span>
+    </Figure>
   );
 }
 
@@ -120,6 +188,7 @@ function AtAGlance({ money, stock }: { money: Data["money"]; stock: Data["stock"
 function OrdersBox({ line, stuck }: { line: string; stuck: boolean }) {
   const board = useBoard();
   if (!board.data) return null;
+  const now = (name: string, steps: string[]) => reportHref({ source: "orders", range: "all", filters: [{ field: "status", op: "in", value: steps }] }, `Orders now: ${name}`);
   return (
     <OrdersNowCard
       board={board.data}
@@ -127,6 +196,16 @@ function OrdersBox({ line, stuck }: { line: string; stuck: boolean }) {
       // The open orders it counts, as Javed's box opens them (29 Nov: it opened Management's queue,
       // 4 of the 16).
       to="/orders?stage=open"
+      // Each count of the ring opens the orders it counts, as a list (7 Dec: the month's orders by
+      // step, a second list of the same, left Home; the counts here open their lists instead).
+      desks={{
+        management: now("At Management", ["pending_approval"]),
+        finance: now("With Finance", ["finance_check", "ready_for_invoice"]),
+        dispatch: now("Packing", ["ready_for_dispatch", "packing"]),
+        road: now("On the road", ["shipped"]),
+        held: now("On hold", ["on_hold", "exception"]),
+        sentBack: reportHref({ source: "orders", range: "all", filters: [{ field: "sentBack", op: "yes" }] }, "Orders now: Sent back"),
+      }}
       head={
         <>
           <div className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
@@ -137,50 +216,6 @@ function OrdersBox({ line, stuck }: { line: string; stuck: boolean }) {
         </>
       }
     />
-  );
-}
-
-/** The shelf: what it is worth, what ran out, what expires soon. */
-function StockCard({ stock }: { stock: Data["stock"] }) {
-  return (
-    <section className={`${CARD} min-w-0 p-4 sm:p-5`}>
-      <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-900">Stock</h2>
-        <Link
-          to="/inventory/overview"
-          className="text-xs font-semibold text-slate-500 hover:text-emerald-700"
-        >
-          Open ↗
-        </Link>
-      </div>
-      <div className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-        {stock.value != null ? shortPeso(stock.value) : counted(stock.medicines, "medicine")}
-      </div>
-      <div className="mb-3 text-xs text-slate-500">
-        {stock.value != null ? `at cost · ${counted(stock.medicines, "medicine")}` : "on the shelf"}
-      </div>
-      <ul className="divide-y divide-slate-100 text-[13px]">
-        {(
-          [
-            ["Out of stock", stock.out, "/inventory?show=out", "text-rose-600"],
-            ["Running low", stock.low, "/inventory?show=low", "text-amber-700"],
-            ["Expiring in 90 days", stock.expiring, "/inventory?show=expiring", "text-amber-700"],
-          ] as const
-        ).map(([label, value, to, tone]) => (
-          <li key={label}>
-            <Link
-              to={to}
-              className="-mx-2 flex justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50"
-            >
-              <span className="text-slate-600">{label}</span>
-              <span className={`font-semibold tabular-nums ${value ? tone : "text-slate-300"}`}>
-                {num(value)}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -204,7 +239,7 @@ function MoneySide({
   }[];
 }) {
   return (
-    <div className={`${CARD} min-w-0 p-4 sm:p-5`}>
+    <div className={`${CARD} min-w-0 flex-1 p-4 sm:p-5`}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         <span
@@ -236,37 +271,6 @@ function MoneySide({
         ))}
       </ul>
     </div>
-  );
-}
-
-/** One of the four month figures: a label, the figure large, a line under it. */
-function _Metric({
-  label,
-  to,
-  value,
-  title,
-  children,
-}: {
-  label: string;
-  to: string;
-  value: string;
-  title?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <Link
-      to={to}
-      className={`${CARD} flex min-w-0 flex-col p-4 transition-colors hover:border-slate-300 sm:p-5`}
-    >
-      <span className="text-sm text-slate-500">{label}</span>
-      <span
-        title={title}
-        className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums sm:text-[28px]"
-      >
-        {value}
-      </span>
-      <span className="mt-auto pt-2 text-xs leading-snug">{children}</span>
-    </Link>
   );
 }
 
@@ -384,6 +388,7 @@ export function CeoHomePage() {
     placeholderData: (previous) => previous,
     refetchInterval: 60_000,
   });
+  const board = useBoard();
   const data = query.data;
   if (!data || !me) return <PageState query={query} what="the company's figures" />;
   const { sales, money, orders, stock } = data;
@@ -413,15 +418,55 @@ export function CeoHomePage() {
         </div>
       </header>
 
-      {/* People today, at the top (Aryan, 1 Dec, the map revamp's phase 4; 30 Nov: "Vanessa's,
-          Subir's, Javed's people, each a screen of its own"): each business's field people on the
-          map, their visits today and what is done. */}
-      {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
+      <Jumps needs={data.alerts.length} />
 
-      {/* 2. The four boxes, open: each holds what clicking it used to lead to. The business comes
-          first (Aryan, 19 Nov: sales, collected, customers owe, orders now, profit, medicines,
-          customers on top; the people below). */}
-      <section aria-label="The month" className="grid gap-3 lg:grid-cols-2">
+      {/* 2. The four figures, small: each opens its page; the same four, open, are under "Money and
+          orders in detail" below. */}
+      <section aria-label="The four figures" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Figure
+          label={data.range ? `Sold · ${data.range.label}` : data.running ? "Sold this month" : `Sold in ${monthShort(data.month)}`}
+          to="/sales-performance"
+          value={shortPeso(sales.achieved)}
+          title={exactPeso(sales.achieved)}
+        >
+          {sales.pct !== null && sales.target !== null ? (
+            <>
+              <span className="mb-1.5 block">
+                <PaceBar pct={sales.pct} pace={data.running ? data.pace : null} tone={sales.tone === "far" ? "behind" : sales.tone} />
+              </span>
+              <span className={sales.tone === "on" ? "text-emerald-700" : "text-amber-700"}>
+                {Math.round(sales.pct)}% of {shortPeso(sales.target)}
+                {data.running && ` · pace ${pacePct}%`}
+              </span>
+            </>
+          ) : (
+            "No target set · without VAT"
+          )}
+        </Figure>
+        <Figure label="Collected" to={receivedRead({ month: data.month, range: data.range ?? null }).page} value={shortPeso(sales.collected)} title={exactPeso(sales.collected)} tone="text-emerald-700">
+          <span className={collected?.tone === "up" ? "text-emerald-700" : collected?.tone === "down" ? "text-rose-600" : ""}>{collected ? collected.text : inMonth}</span>
+        </Figure>
+        <OwedFigure />
+        <OpenOrdersFigure waiting={waiting} stuck={orders.stuck} />
+      </section>
+
+      {/* 3 to 5. The most useful first (7 Dec): who bought and sold most, the chain, the sections. */}
+      {board.data ? (
+        <>
+          <TopThree board={board.data} people />
+          <SalesChain board={board.data} />
+          <CompanySections board={board.data} stock={stock} maker />
+        </>
+      ) : (
+        <PageState query={board} what="the teams' figures" />
+      )}
+
+      {/* 6. The four figures, open: each holds what clicking it leads to (Aryan, 19 Nov). Two rows
+          that stand level (7 Dec: "it looks good, align it"): the channels beside what came in and
+          what we owe, then who owes us beside the open orders. */}
+      <section aria-labelledby="money-title" id="money" className="scroll-mt-28 space-y-3">
+        <SectionTitle id="money-title" title="Money and orders in detail" sub="Sales by channel, what came in and what we owe, who owes us, and where the open orders stand." />
+        <div className="grid gap-3 lg:grid-cols-2">
         <ChannelSalesCard
           all
           channels={sales.channels}
@@ -463,6 +508,7 @@ export function CeoHomePage() {
             </>
           }
         />
+        <div className="flex min-w-0 flex-col gap-3">
         <CollectedCard
           // The days picked rule the whole card, its head and its list alike (29 Nov, R6).
           days={{ month: data.month, range: data.range ?? null }}
@@ -482,6 +528,8 @@ export function CeoHomePage() {
             </>
           }
         />
+        <WeOwe money={money} />
+        </div>
         <OwedCard apart={{ awaitingCheck: money.awaitingCheck }} />
         <OrdersBox
           line={[
@@ -501,72 +549,60 @@ export function CeoHomePage() {
             .join(" · ")}
           stuck={Boolean(orders.stuck)}
         />
+        </div>
       </section>
 
-      {/* The hub's KPI for the company: sales without VAT against the target, the counts, a day. */}
-      <MyKpis company />
+      {/* The hub's KPI for the company (sales without VAT against the target, the counts, a day),
+          the month's profit and how fast customers pay, and every scorecard (PLAN 23). */}
+      <section aria-label="KPIs and profit" id="kpi-part" className="scroll-mt-28 space-y-3">
+        {/* Its own heading ("Company KPIs", with the day's tabs) is the part's title. */}
+        <MyKpis company />
+        <ProfitStrip />
+        <KpiCard month={data.range ? "" : asked} />
+      </section>
 
-      {/* The month's profit and how fast customers pay (ERP phase 1: from the books). */}
-      <ProfitStrip />
+      <Desks />
 
-      {/* The month's KPIs: every scorecard in the company (Aryan, 20 Nov; PLAN 23). */}
-      <KpiCard month={data.range ? "" : asked} />
+      {/* The month day by day and the Online desk's enquiries. */}
+      <CompanyGlance part="trends" />
 
-      {/* The company at a glance: the month's sales by day and channel, the top sellers, customers
-          and medicines, enquiries, orders by step, stock, customers (Aryan, 19 Nov). */}
-      <CompanyGlance part="business" />
+      {/* 7. What needs the CEO: small tiles, low on the page; the count is on its jump at the top. */}
+      <section aria-labelledby="needs-you" id="needs" className="scroll-mt-28 space-y-3">
+        <SectionTitle id="needs-you" title={data.alerts.length ? `Needs you · ${data.alerts.length}` : "Needs you"} sub="What is behind, waiting or late. Each opens where to act on it." />
+        {data.alerts.length === 0 ? (
+          <p className={`${CARD} px-4 py-4 text-[13px] text-slate-500`}>Nothing needs you right now.</p>
+        ) : (
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {data.alerts.map((alert) => {
+              const AlertIcon = ALERT_ICONS[alert.kind];
+              return (
+                <li key={`${alert.kind}:${alert.text}`}>
+                  <Link to={alert.href} className={`${CARD} flex h-full items-center gap-3 px-3 py-2.5 hover:border-emerald-300`}>
+                    <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${alert.tone === "bad" ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-700"}`}>
+                      <AlertIcon className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] leading-snug font-medium text-slate-900">{alert.text}</span>
+                      {alert.note && <span className="block text-[11.5px] text-slate-500">{alert.note}</span>}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-slate-300" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
-      {/* 4. The day's work and who sells, open: the cards of My team and Speed */}
-      <AtAGlance money={money} stock={stock} />
-
-      {/* 7. What needs the CEO */}
-      <div className="grid gap-3">
-        <section aria-labelledby="needs-you" className={`${CARD} min-w-0`}>
-          <header className="flex items-baseline justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
-            <h2 id="needs-you" className="text-sm font-semibold text-slate-900">
-              Needs you
-            </h2>
-            {data.alerts.length > 0 && (
-              <span className="text-xs text-slate-500 tabular-nums">{data.alerts.length}</span>
-            )}
-          </header>
-          {data.alerts.length === 0 ? (
-            <EmptyState small title="Nothing needs you right now">
-              Anything about sales, orders, money, stock, refunds or customers that needs you shows here.
-            </EmptyState>
-          ) : (
-            <ul className="pb-2">
-              {data.alerts.map((alert) => {
-                const AlertIcon = ALERT_ICONS[alert.kind];
-                return (
-                  <li key={`${alert.kind}:${alert.text}`}>
-                    <Link
-                      to={alert.href}
-                      className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:px-5"
-                    >
-                      <span
-                        className={`grid size-8 shrink-0 place-items-center rounded-lg ${alert.tone === "bad" ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-700"}`}
-                      >
-                        <AlertIcon className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm text-slate-900">{alert.text}</span>
-                        {alert.note && (
-                          <span className="block text-xs text-slate-500">{alert.note}</span>
-                        )}
-                      </span>
-                      <ChevronRight className="size-4 shrink-0 text-slate-300" />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      {/* The company's people at the foot: headcount, who's in today, people by department. */}
-      <CompanyGlance part="people" />
+      {/* 8. The people, together at the foot (7 Dec: "who is where" was the first thing on Home, 900
+          pixels of it): each business's field people on the map with their visits today (Aryan, 1 Dec),
+          then who is in today by department, the desks and the week (the second "At work today" card
+          said the same counts again and left Home; its names are behind "Who's working"). */}
+      <section aria-labelledby="people-title" id="people" className="scroll-mt-28 space-y-3">
+        <SectionTitle id="people-title" title="People today" sub="Where the field people are, who is in, and the departments." />
+        {holders.data && <PeopleTodayCard businesses={holders.data.businesses} />}
+        <CompanyGlance part="people" />
+      </section>
     </div>
   );
 }

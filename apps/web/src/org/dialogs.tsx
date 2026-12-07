@@ -3,6 +3,7 @@
 // a team added or changed. Every one is a single step on the server, which then writes each
 // person's role, boss and area from the tree.
 
+import { seatPlace } from "../team/hq-name";
 import type { OrgHolder, OrgLogin, OrgSeat, OrgTree, OrgUnit, Role, SeatWorks } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, UserMinus } from "lucide-react";
@@ -109,8 +110,15 @@ export function lineUp(tree: OrgTree, unitId: number): OrgUnit[] {
 export const channelOf = (tree: OrgTree, unitId: number) =>
   lineUp(tree, unitId).find((unit) => unit.channel)?.channel ?? null;
 
+/** A seat in words by its place, the name that lasts when its person changes (Aryan, 7 Dec):
+ *  "Desk b2b5 · NBD", "PASAY · Hospital CHC"; a seat with no place of its own by its job. */
+export const seatWords = (seat: OrgSeat) => {
+  const place = seatPlace(seat, seat.holder?.name ?? null);
+  return place === seat.title ? seat.title : `${place} · ${seat.title}`;
+};
+
 const seatName = (seat: OrgSeat) =>
-  `${seat.title}${seat.area ? ` · ${seat.area.name}` : ""} — ${seat.acting ? `${seat.acting.name} (covering)` : (seat.holder?.name ?? "vacant")}`;
+  `${seatWords(seat)} — ${seat.acting ? `${seat.acting.name} (covering)` : (seat.holder?.name ?? "vacant")}`;
 
 /** Whom a seat in this unit reports to when nobody is picked: the unit's lead, else above. */
 export function defaultBoss(tree: OrgTree, unitId: number, lead: boolean): OrgSeat | null {
@@ -497,7 +505,7 @@ export function AddPersonDialog({
     <Dialog
       title={
         seat
-          ? `Fill: ${seat.title}${seat.area ? ` · ${seat.area.name}` : ""}`
+          ? `Put a person in: ${seatWords(seat)}`
           : `Add to ${unit.name}`
       }
       sub={
@@ -751,7 +759,7 @@ export function CoverDialog({
   }
   return (
     <Dialog
-      title={`Cover: ${seat.title}${seat.area ? ` · ${seat.area.name}` : ""}`}
+      title={`Cover: ${seatWords(seat)}`}
       sub={`${seat.holder ? `While ${seat.holder.name} is away` : "While the seat is empty"}, the people under it report to whoever covers. It ends by itself after the last day.`}
       onClose={onClose}
       busy={action.busy}
@@ -841,15 +849,13 @@ export function LeaveDialog({
           icon={UserMinus}
           title={seats.map((one) => (
             <span key={one.id} className="block">
-              {one.title}
-              {one.area ? ` · ${one.area.name}` : ""} <span className="font-normal">becomes vacant{one.boss ? `; it waits with ${one.boss}` : ""}.</span>
+              {seatWords(one)} <span className="font-normal">stays, empty{one.boss ? `; its work waits with ${one.boss}` : ""}.</span>
             </span>
           ))}
         >
           {(customers > 0 || orders > 0) && (
             <>
-              {customers} customers and {orders} open orders stay with the seat for whoever fills
-              it.
+              {customers} {customers === 1 ? "customer" : "customers"} and {orders} open {orders === 1 ? "order" : "orders"} stay with the seat for whoever sits there next.
             </>
           )}
         </Notice>

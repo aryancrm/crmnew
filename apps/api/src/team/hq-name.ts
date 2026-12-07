@@ -1,7 +1,7 @@
 // An HQ's name in a word (Aryan, 27-28 Nov, PLAN 257 and 264), on its own so every screen's code can
 // name an HQ the same way: the territory's last part that isn't the person's own name.
 
-import { mapNameOf, NO_PLACES } from "../places/area-names";
+import { deskNameOf, mapNameOf, NO_PLACES } from "../places/area-names";
 
 export const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
 
@@ -15,7 +15,8 @@ export function hqOf(area: string | null, person: string | null): string {
   // seat (no towns: the Online desk) stays ON SITE.
   const mapped = area ? mapNameOf(area) : undefined;
   if (mapped !== undefined && !(mapped === NO_PLACES && hqOfName(area, person) === ON_SITE)) return mapped;
-  return hqOfName(area, person);
+  // An office seat's place is its desk ("Desk b2b5"), never the name of whoever sat there (7 Dec).
+  return (area ? deskNameOf(area) : undefined) ?? hqOfName(area, person);
 }
 
 /** The HQ in a word by its name alone (HQ mode). */

@@ -102,6 +102,7 @@ const orderInput = z.object({
   doctorId: z.number().int().positive().nullish(),
   doctorAreaId: z.number().int().positive().nullish(),
   tenderId: z.number().int().positive().nullish(),
+  quotationId: z.number().int().positive().nullish(),
   checks: z.object({ management: z.boolean(), finance: z.boolean() }).optional(),
   division: optional(40),
   subDivision: optional(60),

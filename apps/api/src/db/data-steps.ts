@@ -12,6 +12,7 @@ import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { deskLettersToPap } from "../online/service";
 import { hqPhase1 } from "../org/hq-phase1";
+import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
 import { loadAssignedList } from "../tenders/hospitals";
@@ -115,6 +116,20 @@ export const DATA_STEPS: DataStep[] = [
     // 6 Dec: "All 291"; online/service.ts deskLettersToPap). The desk still reads them.
     name: "2026-12-06 desk-letters-to-pap",
     run: (db, say) => db.transaction((tx) => deskLettersToPap(tx, say)),
+  },
+  {
+    // The place is the big thing, not the people's names (Aryan, 7 Dec; PLAN 41): every office
+    // seat's area with no towns and no places on the map was typed after whoever sat there
+    // ("B2B | LONIE"); marked once, so every screen says the seat's desk ("Desk b2b5") instead.
+    name: "2026-12-07 office-desks",
+    run: async (db, say) => say(`${await markOfficeDesks(db)} office seats' places marked: said by their desk from now on`),
+  },
+  {
+    // Modern Trade's two empty field seats were called after people too ("MT | ARLENE", "MT | JASPER":
+    // question 83). Aryan, 7 Dec: "you name it accordingly": said by their seat ("Seat mt1", "Seat mt2")
+    // until they are given towns on the map or an HQ's name.
+    name: "2026-12-07 modern-trade-seats",
+    run: async (db, say) => say(`${await markPersonNamed(db, ["MT | ARLENE", "MT | JASPER"])} Modern Trade seats marked: said by their seat from now on`),
   },
 ];
 

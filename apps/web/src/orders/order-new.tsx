@@ -45,6 +45,7 @@ import type {
   OrderUsual,
   PaperKind,
   OrderAssignment,
+  QuotationDetail,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -402,6 +403,14 @@ export function OrderNew({
     queryFn: () => api<OrderDetail>(`/api/orders/${fixId}`),
     enabled: Boolean(fixId),
   });
+  // Made from an accepted quotation (docs/PLAN.md 38): the form opens filled from it, the customer,
+  // medicines, pieces, rates and terms, and the order keeps the quotation's number.
+  const quotationId = fixId ? null : Number(params.get("quotation")) || null;
+  const quoted = useQuery({
+    queryKey: ["quotations", "one", quotationId],
+    queryFn: () => api<QuotationDetail>(`/api/quotations/${quotationId}`),
+    enabled: Boolean(quotationId),
+  });
   const sentBack = fix ? fixing.data?.order : undefined;
   const changing = management ? fixing.data?.order : undefined;
   const [answer, setAnswer] = useState("");
@@ -713,7 +722,7 @@ export function OrderNew({
   useEffect(() => {
     // Not on an order started for one person either (28 Nov): a saved draft is someone else's order;
     // nor on one started for a doctor's patient (?doctor=, the doctor master's "A patient he sent").
-    if (!me || params.get("customer") || params.get("doctor") || forPerson || fix) return;
+    if (!me || params.get("customer") || params.get("doctor") || params.get("quotation") || forPerson || fix) return;
     const draft = readDraft(me.id);
     if (!draft) return;
     setCustomerId(draft.customerId);
@@ -811,6 +820,49 @@ export function OrderNew({
     setNoProof(order.noProofReason === "on_terms" && order.paymentTerms === "cod" ? "" : (order.noProofReason ?? ""));
     setNoProofNote(order.noProofNote === "Pays on delivery" ? "" : (order.noProofNote ?? ""));
   }, [fixing.data]);
+
+  // The quotation's newest version fills the form once, when it and the price list are read. A
+  // rate that isn't today's list price stays as quoted, with its reason (the quotation's own, or
+  // "As quoted"), so the order's rates are the ones the customer accepted.
+  const fromQuotation = useRef(false);
+  useEffect(() => {
+    const data = quoted.data;
+    const current = data?.versions[0];
+    if (!data || !current || !catalogue.data || fromQuotation.current) return;
+    fromQuotation.current = true;
+    const prices = new Map(catalogue.data.rows.map((row) => [row.id, row.prices as Record<string, number | undefined>]));
+    setCustomerId(data.quotation.customerId);
+    setLines(
+      current.lines.map((line, index) => {
+        const today = prices.get(line.medicineId)?.[line.priceKind];
+        const lower = !line.free && (line.unitPrice !== line.listPrice || (today !== undefined && today !== line.unitPrice));
+        return {
+          key: index + 1,
+          medicineId: line.medicineId,
+          priceKind: line.priceKind,
+          qty: line.qty,
+          lower,
+          given: lower ? (line.unitPrice / 100).toFixed(2) : "",
+          reason: line.free ? (line.reason ?? "Free") : lower ? line.reason || `As quoted on ${data.quotation.code}` : "",
+          free: line.free,
+        };
+      }),
+    );
+    if (data.quotation.customerPo) setCustomerPo(data.quotation.customerPo);
+    if (data.quotation.customerPo || data.files.some((file) => file.kind === "po")) setOrderType("po");
+    if (current.paymentTerm) {
+      setPaymentTerm(current.paymentTerm);
+      setTermMode(
+        current.paymentTerm.startsWith("Pays by ")
+          ? "__date"
+          : /^\d+ days$/.test(current.paymentTerm) && !PAYMENT_TERMS.includes(current.paymentTerm as (typeof PAYMENT_TERMS)[number])
+            ? "__days"
+            : "list",
+      );
+    }
+    if (current.deliveryAddress) restoredAddress.current = current.deliveryAddress;
+    if (current.note) setNote(current.note);
+  }, [quoted.data, catalogue.data]);
 
   function saveDraft() {
     if (!me) return;
@@ -1361,6 +1413,7 @@ export function OrderNew({
     let id = 0;
     const body: OrderInput = {
       customerId: customerId ?? 0,
+      ...(quotationId ? { quotationId } : {}),
       // The day the seller typed for their next refill (decision 17), on a new order only.
       nextRefill: refillAsked && refillOn ? { on: refillOn, note: refillNote.trim() || null } : null,
       ...(forWhom.data?.can ? { medrepId } : {}),
@@ -1549,6 +1602,29 @@ export function OrderNew({
             Discard draft
           </button>
         </div>
+      )}
+
+      {quotationId && quoted.data && (
+        <Notice
+          icon={FileText}
+          title={`From quotation ${quoted.data.quotation.code} (version ${quoted.data.quotation.version})`}
+          actions={
+            <Link to={`/quotations/${quotationId}`} className="text-xs font-semibold text-emerald-800 hover:underline">
+              Back to the quotation
+            </Link>
+          }
+        >
+          The medicines, pieces and rates below are the ones {quoted.data.quotation.customer} accepted: nothing is typed again.
+          {quoted.data.files.length > 0
+            ? ` Their ${quoted.data.files.length === 1 ? "paper" : `${quoted.data.files.length} papers`} on the quotation ${quoted.data.files.length === 1 ? "goes" : "go"} onto the order by ${quoted.data.files.length === 1 ? "itself" : "themselves"}.`
+            : ""}{" "}
+          Fill in the rest (date needed, source, remarks) and place it. A line changed here is told to Management as different from the quotation.
+        </Notice>
+      )}
+      {quotationId && quoted.isError && (
+        <Notice icon={TriangleAlert} title="That quotation couldn't be opened">
+          It may not be yours, or it no longer waits for an order. Open it from Quotations and press Make the sales order again.
+        </Notice>
       )}
 
       {sentBack && (
@@ -3193,7 +3269,11 @@ export function OrderNew({
             .map((paper) => {
               const file = papers[paper.kind];
               const theirs = !onFile.has(paper.kind) && onTheirFile.has(paper.kind);
-              const already = onFile.has(paper.kind) || theirs;
+              // Their purchase order's file sits on the quotation this order is made from: it
+              // comes onto the order by itself, so it isn't asked for again (PLAN 38).
+              const onQuotation =
+                paper.kind === "po" && Boolean(quotationId) && Boolean(quoted.data?.files.some((one) => one.kind === "po"));
+              const already = onFile.has(paper.kind) || theirs || onQuotation;
               // Whenever a patient buys, the prescription is needed (Aryan, 17 Nov).
               // The type's own papers are asked for too (19 Nov): Management's Documents check
               // reads them; only the prescription keeps the order from going.
@@ -3213,7 +3293,7 @@ export function OrderNew({
                       )}
                       {already && !file && (
                         <span className="ml-2 text-[11px] text-good">
-                          {theirs ? "On their file already" : "On the order already"}
+                          {onQuotation ? "On the quotation: it comes onto the order by itself" : theirs ? "On their file already" : "On the order already"}
                         </span>
                       )}
                       {theyLack(paper) && !file && (

@@ -1,8 +1,7 @@
 // The company at a glance on the CEO's Home (Aryan, 19 Nov: "put everything about the company on
-// the Home, colourful, pictures"): coloured bars and blocks for the people by department and who is
-// working today, each channel against its target, the month's sales day by day, the top sellers,
-// customers and medicines, the Online desk's enquiries, the orders by step, the stock by warehouse
-// and the customers by kind. Each card opens its own page.
+// the Home, colourful, pictures"): the month's sales day by day and the Online desk's enquiries
+// (the trends part), and who is working today, by department, with the desks and the week (the
+// people part). The rest it once held is Home's own parts now (company/chain.tsx), each once.
 
 import type { CompanyGlance as Data } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -12,20 +11,7 @@ import { counted, shortPeso } from "../ceo";
 
 const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4";
 const PALETTE = ["#1f9d55", "#1d9fda", "#f59e0b", "#e11d48", "#7c3aed", "#0d9488", "#ea580c", "#0891b2", "#65a30d", "#db2777"];
-const STEP: Record<string, string> = {
-  pending_approval: "At Management",
-  finance_check: "At Finance",
-  ready_for_invoice: "Credit check",
-  ready_for_dispatch: "To pack",
-  packing: "Packing",
-  shipped: "On the road",
-  completed: "Delivered",
-  on_hold: "On hold",
-  exception: "Exception",
-  cancelled: "Cancelled",
-};
 const SOURCE: Record<string, string> = { messenger: "Messenger", website: "Website", website_2mg: "2MG website", email: "Email", phone: "Phone", viber: "Viber", other: "Other" };
-const KIND: Record<string, string> = { hospital: "Hospitals", government: "Government", doctor: "Doctors", patient: "Patients", distributor: "Distributors", drugstore: "Drugstores" };
 
 function Head({ title, to, sub }: { title: string; to?: string; sub?: string }) {
   return (
@@ -42,32 +28,8 @@ function Head({ title, to, sub }: { title: string; to?: string; sub?: string }) 
   );
 }
 
-/** Horizontal bars, each its own colour. */
-function Bars({ rows, money }: { rows: { label: string; value: number; extra?: string }[]; money?: boolean }) {
-  const top = Math.max(1, ...rows.map((row) => row.value));
-  if (!rows.length) return <p className="text-[12.5px] text-slate-400">Nothing yet this month.</p>;
-  return (
-    <ul className="flex flex-col gap-2">
-      {rows.map((row, at) => (
-        <li key={row.label} className="text-[12.5px]">
-          <div className="mb-0.5 flex justify-between gap-2">
-            <span className="truncate text-slate-700">{row.label}</span>
-            <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-              {money ? shortPeso(row.value) : row.value.toLocaleString("en-PH")}
-              {row.extra ? <span className="ml-1 font-normal text-slate-400">{row.extra}</span> : null}
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full" style={{ width: `${Math.max(3, (row.value / top) * 100)}%`, background: PALETTE[at % PALETTE.length] }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** One stacked strip of shares, with its legend. */
-function Stack({ rows }: { rows: { label: string; value: number }[] }) {
+function Stack({ rows }: { rows: { label: string; value: number; to?: string | null }[] }) {
   const all = rows.reduce((sum, row) => sum + row.value, 0);
   if (!all) return <p className="text-[12.5px] text-slate-400">Nothing yet.</p>;
   return (
@@ -79,10 +41,21 @@ function Stack({ rows }: { rows: { label: string; value: number }[] }) {
       </div>
       <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
         {rows.map((row, at) => (
-          <li key={row.label} className="flex items-center gap-1.5">
-            <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
-            <span className="truncate text-slate-600">{row.label}</span>
-            <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+          <li key={row.label}>
+            {row.to ? (
+              // The count opens its list: the same rows, counted the same way.
+              <Link to={row.to} state={{ from: "/" }} title={`Open these ${row.value.toLocaleString("en-PH")}`} className="group -mx-1 flex items-center gap-1.5 rounded px-1 hover:bg-slate-50">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
+                <span className="truncate text-slate-600 group-hover:text-brand-dark group-hover:underline">{row.label}</span>
+                <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+              </Link>
+            ) : (
+              <span className="flex items-center gap-1.5">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
+                <span className="truncate text-slate-600">{row.label}</span>
+                <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -90,10 +63,14 @@ function Stack({ rows }: { rows: { label: string; value: number }[] }) {
   );
 }
 
-/** The business part (sales, money, orders, medicines, customers) or the people part (headcount,
- *  who's in today, people by department): the CEO's Home shows the business first and the people
- *  at its foot (Aryan, 19 Nov). */
-export function CompanyGlance({ part = "business" }: { part?: "business" | "people" }) {
+/** The trends part (the month day by day, the Online desk's enquiries) or the people part
+ *  (headcount, who's in today by department, the desks, the week): the CEO's Home shows the
+ *  business first and the people at its foot (Aryan, 19 Nov). Since 7 Dec the top sellers,
+ *  customers and medicines, the stock by warehouse and the customers by kind are Home's own parts
+ *  higher up (company/chain.tsx), and what showed twice is gone from here: the channels against
+ *  their targets (the Sales card), the orders by step (Orders right now), the people by department
+ *  (each department's line under "Who's in today" says how many it has). */
+export function CompanyGlance({ part = "trends" }: { part?: "trends" | "people" }) {
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
   if (!data) return null;
@@ -103,7 +80,6 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
   const byDay = new Map(data.days.map((one) => [one.day, one.amount]));
   const dayTop = Math.max(1, ...data.days.map((one) => one.amount));
   const monthSold = data.days.reduce((sum, one) => sum + one.amount, 0);
-  const stockValue = data.stock.reduce((sum, one) => sum + one.value, 0);
   if (part === "people")
     return (
       <section aria-labelledby="company-people" className="space-y-3">
@@ -125,41 +101,17 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           ))}
         </div>
         <Attendance data={data.attendance} />
-        <div className={CARD}>
-          <Head title="People by department" to="/company" sub="Chart" />
-          <Bars rows={data.departments.map((one) => ({ label: one.name, value: one.people }))} />
-        </div>
       </section>
     );
   return (
-    <section aria-labelledby="company-glance" className="space-y-3">
-      <h2 id="company-glance" className="text-base font-semibold tracking-tight text-slate-900">
-        The company at a glance
-      </h2>
-
-      {/* Big numbers, each its colour. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[
-          ["Sold this month", shortPeso(monthSold), `${counted(data.days.length, "day")} with sales`, "#f59e0b", "/sales-performance"],
-          // The Online desk's enquiries, the ones its list shows (all of them, this month's); PAP's
-          // cases apart, with their own list below (29 Nov: "16" opened a list of 9).
-          [
-            "Enquiries this month",
-            data.enquiries.month.toLocaleString("en-PH"),
-            `${data.enquiries.waiting} waiting for a reply${data.enquiries.pap ? ` · ${counted(data.enquiries.pap, "PAP case")} apart` : ""}`,
-            "#e11d48",
-            `/leads?queue=all&month=${data.today.slice(0, 7)}`,
-          ],
-          ["Stock value", shortPeso(stockValue), counted(data.stock.length, "warehouse"), "#7c3aed", "/inventory/overview"],
-          ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), counted(data.kinds.length, "kind"), "#0d9488", "/customers"],
-        ].map(([label, value, sub, colour, to]) => (
-          <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
-            <span className="absolute inset-x-0 top-0 h-1" style={{ background: colour }} />
-            <div className="text-[11.5px] font-medium text-slate-500">{label}</div>
-            <div className="mt-1 text-xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</div>
-            <div className="text-[11px] text-slate-400">{sub}</div>
-          </Link>
-        ))}
+    <section aria-labelledby="company-glance" id="trends" className="scroll-mt-28 space-y-3">
+      <div>
+        <h2 id="company-glance" className="text-[17px] font-semibold tracking-tight text-slate-900">
+          The month day by day, and the online enquiries
+        </h2>
+        <p className="text-[12.5px] text-slate-500">
+          {shortPeso(monthSold)} sold this month on {counted(data.days.length, "day")} · {data.enquiries.month.toLocaleString("en-PH")} online enquiries, {data.enquiries.waiting} waiting for a reply
+        </p>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
@@ -191,57 +143,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           </div>
         </div>
         <div className={CARD}>
-          <Head title="Top medicines this month" to="/medicines" />
-          {/* Not the heads' "Medicines sold" (what was invoiced, without VAT): said so (29 Nov). */}
-          <p className="-mt-2 mb-3 text-[11px] text-slate-400">What was ordered this month, with VAT</p>
-          <Bars rows={data.medicines.map((one) => ({ label: one.name, value: one.amount }))} money />
-        </div>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-3">
-        {/* Each channel against its target. */}
-        <div className={`${CARD} lg:col-span-2`}>
-          <Head title="Channels: sold against the month's target" to="/key-reports/target-sheet" sub="Target sheet" />
-          <ul className="flex flex-col gap-2.5">
-            {data.channels.map((one, at) => {
-              const pct = one.target > 0 ? (one.sold / one.target) * 100 : null;
-              return (
-                <li key={one.code || one.name} className="text-[12.5px]">
-                  <div className="mb-0.5 flex justify-between gap-2">
-                    <span className="truncate">
-                      <b className="text-slate-900">{one.code || one.name}</b> {one.code && <span className="text-slate-500">{one.name}</span>}
-                    </span>
-                    <span className="shrink-0 tabular-nums">
-                      <b className="text-slate-900">{shortPeso(one.sold)}</b>
-                      <span className="text-slate-400"> of {one.target ? shortPeso(one.target) : "no target"}</span>
-                      {pct !== null && <span className="ml-1.5 font-semibold" style={{ color: PALETTE[at % PALETTE.length] }}>{pct.toFixed(1)}%</span>}
-                    </span>
-                  </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(pct ?? 0, one.sold ? 2 : 0))}%`, background: PALETTE[at % PALETTE.length] }} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        <div className={CARD}>
-          <Head title="Orders this month, by step" to="/orders" sub="All orders" />
-          <Stack rows={data.orders.map((one) => ({ label: STEP[one.status] ?? one.status, value: one.count }))} />
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <div className={CARD}>
-          <Head title="Top sellers this month" to="/sales-performance" />
-          <Bars rows={data.sellers.map((one) => ({ label: one.name, value: one.amount }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Top customers this month" to="/key-reports/customers" />
-          <Bars rows={data.customers.map((one) => ({ label: one.name, value: one.amount }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Online enquiries this month" to="/leads?queue=all" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
+          <Head title="Online enquiries this month" to={`/leads?queue=all&month=${data.today.slice(0, 7)}`} sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
           <Stack rows={data.enquiries.bySource.map((one) => ({ label: SOURCE[one.source] ?? one.source, value: one.count }))} />
           <p className="mt-3 text-[12px] text-slate-500">
             {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} of this month's became orders
@@ -253,15 +155,8 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
             </Link>
           ) : null}
         </div>
-        <div className={CARD}>
-          <Head title="Stock by warehouse" to="/inventory" sub="Stock" />
-          <Bars rows={data.stock.map((one) => ({ label: one.name, value: one.value, extra: `${one.pieces.toLocaleString("en-PH")} pcs` }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Customers by kind" to="/customers" />
-          <Stack rows={data.kinds.map((one) => ({ label: KIND[one.kind] ?? one.kind, value: one.count }))} />
-        </div>
       </div>
+
     </section>
   );
 }

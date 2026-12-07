@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 // 437 since 7 Dec: main's Bidding, Inventory and Online work (merged in) brought four.
-const LIMIT = 437;
+// 448 since 7 Dec, later: main's quotations, report maker, CEO Home and seats work (merged in) brought eleven.
+const LIMIT = 448;
 const CHECK = /\bme\.role\s*[!=]==\s*"|\.includes\(me\.role\)/g;
 
 it("no new hard-coded role checks", () => {

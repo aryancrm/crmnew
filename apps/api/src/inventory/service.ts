@@ -1,6 +1,7 @@
 // Inventory's reads and writes. Every write is one transaction: the shelf (`stock`) and its
 // history (`stock_move`) change together or not at all, and the shelf can never go below zero.
 
+import { quotedOf } from "../quotations/link";
 import { randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
@@ -156,6 +157,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
   const list: MedicineRow[] = medicines.map((medicine) => {
     const lines = byMedicine.get(medicine.id) ?? [];
     const perWarehouse: Record<number, number> = {};
+    const expiredAt: Record<number, number> = {};
     let total = 0;
     let expired = 0;
     let nearest: string | null = null;
@@ -163,6 +165,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       perWarehouse[line.warehouse] = line.sellable;
       total += line.sellable;
       expired += line.expired;
+      if (line.expired) expiredAt[line.warehouse] = line.expired;
       if (line.nearest && (!nearest || line.nearest < nearest)) nearest = line.nearest;
     }
     return {
@@ -181,6 +184,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       promisedOrders: promisedBy.get(medicine.id)?.orders ?? 0,
       free: Math.max(0, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
       expired,
+      expiredAt,
       coming: comingBy.get(medicine.id) ?? null,
       nearestExpiry: nearest,
       expiringSoon: nearest !== null && nearest <= soon,
@@ -429,6 +433,9 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     promised: held.qty,
     promisedOrders: held.orders,
     promisedTo: seesOrders ? holding : [],
+    // On quotations customers still hold or have accepted, no sales order yet (docs/PLAN.md 38):
+    // not held, but what may be asked of the shelf soon.
+    quoted: await quotedOf(db, id, seesOrders),
     free: Math.max(0, total - held.qty),
     expired,
     batches: lines,

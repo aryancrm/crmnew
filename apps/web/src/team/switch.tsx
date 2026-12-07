@@ -1,11 +1,14 @@
 // The hub's team switch (Aryan, 17 Nov, from Subir Dey's hub page; a dropdown since 5 Dec, when its
 // chips had grown to three rows): at the top of a lead's
 // team page — All · each team under them, by its lead ("B2B Telesales · Jessa Domino") — and one
-// press turns the whole page to that team. A team with teams of its own opens the next row
-// (B2B Telesales › CRR, NBD). Read from the chart (the same boxes as the sidebar), kept in the
-// address (?unit=), so the dates and the rest of the page stay as they were. On every lead page
-// (Aryan, 19 Nov): My team, Scorecards, Targets, Sales performance, Collections, Team orders,
-// Calls, Visits, Who's working; a lead of two teams has both, "All" both together.
+// press turns the whole page to that team. Read from the chart (the same boxes as the sidebar),
+// kept in the address (?unit=), so the dates and the rest of the page stay as they were. On every
+// lead page (Aryan, 19 Nov): My team, Scorecards, Targets, Sales performance, Collections, Team
+// orders, Calls, Visits, Who's working; a lead of two teams has both, "All" both together.
+// One row, always (Aryan, 7 Dec, on the CEO's HOSP page: "so many made on top, another row under
+// it, and only then the data"): the teams of the box picked (a team with none of its own stays in
+// its own row, lit), and a first button back up to the box above. It showed a row for every level
+// on the way down: the whole company, then Hospital Division's, then HOSP's.
 
 import type { OrgMenuUnit } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
@@ -26,6 +29,38 @@ export function useTeamUnit(): string | null {
 export function withUnit(path: string, unit: string | null): string {
   if (!unit) return path;
   return `${path}${path.includes("?") ? "&" : "?"}unit=${encodeURIComponent(unit)}`;
+}
+
+/** The name of the box picked on the team switch, null when none is (or it isn't one of mine):
+ *  for a page's own words ("HOSP", not "the whole company", 7 Dec). */
+export function useTeamUnitName(): string | null {
+  const unit = useTeamUnit();
+  const menu = useQuery({
+    queryKey: ["org", "menu"],
+    queryFn: () => api<{ units: OrgMenuUnit[]; whole?: boolean }>("/api/org/menu"),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(unit),
+  });
+  return unit ? (menu.data?.units.find((one) => String(one.id) === unit)?.name ?? null) : null;
+}
+
+/** Who leads the box above the one picked (its head or team lead), for a box with no lead seat of
+ *  its own ("HOSP · under Vanessa Escalderon", as the sales chain says it). */
+export function useLeadAbove(): string | null {
+  const unit = useTeamUnit();
+  const menu = useQuery({
+    queryKey: ["org", "menu"],
+    queryFn: () => api<{ units: OrgMenuUnit[]; whole?: boolean }>("/api/org/menu"),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(unit),
+  });
+  const units = menu.data?.units ?? [];
+  let at = units.find((one) => String(one.id) === unit);
+  while (at?.parentId) {
+    at = units.find((one) => one.id === at?.parentId);
+    if (at?.lead) return at.lead;
+  }
+  return null;
 }
 
 /** drop: what the page picked within the team that another team can't keep (28 Nov: Business

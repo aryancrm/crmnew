@@ -7,11 +7,11 @@ import type { TargetSheet } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Printer, UserX } from "lucide-react";
 import { Fragment } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
-import { Button, PageHead, PageState } from "../ui";
+import { Button, PageHead, PageState, useOpenOnPress } from "../ui";
 
 type Row = TargetSheet["rows"][number];
 const whole = (centavos: number) => Math.round(centavos / 100).toLocaleString("en-US");
@@ -51,6 +51,9 @@ function Figures({ target, ach, today, strong, own }: { target: number; ach: num
 
 export function TargetSheetPage() {
   const [params, setParams] = useSearchParams();
+  const openSeat = useOpenOnPress();
+  const location = useLocation();
+  const here = `${location.pathname}${location.search}`;
   const month = params.get("month") ?? "";
   const day = params.get("day") ?? "";
   const query = useQuery({
@@ -166,7 +169,13 @@ export function TargetSheetPage() {
                                 firstOfHead = false;
                                 firstOfChannel = false;
                                 return (
-                                  <tr key={row.id} className="hover:bg-sky-50/50">
+                                  <tr
+                                    key={row.id}
+                                    // The row opens its seat: the person, their customers, orders and month. Not from
+                                    // the head's, channel's or manager's cell, which span many rows.
+                                    onClick={row.seatId ? (event) => !(event.target as HTMLElement).closest("td[rowspan]") && openSeat(`/my-team/seat/${row.seatId}`)(event) : undefined}
+                                    className={`hover:bg-sky-50/50 ${row.seatId ? "cursor-pointer" : ""}`}
+                                  >
                                     {headCell && (
                                       <td rowSpan={span} className={`${TD} bg-white text-center align-middle text-[13px] font-bold uppercase`}>
                                         {head}
@@ -186,7 +195,13 @@ export function TargetSheetPage() {
                                       className={`${TD} text-center ${/vacant/i.test(row.salesperson) ? "font-semibold text-rose-700" : ""}`}
                                       title={row.own ? "What they sold themselves, from their own seat: in the totals, no target of its own" : row.holder ? `In the ERP: ${row.holder}` : "Not tied to a seat in the ERP"}
                                     >
-                                      {row.salesperson}
+                                      {row.seatId ? (
+                                        <Link to={`/my-team/seat/${row.seatId}`} state={{ from: here }} className="hover:underline">
+                                          {row.salesperson}
+                                        </Link>
+                                      ) : (
+                                        row.salesperson
+                                      )}
                                     </td>
                                     <td className={`${TD} text-center`}>{row.zoho}</td>
                                     <td className={`${TD} text-center ${row.own ? "italic text-slate-500" : ""}`}>{row.hq}</td>

@@ -19,6 +19,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
+import { useOpenOnPress } from "../ui";
 import { zDate, zMoney } from "./kinds";
 import { useOwnCompanyName } from "../companies";
 
@@ -221,6 +222,9 @@ function ReportsIndex() {
 
 function ReportPage({ report }: { report: Report }) {
   const ownName = useOwnCompanyName();
+  // The CEO and the Admin come from the one Reports page, and go back to it (7 Dec).
+  const role = useMe().data?.role ?? "";
+  const home = role === "ceo" || role === "admin" ? "/reports" : "/books/reports";
   const [params, setParams] = useSearchParams();
   const range = presets()[0] as { from: string; to: string };
   const from = params.get("from") ?? range.from;
@@ -248,7 +252,7 @@ function ReportPage({ report }: { report: Report }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-3 print:hidden">
-        <Link to="/books/reports" className="flex items-center gap-1 text-brand-dark">
+        <Link to={home} className="flex items-center gap-1 text-brand-dark">
           <ChevronLeft size={14} /> Reports
         </Link>
         {report.days === "range" && (
@@ -674,7 +678,7 @@ function tableOf(key: string, data: unknown): Shown {
               </thead>
               <tbody>
                 {gp.rows.map((row) => (
-                  <tr key={row.key} className="border-t border-slate-100">
+                  <OpenRow key={row.key} to={row.link}>
                     <td className={TD}>
                       {row.link ? (
                         <Link to={row.link} className="text-brand-dark">
@@ -690,7 +694,7 @@ function tableOf(key: string, data: unknown): Shown {
                     <td className={NUM}>{zMoney(row.cost)}</td>
                     <td className={`${NUM} font-semibold ${row.profit < 0 ? "text-bad" : ""}`}>{zMoney(row.profit)}</td>
                     <td className={NUM}>{row.margin === null ? "" : `${row.margin}%`}</td>
-                  </tr>
+                  </OpenRow>
                 ))}
                 <tr className="border-y-2 border-slate-900 font-semibold">
                   <td className={TD}>Total</td>
@@ -716,6 +720,17 @@ function tableOf(key: string, data: unknown): Shown {
     default:
       return { view: null, csvHead: [], csv: [] };
   }
+}
+
+/** A report's row: with a record behind it, it opens that record when pressed anywhere on it
+ *  (7 Dec: "I click him and learn nothing"); the name inside stays a link, for the keyboard. */
+function OpenRow({ to, children }: { to: string | null; children: ReactNode }) {
+  const open = useOpenOnPress();
+  return (
+    <tr onClick={to ? open(to) : undefined} title={to ? "Open it" : undefined} className={`border-t border-slate-100 hover:bg-slate-50/70 ${to ? "cursor-pointer" : ""}`}>
+      {children}
+    </tr>
+  );
 }
 
 /** An insight report as its columns say: money, numbers, percents, words. */
@@ -753,7 +768,7 @@ function insightTable(data: Insight): Shown {
               {data.rows.map((row, n) => {
                 const href = typeof (row as Record<string, unknown>)._link === "string" ? String((row as Record<string, unknown>)._link) : null;
                 return (
-                  <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className="border-t border-slate-100 hover:bg-slate-50/70">
+                  <OpenRow key={`${row[data.columns[0]?.key ?? ""]}-${n}`} to={href}>
                     {data.columns.map((column, colIdx) => {
                       const val = show(column.kind, row[column.key]);
                       const linkThis = href && (column.key === "number" || column.key === "account" || column.key === "customer" || column.key === "vendor" || (colIdx === 0 && !data.columns.some((c) => c.key === "number")));
@@ -769,7 +784,7 @@ function insightTable(data: Insight): Shown {
                         </td>
                       );
                     })}
-                  </tr>
+                  </OpenRow>
                 );
               })}
               <tr className="border-y-2 border-slate-900 font-semibold">

@@ -37,7 +37,7 @@ type Line = {
 };
 
 /** The buyer's own price list for each kind of customer. */
-const PRICE_OF: Record<string, BuyerType> = {
+export const PRICE_OF: Record<string, BuyerType> = {
   patient: "patient",
   hospital: "hospital",
   doctor: "doctor",

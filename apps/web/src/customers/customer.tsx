@@ -49,6 +49,7 @@ import { api } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { Notice } from "../notice";
 import { placesOrders, useMe, lookingOnly } from "../auth";
+import { CustomerQuotations } from "../quotations/quotations";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { PAPER_ACCEPT } from "../photo";
@@ -231,13 +232,19 @@ export function Customer() {
   // orders, invoices and payments come first (Aryan, 23 Nov: the office opened Zoho's Sales for
   // exactly this); the two empty "no orders yet" panels would only hide them. (A doctor's patients,
   // beside what he bought, are on his master: doctor-master.tsx.)
+  // A business's quotations (PLAN 38), right above its orders: what it asked rates for, and "New
+  // quotation". A patient has none (theirs is written on their enquiry).
+  const quotations: [string, ReactNode][] =
+    customer.kind === "patient" ? [] : [["quotations", <CustomerQuotations key="quotations" customerId={customer.id} quiet={customer.kind === "doctor"} />]];
   const buying: [string, ReactNode][] =
     data.totals.orders === 0
       ? [
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
+          ...quotations,
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
         ]
       : [
+          ...quotations,
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
           ["medicines", <Medicines key="medicines" data={data} />],
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
@@ -1328,7 +1335,12 @@ export function Details({ data }: { data: CustomerPage }) {
   );
 }
 
+/** What happened on their orders, newest first: the first six, then Show more, twenty at a time
+ *  (Aryan, 7 Dec: "it becomes a very big block and takes much of the page"). */
+const ACTIVITY_ROWS = 6;
 export function Activity({ data }: { data: CustomerPage }) {
+  const [shown, setShown] = useState(ACTIVITY_ROWS);
+  const left = data.events.length - shown;
   return (
     <SectionPanel icon={ActivityIcon} title="Activity on their orders">
       {data.events.length === 0 ? (
@@ -1336,24 +1348,43 @@ export function Activity({ data }: { data: CustomerPage }) {
             <EmptyState small title="Nothing yet.">What happens on their orders shows here.</EmptyState>
           </div>
       ) : (
-        <ol className="flex flex-col gap-3">
-          {data.events.map((event) => (
-            <li key={event.id} className="text-[13px] leading-snug">
-              <div className="text-slate-700">
-                <Link
-                  to={`/orders/${event.orderId}`}
-                  className="font-semibold text-slate-900 hover:text-emerald-700"
-                >
-                  {event.orderCode}
-                </Link>{" "}
-                {event.message}
-              </div>
-              <div className="mt-0.5 text-[11px] text-slate-400">
-                {event.by} · {timeLabel(event.at)}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="flex flex-col gap-3">
+            {data.events.slice(0, shown).map((event) => (
+              <li key={event.id} className="text-[13px] leading-snug">
+                <div className="text-slate-700">
+                  <Link
+                    to={`/orders/${event.orderId}`}
+                    className="font-semibold text-slate-900 hover:text-emerald-700"
+                  >
+                    {event.orderCode}
+                  </Link>{" "}
+                  {event.message}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">
+                  {event.by} · {timeLabel(event.at)}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {(left > 0 || shown > ACTIVITY_ROWS) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              {left > 0 && (
+                <button type="button" onClick={() => setShown((now) => now + 20)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                  Show more ({left} more)
+                </button>
+              )}
+              {shown > ACTIVITY_ROWS && (
+                <button type="button" onClick={() => setShown(ACTIVITY_ROWS)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                  Show less
+                </button>
+              )}
+              <span className="text-[11.5px] text-slate-400">
+                Showing {Math.min(shown, data.events.length)} of {data.events.length}
+              </span>
+            </div>
+          )}
+        </>
       )}
     </SectionPanel>
   );

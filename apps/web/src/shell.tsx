@@ -934,7 +934,9 @@ function MenuList({
         {open && (
           <div id={id} className="menu-list mt-0.5 mb-1 ml-[18px] flex flex-col gap-0.5 border-l border-slate-200 pl-2">
             {(item.children ?? []).flatMap((child) =>
-              child.teams ? [link(child, true), ...teamLinks()] : [link(child, true)],
+              // A folder inside a folder (the CEO's Finance › Accounting & BIR) is a folder there
+              // too: its pages stay reachable (7 Dec).
+              child.children ? [folder(child)] : child.teams ? [link(child, true), ...teamLinks()] : [link(child, true)],
             )}
           </div>
         )}

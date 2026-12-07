@@ -1,15 +1,17 @@
 // The CEO's key reports (Customers, Channels) in this CRM's own look (Aryan, 18 Nov: "these look
 // like Zoho's"): the days picked, the kind of customer, a search, a table sorted by any column,
-// the total, Print and Export CSV. Same figures as the books' report of the same name.
+// the total, Print and Export CSV. Same figures as the books' report of the same name. A row opens
+// what it is about, pressed anywhere: the customer's own page (who they are, who looks after them,
+// every order, visit and payment), the channel's people (7 Dec: "I click him and learn nothing").
 
 import type { Insight } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Download, Printer } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { SearchBox } from "../buying/shared";
-import { Button, count, PageHead, PageState, peso, Tabs } from "../ui";
+import { Button, count, PageHead, PageState, peso, Tabs, useOpenOnPress } from "../ui";
 
 const KINDS = [
   { key: "all", label: "All kinds" },
@@ -51,8 +53,13 @@ export function KeyReportPage() {
   const range = all.find((one) => one.key === params.get("range")) ?? (all[0] as (typeof all)[number]);
   const by = params.get("by") ?? "all";
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<{ key: string; up: boolean } | null>(null);
+  // Customers: who bought most in the days first, as the Home's "Top customers" has them (it
+  // opened here with a customer who bought nothing in the days at the top, 7 Dec).
+  const [sort, setSort] = useState<{ key: string; up: boolean } | null>(key === "customers" ? { key: "net", up: false } : null);
   const [more, setMore] = useState(1);
+  const open = useOpenOnPress();
+  const location = useLocation();
+  const here = `${location.pathname}${location.search}`;
   const query = useQuery({
     queryKey: ["key-report", key, range.from, range.to, by],
     queryFn: () => api<Insight>(`/api/books/insights/${key}?from=${range.from}&to=${range.to}${key === "customers" ? `&by=${by}` : ""}`),
@@ -101,7 +108,8 @@ export function KeyReportPage() {
   return (
     <div className="mx-auto flex max-w-[96rem] flex-col gap-4">
       <PageHead
-        title={data?.title ?? (key === "channels" ? "Channels" : "Customers")}
+        // One name everywhere: the menu, the Reports list, Home and this page say the same words.
+        title={key === "channels" ? "Sales by channel" : "Top customers"}
         sub={data?.note}
         actions={
           <span className="flex gap-2 print:hidden">
@@ -142,7 +150,8 @@ export function KeyReportPage() {
       {data && key === "customers" && firstMoney && (
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            ["Customers who bought", count(data.rows.length)],
+            // Those who bought in the days picked, of everyone who ever bought (the list).
+            ["Customers who bought in the days", `${count(data.rows.filter((row) => Number(row.period ?? 0) > 0).length)} of ${count(data.rows.length)}`],
             ["Bought in the days", peso(Number(data.totals.period ?? 0))],
             ["This year", peso(Number(data.totals.year ?? 0))],
             ["Owe now", peso(Number(data.totals.owed ?? 0))],
@@ -187,18 +196,33 @@ export function KeyReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((row, n) => (
-                  <tr key={`${row[data.columns[0]?.key ?? ""]}-${n}`} className={`hover:bg-slate-50/70 ${String(row.code ?? "x") === "" ? "bg-amber-50/50" : ""}`}>
-                    {data.columns.map((column, at) => (
-                      <td
-                        key={column.key}
-                        className={`border-b border-slate-100 px-3 py-2.5 first:pl-4 last:pr-4 ${column.kind !== "text" ? "text-right whitespace-nowrap tabular-nums" : ""} ${at === 0 ? "font-semibold text-slate-900" : "text-slate-700"} ${column.key === "owed" && Number(row.owed ?? 0) > 0 ? "font-semibold text-rose-700" : ""}`}
-                      >
-                        {cell(column.kind, row[column.key])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {shown.map((row, n) => {
+                  const to = typeof row._link === "string" ? row._link : null;
+                  // The cell that names the row's record is its link (the keyboard's way in).
+                  const named = key === "channels" ? "channel" : data.columns[0]?.key;
+                  return (
+                    <tr
+                      key={`${row[data.columns[0]?.key ?? ""]}-${n}`}
+                      onClick={to ? open(to) : undefined}
+                      className={`hover:bg-emerald-50/50 ${to ? "cursor-pointer" : ""} ${String(row.code ?? "x") === "" ? "bg-amber-50/50" : ""}`}
+                    >
+                      {data.columns.map((column, at) => (
+                        <td
+                          key={column.key}
+                          className={`border-b border-slate-100 px-3 py-2.5 first:pl-4 last:pr-4 ${column.kind !== "text" ? "text-right whitespace-nowrap tabular-nums" : ""} ${at === 0 ? "font-semibold text-slate-900" : "text-slate-700"} ${column.key === "owed" && Number(row.owed ?? 0) > 0 ? "font-semibold text-rose-700" : ""}`}
+                        >
+                          {to && column.key === named ? (
+                            <Link to={to} state={{ from: here }} className="text-emerald-800 hover:underline">
+                              {cell(column.kind, row[column.key])}
+                            </Link>
+                          ) : (
+                            cell(column.kind, row[column.key])
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-50 font-semibold">

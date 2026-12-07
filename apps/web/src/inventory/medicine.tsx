@@ -285,6 +285,32 @@ export function Medicine() {
             </ul>
           </details>
         )}
+        {/* Pieces on quotations customers hold or accepted, with no sales order yet (PLAN 38): not
+            held, so not taken off Free to sell, but what the shelf may be asked for soon. */}
+        {data.quoted && data.quoted.qty > 0 && (
+          <details className="border-t border-slate-100 pt-2 text-[13px]">
+            <summary className={data.quoted.list.length > 0 ? "cursor-pointer font-semibold text-slate-700" : "list-none font-semibold text-slate-700"}>
+              On {count(data.quoted.quotations)} open {data.quoted.quotations === 1 ? "quotation" : "quotations"}: {count(data.quoted.qty)} pieces
+              <span className="font-normal text-slate-500"> · not held; held when the customer's order is placed</span>
+            </summary>
+            {data.quoted.list.length > 0 && (
+              <ul className="mt-2 divide-y divide-slate-100">
+                {data.quoted.list.map((one) => (
+                  <li key={one.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                    <span className="min-w-0">
+                      <span className="font-semibold text-slate-800">{one.code}</span> <span className="text-slate-700">{one.customer}</span>
+                      <span className="text-xs text-slate-500">
+                        {" "}
+                        · {one.status === "accepted" ? "accepted, order to come" : `with the customer, rates hold until ${dayLabel(one.validUntil)}`}
+                      </span>
+                    </span>
+                    <b className="tabular-nums">{count(one.qty)}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )}
         {data.news.length > 0 && (
           <div className="border-t border-slate-100 pt-2">
             <NewsList news={data.news} canClose={can.stock} />

@@ -13,7 +13,7 @@ import { Check, ChevronDown, ChevronLeft, CircleCheck, CirclePause, CircleX, Fil
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { readsQuotations, useMe } from "../auth";
 import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/parts";
 import { ConfirmPaymentDialog, InvoiceStatus, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
@@ -793,6 +793,25 @@ export function Order() {
         </div>
       </StepPanel>
     );
+  // The quotation the order was made from (docs/PLAN.md 38): its number, opened by whoever may read
+  // quotations (the sellers, Management, the CEO, the Admin); and plainly when the order's lines
+  // are no longer the ones the customer accepted.
+  const fromQuotation = data.quotation ? (
+    <>
+      {readsQuotations(me) ? (
+        <Link to={`/quotations/${data.quotation.id}`} state={{ from: `/orders/${order.id}` }} className="text-brand-dark hover:underline">
+          {data.quotation.code}
+        </Link>
+      ) : (
+        data.quotation.code
+      )}{" "}
+      {/* A cancelled order's quotation may have moved on to another version since: only its number. */}
+      {order.status !== "cancelled" && <span className="font-normal text-ink-2">version {data.quotation.version}</span>}
+      {order.status !== "cancelled" && !data.quotation.same && (
+        <span className="block text-xs font-semibold text-rose-700">Not the same as the quotation</span>
+      )}
+    </>
+  ) : null;
   const detail = (label: string, value: ReactNode) => (
     <div className="min-w-0">
       <div className="text-xs text-ink-2">{label}</div>
@@ -1120,6 +1139,7 @@ export function Order() {
                     </span>,
                   )}
                 {order.customerPo && fact("Customer PO", order.customerPo)}
+                {fromQuotation && fact("Quotation", fromQuotation)}
                 {order.doctor && fact("Doctor", `Dr. ${order.doctor.replace(/^Dr\.?\s*/i, "")}`)}
                 {order.division &&
                   fact(
@@ -1211,6 +1231,7 @@ export function Order() {
               {detail("Sub-division", shownSub)}
               {detail("Payment terms", order.paymentTerm ?? pays)}
               {detail("Customer PO", order.customerPo)}
+              {fromQuotation && detail("Quotation", fromQuotation)}
               {detail("Doctor", order.doctor)}
               {detail("Invoicing from", order.invoiceFromLabel)}
               {detail("Expected", order.expectedOn ? dayLabel(order.expectedOn) : null)}

@@ -15,7 +15,7 @@ import { placeByCode } from "./psgc";
 export const NO_PLACES = "no places yet";
 const FRESH_MS = 60_000;
 
-type Kept = { at: number; mode: "hq" | "map"; names: Map<string, string> };
+type Kept = { at: number; mode: "hq" | "map"; names: Map<string, string>; desks: Map<string, string> };
 const kept = new Map<string, Kept>();
 const KEY = "area-names";
 
@@ -46,13 +46,55 @@ async function namesNow(db: Database): Promise<Map<string, string>> {
   );
 }
 
+/** An office seat's place is its desk (Aryan, 7 Dec: "the place is the big thing, not the people's
+ *  names; people leave"): the seat's own login ID, which stays when the person changes. Only for an
+ *  area marked as typed after whoever sat there ("B2B | LONIE"; migration 0204): the desk's name
+ *  takes its place on every screen, by the area's name, in both modes. A field seat keeps its HQ or
+ *  its towns, and an office HQ the head named ("Oncology") keeps its name. */
+async function desksNow(db: Database): Promise<Map<string, string>> {
+  const found = await rows<{ area: string; login: string; office: boolean }>(
+    db,
+    sql`select a.name as area, s.login, (${OFFICE_SEAT}) as office from seat s join area a on a.id = s.area_id and a.person_named
+      where s.active and s.login is not null and s.module = 'medrep' and not s.lead`,
+  );
+  // A marked field seat with no HQ and no towns yet (Modern Trade's two, Aryan, 7 Dec: "you name it
+  // accordingly") is said by its seat the same way: "Seat mt1", until it is given towns or an HQ.
+  return new Map(found.map((one) => [one.area, one.office ? deskName(one.login) : seatName(one.login)] as const));
+}
+
+/** "Seat mt1": a field seat with no place of its own yet, by its own login ID. */
+export const seatName = (login: string) => `Seat ${login}`;
+
+/** A seller's seat that works from the office (docs/PLAN.md 29), no lead's. */
+const OFFICE_SEAT = sql`s.module = 'medrep' and not s.lead and coalesce(s.works, works_of_channel(seat_channel(s.id)), 'field') = 'office'`;
+
+/** Marks the areas typed after whoever sat there: every office seat's area with no towns of its own
+ *  and no places on the map, as they stand today. Run once on each server (db/data-steps.ts): on
+ *  the real company these are the office sellers' "places" from the old list, each a person's name
+ *  or nickname. Safe to run again. Says how many it marked. */
+export async function markOfficeDesks(db: Database): Promise<number> {
+  const marked = await rows<{ id: number }>(
+    db,
+    sql`update area a set person_named = true
+      where not a.person_named and a.cities = '{}'
+        and exists (select 1 from seat s where s.area_id = a.id and s.active and ${OFFICE_SEAT}
+          and not exists (select 1 from place_seat ps where ps.seat_id = s.id and ps.ended_at is null))
+      returning a.id::int as id`,
+  );
+  forgetAreaNames();
+  return marked.length;
+}
+
+/** "Desk b2b5": an office seat by its own login ID. */
+export const deskName = (login: string) => `Desk ${login}`;
+
 /** Makes sure this company's area names are in memory (once a minute at most). */
 export async function keepAreaNames(db: Database): Promise<void> {
   const key = companyKey(KEY);
   const now = kept.get(key);
   if (now && Date.now() - now.at < FRESH_MS) return;
   const mode = await areaMode(db);
-  kept.set(key, { at: Date.now(), mode, names: mode === "map" ? await namesNow(db) : new Map() });
+  kept.set(key, { at: Date.now(), mode, names: mode === "map" ? await namesNow(db) : new Map(), desks: await desksNow(db) });
 }
 
 /** Read again at the next request: a place was given or split, or the switch was pressed. */
@@ -68,9 +110,31 @@ export function mapNameOf(area: string): string | undefined {
   return now.names.get(area);
 }
 
+/** An office seat's desk, by its area's name; undefined for any other area, or before they are read. */
+export function deskNameOf(area: string): string | undefined {
+  return kept.get(companyKey(KEY))?.desks.get(area);
+}
+
+/** Marks an area by its exact name as typed after a person (a one-time step, for places Aryan
+ *  named himself). Safe to run again. Says how many it marked. */
+export async function markPersonNamed(db: Database, names: string[]): Promise<number> {
+  let marked = 0;
+  for (const name of names) {
+    const done = await rows<{ id: number }>(
+      db,
+      sql`update area a set person_named = true where not a.person_named and a.name = ${name} and a.cities = '{}'
+        and exists (select 1 from seat s where s.area_id = a.id and s.active and s.module = 'medrep' and not s.lead)
+        returning a.id::int as id`,
+    );
+    marked += done.length;
+  }
+  forgetAreaNames();
+  return marked;
+}
+
 /** For the screens: the mode and each area's name by its places. */
 export async function areaNames(db: Database): Promise<AreaNames> {
   await keepAreaNames(db);
   const now = kept.get(companyKey(KEY));
-  return { mode: now?.mode ?? "hq", names: Object.fromEntries(now?.names ?? []) };
+  return { mode: now?.mode ?? "hq", names: Object.fromEntries(now?.names ?? []), desks: Object.fromEntries(now?.desks ?? []) };
 }

@@ -63,6 +63,8 @@ import { messageRoutes } from "./messages/routes";
 import { notifyRoutes } from "./notify/routes";
 import { channelRoutes } from "./online/channel-routes";
 import { onlineRoutes } from "./online/routes";
+import { quotationRoutes } from "./quotations/routes";
+import { reportRoutes } from "./reports/routes";
 import { orderRoutes } from "./orders/routes";
 import { orgRoutes } from "./org/routes";
 import { pickedUnit, teamIds } from "./org/scope";
@@ -881,6 +883,9 @@ export function createApp(db: Database, options: AppOptions) {
   // Before the orders' own addresses: /api/orders/:id/returns is theirs.
   returnRoutes(app, db, signedIn);
   checkRoutes(app, db, signedIn);
+  // Before the orders' own, as every address of theirs is /api/quotations.
+  quotationRoutes(app, db, signedIn);
+  reportRoutes(app, db, signedIn);
   orderRoutes(app, db, signedIn);
   financeRoutes(app, db, signedIn);
   dispatchRoutes(app, db, signedIn);

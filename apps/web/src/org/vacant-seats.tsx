@@ -4,6 +4,7 @@
 // the vacant seat, the team's), each sale keeping the email ID it was sold as. HR, the CEO and the
 // Admin see every seat. Empty 7 days with nobody covering: flagged to the lead; 14: to the head and HR.
 
+import { areaPlace } from "../team/hq-name";
 import type { VacantSeats } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserRoundPlus } from "lucide-react";
@@ -88,8 +89,7 @@ export function VacantSeatsPage() {
                     to={`/my-team/seat/${seat.seatId}`}
                     className="font-semibold text-slate-900 hover:underline"
                   >
-                    {seat.title}
-                    {seat.area ? ` · ${seat.area}` : ""}
+                    {[areaPlace(seat.area), seat.title].filter(Boolean).join(" · ")}
                   </Link>
                   <p className="text-xs text-slate-500">
                     {seat.team}
@@ -163,7 +163,7 @@ function GiveDialog({ seat, data, onClose }: { seat: Seat; data: VacantSeats; on
   }
   return (
     <Dialog
-      title={`Give ${seat.title}${seat.area ? ` · ${seat.area}` : ""}`}
+      title={`Give ${[areaPlace(seat.area), seat.title].filter(Boolean).join(" · ")}`}
       sub="Added work until the day picked: they see its customers and sell to them. The sales count for this seat and the team, not for their own KPI."
       onClose={onClose}
       busy={action.busy}
