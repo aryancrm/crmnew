@@ -221,6 +221,45 @@ const CHECKS: Check[] = [
         on b.import_id = i.id
       where i.days <> coalesce(b.days, 0)`,
   },
+  // Quotations (docs/PLAN.md 38).
+  {
+    key: "quotation_versions",
+    label: "Every quotation has its versions, 1 to its newest, and each version's total is its lines",
+    query: sql`select q.code || ': newest is ' || q.version || ', kept ' || coalesce(k.n, 0) || ' (highest ' || coalesce(k.top, 0) || ')' as problem
+        from quotation q left join (select quotation_id, count(*)::int as n, max(n)::int as top from quotation_version group by quotation_id) k
+          on k.quotation_id = q.id
+        where coalesce(k.n, 0) <> q.version or coalesce(k.top, 0) <> q.version
+      union all
+      select q.code || ' version ' || v.n || ': total ' || v.total || ', lines ' || s.lines as problem
+        from quotation_version v join quotation q on q.id = v.quotation_id
+          cross join lateral (select coalesce(sum((l->>'qty')::bigint * (l->>'unitPrice')::bigint), 0) as lines from jsonb_array_elements(v.lines) l) s
+        where v.total <> s.lines`,
+  },
+  {
+    key: "quotation_answers",
+    label: "A quotation says what its customer answered: sent before any answer, accepted before any order",
+    query: sql`select q.code || ': ' || q.status || ', but version ' || v.n || ' is '
+          || case when v.sent_at is null then 'not sent' else 'answered ' || coalesce(v.answer, 'nothing') end as problem
+        from quotation q join quotation_version v on v.quotation_id = q.id and v.n = q.version
+        where (q.status = 'draft' and v.sent_at is not null)
+          or (q.status in ('sent', 'revise', 'accepted', 'ordered', 'refused') and v.sent_at is null)
+          or (q.status = 'sent' and v.answer is not null)
+          or (q.status = 'revise' and v.answer is distinct from 'asked')
+          or (q.status in ('accepted', 'ordered') and v.answer is distinct from 'accepted')
+          or (q.status = 'refused' and v.answer is distinct from 'refused')`,
+  },
+  {
+    key: "quotation_order",
+    label: "A quotation that became a sales order names it, and the order is the same customer's",
+    // One whose order was cancelled may have moved on (a new version, cancelled itself): it still
+    // names that cancelled order, for the order's own page.
+    query: sql`select q.code || ': ' || case when q.status = 'ordered' and q.order_id is null then 'ordered, with no sales order'
+          when q.status <> 'ordered' then q.status || ', yet tied to ' || o.code || ', which is not cancelled'
+          else 'for another customer than its order ' || o.code end as problem
+        from quotation q left join sales_order o on o.id = q.order_id
+        where (q.status = 'ordered' and q.order_id is null) or (q.status <> 'ordered' and o.id is not null and o.status <> 'cancelled')
+          or (o.id is not null and o.customer_id <> q.customer_id)`,
+  },
 ];
 
 /** Runs every check; each says how many things are wrong and names the first few. */

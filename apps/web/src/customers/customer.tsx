@@ -49,6 +49,7 @@ import { api } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { Notice } from "../notice";
 import { placesOrders, useMe, lookingOnly } from "../auth";
+import { CustomerQuotations } from "../quotations/quotations";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { PAPER_ACCEPT } from "../photo";
@@ -231,13 +232,19 @@ export function Customer() {
   // orders, invoices and payments come first (Aryan, 23 Nov: the office opened Zoho's Sales for
   // exactly this); the two empty "no orders yet" panels would only hide them. (A doctor's patients,
   // beside what he bought, are on his master: doctor-master.tsx.)
+  // A business's quotations (PLAN 38), right above its orders: what it asked rates for, and "New
+  // quotation". A patient has none (theirs is written on their enquiry).
+  const quotations: [string, ReactNode][] =
+    customer.kind === "patient" ? [] : [["quotations", <CustomerQuotations key="quotations" customerId={customer.id} quiet={customer.kind === "doctor"} />]];
   const buying: [string, ReactNode][] =
     data.totals.orders === 0
       ? [
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],
+          ...quotations,
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
         ]
       : [
+          ...quotations,
           ["orders", <Orders key="orders" data={data} before={before?.orders} />],
           ["medicines", <Medicines key="medicines" data={data} />],
           ["prices", <PricesGiven key="prices" customerId={customer.id} hq={customer.hq} />],

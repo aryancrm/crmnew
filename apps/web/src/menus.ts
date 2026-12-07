@@ -118,7 +118,9 @@ export type Badge =
   // the checked ones for Management to credit (29 Nov, R6).
   | "returnsToCheck"
   | "returnsToApprove"
-  | "returnsToCredit";
+  | "returnsToCredit"
+  // A business's quotations waiting on the seller (docs/PLAN.md 38): the page's "To do" tab.
+  | "quotations";
 export type MenuItem = {
   to: string;
   label: string;
@@ -247,6 +249,26 @@ const ordersLink = (label: string): MenuItem => ({
   badge: "sentBack",
   short: "Orders",
 });
+
+/** A business's quotations (docs/PLAN.md 38): our rates for a hospital, clinic, drugstore or
+ *  distributor that asked, answered, then made into a sales order. Right under the orders link on
+ *  the menus of those who sell to businesses and of their leads and heads (`withQuotations`); the
+ *  count is what waits on them, the page's "To do" tab. */
+const quotationsLink: MenuItem = { to: "/quotations", label: "Quotations", icon: FileText, badge: "quotations", short: "Quotes" };
+/** Sells to businesses, or leads those who do: not the Online desk, PAP, nor the Prescription
+ *  Business, whose buyers are patients and doctors (a quotation for one of their business
+ *  customers is still written from that customer's page). */
+const quotes = (me: Me) =>
+  ["medrep", "team_lead", "manager"].includes(me.role) &&
+  !officeMedrep(me) &&
+  !["RX", "PAP", "ONLINE"].includes(me.channel?.code ?? "") &&
+  !(me.channel?.code === "TS" && me.business === "RX");
+/** The Quotations link right after the orders link (or the orders folder), where there is one. */
+function withQuotations(me: Me, items: MenuItem[]): MenuItem[] {
+  if (!quotes(me) || allItems(items).some((item) => item.to === quotationsLink.to)) return items;
+  const at = items.findIndex((item) => item.to === "/orders" || Boolean(item.children?.some((child) => child.to === "/orders")));
+  return at < 0 ? items : [...items.slice(0, at + 1), quotationsLink, ...items.slice(at + 1)];
+}
 
 /** A seller's field work in one folder (SEFMED's work in the MedRep's pages, docs/PLAN.md 22): My
  *  day (Start working, the day report, the tiles), their visits (or calls), the tour plan (the
@@ -436,6 +458,7 @@ const ordersApp = (me: Me): Space => ({
     {
       items: [
         ...orderLinks,
+        { to: "/quotations", label: "Quotations", icon: FileText },
         { to: "/orders/sent-back", label: "Sent back", icon: Undo2, badge: "sentBack" },
         { to: "/orders?stuck=1", label: "Stuck over 2 days", icon: Timer, badge: "stuck" },
         { to: "/returns?status=requested", label: "Returns to approve", icon: PackageX, badge: "returnsToApprove" },
@@ -812,7 +835,9 @@ function deskFor(me: Me): Space {
       : [];
   // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
   const homeAt = work.findIndex((item) => item.to === "/");
-  const workWithMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
+  const withMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
+  // Quotations right under the orders (PLAN 38); the phone's bottom bar keeps the links it had.
+  const workWithMap = withQuotations(me, withMap);
   const lookUpItems = [...(lookUp?.items ?? []), ...found, ...sellerLookUp, ...figures, ...speed];
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
@@ -824,7 +849,7 @@ function deskFor(me: Me): Space {
   return {
     ...space,
     // The phone's bottom bar keeps its links (the map sits in the menu, not the four tabs).
-    ...(sorted ? { tabs: first.items } : map.length ? { tabs: work } : {}),
+    ...(sorted ? { tabs: first.items } : map.length || workWithMap !== withMap ? { tabs: space.tabs ?? work } : {}),
     groups: [
       { ...first, items: onTop ? [...workWithMap, ...personal] : workWithMap },
       ...(team.length ? [{ title: "Team", items: team }] : []),
@@ -1250,6 +1275,8 @@ function ownDesk(me: Me): Space {
             title: "Look up",
             items: [
               { to: "/orders", label: "All orders", icon: ClipboardList, short: "Orders" },
+              // The quotations the business orders are made from (PLAN 38): read here; the sellers work them.
+              { to: "/quotations", label: "Quotations", icon: FileText },
               stockLink,
               folder(
                 "Customers",

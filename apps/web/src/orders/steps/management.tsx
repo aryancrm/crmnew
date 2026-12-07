@@ -9,6 +9,7 @@ import { CircleCheck, CircleX, FileText, PencilLine, ShieldCheck, TriangleAlert,
 import { type FormEvent, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../../api";
+import { readsQuotations, useMe } from "../../auth";
 import { CustomerSummary } from "./customer";
 import { ApproveDialog, shipsFromOf } from "../approve-dialog";
 import { checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "../checks";
@@ -319,6 +320,7 @@ export function ManagementStep({
   onWarehouse: (value: string) => void;
 }) {
   const { order, can } = data;
+  const me = useMe().data;
   // A page opened from here (the customer's) comes back here.
   const location = useLocation();
   const back = { from: `${location.pathname}${location.search}`, label: order.code };
@@ -399,6 +401,26 @@ export function ManagementStep({
                   <Link to={`/leads/${order.leadId}?step=quote`} className="text-sm font-semibold underline">
                     Open the quotation
                   </Link>
+                }
+              />
+            )}
+            {/* A business's order made from its quotation (PLAN 38): the rates are the ones the customer
+                accepted, or it says plainly that the order was changed after. */}
+            {data.quotation && check === "price" && (
+              <Notice
+                icon={FileText}
+                title={
+                  data.quotation.same
+                    ? <>Priced as the customer accepted on quotation {data.quotation.code} (version {data.quotation.version}).</>
+                    : <>Made from quotation {data.quotation.code}, but the medicines, pieces or rates are not the same as the customer accepted.</>
+                }
+                actions={
+                  // Only for whoever reads quotations: Finance and Dispatch see the line, not the page.
+                  readsQuotations(me) ? (
+                    <Link to={`/quotations/${data.quotation.id}`} state={{ from: `/orders/${order.id}` }} className="text-sm font-semibold underline">
+                      Open the quotation
+                    </Link>
+                  ) : undefined
                 }
               />
             )}

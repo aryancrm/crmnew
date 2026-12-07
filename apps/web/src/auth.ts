@@ -76,3 +76,8 @@ export const readsOnlineDesk = (me: { role: string; channel?: { code: string } |
  *  Management (Aryan, 19 Nov: "why would Management create an order?"), nor the CEO. */
 export const placesOrders = (me: { role: string } | null | undefined) =>
   ["medrep", "team_lead", "manager", "online"].includes(me?.role ?? "");
+/** Reads a business's quotations (docs/PLAN.md 38), as the API's `seesQuotation`: whoever places
+ *  orders (their own, a lead's team's), and Management, the CEO and the Admin, who read them all.
+ *  Finance, Dispatch and Inventory meet a quotation only as a line on its order. */
+export const readsQuotations = (me: { role: string } | null | undefined) =>
+  placesOrders(me) || ["management", "ceo", "admin"].includes(me?.role ?? "");

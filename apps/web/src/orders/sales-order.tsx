@@ -31,6 +31,12 @@ const RIBBON_TONE: Record<string, string> = {
   Closed: "bg-[#21b26f]",
   Draft: "bg-[#9e9fb0]",
   Void: "bg-[#9e9fb0]",
+  // A quotation's (docs/PLAN.md 38).
+  Sent: "bg-[#408dfb]",
+  Accepted: "bg-[#21b26f]",
+  Expired: "bg-[#f7a23a]",
+  Declined: "bg-[#9e9fb0]",
+  Replaced: "bg-[#9e9fb0]",
 };
 
 /** The white sheet with the status ribbon across its top-left corner. */
@@ -94,11 +100,11 @@ export function MetaRows({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-/** "Ship To", the customer's name in blue, then where it goes. */
-export function ShipTo({ name, to, lines }: { name: string; to?: string; lines: string[] }) {
+/** "Ship To", the customer's name in blue, then where it goes. A quotation says "Quotation For". */
+export function ShipTo({ name, to, lines, label = "Ship To" }: { name: string; to?: string; lines: string[]; label?: string }) {
   return (
     <div className="max-w-[330px]">
-      <div className="text-black">Ship To</div>
+      <div className="text-black">{label}</div>
       {to ? (
         <Link to={to} className="font-semibold text-[#408dfb] hover:underline print:text-black">
           {name}

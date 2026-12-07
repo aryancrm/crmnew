@@ -6,7 +6,7 @@ import "@fontsource/poppins/600.css";
 import "@fontsource/poppins/700.css";
 import { ApiFailure } from "./api";
 import { AppSwitch } from "./app-switch";
-import { placesOrders, readsOnlineDesk } from "./auth";
+import { placesOrders, readsOnlineDesk, readsQuotations } from "./auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { Analytics } from "@vercel/analytics/react";
@@ -75,6 +75,10 @@ import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
 import { NotBuilt, OnlyFor } from "./home/not-built";
 import { Order } from "./orders/order";
+import { QuotationPage } from "./quotations/quotation";
+import { QuotationForm } from "./quotations/quotation-form";
+import { QuotationPrintPage } from "./quotations/quotation-print";
+import { QuotationsPage } from "./quotations/quotations";
 import { OrderNew } from "./orders/order-new";
 import { Orders } from "./orders/orders";
 import { OrdersToCheck } from "./orders/board";
@@ -293,6 +297,13 @@ createRoot(root).render(
             <Route path="orders/:id/sales-order" element={<SalesOrderPage />} />
             <Route path="orders/:id/purchase-order" element={<CustomerPoPage />} />
             <Route path="orders/:id" element={<Order />} />
+            {/* A business's quotations (PLAN 38): written, answered, made into a sales order. */}
+            <Route path="quotations" element={<OnlyFor allow={readsQuotations}><QuotationsPage /></OnlyFor>} />
+            <Route path="quotations/new" element={<OnlyFor allow={placesOrders}><QuotationForm key="new" mode="new" /></OnlyFor>} />
+            <Route path="quotations/:id" element={<OnlyFor allow={readsQuotations}><QuotationPage /></OnlyFor>} />
+            <Route path="quotations/:id/edit" element={<OnlyFor allow={placesOrders}><QuotationForm key="edit" mode="edit" /></OnlyFor>} />
+            <Route path="quotations/:id/revise" element={<OnlyFor allow={placesOrders}><QuotationForm key="revise" mode="revise" /></OnlyFor>} />
+            <Route path="quotations/:id/print" element={<OnlyFor allow={readsQuotations}><QuotationPrintPage /></OnlyFor>} />
             <Route path="orders/check" element={<OrdersToCheck key="needs" />} />
             <Route path="on-hold" element={<OrdersToCheck key="hold" defaultTab="hold" />} />
             <Route

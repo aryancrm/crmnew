@@ -304,6 +304,13 @@ export type MedicineDetail = {
   promisedOrders: number;
   /** The orders holding it, oldest first (only for the desks that see every order). */
   promisedTo: { id: number; code: string; customer: string; qty: number; status: OrderStatus; placedOn: string }[];
+  /** Pieces on quotations customers still hold or have accepted, with no sales order yet: not
+   *  held. Which quotations only for the desks that see every order. */
+  quoted?: {
+    qty: number;
+    quotations: number;
+    list: { id: number; code: string; customer: string; qty: number; validUntil: string; status: QuotationStatus }[];
+  };
   free: number;
   expired: number;
   batches: {
@@ -1222,6 +1229,8 @@ export type OrderDashboard = {
     customers: number;
     /** Sent back to the MedRep and not placed again (a MedRep: their own). */
     sentBack: number;
+    /** Quotations waiting on our side (the Quotations page's "To do" tab). */
+    quotations?: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
     /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
@@ -1331,6 +1340,9 @@ export type OrderInput = {
    *  the customer's medicines run out, with a note ("30 tablets, 1 a day"); on placing it becomes
    *  the customer's refill set by hand. Left out or null: their refill isn't touched. */
   nextRefill?: { on: string; note?: string | null } | null;
+  /** The accepted quotation this order is made from (docs/PLAN.md 38): the order is tied to it,
+   *  and their purchase order's file goes onto the order's papers. */
+  quotationId?: number | null;
 };
 
 export type OrderRelief ={ kind: "senior" | "pwd"; idNo?: string | null; name?: string | null };
@@ -1700,6 +1712,9 @@ export type OrderDetail = {
         lines: { medicine: string; need: number; have: number }[];
       }[]
     | null;
+  /** The quotation the order was made from (docs/PLAN.md 38), with whether its lines are still the
+   *  quotation's. Null for any other order. */
+  quotation?: OrderQuotation | null;
   papers: OrderPaper[];
   /** The papers this order is expected to carry, and whether each is on file. */
   paperList: {
@@ -9313,3 +9328,160 @@ export type PeopleOverview = {
   /** The last two released payrolls, newest first; net in centavos. */
   payroll: { month: string; people: number; net: number }[];
 };
+
+// A business's quotation (docs/PLAN.md 38, Aryan 7 Dec 2026): what a hospital, drugstore or
+// distributor asked for, our rates, each version kept, their answer, their purchase order, and the
+// sales order it becomes.
+export type QuotationStatus = "draft" | "sent" | "revise" | "accepted" | "ordered" | "refused" | "cancelled";
+/** How a quotation went to the customer. */
+export type QuotationVia = "email" | "viber" | "whatsapp" | "messenger" | "sms" | "printed" | "by_hand";
+export type QuotationAnswer = "accepted" | "asked" | "refused";
+
+export type QuotationLine = {
+  medicineId: number;
+  name: string;
+  qty: number;
+  priceKind: string;
+  /** The list price of one piece the day it was written, and ours (centavos, VAT inside). */
+  listPrice: number;
+  unitPrice: number;
+  reason: string | null;
+  free: boolean;
+  vat: Vat;
+};
+
+/** What the seller types: the order form's own lines, with how long the rates hold. */
+export type QuotationInput = {
+  customerId: number;
+  items: OrderItemInput[];
+  validUntil: string;
+  paymentTerm?: string | null;
+  deliveryAddress?: string | null;
+  note?: string | null;
+  /** What the customer asked for, in their words, and their own reference for it. */
+  asked?: string | null;
+  theirRef?: string | null;
+};
+
+export type QuotationRow = {
+  id: number;
+  code: string;
+  customerId: number;
+  customer: string;
+  customerKind: CustomerKind;
+  sellerId: number;
+  seller: string;
+  status: QuotationStatus;
+  /** "With the customer", "Expired", "Accepted"…: the status, in words. */
+  statusLabel: string;
+  /** Sent, no answer yet, and its last day has passed. */
+  expired: boolean;
+  version: number;
+  total: number;
+  validUntil: string;
+  /** "VancoGet 1g × 500, MeroGet 1g × 200". */
+  medicines: string;
+  /** A rate under the list price on it. */
+  belowList: boolean;
+  customerPo: string | null;
+  orderId: number | null;
+  orderCode: string | null;
+  updatedAt: string;
+  /** Whose move it is, in one line. */
+  next: string;
+};
+
+export type QuotationTab = "all" | "todo" | "draft" | "sent" | "revise" | "accepted" | "ordered" | "closed";
+
+export type QuotationList = {
+  tab: QuotationTab;
+  tabs: { key: QuotationTab; label: string; count: number }[];
+  rows: QuotationRow[];
+  can: { make: boolean };
+};
+
+export type QuotationVersion = {
+  n: number;
+  lines: QuotationLine[];
+  total: number;
+  /** What the same pieces cost at the list price. */
+  listTotal: number;
+  validUntil: string;
+  paymentTerm: string | null;
+  deliveryAddress: string | null;
+  note: string | null;
+  madeBy: string;
+  madeAt: string;
+  sentAt: string | null;
+  sentVia: QuotationVia | null;
+  sentBy: string | null;
+  answer: QuotationAnswer | null;
+  answerNote: string | null;
+  answeredAt: string | null;
+  answeredBy: string | null;
+};
+
+export type QuotationFile = {
+  id: number;
+  kind: "request" | "po";
+  name: string;
+  mime: string;
+  size: number;
+  by: string;
+  at: string;
+};
+
+export type QuotationDetail = {
+  quotation: QuotationRow & {
+    customerCode: string | null;
+    customerCity: string | null;
+    asked: string | null;
+    theirRef: string | null;
+    closedReason: string | null;
+    createdAt: string;
+  };
+  /** Every version, the newest first. */
+  versions: QuotationVersion[];
+  /** The newest version's medicines against the shelf: free to sell now, and how many short. */
+  stock: { medicineId: number; free: number; short: number }[];
+  files: QuotationFile[];
+  events: { at: string; by: string | null; message: string }[];
+  /** The sales order it became. */
+  order: { id: number; code: string; status: OrderStatus; statusLabel: string; same: boolean } | null;
+  can: {
+    edit: boolean;
+    send: boolean;
+    answer: boolean;
+    revise: boolean;
+    cancel: boolean;
+    /** Make the sales order from it. */
+    order: boolean;
+    files: boolean;
+  };
+};
+
+/** A quotation as it is printed for the customer. */
+export type QuotationDoc = {
+  quotation: {
+    id: number;
+    code: string;
+    version: number;
+    ribbon: string;
+    date: string;
+    validUntil: string;
+    customer: string;
+    billTo: string[];
+    terms: string | null;
+    theirRef: string | null;
+    salesperson: string;
+    notes: string[];
+    total: number;
+    listTotal: number;
+  };
+  company: CompanyInfo;
+  items: DocLine[];
+  tax: { vat: number; vatLines: boolean; exempt: boolean; zeroRated: boolean };
+};
+
+/** An order made from a quotation: shown on the order, with whether its lines are the same. */
+export type OrderQuotation = { id: number; code: string; version: number; same: boolean; customerPo: string | null };

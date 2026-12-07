@@ -332,3 +332,69 @@ describe("PAP's menu (Aryan, 29 Nov: PAP only brings orders by a guarantee lette
     }
   });
 });
+
+describe("Quotations in the menus (docs/PLAN.md 38)", () => {
+  const head = (role: "manager" | "team_lead", seat: Seat): Me => ({ ...medrep(seat), role, roleLabel: role }) as unknown as Me;
+  const office = (role: string): Me => ({ ...medrep({ channel: null, title: role }), role, roleLabel: role }) as unknown as Me;
+  const work = (me: Me) => spaceFor(me, "/").groups[0]?.items ?? [];
+  const links = (me: Me) => allItems(spaceFor(me, "/").groups.flatMap((group) => group.items));
+
+  it("sits right under the orders, with what waits on them, for those who sell to businesses and their leads", () => {
+    const sellers: Me[] = [
+      ...["Hospital CHC", "B2B NBD", "B2B CRR", "Government Bidding", "CLIDP", "MD Telesales Anesthesia", "Any other MedRep"].map((kind) => medrep(MEDREPS[kind] as Seat)),
+      head("team_lead", { channel: "HOSP", title: "Hospital Sales Coach" }),
+      head("manager", { channel: "HOSP", title: "Head of Hospital" }),
+      head("team_lead", { channel: "B2B", title: "B2B Sales Coach" }),
+      head("manager", { channel: "B2B", title: "Head of B2B" }),
+    ];
+    for (const me of sellers) {
+      const items = work(me);
+      const at = items.findIndex((one) => one.to === "/quotations");
+      expect(at, me.title ?? "").toBeGreaterThan(0);
+      expect(items[at], me.title ?? "").toMatchObject({ label: "Quotations", badge: "quotations" });
+      // The orders link, or the folder that holds it, is the one just above.
+      const above = items[at - 1];
+      expect(above?.to === "/orders" || above?.children?.some((one) => one.to === "/orders"), me.title ?? "").toBe(true);
+      // Once on the menu.
+      expect(links(me).filter((one) => one.to === "/quotations").length, me.title ?? "").toBe(1);
+    }
+  });
+
+  it("is not on the menus of those who sell to patients and doctors, nor the stock, money and shipping desks", () => {
+    const without: Me[] = [
+      ...["Rx CHC", "MD Telesales Oncology", "PAP MedRep", "Online B2C"].map((kind) => medrep(MEDREPS[kind] as Seat)),
+      head("manager", { channel: "RX", title: "PH Country Mentor", business: "RX" }),
+      head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }),
+      office("online"),
+      office("finance"),
+      office("dispatch"),
+      office("inventory"),
+    ];
+    for (const me of without) expect(links(me).some((one) => one.to === "/quotations"), `${me.title} ${me.role}`).toBe(false);
+  });
+
+  it("leaves the phone's bottom tabs as they were", () => {
+    const tabs = (me: Me) => {
+      const space = spaceFor(me, "/");
+      return (space.tabs ?? space.groups.flatMap((group) => group.items)).slice(0, space.cta ? 4 : 5).map((one) => one.short ?? one.label);
+    };
+    expect(tabs(medrep(MEDREPS["B2B NBD"] as Seat))).toEqual(["Home", "Prospects", "Orders", "Numbers"]);
+    expect(tabs(medrep(MEDREPS["Government Bidding"] as Seat))).toEqual(["Home", "Orders", "Collections", "Numbers"]);
+    expect(tabs(medrep(MEDREPS["MD Telesales Anesthesia"] as Seat))).toEqual(["Home", "Call", "Orders", "Customers"]);
+    for (const kind of Object.keys(MEDREPS)) expect(tabs(medrep(MEDREPS[kind] as Seat)), kind).not.toContain("Quotes");
+  });
+
+  it("Management and the CEO's Orders app read them: a link with no count", () => {
+    const management = spaceFor(office("management"), "/");
+    const lookUp = management.groups.find((group) => group.title === "Look up")?.items ?? [];
+    expect(lookUp.slice(0, 2).map((one) => [one.label, one.to])).toEqual([
+      ["All orders", "/orders"],
+      ["Quotations", "/quotations"],
+    ]);
+    expect(lookUp[1]?.badge).toBeUndefined();
+    const orders = appsFor(office("ceo")).find((one) => one.key === "orders");
+    const theirs = allItems(orders?.groups.flatMap((group) => group.items) ?? []);
+    expect(theirs.find((one) => one.to === "/quotations")).toMatchObject({ label: "Quotations" });
+    expect(theirs.find((one) => one.to === "/quotations")?.badge).toBeUndefined();
+  });
+});

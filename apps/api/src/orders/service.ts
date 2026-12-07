@@ -32,6 +32,7 @@ import { releaseOrderPoints } from "../points/service";
 import { releaseReservationOf } from "../points/website";
 import type {
   CustomerKind,
+  OrderItemInput,
   CustomerPaperKind,
   OrderAssignment,
   BoardRep,
@@ -120,6 +121,7 @@ import { duesSql, letGoOf } from "../finance/dues";
 import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
+import { quotationForOrder, quotationOfOrder, quotationsToDo, tieQuotationToOrder } from "../quotations/link";
 
 const PAGE = 25;
 const list = (values: readonly string[]): SQL =>
@@ -483,6 +485,8 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       stuck: figure?.stuck ?? 0,
       customers: unchecked[0]?.n ?? 0,
       sentBack: of("draft"),
+      // Quotations waiting on our side (docs/PLAN.md 38): the count beside the menu's link.
+      quotations: await quotationsToDo(db, me),
       requests: requests[0]?.n ?? 0,
       samplesToIssue: samples[0]?.n ?? 0,
       samplesToDecide: samples[0]?.waiting ?? 0,
@@ -2000,6 +2004,8 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       credit: (await customerCredit(db, order.customerId)).total,
     },
     warehouseFill: can.approve ? await warehouseFill(db, id) : null,
+    // The quotation it was made from, if any (docs/PLAN.md 38).
+    quotation: await quotationOfOrder(db, id),
     money,
     picks,
     can: {
@@ -2268,6 +2274,13 @@ async function checkedLines(
   }));
   return relief ? priced : withOfferLines(priced, offers);
 }
+
+/** A quotation's lines (docs/PLAN.md 38), priced by the order's own rules so a quotation and the
+ *  order made from it can never disagree: each medicine at one of its list prices, or another rate
+ *  with its reason; a running offer's free pieces by themselves. No senior / PWD relief: a
+ *  quotation is a business's. */
+export const quotedLines = (db: Runner, items: OrderItemInput[], today: string, buyer: CustomerKind) =>
+  checkedLines(db, { customerId: 0, items }, today, null, false, undefined, buyer, false);
 
 /** A price with its VAT taken out (a 12% medicine); a VAT-exempt one as it is. */
 const exVat = (price: number, vat: Vat) => (vat === "vat12" ? Math.round(price / 1.12) : price);
@@ -2551,6 +2564,8 @@ export async function placeOrder(
     patientPrices ? "patient" : customer.kind,
     patientPrices,
   );
+  // Made from an accepted quotation (docs/PLAN.md 38): checked before anything is written.
+  const quotation = input.quotationId ? await quotationForOrder(db, me, input.quotationId, customer.id) : null;
   const division = divisionPicked(input.division);
   const deliveryFee = Math.max(0, Math.round(options.deliveryFee ?? 0));
   const total = lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) + deliveryFee;
@@ -2811,6 +2826,8 @@ export async function placeOrder(
       await logEvent(tx, id, me, "note", `Delivers the award of tender ${linked.code}.`);
     }
     if (options.inside) await options.inside(tx, id);
+    // The quotation becomes "ordered" and its papers (their PO) go onto the order, in this same step.
+    if (quotation) await tieQuotationToOrder(tx, me, id, quotation);
     // On along the line, by the switch at the top of the order form.
     await routeOrder(
       tx,
