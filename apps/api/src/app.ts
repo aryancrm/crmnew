@@ -195,7 +195,7 @@ export function createApp(db: Database, options: AppOptions) {
     signedInOnly(c, async () => {
       const me = c.get("me");
       // A session opened by a central sign-in lives while its central session does (phase E).
-      if (!(await centralSessionAlive(db, me.sessionId)))
+      if (!(await centralSessionAlive(me.sessionId, me.centralSessionId)))
         throw new Refusal(401, "sign_in_again", "Your sign-in has ended. Sign in again.");
       const asked = c.req.method === "GET" ? c.req.query("unit") : undefined;
       if (asked) c.set("me", { ...c.get("me"), unit: await pickedUnit(db, c.get("me"), asked) });

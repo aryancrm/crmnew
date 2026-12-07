@@ -150,21 +150,21 @@ export const forgetCentralSessions = () => ALIVE.clear();
 
 /** A company session made by a central sign-in is alive while its central session is (kept 30 s).
  *  An unlinked session, or no answer from the control database, keeps the legacy rules. */
-export async function centralSessionAlive(db: Database, companySessionId: number | undefined): Promise<boolean> {
-  if (!companySessionId) return true;
+export async function centralSessionAlive(companySessionId: number | undefined, centralSessionId: string | null | undefined): Promise<boolean> {
+  // A legacy sign-in (no central session behind it) asks nothing more: the request stays one query.
+  if (!companySessionId || !centralSessionId) return true;
   const kept = ALIVE.get(companySessionId);
   if (kept && Date.now() - kept.at < ALIVE_MS) return kept.alive;
   let alive = true;
   try {
-    const [link] = await rows<{ central: string }>(db, sql`select central_session_id::text as central from authz.session_link where session_id = ${companySessionId}`);
     const control = controlDb();
-    if (link && control) {
+    if (control) {
       const [state] = await rows<{ ok: boolean }>(
         control,
         sql`select (s.revoked_at is null and s.absolute_expires_at > now() and s.credential_version = a.credential_version
             and a.status = 'active' and m.status = 'active') as ok
           from iam.session s join iam.account a on a.id = s.account_id join iam.company_membership m on m.id = s.active_membership_id
-          where s.id = ${link.central}::uuid`,
+          where s.id = ${centralSessionId}::uuid`,
       );
       alive = state?.ok ?? false;
     }

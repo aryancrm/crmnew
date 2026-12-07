@@ -113,6 +113,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
   const [row] = await db
     .select({
       sessionId: session.id,
+      // The central sign-in's session this one was opened by (phase E), read in the same query.
+      centralSessionId: sql<string | null>`(select l.central_session_id::text from authz.session_link l where l.session_id = ${session.id})`,
       lastSeenAt: session.lastSeenAt,
       expiresAt: session.expiresAt,
       id: person.id,
@@ -212,6 +214,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     viewedBy: row.viewerId ? { id: row.viewerId, name: row.viewerName ?? "", role: row.viewerRole ?? "" } : null,
     acting: actingOf(row),
     sessionId: row.sessionId,
+    centralSessionId: row.centralSessionId ?? null,
   };
 }
 

@@ -119,6 +119,8 @@ export type Me = {
   acting?: { since: string; endsBy: string; idleMinutes: number } | null;
   /** The session, for the activity log (the server's own; never a secret). */
   sessionId?: number;
+  /** The central sign-in's session this one was opened by (phase E); null for a legacy sign-in. */
+  centralSessionId?: string | null;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
