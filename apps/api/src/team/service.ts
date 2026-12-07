@@ -519,13 +519,13 @@ export async function teamBoard(
       // The medicines sold: what was invoiced in the days picked, by value without VAT, this CRM's
       // invoiced lines and Zoho's, as Sales vs target counts them (one number everywhere; it counted
       // the orders placed, with VAT, and left Zoho's out).
-      sql`select name, sum(qty)::float8 as qty, sum(value)::float8 as value from (
-            select medicine_label(m.name, m.strength) as name, oi.qty::numeric as qty,
+      sql`select name, min(mid)::int as id, sum(qty)::float8 as qty, sum(value)::float8 as value from (
+            select m.id as mid, medicine_label(m.name, m.strength) as name, oi.qty::numeric as qty,
               round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end) as value
             from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
             where i.status <> 'cancelled' and ${inRange(sql`i.issued_on`)} and o.seat_id in (${list})
             union all
-            select coalesce(medicine_label(m.name, m.strength), nullif(trim(l.item_name), ''), 'Not named'), coalesce(l.qty, 0), round(coalesce(l.amount, 0) * d.fx_rate)
+            select m.id, coalesce(medicine_label(m.name, m.strength), nullif(trim(l.item_name), ''), 'Not named'), coalesce(l.qty, 0), round(coalesce(l.amount, 0) * d.fx_rate)
             from book_doc d join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
               join zoho_seller zs on zs.name = coalesce(d.fields->>'Sales Person', d.fields->>'salesperson_name')
             where d.kind = 'invoice' and d.zoho_id is not null and d.status not in ('draft', 'void') and d.voided_at is null

@@ -2382,7 +2382,8 @@ export type CompanyGlance = {
    *  (29 Nov: they were counted in without being on the list). */
   enquiries: { bySource: { source: string; count: number }[]; all: number; waiting: number; ordered: number; month: number; pap?: number };
   orders: { status: string; count: number }[];
-  stock: { name: string; value: number; pieces: number }[];
+  /** Every warehouse holding stock, the most first; `id` so its line opens that warehouse's stock. */
+  stock: { id?: number; name: string; value: number; pieces: number }[];
   kinds: { kind: string; count: number }[];
   /** Who came in today and when (Aryan, 19 Nov: "who came late, who came early, in colour"). */
   attendance: {
@@ -4334,7 +4335,8 @@ export type TeamBoard = {
   stagesNow: TeamSeatCard["stages"];
   /** Each day picked: sold (invoiced), placed (value) and collected. */
   daily: { day: string; sold: number; placed: number; collected: number }[];
-  topMedicines: { name: string; qty: number; value: number }[];
+  /** `id`: the medicine's own page, when the line is tied to one (a Zoho line may not be). */
+  topMedicines: { id?: number | null; name: string; qty: number; value: number }[];
   byKind: { kind: CustomerKind; customers: number; orders: number; value: number }[];
   /** How long orders stood at each step, for those that left it in the days picked: each order's
    *  passes added up, in working minutes (the road's on the clock), averaged over the orders, as

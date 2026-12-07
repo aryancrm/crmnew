@@ -85,10 +85,14 @@ const SOURCES: Source[] = [
     rows: "Orders",
     roles: BUILDER_ROLES,
     from: `sales_order o join customer c on c.id = o.customer_id left join person rep on rep.id = o.medrep_id
-      left join channel ch on ch.id = o.channel_id left join customer doc on doc.id = o.doctor_id left join warehouse w on w.id = o.warehouse_id`,
+      left join channel ch on ch.id = o.channel_id left join customer doc on doc.id = o.doctor_id left join warehouse w on w.id = o.warehouse_id
+      left join seat st on st.id = o.seat_id`,
     fields: [
       { key: "code", label: "Order no.", kind: "text", expr: "o.code", group: "Order" },
       { key: "ordered", label: "Ordered on", kind: "date", expr: MANILA("o.created_at"), group: "Order" },
+      // The day the teams' pages count an order on (sent in; a draft's day until then), so a seat's
+      // "orders placed" on Home and My team opens exactly these rows.
+      { key: "placed", label: "Placed on", kind: "date", expr: MANILA("coalesce(o.submitted_at, o.created_at)"), group: "Order" },
       { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order" },
       { key: "total", label: "Order total (with VAT)", kind: "money", expr: "o.total::bigint", sum: true, group: "Order" },
       { key: "items", label: "Medicines on it", kind: "number", expr: "(select count(*) from order_item x where x.order_id = o.id)::int", sum: true, group: "Order" },
@@ -103,11 +107,25 @@ const SOURCES: Source[] = [
       ...CUSTOMER,
       { key: "doctor", label: "Doctor on the order", kind: "text", expr: "coalesce(doc.name, '—')", id: "doc.id", link: "'/customers/' || doc.id", group: "Customer" },
       SELLER,
+      // The seat the order counts for (its HQ's holder, whoever took it): the chain on Home reads by it.
+      // Said with who holds it today, so two seats of one title read apart ("Hospital CHC · Ryan Aninon").
+      {
+        key: "seat",
+        label: "Seat it counts for",
+        kind: "text",
+        expr: `coalesce(st.title, '—') || coalesce(' · ' || (select q.name from seat_holder x join person q on q.id = x.person_id
+          where x.seat_id = st.id and x.kind = 'holder' and x.starts_on <= (now() at time zone 'Asia/Manila')::date
+            and (x.ends_on is null or x.ends_on >= (now() at time zone 'Asia/Manila')::date) order by x.starts_on desc limit 1), '')`,
+        id: "st.id",
+        link: "'/my-team/seat/' || st.id",
+        linkRoles: TOP_ROLES,
+        group: "Seller",
+      },
       { key: "division", label: "Division", kind: "choice", expr: "coalesce(nullif(o.division, ''), '—')", group: "Seller" },
       { key: "channel", label: "Channel", kind: "choice", expr: "coalesce(ch.name, '—')", group: "Seller" },
       { key: "headquarter", label: "Headquarter", kind: "text", expr: "coalesce(nullif(o.headquarter, ''), '—')", group: "Seller" },
     ],
-    dates: ["ordered", "approved", "delivered"],
+    dates: ["ordered", "placed", "approved", "delivered"],
     link: "'/orders/' || o.id",
     columns: ["code", "ordered", "customer", "seller", "status", "total"],
     sort: { key: "ordered", dir: "desc" },

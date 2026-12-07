@@ -1,11 +1,13 @@
 // The Reports page (docs/PLAN.md 39, Aryan, 7 Dec: "the reports are not easy to reach, I can't
-// tell what is where"): every report this person opens, in one list. A search over all of them,
-// the starred ones first, the reports kept from the report maker, then each group. One press
-// opens a report; the star keeps it at the top.
+// tell what is where"): every report this person opens, in one place, with a search over all of
+// them. Four ways to look, each said in plain words (PLAN 40, 7 Dec, later: "All, Starred, Kept
+// reports: what is written here? Javed's business, Vanessa's, it isn't clear"): by business (the
+// CEO: each business and its teams in their chain, and its reports), by subject (sales, customers,
+// money…), my favourites (the starred ones), and the reports made with Create a report.
 
 import type { ReportCatalog, SavedReport } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FilePlus2, Star } from "lucide-react";
+import { BookOpen, Building2, ChevronRight, FilePlus2, FileText, Star } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -15,6 +17,7 @@ import { SearchBox } from "../buying/shared";
 import { EmptyState } from "../no-results";
 import { CARD, count, dayLabel, PageHead, Tabs } from "../ui";
 import { BOOKS_GROUP, MAKER_ROLES, pagesFor, readyFor, REPORT_GROUPS, type ReportEntry, searchWords } from "./report-list";
+import { ReportsByBusiness } from "./reports-by-business";
 
 type Row = ReportEntry & { tag?: string };
 
@@ -28,13 +31,18 @@ export function Reports() {
   const maker = MAKER_ROLES.includes(role);
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
-  const tab = params.get("show") ?? "all";
+  // By business is the CEO's: the tree's teams, each with its own pages. It is where he starts.
+  const byBusiness = role === "ceo";
+  const home = byBusiness ? "business" : "all";
+  const asked = params.get("show") ?? home;
+  const tab = asked === "business" && !byBusiness ? home : asked;
   const set = (key: string, value: string) =>
     setParams(
       (now) => {
         const next = new URLSearchParams(now);
-        if (value && value !== "all") next.set(key, value);
+        if (value && !(key === "show" && value === home)) next.set(key, value);
         else next.delete(key);
+        if (key === "show") next.delete("unit");
         return next;
       },
       { replace: true },
@@ -75,28 +83,36 @@ export function Reports() {
   };
   const groups = REPORT_GROUPS.map((group) => ({ group, rows: all.filter((row) => row.group === group) })).filter((one) => one.rows.length);
   const starredRows = [...kept, ...all].filter((row) => starred.has(row.key));
-  const tabs = [
-    { key: "all", label: "All", count: all.length + kept.length },
-    ...(maker ? [{ key: "starred", label: "Starred", count: starredRows.length }, { key: "kept", label: "Kept reports", count: kept.length }] : []),
-    ...groups.map((one) => ({ key: one.group, label: one.group, count: one.rows.length })),
+  // The four ways to look, each with what it is in a few words.
+  const subject = tab === "all" || groups.some((one) => one.group === tab);
+  const ways = [
+    ...(byBusiness ? [{ key: "business", label: "By business", about: "Each business and its teams, with its reports", icon: Building2, on: tab === "business" }] : []),
+    { key: "all", label: "By subject", about: `Sales, customers, money, stock: all ${count(all.length)}`, icon: BookOpen, on: subject },
+    ...(maker
+      ? [
+          { key: "starred", label: "My favourites", about: starredRows.length ? `The ${count(starredRows.length)} you starred` : "Press a report's star to keep it here", icon: Star, on: tab === "starred" },
+          { key: "kept", label: "Reports I made", about: kept.length ? `${count(kept.length)} made with Create a report` : "Made with Create a report, yours or shared with you", icon: FileText, on: tab === "kept" },
+        ]
+      : []),
   ];
+  const subjects = [{ key: "all", label: "All subjects", count: all.length }, ...groups.map((one) => ({ key: one.group, label: one.group, count: one.rows.length }))];
   const shown: { title: string; rows: Row[]; empty?: string }[] =
     tab === "starred"
-      ? [{ title: "Starred", rows: starredRows, empty: "No star yet. Press the star beside a report and it stays at the top." }]
+      ? [{ title: "My favourites", rows: starredRows, empty: "No favourite yet. Press the star beside any report and it is kept here." }]
       : tab === "kept"
-        ? [{ title: "Kept reports", rows: kept, empty: "No report kept yet. Create one, press Save, and it is listed here." }]
-        : tab !== "all"
+        ? [{ title: "Reports I made", rows: kept, empty: "No report made yet. Press Create a report, pick what you want, press Save, and it is listed here." }]
+        : tab !== "all" && tab !== "business"
           ? groups.filter((one) => one.group === tab).map((one) => ({ title: one.group, rows: one.rows }))
-          : [
-              ...(starredRows.length ? [{ title: "Starred", rows: starredRows }] : []),
-              ...(kept.length ? [{ title: "Kept reports", rows: kept }] : []),
-              ...groups.map((one) => ({ title: one.group, rows: one.rows })),
-            ];
+          : // By subject; a search looks through the reports made here too.
+            [...(text && kept.length ? [{ title: "Reports I made", rows: kept }] : []), ...groups.map((one) => ({ title: one.group, rows: one.rows }))];
   // How near a report's name is to what was typed: every word in the name first, the shorter name before the longer.
   const near = (row: Row) => (needed.every((word) => row.name.toLowerCase().includes(word.replace(/s$/, ""))) ? 0 : 1000) + row.name.length;
   const sifted = shown.map((one) => ({ ...one, rows: one.rows.filter(passes) })).filter((one) => one.rows.length || (!text && one.empty));
   const hits = [...new Map(sifted.flatMap((one) => one.rows).map((row) => [row.key, row])).values()].sort((a, b) => near(a) - near(b));
-  const found = text && tab === "all" ? (hits.length ? [{ title: "Found", rows: hits }] : []) : sifted;
+  // A search looks through every report, whichever way of looking is open.
+  const everywhere = tab === "all" || tab === "business";
+  const found = text && everywhere ? (hits.length ? [{ title: "Found", rows: hits }] : []) : sifted;
+  const business = tab === "business" && !text;
   const star = async (key: string) => {
     await api("/api/report-maker/stars", { body: { key, on: !starred.has(key) } });
     await client.invalidateQueries({ queryKey: ["report-maker", "stars"] });
@@ -107,7 +123,7 @@ export function Reports() {
       <PageHead
         // The menu's own words, so the line above the title doesn't say it a second time.
         title="All reports"
-        sub={`${count(all.length + kept.length)} reports, all here. Press one to open it; in a report, press a row to open what is behind it.`}
+        sub={`${count(all.length + kept.length)} reports, all here. Pick a business or a subject, or search. In a report, press a row to open what is behind it.`}
         actions={
           maker && (
             <Link to="/reports/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-[14px] font-semibold text-white hover:bg-brand-dark">
@@ -119,14 +135,37 @@ export function Reports() {
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={q} onChange={(value) => set("q", value)} placeholder="Search every report: sales by customer, VAT, stock, visits…" />
       </div>
-      <Tabs tabs={tabs} value={tabs.some((one) => one.key === tab) ? tab : "all"} onChange={(key) => set("show", key)} wrap />
-      {found.length === 0 &&
+      {ways.length > 1 && (
+        <div role="tablist" aria-label="How to look at the reports" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {ways.map((way) => (
+            <button
+              key={way.key}
+              type="button"
+              role="tab"
+              aria-selected={way.on}
+              onClick={() => set("show", way.key)}
+              className={`flex items-start gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors ${way.on ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:border-emerald-300"}`}
+            >
+              <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${way.on ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}`}>
+                <way.icon size={17} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14px] font-semibold text-slate-900">{way.label}</span>
+                <span className="block text-[12px] leading-snug text-slate-500">{way.about}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {subject && !text && <Tabs tabs={subjects} value={subjects.some((one) => one.key === tab) ? tab : "all"} onChange={(key) => set("show", key)} wrap />}
+      {business && <ReportsByBusiness role={role} />}
+      {!business && found.length === 0 &&
         (text ? (
           <EmptyState title={`No report is named like “${q}”.`}>{maker ? "Create it: pick what to report on, the days, the columns and the filters." : "Try another word."}</EmptyState>
         ) : (
           <EmptyState title="No report here for your desk.">Your own figures are on your Home and in your menu.</EmptyState>
         ))}
-      {found.map((part) => (
+      {(business ? [] : found).map((part) => (
         <section key={part.title}>
           <h2 className="mb-1.5 flex items-baseline gap-2 px-1 text-[13px] font-semibold text-slate-900">
             {part.title} <span className="text-[12px] font-normal text-slate-500">{part.rows.length}</span>
@@ -155,7 +194,7 @@ export function Reports() {
                       <span className="block truncate text-[12.5px] text-slate-500">{row.about}</span>
                     </span>
                     {row.tag && <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] text-slate-600 sm:block">{row.tag}</span>}
-                    {tab === "all" && (part.title === "Starred" || part.title === "Found") && row.group !== part.title && <span className="hidden shrink-0 text-[12px] text-slate-400 md:block">{row.group}</span>}
+                    {(part.title === "My favourites" || part.title === "Found") && row.group !== part.title && <span className="hidden shrink-0 text-[12px] text-slate-400 md:block">{row.group === "Kept reports" ? "Reports I made" : row.group}</span>}
                     <ChevronRight size={17} className="shrink-0 text-slate-300" aria-hidden="true" />
                   </Link>
                 </li>

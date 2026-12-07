@@ -114,11 +114,13 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
       db,
       sql`select status, count(*)::int as count from sales_order where status <> 'draft' and (created_at at time zone 'Asia/Manila')::date >= ${first}::date group by 1 order by 2 desc`,
     ),
-    rows<{ name: string; value: number; pieces: number }>(
+    // Every warehouse holding stock, the most first, with its id so its line opens its own stock
+    // (7 Dec: "which stock is where"; it was the six biggest, by name only).
+    rows<{ id: number; name: string; value: number; pieces: number }>(
       db,
-      sql`select w.name, coalesce(sum(st.qty * coalesce(b.unit_cost, 0)), 0)::float8 as value, coalesce(sum(st.qty), 0)::int as pieces
+      sql`select w.id, w.name, coalesce(sum(st.qty * coalesce(b.unit_cost, 0)), 0)::float8 as value, coalesce(sum(st.qty), 0)::int as pieces
         from warehouse w join stock st on st.warehouse_id = w.id join batch b on b.id = st.batch_id
-        where w.active and st.qty > 0 group by w.name order by 2 desc limit 6`,
+        where w.active and st.qty > 0 group by w.id, w.name order by 3 desc`,
     ),
     rows<{ kind: string; count: number }>(
       db,

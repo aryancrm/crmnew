@@ -117,10 +117,12 @@ function Stack({ rows }: { rows: { label: string; value: number; to?: string | n
   );
 }
 
-/** The business part (sales, money, orders, medicines, customers) or the people part (headcount,
- *  who's in today, people by department): the CEO's Home shows the business first and the people
- *  at its foot (Aryan, 19 Nov). */
-export function CompanyGlance({ part = "business" }: { part?: "business" | "people" }) {
+/** The trends part (the month day by day, the channels against their targets, the Online desk's
+ *  enquiries, the customers by kind) or the people part (headcount, who's in today, people by
+ *  department): the CEO's Home shows the business first and the people at its foot (Aryan, 19 Nov).
+ *  Since 7 Dec the top sellers, customers and medicines, the orders by step and the stock by
+ *  warehouse are Home's own parts higher up (company/chain.tsx), each figure once. */
+export function CompanyGlance({ part = "trends" }: { part?: "trends" | "people" }) {
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
   const role = useMe().data?.role ?? "";
@@ -133,7 +135,6 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
   const byDay = new Map(data.days.map((one) => [one.day, one.amount]));
   const dayTop = Math.max(1, ...data.days.map((one) => one.amount));
   const monthSold = data.days.reduce((sum, one) => sum + one.amount, 0);
-  const stockValue = data.stock.reduce((sum, one) => sum + one.value, 0);
   if (part === "people")
     return (
       <section aria-labelledby="company-people" className="space-y-3">
@@ -162,34 +163,14 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
       </section>
     );
   return (
-    <section aria-labelledby="company-glance" className="space-y-3">
-      <h2 id="company-glance" className="text-base font-semibold tracking-tight text-slate-900">
-        The company at a glance
-      </h2>
-
-      {/* Big numbers, each its colour. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[
-          ["Sold this month", shortPeso(monthSold), `${counted(data.days.length, "day")} with sales`, "#f59e0b", "/sales-performance"],
-          // The Online desk's enquiries, the ones its list shows (all of them, this month's); PAP's
-          // cases apart, with their own list below (29 Nov: "16" opened a list of 9).
-          [
-            "Enquiries this month",
-            data.enquiries.month.toLocaleString("en-PH"),
-            `${data.enquiries.waiting} waiting for a reply${data.enquiries.pap ? ` · ${counted(data.enquiries.pap, "PAP case")} apart` : ""}`,
-            "#e11d48",
-            `/leads?queue=all&month=${data.today.slice(0, 7)}`,
-          ],
-          ["Stock value", shortPeso(stockValue), counted(data.stock.length, "warehouse"), "#7c3aed", "/inventory/overview"],
-          ["Customers", data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH"), counted(data.kinds.length, "kind"), "#0d9488", "/customers"],
-        ].map(([label, value, sub, colour, to]) => (
-          <Link key={label} to={to as string} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300">
-            <span className="absolute inset-x-0 top-0 h-1" style={{ background: colour }} />
-            <div className="text-[11.5px] font-medium text-slate-500">{label}</div>
-            <div className="mt-1 text-xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</div>
-            <div className="text-[11px] text-slate-400">{sub}</div>
-          </Link>
-        ))}
+    <section aria-labelledby="company-glance" id="trends" className="scroll-mt-28 space-y-3">
+      <div>
+        <h2 id="company-glance" className="text-[17px] font-semibold tracking-tight text-slate-900">
+          The month day by day, channels and enquiries
+        </h2>
+        <p className="text-[12.5px] text-slate-500">
+          {shortPeso(monthSold)} sold this month on {counted(data.days.length, "day")} · {data.enquiries.month.toLocaleString("en-PH")} online enquiries, {data.enquiries.waiting} waiting for a reply
+        </p>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
@@ -221,10 +202,17 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           </div>
         </div>
         <div className={CARD}>
-          <Head title="Top medicines this month" to="/medicines" />
-          {/* Not the heads' "Medicines sold" (what was invoiced, without VAT): said so (29 Nov). */}
-          <p className="-mt-2 mb-3 text-[11px] text-slate-400">What was ordered this month, with VAT</p>
-          <Bars rows={data.medicines.map((one) => ({ key: one.id, label: one.name, value: one.amount, to: `/medicines/${one.id}` }))} money />
+          <Head title="Online enquiries this month" to={`/leads?queue=all&month=${data.today.slice(0, 7)}`} sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
+          <Stack rows={data.enquiries.bySource.map((one) => ({ label: SOURCE[one.source] ?? one.source, value: one.count }))} />
+          <p className="mt-3 text-[12px] text-slate-500">
+            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} of this month's became orders
+          </p>
+          {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
+          {data.enquiries.pap ? (
+            <Link to={`/pap?queue=all&only=apart&month=${data.today.slice(0, 7)}`} className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
+              + {counted(data.enquiries.pap, "PAP case")} this month →
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -256,45 +244,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           </ul>
         </div>
         <div className={CARD}>
-          <Head title="Orders this month, by step" to="/orders" sub="All orders" />
-          <Stack
-            rows={data.orders.map((one) => ({
-              label: STEP[one.status] ?? one.status,
-              value: one.count,
-              to: top ? reportHref({ source: "orders", range: "month", dateField: "ordered", filters: [{ field: "status", op: "in", value: [one.status] }] }, `Orders this month: ${STEP[one.status] ?? one.status}`) : null,
-            }))}
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <div className={CARD}>
-          <Head title="Top sellers this month" to="/sales-performance" />
-          <Bars rows={data.sellers.map((one) => ({ key: one.id ?? 0, label: one.name, value: one.amount, to: top && one.id ? `/custom-report?person=${one.id}` : null }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Top customers this month" to="/key-reports/customers" />
-          <Bars rows={data.customers.map((one) => ({ key: one.id, label: one.name, value: one.amount, to: `/customers/${one.id}` }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Online enquiries this month" to="/leads?queue=all" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
-          <Stack rows={data.enquiries.bySource.map((one) => ({ label: SOURCE[one.source] ?? one.source, value: one.count }))} />
-          <p className="mt-3 text-[12px] text-slate-500">
-            {data.enquiries.waiting} waiting for a reply · {data.enquiries.ordered} of this month's became orders
-          </p>
-          {/* PAP's guarantee-letter and referral cases are PAP's desk, apart (29 Nov). */}
-          {data.enquiries.pap ? (
-            <Link to={`/pap?queue=all&only=apart&month=${data.today.slice(0, 7)}`} className="mt-1 inline-block text-[12px] font-semibold text-brand hover:underline">
-              + {counted(data.enquiries.pap, "PAP case")} this month →
-            </Link>
-          ) : null}
-        </div>
-        <div className={CARD}>
-          <Head title="Stock by warehouse" to="/inventory" sub="Stock" />
-          <Bars rows={data.stock.map((one) => ({ label: one.name, value: one.value, extra: `${one.pieces.toLocaleString("en-PH")} pcs` }))} money />
-        </div>
-        <div className={CARD}>
-          <Head title="Customers by kind" to="/customers" />
+          <Head title="Customers by kind" to="/customers" sub={`${data.kinds.reduce((sum, one) => sum + one.count, 0).toLocaleString("en-PH")} in all`} />
           <Stack
             rows={data.kinds.map((one) => ({
               label: KIND[one.kind] ?? one.kind,

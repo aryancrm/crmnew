@@ -12,7 +12,7 @@ import { seedFixture } from "../inventory/fixture";
 import { todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
 import { ticked } from "../testing/approve";
-import type { Catalogue, CompanyGlance, Insight, OrderDetail, ReportAsk, ReportCatalog, ReportResult, SavedReport } from "../types";
+import type { Catalogue, CompanyGlance, Insight, OrderDetail, ReportAsk, ReportCatalog, ReportResult, SavedReport, TeamBoard } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -315,5 +315,65 @@ describe("the reports there were: a row carries the record it opens", () => {
     expect(channels.rows.some((row) => /^\/my-team\?unit=\d+$/.test(String(row._link)))).toBe(true);
     const forManagement = await read<Insight>("sarla", "/api/books/insights/channels");
     expect(forManagement.rows.every((row) => row._link === null)).toBe(true);
+  });
+});
+
+describe("the CEO Home's chain (PLAN 40): a number is the list it opens", () => {
+  const from = `${today.slice(0, 7)}-01`;
+  const placedBy = (seatId: number): ReportAsk => ({
+    source: "orders",
+    range: "custom",
+    from,
+    to: today,
+    dateField: "placed",
+    filters: [
+      { field: "status", op: "not_in", value: ["draft", "cancelled"] },
+      { field: "seat", op: "id", value: String(seatId) },
+    ],
+  });
+
+  it("each seat's orders placed and their value are the orders its line opens, and the seats add up to the company", async () => {
+    const board = await read<TeamBoard>("naresh", `/api/team/board?from=${from}&to=${today}`);
+    expect(board.totals.placed).toBeGreaterThanOrEqual(3);
+    const selling = board.seats.filter((seat) => seat.placed > 0);
+    let all = 0;
+    for (const seat of selling) {
+      const list = await run("naresh", placedBy(seat.seatId));
+      expect(list.count, seat.title).toBe(seat.placed);
+      expect(list.totals.total, seat.title).toBe(seat.placedValue);
+      all += list.count;
+      // Opened by customer, as a MedRep's line shows it: the customers' orders add up to the seat's.
+      const byCustomer = await run("naresh", { ...placedBy(seat.seatId), groupBy: ["customer", "city"], columns: ["total"] });
+      expect(byCustomer.totals.n).toBe(seat.placed);
+      expect(byCustomer.rows.reduce((sum, row) => sum + Number(row.n), 0)).toBe(seat.placed);
+      expect(byCustomer.rows.every((row) => /^\/customers\/\d+$/.test(String(row._links?.g0)))).toBe(true);
+    }
+    expect(all).toBe(board.totals.placed);
+    expect(board.seats.reduce((sum, seat) => sum + seat.placed, 0)).toBe(board.totals.placed);
+  });
+
+  it("the kinds of customer add up to the orders placed, and each kind opens its own orders", async () => {
+    const board = await read<TeamBoard>("naresh", `/api/team/board?from=${from}&to=${today}`);
+    expect(board.byKind.reduce((sum, kind) => sum + kind.orders, 0)).toBe(board.totals.placed);
+    for (const kind of board.byKind.filter((one) => one.orders > 0)) {
+      const { filters = [] } = placedBy(0);
+      const list = await run("naresh", { ...placedBy(0), filters: [filters[0] as NonNullable<ReportAsk["filters"]>[number], { field: "kind", op: "in", value: [kind.kind] }] });
+      expect(list.count, kind.kind).toBe(kind.orders);
+      expect(list.totals.total, kind.kind).toBe(kind.value);
+    }
+  });
+
+  it("a seat is said with who holds it, and the board's top medicines and the warehouses carry what they open", async () => {
+    const bySeat = await run("naresh", { source: "orders", range: "month", dateField: "placed", groupBy: ["seat"], columns: ["total"] });
+    expect(bySeat.rows.length).toBeGreaterThan(0);
+    expect(bySeat.rows.every((row) => String(row.g0).includes(" · ") || row.g0 === "—")).toBe(true);
+    const board = await read<TeamBoard>("naresh", `/api/team/board?from=${from}&to=${today}`);
+    expect(board.topMedicines.find((one) => one.id === medicine.id)).toBeTruthy();
+    const home = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(home.stock.length).toBeGreaterThan(0);
+    expect(home.stock.every((one) => Number(one.id) > 0)).toBe(true);
+    // The most stock first, each warehouse once.
+    expect(home.stock.map((one) => one.value)).toEqual([...home.stock.map((one) => one.value)].sort((a, b) => b - a));
+    expect(new Set(home.stock.map((one) => one.id)).size).toBe(home.stock.length);
   });
 });
