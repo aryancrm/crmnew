@@ -102,6 +102,7 @@ import {
   movePerson,
   personBack,
   setLogin,
+  giveLogin,
   updateRecord,
 } from "./people";
 
@@ -637,6 +638,10 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       z.object({ email: words(200), password: z.string().max(200).nullish() }),
     );
     return c.json(await setLogin(db, c.get("me"), idParam(c), input));
+  });
+  app.post("/api/hr/people/:id/login/give", async (c) => {
+    const input = await readBody(c, z.object({ toPersonId: z.number().int().positive({ error: "Pick who gets it." }) }));
+    return c.json(await giveLogin(db, c.get("me"), idParam(c), input.toPersonId));
   });
   app.post("/api/hr/people/:id/back", async (c) => {
     await personBack(db, c.get("me"), idParam(c));

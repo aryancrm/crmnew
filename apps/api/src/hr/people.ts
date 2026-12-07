@@ -404,8 +404,10 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     career,
     can: {
       edit: works,
-      // Logins and passwords are the Admin's (its Accounts page), not HR's (docs/PLAN.md 34).
-      login: false,
+      // Logins (7 Dec: on this page, not hidden away): whoever holds "Change logins", HR and the
+      // Admin by default; a one-time password, the Admin.
+      login: one.active && me.id !== one.personId && mayChangeLogins(me),
+      password: one.active && me.id !== one.personId && mayGivePassword(me),
       leave: works && one.active && me.id !== one.personId && one.role !== "ceo",
       // Marked as left by mistake, or back after leaving (the hub couldn't reactivate anyone).
       back: works && !one.active,
@@ -619,6 +621,67 @@ export async function addJoiner(
   });
 }
 
+/** Who changes a person's login email and hands it to someone else (7 Dec, the developer: "HR by
+ *  default"; the Admin too). A one-time password stays the Admin's ("Give a new password"). */
+export const LOGIN_ROLES: Role[] = ["admin", "hr"];
+
+/** Whether this person may give a one-time password (the Admin's): a yes or no. */
+function mayGivePassword(me: Me): boolean {
+  try {
+    allow(me, ACCOUNT_ROLES, "give a new password");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this person may change logins: a yes or no. */
+function mayChangeLogins(me: Me): boolean {
+  try {
+    allow(me, LOGIN_ROLES, "change logins");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A login ID handed to someone else (7 Dec, "ilagay sa ibang tao"): the email moves from one working
+ *  person to another. The giver is signed out and keeps no email login (their seat's login ID, if
+ *  they have one, still works) until one is given; the taker's old email is let go. */
+export async function giveLogin(db: Database, me: Me, fromId: number, toId: number): Promise<{ loginEmail: string; to: string }> {
+  allow(me, LOGIN_ROLES, "change logins");
+  if (fromId === toId) throw new Refusal(400, "invalid", "Pick someone else.", "toPersonId");
+  if (fromId === me.id || toId === me.id) throw new Refusal(400, "invalid", "Change your own from your profile.", "toPersonId");
+  return change(db, async (tx, today) => {
+    const both = await rows<{ id: number; name: string; email: string | null }>(
+      tx,
+      sql`select id::int as id, name, lower(email) as email from person where id in (${fromId}, ${toId}) and active order by id for update`,
+    );
+    const from = both.find((one) => one.id === fromId);
+    const to = both.find((one) => one.id === toId);
+    if (!from) throw new Refusal(404, "not_found", "That person isn't working here any more.");
+    if (!to) throw new Refusal(404, "not_found", "Pick someone who works here.", "toPersonId");
+    if (!from.email) throw new Refusal(409, "invalid", `${from.name} has no login email to give.`);
+    await tx.execute(sql`update person set email = null where id = ${fromId}`);
+    const [seat] = await rows<{ id: number }>(
+      tx,
+      sql`select h.seat_id::int as id from seat_holder h where h.person_id = ${toId} and h.kind = 'holder'
+        and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1`,
+    );
+    const email = await checkLoginEmail(tx, from.email, toId, seat?.id ?? null);
+    await tx.execute(sql`update person set email = ${email} where id = ${toId}`);
+    // The giver signs in with it no more: their open sessions end.
+    await tx.execute(sql`delete from session where person_id = ${fromId} and viewed_by is null`);
+    await hrEvent(tx, fromId, me.id, "login", `Login email given to ${to.name}`, [
+      { field: "loginEmail", label: "Login email", from: from.email, to: null, hidden: false },
+    ]);
+    await hrEvent(tx, toId, me.id, "login", `Login email taken over from ${from.name}`, [
+      { field: "loginEmail", label: "Login email", from: to.email, to: email, hidden: false },
+    ]);
+    return { loginEmail: email, to: to.name };
+  });
+}
+
 /** HR changes the email a person signs in with or gives them a new password (typed by HR). Their
  *  open sessions end when the password changes. */
 export async function setLogin(
@@ -627,12 +690,13 @@ export async function setLogin(
   personId: number,
   input: HrLoginInput,
 ): Promise<{ loginEmail: string | null }> {
-  allow(me, ACCOUNT_ROLES, "change logins");
+  allow(me, LOGIN_ROLES, "change logins");
   const changeEmail = input.email !== undefined && input.email !== null;
   const changePassword =
     input.password !== undefined && input.password !== null && input.password !== "";
   if (!changeEmail && !changePassword)
     throw new Refusal(400, "invalid", "Type the new email or the new password.");
+  if (changePassword) allow(me, ACCOUNT_ROLES, "give a new password");
   const password = changePassword ? checkPassword(input.password) : null;
   const hash = password ? await hashPassword(password) : null;
   return change(db, async (tx, today) => {
