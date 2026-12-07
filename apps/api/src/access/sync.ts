@@ -26,6 +26,14 @@ export async function syncAuthz(db: Database): Promise<{ changed: boolean }> {
         one.retired,
       ]),
     );
+    // A permission gone from the code is retired first, and gives up its action name, so a renamed
+    // permission (same action, new code) can take it (7 Dec 2026: hr.logins.update -> hr.logins.change).
+    const inCode = new Set(ACCESS_ACTIONS.map((one) => one.code));
+    const gone = [...known.keys()].filter((code) => !inCode.has(code) && !known.get(code));
+    for (const code of gone) await tx.execute(sql`update authz.permission set retired_at = now() where code = ${code}`);
+    const outOfCode = [...known.keys()].filter((code) => !inCode.has(code));
+    for (const code of outOfCode)
+      await tx.execute(sql`update authz.permission set action_key = ${`retired:${code}`} where code = ${code} and action_key <> ${`retired:${code}`}`);
     const fresh: string[] = [];
     for (const action of ACCESS_ACTIONS) {
       const had = known.has(action.code);
@@ -38,9 +46,6 @@ export async function syncAuthz(db: Database): Promise<{ changed: boolean }> {
       if (!had) fresh.push(action.code);
       if (known.get(action.code)) changed = true;
     }
-    const inCode = new Set(ACCESS_ACTIONS.map((one) => one.code));
-    const gone = [...known.keys()].filter((code) => !inCode.has(code) && !known.get(code));
-    for (const code of gone) await tx.execute(sql`update authz.permission set retired_at = now() where code = ${code}`);
     if (gone.length || fresh.length) changed = true;
 
     // Each system role's own set; a new set gets every default, an old one only the new permissions.

@@ -76,6 +76,25 @@ describe("the permissions", () => {
     expect(await syncAuthz(db)).toEqual({ changed: false });
     expect(await one<{ version: number }>(sql`select version::int as version from authz.state`)).toEqual(before);
   });
+
+  it("a permission renamed in the code (same action) is retired and the new one takes its action", async () => {
+    // As live had it before 7 Dec: the change-logins action under its old code.
+    await db.execute(sql`delete from authz.permission_set_item where permission = 'hr.logins.change'`);
+    await db.execute(sql`update authz.permission set code = 'hr.logins.update' where code = 'hr.logins.change'`);
+    expect(await syncAuthz(db)).toEqual({ changed: true });
+    expect(await one(sql`select action_key, retired_at is not null as retired from authz.permission where code = 'hr.logins.update'`)).toEqual({
+      action_key: "retired:hr.logins.update",
+      retired: true,
+    });
+    expect(await one(sql`select action_key, retired_at is null as live from authz.permission where code = 'hr.logins.change'`)).toEqual({
+      action_key: "change-logins",
+      live: true,
+    });
+    await loadAccessRules(db, true);
+    const roles = ACCESS_ACTIONS.find((action) => action.code === "hr.logins.change")?.roles ?? [];
+    for (const role of ROLES) expect(holdersOf("hr.logins.change").has(role), role).toBe(roles.includes(role));
+    expect(await syncAuthz(db)).toEqual({ changed: false });
+  });
 });
 
 describe("roles given on top of the seat's", () => {
