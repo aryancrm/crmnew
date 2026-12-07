@@ -61,10 +61,19 @@ beforeAll(async () => {
   }
 });
 
+/** A custom role that may check the data. (The CEO's and the Admin's own roles are never given on
+ *  top of a seat nor copied, 7 Dec, so the tests hand out one made for the purpose.) */
+const checkerRole = async (label: string) => {
+  const { code } = (await (await ok(call("admin", "/api/access/roles", { label }))).json()) as { code: string };
+  const own = (await read<AccessRoles>("admin", "/api/access/roles")).sets.find((one) => one.ownRole === code);
+  await ok(call("admin", `/api/access/sets/${own?.id}`, { grant: ["audit.data.check"] }));
+  return code;
+};
+
 describe("a role", () => {
   it("in use: shows who depends on it, then moves them to another role and retires; Restore brings it back", async () => {
-    const trial = ((await (await ok(call("admin", "/api/access/roles", { label: "Trial checker", copyRole: "ceo" }))).json()) as { code: string }).code;
-    const keeper = ((await (await ok(call("admin", "/api/access/roles", { label: "Checker", copyRole: "ceo" }))).json()) as { code: string }).code;
+    const trial = await checkerRole("Trial checker");
+    const keeper = await checkerRole("Checker");
     await ok(call("admin", `/api/access/people/${ids.helen}/roles`, { role: trial, reason: "Trying it out" }));
     const group = ((await (await ok(call("admin", "/api/access/groups", { label: "Trial group" }))).json()) as { id: number }).id;
     await ok(call("admin", `/api/access/groups/${group}/roles`, { role: trial, reason: "Trying it out" }));
@@ -104,7 +113,7 @@ describe("a role", () => {
   });
 
   it("ending the grants instead: they keep only their seat's role", async () => {
-    const code = ((await (await ok(call("admin", "/api/access/roles", { label: "Short trial", copyRole: "ceo" }))).json()) as { code: string }).code;
+    const code = await checkerRole("Short trial");
     await ok(call("admin", `/api/access/people/${ids.fiona}/roles`, { role: code, reason: "Trying it out" }));
     expect((await call("fiona", CHECKS)).status).toBe(200);
     await ok(call("admin", `/api/access/roles/${code}/retire`, { holders: "end" }));
@@ -156,7 +165,7 @@ describe("a set, a group, a policy", () => {
 
   it("a retired group's roles stop reaching its members, and come back with Restore", async () => {
     const id = ((await (await ok(call("admin", "/api/access/groups", { label: "Checkers for a week" }))).json()) as { id: number }).id;
-    await ok(call("admin", `/api/access/groups/${id}/roles`, { role: "ceo", reason: "Month-end" }));
+    await ok(call("admin", `/api/access/groups/${id}/roles`, { role: await checkerRole("Week checker"), reason: "Month-end" }));
     await ok(call("admin", `/api/access/groups/${id}/members`, { personId: ids.fiona, on: true }));
     expect((await call("fiona", CHECKS)).status).toBe(200);
     const impact = await read<AccessImpact>("admin", `/api/access/groups/${id}/impact`);

@@ -740,14 +740,21 @@ function GiveRoleDialog({
         <Field label="Role *" error={action.at("role")}>
           <select value={role} onChange={(event) => setRole(event.target.value)} className={FIELD}>
             <option value="">Pick a role…</option>
-            {roles.map((one) => (
-              <option key={one.code} value={one.code}>
-                {one.label}
-                {one.system ? "" : " (custom)"}
-              </option>
-            ))}
+            {/* The Admin's and the CEO's roles come with their own logins: never given on top. */}
+            {roles
+              .filter((one) => one.code !== "admin" && one.code !== "ceo")
+              .map((one) => (
+                <option key={one.code} value={one.code}>
+                  {one.label}
+                  {one.system ? "" : " (custom)"}
+                </option>
+              ))}
           </select>
         </Field>
+        <p className="-mt-2 text-xs text-slate-500">
+          It opens the role's pages, lists and records, under "Given to you" in their menu, and the CEO is told. An order's own steps (approving it, confirming its payment,
+          invoicing, packing, shipping) stay with the people seated at Management, Finance and Dispatch.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Over">
             <select value={kind} onChange={(event) => (setKind(event.target.value as typeof kind), setPart(""))} className={FIELD}>

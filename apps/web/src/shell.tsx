@@ -56,7 +56,7 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
-import { allItems, type Badge, folderOpen, hasPortal, inPortal, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { allItems, type Badge, folderOpen, hasPortal, inPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
@@ -87,7 +87,7 @@ export function Shell() {
   const me = useMe();
   const permissions = useQuery({
     queryKey: ["me", "permissions", me.data?.id],
-    queryFn: () => api<{ all: string[]; scoped: string[] }>("/api/me/permissions"),
+    queryFn: () => api<{ all: string[]; scoped: string[]; onTop?: string[] }>("/api/me/permissions"),
     enabled: Boolean(me.data && !me.data.mustChangePassword),
     staleTime: 60_000,
   });
@@ -191,7 +191,8 @@ export function Shell() {
     );
 
   // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
-  const space = withPermissions(spaceFor(me.data, location.pathname), held);
+  // A role given on top of their seat: the apps it opens, in a folder each ("Given to you").
+  const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname), held), permissions.data?.onTop);
   const flat = space.groups.flatMap((group) => group.items);
   // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
   const commonDesk =

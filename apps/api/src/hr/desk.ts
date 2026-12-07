@@ -56,7 +56,9 @@ export async function hrDesk(db: Database, me: Me): Promise<HrDesk> {
       joinedThisMonth: overview.month.joiners,
       leftThisMonth: overview.month.leavers,
     },
-    day: { in: overview.today.in, onLeave: overview.today.onLeave },
+    // "Not in yet" is of the people attendance counts (7 Dec, the review: taken from Working, it
+    // counted the CEO, who never clocks in, and stood one above the Attendance page's).
+    day: { in: overview.today.in, onLeave: overview.today.onLeave, staff: overview.headcount },
     waiting: {
       // What HR can decide now, as its Leave & forms badge counts.
       leave: queue.leave,

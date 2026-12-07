@@ -190,3 +190,39 @@ describe("Needs you comes whole at Management and Finance (R5)", () => {
     expect((await read<OrderBoard>("sarla", "/api/orders/board?desk=management&tab=all&shown=60")).cards.length).toBeGreaterThan(60);
   });
 });
+
+// The 7 Dec review: someone given a desk's role on top of their seat saw the desk's totals over an
+// empty orders list, had no link to its pages, and was told an order "can't be done now".
+describe("a role given over the whole company, on top of a seat", () => {
+  it("shows every order and the app's links; an order's steps stay with the desk's seats", async () => {
+    const ids: Record<string, number> = {};
+    for (const name of ["admin", "helen"]) {
+      const response = await app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: `${name}@2mg.test`, password: PASSWORD }),
+      });
+      cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
+      ids[name] = ((await response.json()) as { me: { id: number } }).me.id;
+    }
+    const all = (await read<{ total: number }>("sarla", "/api/orders")).total;
+    const before = (await read<{ total: number }>("helen", "/api/orders")).total;
+    expect(all).toBeGreaterThan(before);
+    expect((await read<{ onTop: string[] }>("helen", "/api/me/permissions")).onTop).toEqual([]);
+    await ok("admin", `/api/access/people/${ids.helen}/roles`, { role: "management", reason: "Reads the desk's orders" });
+    expect((await read<{ total: number }>("helen", "/api/orders")).total).toBe(all);
+    expect((await read<{ onTop: string[] }>("helen", "/api/me/permissions")).onTop).toContain("sales.company_orders.view");
+
+    const [waiting] = await rows<{ id: number }>(db, sql`select id::int as id from sales_order where status = 'pending_approval' order by id limit 1`);
+    const path = await ticked(db, `/api/orders/${waiting?.id}/approve`);
+    const pressed = await app.request(path, { method: "POST", headers: { "content-type": "application/json", cookie: cookies.helen as string }, body: "{}" });
+    expect(pressed.status, await pressed.clone().text()).toBe(403);
+    expect(((await pressed.json()) as { error: { message: string } }).error.message).toContain("Only the people seated at Management");
+    const [still] = await rows<{ status: string }>(db, sql`select status from sales_order where id = ${waiting?.id}`);
+    expect(still?.status).toBe("pending_approval");
+
+    const [grant] = await rows<{ id: number }>(db, sql`select id::int as id from authz.account_role where person_id = ${ids.helen} and role = 'management' and ended_at is null`);
+    await ok("admin", `/api/access/grants/${grant?.id}/end`, { reason: "Test over" });
+    expect((await read<{ total: number }>("helen", "/api/orders")).total).toBe(before);
+  });
+});

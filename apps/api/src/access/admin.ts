@@ -21,6 +21,7 @@ import { ROLE_LABEL, type Role } from "../people/roles";
 import type { AccessExplain, AccessPeople, AccessRoleRow, AccessRoles, AccessSetDetail, AccessSetRow, Me } from "../types";
 import { ACCESS_ACTIONS, ACCESS_MODULES, ACTION_BY_CODE } from "./catalogue";
 import { extraRolesOf, holdersOf, loadAccessRules, policyRefusal, scopedRolesOf, shadowMode } from "./rules";
+import { notify, peopleIn } from "../notify/service";
 import { systemSetCode } from "./sync";
 
 const READERS: Role[] = ["admin", "ceo"];
@@ -36,6 +37,45 @@ export const readable = (me: Me) => allow(me, READERS, "see roles and permission
 export function changer(me: Me) {
   allow(me, CHANGERS, "change roles and permissions");
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
+}
+
+/** Every role a person holds: their seat's and each one given on top, to them or to a group of
+ *  theirs, over the whole company or a part. */
+export function rolesHeldBy(me: Me): Set<string> {
+  return new Set<string>([me.role, ...extraRolesOf(me.id), ...scopedRolesOf(me.id)]);
+}
+
+/** Nobody adds to their own access (7 Dec, the review: the Admin ticked HR's permissions into its
+ *  own role's set and opened Payroll). A set used by a role the changer holds gains nothing from
+ *  them, and their own role takes on no further set; taking away stays allowed. */
+async function notOwnRole(db: Runner, me: Me, roles: string[]) {
+  const mine = rolesHeldBy(me);
+  const own = roles.find((code) => mine.has(code));
+  if (!own) return;
+  const [role] = await rows<{ label: string }>(db, sql`select label from authz.role where code = ${own}`);
+  throw new Refusal(403, "not_allowed", `Nobody adds to their own access: ${role?.label ?? own} is your own role.`);
+}
+
+/** The Admin's and the CEO's roles come with their own logins and are never handed on top of a
+ *  seat, to a person or a group, nor copied into a new role (7 Dec, the review: a MedRep given
+ *  "CEO" opened Payroll, HR and the audit log). */
+export const TOP_ROLES: readonly string[] = ["admin", "ceo"];
+export function notTopRole(role: { code: string; label: string }, how: "given" | "copied") {
+  if (TOP_ROLES.includes(role.code))
+    throw new Refusal(
+      400,
+      "invalid",
+      how === "given"
+        ? `${role.label} is never given on top of a seat: it comes with the ${role.label}'s own login.`
+        : `${role.label} is never copied: build the new role from a preset or from the permissions it needs.`,
+      how === "given" ? "role" : "copyRole",
+    );
+}
+
+/** The CEO is told each time a role is given on top (to a person or a group), with the reason. */
+export async function tellCeoOfGrant(db: Runner, me: Me, words: string, reason: string, key: string) {
+  const ceos = (await peopleIn(db, ["ceo"])).filter((id) => id !== me.id && id !== me.viewedBy?.id);
+  await notify(db, { to: ceos, kind: "access", title: words, body: `Reason: ${reason}`, link: "/admin/assignments", key });
 }
 
 // ------------------------------------------------------------------ reading
@@ -294,6 +334,7 @@ export async function makeRole(
   const preset = input.presetSetId ? await setRow(db, input.presetSetId) : null;
   if (preset && !preset.preset) throw new Refusal(400, "invalid", "Pick one of the presets.", "presetSetId");
   const copy = input.copyRole ? await roleRow(db, input.copyRole) : null;
+  if (copy) notTopRole(copy, "copied");
   await change(db, me, where, `New role ${label}${preset ? ` from the preset ${preset.label}` : copy ? ` as a copy of ${copy.label}` : ""}`, { code, preset: preset?.code, copy: copy?.code }, async (tx) => {
     await tx.execute(
       sql`insert into authz.role (code, label, description, system, sort, created_by)
@@ -342,6 +383,7 @@ export async function linkSet(db: Database, me: Me, code: string, setId: number,
   const role = await roleRow(db, code);
   const set = await setRow(db, setId);
   if (!on && set.code === `role:${code}`) throw new Refusal(400, "invalid", "A role keeps its own set.");
+  if (on) await notOwnRole(db, me, [code]);
   await change(db, me, where, `${role.label} ${on ? "now uses" : "no longer uses"} the set ${set.label}`, { role: code, set: set.code, on }, async (tx) => {
     if (on) await tx.execute(sql`insert into authz.role_permission_set (role, set_id) values (${code}, ${setId}) on conflict do nothing`);
     else await tx.execute(sql`delete from authz.role_permission_set where role = ${code} and set_id = ${setId}`);
@@ -389,6 +431,14 @@ export async function changeSet(
   );
   const gains = input.grant ? input.grant.filter((code) => !have.includes(code) && ACTION_BY_CODE.get(code)?.roles !== null) : [];
   const loses = input.grant ? have.filter((code) => !input.grant?.includes(code)) : [];
+  if (gains.length)
+    await notOwnRole(
+      db,
+      me,
+      (await rows<{ role: string }>(db, sql`select l.role from authz.role_permission_set l join authz.role r on r.code = l.role and r.retired_at is null where l.set_id = ${setId}`)).map(
+        (one) => one.role,
+      ),
+    );
   const words = [
     gains.length ? `gains: ${gains.map((code) => ACTION_BY_CODE.get(code)?.label).join(", ")}` : "",
     loses.length ? `loses: ${loses.map((code) => ACTION_BY_CODE.get(code)?.label ?? code).join(", ")}` : "",
@@ -452,6 +502,7 @@ export async function giveRole(
   changer(me);
   if (personId === me.id || personId === me.viewedBy?.id) throw new Refusal(403, "not_allowed", "Nobody changes their own access: ask another Admin.");
   const role = await roleRow(db, input.role);
+  notTopRole(role, "given");
   const reason = input.reason.trim();
   if (reason.length < 3) throw new Refusal(400, "invalid", "Say why they get it.", "reason");
   const [person] = await rows<{ name: string; role: string; active: boolean }>(db, sql`select name, role, active from person where id = ${personId}`);
@@ -484,6 +535,11 @@ export async function giveRole(
         throw new Refusal(409, "conflict", `${role.label} can't be held together with one of ${person.name}'s roles (separation of duties).`);
       throw error;
     }
+    const [made] = await rows<{ id: number }>(
+      tx,
+      sql`select id::int as id from authz.account_role where person_id = ${personId} and role = ${role.code} and scope_id = ${scope.id} and ended_at is null`,
+    );
+    await tellCeoOfGrant(tx, me, `${person.name} was given the role ${role.label} over ${scope.words}`, reason, `access-grant-${made?.id}`);
   });
 }
 
@@ -561,13 +617,18 @@ export function accessAdminRoutes(app: Hono<Env>, db: Database, signedIn: Middle
     const part = scopedRolesOf(me.id);
     const all: string[] = [];
     const scoped: string[] = [];
+    // What only a role given on top brings (their seat's role doesn't hold it): the menu lists the
+    // apps these open under "Given to you" (7 Dec, the review: such a role had no link anywhere).
+    const onTop: string[] = [];
     for (const action of ACCESS_ACTIONS) {
       const holders = holdersOf(action.code);
       if (action.roles === null) continue;
       if ([...holders].some((role) => whole.has(role))) all.push(action.code);
       else if ([...holders].some((role) => part.has(role))) scoped.push(action.code);
+      else continue;
+      if (!holders.has(me.role)) onTop.push(action.code);
     }
-    return c.json({ all, scoped });
+    return c.json({ all, scoped, onTop: shadowMode() ? [] : onTop });
   });
   app.get("/api/access/scopes", signedIn, async (c) => c.json(await accessScopes(db, c.get("me"))));
   app.get("/api/access/permissions", signedIn, async (c) => {

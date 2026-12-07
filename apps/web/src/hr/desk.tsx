@@ -48,7 +48,8 @@ export function HrDeskPage() {
   if (!data) return <PageState query={query} what="HR's dashboard" />;
   const { people, day, waiting, payroll, comingUp } = data;
   const toDo = waiting.leave + waiting.forms + waiting.fixes + waiting.signUps;
-  const notIn = Math.max(0, people.working - day.in - day.onLeave);
+  // Of the people attendance counts, as the Attendance page says it (the CEO doesn't clock in).
+  const notIn = Math.max(0, day.staff - day.in - day.onLeave);
   const first = me.data?.name.split(" ")[0];
 
   return (
@@ -60,7 +61,7 @@ export function HrDeskPage() {
         <Tile
           label="In today"
           value={count(day.in)}
-          sub={`${count(day.onLeave)} on leave · ${count(notIn)} not in yet`}
+          sub={`${count(day.onLeave)} on leave · ${count(notIn)} not in yet · of ${count(day.staff)} who clock in`}
           icon={Clock}
           to="/hr/attendance"
         />

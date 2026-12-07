@@ -406,8 +406,8 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       edit: works,
       // Logins (7 Dec: on this page, not hidden away): whoever holds "Change logins", HR and the
       // Admin by default; a one-time password, the Admin.
-      login: one.active && me.id !== one.personId && mayChangeLogins(me),
-      password: one.active && me.id !== one.personId && mayGivePassword(me),
+      login: one.active && me.id !== one.personId && mayChangeLogins(me) && mayChangeLoginOf(me, one.role),
+      password: one.active && me.id !== one.personId && mayGivePassword(me) && mayChangeLoginOf(me, one.role),
       leave: works && one.active && me.id !== one.personId && one.role !== "ceo",
       // Marked as left by mistake, or back after leaving (the hub couldn't reactivate anyone).
       back: works && !one.active,
@@ -645,6 +645,19 @@ function mayChangeLogins(me: Me): boolean {
   }
 }
 
+/** The Admin's, the CEO's and HR's logins are the Admin's alone to change or move (7 Dec, the
+ *  review: HR changed the CEO's login email, and with "Forgot password" on the new address the
+ *  CEO's account was theirs). Anyone else who changes logins changes everybody else's. */
+const TOP_LOGINS: Role[] = ["admin", "ceo", "hr"];
+function mayChangeLoginOf(me: Me, role: Role): boolean {
+  // The Admin, said by its own permission (who gives a one-time password), not by the seat's name.
+  return !TOP_LOGINS.includes(role) || mayGivePassword(me);
+}
+function topLoginIsAdmins(me: Me, role: Role, field?: string): void {
+  if (!mayChangeLoginOf(me, role))
+    throw new Refusal(403, "forbidden", "Only the Admin changes the login of the Admin, the CEO or HR.", field);
+}
+
 /** A login ID handed to someone else (7 Dec, "ilagay sa ibang tao"): the email moves from one working
  *  person to another. The giver is signed out and keeps no email login (their seat's login ID, if
  *  they have one, still works) until one is given; the taker's old email is let go. */
@@ -653,14 +666,16 @@ export async function giveLogin(db: Database, me: Me, fromId: number, toId: numb
   if (fromId === toId) throw new Refusal(400, "invalid", "Pick someone else.", "toPersonId");
   if (fromId === me.id || toId === me.id) throw new Refusal(400, "invalid", "Change your own from your profile.", "toPersonId");
   return change(db, async (tx, today) => {
-    const both = await rows<{ id: number; name: string; email: string | null }>(
+    const both = await rows<{ id: number; name: string; email: string | null; role: Role }>(
       tx,
-      sql`select id::int as id, name, lower(email) as email from person where id in (${fromId}, ${toId}) and active order by id for update`,
+      sql`select id::int as id, name, lower(email) as email, role from person where id in (${fromId}, ${toId}) and active order by id for update`,
     );
     const from = both.find((one) => one.id === fromId);
     const to = both.find((one) => one.id === toId);
     if (!from) throw new Refusal(404, "not_found", "That person isn't working here any more.");
     if (!to) throw new Refusal(404, "not_found", "Pick someone who works here.", "toPersonId");
+    topLoginIsAdmins(me, from.role);
+    topLoginIsAdmins(me, to.role, "toPersonId");
     if (!from.email) throw new Refusal(409, "invalid", `${from.name} has no login email to give.`);
     await tx.execute(sql`update person set email = null where id = ${fromId}`);
     const [seat] = await rows<{ id: number }>(
@@ -707,6 +722,7 @@ export async function setLogin(
     if (!person) throw new Refusal(404, "not_found", "That person isn't working here any more.");
     if (person.id === me.id)
       throw new Refusal(400, "invalid", "Change your own from your profile.");
+    topLoginIsAdmins(me, person.role);
     let email = person.email;
     if (changeEmail) {
       const [seat] = await rows<{ id: number }>(

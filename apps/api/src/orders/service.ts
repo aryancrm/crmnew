@@ -1,7 +1,7 @@
 // Orders: placing one, what Management does with it, and the lists and figures its screens
 // show. Every change is one transaction that also writes the order's timeline.
 
-import { scopedRolesOf, scopeOf } from "../access/rules";
+import { extraRolesOf, holdersOf, scopedRolesOf, scopeOf, shadowMode } from "../access/rules";
 import { coversNothing, inScope } from "../access/scope";
 import { peopleUnder, seatsUnder } from "../org/scope";
 import { bytesOf, keepFile } from "../files/store";
@@ -153,13 +153,33 @@ export const inApprovalScopeSql = (me: Me): SQL =>
     ? sql`(select p.approves is null or coalesce(o.division = any(p.approves), false) from person p where p.id = ${me.id})`
     : sql`true`;
 
+const COMPANY_ORDERS = "sales.company_orders.view";
+
+/** The steps of the order line and the desk whose seats do each, at the status it is done at
+ *  (orders/rules.ts orderActions decides; this only names the desk for the refusal's words). */
+const LINE_STEP: Partial<Record<OrderAction, { desk: string; at: OrderStatus }>> = {
+  approve: { desk: "Management", at: "pending_approval" },
+  send_back: { desk: "Management", at: "pending_approval" },
+  confirm_payment: { desk: "Finance", at: "finance_check" },
+  make_invoice: { desk: "Finance", at: "ready_for_invoice" },
+  pack: { desk: "Dispatch", at: "ready_for_dispatch" },
+  unpack: { desk: "Dispatch", at: "packing" },
+  ship: { desk: "Dispatch", at: "packing" },
+  deliver: { desk: "Dispatch", at: "shipped" },
+  failed: { desk: "Dispatch", at: "shipped" },
+};
+
 /** Which orders (alias `o`) this person may see: by their seat (below), and (phase C, 5 Dec 2026)
  *  those of the channels, areas and units a role given to them over part of the company covers,
  *  when that role may see the company's orders. */
 function seen(me: Me): SQL {
   const base = seenBySeat(me);
+  // A role given over the whole company that may see the company's orders: every order, as its
+  // totals already counted (7 Dec, the review: "13 submitted" over an empty list). A box picked
+  // on the team switch still narrows to that box.
+  if (!me.unit && !shadowMode() && [...extraRolesOf(me.id)].some((role) => holdersOf(COMPANY_ORDERS).has(role))) return sql`true`;
   if (!scopedRolesOf(me.id).size) return base;
-  const limit = scopeOf(me, "sales.company_orders.view");
+  const limit = scopeOf(me, COMPANY_ORDERS);
   if (limit === null || coversNothing(limit)) return base;
   return sql`(${base} or ${inScope(limit, {
     channel: sql`o.channel_id`,
@@ -2915,6 +2935,22 @@ export async function actOnOrder(
         403,
         "forbidden",
         `${order.code} is in a division you don't approve: it is for the Management of that division.`,
+      );
+    // A role given on top of a seat opens a desk's pages, never its place on the order line: the
+    // steps stay with the people seated there (7 Dec, the review: someone given "Management" was
+    // told the order "is Pending Management Approval now, so that can't be done").
+    // (Their seat couldn't do it even with the order at that step: it isn't a matter of "not now".)
+    const step = LINE_STEP[action];
+    if (
+      step &&
+      !orderActions(me, order)[action] &&
+      (extraRolesOf(me.id).size || scopedRolesOf(me.id).size) &&
+      !orderActions(me, { ...order, status: step.at })[action]
+    )
+      throw new Refusal(
+        403,
+        "forbidden",
+        `Only the people seated at ${step.desk} do this step on an order. A role given on top of your seat opens ${step.desk}'s pages to look, not its place on the order line.`,
       );
     if (!orderActions(me, order)[action])
       throw new Refusal(

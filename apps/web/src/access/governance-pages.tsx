@@ -45,6 +45,40 @@ function FormDialog({ title, sub, button, onClose, onSubmit, children, busy, pro
   );
 }
 
+/** A reason typed in a box of the page's own, with Cancel that cancels (7 Dec, the review: the
+ *  browser's own prompt didn't show in every shell, and its Cancel still removed the role). */
+function WhyDialog({ title, sub, label, placeholder, required, yes, busy, problem, onClose, onYes }: { title: string; sub?: string; label: string; placeholder?: string; required?: boolean; yes: string; busy: boolean; problem?: string | null; onClose: () => void; onYes: (why: string) => void }) {
+  const [why, setWhy] = useState("");
+  return (
+    <Dialog title={title} sub={sub} onClose={onClose} busy={busy}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onYes(why.trim());
+        }}
+        className="flex flex-col gap-4"
+      >
+        <Field label={label}>
+          <input autoFocus value={why} onChange={(event) => setWhy(event.target.value)} className={FIELD} placeholder={placeholder} maxLength={300} />
+        </Field>
+        <Problem message={problem} />
+        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <button
+            type="submit"
+            disabled={busy || (required && why.trim().length < 3)}
+            className="inline-flex h-10 items-center rounded-[10px] bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {yes}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 // ------------------------------------------------------------------ Groups
 
 export function GroupsPage() {
@@ -56,6 +90,7 @@ export function GroupsPage() {
   const [label, setLabel] = useState("");
   const [adding, setAdding] = useState<Record<number, string>>({});
   const [giving, setGiving] = useState<{ id: number; label: string } | null>(null);
+  const [ending, setEnding] = useState<{ id: number; group: string; role: string } | null>(null);
   const [role, setRole] = useState("");
   const [reason, setReason] = useState("");
   const [retiring, setRetiring] = useState<{ id: number; label: string } | null>(null);
@@ -111,10 +146,7 @@ export function GroupsPage() {
                         <button
                           type="button"
                           aria-label={`End ${one.label} for ${group.label}`}
-                          onClick={() => {
-                            const why = window.prompt(`Why does ${group.label} no longer get ${one.label}?`);
-                            if (why) void action.run(async () => (await api(`/api/access/group-grants/${one.id}/end`, { body: { reason: why } }), await refresh()));
-                          }}
+                          onClick={() => setEnding({ id: one.id, group: group.label, role: one.label })}
                           className="grid size-4 place-items-center rounded hover:bg-violet-100"
                         >
                           <X size={11} aria-hidden="true" />
@@ -186,6 +218,20 @@ export function GroupsPage() {
           </Field>
         </FormDialog>
       )}
+      {ending && (
+        <WhyDialog
+          title={`End ${ending.role} for ${ending.group}?`}
+          sub="Every member loses it at once."
+          label="Why it ends *"
+          placeholder="The month is closed"
+          required
+          yes="End the role"
+          busy={action.busy}
+          problem={action.problem?.message}
+          onClose={() => setEnding(null)}
+          onYes={(why) => void action.run(async () => (await api(`/api/access/group-grants/${ending.id}/end`, { body: { reason: why } }), await refresh())).then((done) => done && setEnding(null))}
+        />
+      )}
       {giving && (
         <FormDialog
           title={`Give ${giving.label} a role`}
@@ -202,11 +248,13 @@ export function GroupsPage() {
           <Field label="Role *" error={action.at("role")}>
             <select value={role} onChange={(event) => setRole(event.target.value)} className={FIELD}>
               <option value="">Pick a role…</option>
-              {(people.data?.roles ?? []).map((one) => (
-                <option key={one.code} value={one.code}>
-                  {one.label}
-                </option>
-              ))}
+              {(people.data?.roles ?? [])
+                .filter((one) => one.code !== "admin" && one.code !== "ceo")
+                .map((one) => (
+                  <option key={one.code} value={one.code}>
+                    {one.label}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label="Why *" error={action.at("reason")}>
@@ -221,6 +269,7 @@ export function GroupsPage() {
 // ------------------------------------------------------------------ Access policies
 
 const CONDITIONS = { always: "Always", outside_hours: "Outside working hours", weekend: "On weekends" } as const;
+type PolicyReach = { stops: string[]; people: number; who: string };
 
 export function PoliciesPage() {
   const queries = useQueryClient();
@@ -232,6 +281,9 @@ export function PoliciesPage() {
   const [form, setForm] = useState({ label: "", target: "", who: "", condition: "always" as keyof typeof CONDITIONS });
   const [pair, setPair] = useState({ roleA: "", roleB: "", reason: "" });
   const [removing, setRemoving] = useState<{ id: number; label: string } | null>(null);
+  // What a policy would stop and for whom, shown before it is made or switched on: the yes is a
+  // second press (7 Dec, the review: one click stopped every MedRep placing orders).
+  const [sure, setSure] = useState<{ title: string; reach: PolicyReach; when: string; yes: string; run: () => Promise<void> } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the policies" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
@@ -263,7 +315,20 @@ export function PoliciesPage() {
                 </span>
                 {data.can.change && (
                   <span className="flex items-center gap-1">
-                    <Button small className={OUTLINED} onClick={() => void action.run(async () => (await api(`/api/access/policies/${one.id}/switch`, { body: { active: !one.active } }), await refresh()))}>
+                    <Button
+                      small
+                      className={OUTLINED}
+                      disabled={action.busy}
+                      onClick={() => {
+                        const flip = async () => (await api(`/api/access/policies/${one.id}/switch`, { body: { active: !one.active } }), await refresh());
+                        // Switching off lifts a refusal: one press. Switching on refuses again: said first.
+                        if (one.active) return void action.run(flip);
+                        void action.run(async () => {
+                          const reach = await api<PolicyReach>(`/api/access/policies/${one.id}/reach`);
+                          setSure({ title: `Switch on "${one.label}"?`, reach, when: CONDITIONS[one.condition].toLowerCase(), yes: "Yes, switch it on", run: flip });
+                        });
+                      }}
+                    >
                       {one.active ? "Switch off" : "Switch on"}
                     </Button>
                     <button
@@ -318,6 +383,38 @@ export function PoliciesPage() {
           <p className="px-4 py-6 text-center text-sm text-slate-500">No pairs: any roles may be held together.</p>
         )}
       </Panel>
+      {sure && (
+        <Dialog title={sure.title} sub="It refuses at once, even to people whose roles allow it. You can switch it off again here." onClose={() => setSure(null)} busy={action.busy}>
+          <div className="flex flex-col gap-3 text-sm text-slate-700">
+            <p>
+              <span className="font-semibold text-slate-900">
+                {sure.reach.people} {sure.reach.people === 1 ? "person" : "people"} working today
+              </span>{" "}
+              ({sure.reach.who}) can no longer do {sure.reach.stops.length === 1 ? "this" : `these ${sure.reach.stops.length} things`}, {sure.when}:
+            </p>
+            <ul className="max-h-48 list-disc overflow-y-auto rounded-lg border border-slate-100 bg-slate-50 py-2 pr-3 pl-7 text-xs">
+              {sure.reach.stops.map((one) => (
+                <li key={one}>{one}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-slate-500">It stops these actions only. What a person sees by their own seat (their own orders, their own customers) stays.</p>
+          </div>
+          <Problem message={action.problem?.message} />
+          <div className="flex justify-end gap-2 pt-3">
+            <Button onClick={() => setSure(null)} disabled={action.busy}>
+              Cancel
+            </Button>
+            <button
+              type="button"
+              disabled={action.busy}
+              onClick={() => void action.run(sure.run).then((done) => done && setSure(null))}
+              className="inline-flex h-10 items-center rounded-[10px] bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {sure.yes}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {removing && (
         <Dialog title={`Remove "${removing.label}"?`} sub="It stops refusing at once and goes to the recycle bin (Admin panel), where you can restore it. To keep it here but not in force, switch it off instead." onClose={() => setRemoving(null)} busy={action.busy}>
           <Problem message={action.problem?.message} />
@@ -358,7 +455,17 @@ export function PoliciesPage() {
               groupId: whoKind === "g" ? Number(whoValue) : null,
               condition: form.condition,
             };
-            if (await action.run(async () => (await api("/api/access/policies", { body }), await refresh()))) setMaking(false);
+            if (form.label.trim().length < 3 || !form.target) return void action.run(async () => void (await api("/api/access/policies", { body })));
+            await action.run(async () => {
+              const reach = await api<PolicyReach>("/api/access/policies/reach", { body: { permission: body.permission, module: body.module, role: body.role, groupId: body.groupId } });
+              setSure({
+                title: `Make "${form.label.trim()}"?`,
+                reach,
+                when: CONDITIONS[form.condition].toLowerCase(),
+                yes: "Yes, make the policy",
+                run: async () => (await api("/api/access/policies", { body }), await refresh(), setMaking(false)),
+              });
+            });
           }}
         >
           <Field label="What it's for *" error={action.at("label")}>
@@ -526,13 +633,13 @@ export function ReviewPage() {
   const queries = useQueryClient();
   const query = useQuery({ queryKey: ["access", "review", id], queryFn: () => api<AccessReviewDetail>(`/api/access/reviews/${id}`) });
   const action = useAction();
+  // Remove asks why in the page's own box; its Cancel leaves the role as it is.
+  const [removing, setRemoving] = useState<{ id: number; who: string; role: string } | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the review" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
-  const decide = (item: number, decision: "keep" | "remove") => {
-    const note = decision === "remove" ? window.prompt("Why remove it? (optional)") ?? undefined : undefined;
-    return action.run(async () => (await api(`/api/access/review-items/${item}`, { body: { decision, note: note || null } }), await refresh()));
-  };
+  const decide = (item: number, decision: "keep" | "remove", note?: string) =>
+    action.run(async () => (await api(`/api/access/review-items/${item}`, { body: { decision, note: note || null } }), await refresh()));
   const left = data.items.filter((one) => !one.decision).length;
   return (
     <div className="flex flex-col gap-4">
@@ -576,7 +683,7 @@ export function ReviewPage() {
                       <Button small className={OUTLINED} onClick={() => void decide(one.id, "keep")}>
                         <Check size={14} aria-hidden="true" /> Keep
                       </Button>
-                      <Button small variant="danger" onClick={() => void decide(one.id, "remove")}>
+                      <Button small variant="danger" onClick={() => setRemoving({ id: one.id, who: one.who, role: one.role })}>
                         Remove
                       </Button>
                     </span>
@@ -596,6 +703,19 @@ export function ReviewPage() {
           </tbody>
         </table>
       </div>
+      {removing && (
+        <WhyDialog
+          title={`Remove ${removing.role} from ${removing.who}?`}
+          sub="They lose it at once. It is written in the review and the audit log."
+          label="Why remove it (optional)"
+          placeholder="No longer covers Finance"
+          yes="Remove the role"
+          busy={action.busy}
+          problem={action.problem?.message}
+          onClose={() => setRemoving(null)}
+          onYes={(why) => void decide(removing.id, "remove", why).then((done) => done && setRemoving(null))}
+        />
+      )}
     </div>
   );
 }

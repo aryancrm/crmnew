@@ -77,7 +77,8 @@ describe("HR's dashboard (4 Dec)", () => {
     expect(desk.people.vacant).toBe(overview.vacant);
     expect(desk.people.joining).toBe(people.counts.joining);
     expect(desk.people.detailsMissing).toBe(people.counts.missing);
-    expect(desk.day).toEqual(overview.today);
+    // "Not in yet" is out of the people who clock in (the CEO does not), as Attendance counts them.
+    expect(desk.day).toEqual({ ...overview.today, staff: overview.headcount });
     expect(desk.comingUp.starters.length).toBeLessThanOrEqual(people.counts.joining);
     for (const who of ["naresh", "admin", "ryan"]) expect((await get(who, "/api/hr/desk")).status).toBe(403);
   });

@@ -360,6 +360,20 @@ describe("a login ID given to someone else", () => {
     const can = (await read<HrPerson>("helen", `/api/hr/people/${ids.ryan}`)).can;
     expect(can).toMatchObject({ login: true, password: false });
     expect((await send("daniel", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.daniel })).status).toBe(403);
+    // The CEO's, the Admin's and HR's logins are the Admin's alone (7 Dec, the review): HR neither
+    // changes their email nor moves a login from or to them, and its page shows no such button.
+    expect((await read<HrPerson>("helen", `/api/hr/people/${ids.naresh}`)).can).toMatchObject({ login: false, password: false });
+    for (const top of [ids.naresh, ids.admin]) {
+      const refused = await send("helen", `/api/hr/people/${top}/login`, { email: "taken.over@2mginc.com" });
+      expect(refused.status, await refused.clone().text()).toBe(403);
+      expect((await send("helen", `/api/hr/people/${top}/login/give`, { toPersonId: ids.daniel })).status).toBe(403);
+      expect((await send("helen", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: top })).status).toBe(403);
+    }
+    const [ceo] = await rows<{ email: string | null }>(db, sql`select email from person where id = ${ids.naresh}`);
+    expect(ceo?.email).toBe("naresh@2mg.test");
+    // The Admin still does: the CEO's login email is put as it was.
+    const admins = await send("admin", `/api/hr/people/${ids.naresh}/login`, { email: "naresh@2mg.test" });
+    expect(admins.status, await admins.clone().text()).toBe(200);
     expect((await send("helen", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.ryan })).status).toBe(400);
     const [had] = await rows<{ email: string }>(db, sql`select email from person where id = ${ids.ryan}`);
     const given = await send("helen", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.daniel });

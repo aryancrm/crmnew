@@ -9314,7 +9314,8 @@ export type PayApprovals = {
 export type HrDesk = {
   today: string;
   people: { working: number; joining: number; detailsMissing: number; vacant: number; joinedThisMonth: number; leftThisMonth: number };
-  day: { in: number; onLeave: number };
+  /** `staff`: the people attendance counts (everyone working but the CEO and the Admin, who don't clock in). */
+  day: { in: number; onLeave: number; staff: number };
   /** Waiting for HR itself (leave, forms, fixes routed to HR), sign-ups, and HR's asks at the CEO. */
   waiting: { leave: number; forms: number; fixes: number; signUps: number; payChanges: number; payrollAtCeo: number };
   payroll: {

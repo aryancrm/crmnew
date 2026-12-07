@@ -10,7 +10,7 @@ import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
-import type { AccessGroups, AccessPolicies, AccessReviewDetail } from "../types";
+import type { AccessGroups, AccessPolicies, AccessReviewDetail, AccessRoles, AccessSetDetail } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -49,15 +49,30 @@ beforeAll(async () => {
   }
 });
 
+/** A custom role that may check the data. (The CEO's and the Admin's own roles are never given on
+ *  top of a seat nor copied, 7 Dec, so the tests hand out one made for the purpose.) */
+const checkerRole = async (label: string) => {
+  const { code } = (await (await ok(call("admin", "/api/access/roles", { label }))).json()) as { code: string };
+  const own = (await read<AccessRoles>("admin", "/api/access/roles")).sets.find((one) => one.ownRole === code);
+  await ok(call("admin", `/api/access/sets/${own?.id}`, { grant: ["audit.data.check"] }));
+  return code;
+};
+
 describe("groups", () => {
   it("a group's role reaches its members while they are in it; nobody adds themselves", async () => {
     expect((await call("helen", CHECKS)).status).toBe(403);
     const { id } = (await (await ok(call("admin", "/api/access/groups", { label: "Month-end helpers" }))).json()) as { id: number };
-    await ok(call("admin", `/api/access/groups/${id}/roles`, { role: "ceo", reason: "Month-end checks" }));
+    // The CEO's and the Admin's own roles are never given on top, to a group or a person.
+    for (const top of ["ceo", "admin"]) {
+      expect((await call("admin", `/api/access/groups/${id}/roles`, { role: top, reason: "Month-end checks" })).status).toBe(400);
+      expect((await call("admin", `/api/access/people/${ids.helen}/roles`, { role: top, reason: "Month-end checks" })).status).toBe(400);
+      expect((await call("admin", "/api/access/roles", { label: `Copy of ${top}`, copyRole: top })).status).toBe(400);
+    }
+    await ok(call("admin", `/api/access/groups/${id}/roles`, { role: await checkerRole("Data checker"), reason: "Month-end checks" }));
     await ok(call("admin", `/api/access/groups/${id}/members`, { personId: ids.helen, on: true }));
     expect((await call("helen", CHECKS)).status).toBe(200);
     const listed = await read<AccessGroups>("admin", "/api/access/groups");
-    expect(listed.groups[0]).toMatchObject({ label: "Month-end helpers", members: [{ name: "Helen" }], roles: [{ label: "CEO", scope: "Whole company" }] });
+    expect(listed.groups[0]).toMatchObject({ label: "Month-end helpers", members: [{ name: "Helen" }], roles: [{ label: "Data checker", scope: "Whole company" }] });
     expect((await call("admin", `/api/access/groups/${id}/members`, { personId: ids.admin, on: true })).status).toBe(403);
     await ok(call("admin", `/api/access/groups/${id}/members`, { personId: ids.helen, on: false }));
     expect((await call("helen", CHECKS)).status).toBe(403);
@@ -98,13 +113,16 @@ describe("policies", () => {
 
 describe("access reviews", () => {
   it("keeps or removes each given role; removed ends it; nobody reviews their own; closes when all decided", async () => {
-    await ok(call("admin", `/api/access/people/${ids.helen}/roles`, { role: "ceo", reason: "Quarter close" }));
+    await ok(call("admin", `/api/access/people/${ids.helen}/roles`, { role: await checkerRole("Quarter checker"), reason: "Quarter close" }));
+    // The CEO is told, once, with the reason.
+    const told = await rows<{ title: string; body: string }>(db, sql`select title, body from notification where person_id = ${ids.naresh} and kind = 'access' order by id desc limit 1`);
+    expect(told[0]).toEqual({ title: "Helen was given the role Quarter checker over the whole company", body: "Reason: Quarter close" });
     expect((await call("helen", CHECKS)).status).toBe(200);
     expect((await call("naresh", "/api/access/reviews", { title: "Q4 review" })).status).toBe(403);
     const { id } = (await (await ok(call("admin", "/api/access/reviews", { title: "Q4 2026 access review" }))).json()) as { id: number };
     expect((await call("admin", "/api/access/reviews", { title: "Another" })).status).toBe(409);
     const review = await read<AccessReviewDetail>("admin", `/api/access/reviews/${id}`);
-    const helens = review.items.find((one) => one.who === "Helen" && one.role === "CEO");
+    const helens = review.items.find((one) => one.who === "Helen" && one.role === "Quarter checker");
     expect(helens).toMatchObject({ decision: null, reason: "Quarter close" });
     expect((await call("admin", `/api/access/reviews/${id}/close`, {})).status).toBe(409);
     await ok(call("admin", `/api/access/review-items/${helens?.id}`, { decision: "remove", note: "Quarter closed" }));
@@ -115,6 +133,40 @@ describe("access reviews", () => {
       await ok(call("admin", `/api/access/review-items/${one.id}`, { decision: "keep" }));
     await ok(call("admin", `/api/access/reviews/${id}/close`, {}));
     expect((await read<AccessReviewDetail>("admin", `/api/access/reviews/${id}`)).can.change).toBe(false);
+  });
+});
+
+// What the 7 Dec review found, held shut.
+describe("nobody adds to their own access", () => {
+  it("the Admin's own role gains nothing from the Admin, by a tick or by one more set; another role's still does", async () => {
+    const roles = await read<AccessRoles>("admin", "/api/access/roles");
+    const own = roles.sets.find((one) => one.ownRole === "admin");
+    const detail = await read<AccessSetDetail>("admin", `/api/access/sets/${own?.id}`);
+    expect(detail.items).not.toContain("payroll.payroll.view");
+    const ticked = await call("admin", `/api/access/sets/${own?.id}`, { grant: [...detail.items, "payroll.payroll.view"] });
+    expect(ticked.status, await ticked.clone().text()).toBe(403);
+    const { id } = (await (await ok(call("admin", "/api/access/sets", { label: "Pay readers" }))).json()) as { id: number };
+    await ok(call("admin", `/api/access/sets/${id}`, { grant: ["payroll.payroll.view"] }));
+    expect((await call("admin", "/api/access/roles/admin/sets", { setId: id, on: true })).status).toBe(403);
+    expect((await call("admin", "/api/hr/payroll")).status).toBe(403);
+    // Once a role of theirs uses a set, it gains nothing more from them either.
+    await ok(call("admin", "/api/access/roles/finance/sets", { setId: id, on: true }));
+    await ok(call("admin", `/api/access/sets/${id}`, { grant: ["payroll.payroll.view", "payroll.pay_rates.view"] }));
+    await ok(call("admin", "/api/access/roles/finance/sets", { setId: id, on: false }));
+  });
+});
+
+describe("a policy says what it would stop", () => {
+  it("how many people working today lose which actions, before it is made", async () => {
+    const reach = await (await ok(call("admin", "/api/access/policies/reach", { module: "Orders" }))).json() as { stops: string[]; people: number; who: string };
+    expect(reach.who).toBe("everyone");
+    expect(reach.stops).toContain("Place an order");
+    const [working] = await rows<{ n: number }>(db, sql`select count(*)::int as n from person where active`);
+    expect(reach.people).toBeGreaterThan(0);
+    expect(reach.people).toBeLessThanOrEqual(working?.n ?? 0);
+    const one = await (await ok(call("admin", "/api/access/policies/reach", { permission: "audit.data.check", role: "ceo" }))).json() as { stops: string[]; people: number; who: string };
+    expect(one).toEqual({ stops: ["Check the data"], people: 1, who: "CEO" });
+    expect((await call("helen", "/api/access/policies/reach", { module: "Orders" })).status).toBe(403);
   });
 });
 

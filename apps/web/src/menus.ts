@@ -1988,6 +1988,34 @@ export function withPermissions(space: Space, held: ReadonlySet<string> | null):
   return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
 }
 
+/** The apps a role given on top of a seat opens, each by the permission that lets its work be
+ *  seen (7 Dec, the review: someone given Finance on top had no link to any of its pages). */
+const GIVEN_APPS: { permission: string; app: (me: Me) => Space }[] = [
+  { permission: "sales.company_orders.view", app: ordersApp },
+  { permission: "finance.finance_work.view", app: () => financeApp },
+  { permission: "dispatch.dispatch_work.view", app: () => dispatchApp },
+  { permission: "inventory.stock.count", app: inventoryApp },
+  { permission: "online.online_desk.view", app: () => onlineApp },
+  { permission: "hr.people_records.view", app: () => hrApp },
+];
+
+/** The person's menu with, at its foot, a folder for each app a role given on top opens: "Given
+ *  to you". A link their own menu already lists isn't said twice; `onTop` is what only those
+ *  roles bring (/api/me/permissions). Their portal keeps to their own things. */
+export function withGivenApps(me: Me, space: Space, onTop: readonly string[] | null | undefined): Space {
+  if (!onTop?.length || space.key === "portal") return space;
+  const listed = new Set(allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to));
+  const folders = GIVEN_APPS.filter((one) => onTop.includes(one.permission)).flatMap((one) => {
+    const app = one.app(me);
+    // A desk's own team figures stay with its seats (the server reads them by the seat): not listed.
+    const links = app.groups
+      .flatMap((group) => group.items)
+      .filter((item) => !item.to.startsWith("/desk/team") && (item.children || !listed.has(item.to)));
+    return links.length ? [folder(app.label, app.icon, links)] : [];
+  });
+  return folders.length ? { ...space, groups: [...space.groups, { title: "Given to you", items: folders }] } : space;
+}
+
 function adminPanel(me: Me): Space {
   return {
     key: "desk",

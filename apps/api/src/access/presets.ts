@@ -31,14 +31,16 @@ export const PRESETS: readonly Preset[] = [
   },
   {
     code: "order_approver",
-    label: "Order approver",
-    description: "Checks and approves orders, holds and sends them back, approves returns and new customers.",
+    // It never approved an order (7 Dec, the review): an order's steps go by the seat (orders/rules.ts),
+    // and no permission of the catalogue moves one. Named and described for what it does.
+    label: "Returns and customers approver",
+    description: "Sees the company's orders and approves returns and new customers. Approving an order itself stays with the Management seats (Who approves what).",
     pick: [{ modules: ["Orders", "Returns"] }, { modules: ["Customers & doctors"], kinds: ["view", "approve"] }],
   },
   {
     code: "collections_clerk",
     label: "Collections clerk",
-    description: "Confirms payments, invoices orders and follows what customers owe; no approvals of refunds or credits.",
+    description: "Follows invoices, payments and what customers owe; no approvals of refunds or credits. Confirming an order's payment and invoicing it stay with the Finance seats.",
     pick: [{ modules: ["Finance – collections"], kinds: ["view", "create", "edit"] }],
   },
   {
@@ -62,7 +64,7 @@ export const PRESETS: readonly Preset[] = [
   {
     code: "dispatcher",
     label: "Dispatcher",
-    description: "Packs, ships and delivers orders; checks returned goods.",
+    description: "Sees Dispatch's work, shipments and returned goods. Packing, shipping and delivering an order stay with the Dispatch seats.",
     pick: [{ modules: ["Dispatch"] }, { modules: ["Returns"], kinds: ["view"] }],
   },
   {

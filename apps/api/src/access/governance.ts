@@ -12,8 +12,8 @@ import { type Database, rows } from "../db/index";
 import { type Env, idParam, lookingOnly, Refusal, readBody } from "../http";
 import type { Role } from "../people/roles";
 import type { AccessGroups, AccessPolicies, AccessReviewDetail, AccessReviewRow, Me } from "../types";
-import { change, changer, readable, roleRow, type ScopeAsked, scopeRow, slug, type Where } from "./admin";
-import { ACCESS_MODULES, ACTION_BY_CODE } from "./catalogue";
+import { change, changer, notTopRole, readable, roleRow, type ScopeAsked, scopeRow, slug, tellCeoOfGrant, type Where } from "./admin";
+import { ACCESS_ACTIONS, ACCESS_MODULES, ACTION_BY_CODE } from "./catalogue";
 import { toBin } from "./remove";
 
 const CHANGERS: Role[] = ["admin"];
@@ -114,6 +114,7 @@ export async function giveGroupRole(db: Database, me: Me, groupId: number, input
   changer(me);
   const group = await groupRow(db, groupId);
   const role = await roleRow(db, input.role);
+  notTopRole(role, "given");
   const reason = input.reason.trim();
   if (reason.length < 3) throw new Refusal(400, "invalid", "Say why the group gets it.", "reason");
   const [self] = await rows(db, sql`select 1 from authz.group_member where group_id = ${groupId} and person_id = ${me.viewedBy?.id ?? me.id}`);
@@ -129,6 +130,8 @@ export async function giveGroupRole(db: Database, me: Me, groupId: number, input
     await tx.execute(
       sql`insert into authz.group_role (group_id, role, scope_id, reason, granted_by) values (${groupId}, ${role.code}, ${scope.id}, ${reason}, ${me.viewedBy?.id ?? me.id})`,
     );
+    const [made] = await rows<{ id: number }>(tx, sql`select id::int as id from authz.group_role where group_id = ${groupId} and role = ${role.code} and scope_id = ${scope.id} and ended_at is null`);
+    await tellCeoOfGrant(tx, me, `The group ${group.label} was given the role ${role.label} over ${scope.words}`, reason, `access-group-grant-${made?.id}`);
   });
 }
 
@@ -221,6 +224,46 @@ export async function makePolicy(
   });
 }
 
+/** What a policy would stop and for how many people working today, said before it is made or
+ *  switched on (7 Dec, the review: one click on "all of Orders, everyone" stopped every MedRep
+ *  placing orders, with no word of what it would do). */
+export async function policyReach(
+  db: Database,
+  me: Me,
+  input: { permission?: string | null; module?: string | null; role?: string | null; groupId?: number | null },
+): Promise<{ stops: string[]; people: number; who: string }> {
+  changer(me);
+  const action = input.permission ? ACTION_BY_CODE.get(input.permission) : null;
+  const stops = action ? [action.label] : ACCESS_ACTIONS.filter((one) => one.module === input.module && one.roles !== null).map((one) => one.label);
+  const codes = action ? [action.code] : ACCESS_ACTIONS.filter((one) => one.module === input.module && one.roles !== null).map((one) => one.code);
+  // The roles that hold any of it today: the policy changes nothing for anyone else.
+  const held = (
+    await rows<{ role: string }>(
+      db,
+      sql`select distinct l.role from authz.permission_set_item i join authz.role_permission_set l on l.set_id = i.set_id
+          join authz.role r on r.code = l.role and r.retired_at is null
+        where i.permission in (${sql.join(codes.length ? codes.map((code) => sql`${code}`) : [sql`''`], sql`, `)})`,
+    )
+  ).map((one) => one.role);
+  const holding = held.length ? sql`(${sql.join(held.map((role) => sql`${role}`), sql`, `)})` : sql`('')`;
+  const roleOf = sql`(p.role in ${holding} or exists (select 1 from authz.account_role a where a.person_id = p.id and a.ended_at is null and a.role in ${holding})
+      or exists (select 1 from authz.group_member m join authz.group_role g on g.group_id = m.group_id and g.ended_at is null
+        join authz.group gr on gr.id = g.group_id and gr.retired_at is null where m.person_id = p.id and g.role in ${holding}))`;
+  const aimed = input.role
+    ? sql`(p.role = ${input.role} or exists (select 1 from authz.account_role a where a.person_id = p.id and a.ended_at is null and a.role = ${input.role})
+        or exists (select 1 from authz.group_member m join authz.group_role g on g.group_id = m.group_id and g.ended_at is null where m.person_id = p.id and g.role = ${input.role}))`
+    : input.groupId
+      ? sql`exists (select 1 from authz.group_member m where m.person_id = p.id and m.group_id = ${input.groupId})`
+      : sql`true`;
+  const [count] = await rows<{ people: number }>(db, sql`select count(*)::int as people from person p where p.active and ${roleOf} and ${aimed}`);
+  const who = input.role
+    ? ((await rows<{ label: string }>(db, sql`select label from authz.role where code = ${input.role}`))[0]?.label ?? input.role)
+    : input.groupId
+      ? `the group ${(await rows<{ label: string }>(db, sql`select label from authz.group where id = ${input.groupId}`))[0]?.label ?? input.groupId}`
+      : "everyone";
+  return { stops, people: count?.people ?? 0, who };
+}
+
 export async function switchPolicy(db: Database, me: Me, id: number, active: boolean, where: Where) {
   changer(me);
   const [policy] = await rows<{ label: string }>(db, sql`select label from authz.policy where id = ${id}`);
@@ -283,7 +326,11 @@ export async function startReview(db: Database, me: Me, input: { title: string }
     const [made] = await rows<{ id: number }>(tx, sql`insert into authz.access_review (title, started_by) values (${title}, ${me.viewedBy?.id ?? me.id}) returning id::int as id`);
     id = made?.id as number;
     await tx.execute(sql`insert into authz.access_review_item (review_id, grant_id) select ${id}, id from authz.account_role where ended_at is null`);
-    await tx.execute(sql`insert into authz.access_review_item (review_id, group_grant_id) select ${id}, id from authz.group_role where ended_at is null`);
+    // A retired group's roles reach nobody (rules.ts leaves them out): not for review.
+    await tx.execute(
+      sql`insert into authz.access_review_item (review_id, group_grant_id)
+        select ${id}, g.id from authz.group_role g join authz.group gr on gr.id = g.group_id and gr.retired_at is null where g.ended_at is null`,
+    );
   });
   return { id };
 }
@@ -384,6 +431,27 @@ export function accessGovernanceRoutes(app: Hono<Env>, db: Database, signedIn: M
     );
     await makePolicy(db, c.get("me"), input, whereFrom(c));
     return c.json({ ok: true });
+  });
+  // What a policy would stop, and for how many people: read before it is made or switched on.
+  app.post("/api/access/policies/reach", signedIn, async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        permission: z.string().max(120).nullish(),
+        module: z.string().max(80).nullish(),
+        role: z.string().max(60).nullish(),
+        groupId: z.number().int().positive().nullish(),
+      }),
+    );
+    return c.json(await policyReach(db, c.get("me"), input));
+  });
+  app.get("/api/access/policies/:id/reach", signedIn, async (c) => {
+    const [policy] = await rows<{ permission: string | null; module: string | null; role: string | null; groupId: number | null }>(
+      db,
+      sql`select permission, module, role, group_id::int as "groupId" from authz.policy where id = ${idParam(c)}`,
+    );
+    if (!policy) throw new Refusal(404, "not_found", "No such policy.");
+    return c.json(await policyReach(db, c.get("me"), policy));
   });
   app.post("/api/access/policies/:id/switch", signedIn, async (c) => {
     await switchPolicy(db, c.get("me"), idParam(c), (await readBody(c, z.object({ active: z.boolean() }))).active, whereFrom(c));
