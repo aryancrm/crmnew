@@ -69,23 +69,25 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
       sql`select to_char(s.issued_on, 'YYYY-MM-DD') as day, sum(s.net)::float8 as amount from sale_invoice s
         where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1 order by 1`,
     ),
-    rows<{ name: string; amount: number }>(
+    // Each seller, customer and medicine by its own number (two of the same name stay two), so
+    // its bar opens its page (7 Dec).
+    rows<{ id: number | null; name: string; amount: number }>(
       db,
-      sql`select coalesce(p.name, 'Not tied to a seat') as name, sum(s.net)::float8 as amount from sale_invoice s
+      sql`select p.id::int as id, coalesce(p.name, 'Not tied to a seat') as name, sum(s.net)::float8 as amount from sale_invoice s
           left join lateral (select h.person_id from seat_holder h where h.seat_id = s.seat_id and h.kind = 'holder' order by h.ends_on desc nulls first, h.starts_on desc limit 1) h on true
           left join person p on p.id = coalesce(s.medrep_id, h.person_id)
-        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1 order by 2 desc limit 5`,
+        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by 1, 2 order by 3 desc, 2 limit 5`,
     ),
-    rows<{ name: string; amount: number }>(
+    rows<{ id: number; name: string; amount: number }>(
       db,
-      sql`select c.name, sum(s.net)::float8 as amount from sale_invoice s join customer c on c.id = s.customer_id
-        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by c.name order by 2 desc limit 5`,
+      sql`select c.id::int as id, c.name, sum(s.net)::float8 as amount from sale_invoice s join customer c on c.id = s.customer_id
+        where s.status <> 'cancelled' and s.issued_on between ${first}::date and ${today}::date group by c.id, c.name order by 3 desc, 2 limit 5`,
     ),
-    rows<{ name: string; amount: number }>(
+    rows<{ id: number; name: string; amount: number }>(
       db,
-      sql`select m.name, sum(oi.qty * oi.unit_price)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
+      sql`select m.id::int as id, m.name, sum(oi.qty * oi.unit_price)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
         where o.status not in ('draft', 'cancelled') and (o.created_at at time zone 'Asia/Manila')::date >= ${first}::date and not oi.free
-        group by m.name order by 2 desc limit 5`,
+        group by m.id, m.name order by 3 desc, 2 limit 5`,
     ),
     // The Online desk's enquiries, the ones its list (/leads) shows, by the day they first came in as
     // the list's month does (29 Nov, the full check: "Enquiries this month 16" counted 7 PAP referral

@@ -398,3 +398,46 @@ describe("Quotations in the menus (docs/PLAN.md 38)", () => {
     expect(theirs.find((one) => one.to === "/quotations")?.badge).toBeUndefined();
   });
 });
+
+// The CEO's menu (docs/PLAN.md 39, Aryan, 7 Dec: "the left menu is odd and messy; things feel
+// missing"): one short Reports group, every app's pages still there, a folder inside an app's
+// folder shown as a folder and never as one dead link.
+describe("the CEO's menu: Reports in one place, nothing an app holds lost", () => {
+  const ceo = { ...medrep({ channel: null, title: "CEO" }), role: "ceo", roleLabel: "CEO" } as unknown as Me;
+  const space = spaceFor(ceo, "/");
+  const everything = allItems(space.groups.flatMap((group) => group.items));
+
+  it("has All reports and Create a report first under Reports", () => {
+    const reports = space.groups.find((group) => group.title === "Reports")?.items ?? [];
+    expect(reports.slice(0, 3).map((one) => [one.label, one.to])).toEqual([
+      ["All reports", "/reports"],
+      ["Create a report", "/reports/new"],
+      ["Top customers", "/key-reports/customers"],
+    ]);
+    // Each page is said once in the group.
+    const said = reports.map((one) => one.to);
+    expect(new Set(said).size).toBe(said.length);
+  });
+
+  it("keeps Finance's five clusters as folders, with Financial reports inside Accounting & BIR", () => {
+    const finance = everything.find((one) => one.label === "Finance" && one.children);
+    const clusters = (finance?.children ?? []).filter((one) => one.children);
+    expect(clusters.map((one) => one.label)).toEqual(["Sales & Collections", "Purchases & Suppliers", "Expenses & Payroll", "Banking & Cash", "Accounting & BIR"]);
+    const books = clusters.find((one) => one.label === "Accounting & BIR")?.children ?? [];
+    expect(books.map((one) => one.to)).toEqual(expect.arrayContaining(["/books/reports", "/books/accounts", "/books/journals"]));
+    // No folder is left with nothing in it, and none is a link with no page.
+    for (const one of everything) {
+      if (one.children) expect(one.children.length, one.label).toBeGreaterThan(0);
+      else expect(one.to, one.label).toBeTruthy();
+    }
+  });
+
+  it("still reaches every page of every app the CEO opens", () => {
+    const reached = new Set(everything.map((one) => one.to).filter(Boolean));
+    for (const app of appsFor(ceo)) {
+      for (const page of allItems(app.groups.flatMap((group) => group.items))) {
+        if (page.to) expect(reached.has(page.to), `${app.key}: ${page.label} (${page.to})`).toBe(true);
+      }
+    }
+  });
+});

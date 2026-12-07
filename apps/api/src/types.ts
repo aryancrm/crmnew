@@ -2373,9 +2373,10 @@ export type CompanyGlance = {
   people?: number;
   channels: { code: string; name: string; target: number; sold: number }[];
   days: { day: string; amount: number }[];
-  sellers: { name: string; amount: number }[];
-  customers: { name: string; amount: number }[];
-  medicines: { name: string; amount: number }[];
+  /** `id`: the person, customer or medicine, so its bar opens its page (none: sales tied to no seat). */
+  sellers: { id: number | null; name: string; amount: number }[];
+  customers: { id: number; name: string; amount: number }[];
+  medicines: { id: number; name: string; amount: number }[];
   /** The Online desk's enquiries (its list's): this month's by source, all of them, waiting for a
    *  reply now, this month's that became orders, this month's; and PAP's cases this month, apart
    *  (29 Nov: they were counted in without being on the list). */
@@ -4743,7 +4744,8 @@ export type ChannelSalesDetail = {
     orders: number;
   }[];
   customers: { id: number; name: string; kind: CustomerKind; sold: number; orders: number }[];
-  medicines: { name: string; qty: number; value: number }[];
+  /** `id`: the medicine, so its bar opens its page (none: a Books line under an item's name only). */
+  medicines: { id: number | null; name: string; qty: number; value: number }[];
 };
 
 // ---- HR: working hours and attendance. Times are ISO; days "YYYY-MM-DD" (Manila). ----
@@ -8863,6 +8865,8 @@ export type TargetSheet = {
     hq: string | null;
     /** Who holds the row's seat in this ERP today. */
     holder: string | null;
+    /** The row's seat in this ERP, so the row opens that seat's page (none: not tied to a seat). */
+    seatId: number | null;
     target: number;
     ach: number;
     today: number;
@@ -9485,3 +9489,7 @@ export type QuotationDoc = {
 
 /** An order made from a quotation: shown on the order, with whether its lines are the same. */
 export type OrderQuotation = { id: number; code: string; version: number; same: boolean; customerPo: string | null };
+
+// ---------------------------------------------------------------- the report maker (docs/PLAN.md 39)
+
+export type { FieldKind as ReportFieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter, ReportOp, ReportResult, ReportRow, SavedReport } from "./reports/ask";

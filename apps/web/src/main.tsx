@@ -8,10 +8,10 @@ import { ApiFailure } from "./api";
 import { AppSwitch } from "./app-switch";
 import { placesOrders, readsOnlineDesk, readsQuotations } from "./auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, StrictMode, Suspense, useLayoutEffect } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { AdminChannelPage, AdminChannelsPage } from "./admin/channels";
 import { ApproversPage } from "./org/approvers";
 import { ApprovalsPage } from "./hr/approvals";
@@ -103,7 +103,9 @@ import { TargetSheetPage } from "./company/target-sheet";
 import { DocListPage, DocPage, NewBillOrCredit, NewVendorPayment } from "./buying/docs";
 import { NewPurchaseOrder, PurchaseOrderPage, PurchaseOrdersPage } from "./buying/orders";
 import { VendorPage as BuyingVendor, VendorsPage as BuyingVendors } from "./buying/vendors";
-import { ChannelsReport, Reports } from "./company/reports";
+import { ChannelsReport } from "./company/reports";
+import { Reports } from "./company/reports-centre";
+import { ReportMakerPage } from "./company/report-maker";
 import { CustomReportPage } from "./company/custom-report";
 import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
 import { RefundsAndReturns } from "./finance/refunds";
@@ -189,6 +191,20 @@ const queries = new QueryClient({
   },
 });
 
+/** A page opened by a press starts at its top (Aryan, 7 Dec: "Top customers opens somewhere in
+ *  the middle and I have to scroll up"): the page before was scrolled down and the new one kept
+ *  that place. Back and Forward keep where the person was; a filter or tab on the same page
+ *  (only the ?… changes) doesn't jump; a link to a part of a page (#…) goes to that part. */
+function StartAtTop() {
+  const { pathname, hash } = useLocation();
+  const how = useNavigationType();
+  useLayoutEffect(() => {
+    if (how !== "POP" && !hash) window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  return null;
+}
+
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root element.");
 
@@ -198,6 +214,7 @@ createRoot(root).render(
     <Analytics />
     <QueryClientProvider client={queries}>
       <BrowserRouter>
+        <StartAtTop />
         <Routes>
           <Route
             path="/control/*"
@@ -453,6 +470,8 @@ createRoot(root).render(
             <Route path="my-team/seat/:id" element={<TeamSeatPage />} />
             <Route path="custom-report" element={<CustomReportPage />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="reports/new" element={<ReportMakerPage />} />
+            <Route path="reports/saved/:id" element={<ReportMakerPage />} />
             <Route path="reports/channels" element={<ChannelsReport />} />
             <Route path="adjustments" element={<Moves key="adjust" kind="adjust" />} />
             <Route path="transfers" element={<Moves key="transfer" kind="transfer" />} />

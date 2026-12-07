@@ -3139,6 +3139,91 @@ beside the order line, not inside it: the order only gets a `quotationId` when p
 the team's version of the order code too. Nothing is deleted: a quotation is cancelled with its reason, a file taken off
 is kept.
 
+## 39. Reports: one place, every row opens, the report maker (7 Dec 2026, built)
+
+Aryan, 7 Dec: "work on the CEO's screens, specially Reports. They are not easy to understand, not easy to reach, I
+can't tell what is where. 'Top customers this month': I open it and it starts in the middle, I have to scroll up; I click
+the first customer and learn nothing, his whole record should open. Many like it. Did you remove any reports? Things feel
+missing. The CEO's left menu is odd and messy. Open Zoho's reports (Create New Report; Sales by Customer, More Filters),
+understand it fully, and build it better than Zoho in ours."
+
+**What was wrong (walked as the CEO, every link pressed).**
+- A page opened where the page before had been scrolled to, not at its top.
+- Rows, names and numbers on most reports opened nothing: Top customers, the Home's bars (medicines, sellers,
+  customers, orders by step, customers by kind), the Target sheet, the huddle, the B2B and CLIDP team cards, the money
+  reports' tables.
+- Reports sat in four places (the Reports group, a "More" page, the Reports app, Finance's Financial reports), under
+  different names for one thing ("Customers report" in the menu, "Customers" on the page, "Top customers" on Home).
+- **Nothing was deleted, but much was hidden.** On 1 Dec the team's rebuild of the Finance menu put Finance's pages in
+  five folders (Sales & Collections … Accounting & BIR). The CEO's menu showed a folder inside a folder as one dead
+  link, so Financial reports, Invoices, Money received, Chart of accounts, Journals and the rest could not be reached
+  from the CEO's menu. That is why reports felt missing.
+- The CEO's menu repeated itself: a second Customers folder with the same four links, a History folder for one page.
+- No way to make a report of one's own: only the fixed ones.
+
+**Built.**
+1. **All reports** (`/reports`, first under Reports in the CEO's menu): every report the person opens, in one list,
+   in groups (Sales, Customers, Money, Stock & buying, Field & people, Tenders, Taxes & accounts, Office, Before this
+   CRM), with a search that goes by the words that matter ("top customers this month" finds Top customers), a tab per
+   group, a star to keep a report at the top, and the reports kept from the report maker. A report that was listed
+   twice is listed once. The old CRM's reports are one line at the foot.
+2. **Every page opens at its top.** Back still returns to where the person was.
+3. **Every row opens what is behind it**, the whole row and not only the name, and each opened page has its Back:
+   a customer opens the customer's page (who they are, who looks after them, every order, medicine, invoice, payment,
+   visit and file); an order, an invoice, a medicine, a visit, an enquiry, a purchase order, a supplier each open their
+   own page; a seller opens the Person report (CEO and Admin); a channel opens its team; a number that counts a list
+   (Home's "Orders this month, by step", "Customers by kind", a group in the report maker, a city, a branch, an online
+   source) opens that list, and the list's count and total equal the number pressed.
+4. **The report maker** (`/reports/new`, "Create a report"): ours, from our own data, nothing from Zoho.
+   - Report on: orders, medicines sold, invoices, payments received, customers, medicines & stock, field visits, leads
+     & enquiries, purchase orders.
+   - The days: today to all time, or picked days; which date counts (ordered, approved, delivered…); compare with the
+     days before or the same days last year (each tile and each group says its "before" and the change).
+   - Group by one thing, then by a second (customer, seller, kind, city, Division, channel, headquarter, medicine,
+     category, step… or a date by day, week, month, year), with a bar chart of the first twelve.
+   - Columns: tick any field, put them in order. Filters: any field, the comparison that fits it (is any of with the
+     values that are in the data and how many rows each has, contains, more than, between, before, is empty…), all of
+     them or any of them.
+   - Sort by any column; totals under the table; a grouped row opens the list behind its number.
+   - Save under a name: for me only, for the desks ticked, or for everyone who can make reports. The maker changes or
+     removes it; the others open it and may save their own copy. A removed report is taken off the lists, not deleted.
+   - CSV, Excel (every row, not only the ones shown) and Print.
+   - The choices are in the page's address, so Back from an opened record brings the report back as it was.
+   - 25 ready-made reports made with it are on All reports ("Can be changed").
+5. **The CEO's menu.** Reports: All reports, Create a report, Top customers, Sales by channel, Sales performance, Calls,
+   Person report, Speed. A folder inside an app's folder is shown as a folder (Finance's five, with Financial reports
+   inside Accounting & BIR). The repeated Customers folder and the one-page History folder are gone from the menu;
+   every page they held is still reached (a test checks that every page of every app is in the CEO's menu).
+6. One name for one thing: "Top customers", "Sales by channel", "Channels against their targets", "Person report" say
+   the same in the menu, on All reports, on Home and on the page.
+7. Management and Finance have an **All reports** link too (Look up; Accounting & BIR).
+
+**Interim defaults (mine, change on Aryan's word).** Who makes reports: CEO, Admin, Management, Finance; a seller and
+the other desks are refused by the server on every address. Field visits and enquiries: CEO and Admin only. Purchase
+orders: CEO, Admin, Finance. A report can never be shared with a desk that may not report on its source. The Person
+report and a channel's team stay the CEO's and the Admin's.
+
+**Not built, waiting for Aryan (question 79):** Zoho can email a kept report on a schedule. Ours does not send any.
+
+**Where.** `apps/api/src/reports/` (`ask.ts` what can be asked, `builder.ts` the nine sources and the run, `routes.ts`;
+migration 0203 `saved_report`, `report_star`), `apps/web/src/company/` (`reports-centre.tsx`, `report-list.ts`,
+`report-maker.tsx`, `open-person.ts`), links added in `books/insights.ts`, `overview/company.ts`, `sales/`.
+
+**Pressed (on a test copy with test visits and enquiries added), as the CEO:** all 81 reports on All reports, each from
+the list, each at its top; the search, every tab, a star on and off; in the report maker every choice (each of the nine
+sources and a row of each, the days and picked days, count by, both compares, group by and then by, the Columns window
+with search, tick, up, down, off, the usual ones, cancel; the Filters window with each kind of comparison, all and any,
+the missing-value message, off in the window and off on the page; sort; a grouped row to its list to an order and back
+twice); save for me, for a desk, for everyone, the empty-desk message, save the changes, save as a new one, remove with
+its yes and no, the removed report's old address; CSV, Excel, Print; Home's five cards and each number against its list
+(orders by step 27+19+11+11+10+9+4 = 91, customers by kind 181); the Target sheet, Sales by channel, Channels against
+their targets (a channel opened, a person, a customer, a medicine, the month before), the huddle, B2B team, CLIDP,
+Sales performance; all 28 pages in Finance's five folders. **As Management:** its menu link, its 33 reports each
+opened, the report the CEO shared (opened, its list, an order, save as its own only). **As a seller:** refused on the
+report maker, a kept report, Top customers and the Person report. **As Finance:** its menu link in Accounting & BIR, its 51
+reports each opened, the report maker with its seven sources and purchase orders; it does not see the report shared
+with Management only.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -3343,6 +3428,8 @@ is kept.
 78. ~~A quotation with a rate under the list: should it wait for Management before it goes to the customer?~~ Answered
     by Aryan, 7 Dec (change log 378): no step of its own. It becomes a normal order and Management approves or sends
     back its price there, as on every order.
+79. Should a kept report be **emailed on a schedule** (Zoho does this), and to whom? Example: "Sales by seller" to the
+    CEO every Monday at 8. Not built: nothing is sent until Aryan says who gets what. (39)
 
 ## 14. Change log
 
@@ -5045,3 +5132,4 @@ is kept.
 - 7 Dec (376), Aryan, on 375's point 2 (Dispatch's "Samples to reps"): "why add useless things to Dispatch; Inventory is there, that is enough; remove it from Dispatch completely". **Samples and gifts are Inventory's alone; Dispatch has no part in them.** Dispatch's menu link is gone; Dispatch can no longer issue an approved request, send to a rep, or open the samples page (the server refuses each; the page says "Not part of your desk"); its menu counts none; an approved request tells Inventory only. This also ends the older right (ERP phase 3) by which Dispatch could issue. Inventory keeps "Samples to reps", Issue and "Send to a rep" as before. Pressed on the test copy as Marco (Dispatch) and Irene (Inventory); tests: the samples tests now send as Inventory, and a new one checks every refusal for Dispatch.
 - 7 Dec (377), Aryan: "for a B2B bulk order (say a big hospital) the customer first sends what they need; we write back our quotation with our rates; they approve it or ask for the rate to go up or down; then it becomes an order (sales order or purchase order, I don't know which) … check whether the system has it; build it well; it connects in many places". **It was missing for businesses** (only the Online desk's patient enquiry had a one-version quotation; a seller went straight to the order form). **Built: section 38.** The words: what we send is our **quotation** (QT-…); when they agree it is our **sales order**; the customer's own paper is **their purchase order**, its number and file kept on our sales order. A seller writes a quotation for a business (Quotations → New quotation, or the customer's page), a rate per medicine beside the list price, the last day the rates hold, terms; prints it or marks it sent; writes the customer's answer (accepted, another rate asked, refused); another rate is a new version and every earlier version stays as the customer saw it; once accepted, with their PO number and file, **Make the sales order** opens the order form filled, nothing typed again, and from there it is an order like any other (Management, stock held, Finance's invoice with the PO number, Dispatch, collection). A quotation holds no stock and counts for no sale; the medicine's page tells Inventory how many pieces sit on open quotations. An order cancelled or taken back puts its quotation back to Accepted, on the seller's To do. Connected: the customer's page (its quotations and New quotation), the menu link with its count (equal to the To do tab) for those who sell to businesses and their leads and heads, Management's and the CEO's read-only list, the order's page and Management's price check ("Priced as the customer accepted on quotation QT-…"), the medicine's page, three data checks (a quotation and its order agree; one order per quotation; every sent version kept). No new business rule: a rate under the list follows section 18 (the seller's reason, Management decides on the order); **question 78** asks whether such a quotation should wait for Management before it goes out. Pressed on a test copy with test data: as Ryan (hospital seller) every button of the list, the form (new, change, new version), the quotation's page, each box (sent, sent again, the three answers, PO number, cancel), papers (attach, take off, open), the print page of the current and a replaced version, Make the sales order and Place order; as Management the read-only list, the order's price check and both approvals; as Inventory no menu link, "No such page", and the medicine page's quoted pieces opened; as the team lead Daniel the menu count and the team's quotations; the list, the page and the form at phone size. Two orders were followed to the end. The first (short stock held by Management, received by Inventory, approved, invoiced, packed, delivered with the DR photo, paid in two payments) through the server as each seat; the second on Finance's and Dispatch's own screens: Finance (Sarla) saw the quotation's number as plain words and the hospital's PO paper under Papers, come from the quotation by itself, the PO number on the invoice, and approved; Dispatch (Tiara) packed, shipped, opened the delivery receipt (the PO number on it), attached the signed receipt and marked it delivered; Finance recorded the payment and the order read Completed, the quotation "Sales order made". The printer's own box was not opened. Counts equal their lists for the seller, the lead, Management and the CEO. Tests: 21 new for quotations, and the menu, render and medicine tests extended. Checked: API 1,214 tests in the full run (the 130-person test among them), web 297 tests, both type-checks. Not live.
 - 7 Dec (378), Aryan, on question 78 (he first pressed "Management first", then, once told it meant an Approve button on the quotation itself): "why make it so complicated; a quotation is also a kind of order the MedRep makes; Management already checks an order's price: a low one it rejects, a right one it approves; the same here; why take it as a separate order; put it in the process already built". **A quotation has no approval step of its own.** The seller writes it and gives it to the customer; on their yes it becomes the normal order, and Management approves or sends back its price there as on every order (section 18). Nothing was built for an approval on the quotation; section 38 stays as built in 377, and question 78 is closed.
+- 7 Dec (379), Aryan: "work on the CEO's screens, specially Reports: not easy to understand, not easy to reach, I can't tell what is where; Top customers opens in the middle and its first customer opens nothing; did you remove any reports?; the left menu is messy; see how Zoho makes a custom report and build it better in ours". **Nothing had been deleted; the CEO's menu was hiding Finance's pages** (since the 1 Dec Finance menu rebuild a folder inside a folder showed as one dead link: Financial reports, Invoices, Chart of accounts and more). Built: **All reports** (one list of every report, search, groups, stars, kept reports), every page opens at its top, **every row opens the record or the list behind it** with a Back, and the **report maker** (nine things to report on, days and compare, group by two, any columns, any filters, sort, save and share, CSV, Excel, Print; 25 ready-made ones). The CEO's menu: one short Reports group, Finance's folders back, the repeated Customers folder and the History folder gone with every page still reached. One name for one thing ("Top customers", "Person report"). Management and Finance get an All reports link. Interim defaults: CEO, Admin, Management and Finance make reports, a seller is refused. Question 79: emailed on a schedule? (PLAN 39)

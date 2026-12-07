@@ -340,7 +340,8 @@ export async function payablesAging(db: Database, me: Me, asked: { asOf?: string
 }
 
 const GP_KEY: Record<GrossProfitBy, { key: SQL; label: SQL; link: SQL }> = {
-  medicine: { key: sql`l.medicine_id::text`, label: sql`max(m.name || coalesce(' ' || m.strength, ''))`, link: sql`null::text` },
+  // A medicine's row opens the medicine (7 Dec).
+  medicine: { key: sql`l.medicine_id::text`, label: sql`max(m.name || coalesce(' ' || m.strength, ''))`, link: sql`'/medicines/' || l.medicine_id::text` },
   channel: {
     key: sql`coalesce((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end), '-')`,
     label: sql`coalesce(max((case when ch.code = 'PAP' then ch.code else coalesce(o.division, ch.code) end)), 'No channel')`,
@@ -355,7 +356,7 @@ const GP_BOOK_KEY: Record<GrossProfitBy, { key: SQL; label: SQL; link: SQL }> = 
   medicine: {
     key: sql`coalesce(bl.medicine_id::text, 'item:' || coalesce(bl.item_name, 'Other'))`,
     label: sql`coalesce(m.name || coalesce(' ' || m.strength, ''), bl.item_name, bl.description, 'Other')`,
-    link: sql`null::text`,
+    link: sql`case when bl.medicine_id is not null then '/medicines/' || bl.medicine_id::text end`,
   },
   channel: {
     key: sql`coalesce(zch.code, 'BOOKS')`,

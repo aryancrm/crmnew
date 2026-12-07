@@ -115,6 +115,8 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
       "Chart of accounts",
       "Manual journals",
       "Financial reports",
+      // Every report in one list, the kept ones and the report maker (PLAN 39, 7 Dec).
+      "All reports",
       "Transaction locking",
     ]);
     expect(space.groups.find((group) => group.title === "Look up")?.items.map((one) => one.label)).toEqual(

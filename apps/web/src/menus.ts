@@ -8,6 +8,7 @@ import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
   ArrowLeftRight,
+  FilePlus2,
   BadgeCheck,
   BookOpen,
   Briefcase,
@@ -85,7 +86,6 @@ import {
   Smartphone,
   CalendarHeart,
 } from "lucide-react";
-import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
 /** A count from the orders dashboard shown beside a link. "finance" is Finance's own work:
  *  payments to confirm and orders to invoice together. */
@@ -543,6 +543,8 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
       { to: "/books/accounts", label: "Chart of accounts", icon: ListTree },
       { to: "/books/journals", label: "Manual journals", icon: BookOpenCheck },
       { to: "/books/reports", label: "Financial reports", icon: BarChart3 },
+      // Every report Finance opens in one list, the kept ones and the report maker (PLAN 39).
+      { to: "/reports", label: "All reports", icon: FilePlus2 },
       { to: "/books/locking", label: "Transaction locking", icon: Lock },
     ],
     "BIR",
@@ -630,8 +632,11 @@ const reportsApp: Space = {
   groups: [
     {
       items: [
+        // Every report in one list, with a search and stars; the report maker beside it (7 Dec).
         { to: "/reports", label: "All reports", icon: BarChart3 },
-        { to: "/custom-report", label: "Custom report", icon: FileBarChart },
+        { to: "/reports/new", label: "Create a report", icon: FilePlus2 },
+        // One person, any days (it was "Custom report" until the report maker came, 7 Dec).
+        { to: "/custom-report", label: "Person report", icon: FileBarChart },
       ],
     },
     {
@@ -1291,6 +1296,9 @@ function ownDesk(me: Me): Space {
                 ],
                 "Customers",
               ),
+              // Every report Management opens in one list: the ones shared with it, the ready-made
+              // ones and the report maker (PLAN 39).
+              { to: "/reports", label: "All reports", icon: BarChart3, short: "Reports" },
             ],
           },
         ],
@@ -1910,35 +1918,32 @@ function ownDesk(me: Me): Space {
               mastersFolder(),
             ],
           },
-          // The reports that matter most (Aryan, 18 Nov: every customer, every channel), with the
-          // company's calls and the day's sales performance.
+          // Reports, in one place (Aryan, 7 Dec: "the reports are not easy to reach; the side menu is
+          // odd and messy"): "All reports" lists every report there is, with a search and stars, and
+          // "Create a report" is the report maker. Under them, the reports that matter most (18 Nov:
+          // every customer, every channel), the company's calls and the day's sales performance. The
+          // old CRM's report names (ten lists that open nothing) left the menu: they are one line at
+          // the foot of All reports.
           {
             title: "Reports",
             items: [
-              { to: "/custom-report", label: "Custom report", icon: FileBarChart },
-              { to: "/key-reports/customers", label: "Customers", icon: Users },
+              { to: "/reports", label: "All reports", icon: BarChart3 },
+              { to: "/reports/new", label: "Create a report", icon: FilePlus2 },
+              { to: "/key-reports/customers", label: "Top customers", icon: Users },
               { to: "/key-reports/channels", label: "Sales by channel", icon: Network },
-              { to: "/calls", label: "Calls", icon: PhoneCall },
               { to: "/sales-performance", label: "Sales performance", icon: TrendingUp },
-            ],
-          },
-          // The old system's reports (Aryan: "don't write Zoho: their whole history"), in one folder.
-          {
-            title: "History",
-            items: [
-              folder(
-                "Before this CRM",
-                FileBarChart,
-                ZOHO_REPORT_GROUPS.map((group) => ({ to: `/zoho-reports/${group.key}`, label: group.label, icon: FileBarChart })),
-              ),
+              { to: "/calls", label: "Calls", icon: PhoneCall },
+              { to: "/custom-report", label: "Person report", icon: FileBarChart },
             ],
           },
           {
             title: "Apps",
-            // Each app opens under its own name here: the sidebar stays the CEO's.
+            // Each app opens under its own name here: the sidebar stays the CEO's. The Reports app's
+            // other pages (scorecards, collections, tenders…) are "More reports": the group above is
+            // "Reports", and one name for two things was part of the mess.
             items: appsFor(me).map((app) =>
               folder(
-                app.label,
+                app.key === "reports" ? "More reports" : app.label,
                 app.icon,
                 app.groups.flatMap((group) => group.items),
               ),
@@ -1951,7 +1956,7 @@ function ownDesk(me: Me): Space {
 
 /** The CEO's Apps folders hold every app whole; a link already in the groups above them isn't
  *  said again inside a folder (Aryan, 23 Nov: "one thing shows twice in the side menu"). It stays
- *  where it was first: nothing is taken away. */
+ *  where it was first: no page is taken away. */
 function withoutRepeats(space: Space): Space {
   const apps = space.groups.find((group) => group.title === "Apps");
   if (!apps) return space;
@@ -1963,11 +1968,26 @@ function withoutRepeats(space: Space): Space {
         ? group
         : {
             ...group,
-            items: group.items.map((app) => {
-              // Nor twice across the folders: a page two apps share stays in the first.
-              const kept = (app.children ?? []).filter((child) => !above.has(child.to));
-              for (const child of kept) if (!child.children) above.add(child.to);
-              return kept.length ? { ...app, children: kept, to: kept[0]?.to ?? app.to } : app;
+            items: group.items.flatMap((app) => {
+              // Nor twice across the folders: a page two apps share stays in the first. A folder
+              // inside an app's folder (Finance's "Accounting & BIR") keeps its own pages by the
+              // same rule, and shows as a folder (7 Dec: it showed as one link, and its pages,
+              // the money reports among them, could not be reached from the CEO's menu).
+              const keep = (items: MenuItem[]): MenuItem[] =>
+                items.flatMap((child) => {
+                  if (child.children) {
+                    const inner = keep(child.children);
+                    return inner.length ? [{ ...child, children: inner, to: inner[0]?.to ?? child.to }] : [];
+                  }
+                  if (above.has(child.to)) return [];
+                  above.add(child.to);
+                  return [child];
+                });
+              const kept = keep(app.children ?? []);
+              // An app whose every page is already above (the Customers app: All customers,
+              // Hospitals, Doctors, Patients are the "Customers" folder at the top) isn't a second
+              // folder of the same name with the same four links (7 Dec).
+              return kept.length ? [{ ...app, children: kept, to: kept[0]?.to ?? app.to }] : [];
             }),
           },
     ),

@@ -852,13 +852,13 @@ export async function channelSalesDetail(
     ),
     rows<ChannelSalesDetail["medicines"][number]>(
       db,
-      sql`select name, sum(qty)::int as qty, sum(value)::float8 as value from (
-          select medicine_label(m.name, m.strength) as name, oi.qty, oi.qty * oi.unit_price as value
+      sql`select min(mid)::int as id, name, sum(qty)::int as qty, sum(value)::float8 as value from (
+          select m.id as mid, medicine_label(m.name, m.strength) as name, oi.qty, oi.qty * oi.unit_price as value
           from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
           where o.channel_id = ${channel.id} and ${sold}
           union all
           -- Books and Zoho invoices of the channel's seats: their lines, under the medicine or item name.
-          select coalesce(medicine_label(m.name, m.strength), l.item_name), l.qty::int, round(coalesce(l.amount, 0) * d.fx_rate)
+          select m.id, coalesce(medicine_label(m.name, m.strength), l.item_name), l.qty::int, round(coalesce(l.amount, 0) * d.fx_rate)
           from sale_invoice i join book_doc d on d.id = i.id and i.source <> 'crm' join book_line l on l.doc_id = d.id left join medicine m on m.id = l.medicine_id
           where i.channel_id = ${channel.id} and ${sold}
         ) x group by name order by value desc limit 50`,

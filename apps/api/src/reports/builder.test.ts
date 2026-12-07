@@ -1,0 +1,319 @@
+// The report maker, end to end (docs/PLAN.md 39): what each desk may report on, a report run as
+// a list and grouped, its totals equal to the rows behind them, a group's own list, the days
+// before, the filters, the file, a report kept, shared, starred and removed; and the existing
+// reports' rows carrying the record they open.
+
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../app";
+import { type Database, openDatabase } from "../db/index";
+import { migrate } from "../db/migrate";
+import { seedFixture } from "../inventory/fixture";
+import { todayManila } from "../inventory/rules";
+import { seedDemo } from "../seed";
+import { ticked } from "../testing/approve";
+import type { Catalogue, CompanyGlance, Insight, OrderDetail, ReportAsk, ReportCatalog, ReportResult, SavedReport } from "../types";
+
+const PASSWORD = "test-password-1";
+let db: Database;
+let app: ReturnType<typeof createApp>;
+const cookies: Record<string, string> = {};
+let hospital = 0;
+let drugstore = 0;
+let medicine: { id: number; price: number };
+const orders: { id: number; total: number; customer: number }[] = [];
+const today = todayManila();
+
+const get = (who: string, path: string) => app.request(path, { headers: { cookie: cookies[who] as string } });
+const read = async <T>(who: string, path: string) => (await (await get(who, path)).json()) as T;
+const post = (who: string, path: string, body: unknown = {}) =>
+  app.request(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: cookies[who] as string },
+    body: JSON.stringify(body),
+  });
+const run = async (who: string, ask: ReportAsk) => {
+  const response = await post(who, "/api/report-maker/run", ask);
+  expect(response.status, await response.clone().text()).toBe(200);
+  return (await response.json()) as ReportResult;
+};
+
+/** Ryan places it and Sarla approves it: its invoice is made then. */
+async function order(customerId: number, qty: number) {
+  const response = await post("ryan", "/api/orders", { customerId, items: [{ medicineId: medicine.id, qty, priceKind: "hospital" }] });
+  expect(response.status, await response.clone().text()).toBeLessThan(300);
+  const placed = (await response.json()) as { id: number };
+  expect((await post("sarla", await ticked(db, `/api/orders/${placed.id}/approve`))).status).toBe(200);
+  const detail = await read<OrderDetail>("ryan", `/api/orders/${placed.id}`);
+  orders.push({ id: placed.id, total: detail.order.total, customer: customerId });
+}
+
+beforeAll(async () => {
+  db = openDatabase({ dir: "memory" });
+  await migrate(db);
+  await seedDemo(db, PASSWORD);
+  await seedFixture(db);
+  app = createApp(db, { webUrl: "http://localhost:5180" });
+  for (const name of ["ryan", "sarla", "fiona", "naresh", "admin", "irene"]) {
+    const response = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `${name}@2mg.test`, password: PASSWORD }),
+    });
+    cookies[name] = response.headers.get("set-cookie")?.split(";")[0] as string;
+  }
+  const add = async (body: Record<string, unknown>) => {
+    const response = await post("sarla", "/api/customers", body);
+    expect(response.status, await response.clone().text()).toBeLessThan(300);
+    return ((await response.json()) as { id: number }).id;
+  };
+  hospital = await add({ kind: "hospital", name: "Report General Hospital", city: "Pasay", paymentTerms: "days", paymentDays: 30 });
+  drugstore = await add({ kind: "drugstore", name: "Report Drugstore", city: "Pasay", paymentTerms: "days", paymentDays: 30 });
+  const catalogue = await read<Catalogue>("sarla", "/api/inventory/medicines");
+  const row = catalogue.rows.find((item) => item.prices.hospital !== undefined && item.total >= 500);
+  if (!row) throw new Error("the fixture has no medicine with a hospital price and stock");
+  medicine = { id: row.id, price: row.prices.hospital as number };
+  await order(hospital, 20);
+  await order(hospital, 10);
+  await order(drugstore, 5);
+});
+
+describe("who may open the report maker", () => {
+  it("lists what the CEO reports on, and less for Management and Finance", async () => {
+    const ceo = await read<ReportCatalog>("naresh", "/api/report-maker/catalog");
+    expect(ceo.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "visits", "enquiries", "purchases"]);
+    const management = await read<ReportCatalog>("sarla", "/api/report-maker/catalog");
+    expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines"]);
+    const finance = await read<ReportCatalog>("fiona", "/api/report-maker/catalog");
+    expect(finance.sources.map((one) => one.key)).toContain("purchases");
+    expect(finance.sources.map((one) => one.key)).not.toContain("visits");
+  });
+
+  it("refuses a seller and a desk it isn't for, on every address", async () => {
+    for (const who of ["ryan", "irene"]) {
+      expect((await get(who, "/api/report-maker/catalog")).status).toBe(403);
+      expect((await post(who, "/api/report-maker/run", { source: "invoices" })).status).toBe(403);
+      expect((await post(who, "/api/report-maker/file", { ask: { source: "invoices" }, format: "csv" })).status).toBe(403);
+      expect((await get(who, "/api/report-maker/saved")).status).toBe(403);
+      expect((await get(who, "/api/report-maker/choices?source=orders&field=status")).status).toBe(403);
+    }
+    // Management has no field visits to report on.
+    expect((await post("sarla", "/api/report-maker/run", { source: "visits" })).status).toBe(403);
+  });
+});
+
+describe("a report run", () => {
+  it("lists this month's invoices, each opening its record, with totals equal to the rows", async () => {
+    const result = await run("naresh", { source: "invoices", range: "month", columns: ["number", "customer", "issued", "total", "net", "balance"] });
+    expect(result.grouped).toBe(false);
+    expect(result.count).toBe(3);
+    expect(result.rows).toHaveLength(3);
+    expect(result.totals.total).toBe(orders.reduce((sum, one) => sum + one.total, 0));
+    expect(result.totals.total).toBe(result.rows.reduce((sum, row) => sum + Number(row.total), 0));
+    expect(result.days).toEqual({ from: `${today.slice(0, 7)}-01`, to: today });
+    for (const row of result.rows) {
+      expect(row._link).toMatch(/^\/(invoices|books\/invoices)\/\d+$/);
+      expect(row._links?.customer).toMatch(/^\/customers\/\d+$/);
+    }
+  });
+
+  it("groups by customer: a row for each, by its own number, and the list behind each number", async () => {
+    const result = await run("naresh", { source: "invoices", range: "month", groupBy: ["customer"], columns: ["total", "balance"] });
+    expect(result.grouped).toBe(true);
+    expect(result.rows).toHaveLength(2);
+    const first = result.rows[0] as ReportResult["rows"][number];
+    // The biggest first: the hospital's two invoices.
+    expect(first.g0).toBe("Report General Hospital");
+    expect(first.n).toBe(2);
+    expect(first.s0).toBe(orders.filter((one) => one.customer === hospital).reduce((sum, one) => sum + one.total, 0));
+    expect(first._links?.g0).toBe(`/customers/${hospital}`);
+    expect(result.totals.n).toBe(3);
+    // The number opens its list: the same rows, adding up to the same figure.
+    const behind = await run("naresh", first._drill as ReportAsk);
+    expect(behind.grouped).toBe(false);
+    expect(behind.count).toBe(first.n);
+    expect(behind.totals.total).toBe(first.s0);
+  });
+
+  it("keeps two customers of one name apart", async () => {
+    // Two hospitals of one name, in two cities (the form refuses the same name in the same city).
+    const added = await post("sarla", "/api/customers", { kind: "hospital", name: "Report Second Hospital", city: "Pasay", paymentTerms: "days", paymentDays: 30 });
+    expect(added.status, await added.clone().text()).toBeLessThan(300);
+    const twin = ((await added.json()) as { id: number }).id;
+    await order(twin, 2);
+    await db.execute(sql`update customer set name = 'Report General Hospital', city = 'Makati' where id = ${twin}`);
+    const result = await run("naresh", { source: "invoices", range: "month", groupBy: ["customer"], columns: ["total"] });
+    const same = result.rows.filter((row) => row.g0 === "Report General Hospital");
+    expect(same).toHaveLength(2);
+    expect(same.map((row) => row._links?.g0).sort()).toEqual([`/customers/${hospital}`, `/customers/${twin}`].sort());
+  });
+
+  it("compares with the days before and with last year", async () => {
+    const result = await run("naresh", { source: "invoices", range: "month", compare: "period", groupBy: ["kind"], columns: ["total"] });
+    expect(result.before).not.toBeNull();
+    expect((result.before as { to: string }).to < `${today.slice(0, 7)}-01`).toBe(true);
+    expect(result.columns.map((column) => column.label)).toEqual(["Kind of customer", "Invoices", "Total (with VAT)", "Before", "Change"]);
+    // Nothing was sold before: every group's "before" is nothing.
+    expect(result.totalsBefore).toEqual({ n: 0, s0: 0 });
+    const year = await run("naresh", { source: "invoices", range: "month", compare: "year", groupBy: ["kind"], columns: ["total"] });
+    expect(year.before?.from.slice(0, 4)).toBe(String(Number(today.slice(0, 4)) - 1));
+    // A plain list says its "before" too: how many rows there were, and each sum.
+    const list = await run("naresh", { source: "invoices", range: "month", compare: "period", columns: ["code", "total"] });
+    expect(list.grouped).toBe(false);
+    expect(list.totalsBefore).toEqual({ n: 0, total: 0 });
+  });
+
+  it("opens a purchase order and its supplier on their own pages", async () => {
+    const made = (await run("naresh", { source: "purchases", range: "all" })).rows;
+    expect(made.length).toBeGreaterThan(0);
+    for (const row of made) {
+      expect(row._link).toMatch(/^\/purchases\/\d+$/);
+      expect(row._links?.supplier).toMatch(/^\/purchases\/vendors\/\d+$/);
+    }
+  });
+
+  it("groups by the day, the month and by two things", async () => {
+    const byDay = await run("naresh", { source: "invoices", range: "month", groupBy: ["issued@day"], columns: ["total"] });
+    expect(byDay.rows).toHaveLength(1);
+    expect(byDay.rows[0]?.n).toBe(4);
+    const two = await run("naresh", { source: "lines", range: "month", groupBy: ["customer", "medicine"], columns: ["qty", "amount"] });
+    expect(two.columns.map((column) => column.key).slice(0, 2)).toEqual(["g0", "g1"]);
+    expect(two.totals.s0).toBe(20 + 10 + 5 + 2);
+    expect(two.rows.every((row) => row._links?.g1 === `/medicines/${medicine.id}`)).toBe(true);
+  });
+
+  it("filters: words, a list of choices, an amount, a date, all of them or any of them", async () => {
+    const drug = await run("naresh", { source: "invoices", range: "all", filters: [{ field: "kind", op: "in", value: ["drugstore"] }] });
+    expect(drug.count).toBe(1);
+    const named = await run("naresh", { source: "invoices", range: "all", filters: [{ field: "customer", op: "contains", value: "report general" }] });
+    expect(named.count).toBe(3);
+    // Money is typed in pesos.
+    const smallest = Math.min(...orders.map((one) => one.total));
+    const big = await run("naresh", { source: "invoices", range: "all", filters: [{ field: "total", op: "gt", value: String(smallest / 100) }] });
+    expect(big.count).toBe(orders.filter((one) => one.total > smallest).length);
+    const dated = await run("naresh", { source: "invoices", range: "all", filters: [{ field: "issued", op: "before", value: today }] });
+    expect(dated.count).toBe(0);
+    const any = await run("naresh", { source: "invoices", range: "all", match: "any", filters: [{ field: "kind", op: "in", value: ["drugstore"] }, { field: "customer", op: "is", value: "Report General Hospital" }] });
+    expect(any.count).toBe(4);
+    const all = await run("naresh", { source: "invoices", range: "all", match: "all", filters: [{ field: "kind", op: "in", value: ["drugstore"] }, { field: "customer", op: "is", value: "Report General Hospital" }] });
+    expect(all.count).toBe(0);
+  });
+
+  it("refuses what it doesn't know, in words", async () => {
+    expect((await post("naresh", "/api/report-maker/run", { source: "salaries" })).status).toBe(400);
+    expect((await post("naresh", "/api/report-maker/run", { source: "invoices", columns: ["password"] })).status).toBe(400);
+    expect((await post("naresh", "/api/report-maker/run", { source: "invoices", filters: [{ field: "total", op: "contains", value: "x" }] })).status).toBe(400);
+    expect((await post("naresh", "/api/report-maker/run", { source: "invoices", filters: [{ field: "customer", op: "is", value: "x'; drop table customer; --" }] })).status).toBe(200);
+    // The words typed are only ever a value: the customers are all still there.
+    expect((await run("naresh", { source: "customers", range: "all", filters: [{ field: "customer", op: "starts", value: "Report" }] })).count).toBeGreaterThanOrEqual(2);
+    expect((await post("naresh", "/api/report-maker/run", { source: "invoices", range: "custom", from: "2026-12-05", to: "2026-12-01" })).status).toBe(400);
+  });
+
+  it("tells the choices a field has now, with how many rows have each", async () => {
+    const choices = await read<{ value: string; label: string; count: number }[]>("naresh", "/api/report-maker/choices?source=customers&field=kind");
+    expect(choices.find((one) => one.value === "drugstore")?.count).toBeGreaterThanOrEqual(1);
+    expect((await get("naresh", "/api/report-maker/choices?source=customers&field=customer")).status).toBe(400);
+  });
+
+  it("makes its file: Excel and CSV, every row", async () => {
+    const csv = await post("naresh", "/api/report-maker/file", { ask: { source: "invoices", range: "month", columns: ["number", "customer", "total"] }, format: "csv", name: "Invoices of the month" });
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-disposition")).toContain(".csv");
+    const text = await csv.text();
+    expect(text.split("\n")[0]).toContain("Customer");
+    expect(text).toContain("Report Drugstore");
+    const xlsx = await post("naresh", "/api/report-maker/file", { ask: { source: "invoices", range: "month", groupBy: ["customer"], columns: ["total"] }, format: "xlsx", name: "By customer" });
+    expect(xlsx.status).toBe(200);
+    expect(xlsx.headers.get("content-disposition")).toContain(".xlsx");
+    expect(new Uint8Array(await xlsx.arrayBuffer()).slice(0, 2)).toEqual(new Uint8Array([0x50, 0x4b]));
+  });
+});
+
+describe("a report kept", () => {
+  const ask: ReportAsk = { source: "invoices", range: "month", groupBy: ["customer"], columns: ["total", "balance"] };
+  let id = 0;
+
+  it("is kept under a name, for its maker only until shared", async () => {
+    const response = await post("naresh", "/api/report-maker/saved", { name: "Sales by customer", about: "For Monday", share: "me", ask });
+    expect(response.status, await response.clone().text()).toBe(201);
+    const made = (await response.json()) as SavedReport;
+    id = made.id;
+    expect(made).toMatchObject({ name: "Sales by customer", share: "me", mine: true, canChange: true, sourceLabel: "Invoices" });
+    expect((await read<SavedReport[]>("naresh", "/api/report-maker/saved")).map((one) => one.id)).toContain(id);
+    expect((await read<SavedReport[]>("sarla", "/api/report-maker/saved")).map((one) => one.id)).not.toContain(id);
+    expect((await get("sarla", `/api/report-maker/saved/${id}`)).status).toBe(404);
+  });
+
+  it("needs a name and a report that runs", async () => {
+    expect((await post("naresh", "/api/report-maker/saved", { name: " ", ask })).status).toBe(400);
+    expect((await post("naresh", "/api/report-maker/saved", { name: "Bad", ask: { source: "nothing" } })).status).toBe(400);
+  });
+
+  it("is shared with the desks ticked, who open it but don't change it", async () => {
+    expect((await post("naresh", `/api/report-maker/saved/${id}`, { name: "Sales by customer", share: "roles", roles: ["management"], ask })).status).toBe(200);
+    const seen = await read<SavedReport>("sarla", `/api/report-maker/saved/${id}`);
+    expect(seen).toMatchObject({ mine: false, canChange: false, by: "Naresh" });
+    expect((await get("fiona", `/api/report-maker/saved/${id}`)).status).toBe(404);
+    expect((await post("sarla", `/api/report-maker/saved/${id}`, { name: "Mine now", share: "everyone", ask })).status).toBe(403);
+    expect((await post("sarla", `/api/report-maker/saved/${id}/remove`)).status).toBe(403);
+    // Shared with everyone: Finance too.
+    expect((await post("naresh", `/api/report-maker/saved/${id}`, { name: "Sales by customer", share: "everyone", ask })).status).toBe(200);
+    expect((await get("fiona", `/api/report-maker/saved/${id}`)).status).toBe(200);
+  });
+
+  it("is never shared past what a desk may report on", async () => {
+    const visits = (await (await post("naresh", "/api/report-maker/saved", { name: "Visits by person", share: "everyone", ask: { source: "visits", range: "month", groupBy: ["person"] } })).json()) as SavedReport;
+    expect((await read<SavedReport[]>("sarla", "/api/report-maker/saved")).map((one) => one.id)).not.toContain(visits.id);
+    expect((await get("sarla", `/api/report-maker/saved/${visits.id}`)).status).toBe(404);
+  });
+
+  it("is starred by each person for themself, and the star goes when the report is removed", async () => {
+    expect((await post("naresh", "/api/report-maker/stars", { key: `saved:${id}`, on: true })).status).toBe(200);
+    expect((await post("naresh", "/api/report-maker/stars", { key: "page:/sales-performance", on: true })).status).toBe(200);
+    expect((await post("naresh", "/api/report-maker/stars", { key: "page:/sales-performance", on: true })).status).toBe(200);
+    expect((await read<string[]>("naresh", "/api/report-maker/stars")).sort()).toEqual(["page:/sales-performance", `saved:${id}`].sort());
+    expect(await read<string[]>("sarla", "/api/report-maker/stars")).toEqual([]);
+    expect((await post("naresh", "/api/report-maker/stars", { key: "<script>", on: true })).status).toBe(400);
+    expect((await post("naresh", "/api/report-maker/stars", { key: "page:/sales-performance", on: false })).status).toBe(200);
+    // Removed: off every list, its star too; kept in the table (nothing is deleted).
+    expect((await post("naresh", `/api/report-maker/saved/${id}/remove`)).status).toBe(200);
+    expect((await read<SavedReport[]>("naresh", "/api/report-maker/saved")).map((one) => one.id)).not.toContain(id);
+    expect(await read<string[]>("naresh", "/api/report-maker/stars")).toEqual([]);
+    expect((await get("naresh", `/api/report-maker/saved/${id}`)).status).toBe(404);
+  });
+});
+
+describe("the reports there were: a row carries the record it opens", () => {
+  it("Customers: each row its customer, the days with and without VAT, the same totals as the report maker", async () => {
+    const report = await read<Insight>("naresh", `/api/books/insights/customers?from=${today.slice(0, 7)}-01&to=${today}`);
+    const row = report.rows.find((one) => one.customer === "Report Drugstore");
+    expect(row?._link).toBe(`/customers/${drugstore}`);
+    expect(report.columns.map((column) => column.key)).toContain("net");
+    const made = await run("naresh", { source: "invoices", range: "month", columns: ["total", "net"] });
+    expect(report.totals.period).toBe(made.totals.total);
+    expect(report.totals.net).toBe(made.totals.net);
+  });
+
+  it("the Home's top customers, sellers and medicines each say whose bar it is", async () => {
+    const home = await read<CompanyGlance>("naresh", "/api/ceo/company");
+    expect(home.customers.find((one) => one.name === "Report Drugstore")?.id).toBe(drugstore);
+    // Two customers of one name are two bars.
+    expect(home.customers.filter((one) => one.name === "Report General Hospital")).toHaveLength(2);
+    expect(home.sellers[0]?.id).toBeGreaterThan(0);
+    expect(home.medicines.find((one) => one.id === medicine.id)).toBeTruthy();
+    // The Home's figure for a customer is the report's "without VAT" for the same days.
+    const report = await read<Insight>("naresh", `/api/books/insights/customers?from=${today.slice(0, 7)}-01&to=${today}`);
+    for (const one of home.customers) expect(report.rows.find((row) => row._link === `/customers/${one.id}`)?.net).toBe(one.amount);
+  });
+
+  it("Top medicines and stock: each row its medicine; a channel's row is the CEO's to open", async () => {
+    const top = await read<Insight>("naresh", `/api/books/insights/top-medicines?from=${today.slice(0, 7)}-01&to=${today}`);
+    expect(top.rows[0]?._link).toBe(`/medicines/${medicine.id}`);
+    const stock = await read<Insight>("naresh", "/api/books/insights/stock-turnover");
+    expect(stock.rows.every((row) => /^\/medicines\/\d+$/.test(String(row._link)))).toBe(true);
+    const channels = await read<Insight>("naresh", "/api/books/insights/channels");
+    expect(channels.rows.some((row) => /^\/my-team\?unit=\d+$/.test(String(row._link)))).toBe(true);
+    const forManagement = await read<Insight>("sarla", "/api/books/insights/channels");
+    expect(forManagement.rows.every((row) => row._link === null)).toBe(true);
+  });
+});

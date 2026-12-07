@@ -14,6 +14,7 @@ import { useMe } from "../auth";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { useOpenPerson } from "../company/open-person";
 
 const LEADS = ["team_lead", "manager", "ceo", "admin"];
 
@@ -139,6 +140,7 @@ function MyHuddlePage() {
 const shift = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 
 function TeamHuddlePage() {
+  const person = useOpenPerson();
   const [params, setParams] = useSearchParams();
   const day = params.get("day") ?? "";
   const query = useQuery({
@@ -195,7 +197,7 @@ function TeamHuddlePage() {
             {data.rows.map((row) => {
               const shown = row.declared ?? row.actual;
               return (
-                <tr key={row.personId} className={row.threeDry ? "bg-rose-50/50" : "hover:bg-slate-50/60"}>
+                <tr key={row.personId} {...person(row.personId)} className={row.threeDry ? "bg-rose-50/50" : "hover:bg-slate-50/60"}>
                   <td className="px-4 py-2.5">
                     <div className="font-semibold text-slate-900">{row.name}</div>
                     <div className="text-[11.5px] text-slate-500">

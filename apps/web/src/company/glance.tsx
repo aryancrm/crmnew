@@ -2,13 +2,16 @@
 // the Home, colourful, pictures"): coloured bars and blocks for the people by department and who is
 // working today, each channel against its target, the month's sales day by day, the top sellers,
 // customers and medicines, the Online desk's enquiries, the orders by step, the stock by warehouse
-// and the customers by kind. Each card opens its own page.
+// and the customers by kind. Each card opens its own page; each bar opens what it stands for (the
+// customer, the person, the medicine) and each count its list (7 Dec: "I click him and learn nothing").
 
 import type { CompanyGlance as Data } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { counted, shortPeso } from "../ceo";
+import { reportHref } from "./report-maker";
 
 const CARD = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4";
 const PALETTE = ["#1f9d55", "#1d9fda", "#f59e0b", "#e11d48", "#7c3aed", "#0d9488", "#ea580c", "#0891b2", "#65a30d", "#db2777"];
@@ -42,32 +45,45 @@ function Head({ title, to, sub }: { title: string; to?: string; sub?: string }) 
   );
 }
 
-/** Horizontal bars, each its own colour. */
-function Bars({ rows, money }: { rows: { label: string; value: number; extra?: string }[]; money?: boolean }) {
+/** Horizontal bars, each its own colour. A bar with a page behind it (`to`) opens it, pressed anywhere. */
+function Bars({ rows, money }: { rows: { key?: string | number; label: string; value: number; extra?: string; to?: string | null }[]; money?: boolean }) {
   const top = Math.max(1, ...rows.map((row) => row.value));
   if (!rows.length) return <p className="text-[12.5px] text-slate-400">Nothing yet this month.</p>;
   return (
     <ul className="flex flex-col gap-2">
-      {rows.map((row, at) => (
-        <li key={row.label} className="text-[12.5px]">
-          <div className="mb-0.5 flex justify-between gap-2">
-            <span className="truncate text-slate-700">{row.label}</span>
-            <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-              {money ? shortPeso(row.value) : row.value.toLocaleString("en-PH")}
-              {row.extra ? <span className="ml-1 font-normal text-slate-400">{row.extra}</span> : null}
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full" style={{ width: `${Math.max(3, (row.value / top) * 100)}%`, background: PALETTE[at % PALETTE.length] }} />
-          </div>
-        </li>
-      ))}
+      {rows.map((row, at) => {
+        const inside = (
+          <>
+            <div className="mb-0.5 flex justify-between gap-2">
+              <span className={`truncate text-slate-700 ${row.to ? "group-hover:text-brand-dark group-hover:underline" : ""}`}>{row.label}</span>
+              <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
+                {money ? shortPeso(row.value) : row.value.toLocaleString("en-PH")}
+                {row.extra ? <span className="ml-1 font-normal text-slate-400">{row.extra}</span> : null}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full" style={{ width: `${Math.max(3, (row.value / top) * 100)}%`, background: PALETTE[at % PALETTE.length] }} />
+            </div>
+          </>
+        );
+        return (
+          <li key={row.key ?? row.label} className="text-[12.5px]">
+            {row.to ? (
+              <Link to={row.to} state={{ from: "/" }} title={`Open ${row.label}`} className="group -mx-1.5 -my-1 block rounded-lg px-1.5 py-1 hover:bg-slate-50">
+                {inside}
+              </Link>
+            ) : (
+              inside
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 /** One stacked strip of shares, with its legend. */
-function Stack({ rows }: { rows: { label: string; value: number }[] }) {
+function Stack({ rows }: { rows: { label: string; value: number; to?: string | null }[] }) {
   const all = rows.reduce((sum, row) => sum + row.value, 0);
   if (!all) return <p className="text-[12.5px] text-slate-400">Nothing yet.</p>;
   return (
@@ -79,10 +95,21 @@ function Stack({ rows }: { rows: { label: string; value: number }[] }) {
       </div>
       <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
         {rows.map((row, at) => (
-          <li key={row.label} className="flex items-center gap-1.5">
-            <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
-            <span className="truncate text-slate-600">{row.label}</span>
-            <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+          <li key={row.label}>
+            {row.to ? (
+              // The count opens its list: the same rows, counted the same way.
+              <Link to={row.to} state={{ from: "/" }} title={`Open these ${row.value.toLocaleString("en-PH")}`} className="group -mx-1 flex items-center gap-1.5 rounded px-1 hover:bg-slate-50">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
+                <span className="truncate text-slate-600 group-hover:text-brand-dark group-hover:underline">{row.label}</span>
+                <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+              </Link>
+            ) : (
+              <span className="flex items-center gap-1.5">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
+                <span className="truncate text-slate-600">{row.label}</span>
+                <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -96,6 +123,9 @@ function Stack({ rows }: { rows: { label: string; value: number }[] }) {
 export function CompanyGlance({ part = "business" }: { part?: "business" | "people" }) {
   const query = useQuery({ queryKey: ["ceo", "company"], queryFn: () => api<Data>("/api/ceo/company"), staleTime: 60_000 });
   const data = query.data;
+  const role = useMe().data?.role ?? "";
+  // A person's own report is the CEO's and the Admin's; the lists behind the counts are the report maker's.
+  const top = role === "ceo" || role === "admin";
   if (!data) return null;
   // Each person once (29 Nov: the departments added up counted someone in two of them twice).
   const people = data.people ?? data.departments.reduce((sum, one) => sum + one.people, 0);
@@ -194,7 +224,7 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
           <Head title="Top medicines this month" to="/medicines" />
           {/* Not the heads' "Medicines sold" (what was invoiced, without VAT): said so (29 Nov). */}
           <p className="-mt-2 mb-3 text-[11px] text-slate-400">What was ordered this month, with VAT</p>
-          <Bars rows={data.medicines.map((one) => ({ label: one.name, value: one.amount }))} money />
+          <Bars rows={data.medicines.map((one) => ({ key: one.id, label: one.name, value: one.amount, to: `/medicines/${one.id}` }))} money />
         </div>
       </div>
 
@@ -227,18 +257,24 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
         </div>
         <div className={CARD}>
           <Head title="Orders this month, by step" to="/orders" sub="All orders" />
-          <Stack rows={data.orders.map((one) => ({ label: STEP[one.status] ?? one.status, value: one.count }))} />
+          <Stack
+            rows={data.orders.map((one) => ({
+              label: STEP[one.status] ?? one.status,
+              value: one.count,
+              to: top ? reportHref({ source: "orders", range: "month", dateField: "ordered", filters: [{ field: "status", op: "in", value: [one.status] }] }, `Orders this month: ${STEP[one.status] ?? one.status}`) : null,
+            }))}
+          />
         </div>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <div className={CARD}>
           <Head title="Top sellers this month" to="/sales-performance" />
-          <Bars rows={data.sellers.map((one) => ({ label: one.name, value: one.amount }))} money />
+          <Bars rows={data.sellers.map((one) => ({ key: one.id ?? 0, label: one.name, value: one.amount, to: top && one.id ? `/custom-report?person=${one.id}` : null }))} money />
         </div>
         <div className={CARD}>
           <Head title="Top customers this month" to="/key-reports/customers" />
-          <Bars rows={data.customers.map((one) => ({ label: one.name, value: one.amount }))} money />
+          <Bars rows={data.customers.map((one) => ({ key: one.id, label: one.name, value: one.amount, to: `/customers/${one.id}` }))} money />
         </div>
         <div className={CARD}>
           <Head title="Online enquiries this month" to="/leads?queue=all" sub={`${data.enquiries.all.toLocaleString("en-PH")} in all`} />
@@ -259,7 +295,13 @@ export function CompanyGlance({ part = "business" }: { part?: "business" | "peop
         </div>
         <div className={CARD}>
           <Head title="Customers by kind" to="/customers" />
-          <Stack rows={data.kinds.map((one) => ({ label: KIND[one.kind] ?? one.kind, value: one.count }))} />
+          <Stack
+            rows={data.kinds.map((one) => ({
+              label: KIND[one.kind] ?? one.kind,
+              value: one.count,
+              to: top ? reportHref({ source: "customers", range: "all", filters: [{ field: "active", op: "yes" }, { field: "kind", op: "in", value: [one.kind] }] }, `Customers: ${KIND[one.kind] ?? one.kind}`) : null,
+            }))}
+          />
         </div>
       </div>
     </section>

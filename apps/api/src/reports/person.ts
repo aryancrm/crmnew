@@ -34,7 +34,7 @@ export async function personReport(
   me: Me,
   asked: { person?: string | null; from?: string | null; to?: string | null; parts?: string | null },
 ): Promise<PersonReport> {
-  allow(me, ["ceo", "admin"], "read the custom report");
+  allow(me, ["ceo", "admin"], "read the person report");
   const today = todayManila();
   const to = isDay(asked.to) ? asked.to : today;
   const from = isDay(asked.from) ? asked.from : `${to.slice(0, 8)}01`;

@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, Dialog, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
+import { useOpenPerson } from "../company/open-person";
 import { withUnit } from "../team/switch";
 import { EmptyState } from "../no-results";
 
@@ -537,6 +538,7 @@ export function AccountsPage() {
  * on file; the NBD pipeline when it is used here; the CRR's accounts slipping; what the accounts owe
  * by age; the hand-overs waiting. Sold and target per person are in the panel above it. */
 export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
+  const person = useOpenPerson();
   // One box of the lead's (a press on the Home's tree): only its people.
   const query = useQuery({
     queryKey: ["b2b", "team", unit ?? ""],
@@ -626,7 +628,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
             {nbdShown.map((row) => {
               const p = pipelineOf(row.personId);
               return (
-                <tr key={row.seatId}>
+                <tr key={row.seatId} {...person(row.personId)} className="hover:bg-slate-50/60">
                   <td className="px-4 py-2.5 sm:px-5">
                     {row.name ? (
                       <span className="font-semibold text-slate-900">{row.name}</span>
@@ -685,7 +687,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.crr.map((row) => (
-                <tr key={row.personId}>
+                <tr key={row.personId} {...person(row.personId)} className="hover:bg-slate-50/60">
                   <td className="px-4 py-2.5 font-semibold text-slate-900 sm:px-5">{row.name}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{row.accounts}</td>
                   <td className={`px-3 py-2.5 text-right tabular-nums ${row.late ? "text-amber-700" : ""}`}>{row.late}</td>

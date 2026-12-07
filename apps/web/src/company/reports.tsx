@@ -1,92 +1,16 @@
-// Reports: sales by channel (each channel's sales against its people's targets, its head, its
-// team by who reports to whom, its areas and customers), sales by person, and the company tree.
+// Channels against their targets: each channel's sales against its people's targets, its head;
+// opened, who sold, to whom and which medicines, each opening the person, customer or medicine.
+// (The Reports page itself, with every report, is reports-centre.tsx.)
 
-import { LeavesArrow } from "../app-switch";
 import type { ChannelFigures, ChannelReport, ChannelSalesDetail, MonthFacts } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, Network, User, Users } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
-import { reportsFor } from "../books/reports";
 import { exactPeso, monthName, shiftMonth, shortPeso } from "../ceo";
 import { Bars } from "../team/charts";
-import { Card, count, PageHead, PageState } from "../ui";
-
-const REPORTS = [
-  {
-    to: "/reports/channels",
-    icon: Users,
-    tint: "bg-violet-50 text-violet-700",
-    name: "Sales by channel",
-    line: "Each channel against its target, its head, its team, its areas and customers",
-  },
-  {
-    to: "/team",
-    icon: User,
-    tint: "bg-emerald-50 text-emerald-700",
-    name: "Sales by person",
-    line: "Every seller against their target, by who reports to whom",
-  },
-  {
-    to: "/company",
-    icon: Network,
-    tint: "bg-fuchsia-50 text-fuchsia-700",
-    name: "Company tree",
-    line: "The CEO, the channels, their heads and teams, each area with its month",
-  },
-];
-
-/** The books' reports this person opens (sales, stock, taxes; the statements for the money desks). */
-function MoreReports() {
-  const me = useMe();
-  const shown = reportsFor(me.data?.role ?? "");
-  if (!shown.length) return null;
-  return (
-    <section className="mt-6">
-      <h2 className="mb-2 text-sm font-semibold text-slate-900">More reports</h2>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {shown.map((one) => (
-          <Link key={one.key} to={`/books/reports/${one.key}`} className="rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-emerald-300">
-            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-slate-900">
-              {one.title} <LeavesArrow app="Books" className="text-slate-500" />
-            </div>
-            <div className="text-xs text-slate-500">{one.about}</div>
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-export function Reports() {
-  return (
-    <div className="mx-auto max-w-screen-2xl">
-      <PageHead title="Reports" />
-      <Card>
-        {REPORTS.map((report) => (
-          <Link
-            key={report.to}
-            to={report.to}
-            className="flex items-center gap-3 border-b border-line-soft px-5 py-4 last:border-b-0 hover:bg-hover"
-          >
-            <span className={`flex size-10 items-center justify-center rounded-xl ${report.tint}`}>
-              <report.icon size={19} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">{report.name}</div>
-              <div className="text-[13px] text-ink-2">{report.line}</div>
-            </div>
-            <ChevronRight size={18} className="text-slate-300" aria-hidden="true" />
-          </Link>
-        ))}
-      </Card>
-      <MoreReports />
-    </div>
-  );
-}
+import { count, PageHead, PageState } from "../ui";
 
 export function ChannelsReport() {
   const [params] = useSearchParams();
@@ -114,7 +38,7 @@ export function ChannelsReport() {
   return (
     <div className="mx-auto max-w-[88rem]">
       <PageHead
-        title="Sales by channel"
+        title="Channels against their targets"
         sub={`${data.channels.length} channels · ${count(people)} people${month ? ` · ${shortPeso(sold)} sold in ${monthName(month.month)}` : ""}. Sold is what was invoiced (the invoice is made when Management approves), without VAT.`}
         actions={
           month && (
@@ -190,7 +114,22 @@ function ChannelRow({
   month: string;
   pace: number;
 }) {
-  const [open, setOpen] = useState(false);
+  // Which channels are open is in the address, so Back from a person, customer or medicine
+  // opened here brings the page back as it was.
+  const [params, setParams] = useSearchParams();
+  const open = (params.get("open") ?? "").split(",").includes(channel.code);
+  const setOpen = (on: boolean) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        const list = (next.get("open") ?? "").split(",").filter((code) => code && code !== channel.code);
+        if (on) list.push(channel.code);
+        if (list.length) next.set("open", list.join(","));
+        else next.delete("open");
+        return next;
+      },
+      { replace: true },
+    );
   const detail = useQuery({
     queryKey: ["reports", "channel-sales", channel.code, month],
     queryFn: () =>
@@ -263,6 +202,7 @@ function ChannelRow({
                       value: person.sold,
                       mark: person.target,
                       tone: toneBar(person.sold, person.target, pace),
+                      to: `/custom-report?person=${person.id}`,
                     }))}
                   />
                 ) : (
@@ -280,6 +220,7 @@ function ChannelRow({
                       label: customer.name,
                       sub: `${customer.orders} ${customer.orders === 1 ? "order" : "orders"}`,
                       value: customer.sold,
+                      to: `/customers/${customer.id}`,
                     }))}
                     color="bg-violet-500"
                   />
@@ -298,6 +239,7 @@ function ChannelRow({
                       label: medicine.name,
                       sub: `${count(medicine.qty)} pcs`,
                       value: medicine.value,
+                      to: medicine.id ? `/medicines/${medicine.id}` : undefined,
                     }))}
                     color="bg-sky-500"
                   />
