@@ -52,13 +52,18 @@ async function namesNow(db: Database): Promise<Map<string, string>> {
  *  takes its place on every screen, by the area's name, in both modes. A field seat keeps its HQ or
  *  its towns, and an office HQ the head named ("Oncology") keeps its name. */
 async function desksNow(db: Database): Promise<Map<string, string>> {
-  const found = await rows<{ area: string; login: string }>(
+  const found = await rows<{ area: string; login: string; office: boolean }>(
     db,
-    sql`select a.name as area, s.login from seat s join area a on a.id = s.area_id and a.person_named
-      where s.active and s.login is not null and ${OFFICE_SEAT}`,
+    sql`select a.name as area, s.login, (${OFFICE_SEAT}) as office from seat s join area a on a.id = s.area_id and a.person_named
+      where s.active and s.login is not null and s.module = 'medrep' and not s.lead`,
   );
-  return new Map(found.map((one) => [one.area, deskName(one.login)] as const));
+  // A marked field seat with no HQ and no towns yet (Modern Trade's two, Aryan, 7 Dec: "you name it
+  // accordingly") is said by its seat the same way: "Seat mt1", until it is given towns or an HQ.
+  return new Map(found.map((one) => [one.area, one.office ? deskName(one.login) : seatName(one.login)] as const));
 }
+
+/** "Seat mt1": a field seat with no place of its own yet, by its own login ID. */
+export const seatName = (login: string) => `Seat ${login}`;
 
 /** A seller's seat that works from the office (docs/PLAN.md 29), no lead's. */
 const OFFICE_SEAT = sql`s.module = 'medrep' and not s.lead and coalesce(s.works, works_of_channel(seat_channel(s.id)), 'field') = 'office'`;
@@ -108,6 +113,23 @@ export function mapNameOf(area: string): string | undefined {
 /** An office seat's desk, by its area's name; undefined for any other area, or before they are read. */
 export function deskNameOf(area: string): string | undefined {
   return kept.get(companyKey(KEY))?.desks.get(area);
+}
+
+/** Marks an area by its exact name as typed after a person (a one-time step, for places Aryan
+ *  named himself). Safe to run again. Says how many it marked. */
+export async function markPersonNamed(db: Database, names: string[]): Promise<number> {
+  let marked = 0;
+  for (const name of names) {
+    const done = await rows<{ id: number }>(
+      db,
+      sql`update area a set person_named = true where not a.person_named and a.name = ${name} and a.cities = '{}'
+        and exists (select 1 from seat s where s.area_id = a.id and s.active and s.module = 'medrep' and not s.lead)
+        returning a.id::int as id`,
+    );
+    marked += done.length;
+  }
+  forgetAreaNames();
+  return marked;
 }
 
 /** For the screens: the mode and each area's name by its places. */

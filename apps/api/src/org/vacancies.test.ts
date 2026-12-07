@@ -9,7 +9,7 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import { markOfficeDesks } from "../places/area-names";
+import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { hqOf } from "../team/hq-name";
 import type { AreaNames, HrHistory, Me, OrgTree, TeamBoard, VacantSeats } from "../types";
 import { creditedTo } from "./service";
@@ -240,9 +240,11 @@ describe("HR's move", () => {
     // A field seat's HQ is no desk.
     expect(names.desks?.["HOS | Caloocan"]).toBeUndefined();
     expect(hqOf("HOS | Caloocan", null)).toBe("Caloocan");
-    // Turned into a field seat, it is a desk no more.
+    // Turned into a field seat with no HQ and no towns, it is said by its seat, still not by a person.
     expect((await app.request(`/api/org/seats/${seatId}`, { method: "PATCH", headers: { "content-type": "application/json", cookie: cookies.helen as string }, body: JSON.stringify({ works: "field" }) })).status).toBe(200);
-    expect((await read<AreaNames>("naresh", "/api/places/area-names")).desks?.["B2B | LONIE"]).toBeUndefined();
+    expect((await read<AreaNames>("naresh", "/api/places/area-names")).desks?.["B2B | LONIE"]).toBe(`Seat ${seat?.login}`);
+    // An area marked by its exact name (Modern Trade's two): once, and only one that is there.
+    expect(await markPersonNamed(db, ["HOS | Caloocan", "No such area"])).toBe(0);
     // Only HR takes a person out of a seat or puts one in: the CEO sees it.
     expect((await send("naresh", `/api/org/people/${people.ryan?.id}/leave`, { reason: "Resigned" })).status).toBe(403);
     expect((await send("naresh", `/api/org/seats/${seatId}/fill`, { personId: people.ryan?.id })).status).toBe(403);

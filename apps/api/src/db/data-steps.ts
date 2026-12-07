@@ -12,7 +12,7 @@ import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { deskLettersToPap } from "../online/service";
 import { hqPhase1 } from "../org/hq-phase1";
-import { markOfficeDesks } from "../places/area-names";
+import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
 import { loadAssignedList } from "../tenders/hospitals";
@@ -123,6 +123,13 @@ export const DATA_STEPS: DataStep[] = [
     // ("B2B | LONIE"); marked once, so every screen says the seat's desk ("Desk b2b5") instead.
     name: "2026-12-07 office-desks",
     run: async (db, say) => say(`${await markOfficeDesks(db)} office seats' places marked: said by their desk from now on`),
+  },
+  {
+    // Modern Trade's two empty field seats were called after people too ("MT | ARLENE", "MT | JASPER":
+    // question 83). Aryan, 7 Dec: "you name it accordingly": said by their seat ("Seat mt1", "Seat mt2")
+    // until they are given towns on the map or an HQ's name.
+    name: "2026-12-07 modern-trade-seats",
+    run: async (db, say) => say(`${await markPersonNamed(db, ["MT | ARLENE", "MT | JASPER"])} Modern Trade seats marked: said by their seat from now on`),
   },
 ];
 
