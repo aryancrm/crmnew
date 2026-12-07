@@ -2274,6 +2274,8 @@ export type MonthFacts = {
 export type SellerFigures = {
   personId: number;
   name: string;
+  /** Their current picture's id (My profile), else null. */
+  photo: number | null;
   roleLabel: string;
   title: string | null;
   area: string | null;
@@ -5108,6 +5110,8 @@ export type HrPeople = {
 export type HrPerson = {
   personId: number;
   name: string;
+  /** Their current picture's id (My profile), else null. */
+  photo: number | null;
   role: Role;
   roleLabel: string;
   stage: PersonStage;

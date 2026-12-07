@@ -271,9 +271,11 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     team: string | null;
     area: string | null;
     missing: string[];
+    photo: number | null;
   }>(
     db,
     sql`select p.id::int as "personId", p.name, p.role, p.active, p.email,
+        (select ph.id::int from person_photo ph where ph.person_id = p.id and ph.archived_at is null) as photo,
         to_char(${LAST_USED} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastSignIn",
         e.status, e.company, e.employee_code as "employeeCode", e.classification, coalesce(e.position, p.title) as position,
         e.department, to_char(e.hire_date, 'YYYY-MM-DD') as "hireDate", to_char(e.regularized_on, 'YYYY-MM-DD') as "regularizedOn",
@@ -334,6 +336,8 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
   return {
     personId: one.personId,
     name: one.name,
+    // Their own picture (My profile), on HR's page too (7 Dec).
+    photo: one.photo ?? null,
     role: one.role,
     roleLabel: ROLE_LABEL[one.role],
     stage: stageOf(one.active, one.status, one.hireDate, today),

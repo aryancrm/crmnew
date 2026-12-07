@@ -140,6 +140,7 @@ async function figuresOf(
 type PersonRow = {
   id: number;
   name: string;
+  photo: number | null;
   role: Role;
   title: string | null;
   area: string | null;
@@ -165,7 +166,7 @@ function treeOrder(people: PersonRow[], topIds: number[]): (PersonRow & { depth:
   return out;
 }
 
-const personColumns = sql`p.id::int as id, p.name, p.role, p.title, a.name as area, ch.code as channel, p.reports_to::int as "reportsToId"`;
+const personColumns = sql`p.id::int as id, p.name, (select ph.id::int from person_photo ph where ph.person_id = p.id and ph.archived_at is null) as photo, p.role, p.title, a.name as area, ch.code as channel, p.reports_to::int as "reportsToId"`;
 const personFrom = sql`from person p left join area a on a.id = p.area_id left join channel ch on ch.id = p.channel_id`;
 
 /** A team's month: everyone under a team lead or manager (the whole company for the Admin and
@@ -228,6 +229,7 @@ export async function teamSales(db: Database, me: Me, asked?: string): Promise<T
     return {
       personId: person.id,
       name: person.name,
+      photo: person.photo,
       roleLabel: ROLE_LABEL[person.role],
       title: person.title,
       area: person.area,

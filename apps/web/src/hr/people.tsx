@@ -798,7 +798,7 @@ export function HrPersonPage() {
         <div className="px-5 pb-6 sm:px-8">
           <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-16">
             <span className="rounded-full bg-white p-1 shadow-[0_2px_8px_rgb(15_23_42/0.08)]">
-              <Avatar person={{ id: data.personId, name: data.name }} size="lg" />
+              <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
             </span>
             {(data.can.edit || data.can.leave || data.can.back) && (
               <div className="flex flex-wrap items-center gap-2">
