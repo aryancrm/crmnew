@@ -12,6 +12,7 @@ import { loginDomain } from "../companies/context";
 import { hrEvent } from "../hr/events";
 import { hashPassword, passwordProblem } from "../auth/password";
 import { type Database, rows } from "../db/index";
+import { forgetAreaNames } from "../places/area-names";
 import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
@@ -494,6 +495,10 @@ export async function change<T>(
   return db.transaction(async (tx) => {
     const result = await work(tx, today);
     await projectOrg(tx, today);
+    return result;
+  }).then((result) => {
+    // A seat made, moved or turned office or field: its place's name is read again.
+    forgetAreaNames();
     return result;
   });
 }
@@ -1562,7 +1567,7 @@ export async function updateArea(
     const cities = input.cities === undefined ? null : citiesOf(input.cities);
     if (cities) await citiesFree(tx, area.channelId, cities, area.id);
     await tx.execute(
-      sql`update area set name = ${name}
+      sql`update area set name = ${name}, person_named = person_named and lower(name) = lower(${name})
         ${cities === null ? sql`` : sql`, cities = string_to_array(${cities.join("|")}, '|')`}
         where id = ${areaId}`,
     );

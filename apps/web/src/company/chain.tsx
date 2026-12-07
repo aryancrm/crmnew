@@ -9,6 +9,7 @@
 // All of it reads what the other pages read (the team board, the customers report, the report
 // maker), for the days picked at the top of Home, so a figure here is the same figure there.
 
+import { hqName, ON_SITE } from "../team/hq-name";
 import type { CeoHome, CompanyGlance, Insight, OrgMenuUnit, ReportAsk, ReportResult, TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Boxes, Building2, ChevronDown, ChevronRight, ClipboardList, Stethoscope } from "lucide-react";
@@ -35,16 +36,15 @@ const dayWord = (day: unknown) => {
 /** The orders the teams' pages count as placed: sent in, not cancelled. */
 const PLACED = [{ field: "status", op: "not_in", value: ["draft", "cancelled"] }];
 
-/** Where a seat works, in a few words: its place's towns, else the place's own name ("HOS | PASAY"
- *  reads "PASAY"); nothing when the place is only named after the person sitting in it. */
+/** Where a seat works, in a few words: its place's towns, else its place by the one naming rule
+ *  (team/hq-name.ts): a field seat's HQ ("HOS | PASAY" reads "PASAY"), an office seat's desk
+ *  ("Desk b2b5", never the name of whoever sat there: Aryan, 7 Dec); nothing for a seat with no
+ *  place of its own. */
 export function placeOf(seat: TeamSeatCard): string | null {
   if (!seat.area) return null;
   if (seat.area.cities?.length) return seat.area.cities.join(", ");
-  if (!seat.person) return seat.area.name;
-  const place = seat.area.name.split("|").pop()?.trim() ?? "";
-  const name = seat.person.name.toLowerCase();
-  const words = place.toLowerCase().split(/[^a-zñ]+/).filter((word) => word.length > 1);
-  return !words.length || words.some((word) => name.includes(word)) ? null : place;
+  const place = hqName(seat.area.name, seat.person?.name ?? null);
+  return place === ON_SITE ? null : place;
 }
 
 // ---- Who bought most, who sold most, what sold most ----

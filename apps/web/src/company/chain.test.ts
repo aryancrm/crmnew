@@ -3,6 +3,7 @@
 
 import type { TeamBoard, TeamSeatCard } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
+import { nameAreasAs, seatPlace } from "../team/hq-name";
 import { chainOf, placeOf } from "./chain";
 import { businessLines } from "./reports-by-business";
 
@@ -121,11 +122,20 @@ describe("where a seat works, in a few words", () => {
   it("says the place's own name when it has no towns", () => {
     expect(placeOf(seat(1, 1, "Ryan Aninon", { area: { name: "RX | KALAW", cities: [] } }))).toBe("KALAW");
   });
-  it("says nothing when the place is only named after the person in it", () => {
-    expect(placeOf(seat(1, 1, "Lonie Ann Neri", { area: { name: "B2B | LONIE", cities: [] } }))).toBeNull();
-    expect(placeOf(seat(1, 1, "Ryan Aninon"))).toBeNull();
+  it("says an office seat by its desk, the same whoever sits there, never by the name of who sat there", () => {
+    nameAreasAs({ mode: "hq", names: {}, desks: { "B2B | LONIE": "Desk b2b5" } });
+    const area = { name: "B2B | LONIE", cities: [] };
+    expect(placeOf(seat(1, 1, "Lonie Ann Neri", { area }))).toBe("Desk b2b5");
+    // She left; the seat is empty, then someone new sits: the place keeps its name.
+    expect(placeOf(seat(1, 1, null, { area }))).toBe("Desk b2b5");
+    expect(placeOf(seat(1, 1, "Somebody New", { area }))).toBe("Desk b2b5");
+    expect(seatPlace({ title: "NBD", area }, "Somebody New")).toBe("Desk b2b5");
+    nameAreasAs(null);
   });
-  it("says a vacant seat's place as it is written, so it can be told apart", () => {
-    expect(placeOf(seat(1, 1, null, { area: { name: "B2B | DHON", cities: [] } }))).toBe("B2B | DHON");
+  it("says nothing for a seat with no place of its own, and a lead's seat by its job", () => {
+    expect(placeOf(seat(1, 1, "Ryan Aninon"))).toBeNull();
+    expect(placeOf(seat(1, 1, "Rachelle Upao", { area: { name: "B2C | Rachelle Upao", cities: [] } }))).toBeNull();
+    expect(seatPlace({ title: "District Sales Coach", lead: true, area: { name: "HOS | PASAY" } }, "Daniel Cruz")).toBe("District Sales Coach");
+    expect(seatPlace({ title: "Finance Coachee", area: null }, "Aubrey Laurista")).toBe("Finance Coachee");
   });
 });

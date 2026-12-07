@@ -9,7 +9,9 @@ import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import type { HrHistory, Me, OrgTree, TeamBoard, VacantSeats } from "../types";
+import { markOfficeDesks } from "../places/area-names";
+import { hqOf } from "../team/hq-name";
+import type { AreaNames, HrHistory, Me, OrgTree, TeamBoard, VacantSeats } from "../types";
 import { creditedTo } from "./service";
 
 const PASSWORD = "test-password-1";
@@ -207,6 +209,43 @@ describe("HR's move", () => {
     expect(kept?.soldAs).toBeTruthy();
     // The seat is no longer vacant.
     expect((await read<VacantSeats>("daniel", "/api/org/vacant")).seats.some((one) => one.seatId === seat.seatId)).toBe(false);
+  });
+  it("names an office seat by its desk, its own login ID, whoever sits there or nobody; a field seat keeps its HQ", async () => {
+    // Aryan, 7 Dec: "the place is the big thing, not the people's names; people leave". The area
+    // was typed after whoever sat there ("B2B | LONIE"): no screen says it as the place any more.
+    const ncr1 = (await read<OrgTree>("naresh", "/api/org")).units.find((unit) => unit.name === "NCR 1");
+    const made = await send("helen", "/api/org/seats", {
+      unitId: ncr1?.id,
+      title: "NBD",
+      module: "medrep",
+      works: "office",
+      newArea: { name: "B2B | LONIE", cities: [] },
+    });
+    expect(made.status).toBe(201);
+    const { seatId } = (await made.json()) as { seatId: number };
+    const seat = (await read<OrgTree>("naresh", "/api/org")).units.flatMap((unit) => unit.seats).find((one) => one.id === seatId);
+    expect(seat?.works).toBe("office");
+    expect(seat?.login).toBeTruthy();
+    const desk = `Desk ${seat?.login}`;
+    // Not before the one-time step marks it as typed after a person: a name HR types is its own.
+    expect((await read<AreaNames>("naresh", "/api/places/area-names")).desks?.["B2B | LONIE"]).toBeUndefined();
+    expect(await markOfficeDesks(db)).toBeGreaterThan(0);
+    expect(await markOfficeDesks(db)).toBe(0);
+    const names = await read<AreaNames>("naresh", "/api/places/area-names");
+    expect(names.desks?.["B2B | LONIE"]).toBe(desk);
+    // The same name with her in it, with nobody, and with the next person.
+    expect(hqOf("B2B | LONIE", "Lonie Ann Neri")).toBe(desk);
+    expect(hqOf("B2B | LONIE", null)).toBe(desk);
+    expect(hqOf("B2B | LONIE", "Somebody New")).toBe(desk);
+    // A field seat's HQ is no desk.
+    expect(names.desks?.["HOS | Caloocan"]).toBeUndefined();
+    expect(hqOf("HOS | Caloocan", null)).toBe("Caloocan");
+    // Turned into a field seat, it is a desk no more.
+    expect((await app.request(`/api/org/seats/${seatId}`, { method: "PATCH", headers: { "content-type": "application/json", cookie: cookies.helen as string }, body: JSON.stringify({ works: "field" }) })).status).toBe(200);
+    expect((await read<AreaNames>("naresh", "/api/places/area-names")).desks?.["B2B | LONIE"]).toBeUndefined();
+    // Only HR takes a person out of a seat or puts one in: the CEO sees it.
+    expect((await send("naresh", `/api/org/people/${people.ryan?.id}/leave`, { reason: "Resigned" })).status).toBe(403);
+    expect((await send("naresh", `/api/org/seats/${seatId}/fill`, { personId: people.ryan?.id })).status).toBe(403);
   });
 });
 

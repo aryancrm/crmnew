@@ -136,7 +136,7 @@ async function unname(tx: Runner, seatId: number, person: string, today: string)
     );
     if (taken) return;
   }
-  await tx.execute(sql`update area set name = ${name} where id = ${seat.areaId}`);
+  await tx.execute(sql`update area set name = ${name}, person_named = person_named and lower(name) = lower(${name}) where id = ${seat.areaId}`);
 }
 
 type Candidate = { id: number; name: string; seatId: number | null; area: string | null; team: string | null };
@@ -276,7 +276,8 @@ export async function renameHq(db: Database, me: Me, seatId: number, input: { na
     const now = await hqSeat(tx, seatId, today);
     if (hqOf(now.area, now.person) === hq) return;
     const territory = await territoryFor(tx, now.channelId, prefixOf(now.area), hq, { seatId, areaId: now.areaId }, today);
-    await tx.execute(sql`update area set name = ${territory.name} where id = ${now.areaId}`);
+    // The head names the place: a name of its own from now on (PLAN 41).
+    await tx.execute(sql`update area set name = ${territory.name}, person_named = false where id = ${now.areaId}`);
   });
 }
 

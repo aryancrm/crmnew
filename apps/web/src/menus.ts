@@ -7,6 +7,7 @@ import { officeMedrep } from "./auth";
 import { b2bRole, seatWords } from "./seat-words";
 import type { Me, Role } from "@2mg/api/types";
 import {
+  Armchair,
   ArrowLeftRight,
   FilePlus2,
   BadgeCheck,
@@ -1821,6 +1822,9 @@ function ownDesk(me: Me): Space {
           { to: "/hr/positions", label: "Positions", icon: Briefcase },
           // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
           { to: "/people", label: "Org chart", icon: Network },
+          // Every seat in one list, the place first: who left is taken out and the new person put
+          // in here (7 Dec).
+          { to: "/people?tab=seats", label: "Seats & who sits there", icon: Armchair },
           // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
           { to: "/hr/channels", label: "Channels", icon: Radio },
           { to: "/people?tab=areas", label: "Areas", icon: MapPin },
@@ -1905,6 +1909,9 @@ function ownDesk(me: Me): Space {
                   // has the same chart ("Org chart") and every team ("Every team"); Channels is
                   // HR's page (30 Nov).
                   { to: "/company/map", label: "Map", icon: MapPin },
+                  // Every place in the company and who sits there now (Aryan, 7 Dec: "one place I
+                  // go to, where the place is the big thing, not the people's names"); HR changes it.
+                  { to: "/people?tab=seats", label: "Seats & who sits there", icon: Armchair },
                   { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
                   // The people at a glance, and the CEO's yes where money moves (1 Dec): HR prepares.
                   { to: "/people-overview", label: "People", icon: Users },

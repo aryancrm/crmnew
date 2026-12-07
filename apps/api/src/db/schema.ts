@@ -23,6 +23,8 @@ export const area = pgTable("area", {
   channelId: ref("channel_id").notNull(),
   name: text("name").notNull(),
   cities: text("cities").array().notNull().default([]),
+  /** Typed after whoever sat there, not a place's name: said by its seat's desk (PLAN 41). */
+  personNamed: boolean("person_named").notNull().default(false),
 });
 
 export const person = pgTable("person", {

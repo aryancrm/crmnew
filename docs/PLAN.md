@@ -3351,6 +3351,56 @@ the stock page) and `apps/web/src/company/chain.test.ts` (the chain adds up, the
 naming its teams, the quiet lines for a box and for a person, the box the tree leaves out, the head's own orders, the
 same chain on All reports, a seat's towns in words).
 
+## 41. The place is the big thing, the person is who sits there now (7 Dec 2026, built)
+
+Aryan, 7 Dec: "people can leave the company, so we take the place as the big thing: the place is where he works,
+that desk, that screen, not the people's names. I go to one place from where I can see it, where the business or the
+place is big, not their name. Someone leaves, I simply take him out there and bring a new person. If it is not built,
+build it well; see whether it goes in HR or in Admin."
+
+**What was already there** (12.2, 26, 34): every job is a seat in a team; its customers, open orders, target and login
+ID stay with the seat; "No longer with us" empties it, "Fill" puts a new joiner (on an account the Admin made) or
+someone already here into it; an empty seat waits with its lead and is flagged after 7 and 14 days.
+
+**Whose work it is** (34, 35, unchanged): **HR** takes a person out of a seat and puts one in (the Admin by acting
+through HR's account; the Admin itself only makes the login and its one-time password). **The CEO sees it** and is
+refused by the server; the CEO's page showed "Add person", "Fill" and the rest, which only refused when pressed: those
+buttons are gone for whoever only looks.
+
+**What was wrong, and is built**
+- **A place was named after the person in it.** An office seat's area was typed after whoever sat there
+  ("B2B | LONIE", "TeleSales | Aila Jane Zaragosa", "BID | JIMMY"), so pages read "LONIE · Lonie Ann Neri", and the
+  seat stayed "LONIE" after she left. **An office seat's place is now its desk: "Desk b2b5", the seat's own login ID**,
+  which stays when the person changes. One rule on both sides (`places/area-names.ts` reads the desks once for every
+  screen, `team/hq-name.ts` on the server and the web name with it), so every page that says a place says the desk:
+  Home's chain, the team pages, a seat's page, orders, visits, Vacant seats, the new joiner's seat list. **No name is
+  matched by guess** (27 Nov): such an area carries a mark (`area.person_named`, migration 0204), put once on every
+  server by a one-time step ("2026-12-07 office-desks": every office seat's area with no towns and no places on the
+  map, as they stood that day: 21 on the copy of the real company, each a person's name or nickname). A name given
+  after that is a name of its own: an office HQ the head names on Headquarters ("Oncology") or HR renames on Areas
+  shows as named, and loses the mark. A field seat keeps its HQ or its towns; a lead's seat and a seat with no place
+  of its own is said by its job. The area's own name is not renamed.
+- **The person was big and the place small.** On Teams & people every seat's row now leads with the place (its desk,
+  HQ or job, with its login ID), and under it who sits there now and since when, or "Empty: nobody sits here; its work
+  waits with (its lead)".
+- **No one list of every place.** Teams & people has a new tab, **All seats** (`/people?tab=seats`; the CEO's menu:
+  Company → "Seats & who sits there"; HR's menu: the same name): every seat of the company, team by team, with All,
+  Someone sits and Empty (the Empty seats figure opens it), and the page's search. A team's name opens it on Teams.
+- **Taking a person out was hidden** in the "…" menu as "No longer with us…". HR has it on the row, "Has left" (the
+  same box: why, and what stays with the seat), and "Put a person in" on an empty one (was "Fill"). Not on the CEO's
+  or the Admin's own seat.
+- Small things found on the walk: after a new joiner was added the seat still said empty until a reload; the leaving
+  box said "1 customers and 1 open orders".
+
+**Tests**: the server's (`org/vacancies.test.ts`): a name HR types is its own until the one-time step marks it; then
+an office seat is its desk with her in it, with nobody and with the next person, a field seat is no desk, a seat
+turned field is a desk no more, and the CEO is refused taking out and putting in. The head's Headquarters tests
+(`team/headquarters.test.ts`) keep a named office HQ's name. The web's (`company/chain.test.ts`): the same name before and after the person changes.
+
+**Pressed on a copy** as HR and as the CEO: a test seller marked as left (the seat empty, its customer and open order
+kept), the Admin's open account, a new joiner put into the same desk; then the seat list, the team page, the seat's
+page, Home and Vacant seats read against each other (8 empty everywhere, 118 + 8 = 126 seats), and a phone's width.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -3557,13 +3607,10 @@ same chain on All reports, a seat's towns in words).
     back its price there, as on every order.
 79. Should a kept report be **emailed on a schedule** (Zoho does this), and to whom? Example: "Sales by seller" to the
     CEO every Monday at 8. Not built: nothing is sent until Aryan says who gets what. (39)
-80. **An office seller's "place".** Field people (Hospital CHCs, Rx CHCs) have towns, and the pages lead with them
-    ("Davao North · Rubelyn Ramos"). Office sellers (Hospital TeleSales, B2B, CLIDP, Government Bidding) have a "place"
-    that is only their own name or nickname from the old list, so their rows read "Aila Jane Zaragosa · Aila Zaragoza",
-    "LONIE · Lonie Ann Neri", "FAITH · Winbelle Faith Gomez". Shall office sellers show their name alone, with
-    "Office" where a place would be, and towns stay for field people only? Not built: matching names by guess is
-    refused (27 Nov), so it needs his yes and a one-time step on those seats. Also: the five Hospital TeleSales seats
-    carry the job title "MD Telesales", the name of Javed's team; what should it say? (40)
+80. ~~An office seller's "place"~~ **closed 7 Dec** (Aryan: "see it your own way; the place is the big thing, not
+    the people's names"): an office seat's place is its desk, "Desk b2b5", the seat's own login ID (41). Still open
+    from it: the five Hospital TeleSales seats carry the job title "MD Telesales", the name of Javed's team; what
+    should it say? (40)
 81. **The photo against the Company tree** (nobody invented, so left as it is): the photo has Arlene and Jasper
     selling in Modern Trade (the tree: two empty seats); Pillow, Khayzee and Joana in B2B (the tree: empty seats DHON,
     PILLOW, CHARLE, and Winbelle Faith Gomez and Benjie Dan Lacebal with no target); RX | ILOILO (not on the tree);
@@ -3574,6 +3621,9 @@ same chain on All reports, a seat's towns in words).
     not said 47"), and "Orders by person" is 35 rows before the KPIs. Proposed, not built: for those heads, orders by
     kind of customer (hospital, government account, doctor, patient) in its place, and the chain of their own business
     (team, lead, person, customer) as on the CEO's Home. (40)
+83. **Two field seats still named after people**: Modern Trade's two empty seats are "ARLENE" and "JASPER" (their
+    areas "MT | ARLENE", "MT | JASPER"). A field seat is said by its HQ or its towns, and these have neither. What are
+    the two places called (HR renames them on Areas, or gives them towns on the map)? (41)
 
 ## 14. Change log
 
@@ -5279,3 +5329,4 @@ same chain on All reports, a seat's towns in words).
 - 7 Dec (379), Aryan: "work on the CEO's screens, specially Reports: not easy to understand, not easy to reach, I can't tell what is where; Top customers opens in the middle and its first customer opens nothing; did you remove any reports?; the left menu is messy; see how Zoho makes a custom report and build it better in ours". **Nothing had been deleted; the CEO's menu was hiding Finance's pages** (since the 1 Dec Finance menu rebuild a folder inside a folder showed as one dead link: Financial reports, Invoices, Chart of accounts and more). Built: **All reports** (one list of every report, search, groups, stars, kept reports), every page opens at its top, **every row opens the record or the list behind it** with a Back, and the **report maker** (nine things to report on, days and compare, group by two, any columns, any filters, sort, save and share, CSV, Excel, Print; 25 ready-made ones). The CEO's menu: one short Reports group, Finance's folders back, the repeated Customers folder and the History folder gone with every page still reached. One name for one thing ("Top customers", "Person report"). Management and Finance get an All reports link. Interim defaults: CEO, Admin, Management and Finance make reports, a seller is refused. Question 79: emailed on a schedule? (PLAN 39)
 - 7 Dec (380), Aryan, on 379 as delivered: "it still isn't good, you didn't put life into it; Home is as it was, on top this big 'who is where'; my data is scattered, I can't tell what the most useful things are, who bought the most is far down in a small box; think practically; who is whose head, whose MedRep brought how many orders, from where: the whole chain, none of it is there; proper sections: the hospitals under us, the doctors, the orders, which stock is where; on Reports: All, Starred, Kept reports, what is written there? Javed's business, Vanessa's, isn't clear; CRR, NBD, all in one chain; everything is scattered." **My miss: 379 fixed Reports and left Home as it was.** Built (section 40): the CEO's Home in a new order: four small figures; who bought most, who sold most, what sold most; **the sales chain** (business and head, team and team lead, each person, and under a person the customers the orders came from, every line the sum of the lines under it and equal to the list it opens); one block each for hospitals, doctors, orders (by kind of customer, by step) and stock (every warehouse, each opening its own stock); Needs you; then the detail, the KPIs, the desks; the people (the "who is where" map) at the foot. Each figure once, nothing removed. All reports: four plain choices in place of twelve tabs (By business, By subject, My favourites, Reports I made); By business shows the same chain and, for the business or team pressed, its reports, each opened for it alone. Pressed on a copy of the local data as the CEO: every link on Home (the four figures, the 27 rows of the three lists, all 291 links of the chain with every line open, the 37 of the sections, the 93 of the lower parts, every button), with Today and Last month; every seat's count against its list (53 seats this month, 11 last month, none differing; 91 orders = the businesses = the kinds); on All reports each of the 17 businesses and teams with every one of its reports, the nine subjects, a favourite put and taken, a report made and found by the search; Management, Finance and the Admin each have the three choices (By business is the CEO's) and Management and Finance are refused the CEO's figures; Home and All reports at a phone's width (the by-business list ran off the side and was fixed; names in the chain wrap). Seen, not changed: a team's Division pages (B2B team, CLIDP…) show the Division whole, so they are listed apart and said so.
 - 7 Dec (381), Aryan, on 380 as delivered (three messages): "why is the middle of the cards so empty; throw Needs you down; check repetition; Activity on their orders becomes a very big block, make it show more; check the order flow, I don't think it is wired all the way; Hospital Division, which departments are inside isn't clear, it is still not built properly; this photo you must treat as God; in the sales chain you didn't open things and look: click Hospital Division, then TeleSales, see what comes inside, then inside that; the same in every section, however long it takes; 'Change its people' should not be here, and see the clutter at HOSP, so many rows on top". **Second pass on the CEO's Home, the chain and the pages behind it** (section 40). Home: repeats cut (channels three times, customers by kind twice, orders by step, a second At work today, People by department), the four cards filled, Needs you below the money, the KPIs and the desks. The chain: HOSP is a level of its own naming its five teams and whose it is, so is B2B Telesales with CRR and NBD; a person with no target and no order goes in the quiet line; the PAP box is no line; under a person every customer and under each every order with its step. A count is the list it opens, put right where it was not: the ring's six counts, "waited over 2 days" (said 30, opened 64), "over 60 days late", the Division tiles, the warehouses (expired pieces counted on Home and not on the stock page). One word for a step in the report maker and the Person report; the Person report counts orders as the chain does. Team page: "Change its people" off, the team switch one row with a button up (a sliding row on a phone), first 10 rows and 12 cards with Show all, "Under Vanessa Escalderon" for HOSP. Customer's page: Activity 6 rows, then Show more. People today folds the not-started. Pressed on a test copy as the CEO and, read-only, as Vanessa, at desktop and phone width: every count on Home against its list (18 in the cards, 6 kinds, 10 warehouses, 6 ring, 10 tiles, 53 seats' order lists, 91 orders in all), the nine jumps, the top-three rows, each business of the chain to its people and their orders, the team page of TeleSales, HOSP, Mindanao, RX Business and B2B Telesales, the switch on the seven other lead pages, All reports by business for HOSP, a seat's page, the Person report, the stock page by warehouse. Not changed, for Aryan: questions 80 (an office seller's place and the "MD Telesales" title in Hospital TeleSales), 81 (the photo against the tree) and 82 (a head's Home in Hospital Division and Sales & Marketing). Tests: the API's and the web's whole suites.
+- 7 Dec (382), Aryan: "people can leave, so the place is the big thing, not the people's names: that desk, that screen; one place where I see it, take a person out and bring a new one; see whether it is HR's or the Admin's; build it well". Found: it was there but hidden and person-first (12.2, 26, 34). Built (41): an office seat's place is its desk ("Desk b2b5", its own login ID) on every screen, never the name of whoever sat there ("LONIE · Lonie Ann Neri"); Teams & people leads every row with the place and says who sits there now; a new tab All seats lists every seat with Empty alone; HR has "Has left" and "Put a person in" on the row; the CEO, who is refused by the server, sees no change buttons (HR's work by 34; the Admin through HR). Question 80 closed, 83 added (Modern Trade's two seats named after people).

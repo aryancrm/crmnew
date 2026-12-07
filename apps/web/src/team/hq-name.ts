@@ -25,6 +25,11 @@ export function useAreaNames(enabled: boolean): boolean {
   return !enabled || query.isSuccess || query.isError;
 }
 
+/** The area names as the server gave them, set by hand: for a test of the naming. */
+export function nameAreasAs(names: AreaNames | null): void {
+  mapped = names;
+}
+
 /** Whether areas are named and decided by the Territory Map now (the CEO's switch). */
 export function useAreasByMap(): boolean {
   const query = useQuery({ queryKey: ["places", "area-names"], queryFn: () => api<AreaNames>("/api/places/area-names"), staleTime: 60_000 });
@@ -35,7 +40,17 @@ export function hqName(area: string | null, person: string | null): string {
   // A seat with no places on the map yet keeps its HQ's name (2 Dec, phase 3: "the old HQs kept").
   const byPlaces = mapped?.mode === "map" && area ? mapped.names[area] : undefined;
   if (byPlaces !== undefined && !(byPlaces === NO_PLACES && hqByName(area, person) === ON_SITE)) return byPlaces;
-  return hqByName(area, person);
+  // An office seat's place is its desk ("Desk b2b5"), never the name of whoever sat there (Aryan,
+  // 7 Dec: "the place is the big thing, not the people's names; people leave"), as the server names it.
+  return (area ? mapped?.desks?.[area] : undefined) ?? hqByName(area, person);
+}
+
+/** A seat's place, the name that lasts when its person changes: a field seat's HQ or towns, an
+ *  office seat's desk; a lead's seat and a seat with no area by its job ("District Sales Coach"). */
+export function seatPlace(seat: { title: string; lead?: boolean; area: { name: string } | null }, person: string | null): string {
+  if (seat.lead || !seat.area) return seat.title;
+  const place = hqName(seat.area.name, person);
+  return place === ON_SITE ? seat.title : place;
 }
 
 /** The HQ in a word by its name alone (HQ mode). */
@@ -47,6 +62,14 @@ function hqByName(area: string | null, person: string | null): string {
     .filter((part) => part && plain(part) !== own);
   if (parts.some((part) => plain(part) === "on site")) return ON_SITE;
   return parts.length > 1 ? (parts[parts.length - 1] as string) : ON_SITE;
+}
+
+/** An area in a word for a list of seats (an empty seat has no person to tell it from): its towns,
+ *  its HQ or its desk; nothing when it has none of its own. */
+export function areaPlace(area: string | null | undefined): string | null {
+  if (!area) return null;
+  const place = hqName(area, null);
+  return place === ON_SITE ? null : place;
 }
 
 /** A seat's HQ: a selling seat's, from its territory; none for a lead's seat or a seat with no

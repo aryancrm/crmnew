@@ -43,6 +43,7 @@ import { Notice } from "../notice";
 import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
 import { NoResults } from "../no-results";
 import { NewJoinerDialog } from "../hr/people";
+import { seatPlace } from "../team/hq-name";
 
 const KIND_WORD: Record<OrgUnit["kind"], string> = {
   company: "Company",
@@ -94,6 +95,10 @@ const DRAG_TYPE = "application/x-org-move";
 /** A drop waiting for its yes: onto a team, or a person onto a vacant seat. */
 type Drop = { item: Dragged; to: OrgUnit; seat?: OrgSeat };
 
+/** Whether the one looking may change the chart (HR; the Admin through HR's account): the CEO and
+ *  the Admin look only, and see no button the server would refuse (7 Dec). */
+const ChangeContext = createContext(true);
+
 /** The page's dragging, for the rows deep inside it: off unless the chart is HR's to change. */
 const DragContext = createContext<{ on: boolean; drop: (drop: Drop) => void }>({ on: false, drop: () => undefined });
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
@@ -133,7 +138,7 @@ function Org({ tree }: { tree: OrgTree }) {
   const q = params.get("q") ?? "";
   // The chart first (Aryan, 17 Nov: "as a chart"); the teams list stays a tab away.
   const tab =
-    (["teams", "areas"] as const).find((one) => one === params.get("tab")) ??
+    (["seats", "teams", "areas"] as const).find((one) => one === params.get("tab")) ??
     "chart";
   // Who approves what is its own page, the CEO's (1 Dec); its old tab address leads there.
   const oldApprovers = params.get("tab") === "approvers";
@@ -185,7 +190,9 @@ function Org({ tree }: { tree: OrgTree }) {
   const covering = seats.filter((seat) => seat.acting).length;
   if (oldApprovers) return <Navigate to="/approvers" replace />;
 
+  const onlySeats = params.get("only") === "empty" ? "empty" : params.get("only") === "filled" ? "filled" : "all";
   return (
+    <ChangeContext.Provider value={tree.can.change}>
     <div className="flex flex-col gap-4">
       <PageHead
         title="Teams & people"
@@ -207,7 +214,7 @@ function Org({ tree }: { tree: OrgTree }) {
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Figure label="People" value={people} />
-          <Figure label="Vacant seats" value={vacant} tone={vacant ? "amber" : undefined} />
+          <Figure label="Empty seats" value={vacant} tone={vacant ? "amber" : undefined} onClick={() => set({ tab: "seats", only: "empty", q: null })} />
           <Figure label="Covering a seat" value={covering} tone={covering ? "sky" : undefined} />
           <Figure
             label="Signed in, no seat"
@@ -221,6 +228,7 @@ function Org({ tree }: { tree: OrgTree }) {
         {(
           [
             ["chart", "Chart"],
+            ["seats", `All seats · ${seats.length}`],
             ["teams", "Teams"],
             ["areas", `Areas · ${tree.areas.length}`],
           ] as const
@@ -331,6 +339,17 @@ function Org({ tree }: { tree: OrgTree }) {
       {/* The Company tree's design (1 Dec): tree or org chart, zoom, fit; "Edit positions" changes it. */}
       {tab === "chart" && <SalesTreePage inOrg />}
       {tab === "areas" && <AreasTab tree={tree} />}
+      {tab === "seats" && (
+        <AllSeats
+          tree={tree}
+          boxes={flatTree(root, children)}
+          q={q}
+          only={onlySeats}
+          setOnly={(next) => set({ only: next === "all" ? null : next })}
+          open={setPop}
+          onTeam={(unit) => set({ tab: "teams", unit: String(unit.id), q: null, only: null })}
+        />
+      )}
       {tab === "teams" && (
         <DragContext.Provider value={{ on: canDrag, drop: ask }}>
         <div className="grid items-start gap-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
@@ -413,6 +432,120 @@ function Org({ tree }: { tree: OrgTree }) {
         </DragContext.Provider>
       )}
       <OrgPops tree={tree} pop={pop} setPop={setPop} />
+    </div>
+    </ChangeContext.Provider>
+  );
+}
+
+/** Every place in the company in one list (Aryan, 7 Dec: "one place I go to, where the place is
+ *  the big thing, not the people's names; someone leaves, I take them out there and bring a new
+ *  one"): each team's seats under its name, the place first and who sits there now beside it; the
+ *  empty ones alone with one press. The same rows, dialogs and rules as the Teams tab. */
+function AllSeats({
+  tree,
+  boxes,
+  q,
+  only,
+  setOnly,
+  open,
+  onTeam,
+}: {
+  tree: OrgTree;
+  boxes: { unit: OrgUnit; depth: number }[];
+  q: string;
+  only: "all" | "filled" | "empty";
+  setOnly: (next: "all" | "filled" | "empty") => void;
+  open: (pop: Pop) => void;
+  onTeam: (unit: OrgUnit) => void;
+}) {
+  const can = useContext(ChangeContext);
+  const all = boxes.flatMap(({ unit }) => unit.seats);
+  const empty = all.filter((seat) => !seat.holder).length;
+  const words = q.trim().toLowerCase();
+  const found = (seat: OrgSeat, unit: OrgUnit) =>
+    !words ||
+    [seatPlace(seat, seat.holder?.name ?? null), seat.title, seat.login, seat.holder?.name, seat.acting?.name, seat.area?.name, unit.name].some((word) =>
+      word?.toLowerCase().includes(words),
+    );
+  const shown = boxes
+    .map(({ unit }) => ({
+      unit,
+      seats: unit.seats
+        .filter((seat) => (only === "empty" ? !seat.holder : only === "filled" ? Boolean(seat.holder) : true) && found(seat, unit))
+        // The lead's seat first, as on the Teams tab.
+        .sort((a, b) => Number(b.lead) - Number(a.lead)),
+    }))
+    .filter((box) => box.seats.length);
+  const count = shown.reduce((sum, box) => sum + box.seats.length, 0);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1" role="group" aria-label="Which seats">
+          {(
+            [
+              ["all", `All · ${all.length}`],
+              ["filled", `Someone sits · ${all.length - empty}`],
+              ["empty", `Empty · ${empty}`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={only === key}
+              onClick={() => setOnly(key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${only === key ? "bg-brand text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">
+          {can
+            ? "A seat stays when its person changes: mark who left, then put the new person in the same seat."
+            : "A seat stays when its person changes. HR takes a person out and puts a new one in here; you see it."}
+        </p>
+      </div>
+      {words && (
+        <p className="text-xs text-slate-500">
+          {plural(count, "seat", "seats")} for "{q.trim()}"
+        </p>
+      )}
+      {shown.length === 0 && <NoResults title="No seat here">Try another word, or All.</NoResults>}
+      {shown.map(({ unit, seats }) => {
+        const path = lineUp(tree, unit.id).reverse();
+        const gone = seats.filter((seat) => !seat.holder).length;
+        return (
+          <section key={unit.id} className={`${CARD} overflow-hidden`}>
+            <button
+              type="button"
+              onClick={() => onTeam(unit)}
+              title={`Open ${unit.name} on the Teams tab`}
+              className="flex min-h-12 w-full flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-slate-100 px-4 py-2 text-left hover:bg-slate-50"
+            >
+              <span className="text-sm font-semibold text-slate-900">{unit.name}</span>
+              {path.length > 1 && (
+                <span className="text-xs text-slate-500">
+                  {path
+                    .slice(0, -1)
+                    .filter((one) => one.kind !== "company")
+                    .map((one) => one.name)
+                    .join(" › ")}
+                </span>
+              )}
+              <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
+                {plural(seats.length, "seat", "seats")}
+                {gone > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">{gone} empty</span>}
+                <ChevronRight size={14} className="text-slate-400" />
+              </span>
+            </button>
+            <ul className="divide-y divide-slate-100">
+              {seats.map((seat) => (
+                <SeatRow key={seat.id} seat={seat} unit={unit} open={open} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -498,16 +631,17 @@ function flatTree(
   return out;
 }
 
-function Figure({ label, value, tone }: { label: string; value: number; tone?: "amber" | "sky" }) {
+function Figure({ label, value, tone, onClick }: { label: string; value: number; tone?: "amber" | "sky"; onClick?: () => void }) {
+  const Box = onClick ? "button" : "div";
   return (
-    <div className={`${CARD} px-4 py-3`}>
+    <Box type={onClick ? "button" : undefined} onClick={onClick} className={`${CARD} px-4 py-3 text-left ${onClick ? "transition-colors hover:border-emerald-300" : ""}`}>
       <div className="text-xs text-slate-500">{label}</div>
       <div
         className={`mt-1 text-2xl font-semibold tracking-tight tabular-nums ${tone === "amber" ? "text-amber-600" : tone === "sky" ? "text-sky-700" : "text-slate-900"}`}
       >
         {value}
       </div>
-    </div>
+    </Box>
   );
 }
 
@@ -634,6 +768,7 @@ function UnitPanel({
   const close = useAction();
   const queries = useQueryClient();
   const empty = unit.seats.length === 0 && under.length === 0 && unit.kind !== "company";
+  const can = useContext(ChangeContext);
 
   return (
     <>
@@ -664,7 +799,7 @@ function UnitPanel({
                   {channel.code} · {channel.name}
                 </span>
               )}
-              {unit.kind !== "company" && <ReportChannel unit={unit} />}
+              {unit.kind !== "company" && can && <ReportChannel unit={unit} />}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {lead ? (
@@ -683,9 +818,11 @@ function UnitPanel({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => open({ kind: "add", unit, module: adds[0] })}>
-              <UserPlus size={16} /> Add person
-            </Button>
+            {can && (
+              <Button variant="primary" onClick={() => open({ kind: "add", unit, module: adds[0] })}>
+                <UserPlus size={16} /> Add person
+              </Button>
+            )}
             {unit.kind !== "company" && (
               <Link
                 to={`/my-team?unit=${unit.id}`}
@@ -694,11 +831,13 @@ function UnitPanel({
                 Its work
               </Link>
             )}
-            <Button onClick={() => open({ kind: "unit", parent: unit })}>
-              <FolderTree size={16} /> Add team under it
-            </Button>
+            {can && (
+              <Button onClick={() => open({ kind: "unit", parent: unit })}>
+                <FolderTree size={16} /> Add team under it
+              </Button>
+            )}
             <Menu
-              items={[
+              items={!can ? [] : [
                 {
                   label: "A vacant seat (fill later)",
                   onClick: () => open({ kind: "seat", unit, module: adds[0] }),
@@ -740,9 +879,11 @@ function UnitPanel({
           count={group.seats.length}
           tree={tree}
           add={
-            <Button small onClick={() => open({ kind: "add", unit, module: group.module })}>
-              <Plus size={14} /> Add {WORK[group.module].label}
-            </Button>
+            can && (
+              <Button small onClick={() => open({ kind: "add", unit, module: group.module })}>
+                <Plus size={14} /> Add {WORK[group.module].label}
+              </Button>
+            )
           }
         >
           {group.seats.map((seat) => (
@@ -751,7 +892,7 @@ function UnitPanel({
         </SeatGroup>
       ))}
       {/* Work this kind of box usually has, not here yet: one click adds the first one. */}
-      {adds.some(
+      {can && adds.some(
         (module) => !groups.some((group) => group.module === module) && !(lead?.module === module),
       ) && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-3">
@@ -878,9 +1019,13 @@ export function SeatRow({
       await queries.invalidateQueries({ queryKey: ["org"] });
       then?.(answer);
     });
+  const can = useContext(ChangeContext) && !fixed;
+  // The place first, the name that lasts (Aryan, 7 Dec: "the place is the big thing, not the
+  // people's names; people leave"): a field seat's HQ or towns, an office seat's desk, else the
+  // job; who sits there now under it.
+  const place = seatPlace(seat, holder?.name ?? null);
   const facts = [
-    seat.title !== WORK[seat.module].title || seat.lead ? `${seat.title}` : null,
-    seat.area ? seat.area.name : null,
+    place !== seat.title ? seat.title : null,
     seat.boss ? `reports to ${seat.boss}` : null,
   ].filter(Boolean);
   return (
@@ -905,26 +1050,11 @@ export function SeatRow({
       }}
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${holder ? "" : "bg-amber-50/40"} ${dragging ? "cursor-grab" : ""} ${over ? "ring-2 ring-inset ring-emerald-500" : ""}`}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-full flex-col gap-0.5 sm:basis-0">
         <div className="flex flex-wrap items-center gap-2">
-          {holder ? (
-            <span
-              draggable={dragging}
-              onDragStart={(event) => {
-                // The person alone, onto a vacant seat (the row itself carries the seat).
-                event.stopPropagation();
-                event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "person", id: holder.personId, label: holder.name } satisfies Dragged));
-              }}
-              title={dragging ? "Drag the name onto a vacant seat to move them; drag the row to move the seat" : undefined}
-              className="text-sm font-semibold text-slate-900"
-            >
-              {holder.name}
-            </span>
-          ) : (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
-              Vacant
-            </span>
-          )}
+          <span className="text-sm font-semibold text-slate-900" title={seat.area ? `Its area on the Areas tab: ${seat.area.name}` : undefined}>
+            {place}
+          </span>
           {seat.login && (
             <span
               className="rounded-md bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200"
@@ -932,6 +1062,31 @@ export function SeatRow({
             >
               {seat.login}
             </span>
+          )}
+          {facts.length > 0 && <span className="text-xs text-slate-500">{facts.join(" · ")}</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {holder ? (
+            <>
+              <span
+                draggable={dragging}
+                onDragStart={(event) => {
+                  // The person alone, onto a vacant seat (the row itself carries the seat).
+                  event.stopPropagation();
+                  event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "person", id: holder.personId, label: holder.name } satisfies Dragged));
+                }}
+                title={dragging ? "Drag the name onto a vacant seat to move them; drag the row to move the seat" : undefined}
+                className="text-[13px] font-medium text-slate-700"
+              >
+                {holder.name}
+              </span>
+              <span className="text-xs text-slate-500">sits here since {fmtDay(holder.startsOn)}</span>
+            </>
+          ) : (
+            <>
+              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Empty</span>
+              <span className="text-xs text-slate-500">nobody sits here{seat.acting ? "" : seat.boss ? `; its work waits with ${seat.boss}` : ""}</span>
+            </>
           )}
           {holder?.newLogin && (
             <span
@@ -951,10 +1106,7 @@ export function SeatRow({
               {seat.acting.name} covers until {fmtDay(seat.acting.endsOn ?? "")}
             </span>
           )}
-        </div>
-        <div className="text-xs text-slate-500">
-          {facts.join(" · ") || WORK[seat.module].label}
-          {holder?.email && <span className="text-slate-400"> · {holder.email}</span>}
+          {holder?.email && <span className="text-xs text-slate-400">{holder.email}</span>}
         </div>
         {act.problem && (
           <span className="text-xs font-medium text-rose-700">{act.problem.message}</span>
@@ -977,14 +1129,21 @@ export function SeatRow({
         </div>
       )}
       <div className={fixed ? "hidden" : "flex items-center gap-1.5"}>
-        {!holder && (
+        {can && !holder && (
           <Button small variant="primary" onClick={() => open({ kind: "add", unit, seat })}>
-            <UserPlus size={14} /> Fill
+            <UserPlus size={14} /> Put a person in
+          </Button>
+        )}
+        {/* On the row, not in the menu (7 Dec: "someone leaves, I take them out there"). */}
+        {can && holder && seat.module !== "ceo" && seat.module !== "admin" && (
+          <Button small onClick={() => open({ kind: "leave", holder })}>
+            <UserMinus size={14} /> Has left
           </Button>
         )}
         <Menu
           busy={act.busy}
           items={[
+            ...(!can ? [] : [
             // A lead's seat isn't covered by someone else (26 Nov): vacant, its people go to the lead above.
             ...(seat.lead
               ? []
@@ -1006,6 +1165,7 @@ export function SeatRow({
               label: "Change the seat (work, boss, area)",
               onClick: () => open({ kind: "seat", unit, seat }),
             },
+            ]),
             ...(holder
               ? [
                   // Logins and passwords are the Admin's, and so is opening an account's screen
@@ -1038,20 +1198,16 @@ export function SeatRow({
                         },
                       ]
                     : []),
-                  // Kept in the menu, not on every row: someone leaving isn't news to show.
-                  {
-                    label: "No longer with us…",
-                    icon: <UserMinus size={14} />,
-                    onClick: () => open({ kind: "leave", holder }),
-                  },
                 ]
-              : [
-                  {
-                    label: "Close this seat",
-                    danger: true,
-                    onClick: () => run(`/api/org/seats/${seat.id}/close`),
-                  },
-                ]),
+              : !can
+                ? []
+                : [
+                    {
+                      label: "Close this seat",
+                      danger: true,
+                      onClick: () => run(`/api/org/seats/${seat.id}/close`),
+                    },
+                  ]),
           ]}
         />
       </div>
@@ -1084,6 +1240,8 @@ export function Menu({
       document.removeEventListener("keydown", onKey);
     };
   }, [shown]);
+  if (!items.length) return null;
+  // Nothing to offer (someone who only looks): no button at all.
   if (!items.length) return null;
   return (
     <div ref={box} className="relative">
