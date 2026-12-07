@@ -109,7 +109,7 @@ describe("HR's people", () => {
     expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
     const own = await read<HrPerson>("ryan", `/api/hr/people/${ids.ryan}`);
     expect(own.record).toMatchObject({ salary: 3_000_000, sss: "34-1234567-8" });
-    expect(own.can).toEqual({ edit: false, login: false, leave: false, back: false, schedule: false });
+    expect(own.can).toEqual({ edit: false, login: false, password: false, leave: false, back: false, schedule: false });
     expect((await get("ryan", `/api/hr/people/${ids.daniel}`)).status).toBe(403);
     expect((await send("ryan", `/api/hr/people/${ids.ryan}`, { salary: 9 }, "PATCH")).status).toBe(
       403,
@@ -168,7 +168,8 @@ describe("HR's people", () => {
       // The target sheet's channel of the seat (22 Nov).
       seat: { team: "Mindanao", channel: "HOSP" },
     });
-    expect(before.can.login).toBe(false);
+    // HR changes logins since 7 Dec.
+    expect(before.can.login).toBe(true);
     // The first salary waits for the CEO's yes (1 Dec).
     expect(before.record).toMatchObject({ employeeCode: "E-1001", salary: null });
     expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
@@ -349,5 +350,26 @@ describe("HR's search", () => {
     }
     // Someone outside HR's own team: HR still finds them (a seller can't search people at all).
     expect((await read<Found>("helen", "/api/search?q=Ryan")).people.length).toBeGreaterThan(0);
+  });
+});
+
+// Last: it moves a login between people (7 Dec, "ilagay sa ibang tao").
+describe("a login ID given to someone else", () => {
+  it("moves the email to them and signs the giver out; HR's and the Admin's", async () => {
+    // HR's by default (7 Dec); a one-time password stays the Admin's.
+    const can = (await read<HrPerson>("helen", `/api/hr/people/${ids.ryan}`)).can;
+    expect(can).toMatchObject({ login: true, password: false });
+    expect((await send("daniel", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.daniel })).status).toBe(403);
+    expect((await send("helen", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.ryan })).status).toBe(400);
+    const [had] = await rows<{ email: string }>(db, sql`select email from person where id = ${ids.ryan}`);
+    const given = await send("helen", `/api/hr/people/${ids.ryan}/login/give`, { toPersonId: ids.daniel });
+    expect(given.status, await given.clone().text()).toBe(200);
+    const [ryan] = await rows<{ email: string | null }>(db, sql`select email from person where id = ${ids.ryan}`);
+    const [daniel] = await rows<{ email: string | null }>(db, sql`select email from person where id = ${ids.daniel}`);
+    expect(ryan?.email).toBeNull();
+    expect(daniel?.email).toBe(had?.email);
+    expect((await get("ryan", "/api/me")).status).toBe(401);
+    const back = await signIn(had?.email as string, PASSWORD);
+    expect(((await back.json()) as { me: Me }).me.id).toBe(ids.daniel);
   });
 });

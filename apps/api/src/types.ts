@@ -5178,7 +5178,7 @@ export type HrPerson = {
   missing: string[];
   /** edit: the record; login: the login email and password; leave: mark as left. */
   /** back: marked as left, and can be brought back; schedule: give them another work schedule. */
-  can: { edit: boolean; login: boolean; leave: boolean; back: boolean; schedule: boolean };
+  can: { edit: boolean; login: boolean; password: boolean; leave: boolean; back: boolean; schedule: boolean };
   /** Their work schedule: one HR gave them (id), or the company's default (id null). */
   schedule: { id: number | null; name: string; start: string; end: string; days: number[] };
   /** Their working life here, newest first: joined, position, department, employment, company,

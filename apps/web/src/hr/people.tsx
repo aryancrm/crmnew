@@ -800,11 +800,17 @@ export function HrPersonPage() {
             <span className="rounded-full bg-white p-1 shadow-[0_2px_8px_rgb(15_23_42/0.08)]">
               <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
             </span>
-            {(data.can.edit || data.can.leave || data.can.back) && (
+            {(data.can.edit || data.can.leave || data.can.back || data.can.login) && (
               <div className="flex flex-wrap items-center gap-2">
                 {data.can.edit && (
                   <Button onClick={() => setOpen("edit")}>
                     <Pencil size={15} /> Edit record
+                  </Button>
+                )}
+                {/* The login, here with the rest (7 Dec: it was only at the page's foot). */}
+                {data.can.login && (
+                  <Button onClick={() => setOpen("login")}>
+                    <KeyRound size={15} /> Login
                   </Button>
                 )}
                 {data.can.edit && (
@@ -860,6 +866,15 @@ export function HrPersonPage() {
                 >
                   {value ?? "Not set"}
                 </dd>
+                {label === "Login ID" && data.can.login && (
+                  <button
+                    type="button"
+                    onClick={() => setOpen("login")}
+                    className="self-start text-[13px] font-semibold text-[#c2410c] hover:underline"
+                  >
+                    Change or give to someone
+                  </button>
+                )}
               </div>
             ))}
           </dl>
@@ -1854,6 +1869,27 @@ function LoginDialog({
     loginEmail: string;
     password: string | null;
   } | null>(null);
+  // Give this login ID to someone else (7 Dec): the people working here, but this one.
+  const [mode, setMode] = useState<"change" | "give">("change");
+  const [toId, setToId] = useState("");
+  const [given, setGiven] = useState<string | null>(null);
+  const others = useQuery({
+    queryKey: ["hr", "people", "active"],
+    queryFn: () => api<HrPeople>("/api/hr/people?stage=active"),
+    enabled: mode === "give",
+  });
+  const choices = (others.data?.rows ?? []).filter((one) => one.personId !== person.personId);
+  async function give(event: FormEvent) {
+    event.preventDefault();
+    const to = choices.find((one) => String(one.personId) === toId);
+    await action.run(async () => {
+      const answer = await api<{ loginEmail: string; to: string }>(`/api/hr/people/${person.personId}/login/give`, {
+        body: { toPersonId: Number(toId) || 0 },
+      });
+      await queries.invalidateQueries({ queryKey: ["hr"] });
+      setGiven(`${answer.to ?? to?.name} now signs in with ${answer.loginEmail}.`);
+    });
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1875,6 +1911,19 @@ function LoginDialog({
       });
     });
   }
+  if (given)
+    return (
+      <Dialog title="Login given" sub={given} onClose={onClose}>
+        <p className="text-sm text-slate-600">
+          {person.name} was signed out and has no login email now. Give them a new one here when they need it.
+        </p>
+        <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </Dialog>
+    );
   if (done)
     return (
       <HandOver
@@ -1887,10 +1936,62 @@ function LoginDialog({
   return (
     <Dialog
       title={`${person.name}'s login`}
-      sub="A new password signs them out everywhere and works once: they then choose their own."
+      sub={
+        person.can.password
+          ? "A new password signs them out everywhere and works once: they then choose their own."
+          : "The email they sign in with. A new password is the Admin's to give."
+      }
       onClose={onClose}
       busy={action.busy}
     >
+      <div role="tablist" className="mb-4 inline-flex rounded-lg bg-slate-100 p-1 text-sm font-semibold">
+        {(
+          [
+            ["change", "Change it"],
+            ["give", "Give to someone else"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={mode === key}
+            onClick={() => setMode(key)}
+            className={`rounded-md px-3 py-1.5 ${mode === key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "give" ? (
+        <form onSubmit={give} className="flex flex-col gap-4">
+          <p className="text-sm text-slate-600">
+            <span className="font-semibold text-slate-900">{person.loginId ?? "No login email"}</span> moves to the person you pick: they
+            sign in with it from now on (their own old one is let go). {person.name} is signed out and has no login email until you give
+            them a new one.
+          </p>
+          <Label text="Give it to" error={action.at("toPersonId")}>
+            <select value={toId} onChange={(event) => setToId(event.target.value)} className={FIELD}>
+              <option value="">{others.isPending ? "Loading people…" : "Pick a person"}</option>
+              {choices.map((one) => (
+                <option key={one.personId} value={one.personId}>
+                  {one.name}
+                  {one.position ? ` · ${one.position}` : ""}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <Problem message={action.general(["toPersonId"])} />
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <Button onClick={onClose} disabled={action.busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={action.busy || !toId || !person.loginId}>
+              {action.busy ? "Giving…" : "Give the login"}
+            </Button>
+          </div>
+        </form>
+      ) : (
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Label text="Login email" error={action.at("loginEmail")}>
           <input
@@ -1901,6 +2002,7 @@ function LoginDialog({
             autoComplete="off"
           />
         </Label>
+        {person.can.password && (
         <Label text="New password" error={action.at("password")}>
           <div className="flex gap-2">
             <input
@@ -1915,6 +2017,7 @@ function LoginDialog({
             </Button>
           </div>
         </Label>
+        )}
         <Problem message={action.general(["loginEmail", "password"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>
@@ -1925,6 +2028,7 @@ function LoginDialog({
           </Button>
         </div>
       </form>
+      )}
     </Dialog>
   );
 }
