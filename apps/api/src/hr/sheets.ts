@@ -8,8 +8,10 @@
 //
 // - People (the masterlist): updates the records of people already in the CRM, found by employee
 //   ID and login email (both, when the row has both, must be the same person). An empty cell leaves
-//   that detail as it is. A new person isn't added from a sheet: they need a seat and a login
-//   (New joiner). Every change goes through the same checks and trail as HR's Edit record.
+//   that detail as it is. Every change goes through the same checks and trail as HR's Edit record.
+//   A row nobody has (4 Dec 2026) adds a new employee, as Add employee does: their name, login email,
+//   position and hire date, into the empty seat of that position (the Team column picks among
+//   several). Their login is made with a one-time password, listed once after saving to hand over.
 // - Leave balances: the days of vacation and sick leave left for a year, as the old system had
 //   them; the CRM adds one adjustment line per kind to reach it (with the reason, in the trail).
 // - Holidays: national (no province) or local (a province, and a town or the whole province).
@@ -17,7 +19,7 @@
 // Who: HR and the Admin import; HR, the CEO and the Admin export.
 
 import { sql } from "drizzle-orm";
-import type { CompanyCode } from "../companies";
+import { COMPANY_CODES, type CompanyCode } from "../companies";
 import { ownCompanyCode } from "../companies/context";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal, lookingOnly } from "../http";
@@ -25,11 +27,11 @@ import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { type Cell, workbook } from "../reports/xlsx";
 import { readXlsxBytes } from "../reports/xlsx-read";
-import type { HrImportKind, HrImportRead, HrImportResult, HrImportRow, HrRecordInput, Me } from "../types";
+import type { Classification, HrImportKind, HrImportRead, HrImportResult, HrImportRow, HrRecordInput, Me } from "../types";
 import { addCredit } from "./credits";
 import { addHoliday } from "./holidays";
 import { balancesOf, classificationOf } from "./leave";
-import { HR_ROLES, HR_WRITE_ROLES, updateRecord } from "./people";
+import { addJoiner, HR_ROLES, HR_WRITE_ROLES, joinerForm, updateRecord } from "./people";
 
 /** One column of a sheet: its heading, other headings it is known by, and whether an import reads it. */
 type Column = {
@@ -86,8 +88,8 @@ const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const PEOPLE: Column[] = [
   { key: "employeeCode", label: "Employee ID", aliases: ["Employee No", "Employee Number", "ID No"], note: "Finds the person (with the login email)" },
-  { key: "loginEmail", label: "Login email", aliases: ["Email", "Work email", "Company email"], note: "Finds the person; never changed here" },
-  { key: "name", label: "Name", aliases: ["Full name", "Employee name"], readOnly: true },
+  { key: "loginEmail", label: "Login email", aliases: ["Email", "Work email", "Company email"], note: "Finds the person; for someone new, the email they sign in with" },
+  { key: "name", label: "Name", aliases: ["Full name", "Employee name"], readOnly: true, note: "For someone new: their full name" },
   // Shown only: each company's people are in its own CRM since the separation (26 Nov night).
   { key: "company", label: "Company", readOnly: true },
   { key: "classification", label: "Employment", aliases: ["Classification", "Employment status", "Status of employment"], note: "Regular, Probationary, Part-time or Intern" },
@@ -112,7 +114,7 @@ const PEOPLE: Column[] = [
   { key: "tin", label: "TIN", aliases: ["TIN number", "Tax ID"] },
   { key: "status", label: "Status", readOnly: true },
   { key: "leftOn", label: "Left on", readOnly: true },
-  { key: "team", label: "Team", readOnly: true },
+  { key: "team", label: "Team", readOnly: true, note: "For someone new: picks their seat when the position has several" },
 ];
 /** The record's fields an import may change, and how each reads from a cell. */
 const PERSON_FIELDS = PEOPLE.filter((one) => !one.readOnly && one.key !== "loginEmail").map((one) => one.key);
@@ -217,9 +219,104 @@ function findPerson(people: PersonNow[], cells: Record<string, string>): { perso
   if (!person)
     return {
       status: "not_found",
-      problem: "No one with this employee ID or login email. Add a new person with New joiner (they need a seat and a login).",
+      problem: "No one with this employee ID or login email.",
     };
   return { person };
+}
+
+/** A row nobody has: a new employee with their login (4 Dec 2026), as Add employee makes one. */
+async function newPerson(
+  db: Database,
+  me: Me,
+  cells: Record<string, string>,
+  save: boolean,
+  cache: Map<string, unknown>,
+): Promise<Omit<HrImportRow, "line">> {
+  const name = cells.name?.trim().replace(/\s+/g, " ") ?? "";
+  const email = cells.loginEmail?.trim().toLowerCase() ?? "";
+  const who = name || email || cells.employeeCode || "";
+  const missing = [
+    !name && "Name",
+    !email && "Login email",
+    !cells.position?.trim() && "Position",
+    !cells.hireDate?.trim() && "Hire date",
+  ].filter(Boolean);
+  if (missing.length)
+    return {
+      status: "not_found",
+      who,
+      changes: [],
+      problem: `Not here yet. To add them, the row needs: ${missing.join(", ")}.`,
+    };
+  const hireDate = dayOf(cells.hireDate as string);
+  if (!hireDate) return { status: "problem", who, changes: [], problem: `Hire date: "${cells.hireDate}" isn't a day (2026-03-01 or 3/1/2026)` };
+  const classification = cells.classification?.trim() ? classificationFrom(cells.classification) : "probationary";
+  if (!classification)
+    return { status: "problem", who, changes: [], problem: `Employment: "${cells.classification}" isn't Regular, Probationary, Part-time or Intern` };
+  // Their seat: an empty one of their position, in their team when the row says.
+  const position = (cells.position as string).trim();
+  const team = cells.team?.trim().toLowerCase() || null;
+  const taken = (cache.get("seatsTaken") as Set<number> | undefined) ?? new Set<number>();
+  cache.set("seatsTaken", taken);
+  const seats = (await joinerForm(db, me)).seats.filter(
+    (seat) => seat.title.toLowerCase() === position.toLowerCase() && (!team || seat.team.toLowerCase() === team) && !taken.has(seat.id),
+  );
+  if (!seats.length)
+    return {
+      status: "problem",
+      who,
+      changes: [],
+      problem: `No empty "${position}" seat${team ? ` in ${cells.team}` : ""}. Add the seat on the Org chart first, then import again.`,
+    };
+  if (seats.length > 1 && !team)
+    return {
+      status: "problem",
+      who,
+      changes: [],
+      problem: `${seats.length} empty "${position}" seats (${seats.map((one) => one.team).join(", ")}): put their team in the Team column.`,
+    };
+  const seat = seats[0] as (typeof seats)[number];
+  const mobile = cells.mobile?.trim() || null;
+  const money = (key: "salary" | "allowance") => (cells[key]?.trim() ? centavosOf(cells[key] as string) : null);
+  const input = {
+    name,
+    mobile,
+    company: COMPANY_CODES.find((one) => one === ownCompanyCode().toLowerCase()) ?? (COMPANY_CODES[0] as CompanyCode),
+    employeeCode: cells.employeeCode?.trim().toUpperCase() || null,
+    seatId: seat.id,
+    startsOn: hireDate,
+    classification: classification as Classification,
+    // The seat's own title (the row's position matched it).
+    position: null,
+    salary: money("salary"),
+    allowance: money("allowance"),
+    loginEmail: email,
+  };
+  const changes = [`New employee in "${seat.title}" (${seat.team}), signing in as ${email}`];
+  try {
+    if (!save) {
+      await trial(db, async (tx) => {
+        await addJoiner(tx, me, input, { sheet: true });
+      });
+      return { status: "new", who, changes };
+    }
+    const made = await addJoiner(db, me, input, { sheet: true });
+    taken.add(seat.id);
+    // The rest of the row (birth date, address, government numbers…) as an update of the new record.
+    const rest: Record<string, unknown> = {};
+    for (const key of PERSON_FIELDS) {
+      if (["employeeCode", "classification", "position", "hireDate", "mobile", "salary", "allowance"].includes(key)) continue;
+      const text = cells[key]?.trim();
+      if (!text) continue;
+      const read = fieldFrom(key, text);
+      if (!("problem" in read)) rest[key] = read.value;
+    }
+    if (Object.keys(rest).length) await updateRecord(db, me, made.personId, rest as HrRecordInput);
+    cache.delete("people");
+    return { status: "new", who, changes, login: made.password ? { email, password: made.password } : undefined };
+  } catch (error) {
+    return { status: "problem", who, changes, problem: why(error) };
+  }
 }
 
 const people: Kind = {
@@ -232,6 +329,7 @@ const people: Kind = {
     const list = (cache.get("people") as PersonNow[] | undefined) ?? (await peopleNow(db));
     cache.set("people", list);
     const found = findPerson(list, cells);
+    if ("problem" in found && found.status === "not_found") return newPerson(db, me, cells, save, cache);
     if ("problem" in found) return { status: found.status, who: cells.name || cells.employeeCode || cells.loginEmail || "", changes: [], problem: found.problem };
     const person = found.person;
     const input: Record<string, unknown> = {};
@@ -498,7 +596,7 @@ export function readImport(me: Me, key: string, file: { name: string; bytes: Uin
     kind: kind.key,
     headers: heads,
     rows: body.map((row) => Array.from({ length: width }, (_, at) => (row[at] ?? "").trim())),
-    columns: kind.columns.filter((one) => !one.readOnly || one.key === "name").map((one) => ({ key: one.key, label: one.label, note: one.note ?? null })),
+    columns: kind.columns.filter((one) => !one.readOnly || one.key === "name" || (kind.key === "people" && one.key === "team")).map((one) => ({ key: one.key, label: one.label, note: one.note ?? null })),
     mapping,
   };
 }

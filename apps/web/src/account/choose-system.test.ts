@@ -1,38 +1,31 @@
-// The navbar's Sign in (Aryan, 26-27 Nov): the company's ID signs in first, then the old systems
-// grid; every system asks its own sign-in; anyone else goes straight to their own desk.
+// The one sign-in (4 Dec 2026): everyone lands in their portal, a desk's shared screen at its desk.
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { WORKSPACES } from "../workspaces";
-import { seesGrid, tileTo } from "./choose-system";
+import { inPortal, startOf } from "../menus";
 
 const person = (role: string, extra: Partial<Me> = {}): Me =>
-  ({
-    id: 1,
-    name: "Someone",
-    email: null,
-    title: null,
-    role,
-    roleLabel: role,
-    channel: null,
-    business: null,
-    divisions: [],
-    reportsTo: null,
-    ...extra,
-  }) as unknown as Me;
+  ({ id: 1, name: "Someone", email: null, title: null, role, roleLabel: role, channel: null, business: null, divisions: [], reportsTo: null, ...extra }) as unknown as Me;
 
-describe("after the company's sign-in (Aryan, 27 Nov: \"as it was\")", () => {
-  it("shows the grid to the company's ID (its Admin) only; anyone else goes to their own desk", () => {
-    expect(seesGrid(person("admin"))).toBe(true);
-    expect(seesGrid(person("admin", { mustChangePassword: true } as Partial<Me>))).toBe(false);
-    for (const role of ["ceo", "finance", "medrep", "management", "dispatch", "hr"]) expect(seesGrid(person(role))).toBe(false);
+describe("after signing in", () => {
+  it("opens each person's portal", () => {
+    for (const role of ["ceo", "finance", "medrep", "hr", "staff"]) expect(startOf(person(role))).toBe("/me");
+    // The Admin has no portal: Administration at once (5 Dec 2026).
+    expect(startOf(person("admin"))).toBe("/");
   });
-  it("opens every system at its own sign-in, Administration and Books too", () => {
-    for (const one of WORKSPACES) expect(tileTo(one.key)).toBe(`/login/${one.key}`);
+  it("keeps the portal's own pages in the portal", () => {
+    for (const path of ["/me", "/me/leave", "/me/payslips/2026-11", "/me/documents", "/profile", "/profile/security"]) expect(inPortal(path)).toBe(true);
+    for (const path of ["/", "/me/samples", "/orders", "/messages"]) expect(inPortal(path)).toBe(false);
   });
-  it("shows every system, in its group, as before", () => {
-    expect(WORKSPACES.filter((one) => !one.group)).toEqual([]);
-    expect(WORKSPACES.map((one) => one.label)).toEqual(
-      expect.arrayContaining(["MedReps", "Team leads", "Management", "Regulatory", "Office staff", "CEO", "Administration", "Books"]),
-    );
+});
+
+describe("the portal's menu", () => {
+  it("lists the person's own things, then their apps under Workspace", async () => {
+    const { portalSpace, workspaceApps } = await import("../menus");
+    const medrep = portalSpace(person("medrep"));
+    expect(medrep.groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile", "Leave & forms", "Payslips", "My documents"]);
+    expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "MedReps", to: "/" }] });
+    expect(workspaceApps(person("finance")).map((one) => one.label)).toEqual(["Finance", "Books"]);
+    // HR keeps the CEO's and the Admin's leave and pay.
+    expect(portalSpace(person("ceo")).groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile"]);
   });
 });

@@ -15,7 +15,7 @@ import { RegulatoryHome } from "../regulatory/regulatory";
 import { WorkLogPage } from "../hr/work-log";
 import { count, Facts, PageHead, Panel, Tile } from "../ui";
 import { CeoHomePage } from "../company/ceo-home";
-import { HrPeoplePage } from "../hr/people";
+import { HrDeskPage } from "../hr/desk";
 import { Attention } from "../inventory/overview";
 import { DispatchHome } from "../dispatch/home";
 import { ManagementHome } from "../desk/management-home";
@@ -81,7 +81,8 @@ export function Home() {
       <B2cHome top={<MyKpis lists />} />
     );
   // HR's Home is People: everyone's record.
-  if (me.role === "hr") return <HrPeoplePage />;
+  // HR's Home is its dashboard (4 Dec 2026); People is in its menu.
+  if (me.role === "hr") return <HrDeskPage />;
   // The office staff's Home is their work log.
   if (me.role === "staff") return <WorkLogPage />;
   if (me.role === "regulatory") return <RegulatoryHome />;

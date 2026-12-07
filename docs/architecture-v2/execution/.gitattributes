@@ -1,0 +1,3 @@
+# Checksums in 00-EXECUTION-GUIDE.md are of LF files; keep them byte-identical on every platform.
+*.sql text eol=lf
+*.md text eol=lf

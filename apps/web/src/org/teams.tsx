@@ -40,7 +40,7 @@ import {
 } from "./dialogs";
 import { lookAs } from "../shell";
 import { Notice } from "../notice";
-import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import { NoResults } from "../no-results";
 import { NewJoinerDialog } from "../hr/people";
 
@@ -188,7 +188,7 @@ function Org({ tree }: { tree: OrgTree }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Teams & people"
+        title="Org chart"
         sub="Every job is a seat in a team; its customers and orders stay with the seat."
         actions={
           // The chart has its own search.
@@ -217,23 +217,17 @@ function Org({ tree }: { tree: OrgTree }) {
         </div>
       </PageHead>
 
-      <div className="flex gap-1 border-b border-slate-200">
-        {(
-          [
-            ["chart", "Chart"],
-            ["teams", "Teams"],
-            ["areas", `Areas · ${tree.areas.length}`],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => set({ tab: key === "chart" ? null : key })}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === key ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}
-          >
-            {label}
-          </button>
-        ))}
+      {/* The same tabs as every list (4 Dec 2026), not a style of their own. */}
+      <div className="flex">
+        <Tabs
+          value={tab as "chart" | "teams" | "areas"}
+          onChange={(key) => set({ tab: key === "chart" ? null : key })}
+          tabs={[
+            { key: "chart", label: "Chart" },
+            { key: "teams", label: "Teams" },
+            { key: "areas", label: "Areas", count: tree.areas.length },
+          ]}
+        />
       </div>
       {pending && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">

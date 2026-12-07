@@ -43,6 +43,7 @@ import {
   HeartHandshake,
   House,
   Inbox,
+  Layers,
   LayoutGrid,
   type LucideIcon,
   MapPin,
@@ -63,6 +64,7 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
+  ShieldOff,
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
@@ -84,7 +86,11 @@ import {
   Map as MapIcon,
   Smartphone,
   CalendarHeart,
+  Trash2,
 } from "lucide-react";
+import { createElement, forwardRef } from "react";
+import { heroLogo } from "./portal/hero-logos";
+import { workspaceOf } from "./workspaces";
 import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
 /** A count from the orders dashboard shown beside a link. "finance" is Finance's own work:
@@ -131,6 +137,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** The permission it needs (application.resource.action, 5 Dec 2026): the link hides from whoever
+   *  doesn't hold it (shell.tsx, /api/me/permissions). Links without one follow the role, as before. */
+  permission?: string;
   /** On a lead's menu, under Look up whatever its address (the Country Mentor's doctors' refills
    *  beside his patients' refills, 29 Nov); every other lead's call list stays with their work. */
   lookUp?: boolean;
@@ -756,29 +765,8 @@ function deskFor(me: Me): Space {
   const [first, ...rest] = space.groups;
   if (!first) return space;
   const listed = allItems(space.groups.flatMap((group) => group.items));
-  // Everyone asks for their own leave, except the CEO and the Admin (HR records theirs).
-  const mine: MenuItem[] =
-    me.role === "ceo" || me.role === "admin"
-      ? []
-      : [
-          folder(
-            "Me",
-            User,
-            [
-              {
-                to: "/me/leave",
-                // HR's desk has the company's "Leave & forms": theirs is "My leave & forms".
-                label: listed.some((item) => item.label === "Leave & forms")
-                  ? "My leave & forms"
-                  : "Leave & forms",
-                icon: CalendarDays,
-              },
-              { to: "/me/payslips", label: "My payslips", icon: ReceiptText },
-              { to: "/me/documents", label: "My documents", icon: FileText },
-            ],
-            "Me",
-          ),
-        ];
+  // Their own leave, payslips and papers are in their portal since 4 Dec 2026 (portalSpace), not
+  // in each app: an app carries only the work.
   const speed =
     SPEED_ROLES.includes(me.role) && !listed.some((item) => item.to === "/speed")
       ? [speedLink]
@@ -817,9 +805,7 @@ function deskFor(me: Me): Space {
   // Their own leave, payslips and messages at the foot of every menu, under the work (19 Nov: "each
   // one's own things on top").
   // The CEO's and the Admin's messages (decisions to take) stay at the top with their work.
-  // A desk's shared screen (the desks' common password, 27 Nov) is nobody's own: no "Me", no one
-  // person's messages (Aryan, 19 Nov). Each person's own login keeps them.
-  const personal = me.deskScreen ? [] : [...mine, messagesLink];
+  const personal = [messagesLink];
   const onTop = me.role === "ceo" || me.role === "admin";
   return {
     ...space,
@@ -1769,38 +1755,75 @@ function ownDesk(me: Me): Space {
         ],
       };
     case "hr":
-      // HR's Home is People: everyone's record, new joiners, who left.
+      // HR's Home is its dashboard (4 Dec 2026); People is the first page of its menu.
       return {
-        ...desk([
-          { ...home, label: "People", icon: Users },
-          { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
-          // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
-          { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+        // HR's menu in groups (4 Dec 2026), as Finance's: its dashboard first, then people, time,
+        // pay, the organisation, and papers.
+        key: "desk",
+        label: seatWords(me).desk,
+        tone: "bg-brand text-white",
+        // A phone's bottom bar: HR's daily pages.
+        tabs: [
+          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/hr/people", label: "People", icon: Users },
+          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
+          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
-          // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
-          { to: "/approvals", label: "Approvals", icon: BadgeCheck },
-          { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
-          { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
-          { to: "/hr/positions", label: "Positions", icon: Briefcase },
-          // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
-          { to: "/people", label: "Org chart", icon: Network },
-          // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
-          { to: "/hr/channels", label: "Channels", icon: Radio },
-          { to: "/people?tab=areas", label: "Areas", icon: MapPin },
-          // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
-          { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-          { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
-          { to: "/hr/schedules", label: "Schedules", icon: Timer },
-          { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
-          // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
-          folder("Documents & reports", FileText, [
-            { to: "/hr/documents", label: "Documents", icon: FileText },
-            { to: "/hr/reports", label: "Reports", icon: BarChart3 },
-            { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
-          ]),
-        ]),
+        ],
+        groups: [
+          { items: [{ ...home, label: "Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          {
+            title: "People",
+            items: [
+              { to: "/hr/people", label: "People", icon: Users },
+              { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
+              // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+              { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
+            ],
+          },
+          {
+            title: "Time & leave",
+            items: [
+              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
+              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+              { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
+              { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
+              { to: "/hr/schedules", label: "Schedules", icon: Timer },
+              { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+            ],
+          },
+          {
+            title: "Pay",
+            items: [
+              { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+              // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+              { to: "/approvals", label: "Approvals", icon: BadgeCheck },
+            ],
+          },
+          {
+            title: "Organisation",
+            items: [
+              // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
+              { to: "/people", label: "Org chart", icon: Network },
+              { to: "/hr/positions", label: "Positions", icon: Briefcase },
+              // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
+              { to: "/hr/channels", label: "Channels", icon: Radio },
+              { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+              // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
+              { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
+              { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+            ],
+          },
+          {
+            // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
+            title: "Documents & reports",
+            items: [
+              { to: "/hr/documents", label: "Documents", icon: FileText },
+              { to: "/hr/reports", label: "Reports", icon: BarChart3 },
+              { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
+            ],
+          },
+        ],
         icon: Users,
       };
     case "staff":
@@ -1950,6 +1973,21 @@ function withoutRepeats(space: Space): Space {
 /** The Admin panel, the Admin login's own desk: where the company is set up (its channels, who
  *  heads each, the teams with their leads and MedReps, the areas, the asks for people, targets
  *  and the company's details), apart from the CEO's figures. The apps stay as folders, to look. */
+/** The permission behind the Access pages (access/catalogue.ts). */
+const ACCESS_VIEW = "iam.roles_permissions.view";
+
+/** The menu without the links whose permission the person doesn't hold (5 Dec 2026, phase D);
+ *  a folder left empty goes too. `held` null: not known yet, nothing hidden. */
+export function withPermissions(space: Space, held: ReadonlySet<string> | null): Space {
+  if (!held) return space;
+  const keep = (items: MenuItem[]): MenuItem[] =>
+    items
+      .filter((item) => !item.permission || held.has(item.permission))
+      .map((item) => (item.children ? { ...item, children: keep(item.children) } : item))
+      .filter((item) => !item.children || item.children.length > 0);
+  return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
+}
+
 function adminPanel(me: Me): Space {
   return {
     key: "desk",
@@ -1961,7 +1999,10 @@ function adminPanel(me: Me): Space {
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: "/", label: "Overview", icon: LayoutDashboard },
-          { to: "/admin/accounts", label: "Accounts", icon: KeyRound },
+          // Users: each login and its sign-in security.
+          { to: "/admin/accounts", label: "Users", icon: KeyRound },
+          // The structure is HR's to build; here it is read (the org chart).
+          { to: "/company", label: "Organization", icon: Building2 },
           // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.
@@ -1969,6 +2010,22 @@ function adminPanel(me: Me): Space {
           // it was a second picture of who is under whom, typed by hand, and the Company tree is
           // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
           // address, saying what it is, with a link to the tree.
+        ],
+      },
+      // Access (5 Dec 2026, docs/architecture-v2/17): who may do what, and why.
+      {
+        title: "Access",
+        items: [
+          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW },
+          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW },
+          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW },
+          { to: "/admin/data-access", label: "Data access", icon: MapIcon, permission: ACCESS_VIEW },
+          { to: "/admin/policies", label: "Access policies", icon: ShieldOff, permission: ACCESS_VIEW },
+          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck, permission: ACCESS_VIEW },
+          { to: "/admin/reviews", label: "Access reviews", icon: ClipboardCheck, permission: ACCESS_VIEW },
+          { to: "/audit", label: "Audit logs", icon: ScrollText, permission: "audit.audit.view" },
+          // What the Admin removed waits here: restored, or deleted for good with their password.
+          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete" },
         ],
       },
       {
@@ -1979,7 +2036,6 @@ function adminPanel(me: Me): Space {
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
           { to: "/admin/slow-screens", label: "Slow screens", icon: Gauge },
-          { to: "/audit", label: "Audit", icon: ScrollText },
           { to: "/calls", label: "Calls", icon: PhoneCall },
         ],
       },
@@ -2064,6 +2120,98 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
+  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
+  return withPortalBack(me, appSpaceFor(me, pathname));
+}
+
+// ------------------------------------------------------------------ the employee portal
+
+/** Each person's own place (4 Dec 2026): where they land after signing in. Their own HR things
+ *  (profile, leave and forms, payslips, papers) and, under Workspace, the apps they may open. */
+export const PORTAL = "/me";
+const PORTAL_PATHS = ["/me/leave", "/me/payslips", "/me/documents", "/profile"];
+export const inPortal = (path: string): boolean =>
+  path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
+
+/** Who has no portal (5 Dec 2026): the Admin, the system's keeper, isn't an employee with leave
+ *  and pay here; it opens Administration straight away. */
+export const hasPortal = (me: Pick<Me, "role">): boolean => me.role !== "admin";
+
+/** Where a sign-in opens: the person's portal; the Admin, their app. */
+export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : "/");
+
+/** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
+export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
+
+/** Who opens Books: the ledger (Finance, the CEO, the Admin) or the purchases (Inventory, Management). */
+const BOOKS_ROLES: Role[] = ["finance", "ceo", "admin", "inventory", "management"];
+
+/** An app's own logo where a menu draws an icon (4 Dec 2026: the Workspace links show each app's
+ *  official logo, as the portal's cards do). */
+const LOGO_ICONS = new Map<string, LucideIcon>();
+function logoIcon(key: string): LucideIcon {
+  const known = LOGO_ICONS.get(key);
+  if (known) return known;
+  const made = forwardRef<HTMLImageElement, { size?: number | string; className?: string }>(({ size = 18, className }, ref) =>
+    createElement("img", {
+      ref,
+      src: heroLogo(key),
+      alt: "",
+      "aria-hidden": "true",
+      width: size,
+      height: size,
+      style: { width: size, height: size },
+      className: `shrink-0 object-contain ${className ?? ""}`,
+    }),
+  );
+  made.displayName = `Logo(${key})`;
+  LOGO_ICONS.set(key, made as unknown as LucideIcon);
+  return made as unknown as LucideIcon;
+}
+
+/** The apps a person may open, in their portal's Workspace: their own desk first. */
+export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
+  const own = workspaceOf(me);
+  return [
+    { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    ...(BOOKS_ROLES.includes(me.role) && own.key !== "books"
+      ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
+      : []),
+  ];
+}
+
+export function portalSpace(me: Me): Space {
+  const self = ownsHrSelf(me);
+  const mine: MenuItem[] = [
+    { to: PORTAL, label: "Home", icon: House },
+    { to: "/profile", label: "My profile", icon: UserRound, short: "Profile" },
+    ...(self
+      ? [
+          { to: "/me/leave", label: "Leave & forms", icon: CalendarDays, short: "Leave" },
+          { to: "/me/payslips", label: "Payslips", icon: ReceiptText },
+          { to: "/me/documents", label: "My documents", icon: FileText, short: "Papers" },
+        ]
+      : []),
+  ];
+  const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  return {
+    key: "portal",
+    label: "My portal",
+    icon: User,
+    tone: "bg-brand text-white",
+    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
+  };
+}
+
+/** Inside an app, the way back to the person's portal on top of its menu (a desk's shared screen
+ *  is nobody's: none). */
+function withPortalBack(me: Me, space: Space): Space {
+  if (!hasPortal(me) || space.back) return space;
+  return { ...space, back: { to: PORTAL, label: "My portal" } };
+}
+
+function appSpaceFor(me: Me, pathname: string): Space {
   // Signed in at the Bidding tile: Bidding's menu on every page.
   if (me.workspace === "bidding") return biddingSpace(me);
   const desk = deskFor(me);

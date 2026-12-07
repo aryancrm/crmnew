@@ -46,6 +46,8 @@ import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
 import { ME, onlineDesk, useMe } from "./auth";
+import { PublicHome } from "./account/public-home";
+import { forget, markSignedOut, noteSignedIn, type Remembered, RememberedRow, useRemembered } from "./account/remembered";
 import { SignedOut } from "./account/signed-out";
 import { SignOutDialog } from "./account/sign-out-dialog";
 import { DeskPeople } from "./desk/people";
@@ -53,7 +55,8 @@ import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
-import { allItems, type Badge, folderOpen, type MenuGroup, type MenuItem, spaceFor } from "./menus";
+import { DayGate } from "./me/day-start";
+import { allItems, type Badge, folderOpen, hasPortal, inPortal, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
@@ -82,6 +85,13 @@ import { unreadIn, useUpdates } from "./updates";
 
 export function Shell() {
   const me = useMe();
+  const permissions = useQuery({
+    queryKey: ["me", "permissions", me.data?.id],
+    queryFn: () => api<{ all: string[]; scoped: string[] }>("/api/me/permissions"),
+    enabled: Boolean(me.data && !me.data.mustChangePassword),
+    staleTime: 60_000,
+  });
+  const held = permissions.data ? new Set([...permissions.data.all, ...permissions.data.scoped]) : null;
   const queries = useQueryClient();
   // The company, when the server has several: its code beside Bishnoi One's name.
   const company = useCompany();
@@ -169,7 +179,8 @@ export function Shell() {
         </div>
       </Centered>
     );
-  if (!me.data) return <SignedOut />;
+  // Nobody signed in: the home page at the root (5 Dec 2026), the sign-in anywhere else.
+  if (!me.data) return location.pathname === "/" ? <PublicHome /> : <SignedOut />;
   if (me.data.mustChangePassword)
     return location.pathname === "/password" ? (
       <div className="flex min-h-dvh items-center bg-ground p-6">
@@ -179,7 +190,8 @@ export function Shell() {
       <Navigate to="/password" replace />
     );
 
-  const space = spaceFor(me.data, location.pathname);
+  // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
+  const space = withPermissions(spaceFor(me.data, location.pathname), held);
   const flat = space.groups.flatMap((group) => group.items);
   // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
   const commonDesk =
@@ -201,6 +213,11 @@ export function Shell() {
   } as Record<Badge, number>;
   // The workspace this person signed in to (MedReps, Finance…): its logo and name head the sidebar.
   const home = workspaceOf(me.data);
+  // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
+  const homeTo = hasPortal(me.data) ? PORTAL : "/";
+  const headLabel = space.key === "portal" ? "My portal" : home.label;
+  // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
+  const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
   const menu = (onPick?: () => void, rail = false) => (
     <>
       {/* The menu button, Bishnoi One's mark and name sit in the sidebar (Aryan, 24 Nov); the top bar
@@ -220,12 +237,13 @@ export function Shell() {
         )}
         {!rail && (
           <NavLink
-            to="/"
+            to={homeTo}
+            end
             onClick={onPick}
             aria-label="Bishnoi One home"
             className="sidebar-fade flex min-w-0 items-center gap-2 rounded-lg px-1 py-1"
           >
-            <img src={heroLogo(home.key)} alt="" className="size-8 shrink-0 object-contain" />
+            <img src={headLogo} alt="" className="size-8 shrink-0 object-contain" />
             {/* Two lines: "Bishnoi One", then the workspace, "MedReps" (Aryan, 24 Nov). */}
             <span className="flex min-w-0 flex-col text-[17px] leading-[1.15] font-semibold tracking-tight whitespace-nowrap text-slate-700">
               <span className="flex items-center gap-1.5">
@@ -236,7 +254,7 @@ export function Shell() {
                   </span>
                 )}
               </span>
-              <span className="truncate">{home.label}</span>
+              <span className="truncate">{headLabel}</span>
             </span>
           </NavLink>
         )}
@@ -244,8 +262,8 @@ export function Shell() {
       {rail ? (
         <>
           {/* The rail: the mark, the desk's first action as a button, then the links' icons. */}
-          <NavLink to="/" aria-label={`Bishnoi One ${home.label}, home`} title={`Bishnoi One ${home.label}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
-            <img src={heroLogo(home.key)} alt="" className="size-8 object-contain" />
+          <NavLink to={homeTo} end aria-label={`Bishnoi One ${headLabel}, home`} title={`Bishnoi One ${headLabel}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
+            <img src={headLogo} alt="" className="size-8 object-contain" />
           </NavLink>
           {space.cta && (
             <NavLink
@@ -325,18 +343,21 @@ export function Shell() {
   return (
     <div className="flex min-h-dvh flex-col">
       {viewer && me.data && <LookingBar me={me.data} />}
+      {/* A session still open on a new working day: Start my day first (5 Dec 2026). */}
+      {me.data && <DayGate me={me.data} />}
+      {me.data && !me.data.viewedBy && <RememberHere />}
 
       <div className="flex min-w-0 flex-1">
         <aside
           aria-label={`${space.label} menu`}
           // Folded, it narrows to a rail of icons; the width slides between the two (Aryan, 24 Nov).
-          className={`app-sidebar sticky top-0 hidden print:!hidden h-dvh shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-[260px]"}`}
+          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-[260px]"}`}
         >
           {menu(undefined, wide && folded)}
         </aside>
         {/* The top bar sits over the page only; the sidebar runs the full height beside it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
+        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
           {/* On a phone the menu button and the mark sit here; on a computer they are in the sidebar. */}
           {!wide && (
             <>
@@ -544,6 +565,8 @@ const OWN_BACK = [
   /^\/places$/,
   // My day: its own title, no trail above it (Aryan, 27 Nov).
   /^\/field$/,
+  // The portal's Home is a home: no way back above it (4 Dec 2026).
+  /^\/me$/,
 ];
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
@@ -1154,15 +1177,27 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   const [theme, setTheme] = useTheme();
   const navigate = useNavigate();
   const queries = useQueryClient();
-  async function signOut() {
-    await leaveNow(queries, navigate);
-  }
   // The accounts on this browser (26 Nov: "like Google: add an account, then switch").
   const accounts = useQuery({
     queryKey: ["auth", "accounts"],
     queryFn: () => api<AccountsOnBrowser>("/api/auth/accounts"),
     enabled: !me.viewedBy,
   }).data;
+  // Remembered here once signed out or expired (5 Dec 2026, "like Google"): not a desk's shared
+  // screen, nor someone looked at.
+  const remembers = !me.viewedBy;
+  useEffect(() => {
+    if (remembers && accounts) noteSignedIn(accounts.accounts);
+  }, [accounts, remembers]);
+  const remembered = useRemembered(accounts ? accounts.accounts.map((one) => one.key) : null).filter(() => remembers);
+  const signInAgain = (one: Remembered) => {
+    onDone();
+    navigate("/signin?add=1", { state: { loginId: one.email ?? "" } });
+  };
+  async function signOut() {
+    if (remembers) markSignedOut(accounts?.accounts.map((one) => one.key) ?? []);
+    await leaveNow(queries, navigate);
+  }
   const others = accounts?.accounts.filter((one) => !one.current) ?? [];
   const mine = accounts?.accounts.find((one) => one.current);
   // Accounts of more than one company here: each says whose it is.
@@ -1172,10 +1207,11 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   const [askingOut, setAskingOut] = useState(false);
   /** Signs one account out of this browser (27 Nov); the one in use: the next one opens. */
   async function remove(key: string) {
+    if (remembers) markSignedOut([key]);
     setSwitching(key);
     try {
       const { me: now } = await api<{ me: Me | null }>("/api/auth/accounts/remove", { body: { key } });
-      if (key === mine?.key) window.location.assign(now ? "/" : "/signin");
+      if (key === mine?.key) window.location.assign(now ? "/me" : "/signin");
       else await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
     } finally {
       setSwitching(null);
@@ -1186,7 +1222,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     try {
       const { me: now } = await api<{ me: Me }>("/api/auth/switch", { body: { key } });
       // The whole app opens afresh as the other account: nothing of this one's stays on screen.
-      window.location.assign(now ? "/" : "/signin");
+      window.location.assign(now ? "/me" : "/signin");
     } catch {
       setSwitching(null);
       await queries.invalidateQueries({ queryKey: ["auth", "accounts"] });
@@ -1196,7 +1232,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     onDone();
     // A sign-in form at once (the front page opened before, 1 Dec); any account may be added there:
     // it opens in its own department.
-    navigate(`/login/${workspaceOf(me).key}?add=1`);
+    navigate("/signin?add=1");
   };
   const askOut = me.viewedBy ? (
     null
@@ -1320,11 +1356,16 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                     type="button"
                     disabled={switching !== null}
                     onClick={() => void remove(one.key)}
-                    aria-label={`Remove ${one.name} from this phone`}
+                    aria-label={`Sign ${one.name} out of this phone`}
                     className="grid size-10 shrink-0 place-items-center rounded-full text-slate-400 hover:text-rose-600 disabled:opacity-60"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>
+                </div>
+              ))}
+              {remembered.map((one) => (
+                <div key={one.key} className="-mx-4">
+                  <RememberedRow one={one} companyTag={companyTag(one.company)} onSignIn={() => signInAgain(one)} onRemove={() => forget(one.key)} />
                 </div>
               ))}
               {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
@@ -1466,18 +1507,23 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                   <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
                 </span>
               </button>
-              {/* Sign this account out of this browser. */}
+              {/* Sign this account out of this browser: it stays listed, "Signed out" (5 Dec 2026). */}
               <button
                 type="button"
                 role="menuitem"
                 disabled={switching !== null}
                 onClick={() => void remove(one.key)}
-                aria-label={`Remove ${one.name} from this browser`}
-                title="Remove from this browser"
+                aria-label={`Sign ${one.name} out of this browser`}
+                title="Sign out of this browser (it stays listed)"
                 className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
               >
                 <X size={15} aria-hidden="true" />
               </button>
+            </div>
+          ))}
+          {remembered.map((one) => (
+            <div key={one.key} className="border-t border-line-soft">
+              <RememberedRow one={one} companyTag={companyTag(one.company)} onSignIn={() => signInAgain(one)} onRemove={() => forget(one.key)} />
             </div>
           ))}
           {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
@@ -1509,6 +1555,16 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   );
 }
 
+/** Remembers the accounts signed in on this browser as soon as they are (5 Dec 2026), so one whose
+ *  session runs out later is still listed, as "Session expired". */
+function RememberHere() {
+  const accounts = useQuery({ queryKey: ["auth", "accounts"], queryFn: () => api<AccountsOnBrowser>("/api/auth/accounts") }).data;
+  useEffect(() => {
+    if (accounts) noteSignedIn(accounts.accounts);
+  }, [accounts]);
+  return null;
+}
+
 /** A row's name and, under it, what is inside (the phone's Account page). */
 function RowWords({ title, sub }: { title: React.ReactNode; sub: React.ReactNode }) {
   return (
@@ -1527,7 +1583,6 @@ const roleWords = (me: Me) => (["team_lead", "manager", "medrep"].includes(me.ro
 export function AccountPage() {
   const me = useMe().data;
   if (!me) return null;
-  if (me.deskScreen) return <Navigate to="/" replace />;
   return (
     <div className="mx-auto max-w-md">
       <h1 className="mb-4 text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">Account</h1>
@@ -1561,21 +1616,6 @@ function Account({ me, role }: { me: Me; role: string }) {
     };
   }, [open]);
 
-  // A desk's shared screen (the desks' common password): the desk's name and Sign out, nothing of
-  // one person's (no profile, password or other accounts).
-  if (me.deskScreen)
-    return (
-      <button
-        type="button"
-        onClick={() => void leaveNow(queries, navigate)}
-        title={`Sign out of the ${me.name.toLowerCase()} screen`}
-        className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-head hover:text-ink"
-      >
-        <span className="hidden sm:inline">{me.name}</span>
-        <LogOut size={15} aria-hidden="true" /> Sign out
-      </button>
-    );
-
   return (
     <div ref={box} className="relative">
       <button
@@ -1590,7 +1630,7 @@ function Account({ me, role }: { me: Me; role: string }) {
         <span className="relative">
           <Avatar person={me} />
           {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
-          {me.twoStep === false && !me.viewedBy && !me.deskScreen && (
+          {me.twoStep === false && !me.viewedBy && (
             <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
           )}
         </span>
@@ -1647,10 +1687,37 @@ async function leaveNow(queries: ReturnType<typeof useQueryClient>, navigate: Re
   queries.removeQueries({ predicate: (query) => query.queryKey[0] !== ME[0] });
 }
 
-/** The systems launcher in the top bar: nine black dots opening every system's tile. */
+/** The apps launcher in the top bar (4 Dec 2026): the person's portal and the apps they may open,
+ *  switched to at once; its foot adds another account. A desk's shared screen (no portal) keeps
+ *  every system, each opening its own sign-in beside this one. */
 function SystemsMenu({ current }: { current: string }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
+  const location = useLocation();
+  const me = useMe().data;
+  if (me) {
+    const apps = workspaceApps(me);
+    const portal = hasPortal(me);
+    const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
+    return (
+      <DepartmentsMenu
+        dots
+        current={here}
+        title="Your apps"
+        systems={[
+          ...(portal ? [{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
+          ...apps.map((one) => ({ key: one.key, label: one.label })),
+        ]}
+        homeLabel="Add another account"
+        onPick={(key) => {
+          if (key === null) return navigate("/signin?add=1");
+          if (key === "portal") return navigate(PORTAL);
+          const app = apps.find((one) => one.key === key);
+          if (app) navigate(app.to);
+        }}
+      />
+    );
+  }
   return (
     <DepartmentsMenu
       dots
@@ -1658,8 +1725,6 @@ function SystemsMenu({ current }: { current: string }) {
       homeLabel="Sign out and see every system"
       onPick={(key) => {
         if (key === current) return;
-        // Another system: its account is added beside this one, which stays signed in (1 Dec, as
-        // the old department button); the foot signs out and shows every system.
         if (key) navigate(`/login/${key}?add=1`);
         else void leaveNow(queries, navigate, "/signin");
       }}

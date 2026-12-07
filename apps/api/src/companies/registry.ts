@@ -1,7 +1,7 @@
 // Bishnoi One's companies (Aryan, 26 Nov 2026). Each company's data is in a database of its own,
 // and one more database lists them (migrations-control): its six-digit Org ID, name, short code,
-// the email domain its people sign in with, and where its data is. A company's login ID is the one
-// Aryan types for it (info@2mginc.com): an email on its own domain, the login of its first System
+// its own email domain if it has one (optional, 4 Dec 2026), and where its data is. A company's login
+// ID is the one Aryan types for it: any email (info@2mginc.com, or a Gmail), the login of its first System
 // admin, opening all its apps with a one-time password they then change. A request is answered by its
 // company's own app on its own database (companies/router.ts), so nothing of one company can reach
 // another's: not a figure, a person or a file's name.
@@ -28,7 +28,8 @@ export type CompanyRow = {
   orgId: string;
   name: string;
   code: string;
-  loginDomain: string;
+  /** Its own email domain (2mginc.com); null when it has none (its people use Gmail and the like). */
+  loginDomain: string | null;
   /** Null: the server's own database (the first company). */
   database: string | null;
   pausedAt: Date | null;
@@ -56,10 +57,9 @@ const DB_NAME = /^co[_-][1-9][0-9]{5}$/;
 export const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 export const CODE = /^[A-Z0-9]{2,8}$/;
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
-/** A company's login ID is on its own domain: a free mail service's domain is everybody's (all its
- *  users would be sent to that one company to sign in). */
+/** A company's own domain is never a free mail service's: that domain is everybody's (all its users
+ *  would be sent to that one company to sign in). The login ID itself may be on one. */
 const FREE_MAIL = new Set(["gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "mail.com", "zoho.com", "yandex.com"]);
-const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1);
 
 function cached(open: (name: string | null) => Database) {
   const opened = new Map<string, Database>();
@@ -142,21 +142,24 @@ const refOf = (row: CompanyRow): CompanyRef => ({
   orgId: row.orgId,
   name: row.name,
   code: row.code,
-  loginDomain: row.loginDomain,
+  // Without a domain of its own, its short seat logins end in its Org ID (hos1@749607).
+  loginDomain: row.loginDomain ?? row.orgId,
   home: row.database === null,
 });
 
 export type NewCompany = {
   name: string;
   code: string;
-  /** Its login ID, typed by Aryan: an email on its own domain (info@getmeds.ph). The domain after
-   *  the @ is the one all its people sign in with. */
+  /** Its login ID, typed by Aryan: any email (info@getmeds.ph, or a Gmail). */
   loginId: string;
+  /** Its own email domain, if it has one (getmeds.ph): its people's short logins end in it. */
+  domain?: string | null;
   /** The Org ID of a company whose stock it starts with (companies/copy-stock.ts). */
   copyStockFrom?: string | null;
 };
 
-export type CompanyChange = { name?: string; code?: string; loginId?: string };
+/** domain: null takes it away (short logins then end in the Org ID). */
+export type CompanyChange = { name?: string; code?: string; loginId?: string; domain?: string | null };
 
 export type CompanyList = Awaited<ReturnType<typeof openCompanies>>;
 
@@ -242,8 +245,8 @@ export async function openCompanies(options: {
     );
   }
 
-  /** Name, code and login ID: checked as a form checks them, every wrong one named. */
-  async function check(input: { name?: string; code?: string; loginId?: string }, except: number | null) {
+  /** Name, code, login ID and domain: checked as a form checks them, every wrong one named. */
+  async function check(input: { name?: string; code?: string; loginId?: string; domain?: string | null }, except: number | null) {
     const fields: Record<string, string> = {};
     if (input.name !== undefined && (!input.name.trim() || input.name.trim().length > 120))
       fields.name = "Give the company's name (at most 120 letters).";
@@ -255,12 +258,25 @@ export async function openCompanies(options: {
       }
     }
     if (input.loginId !== undefined) {
-      const domain = domainOf(input.loginId);
-      if (!EMAIL.test(input.loginId) || !DOMAIN.test(domain)) fields.loginId = "An email on the company's own domain, like info@getmeds.ph.";
-      else if (FREE_MAIL.has(domain)) fields.loginId = `Use an email on the company's own domain (like info@getmeds.ph), not @${domain}.`;
+      if (!EMAIL.test(input.loginId)) fields.loginId = "An email, like info@getmeds.ph or getmeds.admin@gmail.com.";
       else {
-        const [taken] = await rows(control, sql`select 1 as one from company where login_domain = ${domain} and id is distinct from ${except}`);
-        if (taken) fields.loginId = `Another company signs in with @${domain}.`;
+        // One email signs in to one company: another company's person with it would be ambiguous.
+        for (const one of running.values()) {
+          if (one.row.id === except) continue;
+          const [found] = await rows(one.db, sql`select 1 as one from person where lower(email) = ${input.loginId} and active limit 1`);
+          if (found) {
+            fields.loginId = `Someone at ${one.ref.name} already signs in with this email.`;
+            break;
+          }
+        }
+      }
+    }
+    if (input.domain) {
+      if (!DOMAIN.test(input.domain)) fields.domain = "A domain like getmeds.ph, without the @.";
+      else if (FREE_MAIL.has(input.domain)) fields.domain = `@${input.domain} is everybody's; leave this empty if the company has no domain of its own.`;
+      else {
+        const [taken] = await rows(control, sql`select 1 as one from company where login_domain = ${input.domain} and id is distinct from ${except}`);
+        if (taken) fields.domain = `Another company has @${input.domain}.`;
       }
     }
     const first = Object.keys(fields)[0];
@@ -314,8 +330,8 @@ export async function openCompanies(options: {
       const name = input.name.trim();
       const code = input.code.trim().toUpperCase();
       const login = input.loginId.trim().toLowerCase();
-      await check({ name, code, loginId: login }, null);
-      const loginDomain = domainOf(login);
+      const ownDomain = input.domain?.trim().toLowerCase().replace(/^@/, "") || null;
+      await check({ name, code, loginId: login, domain: ownDomain }, null);
       const from = input.copyStockFrom ? running.get(input.copyStockFrom) : null;
       if (input.copyStockFrom && !from) throw new Refusal(400, "invalid", "That company isn't on the list.", "copyStockFrom");
 
@@ -330,7 +346,7 @@ export async function openCompanies(options: {
         sql`insert into setting (key, value) values ('company', ${JSON.stringify(blankDetails(name))}::jsonb)
           on conflict (key) do update set value = excluded.value, updated_at = now()`,
       );
-      const ref: CompanyRef = { orgId, name, code, loginDomain, home: false };
+      const ref: CompanyRef = { orgId, name, code, loginDomain: ownDomain ?? orgId, home: false };
       const password = freshPassword();
       let stock: StockCopied | null = null;
       await asCompany(ref, async () => {
@@ -344,15 +360,15 @@ export async function openCompanies(options: {
       const [made] = await rows<{ id: number }>(
         control,
         sql`insert into company (org_id, name, code, login_domain, database)
-          values (${orgId}, ${name}, ${code}, ${loginDomain}, ${database}) returning id::int as id`,
+          values (${orgId}, ${name}, ${code}, ${ownDomain}, ${database}) returning id::int as id`,
       );
-      await event(by, made?.id ?? null, "added", { name, code, loginId: login, stockFrom: from?.ref.name ?? null, stock });
+      await event(by, made?.id ?? null, "added", { name, code, loginId: login, domain: ownDomain, stockFrom: from?.ref.name ?? null, stock });
       const one = await start((await rowOf(orgId)) as CompanyRow);
       return { company: one, loginId: login, password, stock: stock as StockCopied | null };
     },
 
-    /** Its name, code or login ID. A new login ID becomes its System admin's (their email), and its
-     *  domain the one all its people sign in with. */
+    /** Its name, code, login ID or own domain. A new login ID becomes its System admin's (their
+     *  email); the domain is its own field (4 Dec 2026), never taken from the login ID. */
     async change(orgId: string, input: CompanyChange, by: number | null) {
       const before = await rowOf(orgId);
       const one = running.get(orgId);
@@ -363,9 +379,17 @@ export async function openCompanies(options: {
       const next = {
         name: input.name?.trim() ?? before.name,
         code: input.code?.trim().toUpperCase() ?? before.code,
-        loginDomain: newLogin ? domainOf(newLogin) : before.loginDomain,
+        loginDomain: input.domain === undefined ? before.loginDomain : input.domain?.trim().toLowerCase().replace(/^@/, "") || null,
       };
-      await check({ name: next.name, code: next.code, ...(newLogin ? { loginId: newLogin } : {}) }, before.id);
+      await check(
+        {
+          name: next.name,
+          code: next.code,
+          ...(newLogin ? { loginId: newLogin } : {}),
+          ...(next.loginDomain !== before.loginDomain ? { domain: next.loginDomain } : {}),
+        },
+        before.id,
+      );
       if (newLogin) {
         if (!admin) throw new Refusal(409, "no_admin", "This company has no System admin working.");
         const [other] = await rows(one.db, sql`select 1 as one from person where lower(email) = ${newLogin} and id <> ${admin.id}`);
@@ -381,7 +405,8 @@ export async function openCompanies(options: {
       await control.execute(
         sql`update company set name = ${next.name}, code = ${next.code}, login_domain = ${next.loginDomain} where id = ${before.id}`,
       );
-      const changed: Record<string, { was: string | null; now: string }> = {};
+      const changed: Record<string, { was: string | null; now: string | null }> = {};
+      if (next.loginDomain !== before.loginDomain) changed.domain = { was: before.loginDomain, now: next.loginDomain };
       if (next.name !== before.name) changed.name = { was: before.name, now: next.name };
       if (next.code !== before.code) changed.code = { was: before.code, now: next.code };
       if (newLogin) changed.loginId = { was: admin?.login ?? null, now: newLogin };

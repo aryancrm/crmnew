@@ -143,7 +143,8 @@ export async function tellWhere(
   me: Me,
   input: { place: string; accuracy?: number | null },
 ): Promise<{ kept: boolean }> {
-  if (!FIELD_ROLES.includes(me.role) || lookingOnly(me)) return { kept: false };
+  // An office seat works at a desk: its place isn't kept (5 Dec 2026).
+  if (!FIELD_ROLES.includes(me.role) || me.works === "office" || lookingOnly(me)) return { kept: false };
   const place = input.place.trim();
   if (!PLACE.test(place)) throw new Refusal(400, "invalid", "That isn't a place.", "place");
   const [running] = await rows<{ id: number }>(

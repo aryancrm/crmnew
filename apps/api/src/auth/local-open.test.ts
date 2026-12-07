@@ -6,6 +6,8 @@ describe("open as anyone, this computer only", () => {
   const local = "http://localhost:5180";
   it("is on for the local copy", () => {
     expect(localOpenAllowed({}, local)).toBe(true);
+    // A Postgres on this computer (the practice copy) too.
+    expect(localOpenAllowed({ DATABASE_URL: "postgres://dev@localhost:55440/v2" }, local)).toBe(true);
   });
   it("is off online and whenever any guard fails", () => {
     expect(localOpenAllowed({ DATABASE_URL: "postgres://x" }, local)).toBe(false);

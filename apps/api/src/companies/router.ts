@@ -95,6 +95,38 @@ function pagesIn(body: ArrayBuffer): string[] {
   }
 }
 
+/** The sign-in typed on the company page, tried on the control panel: its answer when it signs
+ *  them in there (`{ panel: true }` and the panel's cookie), else null. */
+async function panelSignIn(
+  control: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> },
+  request: Request,
+  body: string,
+  env: unknown,
+): Promise<Response | null> {
+  let typed: { email?: unknown; password?: unknown };
+  try {
+    typed = JSON.parse(body) as typeof typed;
+  } catch {
+    return null;
+  }
+  if (typeof typed.email !== "string" || typeof typed.password !== "string" || !typed.email.trim()) return null;
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const tried = await control.fetch(
+    new Request(new URL("/api/control/login", request.url), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ loginId: typed.email, password: typed.password }),
+    }),
+    env,
+  );
+  if (tried.status !== 200) return null;
+  const out = new Headers({ "content-type": "application/json" });
+  for (const cookie of tried.headers.getSetCookie()) out.append("set-cookie", cookie);
+  return new Response(JSON.stringify({ panel: true }), { status: 200, headers: out });
+}
+
 export function companyRouter(list: CompanyList, options: { secure: boolean; control?: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> } }): Hono {
   const router = new Hono();
   // Accounts of several companies on one browser: a session is asked about in its own company's
@@ -169,7 +201,15 @@ export function companyRouter(list: CompanyList, options: { secure: boolean; con
       return refuse(c, 403, "company_paused", `${chosen.ref.name}'s account is paused. Ask Bishnoi One.`);
 
     const one = chosen;
+    // One sign-in page for everyone (4 Dec 2026): a login the company doesn't take may be one of
+    // the platform team's (the control panel's). Tried only after the company said no, with the
+    // same login and password; it answers the same "wrong" either way, so nothing tells them apart.
+    const typedBody = control && c.req.method === "POST" && path === "/api/auth/login" ? await c.req.raw.clone().text() : null;
     const response = await answer(one, c.req.raw, c.env);
+    if (control && typedBody !== null && response.status === 401) {
+      const panel = await panelSignIn(control, c.req.raw, typedBody, c.env);
+      if (panel) return panel;
+    }
     // A sign-in that worked (or waits for its code): this browser is this company's from now on.
     if (SIGN_IN.has(path) && response.status === 200 && remembered !== one.ref.orgId) {
       const out = new Response(response.body, response);

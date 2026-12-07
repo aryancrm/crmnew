@@ -1,6 +1,7 @@
 // HR's addresses: attendance today and by month, Start / End my day, HR putting a day right, and
 // HR's people (records, new joiners with the login HR typed, logins, leaving).
 
+import { hrDesk } from "./desk";
 import { peopleOverview } from "./overview";
 import { askRelease, decidePayChange, payApprovalCounts, decideRelease, payApprovals, withdrawPay } from "./approvals";
 import type { Context, Hono, MiddlewareHandler } from "hono";
@@ -676,9 +677,12 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         position: words(120),
         salary: pesos,
         allowance: pesos,
-        accountId: z.number({ error: "Pick the account the Admin made for them." }).int().positive("Pick the account the Admin made for them."),
+        loginEmail: z.string().max(120).nullish(),
+        accountId: z.number().int().positive().nullish(),
       }),
     );
+    if (!input.accountId && !input.loginEmail?.trim())
+      throw new Refusal(400, "invalid", "Type the email they sign in with.", "loginEmail");
     return c.json(await addJoiner(db, c.get("me"), input));
   });
 
@@ -732,6 +736,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.get("/api/hr/approvals", async (c) => c.json(await payApprovals(db, c.get("me"))));
   app.get("/api/hr/approvals/count", async (c) => c.json(await payApprovalCounts(db, c.get("me"))));
   app.get("/api/hr/overview", async (c) => c.json(await peopleOverview(db, c.get("me"))));
+  app.get("/api/hr/desk", async (c) => c.json(await hrDesk(db, c.get("me"))));
   app.post("/api/hr/approvals/:what/:id/decide", async (c) => {
     const body = await readBody(c, z.object({ approve: z.boolean(), answer: z.string().max(400).nullish() }));
     const what = c.req.param("what");

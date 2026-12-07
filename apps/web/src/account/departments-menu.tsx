@@ -53,7 +53,12 @@ export function DepartmentsMenu(props: {
   /** In the app's top bar: black dots in a round button, and the bottom line says what it does. */
   dots?: boolean;
   homeLabel?: string;
+  /** The tiles to list (4 Dec 2026, the top bar: the person's portal and own apps); every
+   *  department when left out. */
+  systems?: { key: string; label: string; logo?: string }[];
+  title?: string;
 }) {
+  const systems = props.systems ?? ALL_SYSTEMS;
   const [openMenu, setOpenMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -109,7 +114,7 @@ export function DepartmentsMenu(props: {
     >
       <button
         type="button"
-        aria-label="All departments"
+        aria-label={props.title ?? "All departments"}
         title="All departments"
         aria-expanded={openMenu}
         aria-controls={panelId}
@@ -170,9 +175,9 @@ export function DepartmentsMenu(props: {
           }}
         >
           {props.dots && <span aria-hidden="true" className="mx-auto mb-2 block h-1.5 w-10 rounded-full bg-slate-200 md:hidden" />}
-          <p className="px-2 pt-1 pb-1.5 text-[11px] font-medium text-[#7a8394]">All departments</p>
+          <p className="px-2 pt-1 pb-1.5 text-[11px] font-medium text-[#7a8394]">{props.title ?? "All departments"}</p>
           <ul ref={list} className="grid max-h-[min(480px,72vh)] grid-cols-3 gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {ALL_SYSTEMS.map((one, i) => (
+            {systems.map((one, i) => (
               <li
                 key={one.key}
                 className="animate-[launcher-item-in_380ms_cubic-bezier(.2,.8,.2,1)_both] motion-reduce:animate-none"
@@ -182,7 +187,7 @@ export function DepartmentsMenu(props: {
                   type="button"
                   onClick={() => {
                     // A system on the way has no sign-in yet: its link goes nowhere.
-                    if (one.soon) return;
+                    if ("soon" in one && one.soon) return;
                     setOpenMenu(false);
                     props.onPick(one.key);
                   }}
@@ -190,7 +195,7 @@ export function DepartmentsMenu(props: {
                   // In the app (dots): no box behind the current system, its name blue instead (Aryan, 1 Dec).
                   className={`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors ${props.dots ? "hover:bg-slate-100" : `hover:bg-[#f4f5f7] ${one.key === props.current ? "bg-[#fff7f2]" : ""}`}`}
                 >
-                  <img src={heroLogo(one.key)} alt="" width={26} height={26} className="size-[26px] object-contain" />
+                  <img src={("logo" in one && one.logo) || heroLogo(one.key)} alt="" width={26} height={26} className="size-[26px] object-contain" />
                   <span
                     className={`text-[11px] leading-tight ${
                       props.dots ? (one.key === props.current ? "font-semibold text-[#1d9fda]" : "text-slate-700") : "text-[#3c4452]"

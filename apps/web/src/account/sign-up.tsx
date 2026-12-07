@@ -6,7 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAction } from "../ui";
-import { type Workspace, WORKSPACES } from "../workspaces";
+import { signInPath, type Workspace, WORKSPACES } from "../workspaces";
 import { Alert, Heading, Labelled, MAIN_BUTTON, Select, SplitPage, TextField } from "./public-page";
 
 const DEPARTMENTS = WORKSPACES.filter((one) => !["ceo", "admin", "books", "bidding"].includes(one.key));
@@ -71,7 +71,7 @@ export function SignUp() {
     <p className="text-[13px] text-[#5b6472]">
       Have an account?{" "}
       <Link
-        to={asked ? `/login/${asked.key}` : "/login"}
+        to={signInPath(asked?.key)}
         className="inline-flex min-h-11 items-center font-semibold text-[#c2410c] hover:underline"
       >
         Sign in

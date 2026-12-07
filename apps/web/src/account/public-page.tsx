@@ -21,7 +21,7 @@ export function PublicPage({ children, aside }: { children: ReactNode; aside?: R
   return (
     <main className="flex min-h-dvh flex-col bg-[#f6f7fb] font-[Inter_Variable,Inter,sans-serif] text-[#1f2733]">
       <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-4 sm:px-6">
-        <Link to="/login" className="flex min-h-11 items-center gap-2.5 rounded-lg hover:text-[#c2410c]">
+        <Link to="/" className="flex min-h-11 items-center gap-2.5 rounded-lg hover:text-[#c2410c]">
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-8" />
           <span className="text-[18px] font-semibold tracking-[-0.03em] whitespace-nowrap">Bishnoi One</span>
         </Link>
@@ -43,7 +43,7 @@ export function SplitPage({
   join = false,
 }: { children: ReactNode; aside?: ReactNode; workspace: Workspace; join?: boolean }) {
   const mark = (
-    <Link to="/login" aria-label="Bishnoi One, home" className="hidden min-h-11 items-center rounded-lg lg:flex">
+    <Link to="/" aria-label="Bishnoi One, home" className="hidden min-h-11 items-center rounded-lg lg:flex">
       <img src="/brand/bishnoi-one-mark.png" alt="" className="size-10 brightness-0 invert" />
     </Link>
   );
@@ -55,7 +55,7 @@ export function SplitPage({
       </aside>
       <section className="order-1 flex flex-1 flex-col px-6 py-5 lg:order-2 lg:px-12 lg:py-8 lg:[@media(max-height:680px)]:py-4">
         <div className="flex items-center justify-between gap-3">
-          <Link to="/login" className="flex min-h-11 items-center gap-2.5 rounded-lg hover:text-[#c2410c] lg:invisible">
+          <Link to="/" className="flex min-h-11 items-center gap-2.5 rounded-lg hover:text-[#c2410c] lg:invisible">
             <img src="/brand/bishnoi-one-mark.png" alt="" className="size-7" />
             <span className="text-[17px] font-semibold tracking-[-0.03em]">Bishnoi One</span>
           </Link>

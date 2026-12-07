@@ -3,6 +3,8 @@
 // the system sends nothing), and leaving (the record is kept). HR, the CEO and the Admin keep
 // records; pay, bank and government IDs are theirs and the person's own.
 
+import { extraRolesOf, holdersOf, scopeOf } from "../access/rules";
+import { coversNothing, inScope } from "../access/scope";
 import { accountEvent } from "../account/events";
 import { COMPANY_CODES } from "../companies";
 import { askPayChange } from "./approvals";
@@ -20,6 +22,7 @@ import {
   EMAIL,
   fillSeat,
   fillSeatLogins,
+  freshPassword,
   loginDomain,
   type MoveKind,
   personLeaves,
@@ -45,6 +48,18 @@ import type {
   Me,
   PersonStage,
 } from "../types";
+
+/** The permission behind people's records (access/catalogue.ts). */
+const RECORDS = "hr.people_records.view";
+/** A person's place, for a scope: their channel, their area, the unit of the seat they hold today. */
+const personScope = (today: string) => ({
+  channel: sql`p.channel_id`,
+  area: sql`p.area_id`,
+  unit: sql`(select s.unit_id from seat_holder h join seat s on s.id = h.seat_id where h.person_id = p.id and h.kind = 'holder'
+    and h.starts_on <= ${today}::date and (h.ends_on is null or h.ends_on >= ${today}::date) order by s.lead desc limit 1)`,
+});
+/** A role given to them over the whole company holds the records. */
+const hasCompanyWide = (me: Me) => [...extraRolesOf(me.id)].some((role) => holdersOf(RECORDS).has(role));
 
 /** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 34). The Admin, the system's
  *  keeper, reads them only by acting through HR's account, logged. */
@@ -107,7 +122,9 @@ export async function hrPeople(
   me: Me,
   filter: { q?: string | null; stage?: string | null } = {},
 ): Promise<HrPeople> {
-  allow(me, HR_ROLES, "see people's records");
+  // A role given over part of the company (phase C) sees the people of that part.
+  allow(me, HR_ROLES, "see people's records", { scoped: true });
+  const limit = scopeOf(me, RECORDS);
   await ensureRecords(db);
   const today = todayManila();
   const found = await rows<{
@@ -134,7 +151,7 @@ export async function hrPeople(
         ${LAST_USED} is not null as used,
         ${MISSING} as missing
       from person p join employee e on e.person_id = p.id ${seatLateral(today)}
-      where p.role <> 'admin'
+      where p.role <> 'admin' and ${inScope(limit, personScope(today))}
       order by p.name`,
   );
   const all: HrPersonRow[] = found.map((one) => ({
@@ -183,7 +200,15 @@ export async function hrPeople(
 
 /** One person's record: HR, the CEO and the Admin see all of it; a person their own, pay too. */
 export async function hrPerson(db: Database, me: Me, personId: number): Promise<HrPerson> {
-  const hr = HR_ROLES.includes(me.role);
+  // Their seat's role, or a role given to them that holds the records: over the whole company, or
+  // over the part this person is in (phase C, read only).
+  const limit = scopeOf(me, RECORDS);
+  const reaches =
+    limit === null
+      ? holdersOf(RECORDS).has(me.role) || hasCompanyWide(me)
+      : !coversNothing(limit) &&
+      (await rows(db, sql`select 1 from person p where p.id = ${personId} and ${inScope(limit, personScope(todayManila()))}`)).length > 0;
+  const hr = HR_ROLES.includes(me.role) || reaches;
   const works = HR_WRITE_ROLES.includes(me.role);
   if (!hr && me.id !== personId)
     throw new Refusal(403, "not_allowed", "Only HR sees other people's records.");
@@ -388,7 +413,7 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
 
 /** The vacant seats a joiner can take: nobody in them now and nobody joining them. */
 export async function joinerForm(db: Database, me: Me): Promise<JoinerForm> {
-  allow(me, HR_WRITE_ROLES, "add new joiners");
+  allow(me, HR_WRITE_ROLES, "add employees");
   const today = todayManila();
   const seats = await rows<JoinerForm["seats"][number]>(
     db,
@@ -435,7 +460,7 @@ export async function checkLoginEmail(
     throw new Refusal(
       400,
       "invalid",
-      `Type the email they sign in with (on @${loginDomain()}).`,
+      "Type the email they sign in with, like ana.cruz@gmail.com.",
       "loginEmail",
     );
   const [used] = await rows<{ name: string; active: boolean }>(
@@ -476,18 +501,23 @@ function checkPassword(password: string | null | undefined): string {
   return typed;
 }
 
-/** HR adds a new joiner into a vacant seat, on an account the Admin made (docs/PLAN.md 34): HR gives
- *  the person, their employee ID and their place; the login and its password are the Admin's. */
+/** HR adds an employee in one step (4 Dec 2026): the person, their place and their login. HR types
+ *  the email they sign in with (any address: Gmail and the like too); the CRM makes the login with a
+ *  one-time password, shown to HR once to hand over, and the person chooses their own on first
+ *  sign-in. (An account the Admin made earlier can still be given instead: `accountId`.)
+ *  From a sheet (`sheet`), the hire date may be any day, the seat is theirs from today (or from a
+ *  later first day), and the mobile number may wait. */
 export async function addJoiner(
   db: Database,
   me: Me,
   input: JoinerInput,
-): Promise<{ personId: number; loginEmail: string | null }> {
-  allow(me, HR_WRITE_ROLES, "add new joiners");
+  how: { sheet?: boolean } = {},
+): Promise<{ personId: number; loginEmail: string | null; password: string | null }> {
+  allow(me, HR_WRITE_ROLES, "add employees");
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new Refusal(400, "invalid", "Type their full name.", "name");
-  const mobile = input.mobile.trim();
-  if (!PHONE.test(mobile))
+  const mobile = (input.mobile ?? "").trim();
+  if (!(how.sheet && !mobile) && !PHONE.test(mobile))
     throw new Refusal(400, "invalid", "Type their mobile number, like 0917 555 0101.", "mobile");
   if (!COMPANIES.includes(input.company))
     throw new Refusal(400, "invalid", "Pick the company.", "company");
@@ -496,7 +526,7 @@ export async function addJoiner(
   const today = todayManila();
   if (!DAY.test(input.startsOn))
     throw new Refusal(400, "invalid", "Pick their first day.", "startsOn");
-  if (input.startsOn < addDays(today, -31) || input.startsOn > addDays(today, 90))
+  if (!how.sheet && (input.startsOn < addDays(today, -31) || input.startsOn > addDays(today, 90)))
     throw new Refusal(
       400,
       "invalid",
@@ -510,6 +540,10 @@ export async function addJoiner(
     if (value !== null && value !== undefined && (!Number.isInteger(value) || value < 0))
       throw new Refusal(400, "invalid", "Type the monthly amount in pesos.", field);
   const code = text(input.employeeCode)?.toUpperCase() ?? null;
+  // A new login unless an Admin's account is given: its one-time password, made before the work.
+  const password = input.accountId ? null : freshPassword();
+  const hash = password ? await hashPassword(password) : null;
+  const seatFrom = how.sheet && input.startsOn < today ? today : input.startsOn;
 
   return change(db, async (tx) => {
     const seat = await seatRow(tx, input.seatId, today);
@@ -518,13 +552,6 @@ export async function addJoiner(
     await refuseIfPromised(tx, seat.id, today);
     if (seat.module === "ceo" || seat.module === "admin")
       throw new Refusal(400, "invalid", "That seat isn't filled through HR.", "seatId");
-    // The Admin's account, still nobody's.
-    const [account] = await rows<{ id: number; email: string | null }>(
-      tx,
-      sql`select p.id::int as id, p.email from person p where p.id = ${input.accountId} and ${OPEN_ACCOUNT} for update`,
-    );
-    if (!account)
-      throw new Refusal(409, "taken", "That account is given to someone already, or closed. Pick another the Admin made.", "accountId");
     if (code) {
       const [taken] = await rows<{ name: string }>(
         tx,
@@ -537,26 +564,54 @@ export async function addJoiner(
     // A position typed for them is one of HR's list; none typed, the seat's title.
     if (text(input.position)) await refuseUnknownPosition(tx, text(input.position) as string);
     const position = text(input.position) ?? seat.title;
-    await tx.execute(
-      sql`update person set name = ${name}, phone = ${mobile}, title = ${position}, role = ${seat.module} where id = ${account.id}`,
-    );
-    const personId = account.id;
+    let personId: number;
+    let loginEmail: string | null;
+    if (input.accountId) {
+      // The Admin's account, still nobody's.
+      const [account] = await rows<{ id: number; email: string | null }>(
+        tx,
+        sql`select p.id::int as id, p.email from person p where p.id = ${input.accountId} and ${OPEN_ACCOUNT} for update`,
+      );
+      if (!account)
+        throw new Refusal(409, "taken", "That account is given to someone already, or closed. Pick another the Admin made.", "accountId");
+      await tx.execute(
+        sql`update person set name = ${name}, phone = ${mobile || null}, title = ${position}, role = ${seat.module} where id = ${account.id}`,
+      );
+      personId = account.id;
+      loginEmail = account.email;
+    } else {
+      const email = await checkLoginEmail(tx, input.loginEmail, null, seat.id);
+      const [made] = await rows<{ id: number }>(
+        tx,
+        sql`insert into person (name, email, phone, title, role, password_hash, must_change_password)
+          values (${name}, ${email}, ${mobile || null}, ${position}, ${seat.module}, ${hash}, true) returning id::int as id`,
+      );
+      personId = made?.id as number;
+      loginEmail = email;
+      await accountEvent(tx, personId, me.id, "password_given", "Login made by HR with the new employee");
+    }
     await tx.execute(
       sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason, by_person)
-        values (${seat.id}, ${personId}, 'holder', ${input.startsOn}::date, 'Joined', ${me.id})`,
+        values (${seat.id}, ${personId}, 'holder', ${seatFrom}::date, 'Joined', ${me.id})`,
     );
     await fillSeatLogins(tx);
     await tx.execute(
       sql`insert into employee (person_id, company, employee_code, classification, position, hire_date, mobile,
           salary, allowance, created_by)
         values (${personId}, ${input.company}, ${code}, ${input.classification}, ${position}, ${input.startsOn}::date,
-          ${mobile}, null, null, ${me.id})`,
+          ${mobile || null}, null, null, ${me.id})`,
     );
     // The first salary waits for the CEO's yes too (1 Dec, hr/approvals.ts).
     if (input.salary != null || input.allowance != null)
       await askPayChange(tx, me, personId, { salary: input.salary ?? null, allowance: input.allowance ?? null }, "First salary, as a joiner");
-    await hrEvent(tx, personId, me.id, "joined", `Added as a joiner in "${seat.title}" from ${input.startsOn}, on the account ${account.email ?? account.id}`);
-    return { personId, loginEmail: account.email };
+    await hrEvent(
+      tx,
+      personId,
+      me.id,
+      "joined",
+      `Added ${how.sheet ? "from a sheet " : ""}in "${seat.title}" from ${input.startsOn}, signing in as ${loginEmail ?? personId}`,
+    );
+    return { personId, loginEmail, password };
   });
 }
 

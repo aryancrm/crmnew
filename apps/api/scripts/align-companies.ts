@@ -23,6 +23,7 @@
 // (Vanessa with her Hospital team); each one's employer (2MG or GPI, from the Employee ID) is on their
 // HR record, and each order says which company invoices it. Getmeds is still made with its System
 // admin, its own database empty of people for now.
+// --by-id: see below, where the arguments are read.
 // --management=<Employee ID>: that person also gets a seat leading a "Management" box at the top (Ma'am
 // Veron, 27 Nov), so the Management desk is theirs.
 // HR's sheet may be the .xlsx or a .csv with the same columns.
@@ -45,7 +46,7 @@ import { folderPlaces, openCompanies, postgresPlaces, type Running } from "../sr
 import { type Database, rows } from "../src/db/index";
 import { migrate } from "../src/db/migrate";
 import { updateRecord } from "../src/hr/people";
-import { addPerson, addSeat, addUnit, fillSeat, personLeaves, projectOrg, asHr } from "../src/org/service";
+import { addPerson, addSeat, addUnit, fillSeat, fillSeatLogins, personLeaves, projectOrg, asHr } from "../src/org/service";
 import { readXlsxBytes } from "../src/reports/xlsx-read";
 import type { Me } from "../src/types";
 
@@ -55,9 +56,17 @@ const TO_PLACE = "To be placed (HR)";
 const apply = process.argv.includes("--apply");
 const together = process.argv.includes("--together");
 const managementId = process.argv.find((one) => one.startsWith("--management="))?.slice("--management=".length).replace(/\s*-\s*/, "-").toUpperCase() ?? null;
-const live = process.argv.includes("--live");
+// --copy (6 Dec): the live copy on this computer (scripts/live-copy.mjs, DATABASE_URL on localhost).
+const copy = process.argv.includes("--copy");
+const live = process.argv.includes("--live") || copy;
+if (copy && !/^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? ""))
+  throw new Error("--copy is for the live copy on this computer: DATABASE_URL must be on localhost.");
+// --by-id (7 Dec, the developer: "for your split just look for 2MG and GPI so you know where to put
+// them"): no HR sheet; each person's company is the Employee ID already on their HR record (2MG-… or
+// GPI-…), and they keep the email they sign in with. Nobody is added; no ID, they stay where they are.
+const byId = process.argv.includes("--by-id");
 const file = process.argv.slice(2).find((one) => !one.startsWith("--"));
-if (!file || !existsSync(file)) throw new Error("Give HR's master data (.xlsx) first.");
+if (!byId && (!file || !existsSync(file))) throw new Error("Give HR's master data (.xlsx), or --by-id.");
 const password = process.env.ALL_PASSWORD ?? null;
 if (password !== null && password.length < 8) throw new Error("ALL_PASSWORD needs 8 characters or more.");
 if (live && !process.env.DATABASE_URL) throw new Error("--live needs DATABASE_URL (the API's, in Coolify).");
@@ -86,7 +95,7 @@ const list = await openCompanies({
   },
 });
 const home = list.home();
-console.log(`${live ? "LIVE" : `Trial (${process.env.TRIAL_DIR})`} · ${apply ? "APPLYING" : "checking only (nothing is written)"}${together ? " · together: everyone in 2MG's database" : " · by Employee ID: GPI people into Getmeds"}`);
+console.log(`${copy ? "LIVE COPY (this computer)" : live ? "LIVE" : `Trial (${process.env.TRIAL_DIR})`} · ${apply ? "APPLYING" : "checking only (nothing is written)"}${together ? " · together: everyone in 2MG's database" : " · by Employee ID: GPI people into Getmeds"}`);
 for (const one of list.all()) console.log(`  company: ${one.ref.name} (${one.ref.code}, Org ID ${one.ref.orgId}, @${one.ref.loginDomain})`);
 
 const checksOf = async (one: Running, when: string) => {
@@ -131,15 +140,42 @@ const csvCells = (line: string) => {
   out.push(cell);
   return out;
 };
-const rawRows = file.toLowerCase().endsWith(".csv")
-  ? readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).map(csvCells)
-  : (readXlsxBytes(new Uint8Array(readFileSync(file)))[0]?.rows ?? []).map((row) => row.cells);
+const sheetFile = file ?? "";
+const rawRows = byId ? [] : sheetFile.toLowerCase().endsWith(".csv")
+  ? readFileSync(sheetFile, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).map(csvCells)
+  : (readXlsxBytes(new Uint8Array(readFileSync(sheetFile)))[0]?.rows ?? []).map((row) => row.cells);
 const cells = rawRows.map((row) => row.map((cell) => String(cell ?? "").replace(/\s+/g, " ").trim()));
-const headAt = cells.findIndex((row) => row.includes("EMP. ID NO."));
+const headAt = byId ? 0 : cells.findIndex((row) => row.includes("EMP. ID NO."));
 if (headAt < 0) throw new Error("No 'EMP. ID NO.' column in the first sheet.");
-const head = cells[headAt] as string[];
+const head = (cells[headAt] ?? []) as string[];
 const col = (name: string) => head.indexOf(name);
-const people: SheetPerson[] = cells
+/** --by-id: everyone working with a 2MG-… or GPI-… Employee ID, in any company, once per ID. */
+async function fromIds(): Promise<SheetPerson[]> {
+  const out = new Map<string, SheetPerson>();
+  for (const one of list.all()) {
+    const found = await rows<{ code: string; name: string; first: string | null; last: string | null }>(
+      one.db,
+      sql`select e.employee_code as code, p.name, p.first_name as first, p.last_name as last
+        from person p join employee e on e.person_id = p.id
+        where p.active and p.role <> 'admin' and upper(regexp_replace(e.employee_code, '[[:space:]]', '', 'g')) ~ '^(2MG|GPI)-'
+        order by p.id`,
+    );
+    for (const row of found) {
+      const id = row.code.replace(/\s/g, "").toUpperCase();
+      const had = out.get(id);
+      if (had && had.name.trim().toLowerCase() !== row.name.trim().toLowerCase()) toLook.push(`${id}: the same Employee ID on "${had.name}" and "${row.name}" (${one.ref.code}). Which is it?`);
+      if (had) continue;
+      // No name parts: the last word is the last name, so someone in a company without an ID (Gilbert in
+      // Getmeds) is still found by name, and not made twice.
+      const parts = row.name.trim().split(/\s+/);
+      const last = row.last ?? (parts.length > 1 ? (parts.at(-1) as string) : "");
+      const first = row.first ?? (parts.length > 1 ? parts.slice(0, -1).join(" ") : row.name);
+      out.set(id, { id, employer: id.startsWith("GPI") ? "gpi" : "2mg", first, last, name: row.name, full: row.name, emails: [], zoho: [] });
+    }
+  }
+  return [...out.values()];
+}
+const people: SheetPerson[] = byId ? await fromIds() : cells
   .slice(headAt + 1)
   .filter((row) => row[col("EMP. ID NO.")] && row[col("EMP. ID NO.")] !== "EMP. ID NO.")
   .map((row) => {
@@ -158,7 +194,7 @@ const people: SheetPerson[] = cells
     const emails = [...new Set([...zoho, ...listed(row[col("COMPANY EMAIL")])])];
     return { id, employer: id.startsWith("GPI") ? "gpi" : "2mg", first: `${first} ${fromFull}`, last, name: `${first} ${last}`, full, emails, zoho };
   });
-console.log(`\nHR's sheet: ${people.length} people (${people.filter((one) => one.employer === "2mg").length} 2MG, ${people.filter((one) => one.employer === "gpi").length} GPI)`);
+console.log(`\n${byId ? "By Employee ID" : "HR's sheet"}: ${people.length} people (${people.filter((one) => one.employer === "2mg").length} 2MG, ${people.filter((one) => one.employer === "gpi").length} GPI)`);
 
 // ---- Names: the same people, written "Last, First" by HR ----
 const words = (text: string) =>
@@ -307,11 +343,17 @@ for (const [personId, person] of twoMg.taken) {
     if (email) await home.db.execute(sql`update person set email = ${email} where id = ${personId}`);
   });
 }
-for (const one of homeKnown) if (!twoMg.taken.has(one.id)) toLook.push(`[2MG] ${one.name}${one.code ? ` (${one.code})` : ""}: in the CRM, not in HR's sheet (left as it is).`);
+for (const one of homeKnown) if (!twoMg.taken.has(one.id)) toLook.push(`[2MG] ${one.name}${one.code ? ` (${one.code})` : ""}: ${byId ? "no 2MG or GPI Employee ID" : "in the CRM, not in HR's sheet"} (left as it is).`);
 
 /** Someone of HR's sheet in no company yet: their work email, else a login of their first name, in
  *  the company's top box, for HR to place. */
 async function addUnplaced(one: Running, me: Me, person: SheetPerson) {
+  // On the live copy HR's sheet (27 Nov) is older than the data: someone not there was marked as left
+  // since, or never joined. Nobody is added from it; HR adds who is missing.
+  if (copy) {
+    if (!byId) toLook.push(`${person.id} ${person.name}: on HR's 27 Nov sheet, not working in the CRM (left since, or never added): not added.`);
+    return;
+  }
   const base = (words(person.first)[0] ?? "person").replace(/[^a-z]/g, "");
   let login = workEmail(person, one.ref.loginDomain, null) ?? `${base}@${one.ref.loginDomain}`;
   for (let n = 2; used.has(login) && used.get(login) !== person.id; n++) login = `${base}${n}@${one.ref.loginDomain}`;
@@ -396,54 +438,160 @@ if (getmeds && !together) {
     return id;
   }
 
-  // GPI employees in 2MG's tree, leads first (their boxes are made under them): the same team and
+  // GPI employees in 2MG's tree (6 Dec: and those with no seat yet, into Getmeds' top box for HR to
+  // place, so nobody is left in both), leads first (their boxes are made under them): the same team and
   // seat in Getmeds; their 2MG seats left vacant, their 2MG record marked as left (history kept).
-  const gpiIn2mg = [...twoMg.taken].filter(([personId, person]) => person.employer === "gpi" && !gmKnown.some((one) => one.code === person.id) && ![...inGm.taken.values()].includes(person) && homeKnown.find((one) => one.id === personId)?.seated);
-  const seatsOf = async (personId: number) =>
-    rows<{ unitId: number; title: string; module: string; lead: boolean; area: string | null; cities: string[] | null; open: number }>(
+  const gpiIn2mg = [...twoMg.taken].filter(([personId, person]) => person.employer === "gpi" && !gmKnown.some((one) => one.code === person.id) && ![...inGm.taken.values()].includes(person));
+  // One sign-in per human (6 Dec): the email goes with them; their closed 2MG record keeps its name,
+  // HR record and history (the email is written in its leave note), and no longer answers to it.
+  const releaseEmail = (personId: number) => home.db.execute(sql`update person set email = null where id = ${personId} and not active`);
+  // The seat login goes with the person too (6 Dec: Saroj keeps fin1): the 2MG seat they left gets the
+  // next number after the highest of its kind (fin1 -> fin9), so nobody's email or old login meets it.
+  const freshLogins = async (personId: number) => {
+    const left = await rows<{ id: number; login: string }>(
       home.db,
-      sql`select s.unit_id::int as "unitId", s.title, s.module, s.lead, a.name as area, a.cities,
+      sql`select s.id::int as id, lower(s.login) as login from seat_holder h join seat s on s.id = h.seat_id and s.active
+        where h.person_id = ${personId} and h.kind = 'holder' and s.login is not null and h.ends_on >= current_date - 1
+          and not exists (select 1 from seat_holder x where x.seat_id = s.id and x.kind = 'holder' and x.person_id <> ${personId}
+            and (x.ends_on is null or x.ends_on >= current_date))`,
+    );
+    for (const seat of left) {
+      const prefix = seat.login.replace(/\d+$/, "");
+      const [top] = await rows<{ n: number }>(
+        home.db,
+        sql`select coalesce(max(substring(lower(login) from ${`^${prefix}([0-9]+)$`})::int), 0) as n from seat where lower(login) ~ ${`^${prefix}[0-9]+$`}`,
+      );
+      await home.db.execute(sql`update seat set login = ${`${prefix}${(top?.n ?? 0) + 1}`} where id = ${seat.id}`);
+    }
+  };
+  const seatsOf = async (personId: number) =>
+    rows<{ unitId: number; title: string; module: string; lead: boolean; area: string | null; cities: string[] | null; open: number; login: string | null }>(
+      home.db,
+      sql`select s.unit_id::int as "unitId", s.title, s.module, s.lead, a.name as area, a.cities, lower(s.login) as login,
           (select count(*) from sales_order o where o.seat_id = s.id and o.status not in ('completed', 'cancelled', 'draft'))::int as open
         from seat_holder h join seat s on s.id = h.seat_id and s.active left join area a on a.id = s.area_id
         where h.person_id = ${personId} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= current_date)
         order by s.lead desc, h.starts_on, h.id`,
     );
   const withSeats = await Promise.all(gpiIn2mg.map(async ([personId, person]) => ({ personId, person, seats: await seatsOf(personId) })));
+  /** Each moved seat in Getmeds, and the login ID it had at 2MG: kept (6 Dec: Saroj keeps fin1). */
+  const movedLogins: { seatId: number; login: string | null; who: string }[] = [];
   withSeats.sort((a, b) => Number(Boolean(b.seats[0]?.lead)) - Number(Boolean(a.seats[0]?.lead)));
   for (const { personId, person, seats } of withSeats) {
     const was = homeKnown.find((one) => one.id === personId) as Known;
     const first = seats[0];
-    if (!first) continue;
-    const email = workEmail(person, gm.ref.loginDomain, null);
+    // HR's sheet's email, else the one they sign in with today (6 Dec): nobody arrives without one they had.
+    const email = workEmail(person, gm.ref.loginDomain, null) ?? was.email?.toLowerCase() ?? null;
     const open = seats.reduce((sum, seat) => sum + seat.open, 0);
-    say(`[GPI] ${was.name} (${person.id}): "${first.title}" copied into Getmeds${email ? `, signs in with ${email}` : ""}; leaves 2MG (seat vacant${open ? `, ${open} open orders stay with it` : ""})`);
+    say(`[GPI] ${was.name} (${person.id}): "${first?.title ?? TO_PLACE}" ${first ? "copied" : "(no seat in 2MG)"} into Getmeds${email ? `, signs in with ${email}` : ""}; leaves 2MG (seat vacant${open ? `, ${open} open orders stay with it` : ""})`);
     for (const other of seats.slice(1)) toLook.push(`${person.id} ${was.name}: also holds "${other.title}" at 2MG; only their first seat is copied.`);
     await write(gm, async () => {
-      const unitId = await gmUnitOf(first.unitId);
-      const [leadHere] = first.lead ? await rows(gm.db, sql`select 1 as one from seat where unit_id = ${unitId} and active and lead`) : [];
-      const lead = first.lead && !leadHere;
-      const areaTaken = first.area ? (await rows(gm.db, sql`select 1 as one from area where lower(name) = lower(${first.area})`)).length > 0 : false;
+      const [top] = await rows<{ id: number }>(gm.db, sql`select id::int as id from org_unit where parent_id is null and active order by id limit 1`);
+      const unitId = first ? await gmUnitOf(first.unitId) : (top?.id as number);
+      const [leadHere] = first?.lead ? await rows(gm.db, sql`select 1 as one from seat where unit_id = ${unitId} and active and lead`) : [];
+      const lead = Boolean(first?.lead) && !leadHere;
+      const areaTaken = first?.area ? (await rows(gm.db, sql`select 1 as one from area where lower(name) = lower(${first.area})`)).length > 0 : false;
       const made = await addPerson(gm.db, gmMe, {
         name: was.name,
         email,
         unitId,
-        title: first.title,
-        module: (lead ? first.module : first.module === "team_lead" || first.module === "manager" ? "medrep" : first.module) as never,
+        title: first?.title ?? TO_PLACE,
+        module: (!first ? "staff" : lead ? first.module : first.module === "team_lead" || first.module === "manager" ? "medrep" : first.module) as never,
         lead,
-        ...(first.area && !areaTaken ? { newArea: { name: first.area, cities: first.cities ?? [] } } : {}),
+        ...(first?.area && !areaTaken ? { newArea: { name: first.area, cities: first.cities ?? [] } } : {}),
         employeeCode: person.id,
       });
       await updateRecord(gm.db, gmMe, made.personId, { company: "gpi" });
+      movedLogins.push({ seatId: made.seatId, login: first?.login ?? null, who: `${person.id} ${was.name}` });
+      // The V2 rule (3 Dec): the person comes as they are: their password (copied as it is, not asked
+      // again), PIN, name parts and phone, and their whole HR record (pay, IDs, bank); their 2MG
+      // record stays in 2MG as history.
+      const [them] = await rows<{ person: Record<string, unknown>; employee: Record<string, unknown> | null }>(
+        home.db,
+        sql`select jsonb_build_object('password_hash', p.password_hash, 'must_change_password', p.must_change_password,
+              'password_pending', p.password_pending, 'pin_hash', p.pin_hash, 'pin_set_at', p.pin_set_at, 'phone', p.phone,
+              'first_name', p.first_name, 'middle_name', p.middle_name, 'last_name', p.last_name, 'name_suffix', p.name_suffix) as person,
+            (select to_jsonb(e) - 'person_id' - 'company' - 'employee_code' - 'created_at' - 'created_by' - 'updated_at' - 'updated_by'
+               - 'second_approver_id' - 'profile_done_at' from employee e where e.person_id = p.id) as employee
+          from person p where p.id = ${personId}`,
+      );
+      if (them) {
+        const person = them.person;
+        await gm.db.execute(
+          sql`update person set password_hash = ${person.password_hash as string | null}, must_change_password = ${person.must_change_password as boolean},
+              password_pending = ${person.password_pending as boolean}, pin_hash = ${person.pin_hash as string | null},
+              pin_set_at = ${person.pin_set_at as string | null}, phone = coalesce(${person.phone as string | null}, phone),
+              first_name = ${person.first_name as string | null}, middle_name = ${person.middle_name as string | null},
+              last_name = ${person.last_name as string | null}, name_suffix = ${person.name_suffix as string | null}
+            where id = ${made.personId}`,
+        );
+        if (them.employee) {
+          const fields = Object.keys(them.employee).filter((key) => /^[a-z_]+$/.test(key));
+          if (fields.length)
+            await gm.db.execute(
+              sql`update employee e set ${sql.join(
+                fields.map((key) => sql`${sql.identifier(key)} = r.${sql.identifier(key)}`),
+                sql`, `,
+              )} from jsonb_populate_record(null::employee, ${JSON.stringify(them.employee)}::jsonb) r where e.person_id = ${made.personId}`,
+            );
+        }
+      }
       ofSheet(gm, made.personId);
-      if (first.lead && !lead) toLook.push(`${person.id} ${was.name}: led their 2MG team; Getmeds' copy has its lead already, so placed in it.`);
+      if (first?.lead && !lead) toLook.push(`${person.id} ${was.name}: led their 2MG team; Getmeds' copy has its lead already, so placed in it.`);
     });
     await write(home, async () => {
-      await personLeaves(home.db, homeMe, personId, { reason: `Employed by ${GETMEDS.name} (${person.id}): works in Getmeds' own database` });
+      await personLeaves(home.db, homeMe, personId, {
+        reason: `Employed by ${GETMEDS.name} (${person.id}): works in Getmeds' own database${was.email ? `, signs in there with ${was.email}` : ""}`,
+      });
+      await releaseEmail(personId);
+      await freshLogins(personId);
+    });
+  }
+  // Someone already in Getmeds and still working in 2MG too (6 Dec: Gilbert, HR, signed in to both):
+  // their 2MG seat comes to their Getmeds record (its password and history stay theirs there); the
+  // 2MG record is closed, its history kept.
+  for (const [gmId, person] of inGm.taken) {
+    const homeId = [...twoMg.taken].find(([, one]) => one.id === person.id)?.[0];
+    if (!homeId) continue;
+    const was = homeKnown.find((one) => one.id === homeId) as Known;
+    const seats = await seatsOf(homeId);
+    const first = seats[0];
+    say(`[GPI] ${was.name} (${person.id}): in both companies; ${first ? `"${first.title}" comes to their Getmeds record, ` : ""}leaves 2MG`);
+    await write(gm, async () => {
+      if (!first) return;
+      const unitId = await gmUnitOf(first.unitId);
+      const module = (first.module === "team_lead" || first.module === "manager" ? "medrep" : first.module) as never;
+      const { seatId } = await addSeat(gm.db, gmMe, { unitId, title: first.title, module, lead: false });
+      await fillSeat(gm.db, gmMe, seatId, { personId: gmId, keepOther: true, reason: "Their 2MG seat, moved with them (6 Dec)" });
+      movedLogins.push({ seatId, login: first.login, who: `${person.id} ${was.name}` });
+    });
+    await write(home, async () => {
+      await personLeaves(home.db, homeMe, homeId, {
+        reason: `Employed by ${GETMEDS.name} (${person.id}): works in Getmeds' own database${was.email ? `, signs in there with ${was.email}` : ""}`,
+      });
+      await releaseEmail(homeId);
+      await freshLogins(homeId);
+    });
+  }
+
+  // The moved seats keep their 2MG login IDs where Getmeds has no seat with it; the others get the
+  // next free one, as any new seat.
+  if (movedLogins.length) {
+    const kept = movedLogins.filter((one) => one.login);
+    say(`[GPI] ${kept.length} moved seats keep their 2MG login IDs (${kept.map((one) => one.login).join(", ")})`);
+    await write(gm, async () => {
+      await gm.db.execute(sql`update seat set login = null where id in (${sql.join(movedLogins.map((one) => sql`${one.seatId}`), sql`, `)})`);
+      for (const one of kept) {
+        const [taken] = await rows(gm.db, sql`select 1 as one from seat where active and lower(login) = ${one.login}`);
+        if (taken) toLook.push(`${one.who}: Getmeds already has a seat with ${one.login}; theirs gets the next free one.`);
+        else await gm.db.execute(sql`update seat set login = ${one.login} where id = ${one.seatId}`);
+      }
+      await fillSeatLogins(gm.db);
     });
   }
   const placedGpi = new Set([...inGm.taken.values(), ...withSeats.map((one) => one.person)]);
   for (const person of gpiPeople.filter((one) => !placedGpi.has(one) && !gmKnown.some((known) => known.code === one.id))) await addUnplaced(gm, gmMe, person);
-  for (const one of gmKnown) if (!inGm.taken.has(one.id)) toLook.push(`[GPI] ${one.name}${one.code ? ` (${one.code})` : ""}: in Getmeds, not in HR's sheet (left as it is).`);
+  for (const one of gmKnown) if (!inGm.taken.has(one.id)) toLook.push(`[GPI] ${one.name}${one.code ? ` (${one.code})` : ""}: ${byId ? "no 2MG or GPI Employee ID" : "in Getmeds, not in HR's sheet"} (left as it is).`);
 } else if (!together) toLook.push(`${GETMEDS.name} isn't on the list yet: its people are added when this is applied.`);
 
 // ---- One password for HR's sheet's people, for now (an Admin login, Aryan's own keep theirs) ----

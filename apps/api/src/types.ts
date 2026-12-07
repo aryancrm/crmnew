@@ -119,11 +119,10 @@ export type Me = {
   acting?: { since: string; endsBy: string; idleMinutes: number } | null;
   /** The session, for the activity log (the server's own; never a secret). */
   sessionId?: number;
+  /** The central sign-in's session this one was opened by (phase E); null for a legacy sign-in. */
+  centralSessionId?: string | null;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
-  /** A desk's shared screen (Management, Finance or Dispatch), opened with the desks' common
-   *  password (Aryan, 27 Nov): nobody's own, so no one person's leave, payslips or messages on it. */
-  deskScreen?: "management" | "finance" | "dispatch" | null;
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
    *  seats in it and under it (org/scope.ts). */
   unit?: number | null;
@@ -427,8 +426,6 @@ export type GlMarkInput = {
 /** A case's own steps the customer hears of by email (Aryan, 26 Nov, as the old CRM). */
 export type CaseMailEvent = "enquiry" | "quotation" | "gl_received" | "gl_verified";
 /** Automatic emails on a case: off until the Admin switches them on, then each step its own. */
-/** The desks' common password, as the Admin panel shows it: whether it is set, never the password. */
-export type DeskPasswordState = { on: boolean; savedAt: string | null; savedBy: string | null };
 
 export type CaseMailSettings = { enabled: boolean; events: Record<CaseMailEvent, boolean> };
 
@@ -5287,10 +5284,11 @@ export type JoinerForm = {
   accounts: { id: number; email: string | null; label: string; madeAt: string }[];
 };
 
-/** A new joiner. HR types the login email and password they hand over; nothing is sent. */
+/** A new employee, with their login (4 Dec 2026): HR types the email they sign in with; the CRM
+ *  makes a one-time password that HR hands over (nothing is sent). */
 export type JoinerInput = {
   name: string;
-  mobile: string;
+  mobile?: string | null;
   company: Company;
   employeeCode?: string | null;
   seatId: number;
@@ -5299,9 +5297,14 @@ export type JoinerInput = {
   position?: string | null;
   salary?: number | null;
   allowance?: number | null;
-  /** The Admin's account the joiner is given (docs/PLAN.md 34): its login and password are the Admin's. */
-  accountId: number;
+  /** The email they sign in with: a new login is made for it. */
+  loginEmail?: string | null;
+  /** Instead: an account the Admin made earlier, still nobody's. */
+  accountId?: number | null;
 };
+
+/** What Add employee gives back: the one-time password is shown once, to hand over. */
+export type JoinerMade = { personId: number; loginEmail: string | null; password: string | null };
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
 export type HrLoginInput = { email?: string | null; password?: string | null };
@@ -5984,6 +5987,8 @@ export type HrImportRow = {
   who: string;
   changes: string[];
   problem?: string;
+  /** A new employee's login, shown once after saving, for HR to hand over. */
+  login?: { email: string; password: string };
 };
 
 export type HrImportResult = {
@@ -9301,6 +9306,25 @@ export type PayApprovals = {
   can: { decide: boolean; withdraw: boolean };
 };
 
+/** HR's dashboard, its Home (hr/desk.ts, 4 Dec 2026): each figure opens the HR page behind it. */
+export type HrDesk = {
+  today: string;
+  people: { working: number; joining: number; detailsMissing: number; vacant: number; joinedThisMonth: number; leftThisMonth: number };
+  day: { in: number; onLeave: number };
+  /** Waiting for HR itself (leave, forms, fixes routed to HR), sign-ups, and HR's asks at the CEO. */
+  waiting: { leave: number; forms: number; fixes: number; signUps: number; payChanges: number; payrollAtCeo: number };
+  payroll: {
+    current: { key: string; label: string; status: PayPeriod["status"]; payDay: string; people: number | null; net: number | null } | null;
+    toRelease: { key: string; label: string; payDay: string } | null;
+    last: PeopleOverview["payroll"][number] | null;
+  };
+  comingUp: {
+    starters: { personId: number; name: string; position: string | null; on: string }[];
+    holidays: { day: string; name: string; kind: "regular" | "special" }[];
+    leave: { id: number; personId: number; name: string; kind: LeaveKind; from: string; to: string }[];
+  };
+};
+
 /** The CEO's People overview (hr/overview.ts, 1 Dec): read only; the CEO and the Admin not counted. */
 export type PeopleOverview = {
   headcount: number;
@@ -9313,3 +9337,177 @@ export type PeopleOverview = {
   /** The last two released payrolls, newest first; net in centavos. */
   payroll: { month: string; people: number; net: number }[];
 };
+
+// ---- Roles & permissions (access/, 5 Dec 2026) ----
+
+export type AccessKindName = "view" | "create" | "edit" | "delete" | "approve";
+
+// ---- Access administration (access/admin.ts, phase B, 5 Dec 2026) ----
+
+export type AccessSetRow = {
+  id: number;
+  code: string;
+  label: string;
+  description: string | null;
+  /** Shipped with the system (a role's own set, or a preset). */
+  system: boolean;
+  preset: boolean;
+  /** The role this set belongs to ("role:finance" → finance), else null. */
+  ownRole: string | null;
+  /** The roles using it. */
+  roles: { code: string; label: string }[];
+  permissions: number;
+};
+
+export type AccessRoleRow = {
+  code: string;
+  label: string;
+  description: string | null;
+  system: boolean;
+  adminOnly: boolean;
+  sets: { id: number; code: string; label: string; preset: boolean; own: boolean }[];
+  /** People holding it: from their seat, and given on top. */
+  people: { seat: number; given: number };
+  permissions: number;
+};
+
+export type AccessRoles = {
+  roles: AccessRoleRow[];
+  sets: AccessSetRow[];
+  can: { change: boolean };
+};
+
+export type AccessSetDetail = {
+  set: AccessSetRow;
+  modules: string[];
+  permissions: { code: string; label: string; module: string; kind: AccessKindName; fixed: boolean }[];
+  /** What the set holds now. */
+  items: string[];
+  /** Permissions this set must keep (the Admin's sign-in security). */
+  locked: string[];
+  /** Presets are read-only (copy one to change it). */
+  editable: boolean;
+};
+
+export type AccessGrant = {
+  id: number;
+  role: string;
+  label: string;
+  scope: string;
+  reason: string | null;
+  grantedAt: string;
+  grantedBy: string | null;
+};
+
+export type AccessPeople = {
+  people: {
+    personId: number;
+    name: string;
+    email: string | null;
+    active: boolean;
+    seatRole: string;
+    seatRoleLabel: string;
+    title: string | null;
+    given: AccessGrant[];
+  }[];
+  roles: { code: string; label: string; system: boolean }[];
+  can: { change: boolean };
+};
+
+export type AccessExplain = {
+  person: { id: number; name: string };
+  permission: { code: string; label: string; module: string };
+  allowed: boolean;
+  /** Plain sentences: which role and set give it, or why not. */
+  reasons: string[];
+};
+
+// ---- Access governance (access/governance.ts, phase D, 5 Dec 2026) ----
+
+export type AccessGroup = {
+  id: number;
+  code: string;
+  label: string;
+  description: string | null;
+  members: { personId: number; name: string; email: string | null }[];
+  roles: { id: number; role: string; label: string; scope: string; reason: string | null }[];
+};
+export type AccessGroups = { groups: AccessGroup[]; can: { change: boolean } };
+
+export type AccessPolicyRow = {
+  id: number;
+  label: string;
+  /** What it refuses: one permission, or a whole module. */
+  what: string;
+  /** To whom: a role, a group, or everyone. */
+  who: string;
+  condition: "always" | "outside_hours" | "weekend";
+  active: boolean;
+};
+export type AccessPolicies = {
+  policies: AccessPolicyRow[];
+  /** Role pairs one person may not hold together (separation of duties). */
+  conflicts: { roleA: string; labelA: string; roleB: string; labelB: string; reason: string; holders: string[] }[];
+  roles: { code: string; label: string }[];
+  groups: { id: number; label: string }[];
+  modules: string[];
+  can: { change: boolean };
+};
+
+export type AccessReviewRow = { id: number; title: string; startedAt: string; startedBy: string | null; closedAt: string | null; items: number; decided: number };
+export type AccessReviewDetail = {
+  review: AccessReviewRow;
+  items: {
+    id: number;
+    /** Whose: a person, or a group. */
+    who: string;
+    role: string;
+    scope: string;
+    reason: string | null;
+    grantedAt: string;
+    decision: "keep" | "remove" | null;
+    decidedBy: string | null;
+    note: string | null;
+  }[];
+  can: { change: boolean };
+};
+
+/** What removing a role, a set or a group touches (access/remove.ts): shown before it is done. */
+export type AccessImpact = {
+  kind: "role" | "set" | "group";
+  label: string;
+  /** Always kept: the Admin's or CEO's role, a system set or a role's own set. */
+  system: boolean;
+  /** One of the 13 roles the system ships with (goes only when no seat does its work). */
+  builtIn: boolean;
+  /** Active seats, filled or empty, that do this role's work. */
+  seats: number;
+  retired: boolean;
+  /** People whose seat gives them this role (a system role only). */
+  seatHolders: number;
+  /** A role's holders (each grant), or a group's members (grantId 0, no scope). */
+  holders: { grantId: number; personId: number; name: string; scope: string }[];
+  /** Groups holding the role. */
+  groups: { id: number; label: string; members: number }[];
+  /** Policies naming it, switched on. */
+  policies: { id: number; label: string }[];
+  /** Roles it is kept apart from (separation of duties). */
+  pairs: string[];
+  /** A set's roles using it; a group's roles. */
+  roles: { code: string; label: string }[];
+};
+
+/** The Admin's recycle bin (access/recycle-bin.ts): what waits to be restored or deleted for good. */
+export type RecycleBin = {
+  items: {
+    id: number;
+    kind: "role" | "set" | "group" | "policy" | "pair";
+    kindLabel: string;
+    label: string;
+    removedAt: string;
+    removedBy: string | null;
+    /** What restoring it does, in a line. */
+    note: string;
+  }[];
+};
+export type RecycleBinResult = { done: number; failed: { id: number; label: string; message: string }[] };

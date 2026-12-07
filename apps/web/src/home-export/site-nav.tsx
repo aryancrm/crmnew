@@ -6,7 +6,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { heroLogo } from "../portal/hero-logos";
-import { ALL_SYSTEMS, type Workspace } from "../workspaces";
+import { ALL_SYSTEMS, signInPath, type Workspace } from "../workspaces";
 import { Icon, OrbitLogo, useScrollPosition } from "./HomePage.jsx";
 import "./site-nav.css";
 
@@ -19,7 +19,7 @@ const GROUPS = [
 type GroupId = (typeof GROUPS)[number]["id"];
 const inGroup = (id: GroupId) => ALL_SYSTEMS.filter((one) => one.group === id);
 /** A system's sign-in; a system on the way (WorkDrive, Digital Marketing) has an empty link for now. */
-const signInTo = (one: Workspace) => (one.soon ? "#" : `/login/${one.key}`);
+const signInTo = (one: Workspace) => (one.soon ? "#" : signInPath(one.key));
 /** Keeps an empty link from jumping to the top of the page. */
 const stayIfSoon = (one: Workspace) => (event: { preventDefault: () => void }) => {
   if (one.soon) event.preventDefault();
@@ -38,18 +38,18 @@ function TileIcon({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** The logo and the Sign in links. On the home page (/login) they scroll; on another page (the
+/** The logo and the Sign in links. On the home page (/) they scroll; on another page (the
  *  About page) they go to the home page first, and to its systems section for Sign in. */
 function usePlaces() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const home = pathname === "/login";
+  const home = pathname === "/";
   return {
-    toTop: () => (home ? window.scrollTo({ top: 0, behavior: "smooth" }) : navigate("/login")),
+    toTop: () => (home ? window.scrollTo({ top: 0, behavior: "smooth" }) : navigate("/")),
     toWorkspaces: () => {
       const section = home && document.getElementById("systems");
       if (section) section.scrollIntoView({ behavior: "smooth" });
-      else navigate("/login#systems");
+      else navigate("/#systems");
     },
     /** Sign in: first the choice of system (/signin, Aryan 25 Nov), then its sign-in. */
     toSignIn: () => navigate("/signin"),

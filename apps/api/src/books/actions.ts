@@ -1060,7 +1060,7 @@ export async function voidDoc(db: Database, me: Me, id: number, reason: string):
     const ledgerKinds = ["expense", "journal", "transfer_fund", "deposit", "refund"];
     if (!doc || ![...["bill", "vendor_payment", "vendor_credit", "customer_payment", "credit_note"], ...ledgerKinds].includes(doc.kind))
       throw new Refusal(404, "not_found", "That document is not voided here.");
-    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_WRITE_ROLES : PAY_ROLES, "void it");
+    allow(me, doc.kind === "bill" ? BILL_ROLES : ledgerKinds.includes(doc.kind) || doc.kind === "credit_note" ? LEDGER_WRITE_ROLES : PAY_ROLES, "void a document");
     if (doc.status === "void") throw new Refusal(409, "void", "It is already void.");
     await assertOpen(tx, doc.kind, doc.date);
     await guardReconciled(tx, id);

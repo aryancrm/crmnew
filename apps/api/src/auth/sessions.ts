@@ -23,8 +23,6 @@ export const SESSION_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
 /** They work on shared computers: their session ends with the working day, never kept alive. */
-/** A desk's shared screen, as its name reads (the desks' common password opens it). */
-const DESK_SCREEN_WORDS = { management: "Management", finance: "Finance", dispatch: "Dispatch" } as const;
 
 
 export const DAY_SESSION_ROLES: readonly string[] = ["management", "finance", "dispatch"];
@@ -38,14 +36,11 @@ export async function startSession(
   workspace?: string | null,
   /** When it ends, if not the usual (Management, Finance, Dispatch: the end of the working day). */
   until?: Date,
-  /** A desk's shared screen, opened with the desks' common password (app.ts, /api/auth/desk). */
-  desk?: "management" | "finance" | "dispatch",
 ): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await db.insert(session).values({
     tokenHash: hashOf(token),
     personId,
-    desk: desk ?? null,
     workspace: workspace ?? null,
     // Looking as someone else lasts two hours at most.
     expiresAt: until ?? new Date(Date.now() + (viewedBy ? 2 * 60 * 60 * 1000 : SESSION_DAYS * DAY)),
@@ -118,6 +113,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
   const [row] = await db
     .select({
       sessionId: session.id,
+      // The central sign-in's session this one was opened by (phase E), read in the same query.
+      centralSessionId: sql<string | null>`(select l.central_session_id::text from authz.session_link l where l.session_id = ${session.id})`,
       lastSeenAt: session.lastSeenAt,
       expiresAt: session.expiresAt,
       id: person.id,
@@ -140,7 +137,6 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       actingSince: session.actingSince,
       actingSeen: session.actingSeen,
       workspace: session.workspace,
-      desk: session.desk,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
       twoStep: sql<boolean>`exists (select 1 from person_two_step ts where ts.person_id = ${person.id} and ts.on_at is not null)`,
       // The business box their seat sits in (by its channel), so a seat's desk follows the chart.
@@ -168,11 +164,11 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
         gt(session.expiresAt, sql`now()`),
         eq(person.active, true),
         // Whoever is at the keyboard (the viewer, when looking as someone) has a password of their
-        // own and still works here; a desk's shared screen was opened with the desks' password.
-        sql`(${session.desk} is not null or coalesce(${viewer.passwordPending}, ${person.passwordPending}) = false)`,
+        // own and still works here. A desk's shared screen (the desks' common password, taken off
+        // 7 Dec) signs nobody in any more.
+        sql`${session.desk} is null`,
+        sql`coalesce(${viewer.passwordPending}, ${person.passwordPending}) = false`,
         sql`coalesce(${viewer.active}, true)`,
-        // A desk's screen stays a desk's: its seat's holder still works at that desk.
-        sql`(${session.desk} is null or ${person.role} = ${session.desk})`,
       ),
     )
     .limit(1);
@@ -190,30 +186,6 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       .where(eq(session.id, row.sessionId));
   else if (!row.viewerId && Date.now() - row.lastSeenAt.getTime() > MINUTE)
     await db.update(session).set({ lastSeenAt: new Date() }).where(eq(session.id, row.sessionId));
-
-  // A desk's shared screen is the desk's, nobody's own (Aryan, 18-19 Nov): its name, not the name of
-  // the seat it was opened on; no picture, no own password or two-step to manage.
-  const desk = row.desk === "management" || row.desk === "finance" || row.desk === "dispatch" ? row.desk : null;
-  if (desk)
-    return {
-      id: row.id,
-      name: `${DESK_SCREEN_WORDS[desk]} desk`,
-      email: null,
-      title: null,
-      role: row.role,
-      roleLabel: ROLE_LABEL[row.role],
-      business: row.businessCode ?? null,
-      works: null,
-      divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),
-      workspace: row.workspace ?? desk,
-      photo: null,
-      mustChangePassword: false,
-      channel: null,
-      area: null,
-      reportsTo: null,
-      viewedBy: null,
-      deskScreen: desk,
-    };
 
   return {
     id: row.id,
@@ -242,6 +214,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     viewedBy: row.viewerId ? { id: row.viewerId, name: row.viewerName ?? "", role: row.viewerRole ?? "" } : null,
     acting: actingOf(row),
     sessionId: row.sessionId,
+    centralSessionId: row.centralSessionId ?? null,
   };
 }
 

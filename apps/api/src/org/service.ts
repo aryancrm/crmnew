@@ -657,12 +657,23 @@ function checkLeadWork(module: Role, lead: boolean): void {
     throw new Refusal(400, "invalid", "The seat that leads a team works as its team lead (or its head).", "module");
 }
 
+/** A seat's work must be a role in use: one the Admin retired (in the recycle bin) can't be picked. */
+async function assertRoleInUse(tx: Runner, module: string) {
+  const [role] = await rows<{ label: string; retired: boolean }>(
+    tx,
+    sql`select label, retired_at is not null as retired from authz.role where code = ${module}`,
+  );
+  if (role?.retired)
+    throw new Refusal(400, "invalid", `${role.label} work is turned off (Admin > Recycle bin). Ask the Admin to restore it, or pick other work.`, "module");
+}
+
 export async function makeSeat(tx: Runner, input: OrgSeatInput): Promise<number> {
   const unit = await unitRow(tx, input.unitId);
   const title = input.title.trim();
   if (!title) throw new Refusal(400, "invalid", "Name the job (its title).", "title");
   if (!isRole(input.module))
     throw new Refusal(400, "invalid", "Pick the work this seat does.", "module");
+  await assertRoleInUse(tx, input.module);
   checkLeadWork(input.module, Boolean(input.lead));
   if (input.lead) {
     const [lead] = await rows<{ title: string }>(
@@ -848,6 +859,7 @@ export async function updateSeat(
     const module = input.module ?? seat.module;
     if (!isRole(module))
       throw new Refusal(400, "invalid", "Pick the work this seat does.", "module");
+    if (module !== seat.module) await assertRoleInUse(tx, module);
     const lead = input.lead ?? seat.lead;
     // A filled seat doesn't become the CEO's or an Admin's, nor stop being one (PLAN 35).
     if (seat.holderId && module !== seat.module && (isTop(module) || isTop(seat.module)))

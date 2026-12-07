@@ -3,6 +3,10 @@
   "private": true,
   "packageManager": "pnpm@12.14.0",
   "scripts": {
+    "all": "node scripts/dev-all.mjs",
+    "practice": "node scripts/dev-all.mjs --fill",
+    "live-copy": "node scripts/live-copy.mjs",
+    "practice:live": "node scripts/dev-all.mjs --fill --env apps/api/.env.live-copy",
     "dev:api": "pnpm --filter @2mg/api dev",
     "dev:web": "pnpm --filter @2mg/web dev",
     "dev:demo-api": "pnpm --filter @2mg/api demo",

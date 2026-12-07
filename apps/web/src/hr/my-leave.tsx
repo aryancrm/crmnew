@@ -39,9 +39,8 @@ import { FixDialog, FixLineRow } from "./corrections";
 import { MySignatureCard } from "./signature";
 import { EmptyState } from "../no-results";
 
-/** A button in the look of an unpicked tab (ui.tsx Tabs). */
-const TAB_BUTTON =
-  "flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap text-slate-500 transition-colors hover:text-slate-800";
+/** A second action beside the blue one: outlined, on white. */
+const OUTLINED = "border border-slate-200 bg-white";
 
 export const LEAVE_STATUS: Record<LeaveLine["status"], { word: string; tone: string }> = {
   asked: { word: "Waiting", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
@@ -165,22 +164,18 @@ export function MyLeavePage() {
         title="My leave & forms"
         sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
         actions={
-          // In the look of our tabs (Aryan, 28 Nov): a soft grey track; Ask for leave, the usual one,
-          // is the raised white chip.
-          <div className="flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
-            <button type="button" onClick={() => setFixing(true)} className={TAB_BUTTON}>
-              <Clock size={15} /> Ask to fix a day
-            </button>
-            <button type="button" onClick={() => setFiling(true)} className={TAB_BUTTON}>
-              <BriefcaseBusiness size={15} /> File a form
-            </button>
-            <button
-              type="button"
-              onClick={() => setAsking(true)}
-              className={`${TAB_BUTTON} bg-white !text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]`}
-            >
-              <CalendarPlus size={15} /> Ask for leave
-            </button>
+          // Actions, not tabs (5 Dec: a tab changes the page, a button does something): the usual
+          // one, Ask for leave, is the blue button; the other two sit beside it, outlined.
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => setFixing(true)} className={OUTLINED}>
+              <Clock size={15} aria-hidden="true" /> Ask to fix a day
+            </Button>
+            <Button onClick={() => setFiling(true)} className={OUTLINED}>
+              <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
+            </Button>
+            <Button variant="primary" onClick={() => setAsking(true)}>
+              <CalendarPlus size={15} aria-hidden="true" /> Ask for leave
+            </Button>
           </div>
         }
       />

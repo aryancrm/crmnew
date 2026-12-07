@@ -2,7 +2,7 @@
 // login ID (the password is typed, as anywhere). It opens nobody: the no-password opening Aryan asked
 // for on 27 Nov is gone (1 Dec: "this button is for autofill, not auto login... remove it
 // completely"). server.ts turns the list on only when every one of these holds: no DATABASE_URL (the
-// local PGlite copy), the web app at http://localhost, NODE_ENV not production, and LOCAL_OPEN not
+// local PGlite copy) or one on this computer, the web app at http://localhost, NODE_ENV not production, and LOCAL_OPEN not
 // "off". Each call is also refused unless it came to localhost.
 
 import { sql } from "drizzle-orm";
@@ -12,9 +12,18 @@ import { type Env, Refusal } from "../http";
 
 const THIS_COMPUTER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
+const onThisComputerDb = (url: string): boolean => {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
 /** The guards server.ts checks before turning it on. */
 export const localOpenAllowed = (env: NodeJS.ProcessEnv, webUrl: string): boolean =>
-  !env.DATABASE_URL &&
+  // The local PGlite copy, or a Postgres on this computer (the practice copy, 4 Dec 2026).
+  (!env.DATABASE_URL || onThisComputerDb(env.DATABASE_URL)) &&
   env.NODE_ENV !== "production" &&
   env.LOCAL_OPEN !== "off" &&
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(webUrl);

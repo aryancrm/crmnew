@@ -1,13 +1,9 @@
-// Where an app's frame sends a browser that isn't signed in (Aryan, 27 Nov: "signing out of
-// Management should leave that app, not the company"): a browser inside its company goes back to
-// the company's systems (/signin); any other to the home page, as before.
+// Where an app's page sends a browser that isn't signed in (5 Dec 2026): the one sign-in, which
+// opens the page asked for once signed in. The root itself is the home page (shell.tsx).
 
 import { Navigate, useLocation } from "react-router-dom";
-import { useInsideCompany } from "../companies";
 
 export function SignedOut() {
   const location = useLocation();
-  const inside = useInsideCompany();
-  if (inside === undefined) return null;
-  return <Navigate to={inside ? "/signin" : "/login"} replace state={{ from: location.pathname + location.search }} />;
+  return <Navigate to="/signin" replace state={{ from: location.pathname + location.search }} />;
 }

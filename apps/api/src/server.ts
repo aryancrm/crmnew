@@ -4,6 +4,8 @@
 // listed in one more, and each request answered on its company's (companies/). Without it, one
 // company as before: the server's own database, answering everything.
 
+import { useControl } from "./iam/auth-source";
+import { syncTick } from "./iam/sync";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
@@ -44,6 +46,8 @@ if (process.env.COMPANIES !== "on") {
 } else {
   const places = mainUrl ? postgresPlaces(mainUrl) : folderPlaces(mainDir);
   const control = await places.control();
+  // The central sign-in reads the control database (phase E); every company stays legacy until switched.
+  useControl(control);
   // Read by each company's channel jobs once the list is made: a paused company's pages wait.
   let paused = (_orgId: string): boolean => false;
   const list = await openCompanies({
@@ -71,7 +75,11 @@ if (process.env.COMPANIES !== "on") {
   setInterval(() => {
     for (const one of list.all())
       if (!one.row.pausedAt)
-        asCompany(one.ref, () => companyTick(one.db, { home: one.ref.home, embedded, label: one.ref.code }));
+        asCompany(one.ref, async () => {
+          await companyTick(one.db, { home: one.ref.home, embedded, label: one.ref.code });
+          // The central accounts kept equal to the company's records (phase E, iam/sync.ts).
+          await syncTick(control, one.ref.orgId, one.db);
+        });
   }, QUARTER_HOUR).unref();
   const panel = controlRoutes(control, list, { secure });
   await panel.announceSetup();

@@ -98,7 +98,7 @@ describe("several companies on one server", () => {
     expect(pieces).toBeGreaterThan(0);
 
     const made = await list.add(
-      { name: "GetMeds Philippines Inc.", code: "gm", loginId: "Admin@GetMeds.test", copyStockFrom: list.home().ref.orgId },
+      { name: "GetMeds Philippines Inc.", code: "gm", loginId: "Admin@GetMeds.test", domain: "GetMeds.test", copyStockFrom: list.home().ref.orgId },
       null,
     );
     gm = made.company;
@@ -256,10 +256,13 @@ describe("several companies on one server", () => {
     expect((await login("helen@2mg.test", PASSWORD)).status).toBe(200);
   });
 
-  it("checks a new company's name, code and domain", async () => {
+  it("checks a new company's name, code, login ID and its own domain (optional, 4 Dec)", async () => {
     const base = { name: "Another", code: "AN", loginId: "info@another.test" };
-    await expect(list.add({ ...base, loginId: "info@getmeds.test" }, null)).rejects.toMatchObject({ field: "loginId" });
-    await expect(list.add({ ...base, loginId: "someone@gmail.com" }, null)).rejects.toMatchObject({ field: "loginId" });
+    // One email signs in to one company; a domain is one company's, and never a free mail service's.
+    await expect(list.add({ ...base, loginId: "admin@getmeds.test" }, null)).rejects.toMatchObject({ field: "loginId" });
+    await expect(list.add({ ...base, domain: "getmeds.test" }, null)).rejects.toMatchObject({ field: "domain" });
+    await expect(list.add({ ...base, domain: "gmail.com" }, null)).rejects.toMatchObject({ field: "domain" });
+    await expect(list.add({ ...base, domain: "not a domain" }, null)).rejects.toMatchObject({ field: "domain" });
     await expect(list.add({ ...base, code: "2MG" }, null)).rejects.toMatchObject({ field: "code" });
     await expect(list.add({ ...base, code: "A" }, null)).rejects.toMatchObject({ field: "code" });
     await expect(list.add({ ...base, loginId: "not an email" }, null)).rejects.toMatchObject({ field: "loginId" });
@@ -303,9 +306,9 @@ describe("the control panel", () => {
     // Made and signed in at once.
     const done = await send("/api/control/setup", { body: { key: setupKey, loginId: "1001", name: "Aryan", password: PANEL_PASSWORD } });
     expect(done.status).toBe(200);
-    expect(await done.clone().json()).toEqual({ me: { loginId: "1001", name: "Aryan" } });
+    expect(await done.clone().json()).toEqual({ me: { loginId: "1001", name: "Aryan", role: "super_admin", mustChange: false } });
     panelCookie = jar("", done);
-    expect(await (await send("/api/control/me", { cookie: panelCookie })).json()).toEqual({ me: { loginId: "1001", name: "Aryan" }, setup: false });
+    expect(await (await send("/api/control/me", { cookie: panelCookie })).json()).toEqual({ me: { loginId: "1001", name: "Aryan", role: "super_admin", mustChange: false }, setup: false });
     expect(await codeOf(await send("/api/control/setup", { body: { key: setupKey, loginId: "1002", name: "X", password: PANEL_PASSWORD } }))).toBe("done");
     // A company's session isn't a panel session.
     expect((await send("/api/control/companies", { cookie: jar("", await login("naresh@2mg.test", PASSWORD)) })).status).toBe(401);
@@ -319,6 +322,18 @@ describe("the control panel", () => {
     expect((await send("/api/control/companies", { cookie: jar("", signed) })).status).toBe(200);
   });
 
+  it("the company sign-in page takes a control panel login too, only with its right password", async () => {
+    const wrong = await login("1001", "wrong-password-1");
+    expect(wrong.status).toBe(401);
+    expect(await codeOf(wrong)).toBe("wrong_login");
+    const signed = await login("1001", PANEL_PASSWORD);
+    expect(signed.status).toBe(200);
+    expect(await signed.clone().json()).toEqual({ panel: true });
+    expect((await send("/api/control/companies", { cookie: jar("", signed) })).status).toBe(200);
+    // A company person's sign-in is the company's, as before.
+    expect(((await (await login("naresh@2mg.test", PASSWORD)).json()) as { me?: { role: string } }).me?.role).toBe("ceo");
+  });
+
   it("lists and adds companies, and gives a company's Admin a new one-time password", async () => {
     expect((await send("/api/control/companies")).status).toBe(401);
     const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as {
@@ -329,12 +344,24 @@ describe("the control panel", () => {
 
     const added = await send("/api/control/companies", {
       cookie: panelCookie,
-      body: { name: "Third Pharma Inc.", code: "tp", loginId: "boss@third.test" },
+      // No domain of its own (4 Dec): its login ID is a Gmail, and its short logins end in its Org ID.
+      body: { name: "Third Pharma Inc.", code: "tp", loginId: "third.pharma@gmail.com" },
     });
     expect(added.status, await added.clone().text()).toBe(200);
     const third = (await added.json()) as { orgId: string; loginId: string; password: string };
-    expect(third.loginId).toBe("boss@third.test");
-    expect((await login("boss@third.test", third.password)).status).toBe(200);
+    expect(third.loginId).toBe("third.pharma@gmail.com");
+    expect((await login("third.pharma@gmail.com", third.password)).status).toBe(200);
+    const thirdOne = list.byOrgId(third.orgId);
+    expect(thirdOne?.ref.loginDomain).toBe(third.orgId);
+    expect(thirdOne?.row.loginDomain).toBeNull();
+    // The domain is set and taken away on its own; the login ID stays as it was.
+    const withDomain = await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: "thirdpharma.test" } });
+    expect(withDomain.status, await withDomain.clone().text()).toBe(200);
+    expect(list.byOrgId(third.orgId)?.ref.loginDomain).toBe("thirdpharma.test");
+    expect(await codeOf(await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: "yahoo.com" } }))).toBe("invalid");
+    expect((await send(`/api/control/companies/${third.orgId}`, { method: "PATCH", cookie: panelCookie, body: { domain: null } })).status).toBe(200);
+    expect(list.byOrgId(third.orgId)?.ref.loginDomain).toBe(third.orgId);
+    expect((await login("third.pharma@gmail.com", third.password)).status).toBe(200);
 
     const given = await send(`/api/control/companies/${gm.ref.orgId}/admin-password`, { cookie: panelCookie, body: {} });
     const fresh = (await given.json()) as { loginId: string; password: string };
@@ -359,6 +386,78 @@ describe("the control panel", () => {
     expect(list.home().ref.loginDomain).toBe("2mg.test");
     const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as { companies: { code: string; loginId: string }[] };
     expect(listed.companies.find((one) => one.code === "2MG")?.loginId).toBe("info@2mg.test");
+  });
+
+  it("has more logins, each a Super Admin or Platform Support, managed by a Super Admin (4 Dec)", async () => {
+    // A Super Admin adds a Platform Support login; it gets a one-time password, shown once.
+    expect(await codeOf(await send("/api/control/team", { cookie: panelCookie, body: { name: "Mia", loginId: "1001", role: "support" } }))).toBe("taken");
+    const added = await send("/api/control/team", { cookie: panelCookie, body: { name: "Mia", loginId: "mia", role: "support" } });
+    expect(added.status).toBe(200);
+    const { id: miaId, password: miaOneTime } = (await added.json()) as { id: number; password: string };
+
+    // Mia signs in, and must choose her own password before anything opens.
+    const first = await send("/api/control/login", { body: { loginId: "mia", password: miaOneTime } });
+    expect(await first.clone().json()).toMatchObject({ me: { role: "support", mustChange: true } });
+    let mia = jar("", first);
+    expect(await codeOf(await send("/api/control/companies", { cookie: mia }))).toBe("must_change_password");
+    expect(await codeOf(await send("/api/control/password", { cookie: mia, body: { current: "nope", password: "mias-own-password" } }))).toBe("wrong_password");
+    expect((await send("/api/control/password", { cookie: mia, body: { current: miaOneTime, password: "mias-own-password" } })).status).toBe(200);
+
+    // Support sees the companies and the activity and resets a company's admin password; nothing else.
+    expect((await send("/api/control/companies", { cookie: mia })).status).toBe(200);
+    expect((await send("/api/control/events", { cookie: mia })).status).toBe(200);
+    expect((await send(`/api/control/companies/${gm.ref.orgId}/admin-password`, { cookie: mia, body: {} })).status).toBe(200);
+    gmPassword = ((await (await send(`/api/control/companies/${gm.ref.orgId}/admin-password`, { cookie: panelCookie, body: {} })).json()) as { password: string }).password;
+    for (const [path, method, body] of [
+      ["/api/control/companies", "POST", { name: "X Inc.", code: "XX", loginId: "info@x.test" }],
+      [`/api/control/companies/${gm.ref.orgId}`, "PATCH", { name: "Renamed" }],
+      [`/api/control/companies/${gm.ref.orgId}/pause`, "POST", { reason: "" }],
+      ["/api/control/team", "GET", undefined],
+      ["/api/control/team", "POST", { name: "Z", loginId: "zed", role: "super_admin" }],
+      [`/api/control/team/${miaId}`, "PATCH", { role: "super_admin" }],
+    ] as const)
+      expect(await codeOf(await send(path, { method, cookie: mia, body }))).toBe("forbidden");
+
+    // The Super Admin sees the logins, and can't take away their own role or switch themselves off.
+    const team = (await (await send("/api/control/team", { cookie: panelCookie })).json()) as { team: { id: number; loginId: string; role: string }[] };
+    expect(team.team.map((one) => [one.loginId, one.role])).toEqual([["1001", "super_admin"], ["mia", "support"]]);
+    const aryanId = team.team.find((one) => one.loginId === "1001")?.id;
+    expect(await codeOf(await send(`/api/control/team/${aryanId}`, { method: "PATCH", cookie: panelCookie, body: { role: "support" } }))).toBe("self");
+    expect(await codeOf(await send(`/api/control/team/${aryanId}/deactivate`, { cookie: panelCookie, body: {} }))).toBe("self");
+
+    // A new one-time password signs Mia out everywhere; switched off, she can't sign in; back on, a new one.
+    const reset = (await (await send(`/api/control/team/${miaId}/password`, { cookie: panelCookie, body: {} })).json()) as { password: string };
+    expect((await send("/api/control/events", { cookie: mia })).status).toBe(401);
+    expect((await send("/api/control/login", { body: { loginId: "mia", password: "mias-own-password" } })).status).toBe(401);
+    mia = jar("", await send("/api/control/login", { body: { loginId: "mia", password: reset.password } }));
+    expect((await send(`/api/control/team/${miaId}/deactivate`, { cookie: panelCookie, body: {} })).status).toBe(200);
+    expect(await (await send("/api/control/me", { cookie: mia })).json()).toMatchObject({ me: null });
+    expect((await send("/api/control/login", { body: { loginId: "mia", password: reset.password } })).status).toBe(401);
+    const back = (await (await send(`/api/control/team/${miaId}/reactivate`, { cookie: panelCookie, body: {} })).json()) as { password: string };
+    expect((await send("/api/control/login", { body: { loginId: "mia", password: back.password } })).status).toBe(200);
+
+    // Her role can be changed both ways, and she can be switched off again.
+    expect((await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { role: "super_admin" } })).status).toBe(200);
+    expect((await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { role: "support" } })).status).toBe(200);
+    expect((await send(`/api/control/team/${miaId}/deactivate`, { cookie: panelCookie, body: {} })).status).toBe(200);
+
+    // Login IDs change: a Super Admin changes anyone's (not to one in use), one's own needs the password.
+    expect(await codeOf(await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "1001" } }))).toBe("taken");
+    expect((await send(`/api/control/team/${miaId}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "mia.santos" } })).status).toBe(200);
+    expect(await codeOf(await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "aryan", current: "wrong-one" } }))).toBe("wrong_password");
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "aryan", current: PANEL_PASSWORD } })).status).toBe(200);
+    expect(await (await send("/api/control/me", { cookie: panelCookie })).json()).toMatchObject({ me: { loginId: "aryan" } });
+    expect((await send("/api/control/login", { body: { loginId: "aryan", password: PANEL_PASSWORD } })).status).toBe(200);
+    // An email works as a login ID too (4 Dec), typed in any case; spaces don't.
+    expect(await codeOf(await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "ai 4", current: PANEL_PASSWORD } }))).toBe("invalid");
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "AI4@GetMeds.ph", current: PANEL_PASSWORD } })).status).toBe(200);
+    expect((await send("/api/control/login", { body: { loginId: "ai4@getmeds.ph", password: PANEL_PASSWORD } })).status).toBe(200);
+    expect((await send("/api/control/login-id", { cookie: panelCookie, body: { loginId: "1001", current: PANEL_PASSWORD } })).status).toBe(200);
+
+    const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
+    expect(events.events.map((one) => one.what)).toEqual(
+      expect.arrayContaining(["team_added", "login_id_changed", "password_changed", "team_password", "team_deactivated", "team_reactivated", "team_changed"]),
+    );
   });
 
   it("locks a panel login after five wrong tries", async () => {

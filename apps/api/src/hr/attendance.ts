@@ -95,9 +95,9 @@ export async function workCalendar(
 
 /**
  * Notes that a person is working now (called with every signed-in request, at most every two
- * minutes a person, never while someone looks as them). Their first activity on a working day,
- * from three hours before it opens until it closes, starts their day; later activity moves
- * their "last seen", which ends a day nobody ended.
+ * minutes a person, never while someone looks as them): it moves their "last seen", which ends a
+ * day nobody ended. Activity alone no longer starts a day (5 Dec 2026): signing in does
+ * (startOnSignIn), or Start my day; a session still open on a new day asks for Start my day first.
  */
 export async function markSeen(db: Database, me: Me): Promise<void> {
   if (me.viewedBy) return;
@@ -106,13 +106,20 @@ export async function markSeen(db: Database, me: Me): Promise<void> {
   const now = Date.now();
   if ((seenAt.get(companyKey(String(me.id))) ?? 0) > now - SEEN_EVERY_MS) return;
   seenAt.set(companyKey(String(me.id)), now);
-  const today = todayManila();
-  const moved = await rows<{ id: number }>(
-    db,
-    sql`update attendance set last_seen = now() where person_id = ${me.id} and day = ${today}::date
-      returning id::int as id`,
+  await db.execute(
+    sql`update attendance set last_seen = now() where person_id = ${me.id} and day = ${todayManila()}::date`,
   );
-  if (moved.length) return;
+}
+
+/**
+ * Signing in starts the day (5 Dec 2026: "they don't need to press the button, they just need to
+ * log in"): on a working day of their schedule, from three hours before it opens until it closes,
+ * and not on their holiday. Another time (a late-night look, a rest day), nothing starts: the app
+ * offers Start my day instead.
+ */
+export async function startOnSignIn(db: Database, me: Me): Promise<void> {
+  if (me.viewedBy || me.role === "ceo") return;
+  const today = todayManila();
   // Their own holiday (a local one of their town too) isn't a working day: nothing starts by itself.
   if ((await holidayNamesOf(db, me.id, today, today)).has(today)) return;
   await db.execute(
@@ -126,6 +133,7 @@ export async function markSeen(db: Database, me: Me): Promise<void> {
         and (now() at time zone 'Asia/Manila')::time between w.starts - interval '3 hours' and w.ends
       on conflict (person_id, day) do update set last_seen = excluded.last_seen`,
   );
+  seenAt.set(companyKey(String(me.id)), Date.now());
 }
 
 /** For the tests: forget when each person was last noted, so the next request notes them again. */

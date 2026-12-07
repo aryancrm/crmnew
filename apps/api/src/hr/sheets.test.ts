@@ -111,6 +111,42 @@ describe("HR's sheets", () => {
     expect(trail?.what).toMatch(/Department/);
   });
 
+  it("a row nobody has adds a new employee into the empty seat of their position, with a login to hand over", async () => {
+    await rows(
+      db,
+      sql`insert into seat (unit_id, title, module, sort)
+        values ((select id from org_unit where name = 'NCR 1'), 'MedRep', 'medrep', 7)`,
+    );
+    const csv = [
+      "Name,Email,Position,Team,Hire date,Employee No,Birthday",
+      "Nina Cruz,nina.cruz@yahoo.com,MedRep,NCR 1,2019-02-01,E-3001,1992-07-08",
+      "Owen Lim,owen.lim@gmail.com,Astronaut,,2024-01-01,,",
+      ",paolo@gmail.com,MedRep,NCR 1,,,",
+    ].join("\n");
+    const tried = await run("people", "people.csv", csv, false);
+    expect(tried.rows.map((one) => one.status)).toEqual(["new", "problem", "not_found"]);
+    expect(tried.rows[0]?.login).toBeUndefined();
+    expect(tried.rows[1]?.problem).toMatch(/No empty "Astronaut" seat/);
+    expect(tried.rows[2]?.problem).toMatch(/needs: Name, Hire date/);
+    expect((await rows(db, sql`select 1 from person where email = 'nina.cruz@yahoo.com'`)).length).toBe(0);
+
+    const saved = await run("people", "people.csv", csv, true);
+    const nina = saved.rows[0];
+    expect(nina?.status).toBe("new");
+    expect(nina?.login?.email).toBe("nina.cruz@yahoo.com");
+    expect(nina?.login?.password).toMatch(/^\S{12}$/);
+    const [record] = await rows<{ code: string; hire: string; birth: string; role: string; must: boolean }>(
+      db,
+      sql`select e.employee_code as code, to_char(e.hire_date, 'YYYY-MM-DD') as hire, to_char(e.birth_date, 'YYYY-MM-DD') as birth,
+          p.role, p.must_change_password as must
+        from person p join employee e on e.person_id = p.id where p.email = 'nina.cruz@yahoo.com'`,
+    );
+    expect(record).toEqual({ code: "E-3001", hire: "2019-02-01", birth: "1992-07-08", role: "medrep", must: true });
+    // Imported again: she is there now, nothing to change.
+    const again = await run("people", "people.csv", csv, false);
+    expect(again.rows[0]?.status).toBe("same");
+  });
+
   it("the exported masterlist comes back with nothing to change", async () => {
     const bytes = new Uint8Array(await (await get("helen", "/api/hr/export/people.xlsx")).arrayBuffer());
     const back = await run("people", "people.xlsx", bytes, false);

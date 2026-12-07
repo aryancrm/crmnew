@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { DETAILS } from "../portal/about";
 import { heroLogo } from "../portal/hero-logos";
 import { TILE_GLOW } from "../portal/tiles";
-import { SOON_SYSTEMS, type Workspace, WORKSPACES } from "../workspaces";
+import { SOON_SYSTEMS, signInPath, type Workspace, WORKSPACES } from "../workspaces";
 import { Icon, useInView } from "./HomePage.jsx";
 import { WorkspaceDemo } from "./workspace-demos";
 
@@ -235,7 +235,7 @@ export function ProductShowcase() {
               ))}
             </ul>
             <div className="showcase__footer">
-              <Link className="btn btn--primary showcase__cta" to={`/login/${entry.key}`}>
+              <Link className="btn btn--primary showcase__cta" to={signInPath(entry.key)}>
                 Sign in to {entry.name}
                 <Icon name="arrowRight" size={17} />
               </Link>

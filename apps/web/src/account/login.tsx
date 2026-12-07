@@ -6,22 +6,20 @@ import "@fontsource-variable/inter";
 import type { Me, SignInAnswer } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Eye, EyeOff, LoaderCircle } from "lucide-react";
-import { type FormEvent, lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
-import { DESK_KEYS, DeskOrOwn } from "./desk-sign-in";
+import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
+import { startOf } from "../menus";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
 import { DepartmentCollage } from "../portal/department-collage";
 import { DepartmentMark } from "../portal/department-side";
 import { rememberWorkspace, type Workspace, WORKSPACES, workspaceOf } from "../workspaces";
 
-// The exported home page's sections, under the current page for now (local only, before the redesign).
-const HomeExport = lazy(() => import("../home-export"));
-const HomeTop = lazy(() => import("../home-export").then((module) => ({ default: module.HomeTop })));
 
 /** The sign-in: the departments, then the one picked (Aryan, 21 Nov: no other way in; the old
  *  "Log in with ID and password" page is gone, so every session is opened for a department). */
@@ -60,7 +58,17 @@ function Launcher() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: on the department changing only
   }, [picked?.key]);
 
-  if (me.data && !adding) return <Navigate to={landing(me.data.role, picked, returnTo(me.data.id, from))} replace />;
+  // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
+  if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
+  if (me.data && !adding) {
+    const back = returnTo(me.data.id, from);
+    return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
+  }
+  // One sign-in for people (4 Dec 2026): a department's page opens /signin, an old link or bookmark
+  // too (the desks' common password, the last one kept, was taken off on 7 Dec). Adding another
+  // account keeps the page it was opened on.
+  if (picked && !adding)
+    return <Navigate to="/signin" state={location.state} replace />;
   // An old link, an unknown department or other capitals: the one right address, without a step back to the wrong one.
   if (location.pathname !== address || params.has("dept"))
     return <Navigate to={{ pathname: address, search, hash: location.hash }} state={location.state} replace />;
@@ -136,32 +144,19 @@ function Launcher() {
                       adding={adding}
                     />
                   );
-                  // Management, Finance and Dispatch: the desks' common password first, when the
-                  // company's Admin has set one (desk-sign-in.tsx).
-                  return DESK_KEYS.includes(picked.key) && !adding ? <DeskOrOwn workspace={picked} own={own} /> : own;
+                  return own;
                 })()}
               </div>
             </div>
           </section>
         </div>
-      ) : (
-        <>
-          {/* The first screen is the home page's navbar and hero (home-export, Aryan 23 Nov). */}
-          <Suspense fallback={<div className="min-h-dvh bg-white" />}>
-            <HomeTop />
-          </Suspense>
-
-          <Suspense fallback={null}>
-            <HomeExport />
-          </Suspense>
-        </>
-      )}
+      ) : null}
     </main>
   );
 }
 
-/** The sign-in's address: the launcher, or one department's page. */
-const loginPath = (key?: string | null) => (key ? `/login/${key}` : "/login");
+/** A desk's sign-in page, or the home page (the root since 5 Dec 2026). */
+const loginPath = (key?: string | null) => (key ? `/login/${key}` : "/");
 
 /** The logo, on the portal and on a department's page, goes home (Jakob); 44px to press (Fitts). */
 const HOME_LINK =
@@ -208,21 +203,30 @@ export function SignIn({
     "h-11 w-full rounded-full border border-[#d5d9e1] bg-white px-5 text-[14px] text-[#1f2733] shadow-none outline-none transition-[border-color,outline-color] placeholder:text-[#6b7380] hover:border-[#b9bfcb] focus:border-[#f36b21] focus:outline-solid! focus:outline-2! focus:outline-offset-2! focus:outline-[#f36b21]! disabled:bg-[#f6f7f9] aria-[invalid=true]:border-rose-500 aria-[invalid=true]:focus:outline-rose-500!";
   const label = "text-[12.5px] font-semibold text-[#1f2733]";
 
-  /** Signed in: the person's own landing, as always. */
+  // Signed in, with a working day to start (5 Dec 2026): the ring plays, then the landing.
+  const [welcome, setWelcome] = useState<{ me: Me; go: () => void } | null>(null);
   const signedInAs = (signedIn: Me) => {
+    const go = () => openLanding(signedIn);
+    if (keepsDay(signedIn)) setWelcome({ me: signedIn, go });
+    else go();
+  };
+
+  /** Signed in: the person's own landing, as always. */
+  const openLanding = (signedIn: Me) => {
     // An account added: the whole app opens afresh as it, nothing of the other account's left on screen.
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(landing(signedIn.role, workspace, "/"));
+      window.location.assign(landing(signedIn.role, workspace, startOf(signedIn)));
       return;
     }
     const back = returnTo(signedIn.id, from);
     markActive();
     queries.setQueryData(ME, signedIn);
     rememberWorkspace(workspaceOf(signedIn).key);
-    // The company's sign-in: the apps this login may open come next, unless a page was waiting.
-    navigate(picked ? landing(signedIn.role, picked, back) : back === "/" ? "/signin" : back, { replace: true });
+    // Their portal (4 Dec 2026), unless a page was waiting for them.
+    const to = back === "/" ? startOf(signedIn) : back;
+    navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };
   async function submit(event: FormEvent) {
@@ -230,9 +234,14 @@ export function SignIn({
     setBusy(true);
     setProblem(null);
     try {
-      const answer = await api<SignInAnswer>("/api/auth/login", {
+      const answer = await api<SignInAnswer | { panel: true }>("/api/auth/login", {
         body: { email, password, ...(picked ? { workspace: picked.key } : {}), ...(adding ? { add: true } : {}) },
       });
+      // A platform team login (the control panel's, 4 Dec 2026): signed in there, opened there.
+      if ("panel" in answer) {
+        window.location.assign("/control");
+        return;
+      }
       if (answer.twoStep) {
         // The password has done its part: it isn't kept on the screen.
         setPassword("");
@@ -249,6 +258,9 @@ export function SignIn({
   // Each error sits under the field it is about (proximity); one about neither, under the password.
   const idError = problem?.field === "email" ? problem.message : null;
   const passwordError = problem && !idError ? problem.message : null;
+
+  if (welcome)
+    return <StartingDay busyText="Signing you in…" work={() => dayAfterSignIn(welcome.me)} onDone={welcome.go} />;
 
   if (ticket)
     return (
@@ -276,6 +288,22 @@ export function SignIn({
           {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
+        {/* On the company sign-in (/signin, adding an account too) there is no top bar: it sits beside the heading. */}
+        {import.meta.hot && !picked && (
+          <span className="relative ml-auto flex shrink-0">
+            <DevUserPicker
+              workspace={null}
+              current={email}
+              onPick={(id, secret) => {
+                setEmail(id);
+                setPassword(secret);
+                setShown(false);
+                setProblem(null);
+                submitButton.current?.focus();
+              }}
+            />
+          </span>
+        )}
         {import.meta.hot &&
           picked &&
           pickerSlot &&

@@ -1,0 +1,42 @@
+-- =====================================================================================================
+-- 10-PROPOSED-MIGRATIONS.sql: SUPERSEDED (execution review, 2 Dec 2026)
+--
+-- The first draft that stood here has been reviewed, corrected and split. The single source of truth
+-- is now:
+--   execution/03-CENTRAL-IAM.sql   bishnoi_control: schema iam            (was PART A)
+--   execution/04-TENANT-AUTHZ.sql  each company DB: schema authz + grants  (was PARTS B and C)
+-- with preflights (01, 02), the identity-mapping dry run (05), validation (06), rollbacks (07, 08) and
+-- test results (09). How to run them: execution/00-EXECUTION-GUIDE.md.
+--
+-- Corrections made in review (each found by reading the legacy code or by the tests in 09):
+--
+--  1  Login precedence. The draft's trigger refused an e-mail "x@d" while a seat alias "x" was live in
+--     company(d). The legacy backend instead lets both exist: the seat holder (in force today, active)
+--     wins, and the e-mail is used when no seat matches (org/service.ts:129-151, app.ts:481-490).
+--     Refusing would change who signs in once a seat falls vacant (seen in test data: seat hos9, whose
+--     holder is inactive, so its e-mail owner signs in today). Now the kinds coexist,
+--     iam.login_alias_shadowed lists the pairs, and the dry run proves parity for every login string.
+--  2  Migrated accounts are 'staged' (new status), never 'active'. A trigger refuses any iam.session
+--     for an account or membership that is not active (task: do not activate automatically).
+--  3  Inactive people: membership 'suspended' (reversible), not 'ended'.
+--  4  Removed the trigger on public.company. Control-panel writes stay exactly as they were. A company
+--     without an auth-state row counts as 'legacy'.
+--  5  Removed the two new columns on public.session. No change to schema public at all in this phase;
+--     they move to the cut-over phase.
+--  6  Grants backfill covers every person (active or not), not only active ones. Permissions are copied
+--     exactly; an in-transaction check refuses to commit if anyone is missing their grant.
+--  7  Alias shape checks loosened to what legacy actually accepts (any stored e-mail; a seat login
+--     without "@" or spaces). The strict regex would have dropped real logins.
+--  8  Separate files per database, run by psql with: a session advisory lock (one runner at a time),
+--     an append-only ledger (v2_migration.ledger) with the file's sha256 (a re-run of the same file is a
+--     no-op; a changed file is refused), all DDL in one transaction, lock_timeout 5 s, a database-
+--     identity guard (control vs company), and a schema guard (never builds over a foreign iam/authz).
+--  9  The experimental company-local schema "iam" is never referenced; the validation proves its
+--     structure and data fingerprint are unchanged.
+-- 10  New conflict kinds: email_not_normalised, seat_multiple_holders.
+-- 11  Two defects of the draft fixed earlier: a breakpoint marker inside a comment, and the event-kind
+--     pattern that rejected "sign_in.*".
+-- =====================================================================================================
+do $$ begin
+  raise exception '10-PROPOSED-MIGRATIONS.sql is superseded: use docs/architecture-v2/execution/ (00-EXECUTION-GUIDE.md)';
+end $$;

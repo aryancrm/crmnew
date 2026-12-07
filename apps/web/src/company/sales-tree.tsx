@@ -307,7 +307,7 @@ export function SalesTreePage({
               value={find}
               onChange={(event) => setFind(event.target.value)}
               placeholder="Find a person, HQ, team"
-              className="h-10 w-60 rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm focus:border-emerald-500 focus:outline-none"
+              className="h-9 w-60 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-[13px] focus:border-brand focus:outline-none"
             />
           </label>
           {canChange && (
@@ -358,7 +358,7 @@ export function SalesTreePage({
               to={`/company/sales${look === "chart" ? "?look=chart" : ""}`}
               title="Open on the whole screen"
               aria-label="Open on the whole screen"
-              className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              className="grid size-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             >
               <Maximize className="size-4" />
             </Link>
@@ -372,7 +372,7 @@ export function SalesTreePage({
                   if (document.fullscreenElement) void document.exitFullscreen();
                   else void document.documentElement.requestFullscreen?.();
                 }}
-                className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                className="grid size-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               >
                 <Maximize className="size-4" />
               </button>
@@ -448,7 +448,7 @@ function Toggle({ on, onClick, title, children }: { on: boolean; onClick: () => 
       aria-pressed={on}
       title={title}
       onClick={onClick}
-      className={`h-10 rounded-xl border px-4 text-sm font-semibold ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+      className={`h-9 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors ${on ? "border-brand/40 bg-brand-tint text-brand-dark" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
     >
       {children}
     </button>
@@ -489,13 +489,10 @@ function Canvas({
     if (!box || !content) return;
     const width = content.scrollWidth;
     const height = content.scrollHeight;
-    const top = under ? (bar.current?.offsetHeight ?? 40) + 24 : 40;
+    const top = (bar.current?.offsetHeight ?? 40) + 28;
     const scale = Math.max(floor, Math.min(1.2, Math.min((box.width - 80) / width, (box.height - top - 40) / height)));
-    setView({
-      scale,
-      x: (box.width - width * scale) / 2,
-      y: under ? top + Math.max(0, (box.height - top - 16 - height * scale) / 2) : Math.max(24, (box.height - height * scale) / 2),
-    });
+    // From the top, under the buttons: centred up and down it sat low in an empty frame (4 Dec).
+    setView({ scale, x: (box.width - width * scale) / 2, y: top });
   };
   const fit = () => fitAt(0.2);
   // On a Home (embedded) it opens readable: as wide as the space, never smaller than half, from the
@@ -507,14 +504,16 @@ function Canvas({
     if (!box || !content) return;
     const width = content.scrollWidth;
     const scale = Math.max(0.6, Math.min(1, (box.width - 80) / width));
-    setView({ scale, x: Math.max(24, (box.width - width * scale) / 2), y: 24 });
+    // Centred, so the company at the top is in view; the sides a drag away.
+    setView({ scale, x: (box.width - width * scale) / 2, y: (bar.current?.offsetHeight ?? 40) + 28 });
   };
   // Fitted when it opens, once its boxes are drawn; and each time "See all" is pressed: every HQ in
   // view, or back as it opened.
   const all = Boolean(seeAll?.on);
   // biome-ignore lint/correctness/useExhaustiveDependencies: on opening and when "See all" changes
   useEffect(() => {
-    const timer = setTimeout(() => (all ? fitAt(0.1, true) : embedded ? fitWidth() : fit()), 60);
+    // Opens readable on the full page too (4 Dec: "Fit" at 22% was too small to read); Fit shows it all.
+    const timer = setTimeout(() => (all ? fitAt(0.1, true) : fitWidth()), 60);
     return () => clearTimeout(timer);
   }, [all]);
   const zoomAt = (factor: number, cx?: number, cy?: number) =>
@@ -567,16 +566,16 @@ function Canvas({
         {children}
       </div>
       <div ref={bar} className="pointer-events-none absolute top-4 right-4 left-4 flex flex-wrap items-center gap-2 [&>*]:pointer-events-auto">
-        <div className="flex items-center rounded-xl border border-slate-200 bg-white">
-          <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
+        <div className="flex items-center rounded-lg border border-slate-200 bg-white shadow-sm">
+          <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)} className="grid size-9 place-items-center rounded-l-lg text-slate-700 hover:bg-slate-50">
             <Minus className="size-4" />
           </button>
-          <span className="w-14 text-center text-sm font-semibold text-slate-700 tabular-nums">{Math.round(view.scale * 100)}%</span>
-          <button type="button" aria-label="Zoom in" onClick={() => zoomAt(1.2)} className="grid size-10 place-items-center text-slate-700 hover:bg-slate-50">
+          <span className="w-12 text-center text-[13px] font-medium text-slate-700 tabular-nums">{Math.round(view.scale * 100)}%</span>
+          <button type="button" aria-label="Zoom in" onClick={() => zoomAt(1.2)} className="grid size-9 place-items-center rounded-r-lg text-slate-700 hover:bg-slate-50">
             <Plus className="size-4" />
           </button>
         </div>
-        <button type="button" onClick={fit} className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+        <button type="button" onClick={fit} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 shadow-sm hover:bg-slate-50">
           Fit
         </button>
         {seeAll && (
@@ -585,11 +584,7 @@ function Canvas({
             type="button"
             aria-pressed={seeAll.on}
             onClick={seeAll.toggle}
-            className={`h-10 rounded-xl border px-4 text-sm font-semibold whitespace-nowrap shadow-sm ${
-              seeAll.on
-                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
-                : "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
-            }`}
+            className={`h-9 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap shadow-sm transition-colors ${seeAll.on ? "border-brand/40 bg-brand-tint text-brand-dark" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
           >
             {seeAll.on ? "Back to readable size" : `See all ${seeAll.count} HQ${seeAll.count === 1 ? "" : "s"}`}
           </button>

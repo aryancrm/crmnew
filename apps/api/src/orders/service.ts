@@ -1,6 +1,8 @@
 // Orders: placing one, what Management does with it, and the lists and figures its screens
 // show. Every change is one transaction that also writes the order's timeline.
 
+import { scopedRolesOf, scopeOf } from "../access/rules";
+import { coversNothing, inScope } from "../access/scope";
 import { peopleUnder, seatsUnder } from "../org/scope";
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
@@ -151,9 +153,24 @@ export const inApprovalScopeSql = (me: Me): SQL =>
     ? sql`(select p.approves is null or coalesce(o.division = any(p.approves), false) from person p where p.id = ${me.id})`
     : sql`true`;
 
-/** Which orders (alias `o`) this person may see. Needs `team` in front of the query. With a box
- *  picked on the team switch (checked to be theirs): the orders sold from its seats and under it. */
+/** Which orders (alias `o`) this person may see: by their seat (below), and (phase C, 5 Dec 2026)
+ *  those of the channels, areas and units a role given to them over part of the company covers,
+ *  when that role may see the company's orders. */
 function seen(me: Me): SQL {
+  const base = seenBySeat(me);
+  if (!scopedRolesOf(me.id).size) return base;
+  const limit = scopeOf(me, "sales.company_orders.view");
+  if (limit === null || coversNothing(limit)) return base;
+  return sql`(${base} or ${inScope(limit, {
+    channel: sql`o.channel_id`,
+    area: sql`(select s.area_id from seat s where s.id = o.seat_id)`,
+    unit: sql`(select s.unit_id from seat s where s.id = o.seat_id)`,
+  })})`;
+}
+
+/** Which orders (alias `o`) this person may see by their seat. Needs `team` in front of the query.
+ *  With a box picked on the team switch (checked to be theirs): the orders sold from its seats and under it. */
+function seenBySeat(me: Me): SQL {
   if (me.unit)
     return sql`(o.seat_id in ${seatsUnder(me.unit)} or (o.seat_id is null and o.medrep_id in ${peopleUnder(me.unit)}))`;
   if (ORDER_ALL_ROLES.includes(me.role)) return sql`true`;

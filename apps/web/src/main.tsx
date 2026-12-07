@@ -25,6 +25,9 @@ import { ProfilePage } from "./account/profile";
 import { SignUp } from "./account/sign-up";
 import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
+import { GroupsPage, PoliciesPage, ReviewPage, ReviewsPage } from "./access/governance-pages";
+import { RecycleBinPage } from "./access/recycle-bin";
+import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
@@ -54,6 +57,7 @@ import { ReportPage as HrReportPage, ReportsPage as HrReportsPage } from "./hr/r
 import { ImportPage, SheetsPage } from "./hr/sheets";
 import { Login } from "./account/login";
 import { ChooseSystem } from "./account/choose-system";
+import { PortalHome } from "./me/portal";
 import { AboutRoute } from "./portal/about-page";
 import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
@@ -266,6 +270,18 @@ createRoot(root).render(
             <Route path="hr/sign-ups" element={<AdminSignUps />} />
             <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
+            <Route path="admin/access" element={<Navigate to="/admin/roles" replace />} />
+            <Route path="admin/roles" element={<RolesPage />} />
+            <Route path="admin/roles/:code" element={<RolePage />} />
+            <Route path="admin/permission-sets" element={<SetsPage />} />
+            <Route path="admin/permission-sets/:id" element={<SetPage />} />
+            <Route path="admin/assignments" element={<AssignmentsPage />} />
+            <Route path="admin/data-access" element={<DataAccessPage />} />
+            <Route path="admin/groups" element={<GroupsPage />} />
+            <Route path="admin/policies" element={<PoliciesPage />} />
+            <Route path="admin/recycle-bin" element={<RecycleBinPage />} />
+            <Route path="admin/reviews" element={<ReviewsPage />} />
+            <Route path="admin/reviews/:id" element={<ReviewPage />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="medicines" element={<Medicines />} />
             <Route path="medicines/:id" element={<Medicine />} />
@@ -403,6 +419,7 @@ createRoot(root).render(
             <Route path="hr/reports" element={<HrReportsPage />} />
             <Route path="hr/reports/:key" element={<HrReportPage key="hr-report" />} />
             <Route path="hr/import/:kind" element={<ImportPage key="import" />} />
+            <Route path="me" element={<PortalHome />} />
             <Route path="me/documents" element={<MyDocumentsPage />} />
             <Route path="me/leave" element={<MyLeavePage />} />
             <Route path="me/payslips" element={<MyPayslipsPage />} />
