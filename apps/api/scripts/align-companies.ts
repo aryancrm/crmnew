@@ -55,6 +55,9 @@ const TO_PLACE = "To be placed (HR)";
 
 const apply = process.argv.includes("--apply");
 const together = process.argv.includes("--together");
+// --customers (7 Dec, the developer: "copy all, I'm the one to trim later"): every 2MG customer is
+// copied into Getmeds too (once: only while Getmeds has none), so GPI's people find theirs.
+const withCustomers = process.argv.includes("--customers");
 const managementId = process.argv.find((one) => one.startsWith("--management="))?.slice("--management=".length).replace(/\s*-\s*/, "-").toUpperCase() ?? null;
 // --copy (6 Dec): the live copy on this computer (scripts/live-copy.mjs, DATABASE_URL on localhost).
 const copy = process.argv.includes("--copy");
@@ -322,6 +325,10 @@ function workEmail(person: SheetPerson, domain: string, current: string | null):
   return email;
 }
 
+/** The day before today in Manila: a mover's last day in 2MG, so today they start in Getmeds and
+ *  nobody counts as still sitting in their 2MG seat (data check "hr_left_login"). */
+const yesterday = new Date(Date.now() + 8 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
+
 const write = async (one: Running, work: () => Promise<void>) => {
   if (apply) await asCompany(one.ref, work);
 };
@@ -465,9 +472,9 @@ if (getmeds && !together) {
     }
   };
   const seatsOf = async (personId: number) =>
-    rows<{ unitId: number; title: string; module: string; lead: boolean; area: string | null; cities: string[] | null; open: number; login: string | null }>(
+    rows<{ seatId: number; unitId: number; title: string; module: string; lead: boolean; area: string | null; cities: string[] | null; open: number; login: string | null }>(
       home.db,
-      sql`select s.unit_id::int as "unitId", s.title, s.module, s.lead, a.name as area, a.cities, lower(s.login) as login,
+      sql`select s.id::int as "seatId", s.unit_id::int as "unitId", s.title, s.module, s.lead, a.name as area, a.cities, lower(s.login) as login,
           (select count(*) from sales_order o where o.seat_id = s.id and o.status not in ('completed', 'cancelled', 'draft'))::int as open
         from seat_holder h join seat s on s.id = h.seat_id and s.active left join area a on a.id = s.area_id
         where h.person_id = ${personId} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= current_date)
@@ -475,7 +482,9 @@ if (getmeds && !together) {
     );
   const withSeats = await Promise.all(gpiIn2mg.map(async ([personId, person]) => ({ personId, person, seats: await seatsOf(personId) })));
   /** Each moved seat in Getmeds, and the login ID it had at 2MG: kept (6 Dec: Saroj keeps fin1). */
-  const movedLogins: { seatId: number; login: string | null; who: string }[] = [];
+  const movedLogins: { seatId: number; login: string | null; who: string; homeSeatId?: number; homePerson?: number; gmPerson?: number }[] = [];
+  /** Who each mover is in Getmeds (2MG person id -> Getmeds person id), for the customers they point at. */
+  const movedPeople = new Map<number, number>();
   withSeats.sort((a, b) => Number(Boolean(b.seats[0]?.lead)) - Number(Boolean(a.seats[0]?.lead)));
   for (const { personId, person, seats } of withSeats) {
     const was = homeKnown.find((one) => one.id === personId) as Known;
@@ -502,7 +511,8 @@ if (getmeds && !together) {
         employeeCode: person.id,
       });
       await updateRecord(gm.db, gmMe, made.personId, { company: "gpi" });
-      movedLogins.push({ seatId: made.seatId, login: first?.login ?? null, who: `${person.id} ${was.name}` });
+      movedLogins.push({ seatId: made.seatId, login: first?.login ?? null, who: `${person.id} ${was.name}`, homeSeatId: first?.seatId });
+      movedPeople.set(personId, made.personId);
       // The V2 rule (3 Dec): the person comes as they are: their password (copied as it is, not asked
       // again), PIN, name parts and phone, and their whole HR record (pay, IDs, bank); their 2MG
       // record stays in 2MG as history.
@@ -541,6 +551,7 @@ if (getmeds && !together) {
     });
     await write(home, async () => {
       await personLeaves(home.db, homeMe, personId, {
+        lastDay: yesterday,
         reason: `Employed by ${GETMEDS.name} (${person.id}): works in Getmeds' own database${was.email ? `, signs in there with ${was.email}` : ""}`,
       });
       await releaseEmail(personId);
@@ -557,16 +568,18 @@ if (getmeds && !together) {
     const seats = await seatsOf(homeId);
     const first = seats[0];
     say(`[GPI] ${was.name} (${person.id}): in both companies; ${first ? `"${first.title}" comes to their Getmeds record, ` : ""}leaves 2MG`);
+    movedPeople.set(homeId, gmId);
     await write(gm, async () => {
       if (!first) return;
       const unitId = await gmUnitOf(first.unitId);
       const module = (first.module === "team_lead" || first.module === "manager" ? "medrep" : first.module) as never;
       const { seatId } = await addSeat(gm.db, gmMe, { unitId, title: first.title, module, lead: false });
       await fillSeat(gm.db, gmMe, seatId, { personId: gmId, keepOther: true, reason: "Their 2MG seat, moved with them (6 Dec)" });
-      movedLogins.push({ seatId, login: first.login, who: `${person.id} ${was.name}` });
+      movedLogins.push({ seatId, login: first.login, who: `${person.id} ${was.name}`, homeSeatId: first.seatId });
     });
     await write(home, async () => {
       await personLeaves(home.db, homeMe, homeId, {
+        lastDay: yesterday,
         reason: `Employed by ${GETMEDS.name} (${person.id}): works in Getmeds' own database${was.email ? `, signs in there with ${was.email}` : ""}`,
       });
       await releaseEmail(homeId);
@@ -589,6 +602,51 @@ if (getmeds && !together) {
       await fillSeatLogins(gm.db);
     });
   }
+  // Customers (7 Dec, --customers): every 2MG customer into Getmeds, once (only while Getmeds has none),
+  // with the same numbers, so a doctor stays at their hospital. Who added or reviewed one, its area and
+  // the seat that keeps it on the map follow the movers to their Getmeds copies; else Getmeds' admin
+  // (a name it must have) or nothing. Their orders and history stay 2MG's.
+  if (withCustomers) {
+    const [has] = await rows<{ n: number }>(gm.db, sql`select count(*)::int as n from customer`);
+    if (has?.n) toLook.push(`[GPI] Getmeds has ${has.n} customers already: none copied.`);
+    else {
+      const all = await rows<{ row: Record<string, unknown> }>(home.db, sql`select to_jsonb(c) as row from customer c order by c.id`);
+      const homeAreas = new Map(
+        (await rows<{ id: number; name: string }>(home.db, sql`select id::int as id, lower(name) as name from area`)).map((one) => [one.id, one.name]),
+      );
+      const gmAreas = new Map(
+        (await rows<{ id: number; name: string }>(gm.db, sql`select id::int as id, lower(name) as name from area`)).map((one) => [one.name, one.id]),
+      );
+      const seats = new Map(movedLogins.filter((one) => one.homeSeatId).map((one) => [one.homeSeatId as number, one.seatId]));
+      const who = (id: unknown) => (id == null ? null : (movedPeople.get(Number(id)) ?? null));
+      const copies = all.map(({ row }) => ({
+        ...row,
+        added_by: who(row.added_by) ?? gmMe.id,
+        reviewed_by: who(row.reviewed_by),
+        pinned_by: who(row.pinned_by),
+        refill_set_by: who(row.refill_set_by),
+        area_id: row.area_id == null ? null : (gmAreas.get(homeAreas.get(Number(row.area_id)) ?? "") ?? null),
+        map_seat_id: row.map_seat_id == null ? null : (seats.get(Number(row.map_seat_id)) ?? null),
+      }));
+      const inArea = copies.filter((one) => one.area_id !== null).length;
+      say(`[GPI] ${copies.length} customers copied from 2MG (${inArea} keep their area; the rest have none in Getmeds yet)`);
+      await write(gm, async () => {
+        const columns = (
+          await rows<{ name: string }>(
+            gm.db,
+            sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = 'customer' order by ordinal_position`,
+          )
+        ).map((one) => sql.identifier(one.name));
+        const list = sql.join(columns, sql`, `);
+        await gm.db.execute(
+          sql`insert into customer (${list}) overriding system value
+            select ${list} from jsonb_populate_recordset(null::customer, ${JSON.stringify(copies)}::jsonb)`,
+        );
+        await gm.db.execute(sql`select setval(pg_get_serial_sequence('customer', 'id'), (select max(id) from customer))`);
+      });
+    }
+  }
+
   const placedGpi = new Set([...inGm.taken.values(), ...withSeats.map((one) => one.person)]);
   for (const person of gpiPeople.filter((one) => !placedGpi.has(one) && !gmKnown.some((known) => known.code === one.id))) await addUnplaced(gm, gmMe, person);
   for (const one of gmKnown) if (!inGm.taken.has(one.id)) toLook.push(`[GPI] ${one.name}${one.code ? ` (${one.code})` : ""}: ${byId ? "no 2MG or GPI Employee ID" : "in Getmeds, not in HR's sheet"} (left as it is).`);

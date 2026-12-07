@@ -372,6 +372,7 @@ if (split) {
 			"tsx",
 			"scripts/align-companies.ts",
 			"--by-id",
+			"--customers",
 			"--copy",
 			"--apply",
 		],
@@ -391,7 +392,7 @@ if (split) {
 	say(
 		lines
 			.filter((line) =>
-				/data checks after|in both companies|keep their 2MG|reports to no one/.test(
+				/data checks after|in both companies|keep their 2MG|reports to no one|customers copied|still sits/.test(
 					line,
 				),
 			)
