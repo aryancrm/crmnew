@@ -479,3 +479,34 @@ describe("the company's tree", () => {
     expect((await me("naresh")).role).toBe("ceo");
   });
 });
+
+describe("someone in two seats leaves one and keeps the other (9 Dec)", () => {
+  it("HR takes them out of one seat; their only seat is never ended that way", async () => {
+    const before = await tree();
+    const kept = before.units.flatMap((unit) => unit.seats).find((seat) => seat.module === "medrep" && seat.holder?.kind === "holder" && !seat.holder.otherSeats);
+    const unit = before.units.find((one) => one.seats.some((seat) => seat.id === kept?.id));
+    expect(kept?.holder).toBeTruthy();
+    const name = kept?.holder?.name;
+    // A second seat for them, as Claire, Malou, Reynan and Subir had on live.
+    const [second] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat (unit_id, title, module) values (${unit?.id}, 'Second seat for the test', 'medrep') returning id::int as id`,
+    );
+    const [holding] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason)
+        values (${second?.id}, ${kept?.holder?.personId}, 'holder', ${addDays(todayManila(), -30)}::date, 'Test') returning id::int as id`,
+    );
+    const shown = (await tree()).units.flatMap((one) => one.seats).find((seat) => seat.id === second?.id);
+    expect(shown?.holder?.otherSeats).toBeGreaterThan(0);
+    expect((await send("daniel", `/api/org/holdings/${holding?.id}/end`, { reason: "No" })).status).toBe(403);
+    expect((await send("helen", `/api/org/holdings/${holding?.id}/end`, { reason: "Keeps the MedRep seat" })).status).toBe(200);
+    const after = (await tree()).units.flatMap((one) => one.seats);
+    expect(after.find((seat) => seat.id === second?.id)?.holder ?? null).toBeNull();
+    expect(after.find((seat) => seat.id === kept?.id)?.holder?.name).toBe(name);
+    // Their only seat now: refused, that is "Has left" or a move.
+    const only = await send("helen", `/api/org/holdings/${kept?.holder?.id}/end`, { reason: "No" });
+    expect(only.status).toBe(409);
+    expect(after.find((seat) => seat.id === kept?.id)?.holder?.name).toBe(name);
+  });
+});
