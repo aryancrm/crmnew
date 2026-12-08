@@ -182,7 +182,8 @@ also `returned`, `rejected`, `withdrawn`, `awaiting_receipt`.
 - Open: which accounts the advance and liquidation post to (advances to staff, marketing expense, the
   bank paid from). Proposed: set once in the books' account settings, each journal pre-filled and
   editable before posting, the bank defaulting to the last used.
-- Open: the department list, from our org units or the old 20 names.
+- Department list: ours (the org chart's departments and businesses), with **DSWD/PCSO kept** as its own
+  choice (the user, 9 Dec). Still to say what MSA, STC and B&B were.
 
 ---
 
