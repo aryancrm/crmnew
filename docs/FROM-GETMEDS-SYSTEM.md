@@ -176,10 +176,13 @@ also `returned`, `rejected`, `withdrawn`, `awaiting_receipt`.
 - **Approval link page**: summary, clients and warnings, ROMI (approver view), approvals so far, the
   choices; states open / decided / expired / closed / invalid.
 
-### 1.10 To settle before building
-- Approval by emailed link without signing in: keep it, or approvers decide only in the app?
-- The advance and the liquidation post into our own books: which accounts (the old one read Zoho's)?
-- Department list: from our org units, or the old 20 names?
+### 1.10 Settled and still open
+- **Approval by emailed link without signing in: keep it** (the user, 8 Dec 2026). One-time link,
+  stored only as a hash, valid 7 days, resend ends the old one.
+- Open: which accounts the advance and liquidation post to (advances to staff, marketing expense, the
+  bank paid from). Proposed: set once in the books' account settings, each journal pre-filled and
+  editable before posting, the bank defaulting to the last used.
+- Open: the department list, from our org units or the old 20 names.
 
 ---
 
@@ -327,4 +330,5 @@ for the Head's teams. **No order powers.**
 - **Not needed**: the Zoho sync (about 25 parts), Zoho sync health, Discord copies, test-mode order IDs.
 - **Also worth adding**: a saved error log with an Admin page; cleanup of old notifications; orders in the
   top search; phone push; heads proposing org changes for HR/Admin to approve.
-- **To ask**: the old system lets a price have 6 decimals (158.33333, 4 Dec); ours keeps whole centavos.
+- **Prices keep up to 6 decimals** (158.33333), as in the old system (the user, 8 Dec 2026); totals at 2.
+  Ours kept whole centavos until now, so the price columns and the line maths change.
