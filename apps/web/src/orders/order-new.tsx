@@ -94,6 +94,7 @@ import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, use
 import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { LESS } from "./money";
+import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
 
 /** The price a kind of customer usually gets. */
 
@@ -767,7 +768,7 @@ export function OrderNew({
         lower: !item.free && !item.relief && item.unitPrice !== item.listPrice,
         given:
           !item.free && !item.relief && item.unitPrice !== item.listPrice
-            ? (item.unitPrice / 100).toFixed(2)
+            ? priceText(item.unitPrice)
             : "",
         reason: item.relief ? "" : (item.reason ?? ""),
         free: item.free,
@@ -842,7 +843,7 @@ export function OrderNew({
           priceKind: line.priceKind,
           qty: line.qty,
           lower,
-          given: lower ? (line.unitPrice / 100).toFixed(2) : "",
+          given: lower ? priceText(line.unitPrice) : "",
           reason: line.free ? (line.reason ?? "Free") : lower ? line.reason || `As quoted on ${data.quotation.code}` : "",
           free: line.free,
         };
@@ -1134,7 +1135,7 @@ export function OrderNew({
       : withRelief
         ? reliefEach(line)
         : line.lower && line.given.trim()
-          ? centavos(line.given)
+          ? typedPrice(line.given)
           : listOf(line);
   const change = (key: number, changes: Partial<Line>) =>
     setLines((all) => all.map((line) => (line.key === key ? { ...line, ...changes } : line)));
@@ -1180,8 +1181,8 @@ export function OrderNew({
     : letterPatient
       ? "cod"
       : (picked?.paymentTerms ?? null);
-  const listTotal = lines.reduce((sum, line) => sum + line.qty * listOf(line), 0);
-  const total = lines.reduce((sum, line) => sum + line.qty * eachOf(line), 0);
+  const listTotal = lines.reduce((sum, line) => sum + lineAmount(line.qty, listOf(line)), 0);
+  const total = lines.reduce((sum, line) => sum + lineAmount(line.qty, eachOf(line)), 0);
   const warnings: string[] = [];
   for (const line of lines) {
     const row = byId.get(line.medicineId);
@@ -2122,7 +2123,7 @@ export function OrderNew({
                                 priceKind: first.kind,
                                 qty: bid.qty,
                                 lower: bid.unitPrice !== first.amount,
-                                given: (bid.unitPrice / 100).toFixed(2),
+                                given: priceText(bid.unitPrice),
                                 reason: `Bid price of ${award.code}`,
                               },
                             ];
@@ -2912,7 +2913,7 @@ export function OrderNew({
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-sm font-semibold text-slate-900 tabular-nums">
-                    {peso(line.qty * each)}
+                    {peso(lineAmount(line.qty, each))}
                   </span>
                   <button
                     type="button"
@@ -2964,14 +2965,14 @@ export function OrderNew({
                       onClick={() =>
                         change(line.key, {
                           lower: true,
-                          given: line.given || String(listOf(line) / 100),
+                          given: line.given || priceText(listOf(line)),
                         })
                       }
                       className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${line.lower ? "border-2 border-amber-500 bg-amber-50" : "border border-dashed border-slate-300 bg-white hover:border-slate-400"}`}
                     >
                       <span className={`block text-[10px] ${line.lower ? "font-semibold text-amber-900" : "text-slate-500"}`}>Other price</span>
                       <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
-                        {line.lower && line.given.trim() ? peso(centavos(line.given)) : "Type it"}
+                        {line.lower && line.given.trim() ? peso(typedPrice(line.given)) : "Type it"}
                       </span>
                     </button>
                   )}
@@ -3059,7 +3060,10 @@ export function OrderNew({
                     <input
                       inputMode="decimal"
                       value={line.given}
-                      onChange={(event) => change(line.key, { given: event.target.value })}
+                      onChange={(event) => {
+                        // Up to 6 decimals, as the old hub's price box.
+                        if (/^[\d,]*\.?\d{0,6}$/.test(event.target.value.replace(/[₱\s]/g, ""))) change(line.key, { given: event.target.value });
+                      }}
                       className={FIELD}
                     />
                   </label>
@@ -3593,7 +3597,7 @@ export function OrderNew({
                       {[row?.name, row?.strength].filter(Boolean).join(" ")} × {count(line.qty)}
                       {line.free ? " (free)" : ""}
                     </span>
-                    <span className="shrink-0 tabular-nums">{peso(line.qty * eachOf(line))}</span>
+                    <span className="shrink-0 tabular-nums">{peso(lineAmount(line.qty, eachOf(line)))}</span>
                     {offerFree(line) > 0 && (
                       <span className="basis-full text-xs text-good">
                         + {count(offerFree(line))} free ({offerTakes(line.medicineId)?.name})

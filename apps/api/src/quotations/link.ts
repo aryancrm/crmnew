@@ -92,7 +92,7 @@ async function sameAsQuoted(db: Runner, orderId: number, quotationId: number): P
   );
   const ordered = await rows<{ medicineId: number; free: boolean; qty: number; unitPrice: number }>(
     db,
-    sql`select i.medicine_id::int as "medicineId", i.free, sum(i.qty)::int as qty, max(i.unit_price)::int as "unitPrice"
+    sql`select i.medicine_id::int as "medicineId", i.free, sum(i.qty)::int as qty, max(i.unit_price)::float8 as "unitPrice"
       from order_item i where i.order_id = ${orderId} group by i.medicine_id, i.free`,
   );
   const then = new Map((quoted?.lines ?? []).map((line) => [key(line), line]));

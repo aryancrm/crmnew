@@ -179,6 +179,28 @@ describe("placing an order", () => {
     expect(card?.total).toBe(10 * lower);
   });
 
+  it("a price keeps up to 6 decimals and only the line is rounded: 240 × ₱158.33333 is ₱38,000.00 (8 Dec)", async () => {
+    const rate = 15833.333; // ₱158.33333, as Zoho SO-70707
+    expect(
+      (await place("ryan", { customerId: hospital, items: [line({ qty: 240, unitPrice: 15833.33333, reason: "Contract rate" })] })).status,
+    ).toBe(400); // a 7th decimal of a peso
+    const made = await place("ryan", { customerId: hospital, items: [line({ qty: 240, unitPrice: rate, reason: "Contract rate" })] });
+    expect(made.status).toBe(200);
+    const detail = await order("ryan", made.body.id);
+    expect(detail.order.total).toBe(3_800_000);
+    expect(detail.items[0]).toMatchObject({ qty: 240, unitPrice: rate });
+    expect(
+      await rows(db, sql`select unit_price::float8 as price, amount::int as amount from order_item where order_id = ${made.body.id}`),
+    ).toEqual([{ price: rate, amount: 3_800_000 }]);
+    // The order's total is its lines' amounts (the data check that ties them).
+    expect(
+      await rows(
+        db,
+        sql`select o.total::int as total, (select sum(amount)::int from order_item where order_id = o.id) as lines from sales_order o where o.id = ${made.body.id}`,
+      ),
+    ).toEqual([{ total: 3_800_000, lines: 3_800_000 }]);
+  });
+
   it("says when more is ordered than is in stock, and refuses a price the medicine doesn't have", async () => {
     const made = await place("ryan", {
       customerId: hospital,

@@ -124,6 +124,7 @@ import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
 import { quotationForOrder, quotationOfOrder, quotationsToDo, tieQuotationToOrder } from "../quotations/link";
+import { lineAmount } from "./price";
 
 const PAGE = 25;
 const list = (values: readonly string[]): SQL =>
@@ -569,7 +570,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
             medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
             i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
-            i.unit_price::int as "unitPrice", i.price_reason as reason, (i.qty * i.unit_price)::int as amount, i.relief, m.vat, i.free, m.rx,
+            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::int as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
@@ -579,7 +580,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
             (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = c.kind) as "ownPrice",
             c.kind as "ownKind",
-            (select oi.unit_price::int from order_item oi join sales_order o2 on o2.id = oi.order_id
+            (select oi.unit_price::float8 from order_item oi join sales_order o2 on o2.id = oi.order_id
               where o2.customer_id = so.customer_id and oi.medicine_id = i.medicine_id and not oi.free
                 and o2.id < i.order_id and o2.status not in ('draft', 'cancelled')
               order by o2.id desc, oi.id desc limit 1) as "lastPrice"
@@ -2550,7 +2551,7 @@ async function saveVersion(
       select ${orderId}, coalesce((select max(n) from order_version where order_id = ${orderId}), 0) + 1, ${kind}, ${me.id}, ${why},
         coalesce((select jsonb_agg(jsonb_build_object(
             'medicineId', i.medicine_id, 'name', medicine_label(m.name, m.strength), 'qty', i.qty,
-            'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price, 'reason', i.price_reason,
+            'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price::float8, 'reason', i.price_reason,
             'free', i.free, 'relief', i.relief) order by i.id)
           from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId}), '[]'::jsonb),
         (select total from sales_order where id = ${orderId})`,
@@ -2605,7 +2606,7 @@ export async function placeOrder(
   const quotation = input.quotationId ? await quotationForOrder(db, me, input.quotationId, customer.id) : null;
   const division = divisionPicked(input.division);
   const deliveryFee = Math.max(0, Math.round(options.deliveryFee ?? 0));
-  const total = lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) + deliveryFee;
+  const total = lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0) + deliveryFee;
 
   // Management's own order is approved as it is placed, but a patient's waits for its
   // prescription (Aryan, 17 Nov: Rx whenever a patient buys): Management approves it once on file.
@@ -3380,7 +3381,7 @@ export async function reviseOrder(
   // their price rather than lose their VAT a second time or a lower quote.
   const kept = await rows<KeptRelief & { medicineId: number }>(
     db,
-    sql`select medicine_id::int as "medicineId", unit_price::int as "unitPrice", price_kind as "priceKind",
+    sql`select medicine_id::int as "medicineId", unit_price::float8 as "unitPrice", price_kind as "priceKind",
         list_price::int as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
@@ -3460,7 +3461,7 @@ export async function reviseOrder(
     }>(
       tx,
       sql`select i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
-          i.unit_price::int as "unitPrice", i.price_kind as "priceKind", i.free
+          i.unit_price::float8 as "unitPrice", i.price_kind as "priceKind", i.free
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${id} order by i.id`,
     );
     const names = new Map(before.map((line) => [line.medicineId, line.name]));
@@ -3546,7 +3547,7 @@ export async function reviseOrder(
       sql`update sales_order set relief_kind = ${relief?.kind ?? null}, relief_id_no = ${relief?.idNo ?? null}, relief_name = ${relief?.name ?? null} where id = ${id}`,
     );
     const total =
-      lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) + order.deliveryFee;
+      lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0) + order.deliveryFee;
     await tx.execute(
       sql`update sales_order set total = ${total}, payment_term = ${next.paymentTerm}, payment_terms = ${terms.terms},
           payment_days = ${terms.days}, pay_by = ${("payBy" in terms ? terms.payBy : null) ?? null},

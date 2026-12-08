@@ -297,7 +297,7 @@ export async function salesJournal(db: Database, company: CompanyCode, start: st
           i.vatable::bigint::float8 as vatable, i.vat::bigint::float8 as vat,
           i.exempt::bigint::float8 as exempt, i.zero_rated::bigint::float8 as "zeroRated",
           coalesce((
-            select sum(round(coalesce(l.qty::bigint * l.unit_price, 0) * 12 / 112.0))::bigint
+            select sum(round(coalesce(l.amount, 0) * 12 / 112.0))::bigint
             from sales_return r join sales_return_line l on l.return_id = r.id and l.outcome <> 'missing'
               join medicine m on m.id = l.medicine_id left join order_item oi on oi.id = l.order_item_id
             where r.order_id = i.order_id and r.credited_at is not null and r.credit > 0
@@ -321,7 +321,7 @@ export async function salesJournal(db: Database, company: CompanyCode, start: st
           coalesce(r.code, 'RET-' || r.id) as number, c.name as customer, c.tin,
           coalesce(nullif(trim(c.address), ''), nullif(trim(c.city), '')) as address,
           r.credit::bigint::float8 as credit,
-          coalesce(sum(round(coalesce(l.qty::bigint * l.unit_price, 0) * 12 / 112.0))
+          coalesce(sum(round(coalesce(l.amount, 0) * 12 / 112.0))
             filter (where coalesce(oi.vat_then, m.vat) = 'vat12'), 0)::bigint::float8 as vat
         from sales_return r
           join sales_order o on o.id = r.order_id

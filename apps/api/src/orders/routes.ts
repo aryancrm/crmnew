@@ -80,9 +80,10 @@ const orderInput = z.object({
           .positive("Type how many.")
           .max(1_000_000, "That is too many."),
         priceKind: z.string().min(1, "Pick a price.").max(20),
+        // Up to 6 decimals of a peso: centavos with up to 4 (orders/price.ts).
         unitPrice: z
           .number()
-          .int()
+          .refine((value) => Math.abs(value * 10_000 - Math.round(value * 10_000)) < 1e-6, "A price has at most 6 decimals.")
           .min(0, "Type the price.")
           .max(1_000_000_00, "That price is too high.")
           .nullish(),

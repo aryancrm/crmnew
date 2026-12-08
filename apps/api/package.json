@@ -12,7 +12,8 @@
     "./phone": "./src/phone.ts",
     "./workspaces": "./src/auth/workspaces.ts",
     "./mr": "./src/mr/words.ts",
-    "./companies": "./src/companies.ts"
+    "./companies": "./src/companies.ts",
+    "./price": "./src/orders/price.ts"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",

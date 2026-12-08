@@ -85,7 +85,7 @@ export async function companyGlance(db: Database, me: Me): Promise<CompanyGlance
     ),
     rows<{ id: number; name: string; amount: number }>(
       db,
-      sql`select m.id::int as id, m.name, sum(oi.qty * oi.unit_price)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
+      sql`select m.id::int as id, m.name, sum(oi.amount)::float8 as amount from order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
         where o.status not in ('draft', 'cancelled') and (o.created_at at time zone 'Asia/Manila')::date >= ${first}::date and not oi.free
         group by m.id, m.name order by 3 desc, 2 limit 5`,
     ),

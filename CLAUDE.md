@@ -45,7 +45,7 @@ listens on :4100 before starting the API.
 
 ## Rules worth knowing
 
-- Money is whole centavos. Nothing with history is deleted: cancel, reverse, archive.
+- Money is whole centavos (an order line's price alone keeps up to 6 decimals; its amount is whole centavos, `apps/api/src/orders/price.ts`). Nothing with history is deleted: cancel, reverse, archive.
 - The API checks the role on every call; a hidden button is never the only guard.
 - Every file's bytes go through `src/files/store.ts` (`keepFile` before the transaction,
   `bytesOf` to read): it makes photos smaller and puts them in the bucket online. Never insert
