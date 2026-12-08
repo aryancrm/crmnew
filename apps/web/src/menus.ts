@@ -89,6 +89,7 @@ import {
   Smartphone,
   CalendarHeart,
   Trash2,
+  Workflow,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
@@ -1922,6 +1923,9 @@ function ownDesk(me: Me): Space {
               // The one place that says who is under whom, and where it is changed (Aryan, 20 Nov);
               // every other screen reads it.
               { to: "/company/sales", label: "Company tree", icon: Network },
+              // The whole company as one live flow: enquiries, people, the order line, stock,
+              // returns and money, each box opening its lists (Aryan, 8 Dec).
+              { to: "/company/flow", label: "Company flow", icon: Workflow },
               folder(
                 "Company",
                 Network,
@@ -2086,6 +2090,8 @@ function adminPanel(me: Me): Space {
           { to: "/admin/accounts", label: "Users", icon: KeyRound },
           // The structure is HR's to build; here it is read (the org chart).
           { to: "/company", label: "Organization", icon: Building2 },
+          // The company's flow, live (8 Dec): read here as the CEO reads it.
+          { to: "/company/flow", label: "Company flow", icon: Workflow },
           // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
           // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
           // which Division and the targets are the CEO's business rules.

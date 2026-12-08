@@ -271,6 +271,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "read-the-custom-report", code: "reports.custom_report.view", label: "Read the custom report", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo"] },
   { key: "see-sales-by-channel", code: "reports.sales_channel.view", label: "See sales by channel", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo", "finance", "management"] },
   { key: "see-the-company-at-a-glance", code: "reports.company_glance.view", label: "See the company at a glance", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo"] },
+  { key: "see-the-company-s-flow", code: "reports.company_flow.view", label: "See the company's flow", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo"] },
   { key: "see-the-company-s-reports", code: "reports.company_reports.view", label: "See the company's reports", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo"] },
   { key: "see-the-target-sheet", code: "reports.target_sheet.view", label: "See the target sheet", module: "Sales, targets & reports", kind: "view", roles: ["admin", "ceo", "finance", "management"] },
   // The report maker (reports/builder.ts, PLAN 39, 7 Dec 2026): making reports at all, then each thing reported on.

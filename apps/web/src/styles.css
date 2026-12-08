@@ -852,3 +852,10 @@ html[data-theme="dark"] .no-results [stroke="#dbe6fb"] {
 html[data-theme="dark"] .no-results .no-results__shadow {
   fill: #1a2438;
 }
+
+/* The company flow's moving dots stay still for whoever asked for less motion (8 Dec). */
+@media (prefers-reduced-motion: reduce) {
+  .flow-dot {
+    display: none;
+  }
+}

@@ -70,6 +70,7 @@ import { PhilippinesMapPage } from "./places/ph-map";
 import { HospitalMasterPage } from "./places/hospital-master";
 import { MyTeamPage, TeamSeatPage } from "./team/my-team";
 import { SalesTreePage } from "./company/sales-tree";
+import { CompanyFlowPage } from "./company/flow";
 import { HeadquartersPage } from "./team/headquarters";
 // The Online desk's enquiries a head's Home counts, as one list (28 Nov).
 import { OnlineDeskPage } from "./team/health";
@@ -421,6 +422,7 @@ createRoot(root).render(
             <Route path="company/map" element={<Navigate to="/places" replace />} />
             <Route path="places" element={<PhilippinesMapPage />} />
             <Route path="company/sales" element={<SalesTreePage />} />
+            <Route path="company/flow" element={<CompanyFlowPage />} />
             <Route path="headquarters" element={<HeadquartersPage />} />
             <Route path="headquarters/edit" element={<HqEditPage />} />
             <Route path="online-desk" element={<OnlineDeskPage />} />

@@ -336,12 +336,17 @@ function Org({ tree }: { tree: OrgTree }) {
       {tab === "seats" && (
         <AllSeats
           tree={tree}
-          boxes={flatTree(root, children)}
+          // ?in=: one place and every box under it (a box of the Company flow opens its own seats, 8 Dec).
+          boxes={flatTree(tree.units.find((unit) => String(unit.id) === params.get("in")) ?? root, children)}
+          place={tree.units.find((unit) => String(unit.id) === params.get("in"))?.name ?? ""}
           q={q}
           only={onlySeats}
+          job={params.get("job") ?? ""}
+          works={params.get("works") ?? ""}
+          clearJob={() => set({ job: null, works: null, in: null })}
           setOnly={(next) => set({ only: next === "all" ? null : next })}
           open={setPop}
-          onTeam={(unit) => set({ tab: "teams", unit: String(unit.id), q: null, only: null })}
+          onTeam={(unit) => set({ tab: "teams", unit: String(unit.id), q: null, only: null, job: null, works: null, in: null })}
         />
       )}
       {tab === "teams" && (
@@ -438,23 +443,35 @@ function Org({ tree }: { tree: OrgTree }) {
 function AllSeats({
   tree,
   boxes,
+  place,
   q,
   only,
+  job,
+  works,
+  clearJob,
   setOnly,
   open,
   onTeam,
 }: {
   tree: OrgTree;
   boxes: { unit: OrgUnit; depth: number }[];
+  /** The place picked with ?in= (its seats and those under it), "" for the whole company. */
+  place: string;
   q: string;
   only: "all" | "filled" | "empty";
+  /** One kind of seat only (?job=team_lead, ?works=field), as a box of the Company flow opens it (8 Dec). */
+  job: string;
+  works: string;
+  clearJob: () => void;
   setOnly: (next: "all" | "filled" | "empty") => void;
   open: (pop: Pop) => void;
   onTeam: (unit: OrgUnit) => void;
 }) {
   const can = useContext(ChangeContext);
-  const all = boxes.flatMap(({ unit }) => unit.seats);
+  const ofJob = (seat: OrgSeat) => (!job || seat.module === job) && (!works || seat.works === works);
+  const all = boxes.flatMap(({ unit }) => unit.seats).filter(ofJob);
   const empty = all.filter((seat) => !seat.holder).length;
+  const jobLabel = job ? `${works ? `${works} ` : ""}${all[0]?.moduleLabel ?? job}` : "";
   const words = q.trim().toLowerCase();
   const found = (seat: OrgSeat, unit: OrgUnit) =>
     !words ||
@@ -465,7 +482,7 @@ function AllSeats({
     .map(({ unit }) => ({
       unit,
       seats: unit.seats
-        .filter((seat) => (only === "empty" ? !seat.holder : only === "filled" ? Boolean(seat.holder) : true) && found(seat, unit))
+        .filter((seat) => ofJob(seat) && (only === "empty" ? !seat.holder : only === "filled" ? Boolean(seat.holder) : true) && found(seat, unit))
         // The lead's seat first, as on the Teams tab.
         .sort((a, b) => Number(b.lead) - Number(a.lead)),
     }))
@@ -499,6 +516,21 @@ function AllSeats({
             : "A seat stays when its person changes. HR takes a person out and puts a new one in here; you see it."}
         </p>
       </div>
+      {(job || place) && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span>
+            Only the {job && <b className="font-semibold text-slate-900">{jobLabel}</b>} seats
+            {place && (
+              <>
+                {" "}of <b className="font-semibold text-slate-900">{place}</b> and the teams under it
+              </>
+            )}
+          </span>
+          <button type="button" onClick={clearJob} className="font-semibold text-brand hover:underline">
+            Show every seat
+          </button>
+        </p>
+      )}
       {words && (
         <p className="text-xs text-slate-500">
           {plural(count, "seat", "seats")} for "{q.trim()}"

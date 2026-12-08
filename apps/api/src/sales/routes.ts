@@ -1,6 +1,7 @@
 // Sales against target: a team's month, the channels', the CEO Home and the company tree.
 
 import { companyGlance } from "../overview/company";
+import { companyFlow } from "../overview/flow";
 import type { Hono, MiddlewareHandler } from "hono";
 import { targetSheet } from "./target-sheet";
 import type { Database } from "../db/index";
@@ -60,6 +61,8 @@ export function salesRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     c.json(await teamSales(db, c.get("me"), c.req.query("month"))),
   );
   app.get("/api/ceo/company", async (c) => c.json(await companyGlance(db, c.get("me"))));
+  // The company's flow, live: every box of the chart with its figures (8 Dec).
+  app.get("/api/company/flow", async (c) => c.json(await companyFlow(db, c.get("me"))));
   app.get("/api/ceo/home", async (c) =>
     c.json(
       await ceoHome(db, c.get("me"), c.req.query("month"), {

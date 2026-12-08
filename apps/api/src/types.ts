@@ -9702,3 +9702,45 @@ export type OrderQuotation = { id: number; code: string; version: number; same: 
 // ---------------------------------------------------------------- the report maker (docs/PLAN.md 39)
 
 export type { FieldKind as ReportFieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter, ReportOp, ReportResult, ReportRow, SavedReport } from "./reports/ask";
+
+// ---- The company's flow, live (overview/flow.ts, 8 Dec 2026) ----
+
+/** One figure of a box on the company's flow, and the list it opens (null: a link, no figure). */
+export type FlowLine = {
+  label: string;
+  count: number | null;
+  to: string;
+  /** The figure is money, in centavos. */
+  money?: boolean;
+  tone?: "warn" | "bad" | "good";
+};
+
+/** A box of the chart: its big figure, what it is, its lines. `seen` false: not this person's to read. */
+export type FlowNode = { count: number | null; sub: string; lines: FlowLine[]; seen: boolean; money?: boolean };
+
+/** A place of the company tree on the flow: a business, line, team or department, by its name. */
+export type FlowPlace = FlowNode & {
+  id: number;
+  name: string;
+  kind: OrgUnitKind;
+  /** Its sales channel's code (PAP, ONLINE, HOSP…), when it has one. */
+  channel: string | null;
+  /** The place above it on the flow; null for a top place (right under the company). */
+  parentId: number | null;
+  /** The top place it is part of. */
+  top: number;
+  depth: number;
+  /** The kinds of seat in it and under it (medrep, finance, …). */
+  jobs: Role[];
+};
+
+export type CompanyFlow = {
+  today: string;
+  /** Every place of the company tree, top places first, each followed by those under it. */
+  places: FlowPlace[];
+  /** When it was read (ISO). */
+  at: string;
+  nodes: Record<string, FlowNode>;
+  /** What the lines out of the Online desk carry: enquiries handed to PAP, enquiries that became an order. */
+  edges: { deskToPap: number; deskToOrders: number };
+};

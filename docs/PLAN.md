@@ -3422,6 +3422,50 @@ turned field is a desk no more, and the CEO is refused taking out and putting in
 kept), the Admin's open account, a new joiner put into the same desk; then the seat list, the team page, the seat's
 page, Home and Vacant seats read against each other (8 empty everywhere, 118 + 8 = 126 seats), and a phone's width.
 
+## 42. The company flow: the whole company on one live chart (8 Dec 2026, built)
+
+Aryan, 8 Dec, with a picture of an n8n workflow: "our whole company in this look, as our work goes: orders coming in,
+leads from Messenger and the websites, PAP, Management, Finance, Dispatch, the order reaching the customer, returns,
+inventory and stock coming in, HR, the heads, team leads, MedReps, the Online desk; fully working, in one place."
+Then: "RX Business: Javed works in it, but Javed does not come, only RX Business, and all the MedReps behind it. It
+covers the full screen. And not one thing of the whole company is missed."
+
+**Where**: the CEO's menu, Company → **Company flow** (`/company/flow`), and the Admin panel's menu. The server
+(`/api/company/flow`, `overview/flow.ts`) answers the CEO and the Admin only ("See the company's flow" in the access
+list); a box the person may not see says so (the Admin does not see HR's people, as on HR's own pages).
+
+**What it shows**, on the whole window (dark, as in the picture; drag or scroll to move, pinch or the buttons to zoom,
+"fit" shows all; Full screen fills the screen):
+- **The work, left to right, with lines and moving dots where work is waiting**: where enquiries come from
+  (Messenger, Facebook and Instagram; the three websites; phone, email, walk-in, referral) → the Online desk → PAP
+  (a guarantee-letter order is handed there by itself) → an order placed (the field's and the desk's) → Management →
+  Finance → Dispatch: to pack, packed, on the way → delivered → money owed to us. Held, sent back, stuck and cancelled
+  orders in their own box with a line back. Purchases (stock coming in) → stock on the shelf → to pack; a delivered
+  order coming back → Returns → back to stock, money given back.
+- **Every place of the company, by its place, never by a person's name** (Aryan's rule): each business and department
+  of the company tree is a box named as the tree names it, its teams inside it, each with its seats: how many, how many
+  someone sits in, how many empty, and how many are heads, team leads, MedReps and Online desk seats. Every unit under
+  the company is drawn; a test checks none is left out. The CEO's box leads to HR's (people, joining, left, in today,
+  on leave, vacant seats) and to every seat.
+- **Every figure opens the list it counts**: press a box and a side panel (a sheet from the bottom on a phone) lists
+  its figures; each line opens its own list (orders by step, the enquiry desk by source or queue, PAP, returns, money
+  owed, purchases, stock, HR's people, and a place's seats on Teams & people → All seats, which now takes a place, a
+  job, field or office, and someone sits or empty). A department's box also shows **its work now** (Finance: payments
+  to check and money owed; Dispatch: to pack, packed, on the way; Supply Chain: those and stock).
+- Figures read from the same counts as the lists they open (the order board, the desk, the returns, the purchases
+  board, the stock page, HR's people, the seats), so they cannot drift apart. "Late" purchase orders are said beside
+  the count, as on the Purchases board, since no list opens only the late ones.
+
+**Tests** (`overview/flow.test.ts`): the CEO and the Admin see it, a team lead, a desk seller and Management are
+refused; enquiries by source counted right; every place of the tree drawn; every figure equal to the list it opens
+(over 40 lines checked).
+
+**Pressed on a copy with test data** as the CEO, on a desktop and a phone's width: every box and place opened, and
+every line's list counted against its figure (orders by step, the desk by source and queue, PAP, seats by place and
+job, returns, money owed, late money, customers who owe, purchases, stock out, low and expiring, HR's attendance,
+vacant seats, the CEO's tree, target sheet and approvers); Back; Full screen (the test browser itself holds the
+request: to see on a real browser).
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5373,3 +5417,4 @@ page, Home and Vacant seats read against each other (8 empty everywhere, 118 + 8
 - 7 Dec (382), Aryan: "people can leave, so the place is the big thing, not the people's names: that desk, that screen; one place where I see it, take a person out and bring a new one; see whether it is HR's or the Admin's; build it well". Found: it was there but hidden and person-first (12.2, 26, 34). Built (41): an office seat's place is its desk ("Desk b2b5", its own login ID) on every screen, never the name of whoever sat there ("LONIE · Lonie Ann Neri"); Teams & people leads every row with the place and says who sits there now; a new tab All seats lists every seat with Empty alone; HR has "Has left" and "Put a person in" on the row; the CEO, who is refused by the server, sees no change buttons (HR's work by 34; the Admin through HR). Question 80 closed, 83 added (Modern Trade's two seats named after people).
 - 7 Dec (383), Aryan, asked whether the CEO should also take people out of a seat and put new ones in: "HR only". As built (41): HR does it, the Admin through HR's account, the CEO sees it.
 - 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.
+- 8 Dec (385), Aryan, with a picture of an n8n workflow: "our whole company in this look, fully working, in one place", then "RX Business, not Javed, and all the MedReps behind it; full screen; not one thing of the company missed". Built: Company flow (42) in the CEO's and the Admin's menus: the work from enquiry to money and back, stock and buying, returns, HR, and every business, department and team by its place with its seats; every figure opens its list. All seats takes a place and a job.
