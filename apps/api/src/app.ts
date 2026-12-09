@@ -23,7 +23,7 @@ import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
 import { hashPassword, passwordProblem } from "./auth/password";
-import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./auth/workspaces";
+import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
 import type { Role } from "./people/roles";
 import {
   BACK_COOKIE,
@@ -86,10 +86,11 @@ import { birRoutes } from "./bir/routes";
 import { ocrRoutes } from "./ocr/routes";
 import { appSettingsRoutes } from "./app-settings/routes";
 import { securityRoutes } from "./security/routes";
+import { appAccessRoutes } from "./auth/app-access-routes";
+import { givenApps, opensApp } from "./auth/app-access";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
-import { inBiddingTeam } from "./tenders/service";
 import { rxRoutes } from "./rx/routes";
 import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
@@ -287,9 +288,6 @@ export function createApp(db: Database, options: AppOptions) {
     c.json(await portalDepartment(db, c.req.param("key"))),
   );
 
-  /** A department only one team of its roles opens (Bidding: the Government Bidding team). */
-  const teamLetsIn = async (key: WorkspaceKey, personId: number) =>
-    workspaceByKey(key)?.team !== "bidding" || inBiddingTeam(db, personId);
 
   /** This browser is one of theirs from now on (auth/guard.ts). */
   const rememberDevice = (c: Context<Env>, who: { id: number; passwordHash: string }) =>
@@ -460,7 +458,8 @@ export function createApp(db: Database, options: AppOptions) {
       // Another account added beside the one in use (the avatar menu's Add another account) opens in
       // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
       // page was refused as "no access to CEO" (1 Dec).
-      const opens = async (key: WorkspaceKey) => workspaceAllows(key, role) && (await teamLetsIn(key, found.id));
+      // Their own department (Bidding: its team), or an app the Admin gave them on top (PLAN 45).
+      const opens = (key: WorkspaceKey) => opensApp(db, key, found.id, role);
       const workspace = input.add && input.workspace && !(await opens(input.workspace)) ? own?.key : input.workspace;
       if (workspace && !(await opens(workspace)))
         throw new Refusal(
@@ -569,7 +568,7 @@ export function createApp(db: Database, options: AppOptions) {
     if (
       !found ||
       found.passwordHash !== waiting.passwordHash ||
-      (workspace && !(workspaceAllows(workspace, found.role as Role) && (await teamLetsIn(workspace, found.id))))
+      (workspace && !(await opensApp(db, workspace, found.id, found.role as Role)))
     )
       throw new Refusal(401, "sign_in_again", "Your account changed meanwhile. Sign in again.");
     return letIn(c, found, workspace, input.add ?? false);
@@ -686,7 +685,11 @@ export function createApp(db: Database, options: AppOptions) {
     return c.json({ me: chosen.who });
   });
 
-  app.get("/api/me", signedIn, (c) => c.json({ me: c.get("me") }));
+  // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
+  app.get("/api/me", signedIn, async (c) => {
+    const me = c.get("me");
+    return c.json({ me: { ...me, apps: await givenApps(db, me.id, me.role) } });
+  });
 
   // The CEO and the Admin look at the CRM as someone sees it: a read-only session of theirs, for
   // two hours at most; their own session waits in a second cookie for "Back".
@@ -917,6 +920,7 @@ export function createApp(db: Database, options: AppOptions) {
   ocrRoutes(app, db, signedIn);
   appSettingsRoutes(app, db, signedIn);
   securityRoutes(app, db, signedIn);
+  appAccessRoutes(app, db, signedIn);
   bookRoutes(app, db, signedIn);
   decisionRoutes(app, db, signedIn);
   sampleRoutes(app, db, signedIn);

@@ -129,6 +129,8 @@ export type Me = {
   centralSessionId?: string | null;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
+  /** The apps the Admin gave them on top of their own department (PLAN 45; /api/me only). */
+  apps?: string[];
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
    *  seats in it and under it (org/scope.ts). */
   unit?: number | null;
@@ -9805,4 +9807,21 @@ export type CompanyFlow = {
   nodes: Record<string, FlowNode>;
   /** What the lines out of the Online desk carry: enquiries handed to PAP, enquiries that became an order. */
   edges: { deskToPap: number; deskToOrders: number };
+};
+
+// ---- App access (PLAN 45): apps the Admin gives on top of a person's own (auth/app-access.ts).
+
+export type AppGrantRow = {
+  id: number;
+  app: string;
+  appLabel: string;
+  to: { kind: "role" | "group" | "person"; id: string; label: string };
+  grantedBy: string | null;
+  grantedAt: string;
+};
+
+export type AppAccess = {
+  grants: AppGrantRow[];
+  apps: { key: string; label: string; roles: string[]; team: boolean }[];
+  can: { change: boolean };
 };

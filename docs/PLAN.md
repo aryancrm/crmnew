@@ -3583,8 +3583,17 @@ Built (phase 2, the One Admin Panel's first pieces):
 - **Activity log**: role and permission changes, each person's account changes (password, two-step,
   emails) and the setup changes are now in the one list.
 
-Next, in order: which apps each role or group opens, from the database (asked first: see the
-questions); the Orders steps (blueprint), approval and assignment
+Built (phase 3, app access; decided 9 Dec: extra apps only, Bidding keeps its team rule, the door only):
+- **App access** (Admin panel → Who can do what → App access, `auth/app-access.ts`, table
+  `app_grant`): each role keeps its own department; the Admin gives an app on top (Management,
+  Finance, Dispatch, Inventory, Online, HR, Books, Bidding) to a role, a group or one person, and
+  takes it back with a reason (ended, never deleted). A given app lets them sign in on its page and
+  shows its tile on their portal and its menu under "Given to you"; what they can do inside still
+  comes from their roles and permissions, checked on every call. A role's own department can't be
+  given to it. Bidding still opens for the Government Bidding team; a grant adds people on top.
+  Every change on the Activity log.
+
+Next, in order: the Orders steps (blueprint), approval and assignment
 rules; then the same settings for the other apps, and the code's role checks onto the permissions.
 
 ## 13. Questions waiting for Aryan
@@ -5548,3 +5557,4 @@ rules; then the same settings for the other apps, and the code's role checks ont
 - 9 Dec (392), the user, "continue" (reading a patient's papers): a patient's order fills from its papers. "Fill it from their papers" at the top of a Patient, Senior / PWD or Guarantee letter order: the prescription fills the patient's name and the doctor to look for, the senior citizen's or PWD's ID its number and name, the guarantee letter its programme, number and amount; the papers are attached under Documents. Never over what was typed (PLAN 44).
 - 9 Dec (393), the user: a configurable administration on Zoho One's model ("Admins configure, the system enforces, users follow"). Decided: roles the Zoho way (section 43's cut is replaced), a rule builder in the database, Orders settings first, the Admin and app admins. Built: Admin → Orders settings (fields asked or hidden, dropdown lists, layout and validation rules), followed by the order form and refused by the server; one dropdown table for every app (Books' became it); setup changes on the Audit page (section 45).
 - 9 Dec (394), the user, "continue": the company's security policy (passwords, locks, how long a sign-in lasts, shared computers, two-step by role), followed at sign-in and refused by the server; role, permission, account and setup changes on the one Activity log (section 45).
+- 9 Dec (395), the user, answering: "Add extra apps only", "Keep the team rule", "Door only": App access in the Admin panel, apps given on top of a person's own department to a role, a group or one person, opening sign-in, the tile and the menu; taken back with a reason; on the Activity log (section 45).

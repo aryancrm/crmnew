@@ -19,7 +19,7 @@ export const AUDIT_KINDS: Record<string, string> = {
   hr: "HR records",
   complaint: "Complaints",
   security: "Sign-ins and acting through accounts",
-  setup: "Setup (settings and security policy)",
+  setup: "Setup (settings, security policy, app access)",
   access: "Roles and permissions",
   account: "Accounts (passwords, two-step, profile)",
   zoho: "Zoho's own log",
@@ -75,7 +75,7 @@ export const TRAIL = sql`(
     from book_activity a where a.at is not null
   union all
   -- The apps' settings (PLAN 45): fields, lists and rules, each change with what it was before.
-  select g.at, p.name, 'setup', initcap(g.app), case when g.app = 'security' then '/admin/security' else '/settings/apps/' || g.app end, g.what
+  select g.at, p.name, 'setup', initcap(g.app), case when g.app = 'security' then '/admin/security' when g.app = 'apps' then '/admin/apps' else '/settings/apps/' || g.app end, g.what
     from setup_change g join person p on p.id = g.by_person
   union all
   -- Who may do what (the access pages): every change to roles, sets, groups, policies and grants.

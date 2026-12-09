@@ -65,3 +65,8 @@ export const ownWorkspace = (role: Role): WorkspaceAccess | undefined =>
 
 export const workspaceAllows = (key: WorkspaceKey, role: Role): boolean =>
   workspaceByKey(key)?.roles.includes(role) ?? false;
+
+/** The apps the Admin may give on top of a person's own (PLAN 45, app access): those with pages of
+ *  their own. A role's own desk (MedReps, Team leads, Heads, Office staff…) and the CEO's and the
+ *  Admin's places are never given: they are the role itself. */
+export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding"];

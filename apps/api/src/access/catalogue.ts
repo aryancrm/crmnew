@@ -40,6 +40,8 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "change-roles-and-permissions", code: "iam.roles_permissions.update", label: "Change roles and permissions", module: "Accounts & sign-in", kind: "edit", roles: ["admin"] },
   { key: "see-the-security-policy", code: "iam.security_policy.view", label: "See the security policy", module: "Accounts & sign-in", kind: "view", roles: ["admin"] },
   { key: "change-the-security-policy", code: "iam.security_policy.update", label: "Change the security policy (passwords, lock, sign-in length, two-step)", module: "Accounts & sign-in", kind: "edit", roles: ["admin"] },
+  { key: "see-app-access", code: "iam.app_access.view", label: "See who is given which apps", module: "Accounts & sign-in", kind: "view", roles: ["admin"] },
+  { key: "change-app-access", code: "iam.app_access.update", label: "Give apps to a role, a group or a person, and take them back", module: "Accounts & sign-in", kind: "edit", roles: ["admin"] },
   { key: "use-the-recycle-bin", code: "iam.recycle_bin.delete", label: "Use the recycle bin (restore, delete for good)", module: "Accounts & sign-in", kind: "delete", roles: ["admin"] },
   { key: "see-the-company-s-orders", code: "sales.company_orders.view", label: "See the company's orders", module: "Orders", kind: "view", roles: ["admin", "ceo", "dispatch", "finance", "inventory", "management"] },
   { key: "ask-a-team-lead-or-a-business-mentor", code: "sales.team_lead_business.ask", label: "Ask a team lead or a Business Mentor", module: "Orders", kind: "create", roles: ["management"] },

@@ -96,7 +96,7 @@ import {
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
-import { workspaceOf } from "./workspaces";
+import { WORKSPACES, workspaceOf } from "./workspaces";
 import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
 /** A count from the orders dashboard shown beside a link. "finance" is Finance's own work:
@@ -2064,14 +2064,32 @@ const GIVEN_APPS: { permission: string; app: (me: Me) => Space }[] = [
   { permission: "hr.people_records.view", app: () => hrApp },
 ];
 
+/** The apps the Admin may give on top (PLAN 45, @2mg/api GIVABLE_APPS) that live inside a desk's
+ *  menu: their folder under "Given to you". Books and Bidding have their own place. */
+const GIVEN_DOORS: Record<string, (me: Me) => Space> = {
+  management: ordersApp,
+  finance: () => financeApp,
+  dispatch: () => dispatchApp,
+  inventory: inventoryApp,
+  online: () => onlineApp,
+  hr: () => hrApp,
+};
+
 /** The person's menu with, at its foot, a folder for each app a role given on top opens: "Given
  *  to you". A link their own menu already lists isn't said twice; `onTop` is what only those
  *  roles bring (/api/me/permissions). Their portal keeps to their own things. */
 export function withGivenApps(me: Me, space: Space, onTop: readonly string[] | null | undefined): Space {
-  if (!onTop?.length || space.key === "portal") return space;
+  // The apps the Admin gave them on top of their own (PLAN 45): the door, its menu here too.
+  const doors = (me.apps ?? []).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
+  const byRole = GIVEN_APPS.filter((one) => onTop?.includes(one.permission)).map((one) => one.app);
+  const apps = [...new Set([...byRole, ...doors])];
+  if (!apps.length || space.key === "portal") return space;
   const listed = new Set(allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to));
-  const folders = GIVEN_APPS.filter((one) => onTop.includes(one.permission)).flatMap((one) => {
-    const app = one.app(me);
+  const seen = new Set<string>();
+  const folders = apps.flatMap((made) => {
+    const app = made(me);
+    if (seen.has(app.key)) return [];
+    seen.add(app.key);
     // A desk's own team figures stay with its seats (the server reads them by the seat): not listed.
     const links = app.groups
       .flatMap((group) => group.items)
@@ -2117,6 +2135,7 @@ function adminPanel(me: Me): Space {
           { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
           // The company's security policy (PLAN 45): passwords, locks, sign-in length, two-step.
           { to: "/admin/security", label: "Security policy", icon: KeyRound, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
+          { to: "/admin/apps", label: "App access", icon: LayoutGrid, permission: "iam.app_access.view", hint: "Give apps on top of a person's own department" },
           {
             ...folder("More rules", SlidersHorizontal, [
               { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
@@ -2284,9 +2303,17 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const own = workspaceOf(me);
   return [
     { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
-    ...(BOOKS_ROLES.includes(me.role) && own.key !== "books"
+    ...((BOOKS_ROLES.includes(me.role) || me.apps?.includes("books")) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
+    // The apps the Admin gave them on top of their own (PLAN 45).
+    ...(me.apps ?? [])
+      .filter((key) => key !== "books" && key !== own.key)
+      .flatMap((key) => {
+        const to = key === "bidding" ? "/bidding" : GIVEN_DOORS[key]?.(me).groups[0]?.items[0]?.to;
+        const tile = WORKSPACES.find((one) => one.key === key);
+        return to && tile ? [{ key, to, label: tile.label, icon: logoIcon(key), about: tile.about }] : [];
+      }),
   ];
 }
 
@@ -2324,6 +2351,8 @@ function withPortalBack(me: Me, space: Space): Space {
 function appSpaceFor(me: Me, pathname: string): Space {
   // Signed in at the Bidding tile: Bidding's menu on every page.
   if (me.workspace === "bidding") return biddingSpace(me);
+  // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
+  if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
   const desk = deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
