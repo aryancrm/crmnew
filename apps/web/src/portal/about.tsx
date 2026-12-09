@@ -310,7 +310,7 @@ const VALUES = [
 function PhaseName({ title, who }: { title: string; who: string }) {
   return (
     <div className="px-6 text-center">
-      <h3 className="text-[clamp(1.3rem,1.8vw,1.6rem)] font-normal tracking-[-0.02em]">{title}</h3>
+      <h3 className="text-[clamp(1.3rem,1.8vw,1.6rem)] font-medium tracking-[-0.02em]">{title}</h3>
       <p className="mt-2 flex items-center justify-center gap-2 text-[13px] text-[#5d625b]">
         <span aria-hidden="true" className="h-px w-[clamp(2.5rem,6vw,5.5rem)] bg-gradient-to-l from-[#c9cec6] to-transparent" />
         {who}
@@ -572,7 +572,7 @@ function Faq() {
     <section aria-labelledby={`${id}-title`} className="bg-white">
       {/* The title and Get Started scroll by as usual; only what is under them pins. */}
       <div className={`${wrap} flex flex-wrap items-end justify-between gap-6 pt-2`}>
-          <h2 id={`${id}-title`} className="max-w-[420px] text-[clamp(1.6rem,2.6vw,2.1rem)] leading-[1.18] font-normal tracking-[-0.02em] text-[#16181d]">
+          <h2 id={`${id}-title`} className="max-w-[420px] text-[clamp(1.6rem,2.6vw,2.1rem)] leading-[1.18] font-medium tracking-[-0.02em] text-[#16181d]">
             Before you sign in — the questions people ask, answered
           </h2>
           <Link
@@ -600,14 +600,14 @@ function Faq() {
               const shown = open === i;
               return (
                 <div key={one.q} className="rounded-2xl bg-[#f4f5f7]">
-                  <h3>
+                  <h3 className="font-semibold">
                     <button
                       type="button"
                       id={`${id}-q${i}`}
                       aria-expanded={shown}
                       aria-controls={`${id}-a${i}`}
                       onClick={() => pick(i)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl px-7 py-6 text-left text-[15.5px] font-medium text-[#1f2733] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21]"
+                      className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl px-7 py-6 text-left text-[15.5px] font-semibold text-[#1f2733] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21]"
                     >
                       {one.q}
                       <ChevronDown
@@ -668,7 +668,7 @@ function SignUpBanner() {
       <div className={`${wrap} grid items-center gap-10 pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,600px)] lg:gap-10 lg:pt-2`}>
         <div className="py-6 lg:py-0">
           {/* Two-tone, as "One order, start to finish", the second line in orange (Aryan, 26 Nov). */}
-          <h2 id="start-title" className="text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-semibold tracking-[-0.03em] text-[#1d1f1c]">
+          <h2 id="start-title" className="text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-medium tracking-[-0.03em] text-[#1d1f1c]">
             You're in good company
             <br />
             <span className="text-[#f36b21]">The whole team works on Bishnoi One</span>
@@ -719,7 +719,7 @@ export function About() {
       <section className="bg-white text-[#16181d]">
         {/* The title on the left, its line on the right (Aryan, 24 Nov). */}
         <div className="mx-auto grid w-full max-w-[1440px] items-end px-[clamp(1.25rem,0.6rem+2.4vw,3rem)] gap-x-12 gap-y-6 pt-[clamp(3rem,10vh,7rem)] pb-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <h1 className="text-[clamp(2.4rem,8vw,3.8rem)] leading-[1.02] font-semibold tracking-[-0.045em] lg:text-[clamp(2.6rem,min(4.6vw,9vh),4.8rem)]">
+          <h1 className="text-[clamp(2.4rem,8vw,3.8rem)] leading-[1.02] font-medium tracking-[-0.045em] lg:text-[clamp(2.6rem,min(4.6vw,9vh),4.8rem)]">
             One company,
             <br />
             in <span className="text-[#f36b21]">one place.</span>
@@ -741,7 +741,7 @@ export function About() {
           large statement, then the facts in columns with thin lines between them. */}
       <section className="bg-white text-[#16181d]">
         <div className="mx-auto w-full max-w-[1440px] px-[clamp(1.25rem,0.6rem+2.4vw,3rem)] py-[clamp(3.5rem,9vh,6rem)]">
-          <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] leading-none font-semibold tracking-[-0.04em]">
+          <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] leading-none font-medium tracking-[-0.04em]">
             What is <span className="text-[#f36b21]">inside</span>
           </h2>
           <p className="mt-[clamp(2rem,5vh,3.5rem)] max-w-[60ch] text-[clamp(1.35rem,2.6vw,2.4rem)] leading-[1.32] font-medium tracking-[-0.02em]">
@@ -844,7 +844,7 @@ export function About() {
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f36b21] px-3.5 py-2 text-[13px] font-medium text-white">
             <Workflow className="size-3.5" aria-hidden="true" /> The order line
           </span>
-          <h2 className="mt-7 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-semibold tracking-[-0.03em]">
+          <h2 className="mt-7 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-medium tracking-[-0.03em]">
             One order, start to finish
             <br />
             <span className="text-[#8b918a]">Six hands, one record, no retyping</span>
@@ -910,7 +910,7 @@ export function About() {
                 {VALUES.map((value) => (
                   <li key={value.title} className="mr-[clamp(2.5rem,5vw,4.5rem)] flex shrink-0 items-center gap-5">
                     <value.Icon />
-                    <h3 className="text-[clamp(1.15rem,1.6vw,1.45rem)] leading-tight font-normal tracking-[-0.01em] whitespace-nowrap text-[#2a2d33]">
+                    <h3 className="text-[clamp(1.15rem,1.6vw,1.45rem)] leading-tight font-medium tracking-[-0.01em] whitespace-nowrap text-[#2a2d33]">
                       {value.title}
                     </h3>
                   </li>
@@ -989,7 +989,7 @@ export function About() {
             <ShieldCheck className="size-3.5" aria-hidden="true" /> Trust
           </span>
           <div className="mt-4 flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-            <h2 id="trust-title" className="text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-semibold tracking-[-0.03em]">
+            <h2 id="trust-title" className="text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.25] font-medium tracking-[-0.03em]">
               Built to be trusted
               <br />
               <span className="text-[#8b918a]">Safe records, clear history</span>

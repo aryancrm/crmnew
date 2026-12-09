@@ -154,6 +154,23 @@
   }
 }
 
+/* Once the page is scrolled, the navbar is solid white, not see-through glass (Aryan, 7 Dec). */
+.hx .nav:not(.is-top),
+.hx .nav.is-scrolled:not(.is-top) {
+  background: #fff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Pages with a dark top (the Contact page): the navbar is solid white always, scrolled or not. */
+.solid-nav .hx .nav,
+.solid-nav .hx .nav.is-scrolled,
+.solid-nav .hx .nav.is-scrolled.is-top {
+  background: #fff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* Footer columns: more room between the links, the words and logos a size smaller. */
 .hx .footer__col ul {
   gap: 0.95rem;
@@ -267,4 +284,112 @@
 .hx.hx--flush .footer {
   border-top: 0;
   padding-top: clamp(1.5rem, 1rem + 2vw, 2.5rem);
+}
+
+/* The footer's last line (Aryan, 4 Dec): the copyright, the company's email, and the social circles
+   on the right, each in its own colour. */
+.hx .footer__email {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: inherit;
+  text-decoration: none;
+}
+.hx .footer__email:hover {
+  color: var(--orbit-blue-600);
+}
+.hx .footer__socials {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.hx .footer__socials a,
+.hx .footer__socials span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.22s var(--ease-out), box-shadow 0.22s var(--ease-out), filter 0.22s var(--ease-out);
+}
+.hx .footer__socials svg {
+  transition: transform 0.22s var(--ease-out);
+}
+/* Hovered (with a link or not yet): the circle lifts and grows a little with a soft shadow, a touch
+   brighter, and the mark inside turns slightly (Aryan, 4 Dec). */
+.hx .footer__socials a:hover,
+.hx .footer__socials span:hover {
+  transform: translateY(-3px) scale(1.08);
+  box-shadow: 0 10px 20px -8px rgba(20, 22, 26, 0.5);
+  filter: brightness(1.08);
+}
+.hx .footer__socials a:hover svg,
+.hx .footer__socials span:hover svg {
+  transform: rotate(-8deg) scale(1.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx .footer__socials a,
+  .hx .footer__socials span,
+  .hx .footer__socials svg {
+    transition: none;
+  }
+}
+
+/* Poppins on every public page, as the Contact page (Aryan, 4 Dec): in place of the export's Inter
+   (text) and Figtree (headings). .hx.hx so it wins over the export's own .hx tokens in
+   HomePage.css, which is made by a script and is not edited by hand. */
+.hx.hx {
+  /* Drawn at the size Figtree and Inter had (src/site-fonts.css). */
+  --font-display: "Poppins Display", "Poppins", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-body: "Poppins Text", "Poppins", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* Every title on the home page medium (Aryan, 4 Dec): the hero's, the sections' and the cards'
+   (the hanging posters too). */
+.hx.hx :is(h1, h2, h3) {
+  font-weight: 500;
+}
+
+/* Section text medium, not semibold (Aryan, 4 Dec): the quote's highlighted words and the big
+   numbers in the figures band. The sample screens keep their own weights. */
+.hx.hx .qb__text b,
+.hx.hx .stat strong,
+.hx.hx .stat strong span {
+  font-weight: 500;
+}
+
+/* Capitals keep full-size Poppins (Aryan, 4 Dec: the "Where workflows shape growth" headline had
+   shrunk). In capitals Figtree and Poppins are the same size (a browser measured the headline at
+   1729 against 1702), so the 89.9% "Poppins Display" that matches Figtree's lowercase made them
+   about 12% small. These are every capitals-only text that used Figtree. */
+.hx.hx :is(.wfs__title, .wfs__label, .eyebrow, .stage__eyebrow, .hero__trust-label, .drawer__systems-head) {
+  font-family: "Poppins", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* A small icon before each solution in the Solutions menu (Aryan, 4 Dec): no background, near
+   black, full black when its row is pointed at. */
+.hx .solution-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: #2a2e35;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.hx .systems-menu__app:hover .solution-glyph,
+.hx .drawer__solution:hover .solution-glyph {
+  color: #0f1114;
+}
+.hx .drawer__solution {
+  display: flex !important;
+  align-items: center;
+  gap: 0.75rem;
+}
+.hx .drawer__solution > span:last-child {
+  display: flex;
+  flex-direction: column;
 }

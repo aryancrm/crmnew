@@ -620,10 +620,13 @@ select.select-arrow:hover {
 
 /* Every scrollable box in the app (a wide table, a long list): a thin, very light grey bar, not
    the thick dark one (Aryan, 27 Nov). In the base layer, so a box that hides its bar
-   ([scrollbar-width:none]) still hides it. The sidebar keeps its own above. */
+   ([scrollbar-width:none]) still hides it. The sidebar keeps its own above. Pop-ups too
+   (Start working, Aryan, 3 Dec: "thin not thick and only light gray"). */
 @layer base {
   .app-content,
-  .app-content * {
+  .app-content *,
+  dialog,
+  dialog * {
     scrollbar-width: thin;
     scrollbar-color: #e8ebef transparent;
   }
@@ -631,7 +634,11 @@ select.select-arrow:hover {
   html[data-theme="dark"] .app-content,
   html[data-theme="dark"] .app-content *,
   html[data-theme="midnight"] .app-content,
-  html[data-theme="midnight"] .app-content * {
+  html[data-theme="midnight"] .app-content *,
+  html[data-theme="dark"] dialog,
+  html[data-theme="dark"] dialog *,
+  html[data-theme="midnight"] dialog,
+  html[data-theme="midnight"] dialog * {
     scrollbar-color: #475569 transparent;
   }
 }

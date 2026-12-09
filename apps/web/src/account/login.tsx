@@ -2,7 +2,6 @@
 // workspace; any tile opens the same sign-in (the person's own login ID and password), and each
 // person's own login decides what opens inside. Only a look: permissions and the pages are unchanged.
 
-import "@fontsource-variable/inter";
 import type { Me, SignInAnswer } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Eye, EyeOff, LoaderCircle } from "lucide-react";
@@ -74,7 +73,7 @@ function Launcher() {
     return <Navigate to={{ pathname: address, search, hash: location.hash }} state={location.state} replace />;
 
   return (
-    <main className="relative isolate overflow-x-hidden bg-[#f6f7fb] font-[Inter_Variable,Inter,sans-serif] text-[#1f2733]">
+    <main className="relative isolate overflow-x-hidden bg-[#f6f7fb] font-[Poppins_Text,Poppins,sans-serif] text-[#1f2733]">
       {/* Soft colour behind the glass, faded, one layer down the whole page so the sections run on. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-20 overflow-hidden">
         <div className="absolute -top-40 -left-32 size-[34rem] rounded-full bg-[#ffd9c2] opacity-60 blur-[120px]" />
@@ -284,7 +283,7 @@ export function SignIn({
         (Hick, Miller). It stands on the page's white, no card around it. */}
     <div className="w-full text-left">
       <div className="relative flex items-center gap-3">
-        <h1 className="min-w-0 text-[24px] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
+        <h1 className="min-w-0 text-[24px] leading-tight font-medium tracking-[-0.03em] text-[#1f2733]">
           {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
@@ -456,7 +455,7 @@ function CodeStep(props: {
 
   return (
     <div className="w-full text-left">
-      <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">
+      <h1 className="text-[24px] leading-tight font-medium tracking-[-0.03em] text-[#1f2733]">
         {recovery ? "Enter a recovery code" : "Enter your code"}
       </h1>
       <p className="mt-1.5 text-[14px] text-[#5b6472]">

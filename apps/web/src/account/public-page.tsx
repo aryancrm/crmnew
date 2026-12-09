@@ -1,7 +1,6 @@
 // The pages anyone can open besides the sign-in (Sign up, the acceptance's welcome): the portal's
 // look, one form in the middle.
 
-import "@fontsource-variable/inter";
 import { ChevronDown, CircleAlert } from "lucide-react";
 import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from "react";
 import { DepartmentCollage } from "../portal/department-collage";
@@ -19,7 +18,7 @@ const LABEL = "text-[12px] font-semibold text-[#1f2733]";
 
 export function PublicPage({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col bg-[#f6f7fb] font-[Inter_Variable,Inter,sans-serif] text-[#1f2733]">
+    <main className="flex min-h-dvh flex-col bg-[#f6f7fb] font-[Poppins_Text,Poppins,sans-serif] text-[#1f2733]">
       <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-4 sm:px-6">
         <Link to="/" className="flex min-h-11 items-center gap-2.5 rounded-lg hover:text-[#c2410c]">
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-8" />
@@ -48,7 +47,7 @@ export function SplitPage({
     </Link>
   );
   return (
-    <main className="flex min-h-dvh flex-col bg-white font-[Inter_Variable,Inter,sans-serif] text-[#1f2733] lg:h-dvh lg:flex-row lg:overflow-hidden">
+    <main className="flex min-h-dvh flex-col bg-white font-[Poppins_Text,Poppins,sans-serif] text-[#1f2733] lg:h-dvh lg:flex-row lg:overflow-hidden">
       <aside className="relative order-2 h-[620px] lg:order-1 lg:h-auto lg:w-[50%]">
         {/* Sign up shows the joining cards; other pages the department's own. */}
         {join ? <JoinCollage brand={mark} /> : <DepartmentCollage workspace={workspace} brand={mark} />}
@@ -76,7 +75,7 @@ export function SplitPage({
 export function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <>
-      <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
+      <h1 className="text-[24px] leading-tight font-medium tracking-[-0.03em]">{title}</h1>
       {children && <p className="mt-1.5 text-[14px] text-[#5b6472]">{children}</p>}
     </>
   );
