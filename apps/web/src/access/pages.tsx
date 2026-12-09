@@ -627,7 +627,7 @@ export function AssignmentsPage() {
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="A person's access" sub="Each person's role from their seat, and roles given on top of it. Ask why someone may or may not do something." />
+      <PageHead title="Accessibility" sub="Each person's role from their seat, and roles given on top of it. Ask why someone may or may not do something." />
       <FindBox value={find} onChange={setFind} label="Find a person" />
       {!data ? (
         <PageState query={query} what="the people" />
@@ -900,7 +900,7 @@ export function DataAccessPage() {
     <div className="flex flex-col gap-4">
       <PageHead
         title="Limit by area"
-        sub="A role given over part of the company (a channel, an area, a unit and below) reaches only that part's records. Give one on A person's access."
+        sub="A role given over part of the company (a channel, an area, a unit and below) reaches only that part's records. Give one on Accessibility."
       />
       <Panel title="Where a part of the company is respected" count={SCOPED_AREAS.length}>
         <ul className="divide-y divide-slate-100">

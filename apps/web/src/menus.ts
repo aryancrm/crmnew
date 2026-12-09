@@ -2131,7 +2131,7 @@ function adminPanel(me: Me): Space {
         title: "Who can do what",
         items: [
           { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
-          { to: "/admin/assignments", label: "A person's access", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
+          { to: "/admin/assignments", label: "Accessibility", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
           { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
           // The company's security policy (PLAN 45): passwords, locks, sign-in length, two-step.
           { to: "/admin/security", label: "Security policy", icon: KeyRound, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
