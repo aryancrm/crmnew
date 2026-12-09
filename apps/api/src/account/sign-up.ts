@@ -21,6 +21,7 @@ import type { Role } from "../people/roles";
 import type { Me, OrgPersonInput, SignUpInput, SignUpList, SignUpRow, SignUpSent, WelcomeInfo } from "../types";
 import { accountEvent } from "./events";
 import { folded, namePart, PHONE, shownName, SUFFIXES } from "./profile";
+import { securityPolicy } from "../security/rules";
 
 /** What can be asked for. The CEO's, the Admin's and Books aren't. */
 export const SIGN_UP_DEPARTMENTS = [
@@ -332,7 +333,7 @@ export async function welcomeInfo(db: Database, token: string): Promise<WelcomeI
 }
 
 export async function setFirstPassword(db: Database, token: string, password: string): Promise<void> {
-  const problem = passwordProblem(password);
+  const problem = passwordProblem(password, await securityPolicy(db));
   if (problem) throw new Refusal(400, "invalid", problem, "password");
   // The link is looked at first: a made-up one costs no password hashing.
   await linkOwner(db, token);

@@ -48,6 +48,8 @@ import type {
   Me,
   PersonStage,
 } from "../types";
+import { securityPolicy } from "../security/rules";
+import type { SecurityPolicy } from "../types";
 
 /** The permission behind people's records (access/catalogue.ts). */
 const RECORDS = "hr.people_records.view";
@@ -499,10 +501,10 @@ export async function checkLoginEmail(
   return email;
 }
 
-function checkPassword(password: string | null | undefined): string {
+function checkPassword(password: string | null | undefined, policy: SecurityPolicy): string {
   const typed = password ?? "";
   if (!typed) throw new Refusal(400, "invalid", "Type the password you give them.", "password");
-  const problem = passwordProblem(typed);
+  const problem = passwordProblem(typed, policy);
   if (problem) throw new Refusal(400, "invalid", problem, "password");
   return typed;
 }
@@ -712,7 +714,7 @@ export async function setLogin(
   if (!changeEmail && !changePassword)
     throw new Refusal(400, "invalid", "Type the new email or the new password.");
   if (changePassword) allow(me, ACCOUNT_ROLES, "give a new password");
-  const password = changePassword ? checkPassword(input.password) : null;
+  const password = changePassword ? checkPassword(input.password, await securityPolicy(db)) : null;
   const hash = password ? await hashPassword(password) : null;
   return change(db, async (tx, today) => {
     const [person] = await rows<{ id: number; role: Role; email: string | null }>(

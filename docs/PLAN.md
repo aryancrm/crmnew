@@ -3573,9 +3573,18 @@ Built (phase 1):
 - A field asked only by the system's default (address, Source, remarks, date) stays the form's own
   check until the Admin saves it as Asked; from then the server asks it too.
 
-Next, in order: the One Admin Panel (which apps each role or group opens, from the database; a
-company security policy: password, lockout, session, two-step by role; the audit's missing logs:
-roles and permissions, accounts, settings); the Orders steps (blueprint), approval and assignment
+Built (phase 2, the One Admin Panel's first pieces):
+- **Security policy** (Admin panel → Who can do what → Security policy, `security/`): the shortest
+  password and whether it mixes letters and numbers, wrong tries before a lock and for how long, how
+  many days a sign-in lasts, which roles are on shared computers (their sign-in ends with the working
+  day, and they are signed out when idle so many minutes), and which roles must use two-step sign-in
+  (nothing else opens until it is on: the server refuses the rest, the screen asks them to set it up).
+  Its first values are what the code always did. Each change, before and after, on the Activity log.
+- **Activity log**: role and permission changes, each person's account changes (password, two-step,
+  emails) and the setup changes are now in the one list.
+
+Next, in order: which apps each role or group opens, from the database (asked first: see the
+questions); the Orders steps (blueprint), approval and assignment
 rules; then the same settings for the other apps, and the code's role checks onto the permissions.
 
 ## 13. Questions waiting for Aryan
@@ -5538,3 +5547,4 @@ rules; then the same settings for the other apps, and the code's role checks ont
 - 9 Dec (391), the user, on Admin → Users: "can you tag accounts that are in field and office?" Each account has a Field or Office tag beside its position, and the page filters Everyone · Field · Office with counts. A MedRep as their seat says; a team lead or manager in the field when a field MedRep seat is in the unit they lead or below it, else as their team's line says (Hospital in the field, Telesales in the office); everyone else in the office. Each company's own chart decides: a second account's team placed at the top of the other company's chart (GPI's NCR 1 and NCR 2) reads Office until HR puts it under its line.
 - 9 Dec (392), the user, "continue" (reading a patient's papers): a patient's order fills from its papers. "Fill it from their papers" at the top of a Patient, Senior / PWD or Guarantee letter order: the prescription fills the patient's name and the doctor to look for, the senior citizen's or PWD's ID its number and name, the guarantee letter its programme, number and amount; the papers are attached under Documents. Never over what was typed (PLAN 44).
 - 9 Dec (393), the user: a configurable administration on Zoho One's model ("Admins configure, the system enforces, users follow"). Decided: roles the Zoho way (section 43's cut is replaced), a rule builder in the database, Orders settings first, the Admin and app admins. Built: Admin → Orders settings (fields asked or hidden, dropdown lists, layout and validation rules), followed by the order form and refused by the server; one dropdown table for every app (Books' became it); setup changes on the Audit page (section 45).
+- 9 Dec (394), the user, "continue": the company's security policy (passwords, locks, how long a sign-in lasts, shared computers, two-step by role), followed at sign-in and refused by the server; role, permission, account and setup changes on the one Activity log (section 45).

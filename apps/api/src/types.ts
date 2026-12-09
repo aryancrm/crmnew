@@ -98,6 +98,10 @@ export type Me = {
   photo?: number | null;
   /** Two-step sign-in is on. */
   twoStep?: boolean;
+  /** The security policy asks their role to use two-step and it isn't on: nothing else opens until it is. */
+  twoStepRequired?: boolean;
+  /** On a shared computer (the policy's roles whose sign-in ends with the day): signed out when idle this many minutes. */
+  idleMinutes?: number | null;
   /** Their sign-in email has no mailbox yet and they have added no other email: they are asked to. */
   needsEmail?: boolean;
   /** Their channel, and the Division its orders carry (set in the Admin panel). */
@@ -438,6 +442,17 @@ export type GlMarkInput = {
 export type CaseMailEvent = "enquiry" | "quotation" | "gl_received" | "gl_verified";
 /** Automatic emails on a case: off until the Admin switches them on, then each step its own. */
 
+/** The company's security policy (PLAN 45): the Admin's, each company its own. */
+export type SecurityPolicy = {
+  minLength: number;
+  needsMix: boolean;
+  maxTries: number;
+  lockMinutes: number;
+  sessionDays: number;
+  dayEndRoles: Role[];
+  twoStepRoles: Role[];
+  idleMinutes: number;
+};
 export type CaseMailSettings = { enabled: boolean; events: Record<CaseMailEvent, boolean> };
 
 /** Another vendor's price for one piece of a medicine, for PCSO's quotation 2 or 3. Centavos. */

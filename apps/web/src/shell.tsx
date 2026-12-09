@@ -5,6 +5,7 @@ import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
 import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
+import { TwoStepFirst } from "./account/two-step-first";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
 import type {
@@ -88,7 +89,7 @@ export function Shell() {
   const permissions = useQuery({
     queryKey: ["me", "permissions", me.data?.id],
     queryFn: () => api<{ all: string[]; scoped: string[]; onTop?: string[] }>("/api/me/permissions"),
-    enabled: Boolean(me.data && !me.data.mustChangePassword),
+    enabled: Boolean(me.data && !me.data.mustChangePassword && !me.data.twoStepRequired),
     staleTime: 60_000,
   });
   const held = permissions.data ? new Set([...permissions.data.all, ...permissions.data.scoped]) : null;
@@ -97,10 +98,10 @@ export function Shell() {
   const company = useCompany();
   const navigate = useNavigate();
   // Nothing else is asked for until they have chosen their own password.
-  const ready = Boolean(me.data && !me.data.mustChangePassword);
+  const ready = Boolean(me.data && !me.data.mustChangePassword && !me.data.twoStepRequired);
   // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
   const namesRead = useAreaNames(ready);
-  useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
+  useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.idleMinutes, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();
   const [drawer, setDrawer] = useState(false);
@@ -189,6 +190,8 @@ export function Shell() {
     ) : (
       <Navigate to="/password" replace />
     );
+  // The company asks their role to use two-step sign-in (PLAN 45): nothing else opens until it is on.
+  if (me.data.twoStepRequired) return <TwoStepFirst />;
 
   // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
   // A role given on top of their seat: the apps it opens, in a folder each ("Given to you").

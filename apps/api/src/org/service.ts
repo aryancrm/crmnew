@@ -35,6 +35,7 @@ import type {
   OrgUnitInput,
   OrgUnitKind,
 } from "../types";
+import { securityPolicy } from "../security/rules";
 
 /** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 34, 29 Nov: "HR holds
  *  people and employee IDs"); the Admin does it by acting through HR's account, logged. */
@@ -750,7 +751,7 @@ export async function addPerson(
     );
   const typed = clean(input.password);
   if (typed) {
-    const problem = passwordProblem(typed);
+    const problem = passwordProblem(typed, await securityPolicy(db));
     if (problem) throw new Refusal(400, "invalid", problem, "password");
   }
   // Typed or made here, it is a one-time password: they choose their own at the first sign-in.

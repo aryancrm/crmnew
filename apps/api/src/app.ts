@@ -85,6 +85,7 @@ import { bookRoutes } from "./books/routes";
 import { birRoutes } from "./bir/routes";
 import { ocrRoutes } from "./ocr/routes";
 import { appSettingsRoutes } from "./app-settings/routes";
+import { securityRoutes } from "./security/routes";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
@@ -99,6 +100,7 @@ import { teamRoutes } from "./team/routes";
 import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, deskTeam, shareOut, shareOutAll, startPerson, takeFinanceOrder } from "./desks/service";
 import { portalDepartment } from "./portal/service";
 import type { ApiError, Me } from "./types";
+import { securityPolicy } from "./security/rules";
 
 export type AppOptions = {
   /** The web app's address: allowed to call with the cookie; https makes the cookie Secure. */
@@ -399,14 +401,15 @@ export function createApp(db: Database, options: AppOptions) {
       if (held && !held.viewedBy && held.personId !== found.id && room) kept.push(one);
       else await endKept(one);
     }
-    const until = DAY_SESSION_ROLES.includes(role) ? endOfWorkingDay() : undefined;
-    const token = await startSession(db, found.id, undefined, workspace ?? ownWorkspace(role)?.key ?? null, until);
+    const policy = await securityPolicy(db);
+    const until = policy.dayEndRoles.includes(role) ? endOfWorkingDay() : undefined;
+    const token = await startSession(db, found.id, undefined, workspace ?? ownWorkspace(role)?.key ?? null, until ?? new Date(Date.now() + policy.sessionDays * 24 * 60 * 60 * 1000));
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
       secure,
       sameSite: "Lax",
       path: "/",
-      ...(until ? { expires: until } : { maxAge: SESSION_DAYS * 24 * 60 * 60 }),
+      ...(until ? { expires: until } : { maxAge: policy.sessionDays * 24 * 60 * 60 }),
     });
     // An earlier "look as" of whoever used this browser before isn't this person's.
     deleteCookie(c, BACK_COOKIE, { path: "/" });
@@ -840,7 +843,7 @@ export function createApp(db: Database, options: AppOptions) {
     if (!row) throw new Refusal(401, "signed_out", "Sign in first.");
     if (!(await passwordRight(row, input.current, getCookie(c, deviceCookie(row.id)))))
       throw new Refusal(400, "invalid", "That isn't your current password.", "current");
-    const problem = passwordProblem(input.next);
+    const problem = passwordProblem(input.next, await securityPolicy(db));
     if (problem) throw new Refusal(400, "invalid", problem, "next");
     if (input.next === input.current)
       throw new Refusal(
@@ -913,6 +916,7 @@ export function createApp(db: Database, options: AppOptions) {
   birRoutes(app, db, signedIn);
   ocrRoutes(app, db, signedIn);
   appSettingsRoutes(app, db, signedIn);
+  securityRoutes(app, db, signedIn);
   bookRoutes(app, db, signedIn);
   decisionRoutes(app, db, signedIn);
   sampleRoutes(app, db, signedIn);

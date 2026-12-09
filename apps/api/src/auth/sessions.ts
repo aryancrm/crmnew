@@ -10,6 +10,7 @@ import { area, channel, person, session } from "../db/schema";
 import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
+import { securityPolicy } from "../security/rules";
 
 export const SESSION_COOKIE = "sid";
 /** Holds the CEO's (or Admin's) own session while they look as someone else. */
@@ -179,12 +180,15 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
   // Keep a session in use alive, its end moved at most once a day.
   // A shared computer's session ends with the working day: never kept alive past it.
   // Its last use is noted at most once a minute: the Admin's Home counts who is online now (30 Nov).
+  // How long, and whose end with the day: the company's security policy (PLAN 45).
+  const policy = await securityPolicy(db);
+  const sharedComputer = policy.dayEndRoles.includes(row.role);
   const extend =
-    !row.viewerId && !DAY_SESSION_ROLES.includes(row.role) && row.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY;
+    !row.viewerId && !sharedComputer && row.expiresAt.getTime() - Date.now() < (policy.sessionDays - 1) * DAY;
   if (extend)
     await db
       .update(session)
-      .set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) })
+      .set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + policy.sessionDays * DAY) })
       .where(eq(session.id, row.sessionId));
   else if (!row.viewerId && Date.now() - row.lastSeenAt.getTime() > MINUTE)
     await db.update(session).set({ lastSeenAt: new Date() }).where(eq(session.id, row.sessionId));
@@ -202,6 +206,9 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     workspace: row.workspace ?? null,
     photo: row.photo ?? null,
     twoStep: row.viewerId ? undefined : row.twoStep,
+    // The policy asks their role to use two-step and it isn't on: nothing else opens until it is.
+    twoStepRequired: row.viewerId ? undefined : !row.twoStep && policy.twoStepRoles.includes(row.role) ? true : undefined,
+    idleMinutes: sharedComputer ? policy.idleMinutes : null,
     needsEmail: row.viewerId ? undefined : row.needsEmail || undefined,
     // Someone looking as this person isn't asked to change their password.
     mustChangePassword: row.viewerId ? false : row.mustChangePassword,
