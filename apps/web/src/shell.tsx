@@ -1639,7 +1639,8 @@ function Account({ me, role }: { me: Me; role: string }) {
         // Laid out as Google's account switcher (27 Nov): the account in use on top with its own Sign
         // out in the same row, the other accounts on this browser below (press to switch, x to
         // remove), Add another account, and Sign out of all accounts at the foot.
-        <div role="menu" className="absolute right-0 mt-2 w-[21rem] rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
+        // Never taller than the window: it scrolls inside (10 Dec 2026, several accounts ran off the foot).
+        <div role="menu" className="absolute right-0 mt-2 max-h-[calc(100dvh-5rem)] w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
           <AccountPanel me={me} role={role} onDone={() => setOpen(false)} />
         </div>
       )}
