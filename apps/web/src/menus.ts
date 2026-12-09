@@ -2055,13 +2055,13 @@ export function withPermissions(space: Space, held: ReadonlySet<string> | null):
 
 /** The apps a role given on top of a seat opens, each by the permission that lets its work be
  *  seen (7 Dec, the review: someone given Finance on top had no link to any of its pages). */
-const GIVEN_APPS: { permission: string; app: (me: Me) => Space }[] = [
-  { permission: "sales.company_orders.view", app: ordersApp },
-  { permission: "finance.finance_work.view", app: () => financeApp },
-  { permission: "dispatch.dispatch_work.view", app: () => dispatchApp },
-  { permission: "inventory.stock.count", app: inventoryApp },
-  { permission: "online.online_desk.view", app: () => onlineApp },
-  { permission: "hr.people_records.view", app: () => hrApp },
+const GIVEN_APPS: { permission: string; key: string; app: (me: Me) => Space }[] = [
+  { permission: "sales.company_orders.view", key: "management", app: ordersApp },
+  { permission: "finance.finance_work.view", key: "finance", app: () => financeApp },
+  { permission: "dispatch.dispatch_work.view", key: "dispatch", app: () => dispatchApp },
+  { permission: "inventory.stock.count", key: "inventory", app: inventoryApp },
+  { permission: "online.online_desk.view", key: "online", app: () => onlineApp },
+  { permission: "hr.people_records.view", key: "hr", app: () => hrApp },
 ];
 
 /** The apps the Admin may give on top (PLAN 45, @2mg/api GIVABLE_APPS) that live inside a desk's
@@ -2248,8 +2248,8 @@ const aljeanBidding: Space = {
 };
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
-export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
+export function spaceFor(me: Me, pathname: string, onTop?: readonly string[] | null): Space {
+  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me, onTop);
   return withPortalBack(me, appSpaceFor(me, pathname));
 }
 
@@ -2298,26 +2298,29 @@ function logoIcon(key: string): LucideIcon {
   return made as unknown as LucideIcon;
 }
 
-/** The apps a person may open, in their portal's Workspace: their own desk first. */
-export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
+/** The apps a person may open, in their portal's Workspace: their own desk first, then Books, then
+ *  each app given on top: by the Admin (App access, PLAN 45) or by a role given on top (its
+ *  permissions, `onTop` from /api/me/permissions), the same apps their menu lists under "Given to you". */
+export function workspaceApps(me: Me, onTop?: readonly string[] | null): (MenuItem & { key: string; about: string })[] {
   const own = workspaceOf(me);
+  const byRole = GIVEN_APPS.filter((one) => onTop?.includes(one.permission)).map((one) => one.key);
+  const given = [...new Set([...(me.apps ?? []), ...byRole])].filter((key) => key !== "books" && key !== own.key);
   return [
     { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
     ...((BOOKS_ROLES.includes(me.role) || me.apps?.includes("books")) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
-    // The apps the Admin gave them on top of their own (PLAN 45).
-    ...(me.apps ?? [])
-      .filter((key) => key !== "books" && key !== own.key)
-      .flatMap((key) => {
-        const to = key === "bidding" ? "/bidding" : GIVEN_DOORS[key]?.(me).groups[0]?.items[0]?.to;
-        const tile = WORKSPACES.find((one) => one.key === key);
-        return to && tile ? [{ key, to, label: tile.label, icon: logoIcon(key), about: tile.about }] : [];
-      }),
+    ...given.flatMap((key) => {
+      const tile = WORKSPACES.find((one) => one.key === key);
+      if (key === "bidding") return tile ? [{ key, to: "/bidding", label: tile.label, icon: logoIcon(key), about: tile.about }] : [];
+      const app = GIVEN_DOORS[key]?.(me);
+      const to = app?.groups[0]?.items[0]?.to;
+      return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: tile?.about ?? "" }] : [];
+    }),
   ];
 }
 
-export function portalSpace(me: Me): Space {
+export function portalSpace(me: Me, onTop?: readonly string[] | null): Space {
   const self = ownsHrSelf(me);
   const mine: MenuItem[] = [
     { to: PORTAL, label: "Home", icon: House },
@@ -2330,7 +2333,7 @@ export function portalSpace(me: Me): Space {
         ]
       : []),
   ];
-  const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  const apps = workspaceApps(me, onTop).map(({ key: _key, about: _about, ...item }) => item);
   return {
     key: "portal",
     label: "My portal",

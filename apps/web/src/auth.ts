@@ -10,6 +10,21 @@ export const ME = ["me"] as const;
 export const lookingOnly = (me: Pick<Me, "viewedBy" | "acting"> | null | undefined): boolean =>
   Boolean(me?.viewedBy) && !me?.acting;
 
+/** The person this page was opened for. */
+let shownPerson: number | null = null;
+
+/** What the signed-in person holds: whole, over part of the company, and what only roles given on
+ *  top bring (the menus and the portal's Workspace follow it). */
+export function useMyPermissions() {
+  const me = useMe().data;
+  return useQuery({
+    queryKey: ["me", "permissions", me?.id],
+    queryFn: () => api<{ all: string[]; scoped: string[]; onTop?: string[] }>("/api/me/permissions"),
+    enabled: Boolean(me && !me.mustChangePassword && !me.twoStepRequired),
+    staleTime: 60_000,
+  });
+}
+
 /** `null` = nobody is signed in. A failure of any other kind stays an error. */
 export function useMe() {
   return useQuery({
@@ -17,6 +32,10 @@ export function useMe() {
     queryFn: async (): Promise<Me | null> => {
       try {
         const me = (await api<{ me: Me }>("/api/me")).me;
+        // Another account signed in meanwhile (another tab of this browser): the screens still hold
+        // the last one's lists. Start this one afresh, so nothing of theirs stays on screen.
+        if (shownPerson !== null && shownPerson !== me.id) window.location.reload();
+        shownPerson = me.id;
         rememberPerson(me.id);
         return me;
       } catch (error) {

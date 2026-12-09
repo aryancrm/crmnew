@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronRight, Clock, FileText, ReceiptText } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import { api } from "../api";
-import { useMe } from "../auth";
+import { useMe, useMyPermissions } from "../auth";
 import { greeting } from "../home/home";
 import { clock } from "../hr/parts";
 import { hasPortal, ownsHrSelf, workspaceApps } from "../menus";
@@ -22,6 +22,7 @@ const manilaToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "As
 export function PortalHome() {
   const me = useMe();
   const person = me.data;
+  const onTop = useMyPermissions().data?.onTop;
   const self = person ? ownsHrSelf(person) : false;
   const day = useQuery({ queryKey: ["my-day"], queryFn: () => api<MyDay>("/api/hr/my-day"), enabled: self });
   const leave = useQuery({ queryKey: ["hr", "leave", "mine"], queryFn: () => api<MyLeave>("/api/hr/leave/mine"), enabled: self });
@@ -33,7 +34,7 @@ export function PortalHome() {
 
   const today = manilaToday();
   const first = person.name.split(" ")[0];
-  const apps = workspaceApps(person);
+  const apps = workspaceApps(person, onTop);
   const now = day.data?.today;
   const asked = leave.data?.lines.filter((one) => one.status === "asked").length ?? 0;
   const last = slips.data?.slips[0];
