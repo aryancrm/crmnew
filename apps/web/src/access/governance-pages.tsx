@@ -95,10 +95,10 @@ export function GroupsPage() {
   const [role, setRole] = useState("");
   const [reason, setReason] = useState("");
   const [retiring, setRetiring] = useState<{ id: number; label: string } | null>(null);
+  const me = useMe().data;
   const data = query.data;
   if (!data) return <PageState query={query} what="the groups" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
-  const me = useMe().data;
   // Nobody changes their own groups (the server refuses it): not offered for themselves.
   const isMe = (personId: number) => personId === me?.id || personId === me?.viewedBy?.id;
   const member = (groupId: number, personId: number, on: boolean) =>
