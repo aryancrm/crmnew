@@ -2053,17 +2053,6 @@ export function withPermissions(space: Space, held: ReadonlySet<string> | null):
   return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
 }
 
-/** The apps a role given on top of a seat opens, each by the permission that lets its work be
- *  seen (7 Dec, the review: someone given Finance on top had no link to any of its pages). */
-const GIVEN_APPS: { permission: string; key: string; app: (me: Me) => Space }[] = [
-  { permission: "sales.company_orders.view", key: "management", app: ordersApp },
-  { permission: "finance.finance_work.view", key: "finance", app: () => financeApp },
-  { permission: "dispatch.dispatch_work.view", key: "dispatch", app: () => dispatchApp },
-  { permission: "inventory.stock.count", key: "inventory", app: inventoryApp },
-  { permission: "online.online_desk.view", key: "online", app: () => onlineApp },
-  { permission: "hr.people_records.view", key: "hr", app: () => hrApp },
-];
-
 /** The apps the Admin may give on top (PLAN 45, @2mg/api GIVABLE_APPS) that live inside a desk's
  *  menu: their folder under "Given to you". Books and Bidding have their own place. */
 const GIVEN_DOORS: Record<string, (me: Me) => Space> = {
@@ -2075,14 +2064,12 @@ const GIVEN_DOORS: Record<string, (me: Me) => Space> = {
   hr: () => hrApp,
 };
 
-/** The person's menu with, at its foot, a folder for each app a role given on top opens: "Given
- *  to you". A link their own menu already lists isn't said twice; `onTop` is what only those
- *  roles bring (/api/me/permissions). Their portal keeps to their own things. */
-export function withGivenApps(me: Me, space: Space, onTop: readonly string[] | null | undefined): Space {
-  // The apps the Admin gave them on top of their own (PLAN 45): the door, its menu here too.
-  const doors = (me.apps ?? []).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
-  const byRole = GIVEN_APPS.filter((one) => onTop?.includes(one.permission)).map((one) => one.app);
-  const apps = [...new Set([...byRole, ...doors])];
+/** The person's menu with, at its foot, a folder for each app the Admin gave them on top of their
+ *  own (App access, PLAN 45): "Given to you". Apps are given by name, never brought by a role (the
+ *  user, 9 Dec: "apps should be given to them"); a role given on top adds permissions only. A link
+ *  their own menu already lists isn't said twice. Their portal keeps to their own things. */
+export function withGivenApps(me: Me, space: Space): Space {
+  const apps = (me.apps ?? []).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
   if (!apps.length || space.key === "portal") return space;
   const listed = new Set(allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to));
   const seen = new Set<string>();
@@ -2248,8 +2235,8 @@ const aljeanBidding: Space = {
 };
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
-export function spaceFor(me: Me, pathname: string, onTop?: readonly string[] | null): Space {
-  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me, onTop);
+export function spaceFor(me: Me, pathname: string): Space {
+  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
   return withPortalBack(me, appSpaceFor(me, pathname));
 }
 
@@ -2299,12 +2286,10 @@ function logoIcon(key: string): LucideIcon {
 }
 
 /** The apps a person may open, in their portal's Workspace: their own desk first, then Books, then
- *  each app given on top: by the Admin (App access, PLAN 45) or by a role given on top (its
- *  permissions, `onTop` from /api/me/permissions), the same apps their menu lists under "Given to you". */
-export function workspaceApps(me: Me, onTop?: readonly string[] | null): (MenuItem & { key: string; about: string })[] {
+ *  each app the Admin gave them by name (App access, PLAN 45). A role given on top brings none. */
+export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
   const own = workspaceOf(me);
-  const byRole = GIVEN_APPS.filter((one) => onTop?.includes(one.permission)).map((one) => one.key);
-  const given = [...new Set([...(me.apps ?? []), ...byRole])].filter((key) => key !== "books" && key !== own.key);
+  const given = [...new Set(me.apps ?? [])].filter((key) => key !== "books" && key !== own.key);
   return [
     { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
     ...((BOOKS_ROLES.includes(me.role) || me.apps?.includes("books")) && own.key !== "books"
@@ -2320,7 +2305,7 @@ export function workspaceApps(me: Me, onTop?: readonly string[] | null): (MenuIt
   ];
 }
 
-export function portalSpace(me: Me, onTop?: readonly string[] | null): Space {
+export function portalSpace(me: Me): Space {
   const self = ownsHrSelf(me);
   const mine: MenuItem[] = [
     { to: PORTAL, label: "Home", icon: House },
@@ -2333,7 +2318,7 @@ export function portalSpace(me: Me, onTop?: readonly string[] | null): Space {
         ]
       : []),
   ];
-  const apps = workspaceApps(me, onTop).map(({ key: _key, about: _about, ...item }) => item);
+  const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
   return {
     key: "portal",
     label: "My portal",

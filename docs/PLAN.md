@@ -3592,6 +3592,10 @@ Built (phase 3, app access; decided 9 Dec: extra apps only, Bidding keeps its te
   comes from their roles and permissions, checked on every call. A role's own department can't be
   given to it. Bidding still opens for the Government Bidding team; a grant adds people on top.
   Every change on the Activity log.
+- **Apps are given by name, never brought by a role** (the user, 9 Dec: "Apps should be given to
+  them"): a role given on top (to a person or a group) adds permissions only; no tile and no menu
+  until the app itself is given on App access. The Groups page shows each group's "Apps they can
+  open" by name beside its roles, with Give an app and take back.
 
 Next, in order: the Orders steps (blueprint), approval and assignment
 rules; then the same settings for the other apps, and the code's role checks onto the permissions.
@@ -5558,3 +5562,4 @@ rules; then the same settings for the other apps, and the code's role checks ont
 - 9 Dec (393), the user: a configurable administration on Zoho One's model ("Admins configure, the system enforces, users follow"). Decided: roles the Zoho way (section 43's cut is replaced), a rule builder in the database, Orders settings first, the Admin and app admins. Built: Admin → Orders settings (fields asked or hidden, dropdown lists, layout and validation rules), followed by the order form and refused by the server; one dropdown table for every app (Books' became it); setup changes on the Audit page (section 45).
 - 9 Dec (394), the user, "continue": the company's security policy (passwords, locks, how long a sign-in lasts, shared computers, two-step by role), followed at sign-in and refused by the server; role, permission, account and setup changes on the one Activity log (section 45).
 - 9 Dec (395), the user, answering: "Add extra apps only", "Keep the team rule", "Door only": App access in the Admin panel, apps given on top of a person's own department to a role, a group or one person, opening sign-in, the tile and the menu; taken back with a reason; on the Activity log (section 45).
+- 9 Dec (396), the user: "Apps should be given to them": a role given on top no longer brings an app's tile or menu; only App access does. Groups show the apps given to them by name (section 45).

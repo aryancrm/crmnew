@@ -190,7 +190,7 @@ export function Shell() {
 
   // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
   // A role given on top of their seat: the apps it opens, in a folder each ("Given to you").
-  const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname, permissions.data?.onTop), held), permissions.data?.onTop);
+  const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname), held));
   const flat = space.groups.flatMap((group) => group.items);
   // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
   const commonDesk =
@@ -1702,9 +1702,8 @@ function SystemsMenu({ current }: { current: string }) {
   const queries = useQueryClient();
   const location = useLocation();
   const me = useMe().data;
-  const onTop = useMyPermissions().data?.onTop;
   if (me) {
-    const apps = workspaceApps(me, onTop);
+    const apps = workspaceApps(me);
     const portal = hasPortal(me);
     const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
     return (
