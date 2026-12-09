@@ -13,7 +13,8 @@
     "./workspaces": "./src/auth/workspaces.ts",
     "./mr": "./src/mr/words.ts",
     "./companies": "./src/companies.ts",
-    "./price": "./src/orders/price.ts"
+    "./price": "./src/orders/price.ts",
+    "./po": "./src/ocr/po.ts"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",

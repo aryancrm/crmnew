@@ -34,6 +34,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The document reader (docs/PLAN.md 44): TrulyFreeOCR with Tesseract, reached by the API only.
+  # Set the same OCR_TOKEN in .env, and OCR_URL=http://ocr:4300.
+  ocr:
+    build:
+      context: .
+      dockerfile: workers/ocr/Dockerfile
+    init: true
+    environment:
+      OCR_TOKEN: ${OCR_TOKEN:-}
+      OCR_CONCURRENCY: ${OCR_CONCURRENCY:-1}
+    mem_limit: 2g
+    restart: unless-stopped
+
   web:
     build:
       context: .

@@ -9027,7 +9027,39 @@ export type OcrDocKind =
   | "credit_note"
   | "bank_statement";
 
-export type OcrProviderKind = "local_pdf" | "local_tesseract" | "local_text" | "gemini" | "openai";
+export type OcrProviderKind = "local_pdf" | "local_tesseract" | "local_trulyfreeocr" | "local_text" | "gemini" | "openai";
+
+/** How a file's text was read (ocr/engine.ts): its own text, the document reader, or tesseract.js here. */
+export type OcrEngineKind = "text_layer" | "trulyfreeocr" | "tesseract_js";
+export type OcrWord = { word: string; x1: number; y1: number; x2: number; y2: number; confidence: number };
+/** One page's words with their boxes, in the page picture's pixels (the reader's JSON). */
+export type OcrPage = { page: number; width: number; height: number; words: OcrWord[] };
+
+/**
+ * A file read in the background (ocr/jobs.ts, PLAN 44): any module hands one in and asks again
+ * until it is done. Only the person who handed it in sees it. `fields` when it was handed in for
+ * a kind of paper (the scan-and-fill's), worked out against today's records each time it is asked.
+ */
+export type OcrJob = {
+  id: number;
+  status: "queued" | "running" | "done" | "failed";
+  fileName: string;
+  fileMime: string;
+  purpose: string | null;
+  kind: OcrDocKind | null;
+  lang: string;
+  engine: OcrEngineKind | null;
+  pageCount: number | null;
+  hadTextLayer: boolean;
+  tries: number;
+  error: string | null;
+  text: string | null;
+  fields: OcrResult | null;
+  /** A searchable PDF to download: the reader's copy, or the file itself when it already was one. */
+  searchablePdf: boolean;
+  createdAt: string;
+  finishedAt: string | null;
+};
 
 export type OcrResult = {
   kind: OcrDocKind;

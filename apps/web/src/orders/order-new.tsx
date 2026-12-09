@@ -57,6 +57,7 @@ import {
   FileText,
   Gift,
   Info,
+  Loader2,
   MapPin,
   Megaphone,
   Minus,
@@ -64,6 +65,7 @@ import {
   Pencil,
   Pill,
   Plus,
+  ScanLine,
   Search,
   TriangleAlert,
   UserPlus,
@@ -95,6 +97,8 @@ import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { LESS } from "./money";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
+import { poFromText } from "@2mg/api/po";
+import { useReadFile } from "../ocr/read";
 
 /** The price a kind of customer usually gets. */
 
@@ -544,6 +548,34 @@ export function OrderNew({
   }, [doctor?.id]);
   const [findDoctor, setFindDoctor] = useState("");
   const [papers, setPapers] = useState<Partial<Record<PaperKind, File>>>({});
+  // Their PO read for its number (PLAN 44, 9 Dec): the PO attached under Documents, or taken with
+  // "Read it from their PO" by the number, is read by the document reader and its number put in the
+  // empty field. Never over what the MedRep typed: a different number is offered, not put.
+  const poRead = useReadFile({ purpose: "orders.po" });
+  const poReadOf = useRef<File | null>(null);
+  const typedPo = useRef(customerPo);
+  typedPo.current = customerPo;
+  const [poFound, setPoFound] = useState<{ number: string | null; filled: boolean } | null>(null);
+  const readPo = (file: File) => {
+    poReadOf.current = file;
+    setPoFound(null);
+    void poRead.read(file).then((job) => {
+      if (!job || poReadOf.current !== file) return;
+      const number = poFromText(job.text ?? "").poNumber;
+      const filled = Boolean(number) && !typedPo.current.trim();
+      if (filled) setCustomerPo(number ?? "");
+      setPoFound({ number, filled });
+    });
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new PO file is read
+  useEffect(() => {
+    const po = papers.po;
+    if (!po) {
+      poReadOf.current = null;
+      poRead.clear();
+      setPoFound(null);
+    } else if (po !== poReadOf.current && !customerPo.trim()) readPo(po);
+  }, [papers.po]);
   // The order's type, picked first (Aryan, 19 Nov: "the MedRep knows whose order it is; pick it
   // first, as the Online case's GL, PWD and Regular, and the whole order follows it"): its papers,
   // the SC/PWD price and the PO follow it. A patient's type with a hospital or a doctor as the
@@ -2482,14 +2514,55 @@ export function OrderNew({
                 text={picked?.kind === "hospital" ? "Hospital PO number" : "Customer's PO number"}
                 needed={orderType === "po"}
               />
-              <input
-                value={customerPo}
-                onChange={(event) => setCustomerPo(event.target.value)}
-                className={FIELD}
-              />
-              {orderType === "po" && (
-                <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>
-              )}
+              <div className="flex gap-2">
+                <input
+                  value={customerPo}
+                  onChange={(event) => {
+                    setCustomerPo(event.target.value);
+                    if (poFound?.filled) setPoFound({ ...poFound, filled: false });
+                  }}
+                  className={`${FIELD} min-w-0 flex-1`}
+                />
+                <label
+                  title="Take a photo of their PO or pick its file: the number is read from it and the PO is attached under Documents."
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand"
+                >
+                  {poRead.busy ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4" />}
+                  {papers.po ? "Read another PO" : "Read it from their PO"}
+                  <input
+                    type="file"
+                    accept={PAPER_ACCEPT}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const chosen = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!chosen) return;
+                      setPapers((all) => ({ ...all, po: chosen }));
+                      readPo(chosen);
+                    }}
+                  />
+                </label>
+              </div>
+              <span aria-live="polite" className="contents">
+                {poRead.busy ? (
+                  <span className={HELP}>Reading their PO… you can go on filling the form.</span>
+                ) : poRead.error ? (
+                  <span className="text-[12px] text-amber-700">{poRead.error} Type the number from the PO.</span>
+                ) : poFound?.filled ? (
+                  <span className="text-[12px] text-emerald-700">Filled from their PO. Check it against the paper.</span>
+                ) : poFound?.number && poFound.number !== customerPo.trim() ? (
+                  <span className="text-[12px] text-slate-600">
+                    Their PO reads {poFound.number}.{" "}
+                    <button type="button" className="font-semibold text-brand underline" onClick={() => setCustomerPo(poFound.number ?? "")}>
+                      Use it
+                    </button>
+                  </span>
+                ) : poFound && !poFound.number ? (
+                  <span className="text-[12px] text-amber-700">No PO number found on it. Type it from the PO.</span>
+                ) : orderType === "po" ? (
+                  <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>
+                ) : null}
+              </span>
             </label>
           )}
           <label className="flex flex-col gap-1">

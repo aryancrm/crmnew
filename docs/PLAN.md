@@ -3496,6 +3496,34 @@ steps, module by module, so a tick on the page really decides. Steps:
    is deleted).
 4. Move the hard-coded role checks to actions, a module at a time, the ratchet test counting down to 0.
 
+## 44. One document reader for every app (9 Dec 2026, built)
+
+The user, 9 Dec: "MedReps don't need to type much: the fields fill themselves from the paper, and they
+can still change them." Bishnoi One reads the text of any paper, photo, screenshot or scanned PDF, on
+our own servers, free, with no internet once built and no graphics card:
+
+- **The reader** (`workers/ocr`): TrulyFreeOCR (Apache-2.0, a fixed commit) with Tesseract, English and
+  Filipino, behind a small door the API alone may knock on (`OCR_TOKEN`). It gives the text, every word
+  with its box and confidence, and a searchable PDF. One file at a time, eight waiting at most, five
+  minutes each at most; nothing kept.
+- **The one way to read** (`apps/api/src/ocr/engine.ts`): a PDF with its own text is read at once (it is
+  already searchable); a scan or a photo goes to the reader; without the reader a photo is read on the
+  API's computer (text only) and a scan says it needs the reader. The words are put back into lines, so
+  the fields are found line by line. The finance and books scan-and-fill reads through it too (scanned
+  PDFs work there now).
+- **Read in the background** (`ocr/jobs.ts`, `/api/ocr/jobs`): any module hands a file in (kept through
+  the file store like every file) and asks until it is done; status queued, running, done or failed with
+  why; a busy reader is tried again (three times), a read cut short by a restart is picked up by the
+  company's timer. Each company's in its own database; only the person who handed it in sees it, its
+  text, its words' boxes, its searchable PDF or the file (`/original`, `/pdf`, `/text`, `/json`), and
+  can search their read papers by words.
+- **On the screens** (`apps/web/src/ocr/read.ts`): `useReadFile()` for any form. First on the order
+  form: "Read it from their PO" by the PO number, or the PO attached under Documents, fills the PO
+  number when the field is empty, says "Check it against the paper", and offers, never puts, a number
+  different from what the MedRep typed.
+- Next forms to fill from papers: the PO's medicines and quantities, a customer's IDs and permits, the
+  field expenses' receipts.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5451,3 +5479,4 @@ steps, module by module, so a tick on the page really decides. Steps:
 - 8 Dec (386), the user, on the old Getmeds hub's prices (`docs/FROM-GETMEDS-SYSTEM.md`): "keep that". An order line's price keeps up to 6 decimals of a peso, as the hub since 4 Dec (240 × ₱158.33333 = ₱38,000.00, where ₱158.33 gave ₱37,999.20; Zoho SO-70707 keeps the rate as typed and rounds only the line). The price is centavos with up to 4 decimals (`order_item.unit_price`, `sales_return_line.unit_price`, numeric); each line's amount is rounded to a whole centavo once (`amount`, kept by the database), and the order total, invoices, returns, reports and the books add those amounts. The order form and Edit items take up to 6 decimals; a price shows all its decimals, totals 2. Discounts, quotations and tenders stay at whole centavos (`orders/price.ts`, migration 0205).
 - 9 Dec (387), the user, on the companies' accounts: "we fix all accounts; follow our algo", the second accounts made "anyway", each person asked to add another email they read, "directed to the main work email they have right now"; the marketing activities' departments "configurable"; roles and permissions "plan this, clean this first". Section 43; `person.mailbox` and `person_email` (migration 0206), "Other emails" on the profile and its reminder bar, `scripts/supervisor-accounts.ts`.
 - 9 Dec (388), the user: "we have there the add for another medrep; we need those things, fix this form" (the old Getmeds hub's order form). A MedRep raises an order for a colleague, a MedRep or a team lead (covering one on leave, out on call, sharing a territory): "Whose order is it?" on their form starts as "Mine"; the order is the colleague's (their sales and target), it keeps who raised it, and both see and follow it. A team lead or head picks among the MedReps and team leads under them, Management and the Admin anyone; the Online desk raises its own only. The customer's MedRep is never put in for a MedRep's own order (`orders/service.ts` forWhom, orderForList, pickedMedrep).
+- 9 Dec (389), the user: "integrate TrulyFreeOCR so MedReps don't need to type much; the fields fill from the paper and stay editable", for every app. One document reader (section 44): TrulyFreeOCR with Tesseract in its own container (`workers/ocr`), the API's one way to read (`ocr/engine.ts`), files read in the background per company and seen only by who handed them in (`ocr/jobs.ts`, migration 0207), and the order form's PO number filled from their PO.

@@ -8,6 +8,7 @@ Docker network):
 | `crmnew-db` | PostgreSQL 17 (Coolify database) | 5432 | No | Coolify's "Postgres URL (internal)" |
 | `crmnew-api` | Application, Dockerfile, `apps/api/Dockerfile` | **4100** | No (no domain) | `http://crmnew-api:4100` |
 | `crmnew-web` | Application, Dockerfile, `apps/web/Dockerfile` | **80** | Yes: `https://crm.<domain>` | the browser, Meta, the websites |
+| `crmnew-ocr` | Application, Dockerfile, `workers/ocr/Dockerfile` (optional) | **4300** | No (no domain) | `http://crmnew-ocr:4300` (the API only) |
 
 The browser only talks to the web app. Its nginx passes `/api/*` and `/webhooks/*` to the API
 over the internal network, so the sign-in cookie stays first-party (Vercel's rewrites do the
@@ -51,6 +52,20 @@ same today). The API needs no domain of its own.
 
 Run **one** API container only: the channel reading (Messenger, mailboxes) is not shared between
 instances yet.
+
+## 2b. Document reader: `crmnew-ocr` (optional, PLAN 44)
+
+Reads scanned PDFs and photos for every form (TrulyFreeOCR with Tesseract). Without it photos are
+still read by the API (text only) and scanned PDFs can't be.
+
+1. **+ New** → **Application** → the same repository, branch `main`. **Build pack:** Dockerfile,
+   **Base Directory** `/`, **Dockerfile Location** `/workers/ocr/Dockerfile`. The first build takes a
+   few minutes (it builds TrulyFreeOCR); later ones are quick.
+2. **Domains:** empty. **Ports Exposes:** `4300`. **Custom container name:** `crmnew-ocr`.
+   **Custom Docker Options:** `--init --memory=2g`.
+3. **Environment Variables** (runtime only): `OCR_TOKEN` = a long random key.
+4. On `crmnew-api`, add `OCR_URL=http://crmnew-ocr:4300` and the same `OCR_TOKEN`, then redeploy it.
+   Check: the API's `/api/ocr/reader` (signed in) says `configured: true, up: true`.
 
 ## 3. Web: `crmnew-web`
 
