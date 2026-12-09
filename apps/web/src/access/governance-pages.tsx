@@ -8,6 +8,7 @@ import { Check, Plus, ShieldOff, Trash2, UserPlus, Users, X } from "lucide-react
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction } from "../ui";
 import { RemoveDialog } from "./remove-dialog";
 
@@ -97,6 +98,9 @@ export function GroupsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the groups" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
+  const me = useMe().data;
+  // Nobody changes their own groups (the server refuses it): not offered for themselves.
+  const isMe = (personId: number) => personId === me?.id || personId === me?.viewedBy?.id;
   const member = (groupId: number, personId: number, on: boolean) =>
     action.run(async () => (await api(`/api/access/groups/${groupId}/members`, { body: { personId, on } }), await refresh()));
   return (
@@ -169,7 +173,7 @@ export function GroupsPage() {
                     <li key={one.personId} className="flex items-center gap-2 px-3 py-2">
                       <Users size={14} aria-hidden="true" className="text-slate-400" />
                       <span className="flex-1">{one.name}</span>
-                      {data.can.change && (
+                      {data.can.change && !isMe(one.personId) && (
                         <button type="button" onClick={() => void member(group.id, one.personId, false)} aria-label={`Take ${one.name} out of ${group.label}`} className="grid size-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-rose-600">
                           <X size={14} aria-hidden="true" />
                         </button>
@@ -183,7 +187,7 @@ export function GroupsPage() {
                     <select value={adding[group.id] ?? ""} onChange={(event) => setAdding({ ...adding, [group.id]: event.target.value })} className={FIELD} aria-label={`Add someone to ${group.label}`}>
                       <option value="">Add someone…</option>
                       {(people.data?.people ?? [])
-                        .filter((one) => one.active && !group.members.some((m) => m.personId === one.personId))
+                        .filter((one) => one.active && !isMe(one.personId) && !group.members.some((m) => m.personId === one.personId))
                         .map((one) => (
                           <option key={one.personId} value={one.personId}>
                             {one.name}
