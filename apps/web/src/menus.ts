@@ -66,7 +66,6 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
-  ShieldOff,
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
@@ -90,6 +89,10 @@ import {
   CalendarHeart,
   Trash2,
   Workflow,
+  Ban,
+  ListFilter,
+  History,
+  UserCog,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
@@ -142,6 +145,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** One short line saying what the page is for, shown on hover and read out with the label
+   *  (9 Dec: a new Admin didn't know what "Data access" or "Access reviews" were). */
+  hint?: string;
   /** The permission it needs (application.resource.action, 5 Dec 2026): the link hides from whoever
    *  doesn't hold it (shell.tsx, /api/me/permissions). Links without one follow the role, as before. */
   permission?: string;
@@ -1946,7 +1952,7 @@ function ownDesk(me: Me): Space {
                   { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
                   // Which Management person approves which Division's orders: the CEO's (1 Dec).
                   { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-                  { to: "/audit", label: "Audit", icon: ScrollText },
+                  { to: "/audit", label: "Activity log", icon: ScrollText },
                 ],
                 "Company",
               ),
@@ -2101,20 +2107,31 @@ function adminPanel(me: Me): Space {
           // address, saying what it is, with a link to the tree.
         ],
       },
-      // Access (5 Dec 2026, docs/architecture-v2/17): who may do what, and why.
+      // Access (5 Dec 2026, docs/architecture-v2/17), worded for a new Admin (9 Dec): each link says
+      // what it is for, the everyday ones first; the rules few companies need wait under More rules.
       {
-        title: "Access",
+        title: "Who can do what",
         items: [
-          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW },
-          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW },
-          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW },
-          { to: "/admin/data-access", label: "Data access", icon: MapIcon, permission: ACCESS_VIEW },
-          { to: "/admin/policies", label: "Access policies", icon: ShieldOff, permission: ACCESS_VIEW },
-          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck, permission: ACCESS_VIEW },
-          { to: "/admin/reviews", label: "Access reviews", icon: ClipboardCheck, permission: ACCESS_VIEW },
-          { to: "/audit", label: "Audit logs", icon: ScrollText, permission: "audit.audit.view" },
+          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
+          { to: "/admin/assignments", label: "A person's access", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
+          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
+          {
+            ...folder("More rules", SlidersHorizontal, [
+              { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
+              { to: "/admin/data-access", label: "Limit by area", icon: ListFilter, permission: ACCESS_VIEW, hint: "Keep a role to one area, channel or team" },
+              { to: "/admin/policies", label: "Blocking rules", icon: Ban, permission: ACCESS_VIEW, hint: "Refuse an action outright, or after hours" },
+              { to: "/admin/reviews", label: "Access check-ups", icon: ClipboardCheck, permission: ACCESS_VIEW, hint: "Go through who has extra roles: keep or remove" },
+            ]),
+            hint: "Rarely needed: bundles, limits, blocks and check-ups",
+          },
+        ],
+      },
+      {
+        title: "History",
+        items: [
+          { to: "/audit", label: "Activity log", icon: History, permission: "audit.audit.view", hint: "Who did what, and when" },
           // What the Admin removed waits here: restored, or deleted for good with their password.
-          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete" },
+          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete", hint: "Bring back what was removed, or delete it for good" },
         ],
       },
       {

@@ -290,7 +290,7 @@ export function PoliciesPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Access policies"
+        title="Blocking rules"
         sub="Refusals that win over every role: a permission or a whole module, for a role, a group or everyone, always or at some times. And roles one person may not hold together."
         actions={
           data.can.change ? (
@@ -570,7 +570,7 @@ export function ReviewsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Access reviews"
+        title="Access check-ups"
         sub="Every so often, each role given on top of someone's seat (or to a group) is kept or removed. Removed, it ends at once."
         actions={
           data.can.change ? (

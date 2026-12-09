@@ -805,8 +805,8 @@ function MenuList({
         <NavLink
           key={item.to}
           to={item.to}
-          title={item.label}
-          aria-label={item.label}
+          title={item.hint ? `${item.label}: ${item.hint}` : item.label}
+          aria-label={item.hint ? `${item.label}: ${item.hint}` : item.label}
           end={item.to === "/" || item.to.includes("?")}
           onClick={onPick}
           className={({ isActive }) =>
@@ -825,7 +825,7 @@ function MenuList({
       <NavLink
         key={item.to}
         to={item.to}
-        title={leaves ? `${item.label}: opens ${leaves}` : undefined}
+        title={leaves ? `${item.label}: opens ${leaves}` : item.hint}
         end={
           item.to === "/" ||
           item.to.includes("?") ||
@@ -859,7 +859,11 @@ function MenuList({
               }
               aria-hidden="true"
             />
-            <span className="flex-1 truncate">{item.label}</span>
+            <span className="flex-1 truncate">
+              {item.label}
+              {/* What the page is for, read out with its name (shown on hover as its title). */}
+              {item.hint && <span className="sr-only">: {item.hint}</span>}
+            </span>
             {item.badge && counts && counts[item.badge] > 0 && (
               <span className={PILL(item.badge)}>{counts[item.badge]}</span>
             )}
@@ -902,6 +906,7 @@ function MenuList({
       <div key={`folder-${item.label}`} className="flex flex-col">
         <button
           type="button"
+          title={item.hint}
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           // A ⌄ only opens and closes its list: going somewhere is a press on what is in it.
