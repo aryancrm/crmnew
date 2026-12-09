@@ -98,7 +98,7 @@ import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
 import { targetRoutes } from "./targets/routes";
 import { teamRoutes } from "./team/routes";
-import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, deskTeam, shareOut, shareOutAll, startPerson, takeFinanceOrder } from "./desks/service";
+import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, takeFinanceOrder } from "./desks/service";
 import { portalDepartment } from "./portal/service";
 import type { ApiError, Me } from "./types";
 import { securityPolicy } from "./security/rules";
@@ -221,23 +221,6 @@ export function createApp(db: Database, options: AppOptions) {
     await keepAreaNames(db).catch((error) => console.error("[area names]", error));
     await next();
   });
-  app.use("/api/*", async (c, next) => {
-    await next();
-    const me = c.get("me");
-    if (me && c.req.method === "POST" && c.res.status < 300)
-      await shareOutAll(db, me).catch((error) => console.error("[desk]", error));
-  });
-  app.get("/api/desk/:desk/team", signedIn, async (c) => {
-    const desk = deskParam(c.req.param("desk"));
-    const team = await deskTeam(db, c.get("me"), desk);
-    // Opening the screen shares out anything still waiting for a name; not when someone is only
-    // looking as this person (read only: nothing given out, nothing written in their name).
-    if (team.unassigned && !c.get("me").viewedBy) {
-      await shareOut(db, c.get("me"), desk);
-      return c.json(await deskTeam(db, c.get("me"), desk));
-    }
-    return c.json(team);
-  });
   app.get("/api/desk/:desk/report", signedIn, async (c) =>
     c.json(
       await deskReport(db, c.get("me"), deskParam(c.req.param("desk")), {
@@ -254,16 +237,6 @@ export function createApp(db: Database, options: AppOptions) {
       }),
     ),
   );
-  app.post("/api/desk/:desk/people/:id/start", signedIn, async (c) => {
-    const input = await readBody(c, z.object({ on: z.boolean() }));
-    const desk = deskParam(c.req.param("desk"));
-    // A person starts themselves, on their own login (the Admin may start anyone); anyone at the
-    // desk may stop someone.
-    if (input.on && c.get("me").id !== idParam(c))
-      throw new Refusal(403, "not_allowed", "Each person starts themselves, on their own login.");
-    await startPerson(db, c.get("me"), desk, idParam(c), input.on);
-    return c.json(await deskTeam(db, c.get("me"), desk));
-  });
   app.post("/api/finance/orders/:id/take", signedIn, async (c) => {
     const input = await readBody(c, z.object({ release: z.boolean().default(false) }));
     await takeFinanceOrder(db, c.get("me"), idParam(c), input.release);

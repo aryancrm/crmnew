@@ -4,7 +4,7 @@
 // 30 days), each order with how it is paid and its own buttons. Dispatch marks an order delivered
 // only with the photo of the signed receipt; on a cash-on-delivery order it notes how much the
 // rider or courier collected and who has it, and Finance records the payment once it is in the
-// bank. Its people press Take orders at the top of the menu; the orders are shared out among them.
+// bank. One queue for anyone at the desk (Take orders and the sharing out went, 9 Dec 2026).
 // The page is titled by the stage open, as the menu's three links name them, and its counts are
 // said once, on the stages (29 Nov, the office pages' check: four boxes over the stages said the
 // same counts again; On hold has its own menu link).
@@ -105,7 +105,7 @@ export function DispatchHome() {
             {STAGES.find((one) => one.key === stage)?.title}
           </h1>
           <div className="mt-0.5 text-xs text-slate-500">
-            Every order to pack and ship, shared automatically among the people taking orders (left).
+            Every order to pack and ship, for anyone at Dispatch.
           </div>
         </div>
 

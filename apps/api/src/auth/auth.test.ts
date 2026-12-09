@@ -81,7 +81,7 @@ describe("the one way in", () => {
     const finance = cookiesOf(await login("fiona", PASSWORD, "", { workspace: "finance" }));
     expect((await get("/api/finance/board", finance)).status).toBe(200);
     expect((await get("/api/books/accounts", finance)).status).toBe(200);
-    expect((await get("/api/desk/management/team", finance)).status).toBe(403);
+    expect((await get("/api/desk/management/report", finance)).status).toBe(403);
     const seller = await signIn("ryan");
     expect((await get("/api/books/accounts", seller)).status).toBe(403);
     expect((await get("/api/finance/board", seller)).status).toBe(403);

@@ -2,7 +2,7 @@
 // 1. A company total over ₱21.47M (2^31 centavos) stopped the dashboard ("integer out of range").
 // 2. A seat held from today (Manila) was missed by the session while the database's own date was
 //    still yesterday (00:00–08:00 Manila on a UTC database).
-// 3. Looking as a desk person (read only) gave their desk's waiting orders out in their name.
+// (3, looking as a desk person gave orders out in their name, went with the sharing out, 9 Dec 2026.)
 
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -90,28 +90,5 @@ describe("the review's three bugs", () => {
     } finally {
       await db.execute(sql`set time zone 'UTC'`);
     }
-  });
-
-  it("looking as a desk person gives nothing out in their name", async () => {
-    // The CEO looks as Fiona (his own press shares out what waits, in his name, as any press does).
-    await db.execute(sql`insert into desk_shift (person_id, desk) values (${ids.fiona}, 'finance')`);
-    const opened = await call("naresh", `/api/auth/view/${ids.fiona}`, "POST");
-    expect(opened.status).toBe(200);
-    const looking = opened.headers.getSetCookie().find((one) => one.startsWith("sid="))?.split(";")[0] as string;
-    // Then an order comes to Finance with nobody's name on it.
-    const waiting = await order(50_000, "finance_check");
-    const owner = async () =>
-      (await rows<{ by: number | null; given: number }>(
-        db,
-        sql`select finance_by::int as by, (select count(*)::int from order_assignment a where a.order_id = ${waiting}) as given
-          from sales_order where id = ${waiting}`,
-      ))[0];
-    // Opening her desk while looking as her: read only, nothing given out.
-    const seen = await app.request("/api/desk/finance/team", { headers: { cookie: looking } });
-    expect(seen.status).toBe(200);
-    expect(await owner()).toEqual({ by: null, given: 0 });
-    // Fiona herself opening it shares it out as before.
-    expect((await call("fiona", "/api/desk/finance/team")).status).toBe(200);
-    expect((await owner())?.by).toBe(ids.fiona);
   });
 });

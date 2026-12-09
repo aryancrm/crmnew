@@ -51,7 +51,6 @@ import { PublicHome } from "./account/public-home";
 import { forget, markSignedOut, noteSignedIn, type Remembered, RememberedRow, useRemembered } from "./account/remembered";
 import { SignedOut } from "./account/signed-out";
 import { SignOutDialog } from "./account/sign-out-dialog";
-import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
@@ -192,11 +191,6 @@ export function Shell() {
   // A role given on top of their seat: the apps it opens, in a folder each ("Given to you").
   const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname), held));
   const flat = space.groups.flatMap((group) => group.items);
-  // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
-  const commonDesk =
-    space.key === "desk" && (me.data.role === "management" || me.data.role === "finance" || me.data.role === "dispatch")
-      ? me.data.role
-      : null;
   const menuBadges = {
     ...(badges.data
       ? {
@@ -331,8 +325,6 @@ export function Shell() {
           <ArrowLeft size={15} aria-hidden="true" /> {space.back.label}
         </NavLink>
       )}
-      {/* The desk's common screen: who is on the desk today, at the top (Aryan, 19 Nov). */}
-      {commonDesk && <DeskPeople desk={commonDesk} onPick={onPick} />}
       <MenuList groups={space.groups} onPick={onPick} badges={menuBadges} />
       </div>
       )}

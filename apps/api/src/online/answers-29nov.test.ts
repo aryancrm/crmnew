@@ -288,19 +288,7 @@ describe("the CEO's At work today (W4's answers, in the CEO's overview)", () => 
     expect(glanceState(day({ kind: "rest" }))).toBe("off");
   });
 
-  it("lists at a desk only a start of today, and its week runs Monday to Saturday without the holidays", async () => {
-    const [sarla] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where email = 'sarla@2mg.test'`);
-    const atDesk = async () =>
-      (await read<CompanyGlance>("naresh", "/api/ceo/company")).attendance.desks
-        .find((one) => one.desk === "Management")
-        ?.people.map((one) => one.name) ?? [];
-    // A start left open from yesterday: nobody at the desk today.
-    await db.execute(sql`insert into desk_shift (person_id, desk, started_at) values (${sarla?.id as number}, 'management', now() - interval '1 day')`);
-    expect(await atDesk()).not.toContain(sarla?.name);
-    await db.execute(sql`update desk_shift set ended_at = now() where person_id = ${sarla?.id as number} and ended_at is null`);
-    await db.execute(sql`insert into desk_shift (person_id, desk, started_at) values (${sarla?.id as number}, 'management', now())`);
-    expect(await atDesk()).toContain(sarla?.name);
-
+  it("runs the week Monday to Saturday without the holidays", async () => {
     // The week: Monday to today, Sundays out, a holiday out.
     const today = todayManila();
     const monday = new Date(`${today}T00:00:00Z`);

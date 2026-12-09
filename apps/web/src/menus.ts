@@ -771,7 +771,7 @@ const placesLink: MenuItem = { to: "/places", label: "Territory Map", icon: MapI
  *  office, telesales or Online desk sellers: they have no towns. */
 const MAP_ROLES: Role[] = ["ceo", "admin", "management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
-/** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
+/** Each of the desk's people: given, done, time per order, late (18 Nov). */
 const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
 /** The desks whose Team figures sit at the foot of Look up. Finance's menu is being rebuilt on its
  *  own (29 Nov): its Team figures stays where its menu puts it. */

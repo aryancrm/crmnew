@@ -27,15 +27,10 @@ const post = (who: string, path: string, body: unknown = {}) =>
 const idOf = async (name: string) =>
   (await rows<{ id: number }>(db, sql`select id::int as id from person where name = ${name}`))[0]?.id as number;
 
-/** The login of whoever was given the order. */
-const handlerOf = async (id: number, by: "manage_by" | "finance_by") => {
-  const column = by === "manage_by" ? sql`o.manage_by` : sql`o.finance_by`;
-  const [row] = await rows<{ name: string }>(
-    db,
-    sql`select p.name from sales_order o join person p on p.id = ${column} where o.id = ${id}`,
-  );
-  return (row?.name ?? "").toLowerCase();
-};
+/** Three people at a desk, each taking two of the six orders in turn. */
+const turnOf = (people: string[], index: number) => people[index % people.length] as string;
+const MANAGEMENT = ["sarla", "kate", "veronica"];
+const FINANCE = ["fiona", "fred", "gina"];
 
 beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
@@ -101,40 +96,38 @@ describe("three at Management, three at Finance, terms of any length", () => {
       ["days", 120, null],
     ]);
 
-    // Nobody started yet: nobody has them. All three start, each on their own login.
-    for (const name of ["Sarla", "Kate", "Veronica"])
-      expect((await post(name.toLowerCase(), `/api/desk/management/people/${await idOf(name)}/start`, { on: true })).status).toBe(200);
-    const owners = await rows<{ name: string; n: number }>(
+    // Nobody is given them (9 Dec 2026: no sharing out): they wait for anyone at Management.
+    const owners = await rows<{ n: number }>(
       db,
-      sql`select p.name, count(*)::int as n from sales_order o join person p on p.id = o.manage_by
-        where o.id in (${sql.join(orders.map((one) => sql`${one}`), sql`, `)}) group by p.name order by p.name`,
+      sql`select count(*)::int as n from sales_order o
+        where o.manage_by is not null and o.id in (${sql.join(orders.map((one) => sql`${one}`), sql`, `)})`,
     );
-    expect(owners).toEqual([
-      { name: "Kate", n: 2 },
-      { name: "Sarla", n: 2 },
-      { name: "Veronica", n: 2 },
-    ]);
+    expect(owners[0]?.n).toBe(0);
     // The cards say the terms as agreed.
     const board = await read<OrderBoard>("sarla", "/api/orders/board?tab=needs&desk=management");
     const card = (id: number) => board.cards.find((one) => one.id === id);
     expect(card(orders[1] as number)).toMatchObject({ paymentDays: 75 });
     expect(card(orders[3] as number)).toMatchObject({ payBy: later });
 
-    // Finance's three start too; each order is approved by its person, on their own login.
-    for (const name of ["Fiona", "Fred", "Gina"])
-      expect((await post(name.toLowerCase(), `/api/desk/finance/people/${await idOf(name)}/start`, { on: true })).status).toBe(200);
-    for (const id of orders) {
-      const response = await post(await handlerOf(id, "manage_by"), await ticked(db, `/api/orders/${id}/approve`));
+    // Each order is approved by one of the three, on their own login.
+    for (const [index, id] of orders.entries()) {
+      const response = await post(turnOf(MANAGEMENT, index), await ticked(db, `/api/orders/${id}/approve`));
       expect(response.status, await response.clone().text()).toBe(200);
     }
-    const approved = await rows<{ owner: string; approver: string }>(
+    const approved = await rows<{ approver: string; n: number }>(
       db,
-      sql`select m.name as owner, a.name as approver from sales_order o join person m on m.id = o.manage_by join person a on a.id = o.approved_by
-        where o.id in (${sql.join(orders.map((one) => sql`${one}`), sql`, `)})`,
+      sql`select a.name as approver, count(*)::int as n from sales_order o join person a on a.id = o.approved_by
+        where o.id in (${sql.join(orders.map((one) => sql`${one}`), sql`, `)}) group by a.name order by a.name`,
     );
-    for (const one of approved) expect(one.approver).toBe(one.owner);
+    expect(approved).toEqual([
+      { approver: "Kate", n: 2 },
+      { approver: "Sarla", n: 2 },
+      { approver: "Veronica", n: 2 },
+    ]);
 
-    // At Finance: shared among the three; the invoice is due by the date agreed.
+    // At Finance: each of the three takes two; the invoice is due by the date agreed.
+    for (const [index, id] of orders.entries())
+      expect((await post(turnOf(FINANCE, index), `/api/finance/orders/${id}/take`, {})).status).toBe(200);
     const atFinance = await rows<{ name: string; n: number }>(
       db,
       sql`select p.name, count(*)::int as n from sales_order o join person p on p.id = o.finance_by
@@ -152,8 +145,8 @@ describe("three at Management, three at Finance, terms of any length", () => {
     expect(byDate?.due).toBe(later);
 
     // Finance lets them go, each on their own login.
-    for (const id of orders) {
-      const response = await post(await handlerOf(id, "finance_by"), `/api/finance/orders/${id}/invoice`, {});
+    for (const [index, id] of orders.entries()) {
+      const response = await post(turnOf(FINANCE, index), `/api/finance/orders/${id}/invoice`, {});
       expect(response.status, await response.clone().text()).toBe(200);
     }
     const checked = await rows<{ owner: string; checker: string }>(
@@ -172,27 +165,12 @@ describe("three at Management, three at Finance, terms of any length", () => {
     // Each person's figures and page: two approved each, in their own name.
     const report = await read<DeskReport>("sarla", "/api/desk/management/report");
     for (const name of ["Sarla", "Kate", "Veronica"])
-      expect(report.people.find((one) => one.name === name)).toMatchObject({ done: 2, given: 2, open: 0 });
+      expect(report.people.find((one) => one.name === name)).toMatchObject({ done: 2, open: 0 });
     const kate = await read<DeskPerson>("sarla", `/api/desk/management/people/${await idOf("Kate")}`);
     expect(kate.done.map((one) => one.outcome)).toEqual(["done", "done"]);
     expect(kate.figures.done).toBe(2);
     const finance = await read<DeskReport>("fiona", "/api/desk/finance/report");
     for (const name of ["Fiona", "Fred", "Gina"])
-      expect(finance.people.find((one) => one.name === name)).toMatchObject({ done: 2, given: 2 });
-
-    // Veronica stops: a new order goes to Sarla or Kate only.
-    await post("sarla", `/api/desk/management/people/${await idOf("Veronica")}/start`, { on: false });
-    const next = (await (
-      await post("ryan", "/api/orders", {
-        customerId: customer.id,
-        items: [{ medicineId: medicine?.id, qty: 1, priceKind: "hospital" }],
-        paymentTerm: "45 Day",
-      })
-    ).json()) as { id: number };
-    const [given] = await rows<{ name: string }>(
-      db,
-      sql`select p.name from sales_order o join person p on p.id = o.manage_by where o.id = ${next.id}`,
-    );
-    expect(["Sarla", "Kate"]).toContain(given?.name);
+      expect(finance.people.find((one) => one.name === name)).toMatchObject({ done: 2 });
   });
 });

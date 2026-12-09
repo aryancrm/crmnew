@@ -6,17 +6,6 @@ import type { Role } from "./people/roles";
 export type { Role } from "./people/roles";
 
 /** The signed-in person, as every screen needs them. */
-/** Management's or Finance's common screen: each of the desk's people, started today or not, what
- *  each has open and has done today, and what is waiting (and not given to anyone started). */
-export type DeskDuty = {
-  desk: "management" | "finance" | "dispatch";
-  people: { id: number; name: string; title: string | null; startedAt: string | null; open: number; doneToday: number }[];
-  /** May press Start / Stop here (the desk's accounts and the Admin; the CEO only looks). */
-  canStart: boolean;
-  waiting: number;
-  unassigned: number;
-};
-
 /** Each of the desk's people over some days: hours started, given and taken, what they did with
  *  the orders they moved on, how long each took them (working minutes), late, open now. */
 export type DeskReport = {
@@ -2424,8 +2413,6 @@ export type CompanyGlance = {
     /** The first in today, and the ones in late (minutes past their start and grace). */
     first: { name: string; title: string | null; at: string }[];
     lateList: { name: string; title: string | null; at: string; minutes: number }[];
-    /** Management's, Finance's and Dispatch's people started at their desk now, and since when. */
-    desks: { desk: string; seats: number; people: { name: string; since: string; late: boolean }[] }[];
     /** This week's working days so far: in on time, late, not in. */
     week: { day: string; onTime: number; late: number; notIn: number }[];
   };

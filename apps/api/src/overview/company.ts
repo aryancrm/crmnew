@@ -167,11 +167,11 @@ export function glanceState(today: AttendanceDay): "onLeave" | "late" | "onTime"
 }
 
 /** Today's attendance at a glance: HR's own reading of each day (start, grace, leave, rest days),
- *  counted for the company and each department, with the first in, the late ones, the desks'
- *  people started, and this week day by day. */
+ *  counted for the company and each department, with the first in, the late ones and this week
+ *  day by day. */
 async function attendanceGlance(db: Database, me: Me, today: string): Promise<CompanyGlance["attendance"]> {
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-  const [day, homes, desks, week] = await Promise.all([
+  const [day, homes, week] = await Promise.all([
     attendanceToday(db, me),
     // Each person's department: the chart's top box their seat sits under.
     rows<{ personId: number; name: string }>(
@@ -183,18 +183,6 @@ async function attendanceGlance(db: Database, me: Me, today: string): Promise<Co
           join seat s on s.unit_id = t.id and s.active
           join seat_holder h on h.seat_id = s.id and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
         order by h.person_id, (h.kind = 'holder') desc, s.lead desc, h.starts_on, h.id`,
-    ),
-    rows<{ desk: string; seats: number; name: string | null; since: string | null }>(
-      db,
-      sql`select d.desk, (select count(*) from person p where p.active and p.role = d.desk)::int as seats, p.name,
-          to_char(ds.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as since
-        from (values ('management'), ('finance'), ('dispatch')) as d(desk)
-          -- Started today and not ended (as desks/service.ts reads a desk's start): a start left open
-          -- on an earlier day is no one at the desk today.
-          left join desk_shift ds on ds.desk = d.desk and ds.ended_at is null
-            and (ds.started_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date
-          left join person p on p.id = ds.person_id
-        order by d.desk, ds.started_at`,
     ),
     // This week's working days so far: in on time, late (past the start and its grace), not in. The
     // working week is Monday to Saturday (hr/work-time.ts DEFAULT_SCHEDULE) and the company's
@@ -233,7 +221,6 @@ async function attendanceGlance(db: Database, me: Me, today: string): Promise<Co
     byDepartment.set(name, [...(byDepartment.get(name) ?? []), one]);
   }
   const came = working.filter((one) => one.today.timeIn).sort((a, b) => (a.today.timeIn ?? "").localeCompare(b.today.timeIn ?? ""));
-  const deskNames: Record<string, string> = { management: "Management", finance: "Finance", dispatch: "Dispatch" };
   return {
     ...tally(working),
     departments: [...byDepartment.entries()]
@@ -245,20 +232,6 @@ async function attendanceGlance(db: Database, me: Me, today: string): Promise<Co
       .sort((a, b) => b.today.lateMinutes - a.today.lateMinutes)
       .slice(0, 8)
       .map((one) => ({ name: one.name, title: one.title, at: timeOf(one.today.timeIn as string), minutes: one.today.lateMinutes })),
-    desks: ["management", "finance", "dispatch"].map((desk) => {
-      const list = desks.filter((one) => one.desk === desk);
-      return {
-        desk: deskNames[desk] as string,
-        seats: list[0]?.seats ?? 0,
-        people: list
-          .filter((one) => one.name && one.since)
-          .map((one) => {
-            const at = new Date(one.since as string);
-            const minutes = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Manila" }).format(at).replace(":", ""));
-            return { name: one.name as string, since: timeOf(one.since as string), late: minutes > 815 };
-          }),
-      };
-    }),
     week: week.map((one) => ({ day: one.day, onTime: one.onTime, late: one.late, notIn: Math.max(0, one.people - one.onTime - one.late) })),
   };
 }

@@ -1,21 +1,16 @@
-// Who has each order at Management and Finance (Aryan, 18 Nov): one screen for the whole desk, as
-// before, but every waiting order is given automatically to one of the desk's people on the chart
-// (whoever has the fewest open, someone on leave skipped), so each card names who has it. Anyone at
-// the desk may still take one over (or act on it: the role decides, as always); the timeline says
-// who was given it and who acted.
-// Each signs in as themselves: what is done is written in the name of whoever did it.
+// Who has each order at Management, Finance and Dispatch: one queue for the whole desk. The desk's
+// "On the desk today" list, its Take orders button and the orders shared out to those taking them
+// were taken out (9 Dec 2026): an order waits for anyone at the desk, who takes it or acts on it
+// (the role decides, as always). Each signs in as themselves: what is done is written in the name
+// of whoever did it. The desk's figures and each person's page stay.
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import type { Runner } from "../inventory/service";
 import { Refusal } from "../http";
-import { notify } from "../notify/service";
 import { logEvent } from "../orders/events";
-import type { DeskDuty, DeskPerson, DeskReport, Me } from "../types";
+import type { DeskPerson, DeskReport, Me } from "../types";
 
 export type DutyDesk = "management" | "finance" | "dispatch";
-// Dispatch is one of them since 19 Nov (Aryan: "make Dispatch's like Management's"): its people
-// press Start and the orders to pack are shared out.
 export const DUTY_DESKS: DutyDesk[] = ["management", "finance", "dispatch"];
 
 const WORDS: Record<DutyDesk, string> = { management: "Management", finance: "Finance", dispatch: "Dispatch" };
@@ -26,7 +21,6 @@ const STATUSES: Record<DutyDesk, string[]> = {
   dispatch: ["ready_for_dispatch", "packing"],
 };
 const LIMIT: Record<DutyDesk, number> = { management: 4 * 60, finance: 9 * 60, dispatch: 9 * 60 };
-const VERB: Record<DutyDesk, string> = { management: "check", finance: "check for Finance", dispatch: "pack" };
 
 /** The orders waiting at a desk (alias `o`), and the column naming who has each in hand. */
 const AT_DESK: Record<DutyDesk, SQL> = {
@@ -44,197 +38,6 @@ const OWNER_AT: Record<DutyDesk, SQL> = {
 
 /** A start still open today (Manila): yesterday's left open counts as over. */
 const STARTED_TODAY = sql`s.ended_at is null and (s.started_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date`;
-const startedSql = (desk: DutyDesk, person: SQL) =>
-  sql`exists (select 1 from desk_shift s where s.person_id = ${person} and s.desk = ${desk} and ${STARTED_TODAY})`;
-
-/** The desk's people who have started today, and the divisions a Management person approves. */
-async function deskPeople(db: Runner, desk: DutyDesk) {
-  return rows<{ id: number; name: string; approves: string[] | null }>(
-    db,
-    sql`select p.id::int as id, p.name, p.approves from person p
-      where p.active and p.role = ${desk} and ${startedSql(desk, sql`p.id`)} order by p.name`,
-  );
-}
-
-/**
- * Shares out the waiting orders at a desk among the people started: an order nobody started has is
- * given to whoever started (and allowed it: a Management person's divisions) has the fewest open,
- * the oldest order first. Told on the order's timeline and to the person.
- */
-export async function shareOut(db: Database, me: Me, desk: DutyDesk): Promise<number> {
-  return db.transaction(async (tx) => {
-    const people = await deskPeople(tx, desk);
-    if (!people.length) return 0;
-    const owner = OWNER[desk];
-    const waiting = await rows<{ id: number; code: string; division: string | null; owner: number | null; kept: boolean }>(
-      tx,
-      sql`select o.id::int as id, o.code, o.division, o.${owner}::int as owner,
-          (o.${owner} is not null and ${startedSql(desk, sql`o.${owner}`)}) as kept
-        from sales_order o where ${AT_DESK[desk]} order by o.status_since nulls last, o.id for update of o`,
-    );
-    const load = new Map(people.map((one) => [one.id, 0]));
-    for (const order of waiting) if (order.kept && order.owner && load.has(order.owner)) load.set(order.owner, (load.get(order.owner) ?? 0) + 1);
-    let given = 0;
-    for (const order of waiting) {
-      if (order.kept) continue;
-      const allowed = people.filter(
-        (one) => desk !== "management" || !one.approves || (order.division !== null && one.approves.includes(order.division)),
-      );
-      if (!allowed.length) continue;
-      const to = allowed.reduce((best, one) => ((load.get(one.id) ?? 0) < (load.get(best.id) ?? 0) ? one : best));
-      load.set(to.id, (load.get(to.id) ?? 0) + 1);
-      await tx.execute(sql`update sales_order set ${owner} = ${to.id}, ${OWNER_AT[desk]} = now() where id = ${order.id}`);
-      await tx.execute(
-        sql`insert into order_assignment (order_id, desk, person_id, how, by_person) values (${order.id}, ${desk}, ${to.id}, 'given', ${me.id})`,
-      );
-      await logEvent(tx, order.id, me, "note", `Given to ${to.name} (${WORDS[desk]}).`);
-      await notify(tx, {
-        to: [to.id],
-        kind: "order",
-        title: `${order.code} is yours to ${VERB[desk]}`,
-        link: `/orders/${order.id}`,
-        orderId: order.id,
-        key: `desk:${desk}:${order.id}:${to.id}`,
-      });
-      given += 1;
-    }
-    return given;
-  });
-}
-
-/** Both desks shared out, after anything that may have moved an order. */
-export async function shareOutAll(db: Database, me: Me): Promise<void> {
-  for (const desk of DUTY_DESKS) await shareOut(db, me, desk);
-}
-
-/** The desk's people on its common screen: each, started or not (since when), what each has open
- *  and has done today, and what is waiting (and not given to anyone started). */
-export async function deskTeam(db: Database, me: Me, desk: DutyDesk): Promise<DeskDuty> {
-  if (![desk, "admin", "ceo"].includes(me.role))
-    throw new Refusal(403, "not_allowed", `${WORDS[desk]}'s screen is for ${WORDS[desk]}.`);
-  const owner = OWNER[desk];
-  const doneToday =
-    desk === "management"
-      ? sql`(select count(*) from sales_order o where o.approved_by = p.id and (o.approved_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date)`
-      : desk === "finance"
-        ? sql`(select count(*) from sales_order o where o.finance_checked_by = p.id and (o.finance_checked_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date)`
-        : sql`(select count(*) from sales_order o where o.packed_by = p.id and (o.packed_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date)`;
-  const [people, [waiting]] = await Promise.all([
-    rows<DeskDuty["people"][number]>(
-      db,
-      sql`select p.id::int as id, p.name, p.title,
-          (select to_char(s.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from desk_shift s
-            where s.person_id = p.id and s.desk = ${desk} and ${STARTED_TODAY} order by s.started_at limit 1) as "startedAt",
-          (select count(*) from sales_order o where ${AT_DESK[desk]} and o.${owner} = p.id)::int as open,
-          ${doneToday}::int as "doneToday"
-        from person p where p.active and p.role = ${desk} order by p.name`,
-    ),
-    rows<{ all: number; unassigned: number }>(
-      db,
-      sql`select count(*)::int as all,
-          count(*) filter (where o.${owner} is null or not ${startedSql(desk, sql`o.${owner}`)})::int as unassigned
-        from sales_order o where ${AT_DESK[desk]}`,
-    ),
-  ]);
-  return {
-    desk,
-    people,
-    canStart: me.role === desk,
-    waiting: waiting?.all ?? 0,
-    unassigned: waiting?.unassigned ?? 0,
-  };
-}
-
-/** Start or Stop for one of the desk's people, pressed on the common screen. Stopping puts their
- *  open orders back to be shared among those still started. */
-export async function startPerson(db: Database, me: Me, desk: DutyDesk, personId: number, on: boolean): Promise<void> {
-  if (me.role !== desk) throw new Refusal(403, "not_allowed", `Only ${WORDS[desk]} starts people here.`);
-  await db.transaction(async (tx) => {
-    const [who] = await rows<{ name: string }>(
-      tx,
-      sql`select name from person where id = ${personId} and active and role = ${desk}`,
-    );
-    if (!who) throw new Refusal(404, "not_found", `That person isn't in ${WORDS[desk]}.`);
-    await tx.execute(
-      sql`update desk_shift s set ended_at = now(), end_reason = 'The day ended'
-        where s.person_id = ${personId} and s.desk = ${desk} and s.ended_at is null and not (${STARTED_TODAY})`,
-    );
-    const [open] = await rows<{ id: number }>(
-      tx,
-      sql`select s.id::int as id from desk_shift s where s.person_id = ${personId} and s.desk = ${desk} and ${STARTED_TODAY} limit 1`,
-    );
-    if (on) {
-      if (!open) await tx.execute(sql`insert into desk_shift (person_id, desk, started_by) values (${personId}, ${desk}, ${me.id})`);
-      return;
-    }
-    if (!open) return;
-    await tx.execute(sql`update desk_shift set ended_at = now(), ended_by = ${me.id}, end_reason = 'Stopped' where id = ${open.id}`);
-    const theirs = await rows<{ id: number }>(
-      tx,
-      sql`select o.id::int as id from sales_order o where ${AT_DESK[desk]} and o.${OWNER[desk]} = ${personId} for update of o`,
-    );
-    for (const order of theirs) {
-      await tx.execute(sql`update sales_order set ${OWNER[desk]} = null, ${OWNER_AT[desk]} = null where id = ${order.id}`);
-      await logEvent(tx, order.id, me, "note", `Back to ${WORDS[desk]}'s queue: ${who.name} stopped.`);
-      await tx.execute(
-        sql`insert into order_assignment (order_id, desk, person_id, how, by_person) values (${order.id}, ${desk}, ${personId}, 'stopped', ${me.id})`,
-      );
-    }
-  });
-  await shareOut(db, me, desk);
-  // Someone starting later gets a fair share of what is already waiting (Aryan, 18 Nov).
-  if (on) await evenOut(db, me, desk);
-}
-
-/**
- * Evens out the waiting orders among the people started: while someone has two or more than
- * another, their newest order (never one taken by hand) goes to whoever has the fewest and may
- * take it. Told on the timeline and to the person.
- */
-async function evenOut(db: Database, me: Me, desk: DutyDesk): Promise<void> {
-  await db.transaction(async (tx) => {
-    const people = await deskPeople(tx, desk);
-    if (people.length < 2) return;
-    const owner = OWNER[desk];
-    const held = await rows<{ id: number; code: string; division: string | null; owner: number; took: boolean }>(
-      tx,
-      sql`select o.id::int as id, o.code, o.division, o.${owner}::int as owner,
-          coalesce((select a.how = 'took' from order_assignment a where a.order_id = o.id and a.desk = ${desk}
-            order by a.at desc, a.id desc limit 1), false) as took
-        from sales_order o where ${AT_DESK[desk]} and o.${owner} in (${sql.join(people.map((one) => sql`${one.id}`), sql`, `)})
-        order by o.status_since desc nulls last, o.id desc for update of o`,
-    );
-    const load = new Map(people.map((one) => [one.id, held.filter((order) => order.owner === one.id).length]));
-    const may = (person: (typeof people)[number], order: (typeof held)[number]) =>
-      desk !== "management" || !person.approves || (order.division !== null && person.approves.includes(order.division));
-    for (let guard = 0; guard < held.length; guard += 1) {
-      const most = people.reduce((a, b) => ((load.get(b.id) ?? 0) > (load.get(a.id) ?? 0) ? b : a));
-      // The newest order the busiest has, not taken by hand, that someone with fewer may take.
-      const order = held.find((one) => one.owner === most.id && !one.took);
-      if (!order) return;
-      const fewer = people
-        .filter((one) => one.id !== most.id && (load.get(one.id) ?? 0) + 1 < (load.get(most.id) ?? 0) && may(one, order))
-        .sort((a, b) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0))[0];
-      if (!fewer) return;
-      order.owner = fewer.id;
-      load.set(most.id, (load.get(most.id) ?? 0) - 1);
-      load.set(fewer.id, (load.get(fewer.id) ?? 0) + 1);
-      await tx.execute(sql`update sales_order set ${owner} = ${fewer.id}, ${OWNER_AT[desk]} = now() where id = ${order.id}`);
-      await tx.execute(
-        sql`insert into order_assignment (order_id, desk, person_id, how, by_person) values (${order.id}, ${desk}, ${fewer.id}, 'given', ${me.id})`,
-      );
-      await logEvent(tx, order.id, me, "note", `Given to ${fewer.name} (${WORDS[desk]}), to share the load with ${most.name}.`);
-      await notify(tx, {
-        to: [fewer.id],
-        kind: "order",
-        title: `${order.code} is yours to ${VERB[desk]}`,
-        link: `/orders/${order.id}`,
-        orderId: order.id,
-        key: `desk:${desk}:${order.id}:${fewer.id}`,
-      });
-    }
-  });
-}
 
 /** Finance's own "I'll take it" / "Take over" / "Let go" on one order (Management's is handleOrder). */
 export async function takeFinanceOrder(db: Database, me: Me, orderId: number, release: boolean): Promise<void> {
