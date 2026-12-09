@@ -14,13 +14,40 @@ import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { STUCK_WORK_MINUTES } from "../orders/late";
 import { NEVER_STUCK, STATUS_LABEL } from "../orders/rules";
+import { ROLE_LABEL } from "../people/roles";
 import type { Me, Role } from "../types";
-import type { FieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter as Filter, ReportOp, ReportResult, ReportRow, SavedReport } from "./ask";
+import type { FieldKind, ReportAsk, ReportFindHit, ReportCatalog, ReportColumn, ReportFilter as Filter, ReportOp, ReportResult, ReportRow, SavedReport } from "./ask";
 import { type Cell, workbook } from "./xlsx";
 
 /** Who builds and runs reports: the same desks that read the company's sales reports. */
 export const BUILDER_ROLES: Role[] = ["ceo", "admin", "management", "finance"];
 const TOP_ROLES: Role[] = ["ceo", "admin"];
+/** Stock, dispatch and returns: the money desks and the two desks that run the shelf. */
+const STOCK_ROLES: Role[] = [...BUILDER_ROLES, "inventory", "dispatch"];
+/** People and their days: HR's, read by the CEO and the Admin. */
+const HR_ROLES: Role[] = ["ceo", "admin", "hr"];
+/** The desks that open their own app's reports (PLAN 43): only the sources about their own work. */
+const DESK_ROLES: Role[] = ["inventory", "dispatch", "hr"];
+/** Who opens reports at all: the report maker's desks, and each desk for its own work. */
+export const REPORT_ROLES: Role[] = [...BUILDER_ROLES, ...DESK_ROLES];
+/** The report maker's own permission stays as it was; the desks have one of their own, so the
+ *  Admin gives or takes each apart (Admin > Roles & permissions). */
+const mayReport = (me: Me) => {
+  try {
+    allow(me, BUILDER_ROLES, "make reports");
+  } catch {
+    allow(me, DESK_ROLES, "open their desk's own reports");
+  }
+};
+/** Whether this person may report on a source, by its own permission (never by the role's name). */
+const mayReportOn = (me: Me, source: Source) => {
+  try {
+    allow(me, source.roles, `report on ${source.label.toLowerCase()}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 type Field = {
   key: string;
@@ -80,6 +107,19 @@ const SELLER: Field = {
   link: "'/custom-report?person=' || rep.id",
   linkRoles: TOP_ROLES,
   group: "Seller",
+};
+
+const TODAY = "(now() at time zone 'Asia/Manila')::date";
+const MEDICINE: Field = { key: "medicine", label: "Medicine", kind: "text", expr: "m.name || coalesce(' ' || m.strength, '')", id: "m.id", link: "'/medicines/' || m.id", group: "Medicine" };
+const BATCH: Field = { key: "batch", label: "Batch no.", kind: "text", expr: "b.batch_no", id: "b.id", link: "'/inventory/trace?batch=' || b.batch_no", group: "Batch" };
+const MOVE_WORDS: Record<string, string> = {
+  receive: "Received from a supplier",
+  deliver: "Sent out with an order",
+  return: "Came back (a return)",
+  move_out: "Moved to another warehouse",
+  move_in: "Came from another warehouse",
+  count: "Count put right",
+  sample_out: "Samples to the reps",
 };
 
 const SOURCES: Source[] = [
@@ -156,7 +196,8 @@ const SOURCES: Source[] = [
     rows: "Lines",
     roles: BUILDER_ROLES,
     from: `order_item oi join sales_order o on o.id = oi.order_id join medicine m on m.id = oi.medicine_id
-      join customer c on c.id = o.customer_id left join person rep on rep.id = o.medrep_id`,
+      join customer c on c.id = o.customer_id left join person rep on rep.id = o.medrep_id
+      left join customer doc on doc.id = o.doctor_id left join channel ch on ch.id = o.channel_id`,
     fields: [
       { key: "medicine", label: "Medicine", kind: "text", expr: "m.name || coalesce(' ' || m.strength, '')", id: "m.id", link: "'/medicines/' || m.id", group: "Medicine" },
       { key: "generic", label: "Generic name", kind: "text", expr: "coalesce(m.generic, '')", group: "Medicine" },
@@ -174,8 +215,10 @@ const SOURCES: Source[] = [
       { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order", words: STATUS_LABEL },
       { key: "delivered", label: "Delivered on", kind: "date", expr: "o.delivered_on", group: "Order" },
       ...CUSTOMER,
+      { key: "doctor", label: "Doctor on the order", kind: "text", expr: "coalesce(doc.name, '—')", id: "doc.id", link: "'/customers/' || doc.id", group: "Customer" },
       SELLER,
       { key: "division", label: "Division", kind: "choice", expr: "coalesce(nullif(o.division, ''), '—')", group: "Seller" },
+      { key: "channel", label: "Channel", kind: "choice", expr: "coalesce(ch.name, '—')", group: "Seller" },
     ],
     dates: ["ordered", "delivered"],
     link: "'/orders/' || o.id",
@@ -410,6 +453,266 @@ const SOURCES: Source[] = [
     sort: { key: "ordered", dir: "desc" },
     range: "year",
   },
+  // ---- Each app's own work (Aryan, 9 Dec 2026: "every app, HR, Inventory…, its own reports beside
+  // it; and for the CEO: type a medicine or a person, tick what I want: who sold it, to whom, its
+  // expiry"). PLAN 43.
+  {
+    key: "soldBatches",
+    label: "Medicines sold, by batch & expiry",
+    about: "Each batch that went out with an order: the medicine, its batch and expiry, to whom, by whom, pieces, amount",
+    rows: "Batch lines",
+    roles: STOCK_ROLES,
+    from: `order_pick op join batch b on b.id = op.batch_id join medicine m on m.id = b.medicine_id join sales_order o on o.id = op.order_id
+      join customer c on c.id = o.customer_id left join order_item oi on oi.id = op.order_item_id left join person rep on rep.id = o.medrep_id
+      left join customer doc on doc.id = o.doctor_id left join warehouse w on w.id = op.warehouse_id left join channel ch on ch.id = o.channel_id`,
+    fields: [
+      MEDICINE,
+      { key: "generic", label: "Generic name", kind: "text", expr: "coalesce(m.generic, '')", group: "Medicine" },
+      { key: "category", label: "Category", kind: "choice", expr: "coalesce(nullif(m.category, ''), '—')", group: "Medicine" },
+      { key: "manufacturer", label: "Maker", kind: "text", expr: "coalesce(m.manufacturer, '')", group: "Medicine" },
+      BATCH,
+      { key: "expires", label: "Expiry", kind: "date", expr: "b.expires_on", group: "Batch" },
+      { key: "daysLeft", label: "Days it had left when packed", kind: "number", expr: `(b.expires_on - ${MANILA("op.at")})`, group: "Batch" },
+      { key: "qty", label: "Pieces", kind: "number", expr: "op.qty::bigint", sum: true, group: "Line" },
+      { key: "amount", label: "Amount (with VAT)", kind: "money", expr: "(op.qty::bigint * coalesce(oi.unit_price, 0))", sum: true, group: "Line" },
+      { key: "cost", label: "Their cost", kind: "money", expr: "round(op.qty * coalesce(op.unit_cost, b.unit_cost, 0))::bigint", sum: true, group: "Line" },
+      { key: "kept", label: "Still with the customer (not put back)", kind: "yesno", expr: "op.active", group: "Line" },
+      { key: "packed", label: "Packed on", kind: "date", expr: MANILA("op.at"), group: "Order" },
+      { key: "delivered", label: "Delivered on", kind: "date", expr: "o.delivered_on", group: "Order" },
+      { key: "code", label: "Order no.", kind: "text", expr: "o.code", group: "Order" },
+      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order", words: STATUS_LABEL },
+      { key: "warehouse", label: "Warehouse", kind: "choice", expr: "coalesce(w.name, '—')", group: "Order" },
+      ...CUSTOMER,
+      { key: "doctor", label: "Doctor on the order", kind: "text", expr: "coalesce(doc.name, '—')", id: "doc.id", link: "'/customers/' || doc.id", group: "Customer" },
+      SELLER,
+      { key: "division", label: "Division", kind: "choice", expr: "coalesce(nullif(o.division, ''), '—')", group: "Seller" },
+      { key: "channel", label: "Channel", kind: "choice", expr: "coalesce(ch.name, '—')", group: "Seller" },
+    ],
+    dates: ["packed", "delivered", "expires"],
+    link: "'/orders/' || o.id",
+    columns: ["medicine", "batch", "expires", "code", "customer", "seller", "qty", "amount"],
+    sort: { key: "packed", dir: "desc" },
+    range: "month",
+    filters: [{ field: "kept", op: "yes" }, { field: "status", op: "not_in", value: ["cancelled"] }],
+  },
+  {
+    key: "shelf",
+    label: "Stock on the shelf, by batch",
+    about: "Every batch on the shelf now: medicine, warehouse, pieces, cost, expiry, days left",
+    rows: "Batches",
+    roles: STOCK_ROLES,
+    from: "stock s join batch b on b.id = s.batch_id join medicine m on m.id = b.medicine_id join warehouse w on w.id = s.warehouse_id",
+    fields: [
+      MEDICINE,
+      { key: "generic", label: "Generic name", kind: "text", expr: "coalesce(m.generic, '')", group: "Medicine" },
+      { key: "category", label: "Category", kind: "choice", expr: "coalesce(nullif(m.category, ''), '—')", group: "Medicine" },
+      { key: "manufacturer", label: "Maker", kind: "text", expr: "coalesce(m.manufacturer, '')", group: "Medicine" },
+      BATCH,
+      { key: "expires", label: "Expiry", kind: "date", expr: "b.expires_on", group: "Batch" },
+      { key: "daysLeft", label: "Days left", kind: "number", expr: `(b.expires_on - ${TODAY})`, group: "Batch" },
+      { key: "expired", label: "Expired", kind: "yesno", expr: `(b.expires_on < ${TODAY})`, group: "Batch" },
+      { key: "soon", label: "Expires within 90 days", kind: "yesno", expr: `(b.expires_on >= ${TODAY} and b.expires_on <= ${TODAY} + 90)`, group: "Batch" },
+      { key: "warehouse", label: "Warehouse", kind: "choice", expr: "w.name", group: "Stock" },
+      { key: "qty", label: "Pieces", kind: "number", expr: "s.qty::bigint", sum: true, group: "Stock" },
+      { key: "cost", label: "Their cost", kind: "money", expr: "round(s.qty * coalesce(b.unit_cost, 0))::bigint", sum: true, group: "Stock" },
+      { key: "listValue", label: "At list price", kind: "money", expr: "(s.qty::bigint * coalesce(m.srp, 0))", sum: true, group: "Stock" },
+    ],
+    dates: ["expires"],
+    link: "'/medicines/' || m.id",
+    columns: ["medicine", "batch", "warehouse", "expires", "daysLeft", "qty", "cost"],
+    sort: { key: "expires", dir: "asc" },
+    range: "all",
+    filters: [{ field: "qty", op: "gt", value: "0" }],
+  },
+  {
+    key: "moves",
+    label: "Stock in and out",
+    about: "Every change on the shelf: received, sent with an order, moved, counted, returned, samples; who did it",
+    rows: "Moves",
+    roles: STOCK_ROLES,
+    from: `stock_move sm join medicine m on m.id = sm.medicine_id join batch b on b.id = sm.batch_id join warehouse w on w.id = sm.warehouse_id
+      left join person bp on bp.id = sm.by_person`,
+    fields: [
+      { key: "day", label: "Day", kind: "date", expr: MANILA("sm.at"), group: "Move" },
+      { key: "kind", label: "What happened", kind: "choice", expr: "sm.kind", group: "Move", words: MOVE_WORDS },
+      { key: "direction", label: "In or out", kind: "choice", expr: "case when sm.qty > 0 then 'In' else 'Out' end", group: "Move" },
+      { key: "qtyIn", label: "Pieces in", kind: "number", expr: "greatest(sm.qty, 0)::bigint", sum: true, group: "Move" },
+      { key: "qtyOut", label: "Pieces out", kind: "number", expr: "greatest(-sm.qty, 0)::bigint", sum: true, group: "Move" },
+      { key: "net", label: "Pieces, in less out", kind: "number", expr: "sm.qty::bigint", sum: true, group: "Move" },
+      { key: "cost", label: "Their cost (in less out)", kind: "money", expr: "round(sm.qty * coalesce(sm.unit_cost, b.unit_cost, 0))::bigint", sum: true, group: "Move" },
+      { key: "ref", label: "Reference", kind: "text", expr: "coalesce(sm.ref, '')", group: "Move" },
+      { key: "note", label: "Note", kind: "text", expr: "coalesce(sm.note, '')", group: "Move" },
+      { key: "by", label: "Done by", kind: "text", expr: "coalesce(bp.name, '—')", id: "bp.id", group: "Move" },
+      { key: "warehouse", label: "Warehouse", kind: "choice", expr: "w.name", group: "Move" },
+      MEDICINE,
+      { key: "category", label: "Category", kind: "choice", expr: "coalesce(nullif(m.category, ''), '—')", group: "Medicine" },
+      BATCH,
+      { key: "expires", label: "Expiry", kind: "date", expr: "b.expires_on", group: "Batch" },
+    ],
+    dates: ["day", "expires"],
+    link: "'/medicines/' || m.id",
+    columns: ["day", "kind", "medicine", "batch", "warehouse", "qtyIn", "qtyOut", "by"],
+    sort: { key: "day", dir: "desc" },
+    range: "month",
+  },
+  {
+    key: "deliveries",
+    label: "Orders packed, sent and delivered",
+    about: "Every order Dispatch handled: approved, packed, sent, delivered; how it went, by whom, how long it took",
+    rows: "Orders",
+    roles: STOCK_ROLES,
+    from: `sales_order o join customer c on c.id = o.customer_id left join person rep on rep.id = o.medrep_id
+      left join person pb on pb.id = o.packed_by left join warehouse w on w.id = o.warehouse_id left join channel ch on ch.id = o.channel_id`,
+    fields: [
+      { key: "code", label: "Order no.", kind: "text", expr: "o.code", group: "Order" },
+      { key: "status", label: "Step", kind: "choice", expr: "o.status", group: "Order", words: STATUS_LABEL },
+      { key: "total", label: "Order total (with VAT)", kind: "money", expr: "o.total::bigint", sum: true, group: "Order" },
+      { key: "approved", label: "Approved on", kind: "date", expr: MANILA("o.approved_at"), group: "Order" },
+      { key: "packed", label: "Packed on", kind: "date", expr: MANILA("o.packed_at"), group: "Dispatch" },
+      { key: "shipped", label: "Sent on", kind: "date", expr: MANILA("o.shipped_at"), group: "Dispatch" },
+      { key: "delivered", label: "Delivered on", kind: "date", expr: "o.delivered_on", group: "Dispatch" },
+      { key: "method", label: "How it went", kind: "choice", expr: "coalesce(o.delivery_method, 'not_sent')", group: "Dispatch", words: { courier: "Courier", rider: "Our rider", pickup: "Picked up at the warehouse", not_sent: "Not sent yet" } },
+      { key: "courier", label: "Courier", kind: "text", expr: "coalesce(nullif(o.courier, ''), '—')", group: "Dispatch" },
+      { key: "rider", label: "Rider", kind: "text", expr: "coalesce(nullif(o.rider, ''), '—')", group: "Dispatch" },
+      { key: "tracking", label: "Tracking no.", kind: "text", expr: "coalesce(o.tracking, '')", group: "Dispatch" },
+      { key: "packedBy", label: "Packed by", kind: "text", expr: "coalesce(pb.name, '—')", id: "pb.id", group: "Dispatch" },
+      { key: "warehouse", label: "Warehouse", kind: "choice", expr: "coalesce(w.name, '—')", group: "Dispatch" },
+      { key: "hoursToPack", label: "Working hours, approved to packed", kind: "number", expr: "case when o.approved_at is not null and o.packed_at is not null then round(work_minutes(o.approved_at, o.packed_at) / 60.0, 1) end", group: "Dispatch" },
+      { key: "daysToDeliver", label: "Days, approved to delivered", kind: "number", expr: `(o.delivered_on - ${MANILA("o.approved_at")})`, group: "Dispatch" },
+      ...CUSTOMER,
+      SELLER,
+      { key: "channel", label: "Channel", kind: "choice", expr: "coalesce(ch.name, '—')", group: "Seller" },
+    ],
+    dates: ["packed", "shipped", "delivered", "approved"],
+    link: "'/orders/' || o.id",
+    columns: ["code", "customer", "packed", "shipped", "delivered", "method", "packedBy", "total"],
+    sort: { key: "packed", dir: "desc" },
+    range: "month",
+    filters: [{ field: "packed", op: "not_empty" }],
+  },
+  {
+    key: "returns",
+    label: "Returns",
+    about: "Every medicine that came back: why, which batch, what was found, for which order and customer",
+    rows: "Return lines",
+    roles: STOCK_ROLES,
+    from: `sales_return_line rl join sales_return r on r.id = rl.return_id join sales_order o on o.id = r.order_id
+      join customer c on c.id = o.customer_id join medicine m on m.id = rl.medicine_id left join batch b on b.id = rl.batch_id
+      left join person rep on rep.id = o.medrep_id left join person rq on rq.id = r.requested_by`,
+    fields: [
+      { key: "code", label: "Return no.", kind: "text", expr: "coalesce(r.code, '')", group: "Return" },
+      { key: "asked", label: "Asked on", kind: "date", expr: MANILA("r.requested_at"), group: "Return" },
+      { key: "received", label: "Received on", kind: "date", expr: MANILA("r.received_at"), group: "Return" },
+      { key: "status", label: "Where it stands", kind: "choice", expr: "r.status", group: "Return", words: { requested: "Asked", approved: "Approved", checked: "Checked", received: "Received", rejected: "Refused", cancelled: "Cancelled" } },
+      { key: "reason", label: "Why", kind: "choice", expr: "r.reason", group: "Return", words: { expired: "Expired", damaged: "Damaged", wrong_item: "Wrong item", not_needed: "Not needed", other: "Other" } },
+      { key: "goods", label: "The goods", kind: "choice", expr: "r.goods", group: "Return", words: { coming_back: "Coming back", customer_keeps: "Customer keeps them", not_shipped: "Never left" } },
+      { key: "outcome", label: "What Dispatch found", kind: "choice", expr: "coalesce(rl.outcome, 'open')", group: "Return", words: { restocked: "Back on the shelf", damaged: "Damaged, written off", missing: "Not received", kept: "Customer kept", open: "Not checked yet" } },
+      { key: "askedBy", label: "Asked by", kind: "text", expr: "coalesce(rq.name, '—')", group: "Return" },
+      { key: "qty", label: "Pieces", kind: "number", expr: "rl.qty::bigint", sum: true, group: "Return" },
+      { key: "amount", label: "Amount", kind: "money", expr: "(rl.qty::bigint * rl.unit_price)", sum: true, group: "Return" },
+      MEDICINE,
+      { key: "batch", label: "Batch no.", kind: "text", expr: "coalesce(b.batch_no, '—')", id: "b.id", link: "'/inventory/trace?batch=' || b.batch_no", group: "Batch" },
+      { key: "expires", label: "Expiry", kind: "date", expr: "b.expires_on", group: "Batch" },
+      { key: "order", label: "Order no.", kind: "text", expr: "o.code", group: "Order" },
+      ...CUSTOMER,
+      SELLER,
+    ],
+    dates: ["asked", "received"],
+    link: "'/orders/' || o.id",
+    columns: ["code", "asked", "medicine", "batch", "customer", "reason", "outcome", "qty", "amount"],
+    sort: { key: "asked", dir: "desc" },
+    range: "year",
+    filters: [{ field: "status", op: "not_in", value: ["cancelled"] }],
+  },
+  {
+    key: "bought",
+    label: "Medicines bought, by supplier",
+    about: "Each medicine on each purchase order: the supplier, pieces ordered and received, its cost, the batch and expiry",
+    rows: "Purchase lines",
+    roles: ["ceo", "admin", "finance", "inventory"],
+    from: `purchase_line pl join purchase pu on pu.id = pl.purchase_id join supplier sp on sp.id = pu.supplier_id
+      join medicine m on m.id = pl.medicine_id join warehouse w on w.id = pu.warehouse_id left join batch b on b.id = pl.batch_id`,
+    fields: [
+      MEDICINE,
+      { key: "category", label: "Category", kind: "choice", expr: "coalesce(nullif(m.category, ''), '—')", group: "Medicine" },
+      { key: "supplier", label: "Supplier", kind: "text", expr: "sp.name", id: "sp.id", link: "'/purchases/vendors/' || sp.id", group: "Purchase order" },
+      { key: "code", label: "Purchase order no.", kind: "text", expr: "coalesce(pu.code, '')", group: "Purchase order" },
+      { key: "ordered", label: "Ordered on", kind: "date", expr: "pu.ordered_on", group: "Purchase order" },
+      { key: "received", label: "Received on", kind: "date", expr: MANILA("pu.received_at"), group: "Purchase order" },
+      { key: "state", label: "Where it stands", kind: "choice", expr: "pu.state", group: "Purchase order" },
+      { key: "warehouse", label: "Warehouse", kind: "choice", expr: "w.name", group: "Purchase order" },
+      { key: "qty", label: "Pieces ordered", kind: "number", expr: "pl.qty::bigint", sum: true, group: "Line" },
+      { key: "receivedQty", label: "Pieces received", kind: "number", expr: "coalesce(pl.received_qty, 0)::bigint", sum: true, group: "Line" },
+      { key: "goods", label: "Goods, in pesos", kind: "money", expr: "pl.goods::bigint", sum: true, group: "Line" },
+      { key: "landed", label: "Landed cost a piece", kind: "money", expr: "pl.landed_unit::bigint", group: "Line" },
+      { key: "batch", label: "Batch no.", kind: "text", expr: "coalesce(b.batch_no, '—')", id: "b.id", link: "'/inventory/trace?batch=' || b.batch_no", group: "Batch" },
+      { key: "expires", label: "Expiry", kind: "date", expr: "b.expires_on", group: "Batch" },
+    ],
+    dates: ["ordered", "received"],
+    link: "'/purchases/orders/' || pu.id",
+    columns: ["medicine", "supplier", "code", "ordered", "qty", "receivedQty", "goods"],
+    sort: { key: "ordered", dir: "desc" },
+    range: "year",
+  },
+  {
+    key: "people",
+    label: "People",
+    about: "Everyone on HR's records: seat, team, position, department, joined, left, why",
+    rows: "People",
+    roles: HR_ROLES,
+    from: `employee e join person p on p.id = e.person_id
+      left join lateral (select s.title, u.name as unit from seat_holder h join seat s on s.id = h.seat_id join org_unit u on u.id = s.unit_id
+        where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= ${TODAY} and (h.ends_on is null or h.ends_on >= ${TODAY})
+        order by h.starts_on desc limit 1) cs on true`,
+    fields: [
+      { key: "person", label: "Person", kind: "text", expr: "p.name", id: "p.id", link: "'/hr/people/' || p.id", group: "Person" },
+      { key: "code", label: "Employee no.", kind: "text", expr: "coalesce(e.employee_code, '')", group: "Person" },
+      { key: "company", label: "Company", kind: "choice", expr: "e.company", group: "Person", words: { "2mg": "2MG Incorporated", gpi: "Getmeds Philippines Inc." } },
+      { key: "status", label: "Working or left", kind: "choice", expr: "e.status", group: "Person", words: { active: "Working", left: "Has left" } },
+      { key: "classification", label: "Kind of work", kind: "choice", expr: "e.classification", group: "Person" },
+      { key: "position", label: "Position", kind: "text", expr: "coalesce(nullif(e.position, ''), '—')", group: "Person" },
+      { key: "department", label: "Department", kind: "choice", expr: "coalesce(nullif(e.department, ''), '—')", group: "Person" },
+      { key: "role", label: "Screens", kind: "choice", expr: "p.role", group: "Person", words: ROLE_LABEL },
+      { key: "seat", label: "Seat now", kind: "text", expr: "coalesce(cs.title, 'No seat')", group: "Seat" },
+      { key: "team", label: "Team now", kind: "text", expr: "coalesce(cs.unit, '—')", group: "Seat" },
+      { key: "hired", label: "Joined on", kind: "date", expr: "e.hire_date", group: "Dates" },
+      { key: "regular", label: "Regular from", kind: "date", expr: "e.regularized_on", group: "Dates" },
+      { key: "left", label: "Left on", kind: "date", expr: "e.left_on", group: "Dates" },
+      { key: "leftReason", label: "Why they left", kind: "text", expr: "coalesce(e.left_reason, '')", group: "Dates" },
+      { key: "lastSignIn", label: "Last signed in", kind: "date", expr: MANILA("p.last_sign_in_at"), group: "Dates" },
+    ],
+    dates: ["hired", "left", "lastSignIn"],
+    link: "'/hr/people/' || p.id",
+    columns: ["person", "position", "department", "seat", "team", "hired", "status"],
+    sort: { key: "person", dir: "asc" },
+    range: "all",
+    filters: [{ field: "status", op: "in", value: ["active"] }],
+  },
+  {
+    key: "attendance",
+    label: "Attendance",
+    about: "Every working day of every person: time in, time out, hours, how the day was started",
+    rows: "Days",
+    roles: HR_ROLES,
+    from: "attendance at join person p on p.id = at.person_id left join employee e on e.person_id = p.id",
+    fields: [
+      { key: "day", label: "Day", kind: "date", expr: "at.day", group: "Day" },
+      { key: "person", label: "Person", kind: "text", expr: "p.name", id: "p.id", link: "'/hr/people/' || p.id", group: "Person" },
+      { key: "department", label: "Department", kind: "choice", expr: "coalesce(nullif(e.department, ''), '—')", group: "Person" },
+      { key: "position", label: "Position", kind: "text", expr: "coalesce(nullif(e.position, ''), '—')", group: "Person" },
+      { key: "timeIn", label: "Time in", kind: "text", expr: "to_char(at.time_in at time zone 'Asia/Manila', 'HH24:MI')", group: "Day" },
+      { key: "timeOut", label: "Time out", kind: "text", expr: "coalesce(to_char(at.time_out at time zone 'Asia/Manila', 'HH24:MI'), '—')", group: "Day" },
+      { key: "hours", label: "Hours", kind: "number", expr: "round((extract(epoch from (coalesce(at.time_out, at.last_seen) - at.time_in)) / 3600)::numeric, 1)", sum: true, group: "Day" },
+      { key: "noOut", label: "Never pressed the day's end", kind: "yesno", expr: "(at.time_out is null)", group: "Day" },
+      { key: "how", label: "How the day started", kind: "choice", expr: "at.in_source", group: "Day", words: { sign_in: "Signed in", button: "Pressed Start my day", field: "Field day start", hr: "Put right by HR" } },
+      { key: "place", label: "Where", kind: "text", expr: "coalesce(nullif(at.in_place, ''), '—')", group: "Day" },
+    ],
+    dates: ["day"],
+    link: "'/hr/people/' || p.id",
+    columns: ["day", "person", "department", "timeIn", "timeOut", "hours"],
+    sort: { key: "day", dir: "desc" },
+    range: "month",
+  },
 ];
 
 // ---------------------------------------------------------------- the days
@@ -567,7 +870,7 @@ const mayLink = (me: Me, field: Field) => Boolean(field.link) && (!field.linkRol
 
 /** Everything the report maker's screen offers this person. */
 export function reportCatalog(me: Me): ReportCatalog {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   return {
     sources: SOURCES.filter((one) => one.roles.includes(me.role)).map((one) => ({
       key: one.key,
@@ -595,7 +898,7 @@ export function reportCatalog(me: Me): ReportCatalog {
 
 /** A choice field's values as they are in the data now, most used first. */
 export async function reportChoices(db: Database, me: Me, asked: { source?: string; field?: string }): Promise<{ value: string; label: string; count: number }[]> {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   const source = sourceOf(me, asked.source);
   const field = source.fields.find((one) => one.key === asked.field);
   if (!field || field.kind !== "choice") throw new Refusal(400, "invalid", "That field has no list of values.", "field");
@@ -604,6 +907,47 @@ export async function reportChoices(db: Database, me: Me, asked: { source?: stri
     sql.raw(`select (${field.expr})::text as value, count(*)::int as count from ${fromOf(source, [field])} group by 1 order by 2 desc, 1 limit 300`),
   );
   return found.filter((one) => one.value !== null).map((one) => ({ value: String(one.value), label: said(field, String(one.value)), count: one.count }));
+}
+
+// ---------------------------------------------------------------- look it up
+
+/** Look it up (PLAN 43, Aryan, 9 Dec: "I type a medicine's name, or a person's"): what was typed,
+ *  found among the medicines, batches, customers, people and suppliers this desk may report on.
+ *  Each comes with its own number, so the report reads that record and never a look-alike name. */
+export async function reportFind(db: Database, me: Me, typed: string | undefined): Promise<ReportFindHit[]> {
+  mayReport(me);
+  const text = String(typed ?? "").trim().slice(0, 80);
+  if (text.length < 2) return [];
+  const can = (key: string) => SOURCES.some((one) => one.key === key && mayReportOn(me, one));
+  const hit = `%${like(text)}%`;
+  const out: ReportFindHit[] = [];
+  const add = (kind: ReportFindHit["kind"], found: { id: number; label: string; sub: string | null }[]) =>
+    out.push(...found.map((one) => ({ kind, id: Number(one.id), label: one.label, sub: one.sub ?? "" })));
+  if (can("lines") || can("shelf")) {
+    add("medicine", await rows(db, sql`select m.id, m.name || coalesce(' ' || m.strength, '') as label,
+        concat_ws(' · ', nullif(m.generic, ''), nullif(m.category, ''), case when not m.active then 'not in use' end) as sub
+      from medicine m where m.name ilike ${hit} or m.generic ilike ${hit} or m.brand ilike ${hit} or m.code ilike ${hit}
+      order by m.active desc, (m.name ilike ${`${like(text)}%`}) desc, lower(m.name) limit 8`));
+  }
+  if (can("shelf")) {
+    add("batch", await rows(db, sql`select b.id, b.batch_no as label,
+        concat_ws(' · ', m.name || coalesce(' ' || m.strength, ''), 'expires ' || to_char(b.expires_on, 'DD Mon YYYY')) as sub
+      from batch b join medicine m on m.id = b.medicine_id where b.batch_no ilike ${hit} order by b.expires_on desc limit 6`));
+  }
+  if (can("lines") || can("soldBatches")) {
+    add("customer", await rows(db, sql`select c.id, c.name as label, concat_ws(' · ', initcap(replace(c.kind, '_', ' ')), nullif(trim(c.city), '')) as sub
+      from customer c where c.name ilike ${hit} or c.code ilike ${hit}
+      order by c.active desc, (c.name ilike ${`${like(text)}%`}) desc, lower(c.name) limit 8`));
+  }
+  if (can("lines") || can("people")) {
+    add("person", await rows(db, sql`select p.id, p.name as label, concat_ws(' · ', nullif(p.title, ''), case when not p.active then 'has left' end) as sub
+      from person p where p.name ilike ${hit} and p.role <> 'admin'
+      order by p.active desc, (p.name ilike ${`${like(text)}%`}) desc, lower(p.name) limit 8`));
+  }
+  if (can("bought")) {
+    add("supplier", await rows(db, sql`select sp.id, sp.name as label, coalesce(sp.country, '') as sub from supplier sp where sp.name ilike ${hit} order by lower(sp.name) limit 5`));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- running a report
@@ -732,14 +1076,14 @@ const FILE_ROWS = 50_000;
 
 /** A report, run. */
 export async function runReport(db: Database, me: Me, input: unknown, limit = SCREEN_ROWS): Promise<ReportResult> {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   const given = (input && typeof input === "object" ? input : {}) as ReportAsk;
   const source = sourceOf(me, given.source);
   const fieldOf = (key: string) => source.fields.find((one) => one.key === key);
 
   const columns = (Array.isArray(given.columns) && given.columns.length ? given.columns : source.columns).filter((key, at, all) => fieldOf(key) && all.indexOf(key) === at).slice(0, 30);
   if (!columns.length) throw new Refusal(400, "invalid", "Pick at least one column.", "columns");
-  const groups = (Array.isArray(given.groupBy) ? given.groupBy : []).slice(0, 2).map((entry) => groupOf(source, String(entry)));
+  const groups = (Array.isArray(given.groupBy) ? given.groupBy : []).slice(0, 4).map((entry) => groupOf(source, String(entry)));
   const filters = (Array.isArray(given.filters) ? given.filters : (source.filters ?? [])).slice(0, 20);
   const match = given.match === "any" ? "any" : "all";
 
@@ -794,7 +1138,12 @@ export async function runReport(db: Database, me: Me, input: unknown, limit = SC
     const keys = groups.map((group, at) => `${group.expr} as g${at}${group.field.id ? `, ${group.field.id} as i${at}${mayLink(me, group.field) ? `, ${group.field.link} as l${at}` : ""}` : ""}`).join(", ");
     const by = groups.flatMap((group, at) => [`g${at}`, ...(group.field.id ? [`i${at}`, ...(mayLink(me, group.field) ? [`l${at}`] : [])] : [])]).join(", ");
     const outColumns: ReportColumn[] = [
-      ...groups.map((group, at) => ({ key: `g${at}`, label: group.bucket ? `${group.field.label}, ${BUCKETS.find((one) => one.key === group.bucket)?.label}` : group.field.label, kind: "text" as const })),
+      ...groups.map((group, at) => ({
+        key: `g${at}`,
+        label: group.bucket ? `${group.field.label}, ${BUCKETS.find((one) => one.key === group.bucket)?.label}` : group.field.label,
+        // A day reads as a day ("10 Jul 2028"); a week, month or year as cut.
+        kind: group.bucket === "day" ? ("date" as const) : ("text" as const),
+      })),
       { key: "n", label: source.rows, kind: "number", total: true },
       ...sums.flatMap((field, at): ReportColumn[] => [
         { key: `s${at}`, label: field.label, kind: field.kind, total: true },
@@ -846,6 +1195,8 @@ export async function runReport(db: Database, me: Me, input: unknown, limit = SC
       // "Any of" filters can't take one more "and": the list is asked for with all of them.
       made._drill = {
         ...ask,
+        // The list behind a number shows each record in full: the usual columns and what was added up.
+        columns: [...new Set([...source.columns, ...columns])].slice(0, 30),
         groupBy: [],
         compare: "none",
         filters: drill,
@@ -982,12 +1333,12 @@ const asSaved = (me: Me, row: Awaited<ReturnType<typeof savedRows>>[number]): Sa
 /** The kept reports this person opens: their own, and those shared with them (only ones on a
  *  source their desk may report on). */
 export async function savedReports(db: Database, me: Me): Promise<SavedReport[]> {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   const found = await savedRows(db, me);
   return found.filter((row) => SOURCES.find((one) => one.key === row.ask?.source)?.roles.includes(me.role)).map((row) => asSaved(me, row));
 }
 export async function savedReport(db: Database, me: Me, id: number): Promise<SavedReport> {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   const found = (await savedRows(db, me, id))[0];
   // Shared or not, never a report over what this desk may not read (as the list has it).
   if (!found || !SOURCES.find((one) => one.key === found.ask?.source)?.roles.includes(me.role)) throw new Refusal(404, "not_found", "No such report, or it isn't shared with you.");
@@ -1011,7 +1362,7 @@ function savedInput(me: Me, input: unknown) {
 /** Keeps a report (a new one, or a changed one). It is run once first, so only a report that
  *  works is ever kept. */
 export async function saveReport(db: Database, me: Me, input: unknown, id?: number): Promise<SavedReport> {
-  allow(me, BUILDER_ROLES, "make reports");
+  mayReport(me);
   const given = savedInput(me, input);
   const ran = await runReport(db, me, given.ask, 1);
   const ask = JSON.stringify(ran.ask);

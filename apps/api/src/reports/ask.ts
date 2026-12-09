@@ -16,7 +16,7 @@ export type ReportAsk = {
   dateField?: string | null;
   compare?: "none" | "period" | "year";
   columns?: string[];
-  /** Up to two fields; a date with how it is cut: "ordered@month". */
+  /** Up to four fields; a date with how it is cut: "ordered@month". */
   groupBy?: string[];
   filters?: ReportFilter[];
   match?: "all" | "any";
@@ -79,3 +79,6 @@ export type SavedReport = {
   sourceLabel: string;
   updatedAt: string;
 };
+
+/** Something typed into Look it up, found: a medicine, a batch, a customer, a person or a supplier. */
+export type ReportFindHit = { kind: "medicine" | "batch" | "customer" | "person" | "supplier"; id: number; label: string; sub: string };

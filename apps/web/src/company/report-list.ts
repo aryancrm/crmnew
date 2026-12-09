@@ -25,6 +25,7 @@ type Page = { to: string; name: string; about: string; group: (typeof REPORT_GRO
 
 /** The report pages built by hand, each as its page names itself. */
 const PAGES: Page[] = [
+  { to: "/reports/find", name: "Look it up", about: "Type a medicine, a batch, a customer, a person or a supplier; tick what to see: who sold it, to whom, its batch and expiry, month by month…", group: "Sales", roles: ["ceo", "admin", "management", "finance"] },
   { to: "/key-reports/target-sheet", name: "Target sheet", about: "The month against the target: every Division, head and seat, what each sold.", group: "Sales", roles: CEO },
   { to: "/sales-performance", name: "Sales performance", about: "The day's and the month's sales, by Division and by person.", group: "Sales", roles: CEO },
   { to: "/key-reports/channels", name: "Sales by channel", about: "Every channel: its head, people, customers, sales in the days and this year, what is owed.", group: "Sales", roles: TOP },
@@ -96,6 +97,17 @@ const READY: Ready[] = [
   { slug: "visits-by-outcome", name: "Visits by how they ended", about: "The month's visits by how each ended.", group: "Field & people", ask: { source: "visits", range: "month", groupBy: ["outcome"], columns: ["chance"] } },
   { slug: "enquiries-by-source", name: "Enquiries by where they came from", about: "The month's enquiries by website, Messenger and the rest, with the orders they became.", group: "Sales", ask: { source: "enquiries", range: "month", compare: "period", groupBy: ["source"], columns: ["orderTotal"] } },
   { slug: "enquiries-by-state", name: "Enquiries by where they stand", about: "The month's enquiries: open, won, lost.", group: "Sales", ask: { source: "enquiries", range: "month", groupBy: ["state"], columns: ["orderTotal"] } },
+  // Each app's own work (PLAN 43): the shelf by batch and expiry, the moves, the deliveries, the returns, HR.
+  { slug: "shelf-by-batch", name: "Stock on the shelf, batch by batch", about: "Every batch on the shelf now, the nearest expiry first: warehouse, pieces, cost, days left.", group: "Stock & buying", ask: { source: "shelf", range: "all", filters: [{ field: "qty", op: "gt", value: "0" }] } },
+  { slug: "expiring-90", name: "Expiring within 90 days", about: "Batches on the shelf that expire in the next 90 days.", group: "Stock & buying", ask: { source: "shelf", range: "all", filters: [{ field: "qty", op: "gt", value: "0" }, { field: "soon", op: "yes" }] } },
+  { slug: "expired-on-shelf", name: "Expired, still on the shelf", about: "Batches past their expiry that still have pieces.", group: "Stock & buying", ask: { source: "shelf", range: "all", filters: [{ field: "qty", op: "gt", value: "0" }, { field: "expired", op: "yes" }] } },
+  { slug: "sold-by-batch", name: "Sold by batch and expiry", about: "This month's packed orders: which batch of which medicine went to whom, by whom.", group: "Stock & buying", ask: { source: "soldBatches", range: "month", groupBy: ["medicine", "batch", "customer"], columns: ["qty", "amount"] } },
+  { slug: "moves-by-kind", name: "Stock in and out", about: "This month's received, sent, moved, counted, returned and samples, pieces in and out.", group: "Stock & buying", ask: { source: "moves", range: "month", groupBy: ["kind"], columns: ["qtyIn", "qtyOut", "cost"] } },
+  { slug: "bought-by-supplier", name: "Medicines bought, by supplier", about: "This year's purchase lines, supplier then medicine.", group: "Stock & buying", ask: { source: "bought", range: "year", groupBy: ["supplier", "medicine"], columns: ["qty", "receivedQty", "goods"] } },
+  { slug: "packed-by-day", name: "Orders packed day by day", about: "Orders Dispatch packed each day this month, and their total.", group: "Stock & buying", ask: { source: "deliveries", range: "month", groupBy: ["packed@day"], columns: ["total"], filters: [{ field: "packed", op: "not_empty" }] } },
+  { slug: "returns-by-reason", name: "Returns by why", about: "This year's returns by why, then medicine.", group: "Stock & buying", ask: { source: "returns", range: "year", groupBy: ["reason", "medicine"], columns: ["qty", "amount"] } },
+  { slug: "people-by-team", name: "People by team", about: "Everyone working now, team by team.", group: "Field & people", ask: { source: "people", range: "all", groupBy: ["team"], columns: [] } },
+  { slug: "attendance-by-person", name: "Attendance by person", about: "Days and hours of each person this month.", group: "Field & people", ask: { source: "attendance", range: "month", groupBy: ["person"], columns: ["hours"] } },
   { slug: "enquiries-by-person", name: "Enquiries by who looks after them", about: "The month's enquiries by the person they were given to.", group: "Sales", ask: { source: "enquiries", range: "month", groupBy: ["assigned"], columns: ["orderTotal"] } },
 ];
 

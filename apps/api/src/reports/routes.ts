@@ -5,7 +5,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import type { Database } from "../db/index";
 import type { Env } from "../http";
 import { Refusal } from "../http";
-import { removeReport, reportCatalog, reportChoices, reportFile, reportStars, runReport, savedReport, savedReports, saveReport, setReportStar } from "./builder";
+import { removeReport, reportCatalog, reportFind, reportChoices, reportFile, reportStars, runReport, savedReport, savedReports, saveReport, setReportStar } from "./builder";
 
 const idOf = (value: string) => {
   const id = Number(value);
@@ -16,6 +16,7 @@ const idOf = (value: string) => {
 export function reportRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/report-maker/*", signedIn);
   app.get("/api/report-maker/catalog", (c) => c.json(reportCatalog(c.get("me"))));
+  app.get("/api/report-maker/find", async (c) => c.json(await reportFind(db, c.get("me"), c.req.query("q"))));
   app.get("/api/report-maker/choices", async (c) => c.json(await reportChoices(db, c.get("me"), { source: c.req.query("source"), field: c.req.query("field") })));
   app.post("/api/report-maker/run", async (c) => c.json(await runReport(db, c.get("me"), await c.req.json().catch(() => ({})))));
   app.post("/api/report-maker/file", async (c) => {

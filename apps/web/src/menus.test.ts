@@ -407,10 +407,11 @@ describe("the CEO's menu: Reports in one place, nothing an app holds lost", () =
   const space = spaceFor(ceo, "/");
   const everything = allItems(space.groups.flatMap((group) => group.items));
 
-  it("has All reports and Create a report first under Reports", () => {
+  it("has All reports, Look it up and Create a report first under Reports", () => {
     const reports = space.groups.find((group) => group.title === "Reports")?.items ?? [];
-    expect(reports.slice(0, 3).map((one) => [one.label, one.to])).toEqual([
+    expect(reports.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
       ["All reports", "/reports"],
+      ["Look it up", "/reports/find"],
       ["Create a report", "/reports/new"],
       ["Top customers", "/key-reports/customers"],
     ]);

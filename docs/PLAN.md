@@ -3466,6 +3466,49 @@ job, returns, money owed, late money, customers who owe, purchases, stock out, l
 vacant seats, the CEO's tree, target sheet and approvers); Back; Full screen (the test browser itself holds the
 request: to see on a real browser).
 
+## 43. Each app's own reports, and Look it up (9 Dec 2026, built)
+
+Aryan, 9 Dec: "every app, HR, Inventory and the rest, gets its reports at its side, about the work it does. And for
+the CEO many kinds of report: I type a medicine's name and see who sold it (many), to whom, its expiry; or a person's
+name; I tick what I want and the report is made. I can't tell you each report: you think of everything, every
+combination. Then deploy it."
+
+**Built.**
+1. **Look it up** (`/reports/find`; CEO's Reports, the Reports app, Management's and Finance's menus, All reports):
+   one box finds a medicine (by name, generic, brand, code), a batch no., a customer, a person or a supplier, each by
+   its own number. Several can be picked together, one of each kind ("this medicine, sold by this person, to this
+   hospital"). Then tick what to see, up to four, in the order ticked: who sold it, to whom, which medicine, which
+   batch, its expiry date, kind of customer, city, doctor, Division, channel, warehouse, month by month, day by day,
+   year by year. Nothing ticked: every line. The days: this month to all time. The answer is one table with pieces and
+   amount; each row opens the orders behind its number. Under it, more about what was picked: a medicine's or a
+   batch's stock on the shelf batch by batch, its moves in and out, its suppliers, its returns; a customer's invoices,
+   money received and returns; a person's visits, enquiries, attendance, HR record and orders packed; a supplier's
+   medicines and purchase orders. Every table: "Change or keep it" (opens Create a report) and Excel.
+   - Sales without a batch read every medicine on every order sent in (not drafts, not cancelled), by the day
+     ordered. A batch and its expiry are known once Dispatch packs the order, so ticking Which batch, Its expiry or
+     From which warehouse (or picking a batch) reads the packed batches, by the day packed. Each table says which.
+2. **Create a report groups by up to four** (it was two): "Then by" appears under each one picked.
+3. **Eight new things to report on**, from our own tables: medicines sold by batch & expiry (`order_pick`), stock on
+   the shelf by batch (with days left, expired, within 90 days), stock in and out (every move, who did it), orders
+   packed, sent and delivered (how it went, courier, rider, who packed, working hours to pack, days to deliver),
+   returns (why, what was found, batch), medicines bought by supplier (pieces, received, landed cost, batch),
+   people (HR's record with seat and team now), attendance (time in and out, hours). Medicines sold (order lines)
+   gained the doctor on the order and the channel.
+4. **Each app's own Reports page** (`/reports/app/<app>`), linked in the app's own menu: Inventory (15), Dispatch
+   (10), HR (10), Finance (8), Orders (9), Customers (8), Online (6), PAP (4), Field (8). Each page: Look it up,
+   Create a report, then its ready reports (each opens in Create a report, can be changed and kept) and the app's own
+   report pages. Inventory's, Dispatch's and HR's own desks have the link in their menus too. The new ready reports are
+   on All reports as well.
+
+**Interim defaults (mine, change on Aryan's word).** Who reads what: the stock reports (sold by batch, shelf,
+moves, deliveries, returns) the CEO, Admin, Management, Finance, Inventory and Dispatch; medicines bought the CEO,
+Admin, Finance and Inventory; people and attendance the CEO, Admin and HR. Inventory, Dispatch and HR open only their
+own work (a permission of their own, "Open their desk's own reports", on Admin > Roles & permissions); a desk's kept
+report is for itself only. Look it up never lists a medicine or customer to HR, nor a person to Inventory or Dispatch.
+
+**Where.** `apps/api/src/reports/builder.ts` (the new sources, `reportFind`, four groupings), `access/catalogue.ts`
+(nine new permissions), `apps/web/src/company/look-up.tsx`, `app-reports.tsx`, `report-list.ts`, `menus.ts`.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5418,3 +5461,4 @@ request: to see on a real browser).
 - 7 Dec (383), Aryan, asked whether the CEO should also take people out of a seat and put new ones in: "HR only". As built (41): HR does it, the Admin through HR's account, the CEO sees it.
 - 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.
 - 8 Dec (385), Aryan, with a picture of an n8n workflow: "our whole company in this look, fully working, in one place", then "RX Business, not Javed, and all the MedReps behind it; full screen; not one thing of the company missed". Built: Company flow (42) in the CEO's and the Admin's menus: the work from enquiry to money and back, stock and buying, returns, HR, and every business, department and team by its place with its seats; every figure opens its list. All seats takes a place and a job.
+- 9 Dec (386), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (43): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
