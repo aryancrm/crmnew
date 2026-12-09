@@ -9129,9 +9129,15 @@ export type AdminAccount = {
   mustChangePassword: boolean;
   lockedUntil: string | null;
   sessions: number;
+  /** Where they work (9 Dec): a MedRep as their seat says; a lead in the field when a MedRep under
+   *  them is; everyone else in the office. Null for an account nobody holds yet. */
+  works: SeatWorks | null;
 };
 
-export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };
+export type AdminAccounts = {
+  accounts: AdminAccount[];
+  counts: { all: number; open: number; noTwoStep: number; field: number; office: number };
+};
 
 /** The Admin's Home (account/admin-dashboard.ts, 30 Nov). */
 export type AdminDashboard = {

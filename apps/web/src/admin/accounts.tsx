@@ -8,6 +8,7 @@
 import type { AdminAccount, AdminAccounts } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Building2,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
   Eye,
   KeyRound,
   LogOut,
+  MapPin,
   type LucideIcon,
   Mail,
   MoreHorizontal,
@@ -33,6 +35,7 @@ import { Button, Dialog, Field, PageHead, PageState, Problem, Status, Tabs, time
 
 const ACCOUNTS = ["admin", "accounts"] as const;
 type View = "all" | "open" | "no_two_step" | "closed";
+type Where = "any" | "field" | "office";
 const PER_PAGE = [10, 25, 50, 100] as const;
 
 export function AdminAccountsPage() {
@@ -44,6 +47,7 @@ export function AdminAccountsPage() {
     placeholderData: (previous) => previous,
   });
   const [view, setView] = useState<View>("all");
+  const [where, setWhere] = useState<Where>("any");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<number>(25);
   const [making, setMaking] = useState(false);
@@ -55,8 +59,10 @@ export function AdminAccountsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the accounts" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
-  const shown = data.accounts.filter((one) =>
-    view === "open" ? one.open : view === "no_two_step" ? one.active && !one.twoStep : view === "closed" ? !one.active : one.active,
+  const shown = data.accounts.filter(
+    (one) =>
+      (view === "open" ? one.open : view === "no_two_step" ? one.active && !one.twoStep : view === "closed" ? !one.active : one.active) &&
+      (where === "any" || one.works === where),
   );
   const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
@@ -100,6 +106,38 @@ export function AdminAccountsPage() {
               { key: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
             ]}
           />
+          <div className="flex flex-wrap items-center gap-2">
+          <div role="radiogroup" aria-label="Where they work" className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[13px]">
+            {(
+              [
+                { key: "any", label: "Everyone", icon: null, count: null },
+                { key: "field", label: "Field", icon: MapPin, count: data.counts.field },
+                { key: "office", label: "Office", icon: Building2, count: data.counts.office },
+              ] as const
+            ).map((one) => {
+              const on = where === one.key;
+              const Icon = one.icon;
+              return (
+                <button
+                  key={one.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => {
+                    setWhere(one.key);
+                    setPage(1);
+                  }}
+                  className={`inline-flex h-full items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    on ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {Icon && <Icon size={14} aria-hidden="true" />}
+                  {one.label}
+                  {one.count !== null && <span className={`tabular-nums ${on ? "text-white/70" : "text-slate-400"}`}>{one.count}</span>}
+                </button>
+              );
+            })}
+          </div>
           <label className="relative">
             <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
             <input
@@ -114,15 +152,16 @@ export function AdminAccountsPage() {
               className="field h-9 w-72 pl-9"
             />
           </label>
+          </div>
         </div>
       </PageHead>
       <Problem message={action.problem?.message} />
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] text-sm">
+          <table className="w-full min-w-[1120px] text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className="min-w-[16rem] px-4 py-3">
                   Role and position
                 </th>
                 <th scope="col" className="px-4 py-3">
@@ -170,7 +209,10 @@ export function AdminAccountsPage() {
                       ) : (
                         <>
                           <div className="font-semibold text-slate-900">{one.roleLabel}</div>
-                          <div className="text-xs text-slate-500">{one.seat || "Not on the org chart yet"}</div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                            <WorkTag works={one.works} />
+                            <span className="min-w-0">{one.seat || "Not on the org chart yet"}</span>
+                          </div>
                         </>
                       )}
                     </td>
@@ -274,6 +316,24 @@ export function AdminAccountsPage() {
 
 /** The employee behind an ID, shown on hover or keyboard focus (4 Dec 2026): placed on the page
  *  itself (fixed) so the table's scrolling box never cuts it off. */
+/** Where they work (9 Dec): in the field (visits) or in the office (a desk, the phone). */
+function WorkTag({ works }: { works: AdminAccount["works"] }) {
+  if (!works) return null;
+  const field = works === "field";
+  const Icon = field ? MapPin : Building2;
+  return (
+    <span
+      title={field ? "Works in the field: visits customers" : "Works in the office"}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-semibold ${
+        field ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15" : "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/15"
+      }`}
+    >
+      <Icon size={12} aria-hidden="true" />
+      {field ? "Field" : "Office"}
+    </span>
+  );
+}
+
 function WhoTip({ name, sub, children }: { name: string; sub?: string; children: React.ReactNode }) {
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const show = (event: { currentTarget: HTMLElement }) => {

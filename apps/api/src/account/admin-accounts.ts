@@ -30,7 +30,43 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
         exists (select 1 from person_two_step t where t.person_id = p.id and t.on_at is not null) as "twoStep",
         p.last_sign_in_at::text as "lastSignInAt", p.created_at::text as "madeAt",
         p.must_change_password as "mustChangePassword", p.locked_until::text as "lockedUntil",
-        (select count(*) from session x where x.person_id = p.id and x.viewed_by is null and x.expires_at > now())::int as sessions
+        (select count(*) from session x where x.person_id = p.id and x.viewed_by is null and x.expires_at > now())::int as sessions,
+        -- Where they work (9 Dec): a MedRep as their seat says; a team lead or manager in the field
+        -- when a field MedRep seat is in the unit they lead or a unit under it (the org chart, so a
+        -- lead whose people aren't linked to them yet is still right), or with no MedRep under them,
+        -- as their team's line says; everyone else in the office.
+        -- None for an unassigned login.
+        case
+          when p.role = 'medrep' then person_works(p.id)
+          when p.role in ('team_lead', 'manager') then coalesce(
+            -- Their team's MedRep seats: in the field when any is.
+            (with recursive led as (
+                select s.unit_id as id from seat_holder h join seat s on s.id = h.seat_id and s.active
+                where h.person_id = p.id and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+                union
+                select u.id from org_unit u join led l on u.parent_id = l.id where u.active
+              )
+              select case when bool_or(m.works = 'field') then 'field' else 'office' end
+              from seat m join led l on l.id = m.unit_id
+              where m.active and m.module = 'medrep'
+              having count(*) > 0),
+            -- No MedRep under them in this company (a second account's team): their team's line, as
+            -- a MedRep's own falls back on it (Hospital in the field, Telesales in the office).
+            (with recursive up as (
+                select u.id, u.parent_id, u.channel_id, 0 as depth from org_unit u
+                where u.id = (select s.unit_id from seat_holder h join seat s on s.id = h.seat_id and s.active
+                  where h.person_id = p.id and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+                  order by s.lead desc, h.starts_on, h.id limit 1)
+                union all
+                select u.id, u.parent_id, u.channel_id, up.depth + 1 from org_unit u join up on u.id = up.parent_id
+              )
+              select works_of_channel(c.code) from up join channel c on c.id = up.channel_id
+              order by up.depth limit 1),
+            'office')
+          when p.role in ('ceo', 'admin', 'hr') or exists (select 1 from employee e where e.person_id = p.id)
+            or exists (select 1 from seat_holder h where h.person_id = p.id) then 'office'
+          else null
+        end as works
       from person p
       where ${q ? sql`(p.name ilike ${q} or p.email ilike ${q})` : sql`true`}
       order by p.active desc, open desc, lower(p.name) limit 500`,
@@ -42,6 +78,8 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
       all: accounts.filter((one) => one.active).length,
       open: accounts.filter((one) => one.open).length,
       noTwoStep: accounts.filter((one) => one.active && !one.twoStep).length,
+      field: accounts.filter((one) => one.active && one.works === "field").length,
+      office: accounts.filter((one) => one.active && one.works === "office").length,
     },
   };
 }
