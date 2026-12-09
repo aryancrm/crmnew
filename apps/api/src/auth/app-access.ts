@@ -11,9 +11,12 @@ import { allow, Refusal } from "../http";
 import { ROLE_LABEL, ROLES } from "../people/roles";
 import { inBiddingTeam } from "../tenders/service";
 import type { AppAccess, Me, Role } from "../types";
-import { GIVABLE_APPS, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
+import { GIVABLE_APPS, ownWorkspace, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
 
-/** The apps given to this person on top of their own: to their role, a group they are in, or them. */
+/** The apps given to this person on top of their own: to their role, a group they are in, or them
+ *  (App access); and the app named after each role given on top of their seat, to them or to a
+ *  group of theirs (a Dispatch role brings the Dispatch app, Finance the Finance app: the user, 9 Dec,
+ *  "the name of the app it is"). A role never brings an app of another name. */
 export async function givenApps(db: Database, personId: number, role: Role): Promise<WorkspaceKey[]> {
   const found = await rows<{ app: string }>(
     db,
@@ -23,7 +26,20 @@ export async function givenApps(db: Database, personId: number, role: Role): Pro
         or g.group_id in (select m.group_id from authz.group_member m join authz.group a on a.id = m.group_id
           where m.person_id = ${personId} and a.retired_at is null))`,
   );
-  return found.map((one) => one.app as WorkspaceKey).filter((key) => GIVABLE_APPS.includes(key));
+  const roles = await rows<{ role: string }>(
+    db,
+    sql`select r.role from authz.account_role r where r.person_id = ${personId} and r.ended_at is null
+      union
+      select g.role from authz.group_role g
+        join authz.group_member m on m.group_id = g.group_id
+        join authz.group a on a.id = g.group_id and a.retired_at is null
+      where m.person_id = ${personId} and g.ended_at is null`,
+  );
+  const byRole = roles.flatMap((one) => {
+    const own = ownWorkspace(one.role as Role)?.key;
+    return own && own !== ownWorkspace(role)?.key ? [own] : [];
+  });
+  return [...new Set([...found.map((one) => one.app as WorkspaceKey), ...byRole])].filter((key) => GIVABLE_APPS.includes(key));
 }
 
 /** May this person sign in at this department: their role's own (Bidding: its team too), or given. */

@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction } from "../ui";
+import { WORKSPACES } from "../workspaces";
 import { RemoveDialog } from "./remove-dialog";
 
 const FIELD = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand";
@@ -175,6 +176,15 @@ export function GroupsPage() {
                 <div>
                   <p className="mb-1 text-xs font-semibold text-slate-500">Apps they can open</p>
                   <div className="flex flex-wrap gap-1">
+                    {/* The app named after each of the group's roles comes with the role. */}
+                    {[...new Set(group.roles.flatMap((one) => {
+                      const app = WORKSPACES.find((space) => space.roles.includes(one.role as never));
+                      return app && apps.data.apps.some((given) => given.key === app.key) ? [app.label] : [];
+                    }))].map((label) => (
+                      <span key={`role-${label}`} title="Comes with the role" className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                        {label} <span className="font-medium text-sky-500">· with its role</span>
+                      </span>
+                    ))}
                     {apps.data.grants
                       .filter((one) => one.to.kind === "group" && one.to.id === String(group.id))
                       .map((one) => (
@@ -192,9 +202,10 @@ export function GroupsPage() {
                           )}
                         </span>
                       ))}
-                    {!apps.data.grants.some((one) => one.to.kind === "group" && one.to.id === String(group.id)) && (
-                      <span className="text-xs text-slate-400">None yet</span>
-                    )}
+                    {!apps.data.grants.some((one) => one.to.kind === "group" && one.to.id === String(group.id)) &&
+                      !group.roles.some((one) => WORKSPACES.some((space) => space.roles.includes(one.role as never) && apps.data.apps.some((given) => given.key === space.key))) && (
+                        <span className="text-xs text-slate-400">None yet</span>
+                      )}
                     {apps.data.can.change && (
                       <button type="button" onClick={() => (setAppPick(""), setGivingApp({ id: group.id, label: group.label }))} className="text-xs font-semibold text-brand-dark hover:underline">
                         + Give an app

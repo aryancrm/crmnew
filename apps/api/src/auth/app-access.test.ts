@@ -89,4 +89,21 @@ describe("app access", () => {
       "HR given to the group Audit week",
     ]);
   });
+
+  it("a role given on top brings the app of its own name, and no other", async () => {
+    const marco = await personId("marco");
+    const before = await (async () => {
+      cookies.marco = (await login("marco")).headers.get("set-cookie")?.split(";")[0] as string;
+      return appsOf("marco");
+    })();
+    expect(before).not.toContain("finance");
+    const given = await call("admin", "POST", `/api/access/people/${marco}/roles`, { role: "finance", reason: "Covering the month end", scope: { kind: "company" } });
+    expect(given.status, await given.clone().text()).toBe(200);
+    const after = await appsOf("marco");
+    expect(after).toContain("finance");
+    // Finance's role also sees orders and dispatch's work: those apps aren't brought by it.
+    expect(after).not.toContain("management");
+    expect(after).not.toContain("dispatch");
+    expect((await login("marco", "finance")).status).toBe(200);
+  });
 });
