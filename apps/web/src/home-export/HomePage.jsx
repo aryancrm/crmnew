@@ -2750,10 +2750,13 @@ function DashboardStage() {
 /* A large statement sentence with small visual "pills" set inline between
    the words. As the reader scrolls through, the words darken one by one. */
 
+// Our own workspaces' logos in the statement's circles (Aryan, 4 Dec), in place of the export's.
+const STATEMENT_LOGOS = ['medreps', 'management', 'finance', 'inventory']
+
 const LogoStack = () => (
   <span className="stm-pill stm-pill--logos">
-    {systems.slice(0, 4).map((s, i) => (
-      <img key={s.id} src={s.logo} alt="" width="34" height="34" style={{ '--i': i }} />
+    {STATEMENT_LOGOS.map((name, i) => (
+      <img key={name} src={`/system-logos/web/${name}.webp`} alt="" width="34" height="34" style={{ '--i': i }} />
     ))}
   </span>
 )

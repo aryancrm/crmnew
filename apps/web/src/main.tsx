@@ -4,6 +4,7 @@ import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/600.css";
 import "@fontsource/poppins/700.css";
+import "./site-fonts.css";
 import { ApiFailure } from "./api";
 import { AppSwitch } from "./app-switch";
 import { placesOrders, readsOnlineDesk, readsQuotations } from "./auth";
@@ -59,6 +60,10 @@ import { Login } from "./account/login";
 import { ChooseSystem } from "./account/choose-system";
 import { PortalHome } from "./me/portal";
 import { AboutRoute } from "./portal/about-page";
+import { SolutionRoute, SolutionsRoute } from "./portal/solutions-page";
+import { SystemRoute, SystemsRoute } from "./portal/systems-page";
+import { GuideRoute, HelpRoute } from "./portal/help-page";
+import { ArticleRoute, ContactRoute } from "./portal/contact-page";
 import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
 import { MessagesPage } from "./messages/messages";
@@ -232,6 +237,14 @@ createRoot(root).render(
           <Route path="/login/:dept?" element={<Login />} />
           <Route path="/signup/:dept?" element={<SignUp />} />
           <Route path="/about" element={<AboutRoute />} />
+          <Route path="/solutions" element={<SolutionsRoute />} />
+          <Route path="/solutions/:slug" element={<SolutionRoute />} />
+          <Route path="/systems" element={<SystemsRoute />} />
+          <Route path="/systems/:key" element={<SystemRoute />} />
+          <Route path="/help" element={<HelpRoute />} />
+          <Route path="/help/:slug" element={<GuideRoute />} />
+          <Route path="/contact" element={<ContactRoute />} />
+          <Route path="/articles/:slug" element={<ArticleRoute />} />
           <Route path="/signin" element={<ChooseSystem />} />
           <Route path="/welcome" element={<Welcome />} />
           {/* A leave or form as the paper HR files, outside the frame so it prints clean. */}

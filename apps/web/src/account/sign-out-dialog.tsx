@@ -63,8 +63,10 @@ export function SignOutDialog({
       }
       onClose={onClose}
       busy={busy}
+      small
+      narrow={!several}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {several && (
           <ul className="flex flex-col gap-2">
             {accounts.map((one) => {
@@ -105,11 +107,12 @@ export function SignOutDialog({
           </ul>
         )}
         {problem && <p className="text-sm text-rose-700">{problem}</p>}
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+        <div className="flex justify-end gap-1 border-t border-slate-100 pt-3">
           <Button variant="plain" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={() => void confirm()} disabled={busy || picked.length === 0}>
+          {/* Plain, as Cancel, no red (Aryan, 2 Dec); a little bolder, being the answer. */}
+          <Button variant="plain" className="font-semibold text-slate-900" onClick={() => void confirm()} disabled={busy || picked.length === 0}>
             {busy
               ? "Signing out…"
               : !several

@@ -1,0 +1,42 @@
+/* The Contact form's "Message sent" window (Aryan, 4 Dec: "a modal with animation, check it is
+   already sent"): the page dims and blurs, the window rises in, a circle draws itself and the
+   check ticks in, with one soft ring going out. Nothing moves for people who ask for less motion. */
+
+@keyframes sent-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sent-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes sent-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes sent-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sent-ring {
+  from { transform: scale(0.8); opacity: 0.55; }
+  to { transform: scale(1.7); opacity: 0; }
+}
+@keyframes sent-words {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sent-backdrop { animation: sent-fade 0.25s ease-out both; }
+.sent-window { animation: sent-rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+.sent-badge { animation: sent-pop 0.5s 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.sent-ring { animation: sent-ring 0.9s 0.45s ease-out both; }
+.sent-circle { stroke-dasharray: 160; stroke-dashoffset: 160; animation: sent-draw 0.6s 0.2s ease-out forwards; }
+.sent-check { stroke-dasharray: 40; stroke-dashoffset: 40; animation: sent-draw 0.35s 0.7s ease-out forwards; }
+.sent-words { animation: sent-words 0.4s 0.55s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sent-backdrop, .sent-window, .sent-badge, .sent-words { animation: none; }
+  .sent-ring { display: none; }
+  .sent-circle, .sent-check { animation: none; stroke-dashoffset: 0; }
+}

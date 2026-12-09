@@ -16,6 +16,7 @@ import type { MrHome, VisitCard, WorkType } from "@2mg/api/mr";
 import { KIND_ONE, MEETING_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpRight,
   BarChart3,
   Building2,
   CalendarDays,
@@ -36,6 +37,7 @@ import {
   Store,
   Users,
 } from "lucide-react";
+import type { TileArt } from "./tile-art";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -45,7 +47,6 @@ import { RxRoute, useRxDay } from "../sellers/rx-route";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
 import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, shiftDay, StatePill, useFieldRep, useMenuLabel, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
-import type { TileArt } from "./tile-art";
 import { TownPicker } from "./towns";
 
 export function MrHomePage() {
@@ -188,7 +189,7 @@ export function MrDay() {
               {data.visits.length > 0 && ` ${data.visits.length} visit${data.visits.length === 1 ? " is" : "s are"} planned for today.`}
             </div>
           )}
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <ArtTiles data={data} />
           </div>
         </div>
@@ -271,7 +272,7 @@ function useTiles(data: MrHome): { main: TileSpec[]; more: TileSpec[] } {
   return { main, more: rx ? [firms, hospitals] : [] };
 }
 
-/** Each page's picture on its card (tile-art.tsx), by where the card goes. */
+/** Which look each card takes, by where the card goes. */
 const ART_OF: [RegExp, TileArt][] = [
   [/^\/visits\/expenses/, "expenses"],
   [/^\/visits/, "visits"],
@@ -295,58 +296,143 @@ function ArtTiles({ data }: { data: MrHome }) {
   return (
     <>
       {main.map((one) => (
-        <Tile key={one.to} to={one.to} art={ART_OF.find(([test]) => test.test(one.to))?.[1] ?? "visits"} label={one.label} sub={one.sub} />
+        <Tile key={one.to} to={one.to} art={ART_OF.find(([test]) => test.test(one.to))?.[1] ?? "visits"} label={one.label} />
       ))}
     </>
   );
 }
 
-/** Each card's colours (Aryan, 2 Dec, after a row of social media buttons he gave): some in a
- *  social app's colours, some a plain gradient, some one flat colour. */
-const TILE_LOOK: Record<TileArt, { ground: string }> = {
-  visits: { ground: "bg-[#1877f2]" },
-  kols: { ground: "bg-gradient-to-r from-[#f58529] via-[#dd2a7b] to-[#8134af]" },
-  kbls: { ground: "bg-[#0f0f0f]" },
-  hospitals: { ground: "bg-[#ff0000]" },
-  plan: { ground: "bg-[#0f0f0f] shadow-[-3px_0_0_#25f4ee,3px_0_0_#fe2c55]" },
-  orders: { ground: "bg-gradient-to-r from-[#0a66c2] to-[#0b4f99]" },
-  expenses: { ground: "bg-gradient-to-r from-[#25d366] to-[#128c7e]" },
-  leaves: { ground: "bg-gradient-to-r from-[#00b2ff] to-[#006aff]" },
-  holidays: { ground: "bg-[#e60023]" },
-  followups: { ground: "bg-[#9146ff]" },
-  dayreport: { ground: "bg-gradient-to-r from-[#2aabee] to-[#229ed9]" },
-  reports: { ground: "bg-gradient-to-r from-[#f59e0b] to-[#f97316]" },
-  kpis: { ground: "bg-[#5865f2]" },
+/** Each card's look (Aryan, 2 Dec, after a board of task cards he gave; then all one small size,
+ *  four a row): its own colour, its own glass shapes, light or dark words. */
+type Shapes = "rings" | "grid" | "bubbles" | "tilt" | "wave" | "pill" | "orb" | "stack";
+const CARD_LOOK: Record<TileArt, { ground: string; dark: boolean; shapes: Shapes }> = {
+  visits: { ground: "bg-[#3b63f3]", dark: true, shapes: "rings" },
+  kols: { ground: "bg-[#e6e3fc]", dark: false, shapes: "grid" },
+  kbls: { ground: "bg-white ring-1 ring-slate-200/80", dark: false, shapes: "bubbles" },
+  hospitals: { ground: "bg-[#ff7a59]", dark: true, shapes: "tilt" },
+  plan: { ground: "bg-[#dff5ea]", dark: false, shapes: "wave" },
+  orders: { ground: "bg-[#14213d]", dark: true, shapes: "orb" },
+  expenses: { ground: "bg-[#fff1cc]", dark: false, shapes: "pill" },
+  leaves: { ground: "bg-[#0ea5a4]", dark: true, shapes: "stack" },
+  holidays: { ground: "bg-[#ffe0ec]", dark: false, shapes: "bubbles" },
+  followups: { ground: "bg-[#8b5cf6]", dark: true, shapes: "wave" },
+  dayreport: { ground: "bg-[#dcefff]", dark: false, shapes: "tilt" },
+  reports: { ground: "bg-[#f59e0b]", dark: true, shapes: "grid" },
+  kpis: { ground: "bg-[#e8f7c4]", dark: false, shapes: "rings" },
 };
 
-/** A card's sign: a real 3D item, no box around it (Aryan, 2 Dec, as his red first-aid box for
- *  Hospitals): a map pin, a stethoscope, a shop, a calendar, a parcel, coins, a suitcase, a gift, a
- *  bell, a clipboard, a chart, a target (public/tiles/). */
-/** The items Aryan gave as pictures (2 Dec): the first-aid box, the stethoscope, the red map pin. */
-const PHOTO_ITEMS: Partial<Record<TileArt, string>> = { hospitals: "/tiles/hospital-kit.png", kols: "/tiles/kols.png", visits: "/tiles/visits.png" };
-
-function GlassIcon({ art }: { art: TileArt }) {
-  const src = PHOTO_ITEMS[art] ?? `/tiles/${art}.svg`;
-  return <img src={src} alt="" className="relative size-6 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.25)]" draggable={false} />;
+/** The glass shapes behind a card's words: see-through, frosted, a thin light edge. */
+function GlassShapes({ kind, dark }: { kind: Shapes; dark: boolean }) {
+  const glass = `absolute backdrop-blur-[2px] ${dark ? "bg-white/15 ring-1 ring-white/25" : "bg-white/55 ring-1 ring-white/80 shadow-[0_8px_24px_-12px_rgba(30,41,90,0.25)]"}`;
+  const tint = dark ? "" : "bg-gradient-to-br from-white/70 to-white/20";
+  const line = dark ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.9)";
+  switch (kind) {
+    case "rings":
+      return (
+        <>
+          <span className={`${glass} -top-10 right-2 size-24 rounded-full`} />
+          <span className={`${glass} -right-8 -bottom-14 size-28 rounded-full`} />
+        </>
+      );
+    case "grid":
+      return (
+        <span
+          className="absolute inset-y-0 right-0 w-2/3 opacity-60"
+          style={{
+            backgroundImage: `linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px)`,
+            backgroundSize: "12px 12px",
+            maskImage: "linear-gradient(135deg, transparent 20%, #000 75%)",
+          }}
+        />
+      );
+    case "bubbles":
+      return (
+        <>
+          <span className={`${glass} ${tint} -right-3 bottom-2 size-14 rounded-full`} />
+          <span className={`${glass} ${tint} right-10 -bottom-4 size-10 rounded-full`} />
+          <span className={`${glass} ${tint} top-9 right-8 size-4 rounded-full`} />
+        </>
+      );
+    case "tilt":
+      return (
+        <>
+          <span className={`${glass} ${tint} -right-5 -bottom-6 size-20 rotate-[24deg] rounded-[22px]`} />
+          <span className={`${glass} ${tint} right-10 bottom-4 size-8 -rotate-12 rounded-xl`} />
+        </>
+      );
+    case "wave":
+      return (
+        <>
+          <span className={`${glass} ${tint} -right-12 -bottom-14 h-24 w-40 rounded-[50%]`} />
+          <span className={`${glass} ${tint} -bottom-16 -left-8 h-24 w-36 rounded-[50%]`} />
+        </>
+      );
+    case "pill":
+      return (
+        <>
+          <span className={`${glass} ${tint} -right-6 bottom-3 h-7 w-24 -rotate-[28deg] rounded-full`} />
+          <span className={`${glass} ${tint} right-1 bottom-11 h-5 w-14 -rotate-[28deg] rounded-full`} />
+        </>
+      );
+    case "orb":
+      return (
+        <>
+          <span className="absolute -top-8 right-6 size-28 rounded-full bg-[radial-gradient(circle_at_30%_30%,#5b8cff,transparent_70%)] opacity-70 blur-md" />
+          <span className={`${glass} top-5 right-12 size-14 rounded-full`} />
+          <span className={`${glass} -right-5 -bottom-8 size-20 rounded-full`} />
+        </>
+      );
+    case "stack":
+      return (
+        <>
+          <span className={`${glass} -right-2 bottom-2 h-11 w-16 rotate-6 rounded-xl`} />
+          <span className={`${glass} right-2 bottom-6 h-11 w-16 -rotate-6 rounded-xl`} />
+        </>
+      );
+  }
 }
 
-/** A card of My day (Aryan, 2 Dec, after a row of social media buttons he gave; smaller the same
- *  day): its own colour, rounded; on the left a white circle with the page's 3D sign; the name in
- *  white and its count (or Open) under it. */
-function Tile({ to, art, label, sub }: { to: string; art: TileArt; label: string; sub?: string }) {
+/** What each card says (Aryan, 2 Dec: "pure texts only, no figures"): a short word big, what the
+ *  page is for under it. */
+const CARD_WORDS: Record<TileArt, { big: string; small: string }> = {
+  visits: { big: "Go visit", small: "Today's calls, in order" },
+  kols: { big: "Your doctors", small: "Profiles and call history" },
+  kbls: { big: "Your firms", small: "Drugstores and partners" },
+  hospitals: { big: "Your hospitals", small: "Accounts and contacts" },
+  plan: { big: "Plan ahead", small: "Where you work each day" },
+  orders: { big: "Book orders", small: "Place and track orders" },
+  expenses: { big: "Claim", small: "Fares, meals and receipts" },
+  leaves: { big: "Apply", small: "Leave and other forms" },
+  holidays: { big: "Calendar", small: "This year's holidays" },
+  followups: { big: "Remember", small: "Promises to keep" },
+  dayreport: { big: "Report", small: "Send today's summary" },
+  reports: { big: "Review", small: "Your numbers by month" },
+  kpis: { big: "Targets", small: "This month's KPIs" },
+};
+
+/** A card of My day (Aryan, 2 Dec, after a board of task cards he gave): its own colour and glass
+ *  shapes, the name small at the top left with a lime arrow button at the right, a short word big and
+ *  what the page is for under it. All one size, smaller, four a row (two on a phone). */
+function Tile({ to, art, label }: { to: string; art: TileArt; label: string }) {
+  const look = CARD_LOOK[art];
+  const { big, small } = CARD_WORDS[art];
   return (
     <Link
       to={to}
-      className={`flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-white transition-transform hover:-translate-y-0.5 ${TILE_LOOK[art].ground}`}
+      className={`group relative isolate flex h-[100px] min-w-0 flex-col justify-between overflow-hidden rounded-xl p-3 transition-transform hover:-translate-y-0.5 ${look.ground} ${look.dark ? "text-white" : "text-slate-900"}`}
     >
-      <span aria-hidden="true" className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-white/35 ring-1 ring-white/55 backdrop-blur-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),inset_0_-2px_4px_rgba(0,0,0,0.12),0_2px_6px_rgba(0,0,0,0.15)]">
-        {/* Frosted glass (Aryan, 2 Dec: not white): a soft shine over its upper half. */}
-        <span className="absolute inset-x-1 top-0.5 h-1/2 rounded-t-full bg-gradient-to-b from-white/45 to-white/0" />
-        <GlassIcon art={art} />
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+        <GlassShapes kind={look.shapes} dark={look.dark} />
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[13px] leading-tight font-semibold sm:text-[13.5px]">{label}</span>
-        <span className="mt-0.5 block truncate text-[11px] text-white/85">{sub ?? "Open"}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className={`truncate text-[12px] ${look.dark ? "text-white/85" : "text-slate-600"}`}>{label}</span>
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#d9f26b] text-slate-900 transition-transform group-hover:rotate-45">
+          <ArrowUpRight className="size-3.5" strokeWidth={2.2} />
+        </span>
+      </span>
+      <span className="block min-w-0">
+        <span className="block truncate text-[20px] leading-none font-medium tracking-tight">{big}</span>
+        <span className={`mt-1 block truncate text-[11px] ${look.dark ? "text-white/75" : "text-slate-500"}`}>{small}</span>
       </span>
     </Link>
   );
