@@ -55,7 +55,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "naresh", "admin", "irene"]) {
+  for (const name of ["ryan", "sarla", "fiona", "naresh", "admin", "irene", "marco", "helen"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -82,16 +82,33 @@ beforeAll(async () => {
 describe("who may open the report maker", () => {
   it("lists what the CEO reports on, and less for Management and Finance", async () => {
     const ceo = await read<ReportCatalog>("naresh", "/api/report-maker/catalog");
-    expect(ceo.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "visits", "enquiries", "purchases"]);
+    expect(ceo.sources.map((one) => one.key)).toEqual([
+      "orders", "lines", "invoices", "payments", "customers", "medicines", "visits", "enquiries", "purchases",
+      "soldBatches", "shelf", "moves", "deliveries", "returns", "bought", "people", "attendance",
+    ]);
     const management = await read<ReportCatalog>("sarla", "/api/report-maker/catalog");
-    expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines"]);
+    expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "soldBatches", "shelf", "moves", "deliveries", "returns"]);
+    // Each desk its own work (PLAN 43): Inventory the shelf and what it bought, Dispatch the shelf
+    // and the deliveries, HR the people and their days.
+    expect((await read<ReportCatalog>("irene", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["soldBatches", "shelf", "moves", "deliveries", "returns", "bought"]);
+    expect((await read<ReportCatalog>("marco", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["soldBatches", "shelf", "moves", "deliveries", "returns"]);
+    expect((await read<ReportCatalog>("helen", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["people", "attendance"]);
     const finance = await read<ReportCatalog>("fiona", "/api/report-maker/catalog");
     expect(finance.sources.map((one) => one.key)).toContain("purchases");
     expect(finance.sources.map((one) => one.key)).not.toContain("visits");
   });
 
   it("refuses a seller and a desk it isn't for, on every address", async () => {
-    for (const who of ["ryan", "irene"]) {
+    for (const who of ["irene", "marco", "helen"]) {
+      expect((await post(who, "/api/report-maker/run", { source: "invoices" })).status).toBe(403);
+      expect((await post(who, "/api/report-maker/file", { ask: { source: "orders" }, format: "csv" })).status).toBe(403);
+      expect((await get(who, "/api/report-maker/choices?source=orders&field=status")).status).toBe(403);
+    }
+    expect((await post("helen", "/api/report-maker/run", { source: "shelf" })).status).toBe(403);
+    expect((await post("marco", "/api/report-maker/run", { source: "people" })).status).toBe(403);
+    expect((await post("sarla", "/api/report-maker/run", { source: "attendance" })).status).toBe(403);
+    expect((await get("ryan", "/api/report-maker/find?q=re")).status).toBe(403);
+    for (const who of ["ryan"]) {
       expect((await get(who, "/api/report-maker/catalog")).status).toBe(403);
       expect((await post(who, "/api/report-maker/run", { source: "invoices" })).status).toBe(403);
       expect((await post(who, "/api/report-maker/file", { ask: { source: "invoices" }, format: "csv" })).status).toBe(403);
@@ -465,5 +482,93 @@ describe("the CEO Home's chain (PLAN 40): a number is the list it opens", () => 
       expect(one.expired ?? 0, one.name).toBe(shelf.medicines.reduce((sum, row) => sum + (row.expiredAt[id] ?? 0), 0));
     }
     expect(home.stock.reduce((sum, one) => sum + one.pieces, 0)).toBe(shelf.medicines.reduce((sum, row) => sum + row.total, 0));
+  });
+});
+
+/** The first row of a raw query, whichever driver ran it. */
+const firstRow = (result: unknown) => ((result as { rows?: unknown[] }).rows ?? (result as unknown[]))[0];
+
+describe("each app's own reports and Look it up (PLAN 43)", () => {
+  /** Packs one of the orders, so its batches are known. */
+  let packed = 0;
+  beforeAll(async () => {
+    const first = orders[0] as { id: number };
+    expect((await post("fiona", `/api/finance/orders/${first.id}/invoice`)).status).toBeLessThan(300);
+    const pack = await post("marco", `/api/dispatch/orders/${first.id}/pack`, {});
+    expect(pack.status, await pack.clone().text()).toBe(200);
+    packed = first.id;
+  });
+
+  it("finds a medicine, a customer and a person by a few letters, each with its own number", async () => {
+    const name = firstRow(await db.execute(sql`select name from medicine where id = ${medicine.id}`)) as { name: string };
+    const hits = await read<{ kind: string; id: number; label: string }[]>("naresh", `/api/report-maker/find?q=${encodeURIComponent(name.name.slice(0, 5))}`);
+    expect(hits.some((hit) => hit.kind === "medicine" && hit.id === medicine.id)).toBe(true);
+    const customers = await read<{ kind: string; id: number }[]>("naresh", "/api/report-maker/find?q=Report%20General");
+    expect(customers.some((hit) => hit.kind === "customer" && hit.id === hospital)).toBe(true);
+    const people = await read<{ kind: string; label: string }[]>("naresh", "/api/report-maker/find?q=ryan");
+    expect(people.some((hit) => hit.kind === "person" && /ryan/i.test(hit.label))).toBe(true);
+    // HR finds people, never a medicine or a customer.
+    const hr = await read<{ kind: string }[]>("helen", "/api/report-maker/find?q=re");
+    expect(hr.every((hit) => hit.kind === "person")).toBe(true);
+  });
+
+  it("finds a doctor by the PRC number and a town, and each sells only its own lines", async () => {
+    const made = await post("sarla", "/api/customers", { kind: "doctor", name: "Dr. Report Lookup", city: "Pasay", licenceNo: "PRC-7719001", phone: "0917 771 9001" });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const doctor = ((await made.json()) as { id: number }).id;
+    const order = orders[1] as { id: number };
+    await db.execute(sql`update sales_order set doctor_id = ${doctor} where id = ${order.id}`);
+    const hits = await read<{ kind: string; id: number; label: string; sub: string }[]>("naresh", "/api/report-maker/find?q=7719001");
+    const found = hits.find((hit) => hit.kind === "doctor" && hit.id === doctor);
+    expect(found?.sub).toMatch(/^PRC 7719001/);
+    // A doctor is never offered as a plain customer too.
+    expect(hits.some((hit) => hit.kind === "customer" && hit.id === doctor)).toBe(false);
+    const status = { field: "status", op: "not_in", value: ["draft", "cancelled"] };
+    const byDoctor = await run("naresh", { source: "lines", range: "all", columns: ["qty"], filters: [status, { field: "doctor", op: "id", value: String(doctor) }] });
+    const onIt = firstRow(await db.execute(sql`select coalesce(sum(oi.qty), 0)::int as qty from order_item oi join sales_order o on o.id = oi.order_id
+      where o.doctor_id = ${doctor} and o.status not in ('draft', 'cancelled')`)) as { qty: number };
+    expect(byDoctor.totals.qty).toBe(Number(onIt.qty));
+    // The town: every line sold to customers written in it, and nothing else.
+    const towns = await read<{ kind: string; label: string }[]>("naresh", "/api/report-maker/find?q=pasa");
+    expect(towns.some((hit) => hit.kind === "town" && hit.label === "Pasay")).toBe(true);
+    const inTown = await run("naresh", { source: "lines", range: "all", columns: ["qty"], filters: [status, { field: "city", op: "is", value: "Pasay" }] });
+    const there = firstRow(await db.execute(sql`select coalesce(sum(oi.qty), 0)::int as qty from order_item oi join sales_order o on o.id = oi.order_id
+      join customer c on c.id = o.customer_id where lower(trim(c.city)) = 'pasay' and o.status not in ('draft', 'cancelled')`)) as { qty: number };
+    expect(inTown.totals.qty).toBe(Number(there.qty));
+    expect(Number(there.qty)).toBeGreaterThan(0);
+  });
+
+  it("sells a medicine to whom, by whom, from which batch and its expiry: groups of four that add up to the lines", async () => {
+    const filters = [{ field: "kept", op: "yes" }, { field: "status", op: "not_in", value: ["cancelled"] }, { field: "medicine", op: "id", value: String(medicine.id) }];
+    const lines = await run("naresh", { source: "soldBatches", range: "all", filters, columns: ["medicine", "batch", "expires", "customer", "seller", "qty", "amount"] });
+    const picked = await db.execute(sql`select coalesce(sum(qty), 0)::int as qty from order_pick where order_id = ${packed} and active`);
+    expect(lines.totals.qty).toBe(Number((firstRow(picked) as { qty: number }).qty));
+    expect(lines.totals.qty).toBe(20);
+    const grouped = await run("naresh", { source: "soldBatches", range: "all", filters, groupBy: ["seller", "customer", "batch", "expires@day"], columns: ["qty", "amount"] });
+    expect(grouped.columns.slice(0, 4).map((column) => column.key)).toEqual(["g0", "g1", "g2", "g3"]);
+    expect(grouped.rows.reduce((sum, row) => sum + Number(row.s0), 0)).toBe(lines.totals.qty);
+    expect(grouped.rows[0]?.g1).toBe("Report General Hospital");
+    // A group's own list has exactly its pieces.
+    const drill = grouped.rows[0]?._drill as ReportAsk;
+    expect((await run("naresh", drill)).totals.qty).toBe(Number(grouped.rows[0]?.s0));
+    // The same, from the lines sold (not yet packed too): every piece of it on an order sent in.
+    const onOrders = await db.execute(sql`select coalesce(sum(oi.qty), 0)::int as qty from order_item oi join sales_order o on o.id = oi.order_id
+      where oi.medicine_id = ${medicine.id} and o.status not in ('draft', 'cancelled')`);
+    const sold = await run("naresh", { source: "lines", range: "all", groupBy: ["seller", "customer"], columns: ["qty"], filters: [{ field: "status", op: "not_in", value: ["draft", "cancelled"] }, { field: "medicine", op: "id", value: String(medicine.id) }] });
+    expect(sold.totals.s0).toBe(Number((firstRow(onOrders) as { qty: number }).qty));
+    expect(sold.rows.reduce((sum, row) => sum + Number(row.s0), 0)).toBe(sold.totals.s0);
+  });
+
+  it("the shelf, the moves, the deliveries and the people each add up to their own tables", async () => {
+    const shelf = await run("irene", { source: "shelf", range: "all", filters: [{ field: "qty", op: "gt", value: "0" }], groupBy: ["warehouse"], columns: ["qty"] });
+    const stock = await db.execute(sql`select coalesce(sum(qty), 0)::bigint as qty from stock where qty > 0`);
+    expect(shelf.totals.s0).toBe(Number((firstRow(stock) as { qty: number }).qty));
+    const moves = await run("marco", { source: "moves", range: "all", groupBy: ["kind"], columns: ["qtyIn", "qtyOut"], filters: [{ field: "kind", op: "in", value: ["deliver"] }] });
+    expect(moves.totals.s1).toBe(20);
+    const sent = await run("marco", { source: "deliveries", range: "all", columns: ["code", "packed"], filters: [{ field: "packed", op: "not_empty" }] });
+    expect(sent.count).toBe(1);
+    const people = await run("helen", { source: "people", range: "all", filters: [], groupBy: ["status"], columns: [] });
+    const employees = await db.execute(sql`select count(*)::int as n from employee`);
+    expect(people.totals.n).toBe(Number((firstRow(employees) as { n: number }).n));
   });
 });

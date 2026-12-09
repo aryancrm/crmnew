@@ -34,17 +34,17 @@ function readAsk(text: string | null): ReportAsk | null {
   }
 }
 
-function cell(column: ReportColumn, value: unknown): string {
+export function cell(column: ReportColumn, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (column.kind === "money") return peso(Number(value));
   if (column.kind === "number") return count(Number(value));
   if (column.kind === "percent") return `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)}%`;
-  if (column.kind === "date") return dayLabel(String(value));
+  if (column.kind === "date") return /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? dayLabel(String(value)) : String(value);
   return String(value);
 }
 const change = (now: number, before: number) => (before > 0 ? `${now >= before ? "+" : "−"}${Math.abs(Math.round(((now - before) / before) * 1000) / 10)}%` : null);
 
-async function download(ask: ReportAsk, format: "xlsx" | "csv", name: string) {
+export async function download(ask: ReportAsk, format: "xlsx" | "csv", name: string) {
   const response = await fetch("/api/report-maker/file", {
     method: "POST",
     credentials: "include",
@@ -264,12 +264,15 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
             <span className={LABEL}>Group by</span>
             <GroupSelect value={groupValue(0)} onChange={(value) => setGroup(0, value)} fields={groupable} buckets={catalog.buckets} none="Nothing: every row" />
           </label>
-          {groups.length > 0 && (
-            <label className="flex flex-col gap-1">
-              <span className={LABEL}>Then by</span>
-              <GroupSelect value={groupValue(1)} onChange={(value) => setGroup(1, value)} fields={groupable} buckets={catalog.buckets} none="Nothing" />
-            </label>
-          )}
+          {/* Up to four, one after the other: who sold → to whom → which batch → expiry (PLAN 43). */}
+          {[1, 2, 3]
+            .filter((at) => groups.length >= at)
+            .map((at) => (
+              <label key={at} className="flex flex-col gap-1">
+                <span className={LABEL}>Then by</span>
+                <GroupSelect value={groupValue(at)} onChange={(value) => setGroup(at, value)} fields={groupable} buckets={catalog.buckets} none="Nothing" />
+              </label>
+            ))}
           <div className="ml-auto flex items-end gap-2">
             <Button onClick={() => setPicking("columns")}>
               <Columns3 size={16} aria-hidden="true" /> Columns <span className="rounded-md bg-slate-100 px-1.5 text-[12px] text-slate-600">{(now.columns ?? source.columns).length}</span>
@@ -315,7 +318,7 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
           </section>
           <p className="text-[12.5px] text-slate-500">
             {data.sourceLabel}
-            {data.days ? ` · ${dayLabel(data.days.from)} to ${dayLabel(data.days.to)}, by ${data.dateLabel?.toLowerCase()}` : " · all time"}
+            {data.days ? ` · ${data.dateLabel ?? "Days"}: ${dayLabel(data.days.from)} to ${dayLabel(data.days.to)}` : " · all time"}
             {data.before ? ` · compared with ${dayLabel(data.before.from)} to ${dayLabel(data.before.to)}` : ""}
             {data.grouped ? ` · ${count(data.count)} ${data.count === 1 ? "group" : "groups"}` : ""}. Press a row to open what is behind it.
           </p>
@@ -329,7 +332,7 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
               <Bars
                 rows={data.rows.slice(0, 12).map((row, at) => ({
                   key: at,
-                  label: [row.g0, row.g1].filter((part) => part !== undefined && part !== null).join(" · "),
+                  label: [row.g0, row.g1, row.g2, row.g3].filter((part) => part !== undefined && part !== null).join(" · "),
                   value: Number(row[firstSum.key] ?? 0),
                   to: row._drill ? reportHref(row._drill, `${name.replace(/^New report: /, "")}: ${String(row.g0)}`) : undefined,
                 }))}
@@ -456,7 +459,7 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
 
 /** Where a row leads: the record's own page, or for a grouped row the list behind its number. */
 function rowTo(row: ReportRow, name: string): string | null {
-  if (row._drill) return reportHref(row._drill, `${name.replace(/^New report: /, "")}: ${[row.g0, row.g1].filter((part) => part !== undefined && part !== null).join(" · ")}`);
+  if (row._drill) return reportHref(row._drill, `${name.replace(/^New report: /, "")}: ${[row.g0, row.g1, row.g2, row.g3].filter((part) => part !== undefined && part !== null).join(" · ")}`);
   return row._link ?? null;
 }
 

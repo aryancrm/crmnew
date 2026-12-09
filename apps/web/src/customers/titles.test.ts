@@ -69,6 +69,8 @@ describe("the menus say what their pages say", () => {
     expect(app?.groups.flatMap((group) => group.items).map((item) => [item.label, item.to])).toEqual([
       ["PAP cases", "/pap"],
       ["Guarantee letters", "/finance/gl"],
+      // The app's own reports (PLAN 43, 9 Dec).
+      ["PAP reports", "/reports/app/pap"],
     ]);
   });
 
