@@ -15,7 +15,8 @@
     "./companies": "./src/companies.ts",
     "./price": "./src/orders/price.ts",
     "./po": "./src/ocr/po.ts",
-    "./patient-papers": "./src/ocr/patient-papers.ts"
+    "./patient-papers": "./src/ocr/patient-papers.ts",
+    "./app-settings": "./src/app-settings/model.ts"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",

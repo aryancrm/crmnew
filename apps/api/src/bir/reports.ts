@@ -222,18 +222,18 @@ export async function seedStarterChart(db: Database, me: Me): Promise<{ added: n
             ('Zero Rated 0%', 0, 'tax', true)`,
       );
     }
-    const [optCount] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from book_option where active`);
+    const [optCount] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from app_option where app = 'books' and active`);
     if ((optCount?.n ?? 0) === 0) {
       await tx.execute(
-        sql`insert into book_option (field, value, sort, active) values
-            ('Cost Centre', 'Head Office', 1, true),
-            ('Cost Centre', 'Warehouse', 2, true),
-            ('Type', 'Operating', 1, true),
-            ('Type', 'Administrative', 2, true),
-            ('Department', 'Finance', 1, true),
-            ('Department', 'Operations', 2, true),
-            ('Department', 'Sales', 3, true),
-            ('Company', '2MG', 1, true)`,
+        sql`insert into app_option (app, list, value, sort, active) values
+            ('books', 'Cost Centre', 'Head Office', 1, true),
+            ('books', 'Cost Centre', 'Warehouse', 2, true),
+            ('books', 'Type', 'Operating', 1, true),
+            ('books', 'Type', 'Administrative', 2, true),
+            ('books', 'Department', 'Finance', 1, true),
+            ('books', 'Department', 'Operations', 2, true),
+            ('books', 'Department', 'Sales', 3, true),
+            ('books', 'Company', '2MG', 1, true)`,
       );
     }
   });

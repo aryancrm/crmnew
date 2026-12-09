@@ -84,6 +84,7 @@ import { regulatoryRoutes } from "./regulatory/routes";
 import { bookRoutes } from "./books/routes";
 import { birRoutes } from "./bir/routes";
 import { ocrRoutes } from "./ocr/routes";
+import { appSettingsRoutes } from "./app-settings/routes";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
@@ -911,6 +912,7 @@ export function createApp(db: Database, options: AppOptions) {
   regulatoryRoutes(app, db, signedIn);
   birRoutes(app, db, signedIn);
   ocrRoutes(app, db, signedIn);
+  appSettingsRoutes(app, db, signedIn);
   bookRoutes(app, db, signedIn);
   decisionRoutes(app, db, signedIn);
   sampleRoutes(app, db, signedIn);

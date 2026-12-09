@@ -109,8 +109,10 @@ import { EmptyState, NoInvoicesArt } from "../no-results";
 import { LESS } from "./money";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
 import { glFromText, reliefIdFromText, rxFromText } from "@2mg/api/patient-papers";
+import { readRules } from "@2mg/api/app-settings";
 import { poFromText } from "@2mg/api/po";
 import { useReadFile } from "../ocr/read";
+import { choicesOf, useAppConfig } from "../settings/app-config";
 import { PaperFill, PatientPaperFill, type PatientPaperKind } from "./paper-fill";
 
 /** The price a kind of customer usually gets. */
@@ -152,7 +154,14 @@ const PARTS = [
   { number: 5, title: "Review and place", sub: "Check the total and what Management will see, then place it." },
 ] as const;
 const partOf = (missing: string): number =>
-  missing === "Division" || missing === "Order type" || missing.startsWith("A patient's order type") || missing.startsWith("Programme")
+  // What an Admin's validation rule refuses is said at Review and place (PLAN 45).
+  missing.startsWith("Rule: ")
+    ? 5
+    : ["Guarantee letter programme", "Letter number", "Amount on the letter (₱)"].includes(missing)
+      ? 1
+      : ["Receiver", "Receiver's phone", "Payment terms", "Doctor"].includes(missing)
+        ? 2
+        : missing === "Division" || missing === "Order type" || missing.startsWith("A patient's order type") || missing.startsWith("Programme")
     ? 1
     : ["Customer", "Delivery address", "Source", "The doctor who sent them", "Customer remarks", "Date needed", "Their PO number"].includes(missing)
       ? 2
@@ -602,6 +611,11 @@ export function OrderNew({
   const [tenderId, setTenderId] = useState<number | null>(null);
   // The hub's "Customer remarks": what Management reads with the order (needed, as in the hub).
   const [note, setNote] = useState("");
+  // The Orders app's settings (PLAN 45): the Admin's lists, the fields asked or hidden, the rules.
+  const orderSettings = useAppConfig("orders");
+  const sourceChoices = choicesOf(orderSettings.data, "source", ORDER_SOURCES);
+  const termChoices = choicesOf(orderSettings.data, "payment_term", PAYMENT_TERMS);
+  const programChoices = choicesOf(orderSettings.data, "pap_program", PAP_PROGRAMS);
   // Where the order came from: the hub's Source list (needed). Opened from a doctor's page's "New
   // order ▾" (?source=, 29 Nov, the doctor master): the way picked there, his clinic's or a patient's
   // he sent, changed as any other choice.
@@ -754,7 +768,7 @@ export function OrderNew({
       const letter = glFromText(text);
       if (letter.program && !now.program) {
         setProgram(letter.program);
-        if ((ORDER_SOURCES as readonly string[]).includes(letter.program)) setSource(letter.program);
+        if (sourceChoices.includes(letter.program)) setSource(letter.program);
         done.push(`the programme (${letter.program})`);
       }
       if (letter.number && !now.glNumber.trim()) {
@@ -1174,7 +1188,7 @@ export function OrderNew({
       setTermMode("list");
     }
     // Not on an order from a visit: how a visit's order starts (dispense or not) waits for Aryan.
-    if (!visitId && last?.source && (ORDER_SOURCES as readonly string[]).includes(last.source) && free(source, before.source, "")) {
+    if (!visitId && last?.source && sourceChoices.includes(last.source) && free(source, before.source, "")) {
       setSource(last.source);
       next.source = last.source;
       what.push("source");
@@ -1514,7 +1528,43 @@ export function OrderNew({
     const town = (picked?.city ?? "").toLowerCase().replace(/[\s,.]+/g, " ").trim();
     return Boolean(town) && (typed === town || town.startsWith(typed));
   })();
-  const missing: string[] = management
+  // The Admin's settings read against the order as it is (PLAN 45): fields hidden or asked, and
+  // what a rule refuses. The server reads the same and refuses the same.
+  const paperIn = (kind: PaperKind) => Boolean(papers[kind]) || onFile.has(kind) || onTheirFile.has(kind);
+  const verdict = readRules(
+    "orders",
+    orderSettings.data ?? { fields: {}, rules: [] },
+    {
+      customerKind: picked?.kind ?? null,
+      orderType,
+      division: pickedDivision || null,
+      subDivision,
+      source,
+      paymentTerm,
+      deliveryAddress: address,
+      receiver,
+      receiverPhone,
+      note,
+      expectedOn,
+      customerPo,
+      doctor: Boolean(doctor),
+      patientName,
+      program: orderType === "gl" ? program : null,
+      glNumber,
+      glAmount: glAmount.trim() ? Number(glAmount) : null,
+      nextRefill: refillOn,
+      "paper.prescription": paperIn("prescription"),
+      "paper.valid_id": paperIn("valid_id"),
+      "paper.senior_id": paperIn("senior_id"),
+      "paper.gl": paperIn("gl"),
+      "paper.po": paperIn("po"),
+      "paper.payment_proof": paperIn("payment_proof"),
+    },
+    "form",
+  );
+  const shown = (key: string) => !verdict.hidden.has(key);
+  const asked = (key: string) => verdict.required.has(key);
+  const builtIn: string[] = management
     ? []
     : [
         ...(customerId ? [] : ["Customer"]),
@@ -1530,13 +1580,10 @@ export function OrderNew({
         ...(pap && !program ? ["Programme (DSWD, PCSO…)"] : []),
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
         // Only the town is no address a courier delivers to (1 Dec, the order walk: "City of Tarlac,
-        // Tarlac" went to Dispatch with no street).
-        ...(address.trim() && !townOnlyAddress ? [] : ["Delivery address"]),
-        ...(source ? [] : ["Source"]),
+        // Tarlac" went to Dispatch with no street). An empty one is asked as the settings say.
+        ...(address.trim() && townOnlyAddress ? ["Delivery address"] : []),
         // A referral names its doctor (Aryan, 28 Nov, PLAN 31).
         ...(source === REFERRAL_SOURCE && !doctor ? ["The doctor who sent them"] : []),
-        ...(note.trim() ? [] : ["Customer remarks"]),
-        ...(expectedOn ? [] : ["Date needed"]),
         ...(lines.length ? [] : ["At least one medicine"]),
         ...(lines.some((line) => !line.free && !withRelief && line.lower && !line.reason.trim())
           ? ["Why the price is different"]
@@ -1564,6 +1611,17 @@ export function OrderNew({
           ? ["Proof of payment (or why there is none)"]
           : []),
         ...(fixId && !answer.trim() ? ["Your answer to Management"] : []),
+      ];
+  // What the settings ask beyond the system's own checks (a paper the system asks already is
+  // said once), then what a rule refuses.
+  const missing: string[] = management
+    ? []
+    : [
+        ...builtIn,
+        ...verdict.missing
+          .map((one) => one.label.replace(/ \(paper\)$/, ""))
+          .filter((label) => !builtIn.some((said) => said === label || said.startsWith(label))),
+        ...verdict.blocks.map((message) => `Rule: ${message}`),
       ];
   // A PAP MedRep's patient is paid by a guarantee letter: that starts as a PAP case, where the
   // quotation, the application, the letter and the claim are tracked.
@@ -2160,7 +2218,7 @@ export function OrderNew({
           <div className="flex flex-col gap-1.5">
             <Label text="Programme" needed />
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="Programme">
-              {PAP_PROGRAMS.map((name) => (
+              {programChoices.map((name) => (
                 <ChoiceTile
                   key={name}
                   on={program === name}
@@ -2170,7 +2228,7 @@ export function OrderNew({
                   title={name}
                   onPick={() => {
                     setProgram(name);
-                    if ((ORDER_SOURCES as readonly string[]).includes(name)) setSource(name);
+                    if (sourceChoices.includes(name)) setSource(name);
                   }}
                 />
               ))}
@@ -2544,7 +2602,7 @@ export function OrderNew({
         <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <SubHead icon={Truck}>Delivery</SubHead>
           <label className="flex flex-col gap-1 sm:col-span-2">
-            <Label text="Delivery address" needed />
+            <Label text="Delivery address" needed={asked("deliveryAddress")} />
             <textarea
               rows={2}
               value={address}
@@ -2556,16 +2614,19 @@ export function OrderNew({
               <span className="text-[12px] text-amber-800">Only the town: add the house number, street and barangay, so the courier finds them.</span>
             )}
           </label>
+          {shown("receiver") && (
           <label className="flex flex-col gap-1">
-            <Label text="Receiver name" />
+            <Label text="Receiver name" needed={asked("receiver")} />
             <input
               value={receiver}
               onChange={(event) => setReceiver(event.target.value)}
               className={FIELD}
             />
           </label>
+          )}
+          {shown("receiverPhone") && (
           <label className="flex flex-col gap-1">
-            <Label text="Receiver contact no." />
+            <Label text="Receiver contact no." needed={asked("receiverPhone")} />
             <input
               type="tel"
               value={receiverPhone}
@@ -2574,9 +2635,10 @@ export function OrderNew({
               className={FIELD}
             />
           </label>
+          )}
           <SubHead icon={CalendarClock}>Payment and timing</SubHead>
-          <div className="flex flex-col gap-1">
-            <Label text="Payment terms" needed />
+          <div className="flex flex-col gap-1" hidden={!shown("paymentTerm")}>
+            <Label text="Payment terms" needed={asked("paymentTerm")} />
             {/* Any terms the customer agreed (Aryan, 18 Nov: "30, 45, 60 days, three months, a
                 date"): the usual list, any number of days, or a particular date. */}
             <select
@@ -2611,7 +2673,7 @@ export function OrderNew({
                 </optgroup>
               )}
               <optgroup label={usualTerms.length > 0 ? "Every term" : "Terms"}>
-                {PAYMENT_TERMS.filter((name) => !usualTerms.includes(name)).map((name) => (
+                {termChoices.filter((name) => !usualTerms.includes(name)).map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
@@ -2619,7 +2681,7 @@ export function OrderNew({
               </optgroup>
               {termMode === "list" &&
                 paymentTerm &&
-                !PAYMENT_TERMS.includes(paymentTerm as (typeof PAYMENT_TERMS)[number]) &&
+                !termChoices.includes(paymentTerm) &&
                 !usualTerms.includes(paymentTerm) && <option value={paymentTerm}>{paymentTerm}</option>}
               <option value="__days">Other: number of days…</option>
               <option value="__date">By a date…</option>
@@ -2661,7 +2723,7 @@ export function OrderNew({
             )}
           </div>
           <label className="flex flex-col gap-1">
-            <Label text="Source" needed />
+            <Label text="Source" needed={asked("source")} />
             <select
               value={source}
               onChange={(event) => setSource(event.target.value)}
@@ -2680,7 +2742,7 @@ export function OrderNew({
                     ))}
                   </optgroup>
                   <optgroup label="Other sources">
-                    {ORDER_SOURCES.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
+                    {sourceChoices.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
                       <option key={name} value={name}>
                         {name}
                       </option>
@@ -2688,7 +2750,7 @@ export function OrderNew({
                   </optgroup>
                 </>
               ) : (
-                ORDER_SOURCES.map((name) => (
+                sourceChoices.map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
@@ -2755,8 +2817,9 @@ export function OrderNew({
               </span>
             </label>
           )}
+          {shown("expectedOn") && (
           <label className="flex flex-col gap-1">
-            <Label text="Date needed" needed />
+            <Label text="Date needed" needed={asked("expectedOn")} />
             <input
               type="date"
               value={expectedOn}
@@ -2768,6 +2831,7 @@ export function OrderNew({
               <span className="text-xs text-rose-700">{action.at("expectedOn")}</span>
             )}
           </label>
+          )}
           <SubHead icon={Stethoscope}>Doctor and remarks</SubHead>
           <div className="sm:col-span-2 flex flex-col gap-1">
             <Label text={source === REFERRAL_SOURCE ? "Doctor who sent them" : "Doctor (if any)"} needed={source === REFERRAL_SOURCE} />
@@ -2862,8 +2926,9 @@ export function OrderNew({
               <span className="text-xs text-amber-700">A referral order names the doctor who sent them.</span>
             )}
           </div>
+          {shown("note") && (
           <label className="sm:col-span-2 flex flex-col gap-1">
-            <Label text="Customer remarks" needed />
+            <Label text="Customer remarks" needed={asked("note")} />
             <textarea
               rows={2}
               value={note}
@@ -2872,6 +2937,7 @@ export function OrderNew({
               placeholder="What the customer asked, anything Management should know"
             />
           </label>
+          )}
         </div>
         )}
       </Part>
@@ -3416,7 +3482,7 @@ export function OrderNew({
         {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
             the order; keep it manual in the MedRep's order too"): the case's own question, in its
             words, empty until the seller types it. Optional. */}
-        {refillAsked && (
+        {refillAsked && shown("nextRefill") && (
           <div className={`${BOX} flex flex-col gap-2`}>
             <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
             <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>

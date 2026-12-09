@@ -42,6 +42,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "see-the-company-s-orders", code: "sales.company_orders.view", label: "See the company's orders", module: "Orders", kind: "view", roles: ["admin", "ceo", "dispatch", "finance", "inventory", "management"] },
   { key: "ask-a-team-lead-or-a-business-mentor", code: "sales.team_lead_business.ask", label: "Ask a team lead or a Business Mentor", module: "Orders", kind: "create", roles: ["management"] },
   { key: "place-an-order", code: "sales.order.place", label: "Place an order", module: "Orders", kind: "create", roles: ["manager", "medrep", "online", "team_lead"] },
+  { key: "change-the-orders-settings", code: "sales.settings.manage", label: "Change the Orders app's settings (fields, lists, rules)", module: "Orders", kind: "edit", roles: ["admin"] },
   { key: "send-orders-on-together", code: "sales.orders_together.send", label: "Send orders on together", module: "Orders", kind: "edit", roles: ["finance"] },
   { key: "approve-a-return", code: "sales.return.approve", label: "Approve a return", module: "Returns", kind: "approve", roles: ["management"] },
   { key: "check-returned-goods", code: "sales.returned_goods.check", label: "Check returned goods", module: "Returns", kind: "approve", roles: ["dispatch"] },

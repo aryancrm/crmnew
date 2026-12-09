@@ -3468,6 +3468,8 @@ request: to see on a real browser).
 
 ## 43. Accounts follow their company; supervisors in both; roles cleaned up (9 Dec 2026)
 
+> The roles part below (cutting the permission system down) is replaced by section 45 (the user, 9 Dec): the roles, groups, scopes and policies stay, Zoho's way.
+
 **Accounts (built, the user, 9 Dec: "we fix all accounts; follow our algo").**
 - A sign-in email is on its own company's domain: 2MG @2mginc.com, GPI @getmeds.ph. sales4@getmeds.ph in
   2MG becomes sales4@2mginc.com. Crossed desk mailboxes swap (Javed sales1@2mginc.com, Fritzie
@@ -3529,6 +3531,52 @@ our own servers, free, with no internet once built and no graphics card:
   filled; each tile says what it filled.
 - Next forms to fill from papers: the PO's medicines and quantities, a customer's IDs and permits, the
   field expenses' receipts.
+
+## 45. Admins configure, the system enforces, users follow: Zoho One's admin (9 Dec 2026)
+
+The user, 9 Dec: a configurable administration on Zoho One's model, two levels: the **One Admin
+Panel** (companies, users and teams, which apps each opens, roles and permissions, security policy,
+company settings, the audit log) and each **app's own Settings** (preferences, fields and layouts,
+dropdown lists, layout and validation rules, the guided process, workflow, approval and assignment
+rules, notifications, the app's own permissions). Configuration, not code; each company its own;
+the form and the server enforce the same.
+
+What was there (9 Dec review): the permission system in the database (roles, permission sets,
+scopes, groups, policies) with about 450 role checks in the code still beside it; which apps a
+person opens fixed in code; security rules (password, lockout, session) fixed in code; a small
+`setting` table; Books' own dropdown table; the Orders lists, papers, required fields, steps and
+desks all in code, and some form checks (address, Source, remarks, date) on the form only.
+
+Decided (the user, 9 Dec):
+- **Roles the Zoho way**: keep and finish the permission system (roles, groups, scopes, policies);
+  this replaces section 43's plan to cut it down. The code's role checks move onto it app by app.
+- **A rule builder in the database**: "when these fields are … then show, hide or ask these fields"
+  (layout) and "then refuse, saying …" (validation); one reading (`app-settings/model.ts`,
+  `readRules`) for the form and the server. No custom fields yet.
+- **First the foundation and the Orders settings**; the One Admin Panel's pieces after.
+- **Who**: the company's Admin, and whom the Admin gives an app's "Change the … settings"
+  permission (an app admin, e.g. the head of Management for Orders).
+
+Built (phase 1):
+- One home for each kind of setting, in each company's own database: field settings in `setting`
+  (`orders.fields`); every app's dropdown lists in `app_option` (Books' `book_option` became it, so
+  there is one); rules in `app_rule` (retired, never deleted); each change with before and after in
+  `setup_change`, on the Audit page as "Setup".
+- Admin → Company → **Orders settings** (`/settings/apps/orders`): Fields (asked or not, shown or
+  not; the system's own fields locked), Dropdown lists (Source, Payment terms, guarantee letter
+  programmes: add, rename on screen, order, put out of use; the values the code relies on marked),
+  Rules (layout and validation, on and off, retire).
+- The order form reads the lists, hides and asks fields as set, says what a rule refuses at
+  Review and place, and keeps the button off until it is all done. The server refuses a Source out
+  of the list, a field the Admin asked, a rule's required field and a validation rule's refusal.
+  Papers are checked on the form (they are attached after the order is sent) and by Management.
+- A field asked only by the system's default (address, Source, remarks, date) stays the form's own
+  check until the Admin saves it as Asked; from then the server asks it too.
+
+Next, in order: the One Admin Panel (which apps each role or group opens, from the database; a
+company security policy: password, lockout, session, two-step by role; the audit's missing logs:
+roles and permissions, accounts, settings); the Orders steps (blueprint), approval and assignment
+rules; then the same settings for the other apps, and the code's role checks onto the permissions.
 
 ## 13. Questions waiting for Aryan
 
@@ -5489,3 +5537,4 @@ our own servers, free, with no internet once built and no graphics card:
 - 9 Dec (390), the user, on the new order form: "where's the OCR? This form isn't a proper professional setup: tight, odd gaps, word chips instead of icons, no colour or hierarchy." "Fill it from their PO" now opens the form (a photo, a dropped file or a pasted screenshot fills the PO number, attaches the PO and makes the order "With their PO"); the order types and programmes are tiles, each with its icon, colour and what it asks for; whose order, the Division, Sub-division and HQ share one row; Customer details is grouped under Delivery, Payment and timing, Doctor and remarks; a missing order type or PO number now counts on its own part.
 - 9 Dec (391), the user, on Admin → Users: "can you tag accounts that are in field and office?" Each account has a Field or Office tag beside its position, and the page filters Everyone · Field · Office with counts. A MedRep as their seat says; a team lead or manager in the field when a field MedRep seat is in the unit they lead or below it, else as their team's line says (Hospital in the field, Telesales in the office); everyone else in the office. Each company's own chart decides: a second account's team placed at the top of the other company's chart (GPI's NCR 1 and NCR 2) reads Office until HR puts it under its line.
 - 9 Dec (392), the user, "continue" (reading a patient's papers): a patient's order fills from its papers. "Fill it from their papers" at the top of a Patient, Senior / PWD or Guarantee letter order: the prescription fills the patient's name and the doctor to look for, the senior citizen's or PWD's ID its number and name, the guarantee letter its programme, number and amount; the papers are attached under Documents. Never over what was typed (PLAN 44).
+- 9 Dec (393), the user: a configurable administration on Zoho One's model ("Admins configure, the system enforces, users follow"). Decided: roles the Zoho way (section 43's cut is replaced), a rule builder in the database, Orders settings first, the Admin and app admins. Built: Admin → Orders settings (fields asked or hidden, dropdown lists, layout and validation rules), followed by the order form and refused by the server; one dropdown table for every app (Books' became it); setup changes on the Audit page (section 45).

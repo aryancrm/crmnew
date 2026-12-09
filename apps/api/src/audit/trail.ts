@@ -19,6 +19,7 @@ export const AUDIT_KINDS: Record<string, string> = {
   hr: "HR records",
   complaint: "Complaints",
   security: "Sign-ins and acting through accounts",
+  setup: "Setup (app settings)",
   zoho: "Zoho's own log",
 };
 
@@ -70,6 +71,10 @@ export const TRAIL = sql`(
   select a.at, coalesce(a.user_name, 'Zoho'), 'zoho', a.transaction_name, null,
       concat_ws(' · ', a.operation, a.transaction_type, a.customer_name, a.description)
     from book_activity a where a.at is not null
+  union all
+  -- The apps' settings (PLAN 45): fields, lists and rules, each change with what it was before.
+  select g.at, p.name, 'setup', initcap(g.app), '/settings/apps/' || g.app, g.what
+    from setup_change g join person p on p.id = g.by_person
   union all
   -- The activity log (docs/PLAN.md 34): sign-ins, looking and acting through an account, and every
   -- change made through someone else's account, with both names. One's own changes are in the
