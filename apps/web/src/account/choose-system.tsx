@@ -5,7 +5,7 @@
 // Workspace; a link they were sent opens instead. The control panel's logins work there too.
 
 import "@fontsource-variable/inter";
-import { ArrowRight, ChevronRight, UserRoundPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, LayoutGrid, UserRoundPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
@@ -162,23 +162,20 @@ export function ChooseSystem() {
               </ul>
             </div>
           ) : (
-            <>
-              <SignIn key={chosen ?? "given"} workspace={null} from={from} loginId={chosen ?? given} pickerSlot={null} adding={adding} />
-              {!adding && remembered.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setChosen(null)}
-                  className="mt-2 inline-flex min-h-11 items-center text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c]"
-                >
-                  ← Choose another account
+            <SignIn key={chosen ?? "given"} workspace={null} from={from} loginId={chosen ?? given} pickerSlot={null} adding={adding} />
+          )}
+          {/* The ways back, on one line, apart (10 Dec 2026): another remembered account, the apps. */}
+          {!apps && !adding && (
+            <nav aria-label="Other ways in" className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[13px] font-semibold">
+              {!choosing && remembered.length > 0 && (
+                <button type="button" onClick={() => setChosen(null)} className="inline-flex min-h-11 items-center gap-1.5 text-[#5b6472] hover:text-[#c2410c]">
+                  <ArrowLeft size={15} aria-hidden="true" /> Choose another account
                 </button>
               )}
-            </>
-          )}
-          {!apps && !adding && (
-            <Link to="/signin" className="mt-1 inline-flex min-h-11 items-center text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c]">
-              ← Back to the apps
-            </Link>
+              <Link to="/signin" className="inline-flex min-h-11 items-center gap-1.5 text-[#5b6472] hover:text-[#c2410c]">
+                <LayoutGrid size={15} aria-hidden="true" /> Back to the apps
+              </Link>
+            </nav>
           )}
         </div>
       </section>
