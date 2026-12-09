@@ -442,9 +442,10 @@ export function OrderNew({
     queryFn: () => api<OrderForList>(`/api/orders/for${customerId ? `?customerId=${customerId}` : ""}`),
     // A new order asks whose it is first, before the customer (28 Nov, Aryan's "Yes, start": the
     // lead set the customer, then scrolled down for the person, then back up to see the Division
-    // and HQ follow): read at once for a lead or head. A MedRep's and the Online desk's never.
+    // and HQ follow): read at once for a lead or head. A MedRep's too, for a colleague they cover (9 Dec,
+    // the old hub's rule); the Online desk's never.
     enabled:
-      (Boolean(customerId) || Boolean(forPerson) || !fixId) && Boolean(me) && me?.role !== "medrep" && me?.role !== "online" && !fix,
+      (Boolean(customerId) || Boolean(forPerson) || !fixId) && Boolean(me) && me?.role !== "online" && !fix,
     // The person picked stays while the customer's own MedRep is read (the list is the same), so
     // the Division and HQ don't jump back to the lead's own for a moment.
     placeholderData: (previous) => previous,
@@ -1709,7 +1710,8 @@ export function OrderNew({
             before anything else and the Division and HQ below follow at once; it was asked in
             part 2 only once a customer was picked, so he scrolled down for it and back up. Left
             alone it still becomes the customer's own MedRep once the customer is picked, as before;
-            from a person's page (?for=) it starts as theirs. A MedRep's form never shows it. */}
+            from a person's page (?for=) it starts as theirs. A MedRep's starts as their own and can be a
+            colleague's they cover (9 Dec, as the old hub). */}
         {forWhom.data?.can && !fixId && (
           <label className="flex flex-col gap-1">
             <Label text="Whose order is it?" />
@@ -1722,7 +1724,7 @@ export function OrderNew({
               }}
               className={FIELD}
             >
-              <option value="">Mine (no MedRep: an empty seat's customer)</option>
+              <option value="">{me?.role === "medrep" ? "Mine" : "Mine (no MedRep: an empty seat's customer)"}</option>
               {forWhom.data.medreps.map((rep) => (
                 <option key={rep.id} value={rep.id}>
                   {rep.name}
@@ -1734,7 +1736,11 @@ export function OrderNew({
               ))}
             </select>
             <span className={HELP}>
-              The order counts for this MedRep's sales and target, and they follow it like their own.
+              {medrepId
+                ? "For a colleague: it counts for their sales and target. You stay on it as who raised it, and you both see it."
+                : me?.role === "medrep"
+                  ? "Covering a colleague? Pick them: the order becomes theirs."
+                  : "The order counts for this MedRep's sales and target, and they follow it like their own."}
             </span>
           </label>
         )}
@@ -1916,7 +1922,7 @@ export function OrderNew({
           {orderType ? (
             <span className={HELP}>{ORDER_TYPE_HINT[orderType]}.</span>
           ) : (
-            <span className="text-[12px] text-amber-700">Pick whose order it is: the papers it needs follow.</span>
+            <span className="text-[12px] text-amber-700">Pick the order type: the papers it needs follow.</span>
           )}
         </div>
         {/* A guarantee letter's order: its programme, as the hub's Patient Assistance Program; it

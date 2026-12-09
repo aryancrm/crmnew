@@ -2344,8 +2344,14 @@ async function checkedRelief(
 
 /** Places an order. A MedRep's waits for Management; Management's own goes straight on. */
 /** The MedReps a team lead (any of theirs) or Management (anyone) places orders for. */
+/** Whose order an account may raise (the old Getmeds hub's rule, kept 9 Dec 2026): a MedRep for any
+ *  colleague, a MedRep or a team lead (covering one on leave, out on call, sharing a territory); a
+ *  team lead or head for the people under them; Management and the Admin for anyone. Never anonymous:
+ *  the order keeps who raised it (`raised_by`), and both see it and follow it. */
 const forWhom = (me: Me): SQL =>
-  me.role === "team_lead" || me.role === "manager"
+  me.role === "medrep"
+    ? sql`p.id <> ${me.id}`
+    : me.role === "team_lead" || me.role === "manager"
     ? sql`p.id in (with recursive team as (select id from person where id = ${me.id}
         union all select q.id from person q join team t on q.reports_to = t.id) select id from team)`
     : ORDER_ALL_ROLES.includes(me.role)
@@ -2410,9 +2416,9 @@ async function pickedMedrep(db: Database, me: Me, medrepId: number) {
   const [found] = await rows<{ id: number; channelId: number | null }>(
     db,
     sql`select p.id::int as id, p.channel_id::int as "channelId" from person p
-      where p.id = ${medrepId} and p.active and p.role = 'medrep' and ${forWhom(me)}`,
+      where p.id = ${medrepId} and p.active and p.role in ('medrep', 'team_lead') and ${forWhom(me)}`,
   );
-  if (!found) throw new Refusal(400, "invalid", "Pick one of your MedReps.", "medrepId");
+  if (!found) throw new Refusal(400, "invalid", "Pick a MedRep or team lead from the list.", "medrepId");
   return found;
 }
 
@@ -2422,8 +2428,8 @@ export async function orderForList(
   me: Me,
   customerId: number | null,
 ): Promise<OrderForList> {
-  if (me.role === "medrep" || me.role === "online")
-    return { can: false, medreps: [], suggested: null };
+  // The Online desk raises its own orders only (as the hub).
+  if (me.role === "online") return { can: false, medreps: [], suggested: null };
   const today = todayManila();
   const found = await rows<Omit<OrderForList["medreps"][number], "divisions"> & { seatDivisions: string[] | null }>(
     db,
@@ -2433,7 +2439,7 @@ export async function orderForList(
       left join lateral (select s.login, u.name as team from seat_holder h join seat s on s.id = h.seat_id and s.active
         join org_unit u on u.id = s.unit_id where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", today)}
         order by h.starts_on, h.id limit 1) seat on true
-      where p.active and p.role = 'medrep' and ${forWhom(me)} order by seat.team nulls last, p.name`,
+      where p.active and p.role in ('medrep', 'team_lead') and p.id <> ${me.id} and ${forWhom(me)} order by seat.team nulls last, p.name`,
   );
   // Each MedRep's own Divisions: the order picked for them carries one of theirs.
   const medreps = found.map(({ seatDivisions, ...rep }) => ({
@@ -2441,7 +2447,8 @@ export async function orderForList(
     divisions: divisionsOf(seatDivisions, rep.division),
     division: divisionsOf(seatDivisions, rep.division)[0] ?? null,
   }));
-  const [suggested] = customerId
+  // A MedRep's own order stays theirs: the customer's MedRep is never put in for them.
+  const [suggested] = customerId && me.role !== "medrep"
     ? await rows<{ id: number }>(
         db,
         sql`select p.id::int as id from customer c join person p on p.area_id = c.area_id and p.role = 'medrep' and p.active
@@ -2645,7 +2652,7 @@ export async function placeOrder(
   const manages = false as boolean;
   // Whose order it is: the MedRep who placed it; for one a team lead or Management places, the
   // MedRep they pick (one of the lead's own people), else the MedRep of the customer's area.
-  const picked = input.medrepId ? await pickedMedrep(db, me, input.medrepId) : null;
+  const picked = input.medrepId && input.medrepId !== me.id ? await pickedMedrep(db, me, input.medrepId) : null;
   const [credited] = options.creditTo
     ? await rows<{ id: number; channelId: number | null }>(
         db,
