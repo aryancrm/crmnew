@@ -3506,6 +3506,15 @@ Admin, Finance and Inventory; people and attendance the CEO, Admin and HR. Inven
 own work (a permission of their own, "Open their desk's own reports", on Admin > Roles & permissions); a desk's kept
 report is for itself only. Look it up never lists a medicine or customer to HR, nor a person to Inventory or Dispatch.
 
+**Doctor, town and one press (9 Dec, later, Aryan: "do more").** Look it up also finds a doctor, by name or
+PRC number (the orders the doctor is on, and apart what the doctor bought as a customer), and a town as the
+customers' addresses write it (everything sold there, money still owed there, returns from there). Above the ticks,
+"Ask in one press" sets the ticks for the questions asked most, by what is picked: for a medicine, who sold it to
+whom, which batch went to whom with its expiry, month by month by seller, in which towns, which doctors wrote it;
+for a customer, a doctor, a town or a person their own; with nothing picked, who sold the most, which medicines and
+customers, by Division, by channel. A report's line under its title says which date it counts ("Ordered on: 1 Dec
+to 10 Dec"), and one row reads "1 line", never "1 lines".
+
 **Where.** `apps/api/src/reports/builder.ts` (the new sources, `reportFind`, four groupings), `access/catalogue.ts`
 (nine new permissions), `apps/web/src/company/look-up.tsx`, `app-reports.tsx`, `report-list.ts`, `menus.ts`.
 
@@ -5462,3 +5471,4 @@ report is for itself only. Look it up never lists a medicine or customer to HR, 
 - 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.
 - 8 Dec (385), Aryan, with a picture of an n8n workflow: "our whole company in this look, fully working, in one place", then "RX Business, not Javed, and all the MedReps behind it; full screen; not one thing of the company missed". Built: Company flow (42) in the CEO's and the Admin's menus: the work from enquiry to money and back, stock and buying, returns, HR, and every business, department and team by its place with its seats; every figure opens its list. All seats takes a place and a job.
 - 9 Dec (386), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (43): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
+- 9 Dec (387), Aryan: "do more improvisation and deploy from chrome". Look it up finds a doctor (by PRC no.) and a town; "Ask in one press" ready questions for each kind picked; the date line and one-row wording (43).

@@ -318,7 +318,7 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
           </section>
           <p className="text-[12.5px] text-slate-500">
             {data.sourceLabel}
-            {data.days ? ` · ${dayLabel(data.days.from)} to ${dayLabel(data.days.to)}, by ${data.dateLabel?.toLowerCase()}` : " · all time"}
+            {data.days ? ` · ${data.dateLabel ?? "Days"}: ${dayLabel(data.days.from)} to ${dayLabel(data.days.to)}` : " · all time"}
             {data.before ? ` · compared with ${dayLabel(data.before.from)} to ${dayLabel(data.before.to)}` : ""}
             {data.grouped ? ` · ${count(data.count)} ${data.count === 1 ? "group" : "groups"}` : ""}. Press a row to open what is behind it.
           </p>

@@ -9,7 +9,7 @@
 
 import type { ReportAsk, ReportCatalog, ReportFilter, ReportFindHit, ReportResult, ReportRow } from "@2mg/api/types";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Building2, Check, Download, FilePlus2, Layers, Pill, Search, Truck, User, X } from "lucide-react";
+import { Building2, Check, Download, FilePlus2, Layers, MapPin, Pill, Search, Sparkles, Stethoscope, Truck, User, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -24,6 +24,8 @@ const KIND: Record<Kind, { label: string; icon: typeof Pill; tone: string }> = {
   medicine: { label: "Medicine", icon: Pill, tone: "bg-emerald-50 text-emerald-800 border-emerald-200" },
   batch: { label: "Batch", icon: Layers, tone: "bg-amber-50 text-amber-800 border-amber-200" },
   customer: { label: "Customer", icon: Building2, tone: "bg-sky-50 text-sky-800 border-sky-200" },
+  doctor: { label: "Doctor", icon: Stethoscope, tone: "bg-rose-50 text-rose-800 border-rose-200" },
+  town: { label: "Town", icon: MapPin, tone: "bg-lime-50 text-lime-800 border-lime-200" },
   person: { label: "Person", icon: User, tone: "bg-violet-50 text-violet-800 border-violet-200" },
   supplier: { label: "Supplier", icon: Truck, tone: "bg-slate-50 text-slate-700 border-slate-300" },
 };
@@ -47,6 +49,34 @@ const SEE: { key: string; label: string; group: string; batch?: boolean; date?: 
   { key: "year", label: "Year by year", group: "", date: "year" },
 ];
 const MOST = 4;
+
+/** One press for the questions asked most, by what is picked: each sets the ticks at once. */
+const QUESTIONS: { when: Kind | "none"; label: string; see: string[] }[] = [
+  { when: "medicine", label: "Who sold it, to whom", see: ["seller", "customer"] },
+  { when: "medicine", label: "Which batch went to whom, and its expiry", see: ["customer", "batch", "expiry"] },
+  { when: "medicine", label: "Month by month, by seller", see: ["month", "seller"] },
+  { when: "medicine", label: "In which towns", see: ["city", "customer"] },
+  { when: "medicine", label: "Which doctors wrote it", see: ["doctor", "seller"] },
+  { when: "batch", label: "Where this batch went", see: ["customer", "seller"] },
+  { when: "customer", label: "What they bought", see: ["medicine"] },
+  { when: "customer", label: "Which batches and expiry they got", see: ["medicine", "batch", "expiry"] },
+  { when: "customer", label: "Who sold to them, month by month", see: ["seller", "month"] },
+  { when: "doctor", label: "Which medicines the doctor wrote", see: ["medicine"] },
+  { when: "doctor", label: "Where the patients bought", see: ["customer", "medicine"] },
+  { when: "doctor", label: "Who sold on the prescriptions", see: ["seller", "medicine"] },
+  { when: "town", label: "Who sold there", see: ["seller"] },
+  { when: "town", label: "Which medicines sold there", see: ["medicine"] },
+  { when: "town", label: "Which customers bought there", see: ["customer", "medicine"] },
+  { when: "person", label: "What they sold", see: ["medicine"] },
+  { when: "person", label: "To whom they sold", see: ["customer"] },
+  { when: "person", label: "Month by month", see: ["month"] },
+  { when: "person", label: "In which towns", see: ["city", "customer"] },
+  { when: "none", label: "Who sold the most", see: ["seller"] },
+  { when: "none", label: "Which medicines sold the most", see: ["medicine"] },
+  { when: "none", label: "Which customers bought the most", see: ["customer"] },
+  { when: "none", label: "Month by month, by Division", see: ["month", "division"] },
+  { when: "none", label: "By channel and seller", see: ["channel", "seller"] },
+];
 
 const RANGES: { key: string; label: string }[] = [
   { key: "month", label: "This month" },
@@ -78,6 +108,8 @@ export function blocksFor(sources: string[], picks: Pick[], ticked: string[], ra
   const medicine = idOf("medicine");
   const batch = idOf("batch");
   const customer = idOf("customer");
+  const doctor = idOf("doctor");
+  const town = idOf("town");
   const person = idOf("person");
   const supplier = idOf("supplier");
   const blocks: Block[] = [];
@@ -99,6 +131,8 @@ export function blocksFor(sources: string[], picks: Pick[], ticked: string[], ra
       ...byId("medicine", medicine),
       ...(source === "soldBatches" ? byId("batch", batch) : []),
       ...byId("customer", customer),
+      ...byId("doctor", doctor),
+      ...(town ? [{ field: "city", op: "is", value: town.label }] : []),
       ...byId("seller", person),
     ];
     const columns = groupBy.length
@@ -137,6 +171,15 @@ export function blocksFor(sources: string[], picks: Pick[], ticked: string[], ra
       blocks.push({ key: "payments", title: `${customer.label}: money received`, ask: { source: "payments", range, columns: ["day", "method", "invoice", "amount"], filters: byId("customer", customer) } });
     if (has("returns"))
       blocks.push({ key: "creturns", title: `${customer.label}: returns`, ask: { source: "returns", range, groupBy: ["medicine"], columns: ["qty", "amount"], filters: [{ field: "status", op: "not_in", value: ["cancelled"] }, ...byId("customer", customer)] } });
+  }
+  if (doctor && has("lines"))
+    blocks.push({ key: "dbought", title: `${doctor.label}: bought as a customer`, note: "Orders where the doctor is the customer (for the clinic), not his patients'.", ask: { source: "lines", range, groupBy: ["medicine"], columns: ["qty", "amount"], filters: [{ field: "status", op: "not_in", value: ["draft", "cancelled"] }, ...byId("customer", doctor)] } });
+  if (town) {
+    const there = [{ field: "city", op: "is", value: town.label }];
+    if (has("invoices"))
+      blocks.push({ key: "tinvoices", title: `${town.label}: money still owed`, note: "Invoices to customers in this town with something still to pay, by customer.", ask: { source: "invoices", range: "all", groupBy: ["customer"], columns: ["total", "balance"], filters: [{ field: "status", op: "not_in", value: ["cancelled"] }, { field: "balance", op: "gt", value: "0" }, ...there] } });
+    if (has("returns"))
+      blocks.push({ key: "treturns", title: `${town.label}: returns`, ask: { source: "returns", range, groupBy: ["medicine"], columns: ["qty", "amount"], filters: [{ field: "status", op: "not_in", value: ["cancelled"] }, ...there] } });
   }
   if (person) {
     if (has("visits"))
@@ -210,13 +253,17 @@ export function LookUpPage() {
     set((was) => ({ ticked: was.ticked.includes(key) ? was.ticked.filter((one) => one !== key) : was.ticked.length >= MOST ? was.ticked : [...was.ticked, key] }));
   const blocks = blocksFor(sources, picks, ticked, range);
   const batchOk = sources.includes("soldBatches");
+  // The ready questions for what is picked (all of them when two things are picked), never one
+  // that needs a batch this desk cannot read.
+  const pickedKinds = new Set<Kind | "none">(picks.length ? picks.map((one) => one.kind) : ["none"]);
+  const questions = QUESTIONS.filter((one) => pickedKinds.has(one.when) && (batchOk || one.see.every((key) => !SEE.find((tick) => tick.key === key)?.batch)));
   const hits = found.data ?? [];
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4">
       <PageHead
         title="Look it up"
-        sub="Type a medicine, a batch no., a customer, a person or a supplier. Pick one or more, tick what you want to see, and the report is made."
+        sub="Type a medicine, a batch no., a customer, a doctor (or the PRC no.), a town, a person or a supplier. Pick one or more, tick what you want to see, and the report is made."
         actions={
           <Link to="/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             All reports
@@ -234,7 +281,7 @@ export function LookUpPage() {
             value={typed}
             autoFocus
             onChange={(event) => setTyped(event.target.value)}
-            placeholder="e.g. Biogesic, a batch no., a hospital, a seller's name, a supplier"
+            placeholder="e.g. Biogesic, a batch no., a hospital, a doctor or PRC no., a town, a seller's name, a supplier"
             aria-label="Look up"
             className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-[14px] outline-none placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15"
           />
@@ -305,6 +352,27 @@ export function LookUpPage() {
               </button>
             )}
           </div>
+          {questions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-slate-500">
+                <Sparkles className="size-3.5" aria-hidden="true" /> Ask in one press:
+              </span>
+              {questions.map((one) => {
+                const on = one.see.join(",") === ticked.join(",");
+                return (
+                  <button
+                    key={one.label}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set(() => ({ ticked: one.see }))}
+                    className={`h-8 rounded-full border px-3 text-[13px] font-semibold ${on ? "border-brand bg-brand text-white" : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}`}
+                  >
+                    {one.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             {SEE.filter((one) => !one.batch || batchOk).map((one) => {
               const at = ticked.indexOf(one.key);
@@ -356,6 +424,13 @@ export function LookUpPage() {
   );
 }
 
+/** "1 line", "2 lines", "1 person": the count's word, said for one. */
+const oneOrMany = (n: number, rows: string) => {
+  const word = rows.toLowerCase();
+  if (n !== 1) return word;
+  return word === "people" ? "person" : word === "batches" ? "batch" : word === "enquiries" ? "enquiry" : word.replace(/s$/, "");
+};
+
 /** One table of the answer, run by the report maker: count and totals, the rows, each opening what is behind it. */
 function ResultBlock({ block }: { block: Block }) {
   const location = useLocation();
@@ -379,7 +454,7 @@ function ResultBlock({ block }: { block: Block }) {
           {data && (
             <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-slate-700">
               <span>
-                <b className="tabular-nums">{count(data.grouped ? (data.totals.n ?? 0) : data.count)}</b> {(data.grouped ? (data.totals.n ?? 0) : data.count) === 1 && data.rowsLabel === "People" ? "person" : data.rowsLabel.toLowerCase()}
+                <b className="tabular-nums">{count(data.grouped ? (data.totals.n ?? 0) : data.count)}</b> {oneOrMany(data.grouped ? (data.totals.n ?? 0) : data.count, data.rowsLabel)}
               </span>
               {sums.map((column) => (
                 <span key={column.key}>

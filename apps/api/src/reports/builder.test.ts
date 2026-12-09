@@ -512,6 +512,32 @@ describe("each app's own reports and Look it up (PLAN 43)", () => {
     expect(hr.every((hit) => hit.kind === "person")).toBe(true);
   });
 
+  it("finds a doctor by the PRC number and a town, and each sells only its own lines", async () => {
+    const made = await post("sarla", "/api/customers", { kind: "doctor", name: "Dr. Report Lookup", city: "Pasay", licenceNo: "PRC-7719001", phone: "0917 771 9001" });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const doctor = ((await made.json()) as { id: number }).id;
+    const order = orders[1] as { id: number };
+    await db.execute(sql`update sales_order set doctor_id = ${doctor} where id = ${order.id}`);
+    const hits = await read<{ kind: string; id: number; label: string; sub: string }[]>("naresh", "/api/report-maker/find?q=7719001");
+    const found = hits.find((hit) => hit.kind === "doctor" && hit.id === doctor);
+    expect(found?.sub).toMatch(/^PRC 7719001/);
+    // A doctor is never offered as a plain customer too.
+    expect(hits.some((hit) => hit.kind === "customer" && hit.id === doctor)).toBe(false);
+    const status = { field: "status", op: "not_in", value: ["draft", "cancelled"] };
+    const byDoctor = await run("naresh", { source: "lines", range: "all", columns: ["qty"], filters: [status, { field: "doctor", op: "id", value: String(doctor) }] });
+    const onIt = firstRow(await db.execute(sql`select coalesce(sum(oi.qty), 0)::int as qty from order_item oi join sales_order o on o.id = oi.order_id
+      where o.doctor_id = ${doctor} and o.status not in ('draft', 'cancelled')`)) as { qty: number };
+    expect(byDoctor.totals.qty).toBe(Number(onIt.qty));
+    // The town: every line sold to customers written in it, and nothing else.
+    const towns = await read<{ kind: string; label: string }[]>("naresh", "/api/report-maker/find?q=pasa");
+    expect(towns.some((hit) => hit.kind === "town" && hit.label === "Pasay")).toBe(true);
+    const inTown = await run("naresh", { source: "lines", range: "all", columns: ["qty"], filters: [status, { field: "city", op: "is", value: "Pasay" }] });
+    const there = firstRow(await db.execute(sql`select coalesce(sum(oi.qty), 0)::int as qty from order_item oi join sales_order o on o.id = oi.order_id
+      join customer c on c.id = o.customer_id where lower(trim(c.city)) = 'pasay' and o.status not in ('draft', 'cancelled')`)) as { qty: number };
+    expect(inTown.totals.qty).toBe(Number(there.qty));
+    expect(Number(there.qty)).toBeGreaterThan(0);
+  });
+
   it("sells a medicine to whom, by whom, from which batch and its expiry: groups of four that add up to the lines", async () => {
     const filters = [{ field: "kept", op: "yes" }, { field: "status", op: "not_in", value: ["cancelled"] }, { field: "medicine", op: "id", value: String(medicine.id) }];
     const lines = await run("naresh", { source: "soldBatches", range: "all", filters, columns: ["medicine", "batch", "expires", "customer", "seller", "qty", "amount"] });

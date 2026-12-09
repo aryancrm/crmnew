@@ -936,8 +936,15 @@ export async function reportFind(db: Database, me: Me, typed: string | undefined
   }
   if (can("lines") || can("soldBatches")) {
     add("customer", await rows(db, sql`select c.id, c.name as label, concat_ws(' · ', initcap(replace(c.kind, '_', ' ')), nullif(trim(c.city), '')) as sub
-      from customer c where c.name ilike ${hit} or c.code ilike ${hit}
+      from customer c where (c.name ilike ${hit} or c.code ilike ${hit}) and c.kind <> 'doctor'
       order by c.active desc, (c.name ilike ${`${like(text)}%`}) desc, lower(c.name) limit 8`));
+    // A doctor is known by the PRC number (never by a guessed name): the orders the doctor is on.
+    add("doctor", await rows(db, sql`select c.id, c.name as label, concat_ws(' · ', 'PRC ' || nullif(regexp_replace(trim(c.licence_no), '^prc[-[:space:].:]*', '', 'i'), ''), nullif(trim(c.city), '')) as sub
+      from customer c where c.kind = 'doctor' and (c.name ilike ${hit} or c.code ilike ${hit} or c.licence_no ilike ${hit})
+      order by c.active desc, (c.name ilike ${`${like(text)}%`}) desc, lower(c.name) limit 6`));
+    // A town, as the customers' addresses write it: everything sold to customers there.
+    add("town", await rows(db, sql`select (row_number() over (order by count(*) desc))::int as id, trim(c.city) as label, count(*)::int || case when count(*) = 1 then ' customer' else ' customers' end as sub
+      from customer c where trim(c.city) ilike ${hit} group by trim(c.city) order by count(*) desc limit 5`));
   }
   if (can("lines") || can("people")) {
     add("person", await rows(db, sql`select p.id, p.name as label, concat_ws(' · ', nullif(p.title, ''), case when not p.active then 'has left' end) as sub

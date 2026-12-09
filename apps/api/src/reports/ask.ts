@@ -81,4 +81,4 @@ export type SavedReport = {
 };
 
 /** Something typed into Look it up, found: a medicine, a batch, a customer, a person or a supplier. */
-export type ReportFindHit = { kind: "medicine" | "batch" | "customer" | "person" | "supplier"; id: number; label: string; sub: string };
+export type ReportFindHit = { kind: "medicine" | "batch" | "customer" | "doctor" | "town" | "person" | "supplier"; id: number; label: string; sub: string };
