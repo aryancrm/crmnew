@@ -3595,9 +3595,13 @@ Built (phase 3, app access; decided 9 Dec: extra apps only, Bidding keeps its te
 - **A role brings the app of its own name, and no other** (the user, 9 Dec: "the name of the app it
   is"; "it's set as Dispatch app here"): a Dispatch role given on top (to a person or a group) brings
   the Dispatch app, Finance the Finance app; never apps of other names its permissions touch (Orders,
-  Inventory). Any other app is given on App access. A role whose desk is built from the seat (Team
-  lead, MedRep, Head) brings no app. The Groups page shows each group's "Apps they can open" by name
-  (with its role, or given), with Give an app and take back.
+  Inventory). Any other app is given on App access. Seat desks too (the user, 9 Dec, "isn't it we
+  need to fix?"): Head given on top brings Heads, Team lead brings Team leads. Opening an app that came
+  with a role moves the sign-in there (`/open/<app>`, POST `/api/auth/workspace`) and the session
+  works in that role (a MedRep given Head is a Head in Heads: its menu, its pages, every check);
+  their own app's tile brings them back to their seat's role. Each move is on the Activity log. The
+  Groups page shows each group's "Apps they can open" by name (with its role, or given), with Give
+  an app and take back.
 
 Next, in order: the Orders steps (blueprint), approval and assignment
 rules; then the same settings for the other apps, and the code's role checks onto the permissions.
@@ -5565,3 +5569,4 @@ rules; then the same settings for the other apps, and the code's role checks ont
 - 9 Dec (394), the user, "continue": the company's security policy (passwords, locks, how long a sign-in lasts, shared computers, two-step by role), followed at sign-in and refused by the server; role, permission, account and setup changes on the one Activity log (section 45).
 - 9 Dec (395), the user, answering: "Add extra apps only", "Keep the team rule", "Door only": App access in the Admin panel, apps given on top of a person's own department to a role, a group or one person, opening sign-in, the tile and the menu; taken back with a reason; on the Activity log (section 45).
 - 9 Dec (396), the user: "Apps should be given to them", then "it's set as Dispatch app here": a role given on top brings the app of its own name only (Dispatch → Dispatch), never others; Groups show their apps by name (section 45).
+- 9 Dec (397), the user, Allysa given Head and Team lead: "isn't it we need to fix?": a seat role given on top brings its desk, and the session works in that role there; back to the seat's role in their own app (section 45).

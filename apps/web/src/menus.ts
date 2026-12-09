@@ -2069,7 +2069,8 @@ const GIVEN_DOORS: Record<string, (me: Me) => Space> = {
  *  user, 9 Dec: "apps should be given to them"); a role given on top adds permissions only. A link
  *  their own menu already lists isn't said twice. Their portal keeps to their own things. */
 export function withGivenApps(me: Me, space: Space): Space {
-  const apps = (me.apps ?? []).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
+  // An app that came with a role opens as its own place (/open/<app>), not as a folder here.
+  const apps = (me.apps ?? []).filter((key) => !me.roleApps?.includes(key)).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
   if (!apps.length || space.key === "portal") return space;
   const listed = new Set(allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to));
   const seen = new Set<string>();
@@ -2286,21 +2287,29 @@ function logoIcon(key: string): LucideIcon {
 }
 
 /** The apps a person may open, in their portal's Workspace: their own desk first, then Books, then
- *  each app the Admin gave them by name (App access, PLAN 45). A role given on top brings none. */
+ *  each app given on top (PLAN 45): with a role given on top (its own app: opening it moves this
+ *  sign-in there, working in that role, /open/<app>) or by name on App access (its pages, as a door). */
 export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
-  const own = workspaceOf(me);
-  const given = [...new Set(me.apps ?? [])].filter((key) => key !== "books" && key !== own.key);
+  const seatRole = me.seatRole ?? me.role;
+  const own = WORKSPACES.find((one) => one.roles.includes(seatRole)) ?? workspaceOf(me);
+  const here = workspaceOf(me).key;
+  const roleApps = me.roleApps ?? [];
+  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
+  const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
   return [
-    { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
-    ...((BOOKS_ROLES.includes(me.role) || me.apps?.includes("books")) && own.key !== "books"
+    // Their own desk; from an app worked in another role, it takes them back to their seat's.
+    { key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
     ...given.flatMap((key) => {
-      const tile = WORKSPACES.find((one) => one.key === key);
-      if (key === "bidding") return tile ? [{ key, to: "/bidding", label: tile.label, icon: logoIcon(key), about: tile.about }] : [];
+      const one = tile(key);
+      if (!one) return [];
+      if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      if (key === "bidding") return [{ key, to: "/bidding", label: one.label, icon: logoIcon(key), about: one.about }];
       const app = GIVEN_DOORS[key]?.(me);
       const to = app?.groups[0]?.items[0]?.to;
-      return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: tile?.about ?? "" }] : [];
+      return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: one.about }] : [];
     }),
   ];
 }

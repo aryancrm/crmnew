@@ -11,6 +11,7 @@ import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 import { securityPolicy } from "../security/rules";
+import { workspaceByKey } from "./workspaces";
 
 export const SESSION_COOKIE = "sid";
 /** Holds the CEO's (or Admin's) own session while they look as someone else. */
@@ -138,6 +139,14 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       actingSince: session.actingSince,
       actingSeen: session.actingSeen,
       workspace: session.workspace,
+      // The roles given on top of their seat, to them or to a group of theirs (authz): a session
+      // opened in such a role's own app works in that role (PLAN 45, 9 Dec).
+      heldOnTop: sql<string[] | null>`(select array_agg(distinct x.role) from (
+          select r.role from authz.account_role r where r.person_id = ${person.id} and r.ended_at is null
+          union select g.role from authz.group_role g
+            join authz.group_member m on m.group_id = g.group_id
+            join authz.group a on a.id = g.group_id and a.retired_at is null
+          where m.person_id = ${person.id} and g.ended_at is null) x)`,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
       twoStep: sql<boolean>`exists (select 1 from person_two_step ts where ts.person_id = ${person.id} and ts.on_at is not null)`,
       // Their sign-in email has no mailbox yet and they have added no other email (migration 0206).
@@ -176,6 +185,13 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     )
     .limit(1);
   if (!row || !isRole(row.role)) return null;
+  // Working in a role given on top (PLAN 45, the user, 9 Dec): a session opened in an app whose
+  // roles their seat doesn't hold, but a role given on top does (Heads for a MedRep given Head),
+  // works in that role there; every check then reads it. Their own app: their seat's role again.
+  const desk = row.workspace ? workspaceByKey(row.workspace) : undefined;
+  const inRole =
+    desk && !desk.team && !desk.roles.includes(row.role) ? desk.roles.find((one) => (row.heldOnTop ?? []).includes(one)) : undefined;
+  const role = inRole && isRole(inRole) ? inRole : row.role;
 
   // Keep a session in use alive, its end moved at most once a day.
   // A shared computer's session ends with the working day: never kept alive past it.
@@ -198,8 +214,10 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     name: row.name,
     email: row.email,
     title: row.title,
-    role: row.role,
-    roleLabel: ROLE_LABEL[row.role],
+    role,
+    roleLabel: ROLE_LABEL[role],
+    // Their seat's own role, when this session works in another given on top.
+    seatRole: role !== row.role ? row.role : undefined,
     business: row.businessCode ?? null,
     works: row.works ?? null,
     divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),

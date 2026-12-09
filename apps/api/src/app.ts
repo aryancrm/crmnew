@@ -42,7 +42,7 @@ import {
 import { checkRoutes } from "./checks/routes";
 import { customerRoutes } from "./customers/routes";
 import { countQueries, type Database, rows, uncounted } from "./db/index";
-import { person } from "./db/schema";
+import { person, session } from "./db/schema";
 import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
@@ -87,7 +87,7 @@ import { ocrRoutes } from "./ocr/routes";
 import { appSettingsRoutes } from "./app-settings/routes";
 import { securityRoutes } from "./security/routes";
 import { appAccessRoutes } from "./auth/app-access-routes";
-import { givenApps, opensApp } from "./auth/app-access";
+import { appsGiven, opensApp } from "./auth/app-access";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
@@ -688,7 +688,27 @@ export function createApp(db: Database, options: AppOptions) {
   // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
   app.get("/api/me", signedIn, async (c) => {
     const me = c.get("me");
-    return c.json({ me: { ...me, apps: await givenApps(db, me.id, me.role) } });
+    return c.json({ me: { ...me, ...(await appsGiven(db, me.id, me.seatRole ?? me.role)) } });
+  });
+
+  // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a
+  // role given on top, it works in that role (auth/sessions.ts). Back in their own: their seat's.
+  app.post("/api/auth/workspace", signedIn, async (c) => {
+    const me = c.get("me");
+    const { workspace } = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS) }));
+    if (!me.sessionId) throw new Refusal(400, "invalid", "This sign-in can't change app.");
+    if (!(await opensApp(db, workspace, me.id, me.seatRole ?? me.role)))
+      throw new Refusal(403, "wrong_department", `You have no access to ${workspaceByKey(workspace)?.label ?? "that app"}.`);
+    await db.update(session).set({ workspace }).where(eq(session.id, me.sessionId));
+    await logActivity(db, {
+      kind: "sign_in",
+      what: `Opened ${workspaceByKey(workspace)?.label ?? workspace}`,
+      doerId: me.viewedBy?.id ?? me.id,
+      throughId: me.viewedBy ? me.id : null,
+      sessionId: me.sessionId,
+      ...whereFrom(c),
+    });
+    return c.json({ ok: true });
   });
 
   // The CEO and the Admin look at the CRM as someone sees it: a read-only session of theirs, for

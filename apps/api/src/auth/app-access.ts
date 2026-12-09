@@ -13,16 +13,17 @@ import { inBiddingTeam } from "../tenders/service";
 import type { AppAccess, Me, Role } from "../types";
 import { GIVABLE_APPS, ownWorkspace, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
 
-/** The apps given to this person on top of their own: to their role, a group they are in, or them
- *  (App access); and the app named after each role given on top of their seat, to them or to a
- *  group of theirs (a Dispatch role brings the Dispatch app, Finance the Finance app: the user, 9 Dec,
- *  "the name of the app it is"). A role never brings an app of another name. */
-export async function givenApps(db: Database, personId: number, role: Role): Promise<WorkspaceKey[]> {
+/** The apps given to this person on top of their own seat's: to their role, a group they are in,
+ *  or them (App access); and the app of each role given on top of their seat, to them or to a group
+ *  of theirs (Dispatch brings Dispatch, Head brings Heads: the user, 9 Dec, "the name of the app it
+ *  is"). A role never brings an app of another name. `roleApps`: the ones that come with a role
+ *  (a session opened there works in that role, auth/sessions.ts). The Admin panel is never given. */
+export async function appsGiven(db: Database, personId: number, seatRole: Role): Promise<{ apps: WorkspaceKey[]; roleApps: WorkspaceKey[] }> {
   const found = await rows<{ app: string }>(
     db,
     sql`select distinct g.app from app_grant g
       where g.ended_at is null and (
-        g.role = ${role} or g.person_id = ${personId}
+        g.role = ${seatRole} or g.person_id = ${personId}
         or g.group_id in (select m.group_id from authz.group_member m join authz.group a on a.id = m.group_id
           where m.person_id = ${personId} and a.retired_at is null))`,
   );
@@ -35,11 +36,21 @@ export async function givenApps(db: Database, personId: number, role: Role): Pro
         join authz.group a on a.id = g.group_id and a.retired_at is null
       where m.person_id = ${personId} and g.ended_at is null`,
   );
-  const byRole = roles.flatMap((one) => {
-    const own = ownWorkspace(one.role as Role)?.key;
-    return own && own !== ownWorkspace(role)?.key ? [own] : [];
-  });
-  return [...new Set([...found.map((one) => one.app as WorkspaceKey), ...byRole])].filter((key) => GIVABLE_APPS.includes(key));
+  const own = ownWorkspace(seatRole)?.key;
+  const roleApps = [
+    ...new Set(
+      roles.flatMap((one) => {
+        const key = ownWorkspace(one.role as Role)?.key;
+        return key && key !== own && key !== "admin" ? [key] : [];
+      }),
+    ),
+  ];
+  const named = found.map((one) => one.app as WorkspaceKey).filter((key) => GIVABLE_APPS.includes(key) && key !== own);
+  return { apps: [...new Set([...roleApps, ...named])], roleApps };
+}
+
+export async function givenApps(db: Database, personId: number, seatRole: Role): Promise<WorkspaceKey[]> {
+  return (await appsGiven(db, personId, seatRole)).apps;
 }
 
 /** May this person sign in at this department: their role's own (Bidding: its team too), or given. */

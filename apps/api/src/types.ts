@@ -93,6 +93,9 @@ export type Me = {
   title: string | null;
   role: Role;
   roleLabel: string;
+  /** Their seat's own role, when this session works in another role given on top of it (PLAN 45:
+   *  a MedRep given Head, in the Heads app, works as Head). */
+  seatRole?: Role;
   mustChangePassword: boolean;
   /** The picture shown for them (/api/people/<id>/photo/<photo>), if they put one. */
   photo?: number | null;
@@ -129,8 +132,11 @@ export type Me = {
   centralSessionId?: string | null;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
-  /** The apps the Admin gave them on top of their own department (PLAN 45; /api/me only). */
+  /** The apps given on top of their own department (PLAN 45; /api/me only): by App access, or with
+   *  a role given on top (its own app). */
   apps?: string[];
+  /** Of those, the ones that come with a role: opening one switches this session into that role. */
+  roleApps?: string[];
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
    *  seats in it and under it (org/scope.ts). */
   unit?: number | null;

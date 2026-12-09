@@ -120,6 +120,7 @@ import { SettingsPage } from "./admin/settings";
 import { AppSettingsPage } from "./admin/app-settings";
 import { SecurityPage } from "./admin/security";
 import { AppAccessPage } from "./admin/apps";
+import { OpenApp } from "./account/open-app";
 import { AddressSlip, DeliveryReceipt, Shipments } from "./dispatch/shipments";
 import { SpeedPage } from "./desk/speed";
 import { StatementPage } from "./finance/statement";
@@ -326,6 +327,7 @@ createRoot(root).render(
             <Route path="settings/apps/:app" element={<AppSettingsPage />} />
             <Route path="admin/security" element={<SecurityPage />} />
             <Route path="admin/apps" element={<AppAccessPage />} />
+            <Route path="open/:key" element={<OpenApp />} />
             <Route path="leads" element={<OnlyFor allow={readsOnlineDesk}><LeadsDesk /></OnlyFor>} />
             <Route path="pap" element={<LeadsDesk key="pap" desk="pap" />} />
             <Route path="leads/:id" element={<LeadPage key="lead" />} />

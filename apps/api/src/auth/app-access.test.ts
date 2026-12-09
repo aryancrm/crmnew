@@ -106,4 +106,24 @@ describe("app access", () => {
     expect(after).not.toContain("dispatch");
     expect((await login("marco", "finance")).status).toBe(200);
   });
+
+  it("a seat role given on top brings its desk, and the session works in that role there", async () => {
+    const ryan = await personId("ryan");
+    expect((await call("ryan", "POST", "/api/auth/workspace", { workspace: "heads" })).status).toBe(403);
+    const given = await call("admin", "POST", `/api/access/people/${ryan}/roles`, { role: "manager", reason: "Covering for the head", scope: { kind: "company" } });
+    expect(given.status, await given.clone().text()).toBe(200);
+    const read = async () => ((await (await call("ryan", "GET", "/api/me")).json()) as { me: Me }).me;
+    expect((await read()).roleApps).toContain("heads");
+    expect((await call("ryan", "POST", "/api/auth/workspace", { workspace: "heads" })).status).toBe(200);
+    const asHead = await read();
+    expect(asHead.role).toBe("manager");
+    expect(asHead.seatRole).toBe("medrep");
+    // Back in their own app: their seat's role again.
+    expect((await call("ryan", "POST", "/api/auth/workspace", { workspace: "sales" })).status).toBe(200);
+    const own = await read();
+    expect(own.role).toBe("medrep");
+    expect(own.seatRole).toBeUndefined();
+    // Signing in straight at the Heads page works too.
+    expect((await login("ryan", "heads")).status).toBe(200);
+  });
 });
