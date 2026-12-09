@@ -510,3 +510,26 @@ describe("someone in two seats leaves one and keeps the other (9 Dec)", () => {
     expect(after.find((seat) => seat.id === kept?.id)?.holder?.name).toBe(name);
   });
 });
+
+describe("a team taken out of a department stands as a department (9 Dec)", () => {
+  it("Finance Department moved to the top of the tree is a department, a sales team a business", async () => {
+    const [company] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where kind = 'company' limit 1`);
+    const [dept] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Ops & Finance (test)', 'department', ${company?.id}) returning id::int as id`,
+    );
+    const [finance] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Finance Department (test)', 'line', ${dept?.id}) returning id::int as id`,
+    );
+    expect((await send("helen", `/api/org/units/${finance?.id}`, { parentId: company?.id }, "PATCH")).status).toBe(200);
+    expect(await rows(db, sql`select kind from org_unit where id = ${finance?.id}`)).toEqual([{ kind: "department" }]);
+    const [business] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where kind = 'business' limit 1`);
+    const [team] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Sales team (test)', 'team', ${business?.id}) returning id::int as id`,
+    );
+    expect((await send("helen", `/api/org/units/${team?.id}`, { parentId: company?.id }, "PATCH")).status).toBe(200);
+    expect(await rows(db, sql`select kind from org_unit where id = ${team?.id}`)).toEqual([{ kind: "business" }]);
+  });
+});

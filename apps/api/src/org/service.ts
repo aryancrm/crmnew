@@ -1414,9 +1414,19 @@ export async function updateUnit(
       if (loop)
         throw new Refusal(400, "invalid", `${unit.name} can't go under its own team.`, "parentId");
       const parent = await unitRow(tx, input.parentId);
-      // Straight under the company a line or team stands as a business of its own.
-      if (parent.kind === "company" && (unit.kind === "line" || unit.kind === "team"))
-        await tx.execute(sql`update org_unit set kind = 'business' where id = ${unit.id}`);
+      // Straight under the company a line or team stands on its own: a department when it came out of
+      // a department (9 Dec: Supply Chain, Pharmacy Operations and Finance out of "Supply Chain, Ops &
+      // Finance"), else a business.
+      if (parent.kind === "company" && (unit.kind === "line" || unit.kind === "team")) {
+        const [from] = await rows<{ department: boolean }>(
+          tx,
+          sql`with recursive up as (select id, parent_id, kind from org_unit where id = ${unit.parentId}
+              union all select u.id, u.parent_id, u.kind from org_unit u join up on u.id = up.parent_id)
+            select bool_or(kind = 'department') as department from up`,
+        );
+        const kind = from?.department ? "department" : "business";
+        await tx.execute(sql`update org_unit set kind = ${kind} where id = ${unit.id}`);
+      }
     }
     const name = input.name === undefined ? unit.name : input.name.trim();
     if (!name) throw new Refusal(400, "invalid", "Name the team.", "name");
