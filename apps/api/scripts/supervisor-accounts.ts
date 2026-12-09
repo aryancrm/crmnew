@@ -53,6 +53,8 @@ const list = await openCompanies({
 const twoMg = list.all().find((one) => one.ref.code === "2MG");
 const gpi = list.all().find((one) => one.ref.code === "GPI");
 if (!twoMg || !gpi) throw new Error("Needs both companies, 2MG and GPI, on the server.");
+const mg: Running = twoMg;
+const gm: Running = gpi;
 const both = [twoMg, gpi];
 const domainOf = (one: Running) => (one === twoMg ? "2mginc.com" : "getmeds.ph");
 const other = (one: Running) => (one === twoMg ? gpi : twoMg);
@@ -143,8 +145,51 @@ async function placeIn(there: Running, person: Person): Promise<Place> {
 const placeText = (place: Place, team: string | null) =>
   "fill" in place ? `in the empty lead seat of ${team}` : "lead" in place ? `leading ${team} (a new lead seat)` : "team" in place ? `leading a new "${place.team}" at the top of the tree (HR moves it)` : `not made: ${place.busy}`;
 
+// One account per person (9 Dec, the user): 2MG's shared "Aryan & Saurav" (ONLINE head, tl1) becomes
+// Aryan's, aryan@2mginc.com; Saurav, whose own account is GPI's saurav@getmeds.ph, gets one in 2MG too,
+// saurav@2mginc.com, leading the Online desk under Aryan (a team has one lead seat). Done once.
+async function splitShared(write: boolean): Promise<string[]> {
+  const said: string[] = [];
+  const [shared] = await rows<{ id: number; unitId: number }>(
+    mg.db,
+    sql`select p.id::int as id, s.unit_id::int as "unitId" from person p
+      join seat_holder h on h.person_id = p.id and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= current_date)
+      join seat s on s.id = h.seat_id and s.active
+      where p.active and p.name = 'Aryan & Saurav' limit 1`,
+  );
+  if (!shared) return said;
+  const [desk] = await rows<{ id: number }>(
+    mg.db,
+    sql`select id::int as id from org_unit where active and parent_id = ${shared.unitId} and name = 'Online desk' limit 1`,
+  );
+  const [saurav] = await rows<{ email: string }>(gm.db, sql`select lower(email) as email from person where active and name = 'Saurav Kumar' limit 1`);
+  said.push(`[2MG] "Aryan & Saurav" becomes Aryan: aryan@2mginc.com, ONLINE head`);
+  said.push(`[2MG] Saurav Kumar: saurav@2mginc.com, leading the Online desk under Aryan   (emails go to ${saurav?.email ?? "saurav@2mginc.com"})`);
+  if (!write) return said;
+  const admin = await adminOf(mg, "admin");
+  const hr = await adminOf(mg);
+  await asCompany(mg.ref, async () => {
+    await mg.db.execute(sql`update person set name = 'Aryan' where id = ${shared.id}`);
+    await setLogin(mg.db, admin, shared.id, { email: "aryan@2mginc.com" });
+    // No mailbox yet: he is asked to add the email he reads.
+    await mg.db.execute(sql`update person set mailbox = 'aryan@2mginc.com' where id = ${shared.id}`);
+    const deskId =
+      desk?.id ?? (await addUnit(mg.db, hr, { name: "Online desk", kind: "team", parentId: shared.unitId, channelId: null })).unitId;
+    const made = await addPerson(mg.db, hr, { name: "Saurav Kumar", email: "saurav@2mginc.com", unitId: deskId, title: "ONLINE head", module: "team_lead" as never, lead: true });
+    await mg.db.execute(sql`update person set mailbox = ${saurav?.email ?? "saurav@2mginc.com"} where id = ${made.personId}`);
+  });
+  return said;
+}
+const shared = await splitShared(apply);
+held.add("aryan@2mginc.com");
+held.add("saurav@2mginc.com");
+
 const everyone = new Map<Running, Person[]>();
 for (const one of both) everyone.set(one, await peopleOf(one));
+// Checking only: Aryan's account as it will be, so his second account in GPI shows in the plan.
+if (!apply)
+  for (const person of everyone.get(twoMg) ?? [])
+    if (person.name === "Aryan & Saurav") Object.assign(person, { name: "Aryan", email: "aryan@2mginc.com", mailbox: "aryan@2mginc.com" });
 
 // First the moves: whoever is on the other company's domain frees their address, then each gets theirs.
 const moving: { one: Running; person: Person; email: string; local: string }[] = [];
@@ -180,6 +225,10 @@ for (const one of both) {
   }
 }
 
+if (shared.length) {
+  console.log("\nThe shared account, one per person:");
+  for (const line of shared) console.log(`  ${line}`);
+}
 console.log(`\nSign-in emails moved to their own company's domain (${moves.length}):`);
 for (const move of moves)
   console.log(`  [${move.one.ref.code}] ${move.person.name}: ${move.person.email} -> ${move.to}   (emails still go to ${move.mailbox})`);
