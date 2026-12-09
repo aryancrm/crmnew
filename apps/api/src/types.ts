@@ -98,6 +98,8 @@ export type Me = {
   photo?: number | null;
   /** Two-step sign-in is on. */
   twoStep?: boolean;
+  /** Their sign-in email has no mailbox yet and they have added no other email: they are asked to. */
+  needsEmail?: boolean;
   /** Their channel, and the Division its orders carry (set in the Admin panel). */
   channel: { code: string; name: string; division: string | null } | null;
   area: { id: number; name: string; cities: string[] } | null;
@@ -8940,6 +8942,8 @@ export type ProfileContact = {
   emergencyPhone: string | null;
   emergencyRelation: string | null;
 };
+/** An email the person reads besides their sign-in one (migration 0206). */
+export type ProfileEmail = { id: number; email: string; label: "personal" | "work" | "other" };
 export type Profile = {
   name: string;
   personal: ProfilePersonal;
@@ -8948,6 +8952,9 @@ export type Profile = {
   contact: ProfileContact;
   work: {
     loginId: string | null;
+    /** Their sign-in email, and where its emails go when it has no mailbox yet. */
+    signInEmail: string | null;
+    mailbox: string | null;
     position: string | null;
     team: string | null;
     reportsTo: string | null;
@@ -8961,6 +8968,8 @@ export type Profile = {
     /** `by` is set only when someone else did it. */
     events: { id: number; what: string; detail: string | null; by: string | null; at: string }[];
   };
+  /** Other emails they read (personal, another work one). */
+  emails: ProfileEmail[];
 };
 /** The sign-in's answer: in, or the password was right and the code is asked next. */
 export type SignInAnswer = { me: Me; twoStep?: undefined } | { twoStep: true; ticket: string; me?: undefined };

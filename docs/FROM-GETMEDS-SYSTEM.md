@@ -182,8 +182,12 @@ also `returned`, `rejected`, `withdrawn`, `awaiting_receipt`.
 - Open: which accounts the advance and liquidation post to (advances to staff, marketing expense, the
   bank paid from). Proposed: set once in the books' account settings, each journal pre-filled and
   editable before posting, the bank defaulting to the last used.
-- Department list: ours (the org chart's departments and businesses), with **DSWD/PCSO kept** as its own
-  choice (the user, 9 Dec). Still to say what MSA, STC and B&B were.
+- Department list: **a setting the Admin keeps** (the user, 9 Dec: "this is the marketing activities
+  department from the Zoho, but right now make it configurable because we will be updating things in
+  there to whom department it would be applied"). It starts with the old Zoho list (MSA, STC, B&B,
+  DSWD/PCSO and the rest, `B/constants/marketingActivities.js` 26) and the org chart's departments;
+  the Admin adds, renames or closes one and ties it to the teams it applies to (section 1.6,
+  "Department ↔ team"). A closed one stays on the activities that used it.
 
 ---
 

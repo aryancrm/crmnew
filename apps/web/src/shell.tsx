@@ -3,7 +3,7 @@
 
 import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
-import { TwoStepReminder } from "./account/two-step-reminder";
+import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
 import { heroLogo } from "./portal/hero-logos";
 import { workspaceOf } from "./workspaces";
@@ -405,6 +405,7 @@ export function Shell() {
             }
           />
         </header>
+        {me.data && <EmailReminder me={me.data} />}
         {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-2 pb-24 md:px-8 md:pt-6 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}

@@ -14,7 +14,7 @@ import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { notify, peopleIn } from "../notify/service";
 import { loginDomain } from "../org/service";
-import type { Me, Profile, ProfileContact, ProfilePersonal } from "../types";
+import type { Me, Profile, ProfileContact, ProfileEmail, ProfilePersonal } from "../types";
 import { ACCOUNT_EVENT, type AccountEventKind, accountEvent } from "./events";
 
 export const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"] as const;
@@ -63,6 +63,7 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
     hireDate: string;
     position: string | null;
     email: string | null;
+    mailbox: string | null;
     seatLogin: string | null;
     team: string | null;
     lastSignIn: string | null;
@@ -74,7 +75,7 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
         to_char(e.birth_date, 'YYYY-MM-DD') as "birthDate", e.mobile, e.personal_email as "personalEmail", e.address,
         e.emergency_name as "emergencyName", e.emergency_phone as "emergencyPhone", e.emergency_relation as "emergencyRelation",
         e.employee_code as "employeeCode", to_char(e.hire_date, 'YYYY-MM-DD') as "hireDate", coalesce(e.position, p.title) as position,
-        p.email, seat.login as "seatLogin", seat.team,
+        p.email, p.mailbox, seat.login as "seatLogin", seat.team,
         to_char(p.last_sign_in_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastSignIn",
         to_char(t.on_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as since,
         coalesce(cardinality(t.recovery), 0)::int as "codesLeft"
@@ -121,6 +122,8 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
     },
     work: {
       loginId: one.seatLogin ? `${one.seatLogin}@${loginDomain()}` : one.email,
+      signInEmail: one.email,
+      mailbox: one.mailbox,
       position: one.position,
       team: one.team,
       reportsTo: me.reportsTo?.name ?? null,
@@ -133,7 +136,58 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
       otherSessions: await otherSessionCount(db, me.id, token),
       events: events.map(({ kind, ...event }) => ({ ...event, what: ACCOUNT_EVENT[kind] ?? kind })),
     },
+    emails: await rows<ProfileEmail>(
+      db,
+      sql`select id::int as id, email, label from person_email where person_id = ${me.id} and removed_at is null order by id`,
+    ),
   };
+}
+
+// ---- other emails they read (migration 0206)
+
+const EMAIL_LABELS = ["personal", "work", "other"] as const;
+const MAX_EMAILS = 5;
+
+/** An email they read, besides the one they sign in with: personal, another work one. */
+export async function addEmail(db: Database, me: Me, input: { email: string; label: string }): Promise<number> {
+  ownOnly(me);
+  const email = input.email.trim().toLowerCase();
+  if (!EMAIL.test(email)) throw new Refusal(400, "invalid", "Type an email like name@gmail.com.", "email");
+  const label = (EMAIL_LABELS as readonly string[]).includes(input.label) ? (input.label as ProfileEmail["label"]) : "other";
+  return db.transaction(async (tx) => {
+    const [own] = await rows<{ email: string | null }>(tx, sql`select lower(email) as email from person where id = ${me.id}`);
+    if (own?.email === email) throw new Refusal(409, "taken", "That is the email you sign in with.", "email");
+    const had = await rows<{ email: string }>(
+      tx,
+      sql`select lower(email) as email from person_email where person_id = ${me.id} and removed_at is null`,
+    );
+    if (had.some((one) => one.email === email)) throw new Refusal(409, "taken", "You have added that email already.", "email");
+    if (had.length >= MAX_EMAILS) throw new Refusal(400, "invalid", `Up to ${MAX_EMAILS} other emails.`, "email");
+    const [made] = await rows<{ id: number }>(
+      tx,
+      sql`insert into person_email (person_id, email, label) values (${me.id}, ${email}, ${label}) returning id::int as id`,
+    );
+    await accountEvent(tx, me.id, me.id, "contact");
+    return made?.id as number;
+  });
+}
+
+export async function removeEmail(db: Database, me: Me, id: number): Promise<void> {
+  ownOnly(me);
+  await db.transaction(async (tx) => {
+    const [gone] = await rows<{ id: number }>(
+      tx,
+      sql`update person_email set removed_at = now() where id = ${id} and person_id = ${me.id} and removed_at is null returning id::int as id`,
+    );
+    if (!gone) throw new Refusal(404, "not_found", "That email isn't on your profile.");
+    await accountEvent(tx, me.id, me.id, "contact");
+  });
+}
+
+/** Where a person's emails go: the mailbox they read when their sign-in email has none yet. */
+export async function mailboxOf(db: Database, personId: number): Promise<string | null> {
+  const [one] = await rows<{ to: string | null }>(db, sql`select coalesce(mailbox, email) as to from person where id = ${personId} and active`);
+  return one?.to ?? null;
 }
 
 export function namePart(value: string | null | undefined, field: string, label: string): string | null {

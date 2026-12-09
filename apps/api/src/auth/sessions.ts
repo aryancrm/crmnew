@@ -139,6 +139,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       workspace: session.workspace,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
       twoStep: sql<boolean>`exists (select 1 from person_two_step ts where ts.person_id = ${person.id} and ts.on_at is not null)`,
+      // Their sign-in email has no mailbox yet and they have added no other email (migration 0206).
+      needsEmail: sql<boolean>`(${person.mailbox} is not null and not exists (select 1 from person_email pe where pe.person_id = ${person.id} and pe.removed_at is null))`,
       // The business box their seat sits in (by its channel), so a seat's desk follows the chart.
       // Of two seats, the one that decides their screens (org/service.ts projectOrg): a lead seat
       // over one that leads nothing, else the first given.
@@ -200,6 +202,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     workspace: row.workspace ?? null,
     photo: row.photo ?? null,
     twoStep: row.viewerId ? undefined : row.twoStep,
+    needsEmail: row.viewerId ? undefined : row.needsEmail || undefined,
     // Someone looking as this person isn't asked to change their password.
     mustChangePassword: row.viewerId ? false : row.mustChangePassword,
     channel:

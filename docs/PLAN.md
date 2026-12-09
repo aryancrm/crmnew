@@ -3466,6 +3466,36 @@ job, returns, money owed, late money, customers who owe, purchases, stock out, l
 vacant seats, the CEO's tree, target sheet and approvers); Back; Full screen (the test browser itself holds the
 request: to see on a real browser).
 
+## 43. Accounts follow their company; supervisors in both; roles cleaned up (9 Dec 2026)
+
+**Accounts (built, the user, 9 Dec: "we fix all accounts; follow our algo").**
+- A sign-in email is on its own company's domain: 2MG @2mginc.com, GPI @getmeds.ph. sales4@getmeds.ph in
+  2MG becomes sales4@2mginc.com. Crossed desk mailboxes swap (Javed sales1@2mginc.com, Fritzie
+  sales1@getmeds.ph); an address that is someone else's or a seat's login ID is made from the name
+  (kindred.malauan@getmeds.ph). Gmail and other domains, the CEO's and the Admin's stay as they are.
+- Each team lead and manager also has an account in the other company, leading the team of the same name
+  there (its empty lead seat, else a new one; a team not there is made at the top for HR to move).
+- **Where emails go** (`person.mailbox`): the new addresses have no mailbox yet, so each account keeps
+  the work email the person reads now, and its emails go there. A bar asks them to add their personal
+  or other emails on their profile ("Other emails", up to 5; removed ones kept, marked).
+- The tool: `apps/api/scripts/supervisor-accounts.ts` (check first, `--apply` writes; run again, it
+  finds nothing left). The Admin then gives the new accounts their first passwords.
+
+**Roles and permissions: the clean-up (plan, the user, 9 Dec: "we need to plan this, clean this first").**
+Keep: the list of actions, one page of roles × tick-boxes, extra roles given to a person, and "Why can
+or can't they?". Take out: permission sets as their own screen (the ticks become role → action
+directly), presets, scoped roles, groups, access policies (deny rules), role pairs (except "a seat never
+gives CEO or Admin", kept), access reviews, and the recycle bin's parts for those; and the unused
+`authz.outbox`. Then the 448 checks written as `me.role === …` in the code move to the action list in
+steps, module by module, so a tick on the page really decides. Steps:
+1. Read the live companies: anything an Admin made by hand in what goes (sets, groups, policies, role
+   pairs, reviews, scoped grants) is listed and folded into roles' ticks or extra roles first.
+2. Flatten the ticks to role → action, keep "Why?" working on the new shape; the screens shrink to Roles
+   and People's extra roles.
+3. Take out the rest (tables kept, marked unused, until a release has run on them; nothing with history
+   is deleted).
+4. Move the hard-coded role checks to actions, a module at a time, the ratchet test counting down to 0.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5419,3 +5449,4 @@ request: to see on a real browser).
 - 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.
 - 8 Dec (385), Aryan, with a picture of an n8n workflow: "our whole company in this look, fully working, in one place", then "RX Business, not Javed, and all the MedReps behind it; full screen; not one thing of the company missed". Built: Company flow (42) in the CEO's and the Admin's menus: the work from enquiry to money and back, stock and buying, returns, HR, and every business, department and team by its place with its seats; every figure opens its list. All seats takes a place and a job.
 - 8 Dec (386), the user, on the old Getmeds hub's prices (`docs/FROM-GETMEDS-SYSTEM.md`): "keep that". An order line's price keeps up to 6 decimals of a peso, as the hub since 4 Dec (240 × ₱158.33333 = ₱38,000.00, where ₱158.33 gave ₱37,999.20; Zoho SO-70707 keeps the rate as typed and rounds only the line). The price is centavos with up to 4 decimals (`order_item.unit_price`, `sales_return_line.unit_price`, numeric); each line's amount is rounded to a whole centavo once (`amount`, kept by the database), and the order total, invoices, returns, reports and the books add those amounts. The order form and Edit items take up to 6 decimals; a price shows all its decimals, totals 2. Discounts, quotations and tenders stay at whole centavos (`orders/price.ts`, migration 0205).
+- 9 Dec (387), the user, on the companies' accounts: "we fix all accounts; follow our algo", the second accounts made "anyway", each person asked to add another email they read, "directed to the main work email they have right now"; the marketing activities' departments "configurable"; roles and permissions "plan this, clean this first". Section 43; `person.mailbox` and `person_email` (migration 0206), "Other emails" on the profile and its reminder bar, `scripts/supervisor-accounts.ts`.
