@@ -108,9 +108,10 @@ import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { LESS } from "./money";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
+import { glFromText, reliefIdFromText, rxFromText } from "@2mg/api/patient-papers";
 import { poFromText } from "@2mg/api/po";
 import { useReadFile } from "../ocr/read";
-import { PaperFill } from "./paper-fill";
+import { PaperFill, PatientPaperFill, type PatientPaperKind } from "./paper-fill";
 
 /** The price a kind of customer usually gets. */
 
@@ -711,6 +712,63 @@ export function OrderNew({
   // The letter's number and approved amount, when it is already in (else written on the order later).
   const [glNumber, setGlNumber] = useState("");
   const [glAmount, setGlAmount] = useState("");
+  // A patient's papers fill the form (PLAN 44, 9 Dec): the prescription the patient's name and the
+  // doctor to look for, the patient's ID their name, the senior citizen's or PWD's ID its number and
+  // name, the guarantee letter its programme, number and amount. Only empty fields are filled; the
+  // form as it is when the read ends, so a field typed meanwhile is kept.
+  const formNow = useRef({ patientName, relief, program, glNumber, glAmount, findDoctor, doctor, patientOrder, picked });
+  formNow.current = { patientName, relief, program, glNumber, glAmount, findDoctor, doctor, patientOrder, picked };
+  const fillFromPaper = (kind: PatientPaperKind, text: string): string[] => {
+    const now = formNow.current;
+    const done: string[] = [];
+    const name = (found: string | null) => {
+      if (!found || !now.patientOrder || now.patientName.trim()) return;
+      setPatientName(found);
+      now.patientName = found;
+      done.push("the patient's name");
+    };
+    if (kind === "prescription") {
+      const rx = rxFromText(text);
+      name(rx.patientName);
+      if (rx.doctorName && !now.doctor && !now.findDoctor.trim()) {
+        setFindDoctor(rx.doctorName);
+        done.push(`the doctor to look for (${rx.doctorName})`);
+      }
+    } else if (kind === "valid_id") {
+      name(reliefIdFromText(text).name);
+    } else if (kind === "senior_id") {
+      const id = reliefIdFromText(text);
+      const held = now.relief;
+      const reliefKind = held?.kind ?? id.kind ?? "senior";
+      const idNo = held?.idNo.trim() ? held.idNo : (id.idNo ?? held?.idNo ?? "");
+      const onId = held?.name.trim() ? held.name : (id.name ?? held?.name ?? (now.picked?.kind === "patient" ? now.picked.name : now.patientName));
+      if (!held || idNo !== held.idNo || onId !== held.name) {
+        if (idNo && idNo !== held?.idNo) done.push(`the ${reliefKind === "senior" ? "OSCA" : "PWD"} ID number`);
+        if (id.name && onId === id.name && onId !== held?.name) done.push("the name on the ID");
+        setRelief({ kind: reliefKind, idNo, name: onId });
+        // The law's price replaces any other price typed on the lines, as picking it by hand does.
+        if (!held) setLines((all) => all.map((line) => (line.free ? line : { ...line, lower: false, given: "", reason: "" })));
+      }
+      name(id.name);
+    } else {
+      const letter = glFromText(text);
+      if (letter.program && !now.program) {
+        setProgram(letter.program);
+        if ((ORDER_SOURCES as readonly string[]).includes(letter.program)) setSource(letter.program);
+        done.push(`the programme (${letter.program})`);
+      }
+      if (letter.number && !now.glNumber.trim()) {
+        setGlNumber(letter.number);
+        done.push("the letter number");
+      }
+      if (letter.amountPesos && !now.glAmount.trim()) {
+        setGlAmount(letter.amountPesos);
+        done.push("the amount");
+      }
+      name(letter.patientName);
+    }
+    return done;
+  };
   const [paymentTerm, setPaymentTerm] = useState("");
   // "Next refill" (Aryan, 29 Nov, decision 17: "keep it manual, no system rhythm"): the day typed by
   // the seller, never suggested, and a note; on placing it is the customer's refill set by hand.
@@ -1829,6 +1887,20 @@ export function OrderNew({
             setCustomerPo(number);
             setPoFound({ number, filled: true });
           }}
+        />
+      )}
+      {/* A patient's order reads the patient's papers its type asks for (PLAN 44, 9 Dec). */}
+      {!management && !handsToPap && orderType && isPatientType(orderType) && (
+        <PatientPaperFill
+          papers={(["prescription", "valid_id", "senior_id", "gl"] as const)
+            .filter((kind) => paperNeeded(kind) || Boolean(papers[kind]))
+            .map((kind) => ({
+              kind,
+              label: PAPERS.find((paper) => paper.kind === kind)?.label ?? kind,
+              file: papers[kind] ?? null,
+            }))}
+          onFile={(kind, file) => setPapers((all) => ({ ...all, [kind]: file }))}
+          onText={fillFromPaper}
         />
       )}
 

@@ -3521,6 +3521,12 @@ our own servers, free, with no internet once built and no graphics card:
   form: "Read it from their PO" by the PO number, or the PO attached under Documents, fills the PO
   number when the field is empty, says "Check it against the paper", and offers, never puts, a number
   different from what the MedRep typed.
+- A patient's order (Patient, Senior / PWD, Guarantee letter) shows "Fill it from their papers" at the top
+  instead: one tile for each paper its type asks for. A paper added there or under Documents is attached
+  and read (`ocr/patient-papers.ts`): the prescription gives the patient's name and the doctor to look
+  for, the patient's ID their name, the senior citizen's or PWD's ID its number and the name on it (and
+  turns the 20% off on), the guarantee letter its programme, number and amount. Only empty fields are
+  filled; each tile says what it filled.
 - Next forms to fill from papers: the PO's medicines and quantities, a customer's IDs and permits, the
   field expenses' receipts.
 
@@ -5482,3 +5488,4 @@ our own servers, free, with no internet once built and no graphics card:
 - 9 Dec (389), the user: "integrate TrulyFreeOCR so MedReps don't need to type much; the fields fill from the paper and stay editable", for every app. One document reader (section 44): TrulyFreeOCR with Tesseract in its own container (`workers/ocr`), the API's one way to read (`ocr/engine.ts`), files read in the background per company and seen only by who handed them in (`ocr/jobs.ts`, migration 0207), and the order form's PO number filled from their PO.
 - 9 Dec (390), the user, on the new order form: "where's the OCR? This form isn't a proper professional setup: tight, odd gaps, word chips instead of icons, no colour or hierarchy." "Fill it from their PO" now opens the form (a photo, a dropped file or a pasted screenshot fills the PO number, attaches the PO and makes the order "With their PO"); the order types and programmes are tiles, each with its icon, colour and what it asks for; whose order, the Division, Sub-division and HQ share one row; Customer details is grouped under Delivery, Payment and timing, Doctor and remarks; a missing order type or PO number now counts on its own part.
 - 9 Dec (391), the user, on Admin → Users: "can you tag accounts that are in field and office?" Each account has a Field or Office tag beside its position, and the page filters Everyone · Field · Office with counts. A MedRep as their seat says; a team lead or manager in the field when a field MedRep seat is in the unit they lead or below it, else as their team's line says (Hospital in the field, Telesales in the office); everyone else in the office. Each company's own chart decides: a second account's team placed at the top of the other company's chart (GPI's NCR 1 and NCR 2) reads Office until HR puts it under its line.
+- 9 Dec (392), the user, "continue" (reading a patient's papers): a patient's order fills from its papers. "Fill it from their papers" at the top of a Patient, Senior / PWD or Guarantee letter order: the prescription fills the patient's name and the doctor to look for, the senior citizen's or PWD's ID its number and name, the guarantee letter its programme, number and amount; the papers are attached under Documents. Never over what was typed (PLAN 44).
