@@ -208,7 +208,7 @@ export function Shell() {
   const home = workspaceOf(me.data);
   // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
   const homeTo = hasPortal(me.data) ? PORTAL : "/";
-  const headLabel = space.key === "portal" ? "My portal" : home.label;
+  const headLabel = space.key === "portal" ? "Employee portal" : home.label;
   // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
   const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
   const menu = (onPick?: () => void, rail = false) => (
@@ -1704,7 +1704,7 @@ function SystemsMenu({ current }: { current: string }) {
         current={here}
         title="Your apps"
         systems={[
-          ...(portal ? [{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
+          ...(portal ? [{ key: "portal", label: "Employee portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
           ...apps.map((one) => ({ key: one.key, label: one.label })),
         ]}
         homeLabel="Add another account"

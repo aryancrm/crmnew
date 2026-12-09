@@ -1,11 +1,11 @@
-// The one sign-in (4 Dec 2026, replacing the 26-27 Nov systems grid): anyone signs in here with
-// their own login ID and password, and lands in their portal (/me), where the apps they may open are
-// listed under Workspace; a link they were sent opens instead. A desk's shared screen still signs in
-// on its desk's page (/login/management, /login/finance, /login/dispatch). The control panel's
-// logins work here too (they open /control).
+// The sign-in (/signin). The apps first again (10 Dec 2026, the user: "remember the apps in here?
+// Bring it back"): each opens its own sign-in (/login/<key>), where the server lets in only a login
+// that may open that app. Not sure where to go: "Sign in to your Employee portal" (?portal=1), the
+// login ID and password with no app, which lands in the Employee portal (/me) with their apps under
+// Workspace; a link they were sent opens instead. The control panel's logins work there too.
 
 import "@fontsource-variable/inter";
-import { ChevronRight, UserRoundPlus, X } from "lucide-react";
+import { ArrowRight, ChevronRight, UserRoundPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMe } from "../auth";
@@ -13,6 +13,14 @@ import { startOf } from "../menus";
 import { Avatar } from "./avatar";
 import { SignIn } from "./login";
 import { forget, useRemembered } from "./remembered";
+import { heroLogo } from "../portal/hero-logos";
+import { WORKSPACES } from "../workspaces";
+
+const GROUPS = [
+  { id: "selling", label: "Selling" },
+  { id: "operations", label: "Operations" },
+  { id: "office", label: "Office" },
+] as const;
 
 export function ChooseSystem() {
   const me = useMe();
@@ -27,6 +35,9 @@ export function ChooseSystem() {
   // first, then the password; "Use another account" for an empty form.
   const remembered = useRemembered(null);
   const [chosen, setChosen] = useState<string | null>(given ?? null);
+  // The apps, unless the Employee portal's sign-in was asked for, an account is being added, a
+  // login ID was handed over or a page is waiting for them.
+  const apps = !adding && params.get("portal") !== "1" && !given && from === "/";
   const choosing = !adding && chosen === null && remembered.length > 0;
   if (me.data && !adding) return <Navigate to={from !== "/" ? from : startOf(me.data)} replace />;
 
@@ -45,7 +56,7 @@ export function ChooseSystem() {
             every system.
           </h2>
           <p className="mt-2 max-w-sm text-[14px] leading-relaxed text-white/90 [text-shadow:0_1px_10px_rgba(0,0,0,0.35)]">
-            Sign in with your own login. You land in your portal, with your apps one click away.
+            Pick the app you work in, or sign in to your Employee portal: your apps are one click away there.
           </p>
         </div>
       </aside>
@@ -55,7 +66,7 @@ export function ChooseSystem() {
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-7" />
           <span className="text-[17px] font-semibold tracking-[-0.03em]">Bishnoi One</span>
         </Link>
-        <div className="mx-auto w-full max-w-[26rem] pt-8 pb-10 lg:my-auto">
+        <div className={`mx-auto w-full ${apps ? "max-w-[40rem]" : "max-w-[26rem]"} pt-8 pb-10 lg:my-auto`}>
           {adding && me.data && (
             <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
               Adding another account. <b className="text-[#1f2733]">{me.data.name}</b> stays signed in: switch between them from
@@ -65,7 +76,47 @@ export function ChooseSystem() {
               </Link>
             </div>
           )}
-          {choosing ? (
+          {apps ? (
+            <div>
+              <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">Sign in</h1>
+              <p className="mt-1.5 text-[14px] text-[#5b6472]">Choose the app you want to open.</p>
+              {/* Not sure where to go: the Employee portal, which lists the apps they may open. */}
+              <Link
+                to="/signin?portal=1"
+                className="group mt-5 flex min-h-16 items-center gap-3 rounded-2xl border border-[#f5c7a9] bg-[#fff7f2] px-4 py-3 hover:border-[#f36b21] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21]"
+              >
+                <img src="/brand/bishnoi-one-mark.png" alt="" className="size-9 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[#1f2733] group-hover:text-[#c2410c]">Not sure where to go?</span>
+                  <span className="block text-[12.5px] text-[#5b6472]">Sign in to your Employee portal: it lists the apps you may open.</span>
+                </span>
+                <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-[#c2410c]" />
+              </Link>
+              <div className="mt-7 grid gap-6">
+                {GROUPS.map((group) => (
+                  <div key={group.id}>
+                    <h2 className="text-[13px] font-semibold tracking-wide text-[#5b6472] uppercase">{group.label}</h2>
+                    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                      {WORKSPACES.filter((one) => one.group === group.id).map((one) => (
+                        <li key={one.key}>
+                          <Link
+                            to={`/login/${one.key}`}
+                            className="group flex min-h-14 items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-[#fff7f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36b21]"
+                          >
+                            <img src={heroLogo(one.key)} alt="" width={36} height={36} className="size-9 shrink-0 object-contain" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[14.5px] font-semibold group-hover:text-[#c2410c]">{one.label}</span>
+                              <span className="block truncate text-[12.5px] text-[#5b6472]">{one.about}</span>
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : choosing ? (
             <div>
               <h1 className="text-[clamp(24px,2.4vw,28px)] leading-tight font-semibold tracking-[-0.03em] text-[#1f2733]">Choose an account</h1>
               <p className="mt-1.5 text-[14px] text-[#5b6472]">Accounts used on this browser.</p>
@@ -123,6 +174,11 @@ export function ChooseSystem() {
                 </button>
               )}
             </>
+          )}
+          {!apps && !adding && (
+            <Link to="/signin" className="mt-1 inline-flex min-h-11 items-center text-[13px] font-semibold text-[#5b6472] hover:text-[#c2410c]">
+              ← Back to the apps
+            </Link>
           )}
         </div>
       </section>

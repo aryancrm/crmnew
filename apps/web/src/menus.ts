@@ -2330,7 +2330,7 @@ export function portalSpace(me: Me): Space {
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
   return {
     key: "portal",
-    label: "My portal",
+    label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
     groups: [{ items: mine }, { title: "Workspace", items: apps }],
@@ -2342,7 +2342,7 @@ export function portalSpace(me: Me): Space {
  *  is nobody's: none). */
 function withPortalBack(me: Me, space: Space): Space {
   if (!hasPortal(me) || space.back) return space;
-  return { ...space, back: { to: PORTAL, label: "My portal" } };
+  return { ...space, back: { to: PORTAL, label: "Employee portal" } };
 }
 
 function appSpaceFor(me: Me, pathname: string): Space {

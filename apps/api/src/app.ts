@@ -438,8 +438,7 @@ export function createApp(db: Database, options: AppOptions) {
         throw new Refusal(
           403,
           "wrong_department",
-          `This login has no access to ${workspaceByKey(workspace)?.label ?? "this department"}.${own ? ` Sign in on the ${own.label} page.` : ""}`,
-          "email",
+          `You can't sign in to ${workspaceByKey(workspace)?.label ?? "this app"}: this login has no access to it.`,
         );
       // Two-step sign-in: the password was right; the session waits for the code.
       if (await twoStepOn(db, found.id)) {
