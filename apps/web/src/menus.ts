@@ -2178,6 +2178,11 @@ function adminPanel(me: Me): Space {
   };
 }
 
+/** Aljean, Government Bidding's Sales Admin (Assistant): known by her seat's title since she left
+ *  the Management desk (4 Dec 2026). She has her old system's sidebar and opens on Bid Match. */
+export const isBiddingSalesAdmin = (me: Pick<Me, "role" | "title">): boolean =>
+  me.role === "management" || /sales admin/i.test(me.title ?? "");
+
 /** The Bidding app (2 Dec 2026): Government Bidding's own menu, whoever of its team signed in at
  *  the Bidding tile (a coachee, its Admin, its Sales Admin). Everything the government bidding
  *  system did: the tenders from posting to payment, the robot's finder, how the bids went, the
@@ -2191,7 +2196,7 @@ export const biddingSpace = (me: Me): Space => {
   const finds = me.role !== "medrep" || admin;
   // Aljean (the Sales Admin Assistant) has her old system's sidebar (the bidding team, 3 Dec
   // 2026: "this is what she should look like only").
-  if (me.role === "management" || /sales admin/i.test(me.title ?? "")) return aljeanBidding;
+  if (isBiddingSalesAdmin(me)) return aljeanBidding;
   return {
   key: "bidding",
   label: "Bidding",

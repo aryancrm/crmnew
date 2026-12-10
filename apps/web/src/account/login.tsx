@@ -12,7 +12,7 @@ import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
 import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
-import { startOf } from "../menus";
+import { isBiddingSalesAdmin, PORTAL, startOf } from "../menus";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
 import { DepartmentCollage } from "../portal/department-collage";
@@ -64,7 +64,7 @@ function Launcher() {
   if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
   if (me.data && !adding && !switching) {
     const back = returnTo(me.data.id, from);
-    return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
+    return <Navigate to={landing(me.data, picked, back === "/" ? startOf(me.data) : back)} replace />;
   }
   // An app's own sign-in again (10 Dec 2026, the user: "remember the apps in here? Bring it back"):
   // picked on /signin, it signs in to that app, and the server lets in only a login that may open it.
@@ -171,12 +171,14 @@ const HOME_LINK =
   "min-h-11 items-center gap-2.5 rounded-lg transition-colors hover:text-[#c2410c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f36b21]";
 
 /** Where a person lands: the Books tile opens Books for those who keep the books. At the Bidding
- *  tile, Aljean (the Sales Admin, at the Management desk) opens on Bid Match, as her old system did. */
-const landing = (role: string, picked: Workspace | null, from: string) =>
-  picked?.key === "books" && ["finance", "ceo", "admin"].includes(role)
+ *  tile, the team opens the Bidding app (Aljean, the Sales Admin, on Bid Match, as her old system
+ *  did), unless a page was waiting for them: their own start (the root, or their Employee portal
+ *  since 4 Dec 2026) is no page waiting. */
+const landing = (me: Pick<Me, "role" | "title">, picked: Workspace | null, from: string) =>
+  picked?.key === "books" && ["finance", "ceo", "admin"].includes(me.role)
     ? "/books/home"
-    : picked?.key === "bidding" && (from === "/" || !from)
-      ? role === "management"
+    : picked?.key === "bidding" && (!from || from === "/" || from === PORTAL)
+      ? isBiddingSalesAdmin(me)
         ? "/tenders/finder"
         : "/bidding"
       : from;
@@ -225,7 +227,7 @@ export function SignIn({
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(landing(signedIn.role, workspace, startOf(signedIn)));
+      window.location.assign(landing(signedIn, workspace, startOf(signedIn)));
       return;
     }
     const back = returnTo(signedIn.id, from);
@@ -234,7 +236,7 @@ export function SignIn({
     rememberWorkspace(workspaceOf(signedIn).key);
     // Their portal (4 Dec 2026), unless a page was waiting for them.
     const to = back === "/" ? startOf(signedIn) : back;
-    navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
+    navigate(picked ? landing(signedIn, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };
   async function submit(event: FormEvent) {
