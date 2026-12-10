@@ -873,6 +873,131 @@ function deskFor(me: Me): Space {
   };
 }
 
+// ------------------------------------------------------------------ Sales Hub, CRM and PAP
+
+/** The seller roles: they open Sales Hub and CRM in place of the MedReps, Team leads and Heads
+ *  doors (PLAN 47, 10 Dec 2026). */
+export const SELLER_ROLES: Role[] = ["medrep", "team_lead", "manager"];
+export type SellerApp = "saleshub" | "crm" | "pap";
+/** The PAP channel's people: PAP's own app is theirs (PLAN 47, option A). */
+export const papPerson = (me: Pick<Me, "channel">): boolean => me.channel?.code === "PAP";
+
+/** CRM: the customers, doctors, hospitals, visits, the map, leads and enquiries, calls (PLAN 47).
+ *  Everything else a seller has is Sales Hub's (orders, quotations, refills of orders, numbers). */
+const CRM_PATHS = [
+  "/customers",
+  "/my/area",
+  "/hospital-board",
+  "/hospitals/country",
+  "/to-call",
+  "/rx/doctors",
+  "/field",
+  "/visits",
+  "/places",
+  "/b2b/prospects",
+  "/b2b/accounts",
+  "/clidp/road",
+  "/clidp/listings",
+  "/mt/chains",
+  "/mt/listings",
+  "/leads",
+  "/inbox",
+  "/calls",
+  "/headquarters",
+  "/huddle",
+];
+/** PAP's own app: the cases and the guarantee letters' money. */
+const PAP_PATHS = ["/pap", "/finance/gl"];
+/** A lead's team attendance and leave: their approvals sit in the portal (PLAN 47, step 5). */
+const TEAM_PORTAL_PATHS = ["/hr/attendance", "/hr/leave"];
+
+const pathOf = (to: string) => to.split("?")[0] ?? "";
+const underAny = (to: string, paths: string[]) => {
+  const path = pathOf(to);
+  return paths.some((one) => path === one || path.startsWith(`${one}/`));
+};
+
+/** Which seller app a page belongs to; Home and the messages are in every one. */
+export function sellerAppOf(me: Pick<Me, "channel">, to: string): SellerApp | "portal" | "all" {
+  const path = pathOf(to);
+  if (path === "/" || path === "/messages") return "all";
+  if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
+  // PAP's people work the cases in PAP; any other seller follows their patients with PAP from
+  // Sales Hub (read only, the order form's "Hand to PAP").
+  if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "saleshub";
+  if (underAny(to, CRM_PATHS)) return "crm";
+  return "saleshub";
+}
+
+/** The app a seller's session is in: the one they opened (an old seller door is Sales Hub). */
+export const sellerAppNow = (me: Pick<Me, "workspace" | "channel">): SellerApp =>
+  me.workspace === "crm" ? "crm" : me.workspace === "pap" && papPerson(me) ? "pap" : "saleshub";
+
+/** A seller's whole menu before it is split into Sales Hub, CRM and PAP: every page their role and
+ *  channel have (the tests check no page is lost in the split). */
+export const wholeSellerMenu = (me: Me): Space => deskFor(me);
+
+/** Whether a menu lists the page open (its own path or one under it; Home only on Home). */
+const lists = (space: Space, pathname: string) =>
+  space.groups.some((group) =>
+    allItems(group.items).some((item) => {
+      const path = pathOf(item.to);
+      return path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`);
+    }),
+  );
+
+/** The seller's menu on a page: the app this sign-in opened, unless the page is another one's
+ *  (an order's customer opened from Sales Hub shows CRM's menu): the menu always names the page. */
+export function sellerSpaceAt(me: Me, pathname: string): Space {
+  const desk = deskFor(me);
+  const now = sellerApp(me, desk, sellerAppNow(me));
+  if (lists(now, pathname)) return now;
+  for (const app of ["saleshub", "crm", "pap"] as SellerApp[]) {
+    if (app === "pap" && !papPerson(me)) continue;
+    const other = sellerApp(me, desk, app);
+    if (lists(other, pathname)) return other;
+  }
+  return now;
+}
+
+const APP_LOOK: Record<SellerApp, { label: string; icon: LucideIcon; tone: string }> = {
+  saleshub: { label: "Sales Hub", icon: ClipboardList, tone: "bg-brand text-white" },
+  crm: { label: "CRM", icon: Users, tone: "bg-emerald-600 text-white" },
+  pap: { label: "PAP", icon: HeartHandshake, tone: "bg-rose-600 text-white" },
+};
+
+/** A seller's menu as one app (PLAN 47): their own role's and channel's links, the ones of this
+ *  app only, so no channel's page is lost, only moved to its app. A lead's team links are "My team". */
+export function sellerApp(me: Me, space: Space, app: SellerApp): Space {
+  const keep = (item: MenuItem): MenuItem[] => {
+    if (item.children) {
+      const children = item.children.flatMap(keep);
+      if (!children.length) return [];
+      // A folder left with one page in this app is that page, as a plain link.
+      if (children.length === 1 && item.children.length > 1) return children;
+      return [{ ...item, to: children[0]?.to ?? item.to, children }];
+    }
+    const of = sellerAppOf(me, item.to);
+    return of === "all" || of === app ? [item] : [];
+  };
+  const groups = space.groups
+    .map((group) => ({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(keep) }));
+  const look = APP_LOOK[app];
+  const orders = app === "saleshub";
+  return {
+    ...space,
+    key: app,
+    label: look.label,
+    icon: look.icon,
+    tone: look.tone,
+    groups: groups.filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(keep).slice(0, 5) } : {}),
+    // Every order starts in Sales Hub; PAP starts its cases; CRM's own action is the visit.
+    cta: app === "pap" ? { to: "/pap?new=1", label: "New PAP case", short: "New case" } : orders ? space.cta : undefined,
+    cta2: app === "crm" ? space.cta2 : undefined,
+  };
+}
+
 /** What a seller only looks things up in. */
 const SELLER_LOOK_UP = ["/medicines"];
 /** What Management only looks things up in, beside the orders it approves. */
@@ -2312,11 +2437,20 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const own = WORKSPACES.find((one) => one.roles.includes(seatRole)) ?? workspaceOf(me);
   const here = workspaceOf(me).key;
   const roleApps = me.roleApps ?? [];
-  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
+  // A seller's own apps are Sales Hub and CRM, and PAP for PAP's people (PLAN 47): each opens this
+  // sign-in there, the one open now goes home.
+  const ownKeys = SELLER_ROLES.includes(seatRole) ? (["saleshub", "crm", ...(papPerson(me) ? ["pap"] : [])] as string[]) : [own.key];
+  const given = [...new Set(me.apps ?? [])].filter((key) => !ownKeys.includes(key) && (key !== "books" || roleApps.includes(key)));
+  const owned = SELLER_ROLES.includes(seatRole)
+    ? ownKeys.flatMap((key) => {
+        const one = tile(key);
+        return one ? [{ key, to: key === here && !me.seatRole ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }] : [];
+      })
+    : [{ key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }];
   return [
     // Their own desk; from an app worked in another role, it takes them back to their seat's.
-    { key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    ...owned,
     ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
@@ -2346,12 +2480,20 @@ export function portalSpace(me: Me): Space {
       : []),
   ];
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  // A lead's or head's team leave and attendance approvals sit here, not in Sales Hub or CRM
+  // (PLAN 47, step 5): the links their seller menu had, once each.
+  const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
+  const teamLinks = seller
+    ? allItems(deskFor(me).groups.flatMap((group) => group.items))
+        .filter((item) => !item.children && sellerAppOf(me, item.to) === "portal")
+        .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
+    : [];
   return {
     key: "portal",
     label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
-    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    groups: [{ items: mine }, ...(teamLinks.length ? [{ title: "My team", items: teamLinks }] : []), { title: "Workspace", items: apps }],
     tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
   };
 }
@@ -2368,7 +2510,10 @@ function appSpaceFor(me: Me, pathname: string): Space {
   if (me.workspace === "bidding") return biddingSpace(me);
   // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
   if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
-  const desk = deskFor(me);
+  // Sales Hub, CRM or PAP, the one this sign-in opened (PLAN 47).
+  // A page of the other one (an order's customer, a link from a message) shows its own app's menu:
+  // the menu always names the page open.
+  const desk = SELLER_ROLES.includes(me.role) ? sellerSpaceAt(me, pathname) : deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;

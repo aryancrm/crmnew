@@ -37,12 +37,22 @@ describe("signing in at a department", () => {
   });
 
   it("opens on the login's own department and the session keeps it", async () => {
-    const response = await login("ryan@2mg.test", PASSWORD, "sales");
+    const response = await login("ryan@2mg.test", PASSWORD, "crm");
     expect(response.status, await response.clone().text()).toBe(200);
-    expect(((await response.json()) as { me: Me }).me.workspace).toBe("sales");
+    expect(((await response.json()) as { me: Me }).me.workspace).toBe("crm");
     const cookie = response.headers.get("set-cookie")?.split(";")[0] as string;
     const me = await app.request("/api/me", { headers: { cookie } });
-    expect(((await me.json()) as { me: Me }).me.workspace).toBe("sales");
+    expect(((await me.json()) as { me: Me }).me.workspace).toBe("crm");
+  });
+
+  it("opens Sales Hub at the old MedReps, Team leads and Heads doors (PLAN 47)", async () => {
+    for (const [who, door] of [["ryan", "sales"], ["daniel", "leads"], ["ryan", "heads"]] as const) {
+      const response = await login(`${who}@2mg.test`, PASSWORD, door);
+      expect(response.status, `${who} ${door}`).toBe(200);
+      expect(((await response.json()) as { me: Me }).me.workspace).toBe("saleshub");
+    }
+    // PAP's own app is PAP's people's: a MedRep of another channel is refused there.
+    expect((await login("ryan@2mg.test", PASSWORD, "pap")).status).toBe(403);
   });
 
   it("refuses a right password on another department, and opens no session", async () => {
@@ -80,7 +90,7 @@ describe("signing in at a department", () => {
     }
     // Nobody's own department: signing in without one still opens their own.
     const hazel = await login("hazel@2mg.test", PASSWORD);
-    expect(((await hazel.json()) as { me: Me }).me.workspace).toBe("sales");
+    expect(((await hazel.json()) as { me: Me }).me.workspace).toBe("saleshub");
   });
 
   it("without a department, the session is opened for the login's own", async () => {

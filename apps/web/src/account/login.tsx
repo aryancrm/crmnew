@@ -43,7 +43,9 @@ function Launcher() {
   // The tile pressed opens its department's page, the sign-in below it (the login decides what
   // opens inside, as always).
   // Its address is /login/<key>. The older /login?dept=<key> is still read, then rewritten.
-  const asked = (dept ?? params.get("dept"))?.toLowerCase();
+  // The old seller doors (MedReps, Team leads, Heads) open Sales Hub now (PLAN 47).
+  const typed = (dept ?? params.get("dept"))?.toLowerCase();
+  const asked = typed && ["sales", "leads", "heads"].includes(typed) ? "saleshub" : typed;
   const picked = WORKSPACES.find((one) => one.key === asked) ?? null;
   const address = loginPath(picked?.key);
   // Where the dev-only demo-user picker shows: in the top bar, after "Wrong department?".

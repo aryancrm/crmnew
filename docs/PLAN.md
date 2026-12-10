@@ -3658,12 +3658,12 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 **Where.** `apps/api/src/reports/builder.ts` (the new sources, `reportFind`, four groupings), `access/catalogue.ts`
 (nine new permissions), `apps/web/src/company/look-up.tsx`, `app-reports.tsx`, `report-list.ts`, `menus.ts`.
 
-## 47. Sales Hub and CRM in place of the three seller doors (10 Dec 2026, plan only)
+## 47. Sales Hub and CRM in place of the three seller doors (10 Dec 2026, built: steps 1 to 7)
 
 The team's proposal, 10 Dec: "merge the MedReps, Team Lead and Heads into one, something like an Ordering Hub, then
 a CRM beside it: two apps added, three removed; first we sell and manage customers, then heads and team leads see
-their teams with role-based access in the app they open." Decided by the developer the same day. **Plan only: nothing
-is built yet.**
+their teams with role-based access in the app they open." Decided by the developer the same day, and built the same
+day (steps 1 to 7; step 8 waits for 45).
 
 **Today.** Sellers sign in at three doors (`apps/api/src/auth/workspaces.ts`: `sales` MedReps, `leads` Team leads,
 `heads` Heads). Behind them are the same screens with about a dozen hand-made menus by role and channel
@@ -3698,6 +3698,35 @@ the door only changes the menu. The CEO and the Admin already see the system as 
 6. The doors: three tiles off the front page, two on, old links sent to the new apps.
 7. Checks: `menus.test.ts`, the 130-person test (`src/checks/scale.test.ts`), a walk of every role and channel.
 8. Later, with 45: the Admin assigns apps to roles in the Admin panel, so another company sets this up itself.
+
+**Built (10 Dec).**
+- **Sign-in** (`apps/api/src/auth/workspaces.ts`): the doors are `saleshub` (Sales Hub), `crm` (CRM) and `pap` (PAP,
+  for people of the PAP channel only), each open to `medrep`, `team_lead` and `manager`. The old keys `sales`, `leads`
+  and `heads` still sign in, on the server and at `/login/sales`, `/login/leads`, `/login/heads`, and open Sales Hub.
+  In a seller app a person works in the highest seller role they hold (their seat's, or one given on top: a MedRep
+  covering for a head works as the head in both apps). Who sees what on the server is unchanged.
+- **Step 1, the map of pages**, kept as a rule in `apps/web/src/menus.ts` (`sellerAppOf`) rather than a sheet, so a
+  new page falls in its place on its own. Each seller keeps their own role's and channel's menu, shared out by page:
+  - **CRM:** customers (`/customers`, `/my/area`, `/field/clients`), hospitals (`/hospital-board`,
+    `/hospitals/country`), doctors (`/rx/doctors`), the visits and the field (`/field`, `/visits`, the tour plan, the
+    field's expenses and reports, tonight's huddle), the territory map (`/places`), headquarters, prospects and accounts
+    (B2B, CLIDP, MT), leads and enquiries (`/leads`, `/inbox`), calls (`/calls`) and the call lists and refills
+    (`/to-call`).
+  - **PAP:** the cases (`/pap`) and the guarantee letters (`/finance/gl`), for PAP's people. Any other seller keeps
+    "My patients with PAP" in Sales Hub, read only.
+  - **Portal:** a lead's or head's team attendance and leave (`/hr/attendance`, `/hr/leave`) under **My team**.
+  - **Sales Hub:** everything else: create order, orders, quotations, collections, tenders, samples, the numbers and
+    scores, medicines and stock, decisions and complaints.
+  - Home and the messages are in every app. The team links are titled **My team** in each app.
+- **Menus**: Sales Hub's top button is Create New Order (PAP's people: New PAP case); CRM keeps the second button
+  (Visit a doctor). A page of the other app (a customer opened from an order) shows that app's menu, so the menu
+  always names the page; a folder left with one page in an app is that page.
+- **The tiles**: a seller's portal lists Sales Hub and CRM (and PAP for PAP's people); the one not open goes through
+  `/open/<app>`. Sign-up still asks MedRep, team lead or head (the job), all landing in Sales Hub. Logos: the old
+  MedReps, Team leads and Heads logos stand in until Sales Hub's, CRM's and PAP's are made.
+- **Checks**: `menus.test.ts` checks that no page of any seller's whole menu (`wholeSellerMenu`) is lost in the split,
+  that Sales Hub holds no CRM page and the reverse, and keeps each MedRep's two menus as a snapshot; the sign-in tests
+  cover the new doors and the old ones.
 
 **Risks.** The channel menus (MT, B2B, TeleSales RX and HOSP, Bidding, RX, HOSP) each have their own items: step 1 is
 there so none is lost. Office MedReps (the Online channel) and PAP people need their landing app named in step 1.
@@ -5677,3 +5706,4 @@ People used to their own door need a short note on the day of the switch.
 - 9 Dec (401), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (46): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
 - 9 Dec (402), Aryan: "do more improvisation and deploy from chrome". Look it up finds a doctor (by PRC no.) and a town; "Ask in one press" ready questions for each kind picked; the date line and one-row wording (46).
 - 10 Dec (407), the team's proposal, decided by the developer: **Sales Hub and CRM replace the MedReps, Team leads and Heads doors**; My team inside each app for leads and heads, team leave approvals in the portal, the Reports app for the top; Bidding, the Online desk and PAP keep their own apps and hand their orders to Sales Hub. Plan only (47).
+- 10 Dec (408), **Sales Hub and CRM built** (47, steps 1 to 7): the sellers' three doors become Sales Hub, CRM and PAP (PAP's people only); old links open Sales Hub; each seller's own menu shared out by page, nothing lost; My team in each app, team leave and attendance in the portal.

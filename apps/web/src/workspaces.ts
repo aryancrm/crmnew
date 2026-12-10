@@ -18,9 +18,9 @@ export type Workspace = {
 };
 
 const LOOK: Record<string, Pick<Workspace, "about" | "group">> = {
-  sales: { group: "selling", about: "Visits, orders, your customers" },
-  leads: { group: "selling", about: "Managers: your team's orders and figures" },
-  heads: { group: "selling", about: "Your channels, managers and people" },
+  saleshub: { group: "selling", about: "Orders, quotations, refills, your numbers" },
+  crm: { group: "selling", about: "Customers, doctors, hospitals, visits" },
+  pap: { group: "selling", about: "Patient assistance cases" },
   management: { group: "operations", about: "Order approvals, customers" },
   finance: { group: "operations", about: "Payments, invoices, the books" },
   dispatch: { group: "operations", about: "Packing and delivery" },
@@ -54,10 +54,13 @@ export const SOON_SYSTEMS: Workspace[] = [
 /** Every system to show in a list: the live workspaces, then the ones on the way. */
 export const ALL_SYSTEMS: Workspace[] = [...WORKSPACES, ...SOON_SYSTEMS];
 
+/** The apps a session stays in once opened: Bidding, and the sellers' Sales Hub, CRM and PAP (PLAN 47). */
+const STAYS = ["bidding", "saleshub", "crm", "pap"];
+
 /** The workspace a person's own login opens (their role decides, not the tile pressed), but for
  *  Bidding: a session opened there stays Bidding's (its own menu and name, 2 Dec 2026). */
 export const workspaceOf = (me: Pick<Me, "role"> & { workspace?: string | null }): Workspace =>
-  (me.workspace === "bidding" ? WORKSPACES.find((one) => one.key === "bidding") : undefined) ??
+  (me.workspace && STAYS.includes(me.workspace) ? WORKSPACES.find((one) => one.key === me.workspace) : undefined) ??
   WORKSPACES.find((one) => one.roles.includes(me.role)) ??
   { key: "company", label: "Company", about: "", roles: [] };
 

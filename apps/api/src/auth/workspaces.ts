@@ -7,9 +7,9 @@
 import type { Role } from "../people/roles";
 
 export type WorkspaceKey =
-  | "sales"
-  | "leads"
-  | "heads"
+  | "saleshub"
+  | "crm"
+  | "pap"
   | "management"
   | "finance"
   | "dispatch"
@@ -28,15 +28,18 @@ export type WorkspaceAccess = {
   label: string;
   roles: Role[];
   /** The role alone isn't enough: only the Government Bidding team of those roles signs in here
-   *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in). */
-  team?: "bidding";
+   *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in); PAP's own app, only the
+   *  people of the PAP channel (inPapTeam). */
+  team?: "bidding" | "pap";
 };
 
 // In the order line's order (Aryan, 19 Nov). Books last, so a person's own department stays theirs.
 export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
-  { key: "sales", label: "MedReps", roles: ["medrep"] },
-  { key: "leads", label: "Team leads", roles: ["team_lead"] },
-  { key: "heads", label: "Heads", roles: ["manager"] },
+  // Everyone who sells opens the same two apps (PLAN 47, 10 Dec 2026: in place of the MedReps,
+  // Team leads and Heads doors); what they see inside follows their role and the server's scope.
+  // Sales Hub first: a seller's own app.
+  { key: "saleshub", label: "Sales Hub", roles: ["medrep", "team_lead", "manager"] },
+  { key: "crm", label: "CRM", roles: ["medrep", "team_lead", "manager"] },
   { key: "management", label: "Management", roles: ["management"] },
   { key: "finance", label: "Finance", roles: ["finance"] },
   { key: "dispatch", label: "Dispatch", roles: ["dispatch"] },
@@ -52,12 +55,24 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   // company's papers. Its coachees, its Admin and its Sales Admin, each still with their own
   // department too; never anyone's first, so it is listed after the others.
   { key: "bidding", label: "Bidding", roles: ["medrep", "team_lead", "management"], team: "bidding" },
+  // PAP keeps its own app (PLAN 47, option A): the cases, the guarantee letters, their money. For
+  // the PAP channel's people; its orders are made in Sales Hub.
+  { key: "pap", label: "PAP", roles: ["medrep", "team_lead", "manager"], team: "pap" },
 ];
 
+/** The three seller doors before Sales Hub and CRM (PLAN 47): an old link, a bookmark or a session
+ *  opened there still works, in Sales Hub. */
+export const OLD_SELLER_DOORS = ["sales", "leads", "heads"] as const;
+export const SELLER_APPS: WorkspaceKey[] = ["saleshub", "crm", "pap"];
+/** A door's key as it is now: an old seller door is Sales Hub. */
+export const doorKey = (key: string): string => ((OLD_SELLER_DOORS as readonly string[]).includes(key) ? "saleshub" : key);
+
 export const WORKSPACE_KEYS = WORKSPACE_ACCESS.map((one) => one.key) as [WorkspaceKey, ...WorkspaceKey[]];
+/** What a sign-in may name: today's apps and the old seller doors (sent to Sales Hub). */
+export const DOOR_KEYS = [...WORKSPACE_KEYS, ...OLD_SELLER_DOORS] as [string, ...string[]];
 
 export const workspaceByKey = (key: string): WorkspaceAccess | undefined =>
-  WORKSPACE_ACCESS.find((one) => one.key === key);
+  WORKSPACE_ACCESS.find((one) => one.key === doorKey(key));
 
 /** The department a role signs in at (its own; Books is only ever a second one). */
 export const ownWorkspace = (role: Role): WorkspaceAccess | undefined =>
@@ -69,7 +84,7 @@ export const workspaceAllows = (key: WorkspaceKey, role: Role): boolean =>
 /** The apps the Admin may give on top of a person's own (PLAN 45, app access): those with pages of
  *  their own. A role's own desk (MedReps, Team leads, Heads, Office staff…) and the CEO's and the
  *  Admin's places are never given: they are the role itself. */
-export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding"];
+export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding", "pap"];
 
 /** The apps a person has on top of their own (PLAN 45): the app of each role given on top (Head
  *  brings Heads; never Admin), and the apps given by name that may be given. One reading for the

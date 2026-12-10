@@ -23,7 +23,7 @@ import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
 import { hashPassword, passwordProblem } from "./auth/password";
-import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
+import { DOOR_KEYS, doorKey, ownWorkspace, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
 import type { Role } from "./people/roles";
 import {
   BACK_COOKIE,
@@ -413,7 +413,11 @@ export function createApp(db: Database, options: AppOptions) {
         password: z.string().min(1, "Type your password.").max(200),
         // The department page signed in at. The web app always sends it; without it the session
         // is opened for the login's own department.
-        workspace: z.enum(WORKSPACE_KEYS, { error: "Pick the department." }).optional(),
+        // An old seller door (MedReps, Team leads, Heads) is Sales Hub now (PLAN 47).
+        workspace: z
+          .enum(DOOR_KEYS, { error: "Pick the department." })
+          .transform((key) => doorKey(key) as WorkspaceKey)
+          .optional(),
         // Add another account: this browser keeps the one in use beside it, to switch between.
         add: z.boolean().optional(),
       }),
@@ -667,7 +671,7 @@ export function createApp(db: Database, options: AppOptions) {
   // role given on top, it works in that role (auth/sessions.ts). Back in their own: their seat's.
   app.post("/api/auth/workspace", signedIn, async (c) => {
     const me = c.get("me");
-    const { workspace } = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS) }));
+    const { workspace } = await readBody(c, z.object({ workspace: z.enum(DOOR_KEYS).transform((key) => doorKey(key) as WorkspaceKey) }));
     if (!me.sessionId) throw new Refusal(400, "invalid", "This sign-in can't change app.");
     if (!(await opensApp(db, workspace, me.id, me.seatRole ?? me.role)))
       throw new Refusal(403, "wrong_department", `You have no access to ${workspaceByKey(workspace)?.label ?? "that app"}.`);
