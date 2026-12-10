@@ -2,13 +2,15 @@
 // members), Access policies (refusals that win over every grant; separation of duties) and Access
 // reviews (keep or remove each role given on top). The API keeps the guardrails.
 
-import type { AccessGroups, AccessPeople, AccessPolicies, AccessReviewDetail, AccessReviewRow } from "@2mg/api/types";
+import type { AccessGroups, AccessPeople, AccessPolicies, AccessReviewDetail, AccessReviewRow, AppAccess } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, ShieldOff, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction } from "../ui";
+import { WORKSPACES } from "../workspaces";
 import { RemoveDialog } from "./remove-dialog";
 
 const FIELD = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand";
@@ -94,9 +96,17 @@ export function GroupsPage() {
   const [role, setRole] = useState("");
   const [reason, setReason] = useState("");
   const [retiring, setRetiring] = useState<{ id: number; label: string } | null>(null);
+  // The apps given to each group by name (App access, PLAN 45): the Admin's; hidden from others.
+  const apps = useQuery({ queryKey: ["admin", "apps"], queryFn: () => api<AppAccess>("/api/admin/apps"), retry: false });
+  const [givingApp, setGivingApp] = useState<{ id: number; label: string } | null>(null);
+  const [appPick, setAppPick] = useState("");
+  const [endingApp, setEndingApp] = useState<{ id: number; group: string; app: string } | null>(null);
+  const me = useMe().data;
   const data = query.data;
   if (!data) return <PageState query={query} what="the groups" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
+  // Nobody changes their own groups (the server refuses it): not offered for themselves.
+  const isMe = (personId: number) => personId === me?.id || personId === me?.viewedBy?.id;
   const member = (groupId: number, personId: number, on: boolean) =>
     action.run(async () => (await api(`/api/access/groups/${groupId}/members`, { body: { personId, on } }), await refresh()));
   return (
@@ -136,7 +146,7 @@ export function GroupsPage() {
           >
             <div className="flex flex-col gap-3 px-4 py-3 text-sm">
               <div>
-                <p className="mb-1 text-xs font-semibold text-slate-500">Roles</p>
+                <p className="mb-1 text-xs font-semibold text-slate-500">Roles (what they may do)</p>
                 <div className="flex flex-wrap gap-1">
                   {group.roles.map((one) => (
                     <span key={one.id} title={one.reason ?? ""} className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700">
@@ -162,6 +172,48 @@ export function GroupsPage() {
                   )}
                 </div>
               </div>
+              {apps.data && (
+                <div>
+                  <p className="mb-1 text-xs font-semibold text-slate-500">Apps they can open</p>
+                  <div className="flex flex-wrap gap-1">
+                    {/* The app named after each of the group's roles comes with the role. */}
+                    {[...new Set(group.roles.flatMap((one) => {
+                      const app = WORKSPACES.find((space) => space.roles.includes(one.role as never));
+                      return app && apps.data.apps.some((given) => given.key === app.key) ? [app.label] : [];
+                    }))].map((label) => (
+                      <span key={`role-${label}`} title="Comes with the role" className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                        {label} <span className="font-medium text-sky-500">· with its role</span>
+                      </span>
+                    ))}
+                    {apps.data.grants
+                      .filter((one) => one.to.kind === "group" && one.to.id === String(group.id))
+                      .map((one) => (
+                        <span key={one.id} className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                          {one.appLabel}
+                          {apps.data.can.change && (
+                            <button
+                              type="button"
+                              aria-label={`Take ${one.appLabel} back from ${group.label}`}
+                              onClick={() => setEndingApp({ id: one.id, group: group.label, app: one.appLabel })}
+                              className="grid size-4 place-items-center rounded hover:bg-sky-100"
+                            >
+                              <X size={11} aria-hidden="true" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    {!apps.data.grants.some((one) => one.to.kind === "group" && one.to.id === String(group.id)) &&
+                      !group.roles.some((one) => WORKSPACES.some((space) => space.roles.includes(one.role as never) && apps.data.apps.some((given) => given.key === space.key))) && (
+                        <span className="text-xs text-slate-400">None yet</span>
+                      )}
+                    {apps.data.can.change && (
+                      <button type="button" onClick={() => (setAppPick(""), setGivingApp({ id: group.id, label: group.label }))} className="text-xs font-semibold text-brand-dark hover:underline">
+                        + Give an app
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div>
                 <p className="mb-1 text-xs font-semibold text-slate-500">Members</p>
                 <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
@@ -169,7 +221,7 @@ export function GroupsPage() {
                     <li key={one.personId} className="flex items-center gap-2 px-3 py-2">
                       <Users size={14} aria-hidden="true" className="text-slate-400" />
                       <span className="flex-1">{one.name}</span>
-                      {data.can.change && (
+                      {data.can.change && !isMe(one.personId) && (
                         <button type="button" onClick={() => void member(group.id, one.personId, false)} aria-label={`Take ${one.name} out of ${group.label}`} className="grid size-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-rose-600">
                           <X size={14} aria-hidden="true" />
                         </button>
@@ -183,7 +235,7 @@ export function GroupsPage() {
                     <select value={adding[group.id] ?? ""} onChange={(event) => setAdding({ ...adding, [group.id]: event.target.value })} className={FIELD} aria-label={`Add someone to ${group.label}`}>
                       <option value="">Add someone…</option>
                       {(people.data?.people ?? [])
-                        .filter((one) => one.active && !group.members.some((m) => m.personId === one.personId))
+                        .filter((one) => one.active && !isMe(one.personId) && !group.members.some((m) => m.personId === one.personId))
                         .map((one) => (
                           <option key={one.personId} value={one.personId}>
                             {one.name}
@@ -217,6 +269,53 @@ export function GroupsPage() {
             <input value={label} onChange={(event) => setLabel(event.target.value)} className={FIELD} placeholder="Month-end helpers" />
           </Field>
         </FormDialog>
+      )}
+      {givingApp && apps.data && (
+        <FormDialog
+          title={`Give an app to ${givingApp.label}`}
+          sub="Every member can sign in there and sees it on their portal. What they may do inside comes from the group's roles."
+          button="Give the app"
+          busy={action.busy}
+          problem={action.problem?.message}
+          onClose={() => setGivingApp(null)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void action
+              .run(async () => (await api("/api/admin/apps", { body: { app: appPick, groupId: givingApp.id } }), await queries.invalidateQueries({ queryKey: ["admin", "apps"] })))
+              .then((done) => done && setGivingApp(null));
+          }}
+        >
+          <Field label="App">
+            <select required value={appPick} onChange={(event) => setAppPick(event.target.value)} className={FIELD}>
+              <option value="">Pick one</option>
+              {apps.data.apps
+                .filter((one) => !apps.data.grants.some((g) => g.app === one.key && g.to.kind === "group" && g.to.id === String(givingApp.id)))
+                .map((one) => (
+                  <option key={one.key} value={one.key}>
+                    {one.label}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        </FormDialog>
+      )}
+      {endingApp && (
+        <WhyDialog
+          title={`Take ${endingApp.app} back from ${endingApp.group}?`}
+          sub="Every member loses it at once; their own department stays."
+          label="Why *"
+          placeholder="The audit week is over"
+          required
+          yes="Take back"
+          busy={action.busy}
+          problem={action.problem?.message}
+          onClose={() => setEndingApp(null)}
+          onYes={(why) =>
+            void action
+              .run(async () => (await api(`/api/admin/apps/${endingApp.id}/end`, { body: { reason: why } }), await queries.invalidateQueries({ queryKey: ["admin", "apps"] })))
+              .then((done) => done && setEndingApp(null))
+          }
+        />
       )}
       {ending && (
         <WhyDialog
@@ -290,7 +389,7 @@ export function PoliciesPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Access policies"
+        title="Blocking rules"
         sub="Refusals that win over every role: a permission or a whole module, for a role, a group or everyone, always or at some times. And roles one person may not hold together."
         actions={
           data.can.change ? (
@@ -570,7 +669,7 @@ export function ReviewsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Access reviews"
+        title="Access check-ups"
         sub="Every so often, each role given on top of someone's seat (or to a group) is kept or removed. Removed, it ends at once."
         actions={
           data.can.change ? (

@@ -28,7 +28,7 @@ function period(asked: { from?: string | null; to?: string | null }) {
 /** Every medicine line sold across CRM invoices, manual Books invoices, and historical orders. */
 const SOLD_LINES = sql`(
   select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine, oi.medicine_id,
-    oi.qty::bigint as qty, (oi.qty::bigint * oi.unit_price) as amount
+    oi.qty::bigint as qty, oi.amount as amount
   from invoice i join order_item oi on oi.order_id = i.order_id join medicine m on m.id = oi.medicine_id
   where i.status <> 'cancelled'
   union all
@@ -49,7 +49,7 @@ const SOLD_LINES = sql`(
 const SOLD_BY = sql`(
   select i.issued_on as day, coalesce(m.name || coalesce(' ' || m.strength, ''), oi.name_then) as medicine, oi.medicine_id,
     coalesce(a.name, rep.name) as seller, coalesce(nullif(trim(c.city), ''), 'No city written') as city, i.id as invoice,
-    oi.qty::bigint as qty, (oi.qty::bigint * oi.unit_price) as amount
+    oi.qty::bigint as qty, oi.amount as amount
   from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = i.order_id
     join medicine m on m.id = oi.medicine_id join customer c on c.id = i.customer_id join person rep on rep.id = o.medrep_id
     left join seat st on st.id = o.seat_id left join area a on a.id = st.area_id
@@ -347,7 +347,7 @@ async function seniorPwd(db: Database, asked: { from?: string | null; to?: strin
     db,
     sql`select o.code as "order", to_char(i.issued_on, 'YYYY-MM-DD') as day, upper(coalesce(o.relief_kind, '')) as kind,
         o.relief_name as name, o.relief_id_no as "idNo", '/orders/' || o.id as "_link", sum(oi.qty)::float8 as qty,
-        sum(oi.qty::bigint * oi.list_price)::float8 as list, sum(oi.qty::bigint * oi.unit_price)::float8 as billed
+        sum(oi.qty::bigint * oi.list_price)::float8 as list, sum(oi.amount)::float8 as billed
       from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id and oi.relief
       where i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
       group by o.id, o.code, i.issued_on, o.relief_kind, o.relief_name, o.relief_id_no order by i.issued_on, o.code`,

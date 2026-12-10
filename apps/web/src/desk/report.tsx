@@ -1,5 +1,5 @@
 // Each of Management's (or Finance's, or Dispatch's) people over some days (Aryan, 18 Nov: "every
-// person's data, all of it"): hours taking orders on the common screen, orders given and taken over,
+// person's data, all of it"): orders given and taken over,
 // what they did with the ones they moved on, how long each took them from when it was theirs, late,
 // open now. Titled as the menu names it (29 Nov, the office pages' check): the desk's own people's
 // "Team figures"; the CEO's and the Admin's "Management team figures" and the like.
@@ -96,7 +96,7 @@ export function DeskReportPage() {
         title={figuresTitle(desk, own !== null)}
         // What they did counts each time, so an order moved on twice is in two columns; Speed counts
         // each person's orders once (29 Nov, R6: "43 let go to Dispatch, 7 held" read as Speed's 44).
-        sub={`Each person: hours taking orders, orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}. What they did counts each time: ${MOVED_TWICE[desk]}.`}
+        sub={`Each person: orders given, what they did, how long each took (from when it was theirs, working time). Late: over ${desk === "management" ? "4 working hours" : "a working day"}. What they did counts each time: ${MOVED_TWICE[desk]}.`}
         actions={
           <span className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-semibold">
             {ranges.map((one) => (
@@ -120,7 +120,6 @@ export function DeskReportPage() {
             <thead className="bg-head text-[11px] text-slate-500 uppercase">
               <tr>
                 <th className="px-4 py-2.5 text-left font-semibold">Person</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Hours taking orders</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Given</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Took over</th>
                 {columns.map((column) => (
@@ -144,7 +143,6 @@ export function DeskReportPage() {
                       {one.name}
                     </Link>
                   </td>
-                  <td className="px-3 py-2.5 text-right">{one.hours ? one.hours.toFixed(1) : "—"}</td>
                   <td className="px-3 py-2.5 text-right">{one.given}</td>
                   <td className="px-3 py-2.5 text-right">{one.took}</td>
                   {columns.map((column) => (
@@ -162,7 +160,6 @@ export function DeskReportPage() {
               ))}
               <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
                 <td className="px-4 py-2.5">All</td>
-                <td className="px-3 py-2.5 text-right">{totals.hours ? totals.hours.toFixed(1) : "—"}</td>
                 <td className="px-3 py-2.5 text-right">{totals.given}</td>
                 <td className="px-3 py-2.5 text-right">{totals.took}</td>
                 {columns.map((column) => (

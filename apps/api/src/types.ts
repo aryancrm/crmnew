@@ -6,17 +6,6 @@ import type { Role } from "./people/roles";
 export type { Role } from "./people/roles";
 
 /** The signed-in person, as every screen needs them. */
-/** Management's or Finance's common screen: each of the desk's people, started today or not, what
- *  each has open and has done today, and what is waiting (and not given to anyone started). */
-export type DeskDuty = {
-  desk: "management" | "finance" | "dispatch";
-  people: { id: number; name: string; title: string | null; startedAt: string | null; open: number; doneToday: number }[];
-  /** May press Start / Stop here (the desk's accounts and the Admin; the CEO only looks). */
-  canStart: boolean;
-  waiting: number;
-  unassigned: number;
-};
-
 /** Each of the desk's people over some days: hours started, given and taken, what they did with
  *  the orders they moved on, how long each took them (working minutes), late, open now. */
 export type DeskReport = {
@@ -93,11 +82,20 @@ export type Me = {
   title: string | null;
   role: Role;
   roleLabel: string;
+  /** Their seat's own role, when this session works in another role given on top of it (PLAN 45:
+   *  a MedRep given Head, in the Heads app, works as Head). */
+  seatRole?: Role;
   mustChangePassword: boolean;
   /** The picture shown for them (/api/people/<id>/photo/<photo>), if they put one. */
   photo?: number | null;
   /** Two-step sign-in is on. */
   twoStep?: boolean;
+  /** The security policy asks their role to use two-step and it isn't on: nothing else opens until it is. */
+  twoStepRequired?: boolean;
+  /** On a shared computer (the policy's roles whose sign-in ends with the day): signed out when idle this many minutes. */
+  idleMinutes?: number | null;
+  /** Their sign-in email has no mailbox yet and they have added no other email: they are asked to. */
+  needsEmail?: boolean;
   /** Their channel, and the Division its orders carry (set in the Admin panel). */
   channel: { code: string; name: string; division: string | null } | null;
   area: { id: number; name: string; cities: string[] } | null;
@@ -123,6 +121,11 @@ export type Me = {
   centralSessionId?: string | null;
   /** The department this session was opened for (the sign-in page it was made on). */
   workspace?: string | null;
+  /** The apps given on top of their own department (PLAN 45; /api/me only): by App access, or with
+   *  a role given on top (its own app). */
+  apps?: string[];
+  /** Of those, the ones that come with a role: opening one switches this session into that role. */
+  roleApps?: string[];
   /** The box picked on a lead's team switch for this request (?unit=, checked): the page counts the
    *  seats in it and under it (org/scope.ts). */
   unit?: number | null;
@@ -436,6 +439,17 @@ export type GlMarkInput = {
 export type CaseMailEvent = "enquiry" | "quotation" | "gl_received" | "gl_verified";
 /** Automatic emails on a case: off until the Admin switches them on, then each step its own. */
 
+/** The company's security policy (PLAN 45): the Admin's, each company its own. */
+export type SecurityPolicy = {
+  minLength: number;
+  needsMix: boolean;
+  maxTries: number;
+  lockMinutes: number;
+  sessionDays: number;
+  dayEndRoles: Role[];
+  twoStepRoles: Role[];
+  idleMinutes: number;
+};
 export type CaseMailSettings = { enabled: boolean; events: Record<CaseMailEvent, boolean> };
 
 /** Another vendor's price for one piece of a medicine, for PCSO's quotation 2 or 3. Centavos. */
@@ -2399,8 +2413,6 @@ export type CompanyGlance = {
     /** The first in today, and the ones in late (minutes past their start and grace). */
     first: { name: string; title: string | null; at: string }[];
     lateList: { name: string; title: string | null; at: string; minutes: number }[];
-    /** Management's, Finance's and Dispatch's people started at their desk now, and since when. */
-    desks: { desk: string; seats: number; people: { name: string; since: string; late: boolean }[] }[];
     /** This week's working days so far: in on time, late, not in. */
     week: { day: string; onTime: number; late: number; notIn: number }[];
   };
@@ -8940,6 +8952,8 @@ export type ProfileContact = {
   emergencyPhone: string | null;
   emergencyRelation: string | null;
 };
+/** An email the person reads besides their sign-in one (migration 0206). */
+export type ProfileEmail = { id: number; email: string; label: "personal" | "work" | "other" };
 export type Profile = {
   name: string;
   personal: ProfilePersonal;
@@ -8948,6 +8962,9 @@ export type Profile = {
   contact: ProfileContact;
   work: {
     loginId: string | null;
+    /** Their sign-in email, and where its emails go when it has no mailbox yet. */
+    signInEmail: string | null;
+    mailbox: string | null;
     position: string | null;
     team: string | null;
     reportsTo: string | null;
@@ -8961,6 +8978,8 @@ export type Profile = {
     /** `by` is set only when someone else did it. */
     events: { id: number; what: string; detail: string | null; by: string | null; at: string }[];
   };
+  /** Other emails they read (personal, another work one). */
+  emails: ProfileEmail[];
 };
 /** The sign-in's answer: in, or the password was right and the code is asked next. */
 export type SignInAnswer = { me: Me; twoStep?: undefined } | { twoStep: true; ticket: string; me?: undefined };
@@ -9018,7 +9037,39 @@ export type OcrDocKind =
   | "credit_note"
   | "bank_statement";
 
-export type OcrProviderKind = "local_pdf" | "local_tesseract" | "local_text" | "gemini" | "openai";
+export type OcrProviderKind = "local_pdf" | "local_tesseract" | "local_trulyfreeocr" | "local_text" | "gemini" | "openai";
+
+/** How a file's text was read (ocr/engine.ts): its own text, the document reader, or tesseract.js here. */
+export type OcrEngineKind = "text_layer" | "trulyfreeocr" | "tesseract_js";
+export type OcrWord = { word: string; x1: number; y1: number; x2: number; y2: number; confidence: number };
+/** One page's words with their boxes, in the page picture's pixels (the reader's JSON). */
+export type OcrPage = { page: number; width: number; height: number; words: OcrWord[] };
+
+/**
+ * A file read in the background (ocr/jobs.ts, PLAN 44): any module hands one in and asks again
+ * until it is done. Only the person who handed it in sees it. `fields` when it was handed in for
+ * a kind of paper (the scan-and-fill's), worked out against today's records each time it is asked.
+ */
+export type OcrJob = {
+  id: number;
+  status: "queued" | "running" | "done" | "failed";
+  fileName: string;
+  fileMime: string;
+  purpose: string | null;
+  kind: OcrDocKind | null;
+  lang: string;
+  engine: OcrEngineKind | null;
+  pageCount: number | null;
+  hadTextLayer: boolean;
+  tries: number;
+  error: string | null;
+  text: string | null;
+  fields: OcrResult | null;
+  /** A searchable PDF to download: the reader's copy, or the file itself when it already was one. */
+  searchablePdf: boolean;
+  createdAt: string;
+  finishedAt: string | null;
+};
 
 export type OcrResult = {
   kind: OcrDocKind;
@@ -9088,9 +9139,15 @@ export type AdminAccount = {
   mustChangePassword: boolean;
   lockedUntil: string | null;
   sessions: number;
+  /** Where they work (9 Dec): a MedRep as their seat says; a lead in the field when a MedRep under
+   *  them is; everyone else in the office. Null for an account nobody holds yet. */
+  works: SeatWorks | null;
 };
 
-export type AdminAccounts = { accounts: AdminAccount[]; counts: { all: number; open: number; noTwoStep: number } };
+export type AdminAccounts = {
+  accounts: AdminAccount[];
+  counts: { all: number; open: number; noTwoStep: number; field: number; office: number };
+};
 
 /** The Admin's Home (account/admin-dashboard.ts, 30 Nov). */
 export type AdminDashboard = {
@@ -9743,4 +9800,21 @@ export type CompanyFlow = {
   nodes: Record<string, FlowNode>;
   /** What the lines out of the Online desk carry: enquiries handed to PAP, enquiries that became an order. */
   edges: { deskToPap: number; deskToOrders: number };
+};
+
+// ---- App access (PLAN 45): apps the Admin gives on top of a person's own (auth/app-access.ts).
+
+export type AppGrantRow = {
+  id: number;
+  app: string;
+  appLabel: string;
+  to: { kind: "role" | "group" | "person"; id: string; label: string };
+  grantedBy: string | null;
+  grantedAt: string;
+};
+
+export type AppAccess = {
+  grants: AppGrantRow[];
+  apps: { key: string; label: string; roles: string[]; team: boolean }[];
+  can: { change: boolean };
 };

@@ -88,7 +88,7 @@ describe("who may open the report maker", () => {
     ]);
     const management = await read<ReportCatalog>("sarla", "/api/report-maker/catalog");
     expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "soldBatches", "shelf", "moves", "deliveries", "returns"]);
-    // Each desk its own work (PLAN 43): Inventory the shelf and what it bought, Dispatch the shelf
+    // Each desk its own work (PLAN 46): Inventory the shelf and what it bought, Dispatch the shelf
     // and the deliveries, HR the people and their days.
     expect((await read<ReportCatalog>("irene", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["soldBatches", "shelf", "moves", "deliveries", "returns", "bought"]);
     expect((await read<ReportCatalog>("marco", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["soldBatches", "shelf", "moves", "deliveries", "returns"]);
@@ -488,7 +488,7 @@ describe("the CEO Home's chain (PLAN 40): a number is the list it opens", () => 
 /** The first row of a raw query, whichever driver ran it. */
 const firstRow = (result: unknown) => ((result as { rows?: unknown[] }).rows ?? (result as unknown[]))[0];
 
-describe("each app's own reports and Look it up (PLAN 43)", () => {
+describe("each app's own reports and Look it up (PLAN 46)", () => {
   /** Packs one of the orders, so its batches are known. */
   let packed = 0;
   beforeAll(async () => {

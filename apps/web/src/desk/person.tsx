@@ -74,7 +74,7 @@ export function DeskPersonPage() {
         title={data ? data.person.name : "…"}
         sub={
           data
-            ? `${data.person.title ?? (desk === "management" ? "Management" : desk === "finance" ? "Finance" : "Dispatch")} · ${data.person.startedAt ? `taking orders since ${new Date(data.person.startedAt).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}` : "not taking orders today"}`
+            ? `${data.person.title ?? (desk === "management" ? "Management" : desk === "finance" ? "Finance" : "Dispatch")}`
             : undefined
         }
         actions={
@@ -96,10 +96,9 @@ export function DeskPersonPage() {
       <PageState query={query} what="their figures" />
       {data && f && (
         <>
-          <section className={`mb-4 grid grid-cols-3 gap-3 sm:grid-cols-5 ${desk === "finance" ? "xl:grid-cols-8" : "xl:grid-cols-9"}`}>
+          <section className={`mb-4 grid grid-cols-3 gap-3 sm:grid-cols-5 ${desk === "finance" ? "xl:grid-cols-7" : "xl:grid-cols-8"}`}>
             {(
               [
-                ["Hours taking orders", f.hours ? f.hours.toFixed(1) : "—"],
                 ["Given", f.given],
                 ["Took over", f.took],
                 ...columns.map((column) => [column.word, column.of(f)] as [string, number]),

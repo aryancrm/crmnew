@@ -117,7 +117,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
       "Financial reports",
       // Every report in one list, the kept ones and the report maker (PLAN 39, 7 Dec).
       "All reports",
-      // Type a medicine, a person, a customer (PLAN 43, 9 Dec).
+      // Type a medicine, a person, a customer (PLAN 46, 9 Dec).
       "Look it up",
       "Transaction locking",
     ]);
@@ -148,7 +148,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
         "Banking & Cash",
         "Accounting & BIR",
         "Finance team figures",
-        // The app's own reports (PLAN 43, 9 Dec).
+        // The app's own reports (PLAN 46, 9 Dec).
         "Finance reports",
       ]);
       expect(app?.groups[0]?.items[0]?.to).toBe("/finance/overview");

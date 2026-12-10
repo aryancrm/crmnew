@@ -479,3 +479,57 @@ describe("the company's tree", () => {
     expect((await me("naresh")).role).toBe("ceo");
   });
 });
+
+describe("someone in two seats leaves one and keeps the other (9 Dec)", () => {
+  it("HR takes them out of one seat; their only seat is never ended that way", async () => {
+    const before = await tree();
+    const kept = before.units.flatMap((unit) => unit.seats).find((seat) => seat.module === "medrep" && seat.holder?.kind === "holder" && !seat.holder.otherSeats);
+    const unit = before.units.find((one) => one.seats.some((seat) => seat.id === kept?.id));
+    expect(kept?.holder).toBeTruthy();
+    const name = kept?.holder?.name;
+    // A second seat for them, as Claire, Malou, Reynan and Subir had on live.
+    const [second] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat (unit_id, title, module) values (${unit?.id}, 'Second seat for the test', 'medrep') returning id::int as id`,
+    );
+    const [holding] = await rows<{ id: number }>(
+      db,
+      sql`insert into seat_holder (seat_id, person_id, kind, starts_on, reason)
+        values (${second?.id}, ${kept?.holder?.personId}, 'holder', ${addDays(todayManila(), -30)}::date, 'Test') returning id::int as id`,
+    );
+    const shown = (await tree()).units.flatMap((one) => one.seats).find((seat) => seat.id === second?.id);
+    expect(shown?.holder?.otherSeats).toBeGreaterThan(0);
+    expect((await send("daniel", `/api/org/holdings/${holding?.id}/end`, { reason: "No" })).status).toBe(403);
+    expect((await send("helen", `/api/org/holdings/${holding?.id}/end`, { reason: "Keeps the MedRep seat" })).status).toBe(200);
+    const after = (await tree()).units.flatMap((one) => one.seats);
+    expect(after.find((seat) => seat.id === second?.id)?.holder ?? null).toBeNull();
+    expect(after.find((seat) => seat.id === kept?.id)?.holder?.name).toBe(name);
+    // Their only seat now: refused, that is "Has left" or a move.
+    const only = await send("helen", `/api/org/holdings/${kept?.holder?.id}/end`, { reason: "No" });
+    expect(only.status).toBe(409);
+    expect(after.find((seat) => seat.id === kept?.id)?.holder?.name).toBe(name);
+  });
+});
+
+describe("a team taken out of a department stands as a department (9 Dec)", () => {
+  it("Finance Department moved to the top of the tree is a department, a sales team a business", async () => {
+    const [company] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where kind = 'company' limit 1`);
+    const [dept] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Ops & Finance (test)', 'department', ${company?.id}) returning id::int as id`,
+    );
+    const [finance] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Finance Department (test)', 'line', ${dept?.id}) returning id::int as id`,
+    );
+    expect((await send("helen", `/api/org/units/${finance?.id}`, { parentId: company?.id }, "PATCH")).status).toBe(200);
+    expect(await rows(db, sql`select kind from org_unit where id = ${finance?.id}`)).toEqual([{ kind: "department" }]);
+    const [business] = await rows<{ id: number }>(db, sql`select id::int as id from org_unit where kind = 'business' limit 1`);
+    const [team] = await rows<{ id: number }>(
+      db,
+      sql`insert into org_unit (name, kind, parent_id) values ('Sales team (test)', 'team', ${business?.id}) returning id::int as id`,
+    );
+    expect((await send("helen", `/api/org/units/${team?.id}`, { parentId: company?.id }, "PATCH")).status).toBe(200);
+    expect(await rows(db, sql`select kind from org_unit where id = ${team?.id}`)).toEqual([{ kind: "business" }]);
+  });
+});

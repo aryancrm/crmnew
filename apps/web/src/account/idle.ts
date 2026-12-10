@@ -1,12 +1,10 @@
-// Management, Finance and Dispatch work on shared computers: left alone for 15 minutes, the person
-// is signed out, so the next one signs in as themselves. The last touch is kept for the browser,
+// Management, Finance and Dispatch work on shared computers (the company's security policy says
+// which roles, and how long: first 15 minutes, PLAN 45): left alone that long, the person is signed out, so the next one signs in as themselves. The last touch is kept for the browser,
 // so several tabs count as one and a computer that slept is signed out when it wakes.
 
 import { useEffect, useRef } from "react";
 
 const KEY = "bo:active";
-export const IDLE_MS = 15 * 60 * 1000;
-const SHARED_COMPUTER_ROLES = ["management", "finance", "dispatch"];
 
 export function markActive(): void {
   try {
@@ -24,12 +22,13 @@ function lastActive(): number {
   }
 }
 
-/** Calls `leave` once a signed-in desk person has been idle that long. */
-export function useIdleSignOut(role: string | undefined, leave: () => void): void {
+/** Calls `leave` once a person on a shared computer has been idle the policy's minutes (null: not one). */
+export function useIdleSignOut(idleMinutes: number | null | undefined, leave: () => void): void {
   const latest = useRef(leave);
   latest.current = leave;
   useEffect(() => {
-    if (!role || !SHARED_COMPUTER_ROLES.includes(role)) return;
+    if (!idleMinutes) return;
+    const IDLE_MS = idleMinutes * 60 * 1000;
     let touched = lastActive() || Date.now();
     let written = 0;
     let gone = false;
@@ -55,5 +54,5 @@ export function useIdleSignOut(role: string | undefined, leave: () => void): voi
       clearInterval(timer);
       for (const event of events) window.removeEventListener(event, touch, { capture: true });
     };
-  }, [role]);
+  }, [idleMinutes]);
 }

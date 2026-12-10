@@ -2,9 +2,9 @@
 // small groups (Miller): personal information, contact, emergency contact; what the company sets is
 // beside them, only read. Each form's one Save is at its end, live once something changed.
 
-import type { Profile, ProfileContact, ProfilePersonal } from "@2mg/api/types";
+import type { Profile, ProfileContact, ProfileEmail, ProfilePersonal } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, BriefcaseBusiness, CalendarDays, Camera, IdCard, ShieldAlert, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
+import { AtSign, BriefcaseBusiness, CalendarDays, Camera, IdCard, Inbox, Mail, ShieldAlert, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
 import { type FormEvent, type InputHTMLAttributes, useId, useRef, useState } from "react";
 import { Link, NavLink, Navigate, useParams } from "react-router-dom";
 import { api } from "../api";
@@ -60,6 +60,7 @@ export function ProfilePage() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="flex min-w-0 flex-col gap-4">
             <Personal saved={data.personal} complete={data.complete} />
+            <OtherEmails emails={data.emails} work={data.work} />
             <Contact saved={data.contact} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
@@ -319,6 +320,7 @@ function Work({ work }: { work: Profile["work"] }) {
   // Each fact on its own row with a small blue icon, a line between (Aryan, 1 Dec: "not that simple").
   const facts = [
     ["Login ID", work.loginId, AtSign],
+    ...(work.mailbox ? ([["Emails go to", work.mailbox, Inbox]] as const) : []),
     ["Position", work.position, BriefcaseBusiness],
     ["Team", work.team, UsersRound],
     ["Reports to", work.reportsTo, UserRoundCheck],
@@ -346,3 +348,84 @@ function Work({ work }: { work: Profile["work"] }) {
   );
 }
 
+
+const EMAIL_LABEL: Record<ProfileEmail["label"], string> = { personal: "Personal", work: "Work", other: "Other" };
+
+/** Other emails they read (9 Dec): a sign-in email that has no mailbox yet asks for one. */
+function OtherEmails({ emails, work }: { emails: ProfileEmail[]; work: Profile["work"] }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [email, setEmail] = useState("");
+  const [label, setLabel] = useState<ProfileEmail["label"]>("personal");
+
+  async function refresh() {
+    await Promise.all([queries.invalidateQueries({ queryKey: PROFILE }), queries.invalidateQueries({ queryKey: ME })]);
+  }
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    const ok = await action.run(async () => {
+      await api("/api/me/emails", { body: { email, label } });
+      await refresh();
+    });
+    if (ok) setEmail("");
+  }
+  async function remove(id: number) {
+    await action.run(async () => {
+      await api(`/api/me/emails/${id}/remove`, { body: {} });
+      await refresh();
+    });
+  }
+
+  return (
+    <Section
+      title="Other emails"
+      note={
+        work.mailbox
+          ? `You sign in with ${work.signInEmail}, which has no mailbox yet: its emails go to ${work.mailbox}. Add the other emails you read, personal or work.`
+          : "Emails you also read, personal or work. Seen only by you, HR, the CEO and the Admin."
+      }
+    >
+      {emails.length > 0 && (
+        <ul className="-mt-1 mb-3 flex flex-col">
+          {emails.map((one) => (
+            <li key={one.id} className="flex min-h-11 items-center gap-3 border-b border-slate-100 last:border-b-0">
+              <Mail className="size-4 shrink-0 text-brand" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-sm text-ink" title={one.email}>
+                {one.email}
+              </span>
+              <span className="text-xs text-ink-2">{EMAIL_LABEL[one.label]}</span>
+              <button
+                type="button"
+                onClick={() => void remove(one.id)}
+                disabled={action.busy}
+                className="min-h-11 rounded-md px-2 text-sm font-semibold text-brand-dark hover:underline disabled:opacity-50"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={add} noValidate className="flex flex-col gap-3">
+        <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+          <Input label="Email" type="email" autoComplete="email" maxLength={200} value={email} onValue={setEmail} error={action.at("email")} />
+          <Field label="It is">
+            {(props) => (
+              <select {...props} value={label} onChange={(event) => setLabel(event.target.value as ProfileEmail["label"])} className="field">
+                <option value="personal">Personal</option>
+                <option value="work">Work</option>
+                <option value="other">Other</option>
+              </select>
+            )}
+          </Field>
+        </div>
+        <Problem message={action.general(["email"])} />
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={!email.trim() || action.busy}>
+            {action.busy ? "Adding…" : "Add email"}
+          </Button>
+        </div>
+      </form>
+    </Section>
+  );
+}

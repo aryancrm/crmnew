@@ -8,6 +8,7 @@ import { ChevronRight, HelpCircle, Layers, Lock, Plus, Search, ShieldCheck, Tras
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { Button, Dialog, PageHead, PageState, Panel, Problem, Tabs, useAction } from "../ui";
 import { RemoveDialog } from "./remove-dialog";
 import { type GridPermission, SetGrid } from "./set-grid";
@@ -619,11 +620,14 @@ export function AssignmentsPage() {
   const [giving, setGiving] = useState<{ personId: number; name: string } | null>(null);
   const [ending, setEnding] = useState<{ id: number; name: string; label: string } | null>(null);
   const [asking, setAsking] = useState<{ personId: number; name: string } | null>(null);
+  const me = useMe().data;
+  // Nobody changes their own access (the server refuses it): their own row offers only "Why?".
+  const isMe = (personId: number) => personId === me?.id || personId === me?.viewedBy?.id;
   const data = query.data;
   const refresh = () => queries.invalidateQueries({ queryKey: ["access"] });
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Access assignments" sub="Each person's role from their seat, and roles given on top of it. Ask why someone may or may not do something." />
+      <PageHead title="Accessibility" sub="Each person's role from their seat, and roles given on top of it. Ask why someone may or may not do something." />
       <FindBox value={find} onChange={setFind} label="Find a person" />
       {!data ? (
         <PageState query={query} what="the people" />
@@ -655,7 +659,7 @@ export function AssignmentsPage() {
                         <span key={grant.id} title={`${grant.scope} · ${grant.reason ?? ""}`} className="inline-flex items-center gap-1 rounded-md bg-violet-50 py-0.5 pr-1 pl-1.5 text-[11px] font-semibold text-violet-700">
                           {grant.label}
                           {grant.scope !== "Whole company" && <span className="font-medium text-violet-500">· {grant.scope}</span>}
-                          {data.can.change && (
+                          {data.can.change && !isMe(one.personId) && (
                             <button type="button" onClick={() => setEnding({ id: grant.id, name: one.name, label: grant.label })} aria-label={`End ${grant.label} for ${one.name}`} className="grid size-4 place-items-center rounded hover:bg-violet-100">
                               <X size={11} aria-hidden="true" />
                             </button>
@@ -667,10 +671,15 @@ export function AssignmentsPage() {
                   </td>
                   <td className="pr-3 text-right">
                     <span className="inline-flex gap-1.5">
-                      {data.can.change && one.active && (
+                      {data.can.change && one.active && !isMe(one.personId) && (
                         <Button small className={OUTLINED} onClick={() => setGiving({ personId: one.personId, name: one.name })}>
                           <UserPlus size={14} aria-hidden="true" /> Give a role
                         </Button>
+                      )}
+                      {data.can.change && isMe(one.personId) && (
+                        <span className="inline-flex items-center gap-1 px-2 text-xs text-slate-500" title="Nobody changes their own access: another Admin does">
+                          <Lock size={13} aria-hidden="true" /> You
+                        </span>
                       )}
                       <Button small className={OUTLINED} onClick={() => setAsking({ personId: one.personId, name: one.name })}>
                         <HelpCircle size={14} aria-hidden="true" /> Why?
@@ -890,8 +899,8 @@ export function DataAccessPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Data access"
-        sub="A role given over part of the company (a channel, an area, a unit and below) reaches only that part's records. Give one on Access assignments."
+        title="Limit by area"
+        sub="A role given over part of the company (a channel, an area, a unit and below) reaches only that part's records. Give one on Accessibility."
       />
       <Panel title="Where a part of the company is respected" count={SCOPED_AREAS.length}>
         <ul className="divide-y divide-slate-100">

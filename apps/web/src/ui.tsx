@@ -19,9 +19,20 @@ const pesoCents = new Intl.NumberFormat("en-PH", {
   minimumFractionDigits: 2,
 });
 
-/** Centavos as pesos: ₱1,300, or ₱1,300.50 when there are centavos. */
-export const peso = (centavos: number) =>
-  centavos % 100 === 0 ? pesoWhole.format(centavos / 100) : pesoCents.format(centavos / 100);
+const pesoFine = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+/** Centavos as pesos: ₱1,300, or ₱1,300.50 when there are centavos; a price with more decimals
+ *  (an order line's, up to 6: ₱158.33333) shows them all. Totals are always whole centavos. */
+export const peso = (centavos: number) => {
+  const fine = Math.round(centavos * 10_000) / 10_000;
+  if (!Number.isInteger(fine)) return pesoFine.format(fine / 100);
+  return fine % 100 === 0 ? pesoWhole.format(fine / 100) : pesoCents.format(fine / 100);
+};
 
 export const count = (value: number) => value.toLocaleString("en-PH");
 

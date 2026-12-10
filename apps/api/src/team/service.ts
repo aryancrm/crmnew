@@ -521,7 +521,7 @@ export async function teamBoard(
       // the orders placed, with VAT, and left Zoho's out).
       sql`select name, min(mid)::int as id, sum(qty)::float8 as qty, sum(value)::float8 as value from (
             select m.id as mid, medicine_label(m.name, m.strength) as name, oi.qty::numeric as qty,
-              round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end) as value
+              round(oi.amount / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end) as value
             from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
             where i.status <> 'cancelled' and ${inRange(sql`i.issued_on`)} and o.seat_id in (${list})
             union all

@@ -37,8 +37,8 @@ export function ManagementHome() {
   const late = data?.oldestWaiting ? clock.lateAt("pending_approval", data.oldestWaiting) : false;
   const oldest = oldestWords(waited);
 
-  // One common screen for the whole of Management (Aryan, 18 Nov): the desk's work only; its
-  // people beside it, each with their Take orders, and the orders shared among those taking them.
+  // One common screen for the whole of Management (Aryan, 18 Nov): the desk's work only, one queue
+  // for anyone at the desk (the people list and the sharing out went, 9 Dec 2026).
   return (
     <div className="mx-auto max-w-screen-2xl">
       <div className="mb-1 text-xs text-slate-500">

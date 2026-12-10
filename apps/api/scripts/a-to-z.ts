@@ -188,13 +188,12 @@ await step("a MedRep can't approve his own order", async () => {
 // ================================================================== Management
 part(`2 · Management (${MGMT.join(", ")}; their own logins)`);
 let owner = "";
-await step("each presses Start on their own login; the order is given to one of them", async () => {
-  // Only Management's people press Start (the Admin standing in has no desk day of his own).
-  for (const name of DESK_MGMT) await call(name, `/api/desk/management/people/${await idOf(name)}/start`, { on: true });
+await step("the order waits for anyone at Management (nobody is handed it, 9 Dec 2026); one takes it", async () => {
   const [row] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.manage_by where o.id = ${o1}`);
-  must(row?.by && DESK_MGMT.includes(row.by), `given to ${row?.by ?? "nobody"}`);
-  owner = row.by;
-  return `given to ${owner}`;
+  must(!row?.by, `given to ${row?.by}`);
+  owner = DESK_MGMT[0] as string;
+  await call(owner, `/api/orders/${o1}/handle`, {});
+  return `${owner} takes it ("I'll handle it")`;
 });
 await step("each person's own login sees the queue with the order and its person", async () => {
   for (const name of DESK_MGMT) {
@@ -274,12 +273,12 @@ await step("the papers asked again after the change, then approved", async () =>
 // ================================================================== Finance
 part("3 · Finance (Sarla Devi, Rommel Arcanghel)");
 let fin = "";
-await step("both Start; the order is given to one of them", async () => {
-  for (const name of FIN) await call(name, `/api/desk/finance/people/${await idOf(name)}/start`, { on: true });
+await step("the order waits for anyone at Finance; one takes it", async () => {
+  fin = FIN[0] as string;
+  await call(fin, `/api/finance/orders/${o1}/take`, {});
   const [row] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.finance_by where o.id = ${o1}`);
-  must(row?.by && FIN.includes(row.by), `given to ${row?.by ?? "nobody"}`);
-  fin = row.by;
-  return `given to ${fin}`;
+  must(row?.by === fin, `taken by ${row?.by ?? "nobody"}`);
+  return `taken by ${fin}`;
 });
 await step("Finance's card carries its checks (dues, credit, proof)", async () => {
   const board = await call<{ cards: { id: number; findings: { kind: string }[] }[] }>(fin, "/api/orders/board?desk=finance");
@@ -304,12 +303,11 @@ await step("checks it and makes the invoice: on to Dispatch", async () => {
 part("4 · Dispatch (Tiara Evangelista, Glyssa Delfino) and the warehouse");
 let packer = "";
 const beforePack = await shelf(sugama.id);
-await step("both Start; the order to pack is given to one of them", async () => {
-  for (const name of DISP) await call(name, `/api/desk/dispatch/people/${await idOf(name)}/start`, { on: true });
+await step("the order to pack waits for anyone at Dispatch", async () => {
   const [row] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.dispatch_by where o.id = ${o1}`);
-  must(row?.by && DISP.includes(row.by), `given to ${row?.by ?? "nobody"}`);
-  packer = row.by;
-  return `given to ${packer}`;
+  must(!row?.by, `given to ${row?.by}`);
+  packer = DISP[0] as string;
+  return `${packer} will pack it`;
 });
 await step("packs it: picked from the right warehouse, the batch that expires first", async () => {
   await call(packer, `/api/dispatch/orders/${o1}/pack`, {});

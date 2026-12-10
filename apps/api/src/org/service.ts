@@ -35,6 +35,7 @@ import type {
   OrgUnitInput,
   OrgUnitKind,
 } from "../types";
+import { securityPolicy } from "../security/rules";
 
 /** Who builds the org chart and moves people in it: HR alone (docs/PLAN.md 34, 29 Nov: "HR holds
  *  people and employee IDs"); the Admin does it by acting through HR's account, logged. */
@@ -750,7 +751,7 @@ export async function addPerson(
     );
   const typed = clean(input.password);
   if (typed) {
-    const problem = passwordProblem(typed);
+    const problem = passwordProblem(typed, await securityPolicy(db));
     if (problem) throw new Refusal(400, "invalid", problem, "password");
   }
   // Typed or made here, it is a one-time password: they choose their own at the first sign-in.
@@ -1150,7 +1151,7 @@ export async function endHolding(
   roles: readonly Role[] = ORG_CHANGE_ROLES,
 ): Promise<void> {
   allow(me, roles, "end a cover");
-  await change(db, (tx, today) => endHoldingIn(tx, me, holdingId, reason, today));
+  await change(db, (tx, today) => endHoldingIn(tx, me, holdingId, reason, today, { keepOnlySeat: true }));
 }
 
 /** endHolding's work inside a change already open (a head emptying an HQ, PLAN 264). */
@@ -1160,6 +1161,9 @@ export async function endHoldingIn(
   holdingId: number,
   reason: string | null | undefined,
   today: string,
+  /** HR's seat menu: a person's only seat isn't ended there. A head's HQ change (Joy in Kim's
+   *  place, or the HQ left empty) ends it as before. */
+  options: { keepOnlySeat?: boolean } = {},
 ): Promise<void> {
   const [found] = await rows<{ id: number; personId: number; seatId: number; kind: "holder" | "acting" }>(
     tx,
@@ -1167,6 +1171,15 @@ export async function endHoldingIn(
       from seat_holder h where id = ${holdingId} and ${inForce("h", today)}`,
   );
   if (!found) throw new Refusal(404, "not_found", "That isn't in force any more.");
+  // A person's only seat isn't ended here: they leave the company ("Has left") or move to another seat.
+  if (options.keepOnlySeat && found.kind === "holder") {
+    const [other] = await rows(
+      tx,
+      sql`select 1 as one from seat_holder h where h.person_id = ${found.personId} and h.id <> ${found.id} and h.kind = 'holder' and ${inForce("h", today)} limit 1`,
+    );
+    if (!other)
+      throw new Refusal(409, "only_seat", "This is their only seat. Use Has left, or put them in another seat first.");
+  }
   await tx.execute(
     sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1),
         end_reason = ${clean(reason) ?? "Ended"}, ended_by = ${me.id} where id = ${holdingId}`,
@@ -1405,9 +1418,19 @@ export async function updateUnit(
       if (loop)
         throw new Refusal(400, "invalid", `${unit.name} can't go under its own team.`, "parentId");
       const parent = await unitRow(tx, input.parentId);
-      // Straight under the company a line or team stands as a business of its own.
-      if (parent.kind === "company" && (unit.kind === "line" || unit.kind === "team"))
-        await tx.execute(sql`update org_unit set kind = 'business' where id = ${unit.id}`);
+      // Straight under the company a line or team stands on its own: a department when it came out of
+      // a department (9 Dec: Supply Chain, Pharmacy Operations and Finance out of "Supply Chain, Ops &
+      // Finance"), else a business.
+      if (parent.kind === "company" && (unit.kind === "line" || unit.kind === "team")) {
+        const [from] = await rows<{ department: boolean }>(
+          tx,
+          sql`with recursive up as (select id, parent_id, kind from org_unit where id = ${unit.parentId}
+              union all select u.id, u.parent_id, u.kind from org_unit u join up on u.id = up.parent_id)
+            select bool_or(kind = 'department') as department from up`,
+        );
+        const kind = from?.department ? "department" : "business";
+        await tx.execute(sql`update org_unit set kind = ${kind} where id = ${unit.id}`);
+      }
     }
     const name = input.name === undefined ? unit.name : input.name.trim();
     if (!name) throw new Refusal(400, "invalid", "Name the team.", "name");

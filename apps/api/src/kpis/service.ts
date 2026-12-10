@@ -109,7 +109,7 @@ async function figures(db: Database, scope: Scope, month: string, upTo: string, 
           (select count(*) from sales_order o where ${t.order} and o.status in ('pending_approval', 'on_hold', 'exception')
             and ${placed} >= (${today}::date - 90)
             and not exists (select 1 from invoice i where i.order_id = o.id and i.status <> 'cancelled'))::int as waiting,
-          coalesce((select sum((select coalesce(sum(round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end)), 0)
+          coalesce((select sum((select coalesce(sum(round(oi.amount / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end)), 0)
               from order_item oi join medicine m on m.id = oi.medicine_id where oi.order_id = o.id))
             from sales_order o where ${t.order} and o.status in ('pending_approval', 'on_hold', 'exception')
               and ${placed} >= (${today}::date - 90)

@@ -6,6 +6,7 @@
 
 import type { CustomerKind, OrderFinding, PaperKind } from "@2mg/api/types";
 import { count, dayLabel, peso } from "../ui";
+import { lineAmount } from "@2mg/api/price";
 
 /** The papers a buyer is checked by, in a word each: a patient's prescription and ID (and the
  *  senior / PWD ID or the agency's letter when the order's road asks for it), a business's PO when
@@ -108,7 +109,7 @@ export function checksOf(card: {
   // How far below the buyer's list the paid lines come to, said on the price check itself.
   const paid = (card.items ?? []).filter((item) => !item.free);
   const list = paid.reduce((sum, item) => sum + item.qty * item.listPrice, 0);
-  const offered = paid.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
+  const offered = paid.reduce((sum, item) => sum + lineAmount(item.qty, item.unitPrice), 0);
   const off = list > 0 && offered < list ? Math.round((1 - offered / list) * 100) : 0;
   const price = one("price", ["price"], "Price OK", "Every medicine at this buyer's list price");
   if (off > 0) price.label = `Price ${off}% below list`;

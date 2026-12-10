@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import type { BookDoc, BookKind, BookLine, BookLinked, BookRow } from "../types";
+import { lineAmount } from "../orders/price";
 
 const DAY = (column: string) => sql.raw(`to_char(${column}, 'YYYY-MM-DD')`);
 const MANILA_DAY = (column: string) => sql.raw(`to_char((${column} at time zone 'Asia/Manila')::date, 'YYYY-MM-DD')`);
@@ -170,7 +171,7 @@ export async function crmDoc(db: Database, kind: BookKind, id: number, today: st
         sql`select oi.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as name, oi.qty, oi.unit_price::float8 as price
           from order_item oi join medicine m on m.id = oi.medicine_id where oi.order_id = ${orderId} order by oi.id`,
       )
-    ).map((l, n) => line({ medicineId: l.medicineId, medicine: l.name, itemName: l.name, qty: l.qty, rate: l.price / 100, amount: l.qty * l.price }, n + 1));
+    ).map((l, n) => line({ medicineId: l.medicineId, medicine: l.name, itemName: l.name, qty: l.qty, rate: l.price / 100, amount: lineAmount(l.qty, l.price) }, n + 1));
   if (kind === "sales_order") {
     lines = await orderLines(id);
     linkedDocs = await rows<BookLinked>(
@@ -212,7 +213,7 @@ export async function crmDoc(db: Database, kind: BookKind, id: number, today: st
         sql`select l.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as name, l.qty, l.unit_price::float8 as price, l.outcome
           from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = ${id} order by l.id`,
       )
-    ).map((l, n) => line({ medicineId: l.medicineId, medicine: l.name, itemName: l.name, qty: l.qty, rate: l.price / 100, amount: l.qty * l.price, fields: l.outcome ? { Outcome: l.outcome } : {} }, n + 1));
+    ).map((l, n) => line({ medicineId: l.medicineId, medicine: l.name, itemName: l.name, qty: l.qty, rate: l.price / 100, amount: lineAmount(l.qty, l.price), fields: l.outcome ? { Outcome: l.outcome } : {} }, n + 1));
   return {
     ...row,
     kind,

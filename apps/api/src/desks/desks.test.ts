@@ -6,7 +6,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedDemo } from "../seed";
-import type { DeskDuty, DeskReport } from "../types";
+import type { DeskReport } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -49,8 +49,8 @@ beforeAll(async () => {
   }
 });
 
-describe("on duty at Management and Finance", () => {
-  it("shares the waiting orders among the people started, each acting in their own name", async () => {
+describe("one queue at Management and Finance", () => {
+  it("leaves every waiting order to anyone at the desk, each acting in their own name", async () => {
     const customer = (await (
       await post("sarla", "/api/customers", { kind: "hospital", name: "Duty Hospital", city: "Pasay" })
     ).json()) as { id: number };
@@ -66,66 +66,39 @@ describe("on duty at Management and Finance", () => {
       expect(response.status, await response.clone().text()).toBe(200);
       return ((await response.json()) as { id: number }).id;
     };
-
     const idOf = async (name: string) =>
       (await rows<{ id: number }>(db, sql`select id::int as id from person where name = ${name}`))[0]?.id as number;
-    const start = (who: string, person: string, desk: string, on = true) =>
-      idOf(person).then((id) => post(who, `/api/desk/${desk}/people/${id}/start`, { on }));
 
-    // Nobody started: the order waits for anyone, as before.
+    // The desk's "On the desk today" list and its Take orders button are gone (9 Dec 2026).
+    expect((await get("sarla", "/api/desk/management/team")).status).toBe(404);
+    expect((await post("sarla", `/api/desk/management/people/${await idOf("Sarla")}/start`, { on: true })).status).toBe(404);
+
+    // Nobody is given the orders: they wait for anyone at the desk.
     const first = await place();
-    expect((await ownerOf(first))?.manage).toBeNull();
-    expect((await start("ryan", "Sarla", "management")).status).toBe(403);
-
-    // On the common screen Sarla and Kate press Start: the waiting orders are shared between them.
-    expect((await start("sarla", "Sarla", "management")).status).toBe(200);
-    expect((await start("sarla", "Kate", "management")).status).toBe(403); // not for someone else
-    expect((await start("kate", "Kate", "management")).status).toBe(200);
     const second = await place();
-    expect([(await ownerOf(first))?.manage, (await ownerOf(second))?.manage].sort()).toEqual(["Kate", "Sarla"]);
-    const team = (await (await get("sarla", "/api/desk/management/team")).json()) as DeskDuty;
-    expect(team.canStart).toBe(true);
-    expect(team.people.filter((one) => one.startedAt).map((one) => [one.name, one.open])).toEqual([["Kate", 1], ["Sarla", 1]]);
-    expect((await get("ryan", "/api/desk/management/team")).status).toBe(403);
+    expect((await ownerOf(first))?.manage).toBeNull();
+    expect((await ownerOf(second))?.manage).toBeNull();
 
     // Each approves on their own login, in their own name.
-    const kates = (await ownerOf(first))?.manage === "Kate" ? first : second;
-    const sarlas = kates === first ? second : first;
-    expect((await post("kate", await ticked(db, `/api/orders/${kates}/approve`))).status).toBe(200);
-    const [approved] = await rows<{ by: string }>(
+    expect((await post("kate", await ticked(db, `/api/orders/${first}/approve`))).status).toBe(200);
+    expect((await post("sarla", await ticked(db, `/api/orders/${second}/approve`))).status).toBe(200);
+    const approved = await rows<{ id: number; by: string }>(
       db,
-      sql`select p.name as by from sales_order o join person p on p.id = o.approved_by where o.id = ${kates}`,
+      sql`select o.id::int as id, p.name as by from sales_order o join person p on p.id = o.approved_by where o.id in (${first}, ${second}) order by o.id`,
     );
-    expect(approved?.by).toBe("Kate");
+    expect(approved.map((one) => one.by)).toEqual(["Kate", "Sarla"]);
 
-    // Kate stops: what she still had goes to Sarla; a new order goes to Sarla too.
-    const third = await place();
-    if ((await ownerOf(third))?.manage === "Kate") {
-      await start("sarla", "Kate", "management", false);
-      expect((await ownerOf(third))?.manage).toBe("Sarla");
-    } else await start("sarla", "Kate", "management", false);
-    expect((await ownerOf((await place()) as number))?.manage).toBe("Sarla");
+    // At Finance too: nobody's name on it until Fiona takes it.
+    expect((await ownerOf(first))?.finance).toBeNull();
+    expect((await post("ryan", `/api/finance/orders/${first}/take`, {})).status).toBe(403);
+    expect((await post("fiona", `/api/finance/orders/${first}/take`, {})).status).toBe(200);
+    expect((await ownerOf(first))?.finance).toBe("Fiona");
+    expect((await ownerOf(second))?.finance).toBeNull();
 
-    // At Finance: Fiona starts, and the approved order is hers there.
-    expect((await start("fiona", "Fiona", "finance")).status).toBe(200);
-    expect((await ownerOf(kates))?.finance).toBe("Fiona");
-    expect((await post("sarla", await ticked(db, `/api/orders/${sarlas}/approve`))).status).toBe(200);
-    expect((await ownerOf(sarlas))?.finance).toBe("Fiona");
-    const timeline = await rows<{ message: string }>(db, sql`select message from order_event where order_id = ${kates} order by at, id`);
-    expect(timeline.map((one) => one.message)).toEqual(expect.arrayContaining(["Given to Fiona (Finance)."]));
-    expect((await post("ryan", `/api/finance/orders/${kates}/take`, {})).status).toBe(403);
-
-    // Each person's figures for today: given, done in their name, open now.
+    // Each person's figures: done in their name.
     const report = (await (await get("sarla", "/api/desk/management/report")).json()) as DeskReport;
-    const kate = report.people.find((one) => one.name === "Kate");
-    const sarla = report.people.find((one) => one.name === "Sarla");
-    expect(kate).toMatchObject({ done: 1, given: expect.any(Number) });
-    expect((kate?.given ?? 0) + (sarla?.given ?? 0)).toBeGreaterThanOrEqual(3);
-    expect(sarla?.done).toBe(1);
-    expect(kate?.open).toBe(0);
-    expect(typeof kate?.hours).toBe("number");
+    expect(report.people.find((one) => one.name === "Kate")).toMatchObject({ done: 1, open: 0 });
+    expect(report.people.find((one) => one.name === "Sarla")?.done).toBe(1);
     expect((await get("ryan", "/api/desk/management/report")).status).toBe(403);
-    const finance = (await (await get("fiona", "/api/desk/finance/report")).json()) as DeskReport;
-    expect(finance.people.find((one) => one.name === "Fiona")?.given).toBeGreaterThanOrEqual(2);
   });
 });

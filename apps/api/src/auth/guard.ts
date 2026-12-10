@@ -1,5 +1,5 @@
 // Guessing a password. A try is counted in the database before it is checked, so tries sent at the
-// same moment can't slip past the lock: five, then 15 minutes.
+// same moment can't slip past the lock: as many as the security policy says (first five), then a lock.
 //
 // Login IDs are easy to know, so others' wrong tries mustn't shut a person out: a browser they have
 // signed in on before carries a "known device" cookie and has five tries of its own. The cookie is
@@ -11,10 +11,9 @@ import { type Database, rows } from "../db/index";
 import { person } from "../db/schema";
 import { Refusal } from "../http";
 import { passwordMatches } from "./password";
+import { securityPolicy } from "../security/rules";
 
-const MAX_TRIES = 5;
-const LOCK_MINUTES = 15;
-const LOCK_MS = LOCK_MINUTES * 60 * 1000;
+// How many tries and how long a lock: the company's security policy (PLAN 45), first 5 and 15 minutes.
 
 type Account = { id: number; passwordHash: string };
 
@@ -47,6 +46,10 @@ export function passwordGuard(db: Database) {
   const devices = new Map<string, { tries: number; until: number }>();
 
   return async (who: Account, password: string, mark: string | undefined): Promise<boolean> => {
+    const policy = await securityPolicy(db);
+    const MAX_TRIES = policy.maxTries;
+    const LOCK_MINUTES = policy.lockMinutes;
+    const LOCK_MS = LOCK_MINUTES * 60 * 1000;
     const device = deviceOf(who, mark);
     if (device) {
       // No await between reading and writing: tries sent together are each counted.

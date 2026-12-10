@@ -23,7 +23,7 @@ import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
 import { hashPassword, passwordProblem } from "./auth/password";
-import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./auth/workspaces";
+import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
 import type { Role } from "./people/roles";
 import {
   BACK_COOKIE,
@@ -42,7 +42,7 @@ import {
 import { checkRoutes } from "./checks/routes";
 import { customerRoutes } from "./customers/routes";
 import { countQueries, type Database, rows, uncounted } from "./db/index";
-import { person } from "./db/schema";
+import { person, session } from "./db/schema";
 import { dispatchRoutes } from "./dispatch/routes";
 import { fieldRoutes } from "./field/routes";
 import { financeRoutes } from "./finance/routes";
@@ -84,10 +84,13 @@ import { regulatoryRoutes } from "./regulatory/routes";
 import { bookRoutes } from "./books/routes";
 import { birRoutes } from "./bir/routes";
 import { ocrRoutes } from "./ocr/routes";
+import { appSettingsRoutes } from "./app-settings/routes";
+import { securityRoutes } from "./security/routes";
+import { appAccessRoutes } from "./auth/app-access-routes";
+import { opensApp } from "./auth/app-access";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
-import { inBiddingTeam } from "./tenders/service";
 import { rxRoutes } from "./rx/routes";
 import { placeRoutes } from "./places/routes";
 import { scoreRoutes } from "./scores/routes";
@@ -95,9 +98,10 @@ import { kpiRoutes } from "./kpis/routes";
 import { sellerRoutes } from "./sellers/routes";
 import { targetRoutes } from "./targets/routes";
 import { teamRoutes } from "./team/routes";
-import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, deskTeam, shareOut, shareOutAll, startPerson, takeFinanceOrder } from "./desks/service";
+import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, takeFinanceOrder } from "./desks/service";
 import { portalDepartment } from "./portal/service";
 import type { ApiError, Me } from "./types";
+import { securityPolicy } from "./security/rules";
 
 export type AppOptions = {
   /** The web app's address: allowed to call with the cookie; https makes the cookie Secure. */
@@ -217,23 +221,6 @@ export function createApp(db: Database, options: AppOptions) {
     await keepAreaNames(db).catch((error) => console.error("[area names]", error));
     await next();
   });
-  app.use("/api/*", async (c, next) => {
-    await next();
-    const me = c.get("me");
-    if (me && c.req.method === "POST" && c.res.status < 300)
-      await shareOutAll(db, me).catch((error) => console.error("[desk]", error));
-  });
-  app.get("/api/desk/:desk/team", signedIn, async (c) => {
-    const desk = deskParam(c.req.param("desk"));
-    const team = await deskTeam(db, c.get("me"), desk);
-    // Opening the screen shares out anything still waiting for a name; not when someone is only
-    // looking as this person (read only: nothing given out, nothing written in their name).
-    if (team.unassigned && !c.get("me").viewedBy) {
-      await shareOut(db, c.get("me"), desk);
-      return c.json(await deskTeam(db, c.get("me"), desk));
-    }
-    return c.json(team);
-  });
   app.get("/api/desk/:desk/report", signedIn, async (c) =>
     c.json(
       await deskReport(db, c.get("me"), deskParam(c.req.param("desk")), {
@@ -250,16 +237,6 @@ export function createApp(db: Database, options: AppOptions) {
       }),
     ),
   );
-  app.post("/api/desk/:desk/people/:id/start", signedIn, async (c) => {
-    const input = await readBody(c, z.object({ on: z.boolean() }));
-    const desk = deskParam(c.req.param("desk"));
-    // A person starts themselves, on their own login (the Admin may start anyone); anyone at the
-    // desk may stop someone.
-    if (input.on && c.get("me").id !== idParam(c))
-      throw new Refusal(403, "not_allowed", "Each person starts themselves, on their own login.");
-    await startPerson(db, c.get("me"), desk, idParam(c), input.on);
-    return c.json(await deskTeam(db, c.get("me"), desk));
-  });
   app.post("/api/finance/orders/:id/take", signedIn, async (c) => {
     const input = await readBody(c, z.object({ release: z.boolean().default(false) }));
     await takeFinanceOrder(db, c.get("me"), idParam(c), input.release);
@@ -284,9 +261,6 @@ export function createApp(db: Database, options: AppOptions) {
     c.json(await portalDepartment(db, c.req.param("key"))),
   );
 
-  /** A department only one team of its roles opens (Bidding: the Government Bidding team). */
-  const teamLetsIn = async (key: WorkspaceKey, personId: number) =>
-    workspaceByKey(key)?.team !== "bidding" || inBiddingTeam(db, personId);
 
   /** This browser is one of theirs from now on (auth/guard.ts). */
   const rememberDevice = (c: Context<Env>, who: { id: number; passwordHash: string }) =>
@@ -398,14 +372,15 @@ export function createApp(db: Database, options: AppOptions) {
       if (held && !held.viewedBy && held.personId !== found.id && room) kept.push(one);
       else await endKept(one);
     }
-    const until = DAY_SESSION_ROLES.includes(role) ? endOfWorkingDay() : undefined;
-    const token = await startSession(db, found.id, undefined, workspace ?? ownWorkspace(role)?.key ?? null, until);
+    const policy = await securityPolicy(db);
+    const until = policy.dayEndRoles.includes(role) ? endOfWorkingDay() : undefined;
+    const token = await startSession(db, found.id, undefined, workspace ?? ownWorkspace(role)?.key ?? null, until ?? new Date(Date.now() + policy.sessionDays * 24 * 60 * 60 * 1000));
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
       secure,
       sameSite: "Lax",
       path: "/",
-      ...(until ? { expires: until } : { maxAge: SESSION_DAYS * 24 * 60 * 60 }),
+      ...(until ? { expires: until } : { maxAge: policy.sessionDays * 24 * 60 * 60 }),
     });
     // An earlier "look as" of whoever used this browser before isn't this person's.
     deleteCookie(c, BACK_COOKIE, { path: "/" });
@@ -456,14 +431,14 @@ export function createApp(db: Database, options: AppOptions) {
       // Another account added beside the one in use (the avatar menu's Add another account) opens in
       // its own department, whichever page it was typed on: the CEO adding an HR login on the CEO's
       // page was refused as "no access to CEO" (1 Dec).
-      const opens = async (key: WorkspaceKey) => workspaceAllows(key, role) && (await teamLetsIn(key, found.id));
+      // Their own department (Bidding: its team), or an app the Admin gave them on top (PLAN 45).
+      const opens = (key: WorkspaceKey) => opensApp(db, key, found.id, role);
       const workspace = input.add && input.workspace && !(await opens(input.workspace)) ? own?.key : input.workspace;
       if (workspace && !(await opens(workspace)))
         throw new Refusal(
           403,
           "wrong_department",
-          `This login has no access to ${workspaceByKey(workspace)?.label ?? "this department"}.${own ? ` Sign in on the ${own.label} page.` : ""}`,
-          "email",
+          `You can't sign in to ${workspaceByKey(workspace)?.label ?? "this app"}: this login has no access to it.`,
         );
       // Two-step sign-in: the password was right; the session waits for the code.
       if (await twoStepOn(db, found.id)) {
@@ -565,7 +540,7 @@ export function createApp(db: Database, options: AppOptions) {
     if (
       !found ||
       found.passwordHash !== waiting.passwordHash ||
-      (workspace && !(workspaceAllows(workspace, found.role as Role) && (await teamLetsIn(workspace, found.id))))
+      (workspace && !(await opensApp(db, workspace, found.id, found.role as Role)))
     )
       throw new Refusal(401, "sign_in_again", "Your account changed meanwhile. Sign in again.");
     return letIn(c, found, workspace, input.add ?? false);
@@ -682,7 +657,31 @@ export function createApp(db: Database, options: AppOptions) {
     return c.json({ me: chosen.who });
   });
 
-  app.get("/api/me", signedIn, (c) => c.json({ me: c.get("me") }));
+  // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
+  app.get("/api/me", signedIn, async (c) => {
+    const me = c.get("me");
+    return c.json({ me });
+  });
+
+  // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a
+  // role given on top, it works in that role (auth/sessions.ts). Back in their own: their seat's.
+  app.post("/api/auth/workspace", signedIn, async (c) => {
+    const me = c.get("me");
+    const { workspace } = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS) }));
+    if (!me.sessionId) throw new Refusal(400, "invalid", "This sign-in can't change app.");
+    if (!(await opensApp(db, workspace, me.id, me.seatRole ?? me.role)))
+      throw new Refusal(403, "wrong_department", `You have no access to ${workspaceByKey(workspace)?.label ?? "that app"}.`);
+    await db.update(session).set({ workspace }).where(eq(session.id, me.sessionId));
+    await logActivity(db, {
+      kind: "sign_in",
+      what: `Opened ${workspaceByKey(workspace)?.label ?? workspace}`,
+      doerId: me.viewedBy?.id ?? me.id,
+      throughId: me.viewedBy ? me.id : null,
+      sessionId: me.sessionId,
+      ...whereFrom(c),
+    });
+    return c.json({ ok: true });
+  });
 
   // The CEO and the Admin look at the CRM as someone sees it: a read-only session of theirs, for
   // two hours at most; their own session waits in a second cookie for "Back".
@@ -839,7 +838,7 @@ export function createApp(db: Database, options: AppOptions) {
     if (!row) throw new Refusal(401, "signed_out", "Sign in first.");
     if (!(await passwordRight(row, input.current, getCookie(c, deviceCookie(row.id)))))
       throw new Refusal(400, "invalid", "That isn't your current password.", "current");
-    const problem = passwordProblem(input.next);
+    const problem = passwordProblem(input.next, await securityPolicy(db));
     if (problem) throw new Refusal(400, "invalid", problem, "next");
     if (input.next === input.current)
       throw new Refusal(
@@ -911,6 +910,9 @@ export function createApp(db: Database, options: AppOptions) {
   regulatoryRoutes(app, db, signedIn);
   birRoutes(app, db, signedIn);
   ocrRoutes(app, db, signedIn);
+  appSettingsRoutes(app, db, signedIn);
+  securityRoutes(app, db, signedIn);
+  appAccessRoutes(app, db, signedIn);
   bookRoutes(app, db, signedIn);
   decisionRoutes(app, db, signedIn);
   sampleRoutes(app, db, signedIn);

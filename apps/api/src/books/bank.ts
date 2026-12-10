@@ -414,7 +414,7 @@ export async function applyBankRules(
 
   const opts = await rows<{ field: string; value: string }>(
     db,
-    sql`select field, value from book_option where active and field in ('Cost Centre', 'Type', 'Department') order by field, sort, value`,
+    sql`select list as field, value from app_option where app = 'books' and active and list in ('Cost Centre', 'Type', 'Department') order by list, sort, value`,
   );
   const firstOpt = (field: string) => opts.find((o) => o.field === field)?.value ?? "";
   const costCentre = defaults.costCentre?.trim() || firstOpt("Cost Centre");

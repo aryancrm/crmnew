@@ -18,6 +18,7 @@ import { Notice } from "../notice";
 import { Button, count, Problem, peso, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { changesBetween } from "./versions";
+import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
 
 type Line = {
   key: number;
@@ -46,10 +47,8 @@ export const PRICE_OF: Record<string, BuyerType> = {
   government: "bidding",
 };
 
-const typed = (text: string) => {
-  const clean = text.replace(/[₱,\s]/g, "");
-  return /^\d+(\.\d{0,2})?$/.test(clean) ? Math.round(Number(clean) * 100) : Number.NaN;
-};
+// A price keeps up to 6 decimals (orders/price.ts, 8 Dec: as the old hub, 240 × 158.33333 = 38,000.00).
+const typed = typedPrice;
 const FIELD =
   "h-9 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none";
 
@@ -76,7 +75,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
       sku: item.sku,
       priceKind: item.priceKind,
       qty: String(item.qty),
-      price: (item.unitPrice / 100).toFixed(2),
+      price: priceText(item.unitPrice),
       listPrice: item.listPrice,
       free: item.free,
       reason: item.relief ? "" : (item.reason ?? ""),
@@ -121,7 +120,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
         sku: row.code,
         priceKind: row.prices[at] !== undefined ? at : "hospital",
         qty: "1",
-        price: (price / 100).toFixed(2),
+        price: priceText(price),
         listPrice: price,
         free: false,
         reason: "",
@@ -135,7 +134,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
   function priceKindOf(line: Line, at: string) {
     const price = rowOf(line.medicineId)?.prices[at as BuyerType];
     if (price === undefined) return;
-    change(line.key, { priceKind: at, listPrice: price, price: (price / 100).toFixed(2) });
+    change(line.key, { priceKind: at, listPrice: price, price: priceText(price) });
   }
   /** The same medicine given free: its quantity set, at ₱0, with a remark. */
   function addFree(line: Line) {
@@ -156,7 +155,7 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
 
   const total = lines.reduce((sum, line) => {
     const price = line.free ? 0 : typed(line.price);
-    return sum + (Number(line.qty) || 0) * (Number.isFinite(price) ? price : 0);
+    return sum + lineAmount(Number(line.qty) || 0, Number.isFinite(price) ? price : 0);
   }, 0);
 
   const before: OrderVersionLine[] = data.items.map((item) => ({
@@ -380,8 +379,11 @@ export function LinesEditor({ data, onDone }: { data: OrderDetail; onDone: () =>
                       inputMode="decimal"
                       disabled={line.free || line.relief}
                       value={line.free ? "0.00" : line.price}
-                      onChange={(event) => change(line.key, { price: event.target.value })}
-                      className={`${FIELD} w-24 text-right disabled:bg-slate-50`}
+                      onChange={(event) => {
+                        // Up to 6 decimals, as the old hub's price box (discounts stay at 2).
+                        if (/^[\d,]*\.?\d{0,6}$/.test(event.target.value.replace(/[₱\s]/g, ""))) change(line.key, { price: event.target.value });
+                      }}
+                      className={`${FIELD} w-28 text-right disabled:bg-slate-50`}
                     />
                   </td>
                   <td

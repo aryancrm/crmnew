@@ -123,8 +123,8 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         sql`select i.medicine_id::int as id, md.name, md.strength, md.unit,
           count(distinct o.id)::int as times, sum(i.qty)::int as qty,
           sum(i.qty) filter (where i.free)::int as "freeQty",
-          sum(i.qty::bigint * i.unit_price)::float8 as amount, ${iso("max(o.created_at)")} as "lastAt",
-          (array_agg(i.unit_price order by o.created_at desc) filter (where not i.free))[1]::int as "lastPrice"
+          sum(i.amount)::float8 as amount, ${iso("max(o.created_at)")} as "lastAt",
+          (array_agg(i.unit_price order by o.created_at desc) filter (where not i.free))[1]::float8 as "lastPrice"
         from order_item i
         join sales_order o on o.id = i.order_id
         join medicine md on md.id = i.medicine_id

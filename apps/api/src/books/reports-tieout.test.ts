@@ -81,8 +81,8 @@ beforeAll(async () => {
       on conflict do nothing`,
   );
   await db.execute(
-    sql`insert into book_option (field, value) values
-      ('Cost Centre', '2MG0001'), ('Type', 'Utilities'), ('Department', 'Operations'), ('Company', '2MG')
+    sql`insert into app_option (app, list, value) values
+      ('books', 'Cost Centre', '2MG0001'), ('books', 'Type', 'Utilities'), ('books', 'Department', 'Operations'), ('books', 'Company', '2MG')
       on conflict do nothing`,
   );
 });

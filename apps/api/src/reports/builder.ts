@@ -26,7 +26,7 @@ const TOP_ROLES: Role[] = ["ceo", "admin"];
 const STOCK_ROLES: Role[] = [...BUILDER_ROLES, "inventory", "dispatch"];
 /** People and their days: HR's, read by the CEO and the Admin. */
 const HR_ROLES: Role[] = ["ceo", "admin", "hr"];
-/** The desks that open their own app's reports (PLAN 43): only the sources about their own work. */
+/** The desks that open their own app's reports (PLAN 46): only the sources about their own work. */
 const DESK_ROLES: Role[] = ["inventory", "dispatch", "hr"];
 /** Who opens reports at all: the report maker's desks, and each desk for its own work. */
 export const REPORT_ROLES: Role[] = [...BUILDER_ROLES, ...DESK_ROLES];
@@ -205,8 +205,8 @@ const SOURCES: Source[] = [
       { key: "category", label: "Category", kind: "choice", expr: "coalesce(nullif(m.category, ''), '—')", group: "Medicine" },
       { key: "manufacturer", label: "Maker", kind: "text", expr: "coalesce(m.manufacturer, '')", group: "Medicine" },
       { key: "qty", label: "Pieces", kind: "number", expr: "oi.qty::bigint", sum: true, group: "Line" },
-      { key: "amount", label: "Amount (with VAT)", kind: "money", expr: "(oi.qty::bigint * oi.unit_price)", sum: true, group: "Line" },
-      { key: "unitPrice", label: "Price a piece", kind: "money", expr: "oi.unit_price::bigint", group: "Line" },
+      { key: "amount", label: "Amount (with VAT)", kind: "money", expr: "oi.amount", sum: true, group: "Line" },
+      { key: "unitPrice", label: "Price a piece", kind: "money", expr: "oi.unit_price::float8", group: "Line" },
       { key: "listPrice", label: "List price a piece", kind: "money", expr: "oi.list_price::bigint", group: "Line" },
       { key: "priceKind", label: "Price list", kind: "choice", expr: "coalesce(nullif(oi.price_kind, ''), '—')", group: "Line" },
       { key: "free", label: "Free piece", kind: "yesno", expr: "coalesce(oi.free, false)", group: "Line" },
@@ -455,7 +455,7 @@ const SOURCES: Source[] = [
   },
   // ---- Each app's own work (Aryan, 9 Dec 2026: "every app, HR, Inventory…, its own reports beside
   // it; and for the CEO: type a medicine or a person, tick what I want: who sold it, to whom, its
-  // expiry"). PLAN 43.
+  // expiry"). PLAN 46.
   {
     key: "soldBatches",
     label: "Medicines sold, by batch & expiry",
@@ -911,7 +911,7 @@ export async function reportChoices(db: Database, me: Me, asked: { source?: stri
 
 // ---------------------------------------------------------------- look it up
 
-/** Look it up (PLAN 43, Aryan, 9 Dec: "I type a medicine's name, or a person's"): what was typed,
+/** Look it up (PLAN 46, Aryan, 9 Dec: "I type a medicine's name, or a person's"): what was typed,
  *  found among the medicines, batches, customers, people and suppliers this desk may report on.
  *  Each comes with its own number, so the report reads that record and never a look-alike name. */
 export async function reportFind(db: Database, me: Me, typed: string | undefined): Promise<ReportFindHit[]> {

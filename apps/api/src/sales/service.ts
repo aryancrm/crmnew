@@ -868,7 +868,7 @@ export async function channelSalesDetail(
     rows<ChannelSalesDetail["medicines"][number]>(
       db,
       sql`select min(mid)::int as id, name, sum(qty)::int as qty, sum(value)::float8 as value from (
-          select m.id as mid, medicine_label(m.name, m.strength) as name, oi.qty, oi.qty * oi.unit_price as value
+          select m.id as mid, medicine_label(m.name, m.strength) as name, oi.qty, oi.amount as value
           from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine m on m.id = oi.medicine_id
           where o.channel_id = ${channel.id} and ${sold}
           union all

@@ -18,7 +18,7 @@ const CHECKS: Check[] = [
     key: "order_total",
     label: "Every order's total is its lines plus its delivery fee",
     query: sql`select o.code || ': total ' || o.total || ', lines ' || coalesce(s.lines, 0) + o.delivery_fee as problem
-      from sales_order o left join (select order_id, sum(qty * unit_price) as lines from order_item group by order_id) s on s.order_id = o.id
+      from sales_order o left join (select order_id, sum(amount) as lines from order_item group by order_id) s on s.order_id = o.id
       where o.total <> coalesce(s.lines, 0) + o.delivery_fee`,
   },
   {
@@ -98,7 +98,7 @@ const CHECKS: Check[] = [
     key: "returns_credit",
     label: "Every return credited exactly what came back",
     query: sql`select r.code || ': credited ' || r.credit || ', came back ' || coalesce(l.sum, 0) as problem
-      from sales_return r left join (select return_id, sum(qty * unit_price) as sum from sales_return_line where outcome <> 'missing' group by 1) l on l.return_id = r.id
+      from sales_return r left join (select return_id, sum(amount) as sum from sales_return_line where outcome <> 'missing' group by 1) l on l.return_id = r.id
       where r.status = 'received' and r.credit <> coalesce(l.sum, 0)`,
   },
   {

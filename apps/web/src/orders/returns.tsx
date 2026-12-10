@@ -18,6 +18,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { Button, count, Dialog, Field, INPUT, Problem, peso, timeLabel, useAction } from "../ui";
 import { EmptyState } from "../no-results";
+import { lineAmount } from "@2mg/api/price";
 
 export const REASONS: { value: ReturnReason; label: string }[] = [
   { value: "expired", label: "Expired" },
@@ -119,7 +120,7 @@ export function ReturnCard({ row, showOrder = false }: { row: ReturnRow; showOrd
                     ? "Not received"
                     : line.outcome === "kept"
                       ? "The customer keeps it"
-                      : peso(line.qty * line.unitPrice)}
+                      : peso(lineAmount(line.qty, line.unitPrice))}
             </span>
           </li>
         ))}
@@ -313,10 +314,10 @@ function ReceiveDialog({ row, onClose }: { row: ReturnRow; onClose: () => void }
     (sum, line) =>
       sum +
       (parts[line.id]
-        ? (counted(line.id, "restocked") + counted(line.id, "damaged")) * line.unitPrice
+        ? lineAmount(counted(line.id, "restocked") + counted(line.id, "damaged"), line.unitPrice)
         : outcomes[line.id] === "missing"
           ? 0
-          : line.qty * line.unitPrice),
+          : lineAmount(line.qty, line.unitPrice)),
     0,
   );
   const wrong = row.lines.some((line) => parts[line.id] && sumOf(line.id) !== line.qty);
@@ -489,7 +490,7 @@ export function ReturnsNotice({ orderId, onOpen }: { orderId: number; onOpen: ()
             {row.goods === "coming_back" ? "Return" : "Refund"} {row.code}
           </b>
           <span>{row.statusLabel}</span>
-          <span className="tabular-nums">· {peso(row.credit || row.lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0))}</span>
+          <span className="tabular-nums">· {peso(row.credit || row.lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0))}</span>
           <span className="ml-auto text-xs font-semibold text-amber-900">See it</span>
         </button>
       ))}

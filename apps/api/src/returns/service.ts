@@ -31,6 +31,7 @@ import type {
   ReturnRow,
   Vat,
 } from "../types";
+import { lineAmount } from "../orders/price";
 
 export const RETURN_REASON_LABEL: Record<ReturnReason, string> = {
   expired: "Expired",
@@ -80,7 +81,7 @@ export async function returnable(db: Runner, orderId: number) {
   }>(
     db,
     sql`select i.id::int as "orderItemId", i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine,
-        i.qty::int as qty, i.unit_price::int as "unitPrice", i.free,
+        i.qty::int as qty, i.unit_price::float8 as "unitPrice", i.free,
         (i.qty - coalesce((select sum(l.qty) from sales_return_line l join sales_return r on r.id = l.return_id
           where l.order_item_id = i.id
             and (r.status in ('requested', 'approved') or (r.status in ('checked', 'received') and l.outcome <> 'missing')
@@ -261,14 +262,14 @@ async function applyCredit(
 ): Promise<number> {
   const lines = await rows<{ qty: number; unitPrice: number; vat: Vat }>(
     tx,
-    sql`select l.qty::int as qty, l.unit_price::int as "unitPrice",
+    sql`select l.qty::int as qty, l.unit_price::float8 as "unitPrice",
         -- A senior's or PWD's line was sold VAT-exempt: its credit is too.
         coalesce((select oi.vat_then from order_item oi where oi.id = l.order_item_id),
           case when (select oi.relief from order_item oi where oi.id = l.order_item_id) then 'exempt' else m.vat end) as vat
       from sales_return_line l join medicine m on m.id = l.medicine_id
       where l.return_id = ${found.id} and l.outcome <> 'missing'`,
   );
-  const credit = lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0);
+  const credit = lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0);
   const [invoice] = await rows<{ id: number; total: number; paid: number; refunded: number }>(
     tx,
     sql`select id::int as id, total::int as total, paid::int as paid, refunded::int as refunded
@@ -277,7 +278,7 @@ async function applyCredit(
   let refundNote = "";
   if (invoice && credit > 0) {
     const amount = Math.min(credit, invoice.total);
-    const split = vatSplit(lines.map((line) => ({ amount: line.qty * line.unitPrice, vat: line.vat })));
+    const split = vatSplit(lines.map((line) => ({ amount: lineAmount(line.qty, line.unitPrice), vat: line.vat })));
     await tx.execute(
       sql`update invoice set total = total - ${amount}, credited = credited + ${amount},
           vatable = greatest(0, vatable - ${split.vatable}), vat = greatest(0, vat - ${split.vat}),
@@ -447,7 +448,7 @@ export async function receiveReturn(
     }>(
       tx,
       sql`select l.id::int as id, l.order_item_id::int as "orderItemId", l.medicine_id::int as "medicineId",
-          medicine_label(m.name, m.strength) as medicine, l.qty::int as qty, l.unit_price::int as "unitPrice"
+          medicine_label(m.name, m.strength) as medicine, l.qty::int as qty, l.unit_price::float8 as "unitPrice"
         from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = ${id} order by l.id`,
     );
     // A line may come back in parts (some good, some crushed, some never sent): each part is a
@@ -544,7 +545,7 @@ export async function receiveReturn(
         );
         batchId = pick?.batchId ?? null;
       }
-      if (outcome !== "missing") credit += line.qty * line.unitPrice;
+      if (outcome !== "missing") credit += lineAmount(line.qty, line.unitPrice);
       said.push(
         `${line.medicine} × ${line.qty} ${outcome === "restocked" ? "back on the shelf" : outcome === "damaged" ? "damaged, written off" : "not received"}`,
       );
@@ -621,7 +622,7 @@ const returnColumns = sql`r.id::int as id, r.code, r.order_id::int as "orderId",
   ${iso("r.requested_at")} as "requestedAt", decider.name as "decidedBy", r.decided_note as "decidedNote",
   ${iso("r.decided_at")} as "decidedAt", receiver.name as "receivedBy", ${iso("r.received_at")} as "receivedAt", crediter.name as "creditedBy", ${iso("r.credited_at")} as "creditedAt", r.credit::int as credit,
   coalesce((select json_agg(json_build_object('id', l.id, 'medicine', medicine_label(m.name, m.strength), 'qty', l.qty,
-    'unitPrice', l.unit_price, 'outcome', l.outcome) order by l.id)
+    'unitPrice', l.unit_price::float8, 'outcome', l.outcome) order by l.id)
     from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = r.id), '[]'::json) as lines`;
 const returnFrom = sql`from sales_return r join sales_order o on o.id = r.order_id join customer c on c.id = o.customer_id
   join person rep on rep.id = o.medrep_id join person asker on asker.id = r.requested_by
