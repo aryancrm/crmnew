@@ -3658,6 +3658,51 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 **Where.** `apps/api/src/reports/builder.ts` (the new sources, `reportFind`, four groupings), `access/catalogue.ts`
 (nine new permissions), `apps/web/src/company/look-up.tsx`, `app-reports.tsx`, `report-list.ts`, `menus.ts`.
 
+## 47. Sales Hub and CRM in place of the three seller doors (10 Dec 2026, plan only)
+
+The team's proposal, 10 Dec: "merge the MedReps, Team Lead and Heads into one, something like an Ordering Hub, then
+a CRM beside it: two apps added, three removed; first we sell and manage customers, then heads and team leads see
+their teams with role-based access in the app they open." Decided by the developer the same day. **Plan only: nothing
+is built yet.**
+
+**Today.** Sellers sign in at three doors (`apps/api/src/auth/workspaces.ts`: `sales` MedReps, `leads` Team leads,
+`heads` Heads). Behind them are the same screens with about a dozen hand-made menus by role and channel
+(`apps/web/src/menus.ts`, `ownDesk`). The server already decides on every call who sees what (own, team, channel), so
+the door only changes the menu. The CEO and the Admin already see the system as apps (`appsFor`).
+
+**Decided.**
+- **Two apps replace the three doors: Sales Hub and CRM.** Everyone who sells (MedReps, team leads, heads) opens the
+  same two apps; what they see inside follows their role and the server's own scope rules, which do not change.
+  - **Sales Hub:** create order, my orders, quotations, refills, my numbers, "My patients with PAP" (read only), the
+    order form's "Hand to PAP". **Every order lives here**, whichever app it starts from.
+  - **CRM:** customers, doctors, hospitals, visits, the territory map, leads and enquiries, calls.
+- **Team views (as Odoo, Zoho One and SAP do it):** a **My team** menu inside each app, shown only to team leads and
+  heads. Sales Hub: the team's orders, sales vs target, targets, team scores. CRM: the team's visits, coverage, the
+  map, the team's customers, the field report. The **employee portal stays personal** (my leave, payslips,
+  documents); the one team piece there is a lead's **approval of the team's leave and attendance**. The **Reports
+  app stays for the CEO and Management**: company-wide figures across apps.
+- **Bidding stays its own app.** A won tender that becomes a sale hands its order to Sales Hub; Bidding keeps a link.
+- **The Online desk stays its own app.** Its orders show in Sales Hub.
+- **PAP keeps its own app** (option A of three; B was PAP inside Sales Hub, C inside CRM): cases, guarantee letters,
+  PAP reports. When a case reaches the order step, the order is made in Sales Hub. Same pattern as Bidding and Online:
+  a special desk with its own app that hands its orders to Sales Hub.
+
+**Steps (when the build is approved).**
+1. Map every page of the three seller menus, every channel: Sales Hub, CRM, PAP, Portal or Reports; Own, Team or
+   Channel. A sheet to sign off, like the access matrix.
+2. Server: Sales Hub and CRM on the sign-in list for `medrep`, `team_lead`, `manager`; the old door keys kept working
+   for a while; who sees what unchanged.
+3. Sales Hub's menu, with My team; Bidding's, Online's and PAP's orders landing there.
+4. CRM's menu, with My team.
+5. PAP as its own app for PAP people; the portal's team leave and attendance approvals for leads.
+6. The doors: three tiles off the front page, two on, old links sent to the new apps.
+7. Checks: `menus.test.ts`, the 130-person test (`src/checks/scale.test.ts`), a walk of every role and channel.
+8. Later, with 45: the Admin assigns apps to roles in the Admin panel, so another company sets this up itself.
+
+**Risks.** The channel menus (MT, B2B, TeleSales RX and HOSP, Bidding, RX, HOSP) each have their own items: step 1 is
+there so none is lost. Office MedReps (the Online channel) and PAP people need their landing app named in step 1.
+People used to their own door need a short note on the day of the switch.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5631,3 +5676,4 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 - 10 Dec (400), the user: "complete the apps" (the top bar's apps menu showed only the Employee portal and MedReps), choosing "All apps, open the sign-in": the apps menu lists the person's own apps first, then every other app; one they don't have opens that app's sign-in (`/login/<key>?switch=1`, "You're signed in as …" with Cancel), which lets in only a login with access to it, else the alert; the one signed in stays until then.
 - 9 Dec (401), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (46): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
 - 9 Dec (402), Aryan: "do more improvisation and deploy from chrome". Look it up finds a doctor (by PRC no.) and a town; "Ask in one press" ready questions for each kind picked; the date line and one-row wording (46).
+- 10 Dec (407), the team's proposal, decided by the developer: **Sales Hub and CRM replace the MedReps, Team leads and Heads doors**; My team inside each app for leads and heads, team leave approvals in the portal, the Reports app for the top; Bidding, the Online desk and PAP keep their own apps and hand their orders to Sales Hub. Plan only (47).
