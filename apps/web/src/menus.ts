@@ -2319,9 +2319,15 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const roleApps = me.roleApps ?? [];
   const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
+  // Government Bidding's Sales Admin works in Bidding alone (the bidding team, 10 Dec 2026): her
+  // seat's own app (MedReps, since she left the Management desk) isn't hers to work in.
+  const biddingOnly = /sales admin/i.test(me.title ?? "") && given.includes("bidding");
   return [
-    // Their own desk; from an app worked in another role, it takes them back to their seat's.
-    { key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    // Their own desk; from an app worked in another role, or signed in at another app (Bidding),
+    // it takes them back to their seat's.
+    ...(biddingOnly
+      ? []
+      : [{ key: own.key, to: me.seatRole || here !== own.key ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }]),
     ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
@@ -2329,7 +2335,12 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
       const one = tile(key);
       if (!one) return [];
       if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
-      if (key === "bidding") return [{ key, to: "/bidding", label: one.label, icon: logoIcon(key), about: one.about }];
+      // Bidding (its team's, or given): this sign-in moves into the Bidding app, on its first page
+      // (Aljean's Bid Match, the others' Bidding Home).
+      if (key === "bidding") {
+        const start = isBiddingSalesAdmin(me) ? "/tenders/finder" : "/bidding";
+        return [{ key, to: here === "bidding" ? start : `/open/bidding?to=${encodeURIComponent(start)}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      }
       const app = GIVEN_DOORS[key]?.(me);
       const to = app?.groups[0]?.items[0]?.to;
       return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: one.about }] : [];

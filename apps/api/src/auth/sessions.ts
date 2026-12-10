@@ -11,7 +11,13 @@ import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 import { securityPolicy } from "../security/rules";
-import { appsFrom, workspaceByKey } from "./workspaces";
+import { onBiddingTeam } from "../tenders/service";
+import { appsFrom, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
+
+/** The Government Bidding team has Bidding on top of their own app, as if given (the sign-in lets
+ *  them in by the same team rule, auth/app-access.ts opensApp). */
+const withBidding = (given: { apps: WorkspaceKey[]; roleApps: WorkspaceKey[] }, team: boolean) =>
+  team && !given.apps.includes("bidding") ? { ...given, apps: [...given.apps, "bidding" as WorkspaceKey] } : given;
 
 export const SESSION_COOKIE = "sid";
 /** Holds the CEO's (or Admin's) own session while they look as someone else. */
@@ -152,6 +158,9 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
           where g.ended_at is null and (g.role = ${person.role} or g.person_id = ${person.id}
             or g.group_id in (select m.group_id from authz.group_member m join authz.group a on a.id = m.group_id
               where m.person_id = ${person.id} and a.retired_at is null)))`,
+      // On the Government Bidding team (tenders/service.ts onBiddingTeam): Bidding is theirs too,
+      // on their portal and in the apps menu, without being given (the bidding team, 10 Dec 2026).
+      onBidding: sql<boolean>`${onBiddingTeam(sql`${person.id}`)}`,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
       twoStep: sql<boolean>`exists (select 1 from person_two_step ts where ts.person_id = ${person.id} and ts.on_at is not null)`,
       // Their sign-in email has no mailbox yet and they have added no other email (migration 0206).
@@ -224,7 +233,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     // Their seat's own role, when this session works in another given on top.
     seatRole: role !== row.role ? row.role : undefined,
     // The apps on top of their own, read in this same query (the Employee portal, the apps menu).
-    ...appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? []),
+    ...withBidding(appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? []), row.onBidding && workspaceAllows("bidding", row.role)),
     business: row.businessCode ?? null,
     works: row.works ?? null,
     divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),

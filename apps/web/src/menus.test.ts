@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor, workspaceApps } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -93,6 +93,18 @@ describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
     const hazel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Associate", workspace: "bidding" } as Me;
     expect(pages(spaceFor(jimmy, "/bidding"))).toContain("/tenders/finder");
     expect(pages(spaceFor(hazel, "/bidding"))).not.toContain("/tenders/finder");
+  });
+
+  it("her portal lists Bidding alone, opening on Bid Match; an Associate's lists MedReps and Bidding", () => {
+    const own = { ...aljean, workspace: "sales", apps: ["bidding"] } as Me;
+    expect(workspaceApps(own).map((one) => [one.label, one.to])).toEqual([["Bidding", "/open/bidding?to=%2Ftenders%2Ffinder"]]);
+    expect(workspaceApps({ ...aljean, apps: ["bidding"] } as Me).map((one) => one.to)).toEqual(["/tenders/finder"]);
+    const hazel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Associate", workspace: "bidding", apps: ["bidding"] } as Me;
+    // Signed in at Bidding: MedReps moves her sign-in back to MedReps, Bidding stays on its Home.
+    expect(workspaceApps(hazel).map((one) => [one.label, one.to])).toEqual([
+      ["MedReps", "/open/sales"],
+      ["Bidding", "/bidding"],
+    ]);
   });
 
   it("the rest of the team keeps the Bidding menu with Messages", () => {

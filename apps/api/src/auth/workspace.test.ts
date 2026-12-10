@@ -83,6 +83,17 @@ describe("signing in at a department", () => {
     expect(((await hazel.json()) as { me: Me }).me.workspace).toBe("sales");
   });
 
+  it("the bidding team has Bidding among their apps without being given it; nobody else does", async () => {
+    const appsOf = async (email: string) => {
+      const response = await login(email, PASSWORD);
+      const cookie = response.headers.get("set-cookie")?.split(";")[0] as string;
+      return ((await (await app.request("/api/me", { headers: { cookie } })).json()) as { me: Me }).me.apps ?? [];
+    };
+    expect(await appsOf("jimmy@2mg.test")).toContain("bidding");
+    expect(await appsOf("hazel@2mg.test")).toContain("bidding");
+    for (const other of ["ryan", "daniel", "sarla"]) expect(await appsOf(`${other}@2mg.test`), other).not.toContain("bidding");
+  });
+
   it("without a department, the session is opened for the login's own", async () => {
     const response = await login("fiona@2mg.test", PASSWORD);
     expect(response.status).toBe(200);
