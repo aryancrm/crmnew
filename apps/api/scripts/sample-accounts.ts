@@ -9,7 +9,7 @@
 // Division. Every other channel and desk gets one sample in its own box on the chart.
 //
 // Sign-in: sample.<job>@2mginc.com in 2MG, sample.<job>@getmeds.ph in Getmeds. The password is
-// SAMPLE_PASSWORD, read from apps/api/.env (the developer keeps it there; never written in code or docs),
+// SAMPLE_PASSWORD (else SEED_PASSWORD), read from apps/api/.env (the developer keeps it there; never written in code or docs),
 // with no change asked. Without it the accounts are made with none, and running again gives it.
 // The CEO's and the Admin's own logins already exist: no samples of those.
 //
@@ -34,16 +34,17 @@ if (!url || !/^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(url))
 process.env.COMPANIES = "on";
 process.env.CHANNEL_JOBS = "off";
 
-/** SAMPLE_PASSWORD from the environment, else from apps/api/.env. */
+/** The password from apps/api/.env: SAMPLE_PASSWORD, else SEED_PASSWORD (the practice's own, which the
+ *  developer keeps there, 10 Dec 2026). Read from the file itself, so the live copy's settings don't hide it. */
 function samplePassword(): string | null {
-  if (process.env.SAMPLE_PASSWORD) return process.env.SAMPLE_PASSWORD;
   const file = join(import.meta.dirname, "..", ".env");
-  if (!existsSync(file)) return null;
-  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-    const found = line.match(/^\s*SAMPLE_PASSWORD\s*=\s*(.*?)\s*$/);
-    if (found?.[1]) return found[1].replace(/^["']|["']$/g, "");
-  }
-  return null;
+  const keys: Record<string, string> = {};
+  if (existsSync(file))
+    for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+      const found = line.match(/^\s*(SAMPLE_PASSWORD|SEED_PASSWORD)\s*=\s*(.*?)\s*$/);
+      if (found?.[1] && found[2]) keys[found[1]] = found[2].replace(/^["']|["']$/g, "");
+    }
+  return process.env.SAMPLE_PASSWORD || keys.SAMPLE_PASSWORD || keys.SEED_PASSWORD || null;
 }
 const password = samplePassword();
 
@@ -97,7 +98,7 @@ const companies = [
 ].filter((entry): entry is { one: Running; domain: string } => Boolean(entry.one));
 if (!companies.length) throw new Error("Neither 2MG nor Getmeds is on this server.");
 
-console.log(`Practice copy · ${apply ? "APPLYING" : "checking only (nothing is written)"} · password ${password ? "from SAMPLE_PASSWORD" : "none yet (add SAMPLE_PASSWORD to apps/api/.env, run again)"}`);
+console.log(`Practice copy · ${apply ? "APPLYING" : "checking only (nothing is written)"} · password ${password ? "from apps/api/.env" : "none yet (add SAMPLE_PASSWORD to apps/api/.env, run again)"}`);
 
 const hrOf = async (one: Running): Promise<Me> => {
   const [admin] = await rows<{ id: number; name: string }>(one.db, sql`select id::int as id, name from person where role = 'admin' and active order by id limit 1`);
