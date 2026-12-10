@@ -923,7 +923,7 @@ it is; its screens are the reference for the same pages here, on the new API.
 | Frontend and backend | **Separate apps, one repository** | The API also serves the two websites, Messenger and later a phone app. Each can be deployed and scaled on its own. Sharing one repository keeps the API contract in one place. |
 | Frontend | **React single-page app (Vite)**, installable on a phone | Everyone is signed in, so nothing needs to be rendered on a server. The browser loads the app once from a CDN and then only asks the API for data: moving between screens is instant. This is how the hub is built. The old CRM renders every page on Vercel, which then calls the API, which then calls the database: three hops per page. |
 | Backend | **Node.js, Hono, Zod, Drizzle** | Small, fast, well understood. Plain routes: one call per screen. |
-| Database | **A new PostgreSQL database**, designed for this business | Plain tables with strict rules in the database itself (foreign keys, checks, unique keys), money in whole centavos, an index for every list. On a developer's computer and in tests it is an embedded Postgres (PGlite): nothing to install. |
+| Database | **A new PostgreSQL database**, designed for this business | Plain tables with strict rules in the database itself (foreign keys, checks, unique keys), money in whole centavos (an order line's price alone keeps up to 6 decimals of a peso, its amount rounded to the centavo; change log 386), an index for every list. On a developer's computer and in tests it is an embedded Postgres (PGlite): nothing to install. |
 | Schema changes | Hand-written SQL files in `new/apps/api/migrations`, applied in order on start | Every table, index and rule is readable in one place. |
 | Sign-in | Our own: one login per person (two-step sign-in with an authenticator app for whoever turns it on, change log 170) with their own password (first a one-time one; change log 164, waiting for Aryan's approval), hashed with scrypt, a session cookie the browser's scripts cannot read, only the token's hash stored, lock after 5 wrong passwords | One query says who is asking. No auth library to work around. |
 | Files | `src/files/store.ts`: in the row on a developer's computer (`STORAGE_DRIVER=db`), in a private Supabase Storage bucket online (`STORAGE_DRIVER=s3`, the row keeps only the key) | Photos never sit in the live database. Every photo, whatever sent it (browser, Messenger, email, a website), is made 1600 px WebP 60 on the server too. |
@@ -3466,7 +3466,147 @@ job, returns, money owed, late money, customers who owe, purchases, stock out, l
 vacant seats, the CEO's tree, target sheet and approvers); Back; Full screen (the test browser itself holds the
 request: to see on a real browser).
 
-## 43. Each app's own reports, and Look it up (9 Dec 2026, built)
+## 43. Accounts follow their company; supervisors in both; roles cleaned up (9 Dec 2026)
+
+> The roles part below (cutting the permission system down) is replaced by section 45 (the user, 9 Dec): the roles, groups, scopes and policies stay, Zoho's way.
+
+**Accounts (built, the user, 9 Dec: "we fix all accounts; follow our algo").**
+- A sign-in email is on its own company's domain: 2MG @2mginc.com, GPI @getmeds.ph. sales4@getmeds.ph in
+  2MG becomes sales4@2mginc.com. Crossed desk mailboxes swap (Javed sales1@2mginc.com, Fritzie
+  sales1@getmeds.ph); an address that is someone else's or a seat's login ID is made from the name
+  (kindred.malauan@getmeds.ph). Gmail and other domains, the CEO's and the Admin's stay as they are.
+- Each team lead and manager also has an account in the other company, leading the team of the same name
+  there (its empty lead seat, else a new one; a team not there is made at the top for HR to move).
+- **Where emails go** (`person.mailbox`): the new addresses have no mailbox yet, so each account keeps
+  the work email the person reads now, and its emails go there. A bar asks them to add their personal
+  or other emails on their profile ("Other emails", up to 5; removed ones kept, marked).
+- The tool: `apps/api/scripts/supervisor-accounts.ts` (check first, `--apply` writes; run again, it
+  finds nothing left). The Admin then gives the new accounts their first passwords.
+
+**Roles and permissions: the clean-up (plan, the user, 9 Dec: "we need to plan this, clean this first").**
+Keep: the list of actions, one page of roles × tick-boxes, extra roles given to a person, and "Why can
+or can't they?". Take out: permission sets as their own screen (the ticks become role → action
+directly), presets, scoped roles, groups, access policies (deny rules), role pairs (except "a seat never
+gives CEO or Admin", kept), access reviews, and the recycle bin's parts for those; and the unused
+`authz.outbox`. Then the 448 checks written as `me.role === …` in the code move to the action list in
+steps, module by module, so a tick on the page really decides. Steps:
+1. Read the live companies: anything an Admin made by hand in what goes (sets, groups, policies, role
+   pairs, reviews, scoped grants) is listed and folded into roles' ticks or extra roles first.
+2. Flatten the ticks to role → action, keep "Why?" working on the new shape; the screens shrink to Roles
+   and People's extra roles.
+3. Take out the rest (tables kept, marked unused, until a release has run on them; nothing with history
+   is deleted).
+4. Move the hard-coded role checks to actions, a module at a time, the ratchet test counting down to 0.
+
+## 44. One document reader for every app (9 Dec 2026, built)
+
+The user, 9 Dec: "MedReps don't need to type much: the fields fill themselves from the paper, and they
+can still change them." Bishnoi One reads the text of any paper, photo, screenshot or scanned PDF, on
+our own servers, free, with no internet once built and no graphics card:
+
+- **The reader** (`workers/ocr`): TrulyFreeOCR (Apache-2.0, a fixed commit) with Tesseract, English and
+  Filipino, behind a small door the API alone may knock on (`OCR_TOKEN`). It gives the text, every word
+  with its box and confidence, and a searchable PDF. One file at a time, eight waiting at most, five
+  minutes each at most; nothing kept.
+- **The one way to read** (`apps/api/src/ocr/engine.ts`): a PDF with its own text is read at once (it is
+  already searchable); a scan or a photo goes to the reader; without the reader a photo is read on the
+  API's computer (text only) and a scan says it needs the reader. The words are put back into lines, so
+  the fields are found line by line. The finance and books scan-and-fill reads through it too (scanned
+  PDFs work there now).
+- **Read in the background** (`ocr/jobs.ts`, `/api/ocr/jobs`): any module hands a file in (kept through
+  the file store like every file) and asks until it is done; status queued, running, done or failed with
+  why; a busy reader is tried again (three times), a read cut short by a restart is picked up by the
+  company's timer. Each company's in its own database; only the person who handed it in sees it, its
+  text, its words' boxes, its searchable PDF or the file (`/original`, `/pdf`, `/text`, `/json`), and
+  can search their read papers by words.
+- **On the screens** (`apps/web/src/ocr/read.ts`): `useReadFile()` for any form. First on the order
+  form: "Read it from their PO" by the PO number, or the PO attached under Documents, fills the PO
+  number when the field is empty, says "Check it against the paper", and offers, never puts, a number
+  different from what the MedRep typed.
+- A patient's order (Patient, Senior / PWD, Guarantee letter) shows "Fill it from their papers" at the top
+  instead: one tile for each paper its type asks for. A paper added there or under Documents is attached
+  and read (`ocr/patient-papers.ts`): the prescription gives the patient's name and the doctor to look
+  for, the patient's ID their name, the senior citizen's or PWD's ID its number and the name on it (and
+  turns the 20% off on), the guarantee letter its programme, number and amount. Only empty fields are
+  filled; each tile says what it filled.
+- Next forms to fill from papers: the PO's medicines and quantities, a customer's IDs and permits, the
+  field expenses' receipts.
+
+## 45. Admins configure, the system enforces, users follow: Zoho One's admin (9 Dec 2026)
+
+The user, 9 Dec: a configurable administration on Zoho One's model, two levels: the **One Admin
+Panel** (companies, users and teams, which apps each opens, roles and permissions, security policy,
+company settings, the audit log) and each **app's own Settings** (preferences, fields and layouts,
+dropdown lists, layout and validation rules, the guided process, workflow, approval and assignment
+rules, notifications, the app's own permissions). Configuration, not code; each company its own;
+the form and the server enforce the same.
+
+What was there (9 Dec review): the permission system in the database (roles, permission sets,
+scopes, groups, policies) with about 450 role checks in the code still beside it; which apps a
+person opens fixed in code; security rules (password, lockout, session) fixed in code; a small
+`setting` table; Books' own dropdown table; the Orders lists, papers, required fields, steps and
+desks all in code, and some form checks (address, Source, remarks, date) on the form only.
+
+Decided (the user, 9 Dec):
+- **Roles the Zoho way**: keep and finish the permission system (roles, groups, scopes, policies);
+  this replaces section 43's plan to cut it down. The code's role checks move onto it app by app.
+- **A rule builder in the database**: "when these fields are … then show, hide or ask these fields"
+  (layout) and "then refuse, saying …" (validation); one reading (`app-settings/model.ts`,
+  `readRules`) for the form and the server. No custom fields yet.
+- **First the foundation and the Orders settings**; the One Admin Panel's pieces after.
+- **Who**: the company's Admin, and whom the Admin gives an app's "Change the … settings"
+  permission (an app admin, e.g. the head of Management for Orders).
+
+Built (phase 1):
+- One home for each kind of setting, in each company's own database: field settings in `setting`
+  (`orders.fields`); every app's dropdown lists in `app_option` (Books' `book_option` became it, so
+  there is one); rules in `app_rule` (retired, never deleted); each change with before and after in
+  `setup_change`, on the Audit page as "Setup".
+- Admin → Company → **Orders settings** (`/settings/apps/orders`): Fields (asked or not, shown or
+  not; the system's own fields locked), Dropdown lists (Source, Payment terms, guarantee letter
+  programmes: add, rename on screen, order, put out of use; the values the code relies on marked),
+  Rules (layout and validation, on and off, retire).
+- The order form reads the lists, hides and asks fields as set, says what a rule refuses at
+  Review and place, and keeps the button off until it is all done. The server refuses a Source out
+  of the list, a field the Admin asked, a rule's required field and a validation rule's refusal.
+  Papers are checked on the form (they are attached after the order is sent) and by Management.
+- A field asked only by the system's default (address, Source, remarks, date) stays the form's own
+  check until the Admin saves it as Asked; from then the server asks it too.
+
+Built (phase 2, the One Admin Panel's first pieces):
+- **Security policy** (Admin panel → Who can do what → Security policy, `security/`): the shortest
+  password and whether it mixes letters and numbers, wrong tries before a lock and for how long, how
+  many days a sign-in lasts, which roles are on shared computers (their sign-in ends with the working
+  day, and they are signed out when idle so many minutes), and which roles must use two-step sign-in
+  (nothing else opens until it is on: the server refuses the rest, the screen asks them to set it up).
+  Its first values are what the code always did. Each change, before and after, on the Activity log.
+- **Activity log**: role and permission changes, each person's account changes (password, two-step,
+  emails) and the setup changes are now in the one list.
+
+Built (phase 3, app access; decided 9 Dec: extra apps only, Bidding keeps its team rule, the door only):
+- **App access** (Admin panel → Who can do what → App access, `auth/app-access.ts`, table
+  `app_grant`): each role keeps its own department; the Admin gives an app on top (Management,
+  Finance, Dispatch, Inventory, Online, HR, Books, Bidding) to a role, a group or one person, and
+  takes it back with a reason (ended, never deleted). A given app lets them sign in on its page and
+  shows its tile on their portal and its menu under "Given to you"; what they can do inside still
+  comes from their roles and permissions, checked on every call. A role's own department can't be
+  given to it. Bidding still opens for the Government Bidding team; a grant adds people on top.
+  Every change on the Activity log.
+- **A role brings the app of its own name, and no other** (the user, 9 Dec: "the name of the app it
+  is"; "it's set as Dispatch app here"): a Dispatch role given on top (to a person or a group) brings
+  the Dispatch app, Finance the Finance app; never apps of other names its permissions touch (Orders,
+  Inventory). Any other app is given on App access. Seat desks too (the user, 9 Dec, "isn't it we
+  need to fix?"): Head given on top brings Heads, Team lead brings Team leads. Opening an app that came
+  with a role moves the sign-in there (`/open/<app>`, POST `/api/auth/workspace`) and the session
+  works in that role (a MedRep given Head is a Head in Heads: its menu, its pages, every check);
+  their own app's tile brings them back to their seat's role. Each move is on the Activity log. The
+  Groups page shows each group's "Apps they can open" by name (with its role, or given), with Give
+  an app and take back.
+
+Next, in order: the Orders steps (blueprint), approval and assignment
+rules; then the same settings for the other apps, and the code's role checks onto the permissions.
+
+## 46. Each app's own reports, and Look it up (9 Dec 2026, built)
 
 Aryan, 9 Dec: "every app, HR, Inventory and the rest, gets its reports at its side, about the work it does. And for
 the CEO many kinds of report: I type a medicine's name and see who sold it (many), to whom, its expiry; or a person's
@@ -3517,6 +3657,51 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 
 **Where.** `apps/api/src/reports/builder.ts` (the new sources, `reportFind`, four groupings), `access/catalogue.ts`
 (nine new permissions), `apps/web/src/company/look-up.tsx`, `app-reports.tsx`, `report-list.ts`, `menus.ts`.
+
+## 47. Sales Hub and CRM in place of the three seller doors (10 Dec 2026, plan only)
+
+The team's proposal, 10 Dec: "merge the MedReps, Team Lead and Heads into one, something like an Ordering Hub, then
+a CRM beside it: two apps added, three removed; first we sell and manage customers, then heads and team leads see
+their teams with role-based access in the app they open." Decided by the developer the same day. **Plan only: nothing
+is built yet.**
+
+**Today.** Sellers sign in at three doors (`apps/api/src/auth/workspaces.ts`: `sales` MedReps, `leads` Team leads,
+`heads` Heads). Behind them are the same screens with about a dozen hand-made menus by role and channel
+(`apps/web/src/menus.ts`, `ownDesk`). The server already decides on every call who sees what (own, team, channel), so
+the door only changes the menu. The CEO and the Admin already see the system as apps (`appsFor`).
+
+**Decided.**
+- **Two apps replace the three doors: Sales Hub and CRM.** Everyone who sells (MedReps, team leads, heads) opens the
+  same two apps; what they see inside follows their role and the server's own scope rules, which do not change.
+  - **Sales Hub:** create order, my orders, quotations, refills, my numbers, "My patients with PAP" (read only), the
+    order form's "Hand to PAP". **Every order lives here**, whichever app it starts from.
+  - **CRM:** customers, doctors, hospitals, visits, the territory map, leads and enquiries, calls.
+- **Team views (as Odoo, Zoho One and SAP do it):** a **My team** menu inside each app, shown only to team leads and
+  heads. Sales Hub: the team's orders, sales vs target, targets, team scores. CRM: the team's visits, coverage, the
+  map, the team's customers, the field report. The **employee portal stays personal** (my leave, payslips,
+  documents); the one team piece there is a lead's **approval of the team's leave and attendance**. The **Reports
+  app stays for the CEO and Management**: company-wide figures across apps.
+- **Bidding stays its own app.** A won tender that becomes a sale hands its order to Sales Hub; Bidding keeps a link.
+- **The Online desk stays its own app.** Its orders show in Sales Hub.
+- **PAP keeps its own app** (option A of three; B was PAP inside Sales Hub, C inside CRM): cases, guarantee letters,
+  PAP reports. When a case reaches the order step, the order is made in Sales Hub. Same pattern as Bidding and Online:
+  a special desk with its own app that hands its orders to Sales Hub.
+
+**Steps (when the build is approved).**
+1. Map every page of the three seller menus, every channel: Sales Hub, CRM, PAP, Portal or Reports; Own, Team or
+   Channel. A sheet to sign off, like the access matrix.
+2. Server: Sales Hub and CRM on the sign-in list for `medrep`, `team_lead`, `manager`; the old door keys kept working
+   for a while; who sees what unchanged.
+3. Sales Hub's menu, with My team; Bidding's, Online's and PAP's orders landing there.
+4. CRM's menu, with My team.
+5. PAP as its own app for PAP people; the portal's team leave and attendance approvals for leads.
+6. The doors: three tiles off the front page, two on, old links sent to the new apps.
+7. Checks: `menus.test.ts`, the 130-person test (`src/checks/scale.test.ts`), a walk of every role and channel.
+8. Later, with 45: the Admin assigns apps to roles in the Admin panel, so another company sets this up itself.
+
+**Risks.** The channel menus (MT, B2B, TeleSales RX and HOSP, Bidding, RX, HOSP) each have their own items: step 1 is
+there so none is lost. Office MedReps (the Online channel) and PAP people need their landing app named in step 1.
+People used to their own door need a short note on the day of the switch.
 
 ## 13. Questions waiting for Aryan
 
@@ -5445,6 +5630,10 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 - 2 Dec (361), **accounts and users, phase 2 built and rehearsed** (section 36; the backend developer approved the plan with six revisions): a job copies every company's people into the new central sign-in tables as **staged** accounts that nobody can use yet. It keeps every person's id, password, lock-out and role, gives each e-mail to whoever signs in with it today (fin1@2mginc.com stays the Finance seat's), never joins two companies' people, and blocks unclear cases from ever being switched on until someone decides. Sign-in is unchanged everywhere (still the old way), and nothing is live: tested on copies only (`apps/api/src/iam/`, `docs/architecture-v2/execution/14-BACKFILL-GUIDE.md`, results in `15-BACKFILL-RESULTS.md`).
 - 4 Dec (structure branch), "a lot going on just to add account and people": **adding a person is one step, HR's.** Add employee takes the email they sign in with (any address, Gmail too) and makes their login with a one-time password, shown once to hand over; the People import adds a row nobody has the same way (name, login email, position, hire date; the empty seat of that position, the Team column picking among several) and lists the new logins once after saving. Admin › Accounts is sign-in security (passwords, two-step, devices, switching off); the Admin starts only a company's first HR or CEO, or a spare login HR can still give. Replaces section 34's "the Admin makes every account, HR pairs it".
 - 4 Dec (structure branch), the developer's decision (they own the structure work), replacing the 26-27 Nov "systems grid, every system its own sign-in": **one sign-in, then each employee's portal.** Everyone signs in at /signin (a control panel login too) and lands in **My portal** (/me): Home (today's time in, leave left, last payslip, papers to sign), My profile, Leave & forms, Payslips, My documents, and under **Workspace** the apps they may open (their own desk; Books for Finance, the CEO, the Admin, Inventory and Management). An app's menu has "← My portal" on top and no longer a "Me" folder. A department's sign-in page now opens /signin, except the shared desk screens' (Management, Finance, Dispatch), which keep their desk password and open the desk directly, with no portal. The CEO's and the Admin's portal has no leave or pay (HR keeps theirs).
+- 4 Dec (403), Aryan (two reference pictures: a two-column contact form and a black slider of case studies): **a Contact Us page.** `/contact` (`apps/web/src/portal/contact.tsx`): his form design as it is, in our orange gradient, with rounded boxes in place of underlined fields; the form runs edge to edge straight under the navbar (the left card redone from his third reference, 4 Dec: white with blurred orange blocks rising from the bottom under frosted stripes, the title in black and orange the title "Every project starts with a plan." with a level glass "Send a message" pill lined up under its end, "Have a question? Talk to our team about a demo, pricing or getting started." under it, "Get in touch" small at its top, and "Trusted by these companies" with the Bishnoi Omniverse, 2MG Inc. and GetMeds logos in white at its foot (small white copies in public/companies/web); no logo at its top; the form's side white, its boxes white with the hint inside: first and last name, work email, the phone for any country (the react-phone-number-input library: the Philippines first, our own list of 245 countries under the box, with a search bar (name, code or "+63") and each one's flag, name and code, formatted as typed, digits only, kept with its country code), company name and company size, the message), which stays solid white on this page (also in dark mode); under it, "Articles about technology" on a smaller slider in the home page's blue (the "Approve from one dashboard" section's, arrows only, no dots or counter); each article opens at `/articles/<slug>`. Contact Us is in the navbar, the phone menu and the footer. For now, by his choice: the form is the look only (Submit opens a "Message sent" window with an animated check over the dimmed page, `contact.css`, and clears the form; nothing is sent or kept yet); nothing on the page is a placeholder now except the form's sending; the seven articles are samples written from the system's own rules (`articles-data.ts`), to be replaced with real ones.
+- 4 Dec (404), Aryan: **the public footer's last line** (every public page: home, About, Solutions, Contact): the company's email bishnoione@one.com beside the copyright, and round social icons on the right in their own colours (Facebook, Instagram, LinkedIn, X, YouTube, TikTok), shown without links until he gives each page's address (`SOCIALS` in `site-nav.tsx`).
+- 4 Dec (405), Aryan: **Poppins on every public page**, as the Contact page: home, About, Solutions, Contact, articles, Sign in, Sign up and the login pages, the navbar and the footer (in place of Inter for text and Figtree for headings; the export's tokens are overridden in `site-nav.css`, not in the script-made `HomePage.css`; the home page no longer fetches Figtree and Inter from Google). Titles, at his word later the same day: every hero and section title on these pages is medium (500), and every title on the home page (its hanging posters too) and Sign up's picture cards; the smaller titles elsewhere (Solutions' cards and steps, About's questions) are semibold (600). Checked heading by heading in a browser. The home page's scrolling sentence ("Bishnoi One keeps every department on one record …") is medium too, and its four circles show our workspaces' logos (MedReps, Management, Finance, Inventory) in place of the export's. All large section text is medium too: the quote's highlighted words and the figures band on the home page, About's step and values titles, and the Contact slider's card titles and numbers (a browser scan finds nothing 20px or larger at semibold on these pages except the Bishnoi One logo and the sample screens). Then, at his word ("make it same size only before we transfer to poppins"), Poppins is drawn at the size the old fonts had (`src/site-fonts.css`): "Poppins Text" at 95.8% where Inter was, "Poppins Display" at 89.9% where Figtree was (the home page's headings, the navbar's links), measured on the same sentence in a browser, and bold "Poppins Display" at 88.3%; then checked on every text of seven public pages (1,044 texts) against its old font: every weight within 1.6% on average (single words differ more, the fonts' letters being shaped differently); sizes, line heights and layouts unchanged. Text in capitals that used Figtree ("Where workflows shape growth", its labels, the small eyebrows) keeps full-size Poppins: in capitals the two fonts are the same size, so the 89.9% shrink made them about 12% small. The Contact page, made in Poppins, keeps plain Poppins.
+- 4 Dec (406), Aryan: **a small icon before each solution** in the navbar's Solutions menu and the phone menu (pill, hospital, stethoscope, boxes; handshake, wallet, truck, people; person, rising chart, buildings), near black with no background, full black when pointed at (`SOLUTION_ICON` in `site-nav.tsx`).
 - 5 Dec (structure branch), the developer's decision: **signing in starts the working day.** The sign-in shows a ring that fills, then a green check, "Your day has started · In at 8:02 AM" (in working hours: three hours before the schedule opens until it closes, not on a holiday; another time, "You're signed in", no day started). Activity alone no longer starts a day: a session still open on a new working day opens on **Start my day** first (with Not now), and pressing it plays the same ring. The CEO, a desk's shared screen and someone looked at have no day. The top bar's Start my day stays.
 - 5 Dec (structure branch), the developer's decision, "like Google": **accounts stay listed after signing out.** The account menu lists the accounts signed in on this browser (switch to one, or sign it out with ×), then the ones signed out or whose session ran out, marked **Signed out** or **Session expired**, each with **Sign in** and **Remove**. Signed out, /signin opens on **Choose an account** (pick one: its login filled in, then the password; or Use another account). The list is kept in the browser only (name, email, title, company; never a password or session); Remove forgets it there. Not kept for a desk's shared screen or someone looked at.
 - 5 Dec (structure branch), the developer's decision: **Roles & permissions, one system.** Every action the server checks (256, in 19 modules, each a View, Create, Edit, Delete or Approve) is in one catalogue (`apps/api/src/access/catalogue.ts`), its default the roles the code gives it. A company changes who may do what on **Admin > Roles & permissions**: a module per row with its five icons (switch a kind for the whole module) and ✎ to set each action; a review says what the role gains and loses before saving. `allow()` reads the company's rule first (table `access_rule`), so every check follows the page. Guardrails: the Admin keeps sign-in security; no action is left to nobody; only the Admin changes it (the CEO reads); every change is logged in words. Actions whose roles the code decides as it runs (per report, per team) are shown as the system's rules. In the tests, an action missing from the catalogue or with other roles there fails at once. Still to do: the menus and the remaining role checks follow the page too (stage 3).
@@ -5470,9 +5659,21 @@ to 10 Dec"), and one row reads "1 line", never "1 lines".
 - 7 Dec (383), Aryan, asked whether the CEO should also take people out of a seat and put new ones in: "HR only". As built (41): HR does it, the Admin through HR's account, the CEO sees it.
 - 7 Dec (384), Aryan, on Modern Trade's two empty seats called "ARLENE" and "JASPER" (question 83): "you name it accordingly". They are said by their seat, "Seat mt1" and "Seat mt2", on every screen, until given towns or an HQ's name (41; a one-time step marks the two by their exact names). Question 83 closed.
 - 8 Dec (385), Aryan, with a picture of an n8n workflow: "our whole company in this look, fully working, in one place", then "RX Business, not Javed, and all the MedReps behind it; full screen; not one thing of the company missed". Built: Company flow (42) in the CEO's and the Admin's menus: the work from enquiry to money and back, stock and buying, returns, HR, and every business, department and team by its place with its seats; every figure opens its list. All seats takes a place and a job.
-- 9 Dec (386), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (43): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
-- 9 Dec (387), Aryan: "do more improvisation and deploy from chrome". Look it up finds a doctor (by PRC no.) and a town; "Ask in one press" ready questions for each kind picked; the date line and one-row wording (43).
-- 4 Dec (347), Aryan (two reference pictures: a two-column contact form and a black slider of case studies): **a Contact Us page.** `/contact` (`apps/web/src/portal/contact.tsx`): his form design as it is, in our orange gradient, with rounded boxes in place of underlined fields; the form runs edge to edge straight under the navbar (the left card redone from his third reference, 4 Dec: white with blurred orange blocks rising from the bottom under frosted stripes, the title in black and orange the title "Every project starts with a plan." with a level glass "Send a message" pill lined up under its end, "Have a question? Talk to our team about a demo, pricing or getting started." under it, "Get in touch" small at its top, and "Trusted by these companies" with the Bishnoi Omniverse, 2MG Inc. and GetMeds logos in white at its foot (small white copies in public/companies/web); no logo at its top; the form's side white, its boxes white with the hint inside: first and last name, work email, the phone for any country (the react-phone-number-input library: the Philippines first, our own list of 245 countries under the box, with a search bar (name, code or "+63") and each one's flag, name and code, formatted as typed, digits only, kept with its country code), company name and company size, the message), which stays solid white on this page (also in dark mode); under it, "Articles about technology" on a smaller slider in the home page's blue (the "Approve from one dashboard" section's, arrows only, no dots or counter); each article opens at `/articles/<slug>`. Contact Us is in the navbar, the phone menu and the footer. For now, by his choice: the form is the look only (Submit opens a "Message sent" window with an animated check over the dimmed page, `contact.css`, and clears the form; nothing is sent or kept yet); nothing on the page is a placeholder now except the form's sending; the seven articles are samples written from the system's own rules (`articles-data.ts`), to be replaced with real ones.
-- 4 Dec (348), Aryan: **the public footer's last line** (every public page: home, About, Solutions, Contact): the company's email bishnoione@one.com beside the copyright, and round social icons on the right in their own colours (Facebook, Instagram, LinkedIn, X, YouTube, TikTok), shown without links until he gives each page's address (`SOCIALS` in `site-nav.tsx`).
-- 4 Dec (349), Aryan: **Poppins on every public page**, as the Contact page: home, About, Solutions, Contact, articles, Sign in, Sign up and the login pages, the navbar and the footer (in place of Inter for text and Figtree for headings; the export's tokens are overridden in `site-nav.css`, not in the script-made `HomePage.css`; the home page no longer fetches Figtree and Inter from Google). Titles, at his word later the same day: every hero and section title on these pages is medium (500), and every title on the home page (its hanging posters too) and Sign up's picture cards; the smaller titles elsewhere (Solutions' cards and steps, About's questions) are semibold (600). Checked heading by heading in a browser. The home page's scrolling sentence ("Bishnoi One keeps every department on one record …") is medium too, and its four circles show our workspaces' logos (MedReps, Management, Finance, Inventory) in place of the export's. All large section text is medium too: the quote's highlighted words and the figures band on the home page, About's step and values titles, and the Contact slider's card titles and numbers (a browser scan finds nothing 20px or larger at semibold on these pages except the Bishnoi One logo and the sample screens). Then, at his word ("make it same size only before we transfer to poppins"), Poppins is drawn at the size the old fonts had (`src/site-fonts.css`): "Poppins Text" at 95.8% where Inter was, "Poppins Display" at 89.9% where Figtree was (the home page's headings, the navbar's links), measured on the same sentence in a browser, and bold "Poppins Display" at 88.3%; then checked on every text of seven public pages (1,044 texts) against its old font: every weight within 1.6% on average (single words differ more, the fonts' letters being shaped differently); sizes, line heights and layouts unchanged. Text in capitals that used Figtree ("Where workflows shape growth", its labels, the small eyebrows) keeps full-size Poppins: in capitals the two fonts are the same size, so the 89.9% shrink made them about 12% small. The Contact page, made in Poppins, keeps plain Poppins.
-- 4 Dec (350), Aryan: **a small icon before each solution** in the navbar's Solutions menu and the phone menu (pill, hospital, stethoscope, boxes; handshake, wallet, truck, people; person, rising chart, buildings), near black with no background, full black when pointed at (`SOLUTION_ICON` in `site-nav.tsx`).
+- 8 Dec (386), the user, on the old Getmeds hub's prices (`docs/FROM-GETMEDS-SYSTEM.md`): "keep that". An order line's price keeps up to 6 decimals of a peso, as the hub since 4 Dec (240 × ₱158.33333 = ₱38,000.00, where ₱158.33 gave ₱37,999.20; Zoho SO-70707 keeps the rate as typed and rounds only the line). The price is centavos with up to 4 decimals (`order_item.unit_price`, `sales_return_line.unit_price`, numeric); each line's amount is rounded to a whole centavo once (`amount`, kept by the database), and the order total, invoices, returns, reports and the books add those amounts. The order form and Edit items take up to 6 decimals; a price shows all its decimals, totals 2. Discounts, quotations and tenders stay at whole centavos (`orders/price.ts`, migration 0205).
+- 9 Dec (387), the user, on the companies' accounts: "we fix all accounts; follow our algo", the second accounts made "anyway", each person asked to add another email they read, "directed to the main work email they have right now"; the marketing activities' departments "configurable"; roles and permissions "plan this, clean this first". Section 43; `person.mailbox` and `person_email` (migration 0206), "Other emails" on the profile and its reminder bar, `scripts/supervisor-accounts.ts`.
+- 9 Dec (388), the user: "we have there the add for another medrep; we need those things, fix this form" (the old Getmeds hub's order form). A MedRep raises an order for a colleague, a MedRep or a team lead (covering one on leave, out on call, sharing a territory): "Whose order is it?" on their form starts as "Mine"; the order is the colleague's (their sales and target), it keeps who raised it, and both see and follow it. A team lead or head picks among the MedReps and team leads under them, Management and the Admin anyone; the Online desk raises its own only. The customer's MedRep is never put in for a MedRep's own order (`orders/service.ts` forWhom, orderForList, pickedMedrep).
+- 9 Dec (389), the user: "integrate TrulyFreeOCR so MedReps don't need to type much; the fields fill from the paper and stay editable", for every app. One document reader (section 44): TrulyFreeOCR with Tesseract in its own container (`workers/ocr`), the API's one way to read (`ocr/engine.ts`), files read in the background per company and seen only by who handed them in (`ocr/jobs.ts`, migration 0207), and the order form's PO number filled from their PO.
+- 9 Dec (390), the user, on the new order form: "where's the OCR? This form isn't a proper professional setup: tight, odd gaps, word chips instead of icons, no colour or hierarchy." "Fill it from their PO" now opens the form (a photo, a dropped file or a pasted screenshot fills the PO number, attaches the PO and makes the order "With their PO"); the order types and programmes are tiles, each with its icon, colour and what it asks for; whose order, the Division, Sub-division and HQ share one row; Customer details is grouped under Delivery, Payment and timing, Doctor and remarks; a missing order type or PO number now counts on its own part.
+- 9 Dec (391), the user, on Admin → Users: "can you tag accounts that are in field and office?" Each account has a Field or Office tag beside its position, and the page filters Everyone · Field · Office with counts. A MedRep as their seat says; a team lead or manager in the field when a field MedRep seat is in the unit they lead or below it, else as their team's line says (Hospital in the field, Telesales in the office); everyone else in the office. Each company's own chart decides: a second account's team placed at the top of the other company's chart (GPI's NCR 1 and NCR 2) reads Office until HR puts it under its line.
+- 9 Dec (392), the user, "continue" (reading a patient's papers): a patient's order fills from its papers. "Fill it from their papers" at the top of a Patient, Senior / PWD or Guarantee letter order: the prescription fills the patient's name and the doctor to look for, the senior citizen's or PWD's ID its number and name, the guarantee letter its programme, number and amount; the papers are attached under Documents. Never over what was typed (PLAN 44).
+- 9 Dec (393), the user: a configurable administration on Zoho One's model ("Admins configure, the system enforces, users follow"). Decided: roles the Zoho way (section 43's cut is replaced), a rule builder in the database, Orders settings first, the Admin and app admins. Built: Admin → Orders settings (fields asked or hidden, dropdown lists, layout and validation rules), followed by the order form and refused by the server; one dropdown table for every app (Books' became it); setup changes on the Audit page (section 45).
+- 9 Dec (394), the user, "continue": the company's security policy (passwords, locks, how long a sign-in lasts, shared computers, two-step by role), followed at sign-in and refused by the server; role, permission, account and setup changes on the one Activity log (section 45).
+- 9 Dec (395), the user, answering: "Add extra apps only", "Keep the team rule", "Door only": App access in the Admin panel, apps given on top of a person's own department to a role, a group or one person, opening sign-in, the tile and the menu; taken back with a reason; on the Activity log (section 45).
+- 9 Dec (396), the user: "Apps should be given to them", then "it's set as Dispatch app here": a role given on top brings the app of its own name only (Dispatch → Dispatch), never others; Groups show their apps by name (section 45).
+- 9 Dec (397), the user, Allysa given Head and Team lead: "isn't it we need to fix?": a seat role given on top brings its desk, and the session works in that role there; back to the seat's role in their own app (section 45).
+- 9 Dec (398), the user, on Finance's desk: "remove this things also in the system about the on the desk setups": **"On the desk today" is gone** at Management, Finance and Dispatch: no list of the desk's people in the menu, no Take orders / Stop taking orders, and no orders shared out or evened out to those taking them (this undoes the sharing of 18 Nov (110) and 19 Nov (126)). Each desk is one queue: an order waits for anyone at the desk, who acts on it, or takes it (Management's "I'll handle it", Finance's Take). What is done stays in the name of whoever did it; Team figures and each person's page stay, without the hours taking orders; the CEO's "At the desks now" card went with it. The old starts (`desk_shift`) and gives (`order_assignment`) stay as history.
+- 10 Dec (399), the user: "remember the apps in here? Bring it back when signing in"; not sure where to go, a link to sign in plainly; no app picked, the Employee portal; an app picked, only if they may open it, else an alert: **/signin shows the apps again** (Selling, Operations, Office), each opening its own sign-in (`/login/<key>`), with "Not sure where to go? Sign in to your Employee portal" on top (`/signin?portal=1`: the remembered accounts, then the login ID and password, landing in the portal). An app's sign-in lets in only a login that may open it (its own department, a role given on top or an app given by name, PLAN 45); otherwise "You can't sign in to <app>: this login has no access to it." in an alert over the form, with "Sign in to your Employee portal instead". "My portal" is now called **Employee portal** (the menus' way back, the apps menu, the top bar).
+- 10 Dec (400), the user: "complete the apps" (the top bar's apps menu showed only the Employee portal and MedReps), choosing "All apps, open the sign-in": the apps menu lists the person's own apps first, then every other app; one they don't have opens that app's sign-in (`/login/<key>?switch=1`, "You're signed in as …" with Cancel), which lets in only a login with access to it, else the alert; the one signed in stays until then.
+- 9 Dec (401), Aryan: "every app its own reports beside it; for the CEO many kinds: type a medicine or a person, tick who sold it, to whom, its expiry, every combination; then deploy". Built (46): Look it up, eight new things to report on (sold by batch & expiry, shelf by batch, moves, deliveries, returns, bought, people, attendance), groups of up to four, a Reports page in each app's menu.
+- 9 Dec (402), Aryan: "do more improvisation and deploy from chrome". Look it up finds a doctor (by PRC no.) and a town; "Ask in one press" ready questions for each kind picked; the date line and one-row wording (46).
+- 10 Dec (407), the team's proposal, decided by the developer: **Sales Hub and CRM replace the MedReps, Team leads and Heads doors**; My team inside each app for leads and heads, team leave approvals in the portal, the Reports app for the top; Bidding, the Online desk and PAP keep their own apps and hand their orders to Sales Hub. Plan only (47).

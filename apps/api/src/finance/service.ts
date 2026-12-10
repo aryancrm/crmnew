@@ -330,7 +330,7 @@ async function invoiceFigures(tx: Runner, orderId: number) {
   const lines = await rows<{ amount: number; vat: Vat }>(
     tx,
     // A senior's or PWD's line is sold VAT-exempt (the law), whatever the medicine's own VAT.
-    sql`select (i.qty * i.unit_price)::float8 as amount, i.vat_then as vat
+    sql`select i.amount::float8 as amount, i.vat_then as vat
       from order_item i where i.order_id = ${orderId}`,
   );
   // Delivery is a service the company sells: VAT-able, on the same invoice.
@@ -1323,7 +1323,7 @@ export async function invoiceDetail(db: Database, me: Me, id: number): Promise<I
     rows<InvoiceDetail["items"][number]>(
       db,
       sql`select i.id::int as id, coalesce(i.name_then, m.name) || coalesce(' ' || coalesce(i.strength_then, m.strength), '') as medicine,
-          i.qty::int as qty, m.unit, i.unit_price::float8 as "unitPrice", (i.qty * i.unit_price)::float8 as amount,
+          i.qty::int as qty, m.unit, i.unit_price::float8 as "unitPrice", i.amount::float8 as amount,
           coalesce(i.vat_then, m.vat) as vat, i.free, coalesce(i.strength_then, m.strength) as strength,
           coalesce(i.form_then, m.form) as form, i.relief
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${invoice.orderId} order by i.id`,

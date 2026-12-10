@@ -51,8 +51,7 @@ describe("signing in at a department", () => {
     const body = (await response.json()) as { error: { code: string; message: string; field?: string } } & Record<string, unknown>;
     const text = JSON.stringify(body);
     expect(text).toContain("wrong_department");
-    expect(text).toContain("no access to Finance");
-    expect(text).toContain("MedReps page");
+    expect(text).toContain("You can't sign in to Finance");
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
@@ -77,7 +76,7 @@ describe("signing in at a department", () => {
     for (const other of ["ryan", "daniel", "sarla"]) {
       const response = await login(`${other}@2mg.test`, PASSWORD, "bidding");
       expect(response.status, other).toBe(403);
-      expect(await response.text()).toContain("no access to Bidding");
+      expect(await response.text()).toContain("You can't sign in to Bidding");
     }
     // Nobody's own department: signing in without one still opens their own.
     const hazel = await login("hazel@2mg.test", PASSWORD);

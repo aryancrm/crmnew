@@ -264,7 +264,7 @@ function Maker({ catalog, saved, start, title }: { catalog: ReportCatalog; saved
             <span className={LABEL}>Group by</span>
             <GroupSelect value={groupValue(0)} onChange={(value) => setGroup(0, value)} fields={groupable} buckets={catalog.buckets} none="Nothing: every row" />
           </label>
-          {/* Up to four, one after the other: who sold → to whom → which batch → expiry (PLAN 43). */}
+          {/* Up to four, one after the other: who sold → to whom → which batch → expiry (PLAN 46). */}
           {[1, 2, 3]
             .filter((at) => groups.length >= at)
             .map((at) => (

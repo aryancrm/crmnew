@@ -3,10 +3,11 @@
 
 import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
-import { TwoStepReminder } from "./account/two-step-reminder";
+import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
+import { TwoStepFirst } from "./account/two-step-first";
 import { heroLogo } from "./portal/hero-logos";
-import { workspaceOf } from "./workspaces";
+import { WORKSPACES, workspaceOf } from "./workspaces";
 import type {
   Decisions,
   FixList,
@@ -45,12 +46,11 @@ import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
-import { ME, onlineDesk, useMe } from "./auth";
+import { ME, onlineDesk, useMe, useMyPermissions } from "./auth";
 import { PublicHome } from "./account/public-home";
 import { forget, markSignedOut, noteSignedIn, type Remembered, RememberedRow, useRemembered } from "./account/remembered";
 import { SignedOut } from "./account/signed-out";
 import { SignOutDialog } from "./account/sign-out-dialog";
-import { DeskPeople } from "./desk/people";
 import { LiveLocationSender } from "./field/live-sender";
 import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
@@ -85,22 +85,17 @@ import { unreadIn, useUpdates } from "./updates";
 
 export function Shell() {
   const me = useMe();
-  const permissions = useQuery({
-    queryKey: ["me", "permissions", me.data?.id],
-    queryFn: () => api<{ all: string[]; scoped: string[]; onTop?: string[] }>("/api/me/permissions"),
-    enabled: Boolean(me.data && !me.data.mustChangePassword),
-    staleTime: 60_000,
-  });
+  const permissions = useMyPermissions();
   const held = permissions.data ? new Set([...permissions.data.all, ...permissions.data.scoped]) : null;
   const queries = useQueryClient();
   // The company, when the server has several: its code beside Bishnoi One's name.
   const company = useCompany();
   const navigate = useNavigate();
   // Nothing else is asked for until they have chosen their own password.
-  const ready = Boolean(me.data && !me.data.mustChangePassword);
+  const ready = Boolean(me.data && !me.data.mustChangePassword && !me.data.twoStepRequired);
   // Areas named by their map places when the CEO switched to the map (30 Nov, the HQ switch).
   const namesRead = useAreaNames(ready);
-  useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.role, () => void leaveNow(queries, navigate));
+  useIdleSignOut(me.data?.viewedBy ? undefined : me.data?.idleMinutes, () => void leaveNow(queries, navigate));
   const location = useLocation();
   const leavesTo = useLeavesTo();
   const [drawer, setDrawer] = useState(false);
@@ -189,16 +184,13 @@ export function Shell() {
     ) : (
       <Navigate to="/password" replace />
     );
+  // The company asks their role to use two-step sign-in (PLAN 45): nothing else opens until it is on.
+  if (me.data.twoStepRequired) return <TwoStepFirst />;
 
   // Links needing a permission the person doesn't hold are hidden (phase D, menus.ts withPermissions).
   // A role given on top of their seat: the apps it opens, in a folder each ("Given to you").
-  const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname), held), permissions.data?.onTop);
+  const space = withGivenApps(me.data, withPermissions(spaceFor(me.data, location.pathname), held));
   const flat = space.groups.flatMap((group) => group.items);
-  // Management's, Finance's and Dispatch's own desk is one common screen for all its people.
-  const commonDesk =
-    space.key === "desk" && (me.data.role === "management" || me.data.role === "finance" || me.data.role === "dispatch")
-      ? me.data.role
-      : null;
   const menuBadges = {
     ...(badges.data
       ? {
@@ -216,7 +208,7 @@ export function Shell() {
   const home = workspaceOf(me.data);
   // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
   const homeTo = hasPortal(me.data) ? PORTAL : "/";
-  const headLabel = space.key === "portal" ? "My portal" : home.label;
+  const headLabel = space.key === "portal" ? "Employee portal" : home.label;
   // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
   const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
   const menu = (onPick?: () => void, rail = false) => (
@@ -333,8 +325,6 @@ export function Shell() {
           <ArrowLeft size={15} aria-hidden="true" /> {space.back.label}
         </NavLink>
       )}
-      {/* The desk's common screen: who is on the desk today, at the top (Aryan, 19 Nov). */}
-      {commonDesk && <DeskPeople desk={commonDesk} onPick={onPick} />}
       <MenuList groups={space.groups} onPick={onPick} badges={menuBadges} />
       </div>
       )}
@@ -405,6 +395,7 @@ export function Shell() {
             }
           />
         </header>
+        {me.data && <EmailReminder me={me.data} />}
         {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-2 pb-24 md:px-8 md:pt-6 md:pb-10 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
@@ -820,8 +811,8 @@ function MenuList({
         <NavLink
           key={item.to}
           to={item.to}
-          title={item.label}
-          aria-label={item.label}
+          title={item.hint ? `${item.label}: ${item.hint}` : item.label}
+          aria-label={item.hint ? `${item.label}: ${item.hint}` : item.label}
           end={item.to === "/" || item.to.includes("?")}
           onClick={onPick}
           className={({ isActive }) =>
@@ -840,7 +831,7 @@ function MenuList({
       <NavLink
         key={item.to}
         to={item.to}
-        title={leaves ? `${item.label}: opens ${leaves}` : undefined}
+        title={leaves ? `${item.label}: opens ${leaves}` : item.hint}
         end={
           item.to === "/" ||
           item.to.includes("?") ||
@@ -874,7 +865,11 @@ function MenuList({
               }
               aria-hidden="true"
             />
-            <span className="flex-1 truncate">{item.label}</span>
+            <span className="flex-1 truncate">
+              {item.label}
+              {/* What the page is for, read out with its name (shown on hover as its title). */}
+              {item.hint && <span className="sr-only">: {item.hint}</span>}
+            </span>
             {item.badge && counts && counts[item.badge] > 0 && (
               <span className={PILL(item.badge)}>{counts[item.badge]}</span>
             )}
@@ -917,6 +912,7 @@ function MenuList({
       <div key={`folder-${item.label}`} className="flex flex-col">
         <button
           type="button"
+          title={item.hint}
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           // A ⌄ only opens and closes its list: going somewhere is a press on what is in it.
@@ -1659,7 +1655,8 @@ function Account({ me, role }: { me: Me; role: string }) {
         // Laid out as Google's account switcher (27 Nov): the account in use on top with its own Sign
         // out in the same row, the other accounts on this browser below (press to switch, x to
         // remove), Add another account, and Sign out of all accounts at the foot.
-        <div role="menu" className="absolute right-0 mt-2 w-[21rem] rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
+        // Never taller than the window: it scrolls inside (10 Dec 2026, several accounts ran off the foot).
+        <div role="menu" className="absolute right-0 mt-2 max-h-[calc(100dvh-5rem)] w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
           <AccountPanel me={me} role={role} onDone={() => setOpen(false)} />
         </div>
       )}
@@ -1724,8 +1721,11 @@ function SystemsMenu({ current }: { current: string }) {
         current={here}
         title="Your apps"
         systems={[
-          ...(portal ? [{ key: "portal", label: "My portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
+          ...(portal ? [{ key: "portal", label: "Employee portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
           ...apps.map((one) => ({ key: one.key, label: one.label })),
+          // Every other app too (10 Dec 2026): it opens that app's sign-in, which lets in only a
+          // login that may open it.
+          ...WORKSPACES.filter((one) => !apps.some((mine) => mine.key === one.key)).map((one) => ({ key: one.key, label: one.label })),
         ]}
         homeLabel="Add another account"
         onPick={(key) => {
@@ -1733,6 +1733,7 @@ function SystemsMenu({ current }: { current: string }) {
           if (key === "portal") return navigate(PORTAL);
           const app = apps.find((one) => one.key === key);
           if (app) navigate(app.to);
+          else navigate(`/login/${key}?switch=1`);
         }}
       />
     );

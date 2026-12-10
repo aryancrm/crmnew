@@ -167,7 +167,7 @@ export async function payReimbursements(
 
     const opts = await rows<{ field: string; value: string }>(
       tx,
-      sql`select field, value from book_option where active and field in ('Cost Centre', 'Type', 'Department') order by value`,
+      sql`select list as field, value from app_option where app = 'books' and active and list in ('Cost Centre', 'Type', 'Department') order by value`,
     );
     const pickOpt = (field: string) => opts.find((o) => o.field === field)?.value ?? "";
 
@@ -346,7 +346,7 @@ export async function postPayrollGl(
 
     const opts = await rows<{ field: string; value: string }>(
       tx,
-      sql`select field, value from book_option where active and field in ('Department', 'Company') order by value`,
+      sql`select list as field, value from app_option where app = 'books' and active and list in ('Department', 'Company') order by value`,
     );
     const pickOpt = (field: string) => opts.find((o) => o.field === field)?.value ?? "";
 

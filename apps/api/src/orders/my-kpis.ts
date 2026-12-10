@@ -282,7 +282,7 @@ export async function myKpiLists(db: Database, me: Me, asked: { month?: string; 
           db,
           sql`select o.id::int as "orderId", coalesce(o.code, '') as code, c.name as customer, to_char(${placed}, 'YYYY-MM-DD') as day,
               o.total::float8 as total, o.status,
-              (select coalesce(sum(round(oi.qty::numeric * oi.unit_price / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end)), 0)
+              (select coalesce(sum(round(oi.amount / case when coalesce(oi.vat_then, m.vat) = 'vat12' then 1.12 else 1 end)), 0)
                 from order_item oi join medicine m on m.id = oi.medicine_id where oi.order_id = o.id)::float8 as sales
             from sales_order o join customer c on c.id = o.customer_id
             where ${mine} and o.status in ('pending_approval', 'on_hold', 'exception') and ${placed} >= (${today}::date - 90)

@@ -636,3 +636,35 @@ describe("the picture", () => {
     expect((await rows(db, sql`select id from person_photo`)).length).toBe(2);
   });
 });
+
+describe("other emails, and where an account's emails go (9 Dec)", () => {
+  it("a sign-in email with no mailbox asks for another until one is added; only their own", async () => {
+    const ryan = await idOf("ryan");
+    const me = async (cookie: string) => ((await (await get("/api/me", cookie)).json()) as { me: Me }).me;
+    let cookie = await signIn("ryan");
+    expect((await me(cookie)).needsEmail).toBeUndefined();
+    expect((await profile(cookie)).work.mailbox).toBeNull();
+
+    await db.execute(sql`update person set mailbox = 'ryan.real@2mg.test' where id = ${ryan}`);
+    cookie = await signIn("ryan");
+    expect((await me(cookie)).needsEmail).toBe(true);
+    expect((await profile(cookie)).work).toMatchObject({ signInEmail: "ryan@2mg.test", mailbox: "ryan.real@2mg.test" });
+
+    expect((await errorOf(await post("/api/me/emails", { email: "not an email", label: "personal" }, cookie)))?.field).toBe("email");
+    expect((await errorOf(await post("/api/me/emails", { email: "RYAN@2mg.test", label: "work" }, cookie)))?.code).toBe("taken");
+    const added = await post("/api/me/emails", { email: "Ryan.Home@Gmail.com", label: "personal" }, cookie);
+    expect(added.status).toBe(200);
+    const { id } = (await added.json()) as { id: number };
+    expect((await errorOf(await post("/api/me/emails", { email: "ryan.home@gmail.com", label: "other" }, cookie)))?.code).toBe("taken");
+    expect((await profile(cookie)).emails).toEqual([{ id, email: "ryan.home@gmail.com", label: "personal" }]);
+    expect((await me(cookie)).needsEmail).toBeUndefined();
+
+    // Nobody else removes it.
+    expect((await post(`/api/me/emails/${id}/remove`, {}, await signIn("admin"))).status).toBe(404);
+    expect((await post(`/api/me/emails/${id}/remove`, {}, cookie)).status).toBe(200);
+    expect((await profile(cookie)).emails).toEqual([]);
+    expect((await me(cookie)).needsEmail).toBe(true);
+    // Kept, marked removed.
+    expect((await rows(db, sql`select 1 from person_email where id = ${id} and removed_at is not null`)).length).toBe(1);
+  });
+});

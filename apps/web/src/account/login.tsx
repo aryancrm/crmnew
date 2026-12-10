@@ -36,7 +36,10 @@ function Launcher() {
   // Add another account (26 Nov: "like Google"): signed in already, this browser keeps that account
   // beside the one signed in here, to switch between from the avatar menu.
   const adding = params.get("add") === "1";
-  const search = adding ? "?add=1" : "";
+  // Another app picked from the apps menu while signed in (10 Dec 2026): its sign-in shows, and
+  // only a login that may open it gets in; the one signed in stays until then.
+  const switching = params.get("switch") === "1" && !adding;
+  const search = adding ? "?add=1" : switching ? "?switch=1" : "";
   // The tile pressed opens its department's page, the sign-in below it (the login decides what
   // opens inside, as always).
   // Its address is /login/<key>. The older /login?dept=<key> is still read, then rewritten.
@@ -59,15 +62,12 @@ function Launcher() {
 
   // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
   if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
-  if (me.data && !adding) {
+  if (me.data && !adding && !switching) {
     const back = returnTo(me.data.id, from);
     return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
   }
-  // One sign-in for people (4 Dec 2026): a department's page opens /signin, an old link or bookmark
-  // too (the desks' common password, the last one kept, was taken off on 7 Dec). Adding another
-  // account keeps the page it was opened on.
-  if (picked && !adding)
-    return <Navigate to="/signin" state={location.state} replace />;
+  // An app's own sign-in again (10 Dec 2026, the user: "remember the apps in here? Bring it back"):
+  // picked on /signin, it signs in to that app, and the server lets in only a login that may open it.
   // An old link, an unknown department or other capitals: the one right address, without a step back to the wrong one.
   if (location.pathname !== address || params.has("dept"))
     return <Navigate to={{ pathname: address, search, hash: location.hash }} state={location.state} replace />;
@@ -124,6 +124,15 @@ function Launcher() {
                 <div className="mb-5 lg:hidden">
                   <DepartmentMark workspace={picked} />
                 </div>
+                {switching && me.data && (
+                  <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
+                    You're signed in as <b className="text-[#1f2733]">{me.data.name}</b>. Sign in to open {picked.label}; only a
+                    login with access to it gets in.{" "}
+                    <Link to={startOf(me.data)} className="font-semibold text-[#f36b21] hover:underline">
+                      Cancel
+                    </Link>
+                  </div>
+                )}
                 {adding && me.data && (
                   <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
                     Adding another account. <b className="text-[#1f2733]">{me.data.name}</b> stays signed in: switch between
@@ -138,7 +147,7 @@ function Launcher() {
                     <SignIn
                       workspace={picked}
                       from={from}
-                      loginId={(location.state as { loginId?: string } | null)?.loginId}
+                      loginId={(location.state as { loginId?: string } | null)?.loginId ?? (switching ? (me.data?.email ?? undefined) : undefined)}
                       pickerSlot={pickerSlot}
                       adding={adding}
                     />
@@ -190,7 +199,7 @@ export function SignIn({
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ message: string; field?: string } | null>(null);
+  const [problem, setProblem] = useState<{ message: string; field?: string; code?: string } | null>(null);
   const picked = workspace;
   const ids = useId();
   const [capsLock, setCapsLock] = useState(false);
@@ -248,15 +257,17 @@ export function SignIn({
         setTicket(answer.ticket);
       } else signedInAs(answer.me);
     } catch (error) {
-      setProblem(error instanceof ApiFailure ? { message: error.message, field: error.field } : { message: "Couldn't sign in. Try again." });
+      setProblem(error instanceof ApiFailure ? { message: error.message, field: error.field, code: error.code } : { message: "Couldn't sign in. Try again." });
     } finally {
       setBusy(false);
     }
   }
 
   // Each error sits under the field it is about (proximity); one about neither, under the password.
+  // An app this login may not open: an alert over the form, with the way to the Employee portal.
+  const noAccess = problem?.code === "wrong_department" ? problem.message : null;
   const idError = problem?.field === "email" ? problem.message : null;
-  const passwordError = problem && !idError ? problem.message : null;
+  const passwordError = problem && !idError && !noAccess ? problem.message : null;
 
   if (welcome)
     return <StartingDay busyText="Signing you in…" work={() => dayAfterSignIn(welcome.me)} onDone={welcome.go} />;
@@ -284,7 +295,7 @@ export function SignIn({
     <div className="w-full text-left">
       <div className="relative flex items-center gap-3">
         <h1 className="min-w-0 text-[24px] leading-tight font-medium tracking-[-0.03em] text-[#1f2733]">
-          {picked ? `Sign in to ${picked.label}` : "Sign in to your company"}
+          {picked ? `Sign in to ${picked.label}` : "Sign in to your Employee portal"}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
         {/* On the company sign-in (/signin, adding an account too) there is no top bar: it sits beside the heading. */}
@@ -321,6 +332,17 @@ export function SignIn({
             pickerSlot,
           )}
       </div>
+      {noAccess && (
+        <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-800">
+          <CircleAlert className="mt-px size-4 shrink-0" aria-hidden="true" />
+          <span>
+            {noAccess}{" "}
+            <Link to="/signin?portal=1" state={{ loginId: email }} className="font-semibold text-rose-900 underline">
+              Sign in to your Employee portal instead
+            </Link>
+          </span>
+        </div>
+      )}
       <form onSubmit={submit} className="mt-5 grid gap-3.5" aria-busy={busy}>
         <div className="grid gap-1.5">
           <label htmlFor={`${ids}-id`} className={label}>
@@ -408,6 +430,15 @@ export function SignIn({
       {/* No Sign up here (Aryan, 27 Nov: "the Admin adds people"): the Admin gives each new
           person their login and a one-time password. */}
       <div className="mt-5 grid gap-1 border-t border-[#eceef3] pt-3 text-[12.5px] text-[#5b6472]">
+        {/* Not sure which app (10 Dec 2026): the Employee portal lists the ones they may open. */}
+        {picked && !adding && (
+          <p>
+            Not sure where to go?{" "}
+            <Link to="/signin?portal=1" state={{ loginId: email || undefined }} className="font-semibold text-[#c2410c] hover:underline">
+              Sign in to your Employee portal
+            </Link>
+          </p>
+        )}
         <p>Forgot your password? Ask your administrator for a one-time password.</p>
       </div>
     </div>

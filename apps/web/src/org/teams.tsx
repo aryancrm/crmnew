@@ -1187,6 +1187,22 @@ export function SeatRow({
                   },
                 ]
               : []),
+            // Someone in two seats leaves this one and keeps the other (9 Dec: Claire stays the
+            // District Sales Coach, out of CRR – Mindanao). "Has left" is for leaving the company.
+            ...(holder && holder.kind === "holder" && holder.otherSeats > 0
+              ? [
+                  {
+                    label: `Take ${holder.name} out of this seat (keeps ${holder.elsewhere ?? "the other seat"})`,
+                    onClick: () => {
+                      const reason = window.prompt(
+                        `Take ${holder.name} out of "${seat.title}"? They keep ${holder.elsewhere ?? "their other seat"}; this seat is left empty. Why?`,
+                      );
+                      if (reason === null) return;
+                      run(`/api/org/holdings/${holder.id}/end`, { reason: reason.trim() || "Out of this seat, keeps the other" });
+                    },
+                  },
+                ]
+              : []),
             {
               label: "Change the seat (work, boss, area)",
               onClick: () => open({ kind: "seat", unit, seat }),

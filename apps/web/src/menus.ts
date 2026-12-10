@@ -66,7 +66,6 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
-  ShieldOff,
   ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
@@ -90,10 +89,14 @@ import {
   CalendarHeart,
   Trash2,
   Workflow,
+  Ban,
+  ListFilter,
+  History,
+  UserCog,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
-import { workspaceOf } from "./workspaces";
+import { WORKSPACES, workspaceOf } from "./workspaces";
 import { ZOHO_REPORT_GROUPS } from "./zoho-reports";
 
 /** A count from the orders dashboard shown beside a link. "finance" is Finance's own work:
@@ -142,6 +145,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** One short line saying what the page is for, shown on hover and read out with the label
+   *  (9 Dec: a new Admin didn't know what "Data access" or "Access reviews" were). */
+  hint?: string;
   /** The permission it needs (application.resource.action, 5 Dec 2026): the link hides from whoever
    *  doesn't hold it (shell.tsx, /api/me/permissions). Links without one follow the role, as before. */
   permission?: string;
@@ -400,7 +406,7 @@ function inventoryApp(me: Me): Space {
           { to: "/inventory", label: "Stock by warehouse", icon: Boxes },
           // Every batch, as Zoho's batch report and more, downloadable as Excel (Aryan, 19 Nov).
           { to: "/inventory/stock-report", label: "Stock report", icon: FileBarChart },
-          // The app's own reports and Look it up (Aryan, 9 Dec: "every app its reports beside it", PLAN 43).
+          // The app's own reports and Look it up (Aryan, 9 Dec: "every app its reports beside it", PLAN 46).
           ...(me.role === "regulatory" ? [] : [{ to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3 }]),
           { to: "/adjustments", label: "Adjustments", icon: SlidersHorizontal },
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
@@ -655,7 +661,7 @@ const reportsApp: Space = {
       items: [
         // Every report in one list, with a search and stars; the report maker beside it (7 Dec).
         { to: "/reports", label: "All reports", icon: BarChart3 },
-        // Type a medicine, a person, a customer, a batch: tick what to see (Aryan, 9 Dec, PLAN 43).
+        // Type a medicine, a person, a customer, a batch: tick what to see (Aryan, 9 Dec, PLAN 46).
         { to: "/reports/find", label: "Look it up", icon: Search },
         { to: "/reports/new", label: "Create a report", icon: FilePlus2 },
         // One person, any days (it was "Custom report" until the report maker came, 7 Dec).
@@ -778,7 +784,7 @@ const placesLink: MenuItem = { to: "/places", label: "Territory Map", icon: MapI
  *  office, telesales or Online desk sellers: they have no towns. */
 const MAP_ROLES: Role[] = ["ceo", "admin", "management", "team_lead", "manager", "medrep"];
 const SPEED_ROLES: Role[] = ["ceo", "management", "finance", "dispatch", "team_lead", "manager"];
-/** Each of the desk's people: hours taking orders, given, done, time per order, late (18 Nov). */
+/** Each of the desk's people: given, done, time per order, late (18 Nov). */
 const teamFiguresLink: MenuItem = { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" };
 /** The desks whose Team figures sit at the foot of Look up. Finance's menu is being rebuilt on its
  *  own (29 Nov): its Team figures stays where its menu puts it. */
@@ -1876,7 +1882,7 @@ function ownDesk(me: Me): Space {
             items: [
               { to: "/hr/documents", label: "Documents", icon: FileText },
               { to: "/hr/reports", label: "Reports", icon: BarChart3 },
-              // Make one's own and look a person up (PLAN 43).
+              // Make one's own and look a person up (PLAN 46).
               { to: "/reports/app/hr", label: "Make & look up reports", icon: FileBarChart },
               { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
             ],
@@ -1963,7 +1969,7 @@ function ownDesk(me: Me): Space {
                   { to: "/approvals", label: "Approvals", icon: BadgeCheck, badge: "payApprovals" },
                   // Which Management person approves which Division's orders: the CEO's (1 Dec).
                   { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-                  { to: "/audit", label: "Audit", icon: ScrollText },
+                  { to: "/audit", label: "Activity log", icon: ScrollText },
                 ],
                 "Company",
               ),
@@ -2065,25 +2071,31 @@ export function withPermissions(space: Space, held: ReadonlySet<string> | null):
   return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
 }
 
-/** The apps a role given on top of a seat opens, each by the permission that lets its work be
- *  seen (7 Dec, the review: someone given Finance on top had no link to any of its pages). */
-const GIVEN_APPS: { permission: string; app: (me: Me) => Space }[] = [
-  { permission: "sales.company_orders.view", app: ordersApp },
-  { permission: "finance.finance_work.view", app: () => financeApp },
-  { permission: "dispatch.dispatch_work.view", app: () => dispatchApp },
-  { permission: "inventory.stock.count", app: inventoryApp },
-  { permission: "online.online_desk.view", app: () => onlineApp },
-  { permission: "hr.people_records.view", app: () => hrApp },
-];
+/** The apps the Admin may give on top (PLAN 45, @2mg/api GIVABLE_APPS) that live inside a desk's
+ *  menu: their folder under "Given to you". Books and Bidding have their own place. */
+const GIVEN_DOORS: Record<string, (me: Me) => Space> = {
+  management: ordersApp,
+  finance: () => financeApp,
+  dispatch: () => dispatchApp,
+  inventory: inventoryApp,
+  online: () => onlineApp,
+  hr: () => hrApp,
+};
 
-/** The person's menu with, at its foot, a folder for each app a role given on top opens: "Given
- *  to you". A link their own menu already lists isn't said twice; `onTop` is what only those
- *  roles bring (/api/me/permissions). Their portal keeps to their own things. */
-export function withGivenApps(me: Me, space: Space, onTop: readonly string[] | null | undefined): Space {
-  if (!onTop?.length || space.key === "portal") return space;
+/** The person's menu with, at its foot, a folder for each app the Admin gave them on top of their
+ *  own (App access, PLAN 45): "Given to you". Apps are given by name, never brought by a role (the
+ *  user, 9 Dec: "apps should be given to them"); a role given on top adds permissions only. A link
+ *  their own menu already lists isn't said twice. Their portal keeps to their own things. */
+export function withGivenApps(me: Me, space: Space): Space {
+  // An app that came with a role opens as its own place (/open/<app>), not as a folder here.
+  const apps = (me.apps ?? []).filter((key) => !me.roleApps?.includes(key)).flatMap((key) => (GIVEN_DOORS[key] ? [GIVEN_DOORS[key]] : []));
+  if (!apps.length || space.key === "portal") return space;
   const listed = new Set(allItems(space.groups.flatMap((group) => group.items)).map((item) => item.to));
-  const folders = GIVEN_APPS.filter((one) => onTop.includes(one.permission)).flatMap((one) => {
-    const app = one.app(me);
+  const seen = new Set<string>();
+  const folders = apps.flatMap((made) => {
+    const app = made(me);
+    if (seen.has(app.key)) return [];
+    seen.add(app.key);
     // A desk's own team figures stay with its seats (the server reads them by the seat): not listed.
     const links = app.groups
       .flatMap((group) => group.items)
@@ -2119,26 +2131,42 @@ function adminPanel(me: Me): Space {
           // address, saying what it is, with a link to the tree.
         ],
       },
-      // Access (5 Dec 2026, docs/architecture-v2/17): who may do what, and why.
+      // Access (5 Dec 2026, docs/architecture-v2/17), worded for a new Admin (9 Dec): each link says
+      // what it is for, the everyday ones first; the rules few companies need wait under More rules.
       {
-        title: "Access",
+        title: "Who can do what",
         items: [
-          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW },
-          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW },
-          { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW },
-          { to: "/admin/data-access", label: "Data access", icon: MapIcon, permission: ACCESS_VIEW },
-          { to: "/admin/policies", label: "Access policies", icon: ShieldOff, permission: ACCESS_VIEW },
-          { to: "/admin/assignments", label: "Access assignments", icon: UserCheck, permission: ACCESS_VIEW },
-          { to: "/admin/reviews", label: "Access reviews", icon: ClipboardCheck, permission: ACCESS_VIEW },
-          { to: "/audit", label: "Audit logs", icon: ScrollText, permission: "audit.audit.view" },
+          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
+          { to: "/admin/assignments", label: "Accessibility", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
+          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
+          // The company's security policy (PLAN 45): passwords, locks, sign-in length, two-step.
+          { to: "/admin/security", label: "Security policy", icon: KeyRound, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
+          { to: "/admin/apps", label: "App access", icon: LayoutGrid, permission: "iam.app_access.view", hint: "Give apps on top of a person's own department" },
+          {
+            ...folder("More rules", SlidersHorizontal, [
+              { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
+              { to: "/admin/data-access", label: "Limit by area", icon: ListFilter, permission: ACCESS_VIEW, hint: "Keep a role to one area, channel or team" },
+              { to: "/admin/policies", label: "Blocking rules", icon: Ban, permission: ACCESS_VIEW, hint: "Refuse an action outright, or after hours" },
+              { to: "/admin/reviews", label: "Access check-ups", icon: ClipboardCheck, permission: ACCESS_VIEW, hint: "Go through who has extra roles: keep or remove" },
+            ]),
+            hint: "Rarely needed: bundles, limits, blocks and check-ups",
+          },
+        ],
+      },
+      {
+        title: "History",
+        items: [
+          { to: "/audit", label: "Activity log", icon: History, permission: "audit.audit.view", hint: "Who did what, and when" },
           // What the Admin removed waits here: restored, or deleted for good with their password.
-          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete" },
+          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete", hint: "Bring back what was removed, or delete it for good" },
         ],
       },
       {
         title: "Company",
         items: [
           { to: "/settings", label: "Company details", icon: Building2 },
+          // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
+          { to: "/settings/apps/orders", label: "Orders settings", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
@@ -2276,14 +2304,31 @@ function logoIcon(key: string): LucideIcon {
   return made as unknown as LucideIcon;
 }
 
-/** The apps a person may open, in their portal's Workspace: their own desk first. */
+/** The apps a person may open, in their portal's Workspace: their own desk first, then Books, then
+ *  each app given on top (PLAN 45): with a role given on top (its own app: opening it moves this
+ *  sign-in there, working in that role, /open/<app>) or by name on App access (its pages, as a door). */
 export function workspaceApps(me: Me): (MenuItem & { key: string; about: string })[] {
-  const own = workspaceOf(me);
+  const seatRole = me.seatRole ?? me.role;
+  const own = WORKSPACES.find((one) => one.roles.includes(seatRole)) ?? workspaceOf(me);
+  const here = workspaceOf(me).key;
+  const roleApps = me.roleApps ?? [];
+  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
+  const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
   return [
-    { key: own.key, to: "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
-    ...(BOOKS_ROLES.includes(me.role) && own.key !== "books"
+    // Their own desk; from an app worked in another role, it takes them back to their seat's.
+    { key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
+    ...given.flatMap((key) => {
+      const one = tile(key);
+      if (!one) return [];
+      if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      if (key === "bidding") return [{ key, to: "/bidding", label: one.label, icon: logoIcon(key), about: one.about }];
+      const app = GIVEN_DOORS[key]?.(me);
+      const to = app?.groups[0]?.items[0]?.to;
+      return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: one.about }] : [];
+    }),
   ];
 }
 
@@ -2303,7 +2348,7 @@ export function portalSpace(me: Me): Space {
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
   return {
     key: "portal",
-    label: "My portal",
+    label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
     groups: [{ items: mine }, { title: "Workspace", items: apps }],
@@ -2315,12 +2360,14 @@ export function portalSpace(me: Me): Space {
  *  is nobody's: none). */
 function withPortalBack(me: Me, space: Space): Space {
   if (!hasPortal(me) || space.back) return space;
-  return { ...space, back: { to: PORTAL, label: "My portal" } };
+  return { ...space, back: { to: PORTAL, label: "Employee portal" } };
 }
 
 function appSpaceFor(me: Me, pathname: string): Space {
   // Signed in at the Bidding tile: Bidding's menu on every page.
   if (me.workspace === "bidding") return biddingSpace(me);
+  // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
+  if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
   const desk = deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.

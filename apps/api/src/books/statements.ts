@@ -398,7 +398,7 @@ export async function grossProfit(
     db,
     sql`with sold as (
         select o.id as order_id, oi.medicine_id,
-          sum(case when coalesce(oi.vat_then, md.vat) = 'vat12' then round(oi.qty::bigint * oi.unit_price * 100 / 112.0) else oi.qty::bigint * oi.unit_price end) as revenue,
+          sum(case when coalesce(oi.vat_then, md.vat) = 'vat12' then round(oi.amount * 100 / 112.0) else oi.amount end) as revenue,
           sum(oi.qty)::bigint as qty
         from invoice i join sales_order o on o.id = i.order_id join order_item oi on oi.order_id = o.id join medicine md on md.id = oi.medicine_id
         where i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
@@ -407,7 +407,7 @@ export async function grossProfit(
       ),
       back as (
         select r.order_id, l.medicine_id,
-          sum(case when coalesce(oi.vat_then, md.vat) = 'vat12' then round(l.qty::bigint * l.unit_price * 100 / 112.0) else l.qty::bigint * l.unit_price end) as revenue
+          sum(case when coalesce(oi.vat_then, md.vat) = 'vat12' then round(l.amount * 100 / 112.0) else l.amount end) as revenue
         from sales_return r join sales_return_line l on l.return_id = r.id and l.outcome <> 'missing'
           join medicine md on md.id = l.medicine_id left join order_item oi on oi.id = l.order_item_id
         where r.credited_at is not null and r.order_id in (select order_id from sold)

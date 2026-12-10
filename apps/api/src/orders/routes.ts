@@ -16,7 +16,7 @@ import { isPapRep } from "../online/rules";
 import { customerUpdate, noteSent, tellCustomer } from "../online/tell";
 import type { OrderAction, OrderDetailsInput, OrderInput, OrderRevision } from "../types";
 import { companyKpis } from "./company-kpis";
-import { ORDER_SOURCES } from "./divisions";
+import { followOrderSettings } from "./settings";
 import { myKpis } from "./my-kpis";
 import { ORDER_PLACE_ROLES } from "./rules";
 import { salesOrderRoutes } from "./sales-order";
@@ -80,9 +80,10 @@ const orderInput = z.object({
           .positive("Type how many.")
           .max(1_000_000, "That is too many."),
         priceKind: z.string().min(1, "Pick a price.").max(20),
+        // Up to 6 decimals of a peso: centavos with up to 4 (orders/price.ts).
         unitPrice: z
           .number()
-          .int()
+          .refine((value) => Math.abs(value * 10_000 - Math.round(value * 10_000)) < 1e-6, "A price has at most 6 decimals.")
           .min(0, "Type the price.")
           .max(1_000_000_00, "That price is too high.")
           .nullish(),
@@ -112,7 +113,8 @@ const orderInput = z.object({
       error: "Pick why there is no proof.",
     })
     .nullish(),
-  source: z.enum(ORDER_SOURCES, { error: "Pick where the order came from." }).nullish(),
+  // The Admin's Source list (Orders settings, PLAN 45): checked against it when the order is sent.
+  source: z.string().max(80).nullish(),
   stockReason: optional(300),
   noProofNote: optional(300),
   patientOrder: z.boolean().optional(),
@@ -285,6 +287,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
       orderInput.extend({ visitId: z.number().int().positive().nullish() }),
     );
     const me = c.get("me");
+    await followOrderSettings(db, input as OrderInput);
     // An order placed at a field visit (the call's Add order) joins the visit, in the same step.
     const id = await placeOrder(
       db,
@@ -339,6 +342,7 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   // A sent-back order, fixed by its MedRep and sent to Management again with their answer.
   app.post("/api/orders/:id/revise", async (c) => {
     const input = await readBody(c, orderInput.extend({ answer: z.string().max(1000) }));
+    await followOrderSettings(db, input as OrderInput, idParam(c));
     await reviseOrder(db, c.get("me"), idParam(c), input as OrderRevision);
     await tellSafely(() => tellAboutOrder(db, c.get("me"), idParam(c), "revise", null, "draft"));
     return c.json({ ok: true });

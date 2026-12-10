@@ -15,6 +15,7 @@ import type {
   OrderBoard,
   OrderDashboard,
   OrderDetail,
+  OrderForList,
   OrderHistory,
   OrderList,
   OrderRow,
@@ -179,6 +180,28 @@ describe("placing an order", () => {
     expect(card?.total).toBe(10 * lower);
   });
 
+  it("a price keeps up to 6 decimals and only the line is rounded: 240 × ₱158.33333 is ₱38,000.00 (8 Dec)", async () => {
+    const rate = 15833.333; // ₱158.33333, as Zoho SO-70707
+    expect(
+      (await place("ryan", { customerId: hospital, items: [line({ qty: 240, unitPrice: 15833.33333, reason: "Contract rate" })] })).status,
+    ).toBe(400); // a 7th decimal of a peso
+    const made = await place("ryan", { customerId: hospital, items: [line({ qty: 240, unitPrice: rate, reason: "Contract rate" })] });
+    expect(made.status).toBe(200);
+    const detail = await order("ryan", made.body.id);
+    expect(detail.order.total).toBe(3_800_000);
+    expect(detail.items[0]).toMatchObject({ qty: 240, unitPrice: rate });
+    expect(
+      await rows(db, sql`select unit_price::float8 as price, amount::int as amount from order_item where order_id = ${made.body.id}`),
+    ).toEqual([{ price: rate, amount: 3_800_000 }]);
+    // The order's total is its lines' amounts (the data check that ties them).
+    expect(
+      await rows(
+        db,
+        sql`select o.total::int as total, (select sum(amount)::int from order_item where order_id = o.id) as lines from sales_order o where o.id = ${made.body.id}`,
+      ),
+    ).toEqual([{ total: 3_800_000, lines: 3_800_000 }]);
+  });
+
   it("says when more is ordered than is in stock, and refuses a price the medicine doesn't have", async () => {
     const made = await place("ryan", {
       customerId: hospital,
@@ -229,6 +252,32 @@ describe("placing an order", () => {
     const detail = await order("sarla", made.body.id);
     expect(detail.order).toMatchObject({ status: "pending_approval", raisedBy: "Daniel", medrep: "Ryan" });
     expect((await queue("sarla")).some((row) => row.id === made.body.id)).toBe(true);
+  });
+
+  it("a MedRep raises an order for a colleague, as the old hub: theirs, raised by the MedRep, both see it (9 Dec)", async () => {
+    const idOf = async (email: string) =>
+      (await rows<{ id: number }>(db, sql`select id::int as id from person where email = ${email}`))[0]?.id as number;
+    const [ryan, paula, daniel, jane] = await Promise.all(["ryan", "paula", "daniel", "jane"].map((one) => idOf(`${one}@2mg.test`)));
+    // Ryan's picker: his colleagues and team leads, never himself; the Online desk raises its own only.
+    const list = await read<OrderForList>("ryan", `/api/orders/for?customerId=${hospital}`);
+    expect(list.can).toBe(true);
+    expect(list.suggested).toBeNull();
+    const ids = list.medreps.map((one) => one.id);
+    expect(ids).toEqual(expect.arrayContaining([paula, daniel]));
+    expect(ids).not.toContain(ryan);
+    expect(ids).not.toContain(jane);
+    expect((await read<OrderForList>("jane", "/api/orders/for")).can).toBe(false);
+    expect((await post("ryan", "/api/orders", { customerId: hospital, items: [line()], medrepId: jane })).status).toBe(400);
+
+    const made = await place("ryan", { customerId: hospital, items: [line()], medrepId: paula });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect((await order("ryan", made.body.id)).order).toMatchObject({ raisedBy: "Ryan", medrep: "Paula" });
+    expect((await order("paula", made.body.id)).order).toMatchObject({ raisedBy: "Ryan", medrep: "Paula" });
+    // His own pick of himself is just his own order.
+    const own = await place("ryan", { customerId: hospital, items: [line()], medrepId: ryan });
+    expect((await order("ryan", own.body.id)).order).toMatchObject({ medrep: "Ryan" });
+    // Out of the later tests' way: their board counts Ryan's orders only.
+    await db.execute(sql`update sales_order set status = 'cancelled' where id = ${made.body.id}`);
   });
 
   it("stock short for two orders: the one placed first is served, the later one waits (23 Nov)", async () => {

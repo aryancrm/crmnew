@@ -1,6 +1,8 @@
 // Passwords are kept only as a salted scrypt hash: "scrypt$<salt>$<hash>", both base64url.
 
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { POLICY_DEFAULT, passwordProblemUnder } from "../security/rules";
+import type { SecurityPolicy } from "../types";
 
 const KEY_LENGTH = 64;
 
@@ -27,9 +29,8 @@ export async function passwordMatches(password: string, stored: string): Promise
 }
 
 /** What a new password must be, in the words the screen shows; null when it is fine. */
-export function passwordProblem(password: string): string | null {
-  if (password.length < 8) return "Use at least 8 characters.";
-  if (password.length > 200) return "Use at most 200 characters.";
-  // The company's old common password may be chosen again (1 Dec: "I want to use that password").
-  return null;
+// The company's old common password may be chosen again (1 Dec: "I want to use that password").
+// The company's security policy says how long and what mix (PLAN 45); without it, its first values.
+export function passwordProblem(password: string, policy: SecurityPolicy = POLICY_DEFAULT): string | null {
+  return passwordProblemUnder(policy, password);
 }

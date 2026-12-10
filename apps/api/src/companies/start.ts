@@ -2,6 +2,7 @@
 // same for every company on the server (before 26 Nov 2026 this was all in server.ts, for one).
 // Run as the company's (companies/context.ts), so its login domain and its name are right.
 
+import { ocrTick } from "../ocr/jobs";
 import { runAutomations } from "../automations/daily";
 import { seedB2bTeam } from "../b2b/seed";
 import { seedB2cTeam } from "../b2c/seed";
@@ -119,6 +120,8 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   await endOpenDays(db, start);
   await lettersToPap(db, start);
   void automate(db, start);
+  // Files read in the background: reads cut short by a restart go back in line (ocr/jobs.ts).
+  ocrTick(db).catch((error) => console.error("ocr: couldn't look at the line", error));
 }
 
 /** Every quarter of an hour: the tree, the month's scorecards, the days left open, the planner's sizes, the messages. */
@@ -129,6 +132,8 @@ export function companyTick(db: Database, start: CompanyStart): void {
   void lettersToPap(db, start);
   void freshen(db, start);
   void automate(db, start);
+  // Files read in the background: reads cut short by a restart go back in line (ocr/jobs.ts).
+  ocrTick(db).catch((error) => console.error("ocr: couldn't look at the line", error));
 }
 
 /** The details migration 0017 writes into every database: 2MG's, by its name and email. */

@@ -81,6 +81,13 @@ export function signedInWith(
     // A one-time password opens one thing: choosing their own. (A hidden screen isn't the guard.)
     if (me.mustChangePassword && !["/api/me", "/api/auth/password"].includes(c.req.path))
       throw new Refusal(403, "password_change", "Choose your own password first.");
+    // The security policy asks their role to use two-step sign-in (PLAN 45): turning it on, signing
+    // out and reading who they are open; nothing else does until it is on.
+    if (
+      me.twoStepRequired &&
+      !["/api/me", "/api/auth/two-step/start", "/api/auth/two-step/confirm", "/api/auth/logout"].includes(c.req.path)
+    )
+      throw new Refusal(403, "two_step_required", "Your company asks you to turn on two-step sign-in first.");
     c.set("me", me);
     c.set("token", token);
     if (onSeen && !me.viewedBy)

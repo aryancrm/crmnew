@@ -246,35 +246,6 @@ function Attendance({ data }: { data: Data["attendance"] }) {
           </div>
         </div>
         <div className={CARD}>
-          <Head title="At the desks now" />
-          <ul className="flex flex-col gap-2 text-[12.5px]">
-            {data.desks.map((desk) => (
-              <li key={desk.desk}>
-                <div className="flex justify-between">
-                  <span className="font-semibold text-slate-800">{desk.desk}</span>
-                  <span className="text-slate-500 tabular-nums">
-                    {desk.people.length} of {desk.seats} started
-                  </span>
-                </div>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {desk.people.length ? (
-                    desk.people.map((one) => (
-                      <span
-                        key={one.name}
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${one.late ? "bg-amber-500" : "bg-emerald-600"}`}
-                      >
-                        {one.name.split(" ")[0]} · {one.since}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-[11.5px] text-rose-600">Nobody started</span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className={CARD}>
           <Head title="This week" sub="in on time · late · not in" />
           <div className="flex h-24 items-end gap-2">
             {data.week.map((one) => {

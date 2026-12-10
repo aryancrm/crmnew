@@ -17,7 +17,7 @@ import { endAccountSessions, listAccounts, makeAccount, STARTING_ROLES } from ".
 import { adminDashboard } from "./admin-dashboard";
 import { accountEvent } from "./events";
 import { setLogin } from "../hr/people";
-import { ownOnly, PHOTO_MAX_BYTES, profileOf, readPhoto, removePhoto, saveContact, savePersonal, savePhoto } from "./profile";
+import { addEmail, ownOnly, PHOTO_MAX_BYTES, profileOf, readPhoto, removeEmail, removePhoto, saveContact, savePersonal, savePhoto } from "./profile";
 
 const optional = (max: number) => z.string().max(max).nullable();
 const password = z.string().min(1, "Enter your password.").max(200);
@@ -72,6 +72,18 @@ export function accountRoutes(
       }),
     );
     await saveContact(db, c.get("me"), input);
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/me/emails", signedIn, async (c) => {
+    const input = await readBody(c, z.object({ email: z.string().max(200), label: z.string().max(20) }));
+    return c.json({ id: await addEmail(db, c.get("me"), input) });
+  });
+
+  app.post("/api/me/emails/:id/remove", signedIn, async (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id)) return c.json({ error: "not_found", message: "That email isn't on your profile." }, 404);
+    await removeEmail(db, c.get("me"), id);
     return c.json({ ok: true });
   });
 

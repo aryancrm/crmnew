@@ -124,6 +124,7 @@ import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
 import { quotationForOrder, quotationOfOrder, quotationsToDo, tieQuotationToOrder } from "../quotations/link";
+import { lineAmount } from "./price";
 
 const PAGE = 25;
 const list = (values: readonly string[]): SQL =>
@@ -569,7 +570,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
             medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
             i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
-            i.unit_price::int as "unitPrice", i.price_reason as reason, (i.qty * i.unit_price)::int as amount, i.relief, m.vat, i.free, m.rx,
+            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::int as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
@@ -579,7 +580,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
             (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = c.kind) as "ownPrice",
             c.kind as "ownKind",
-            (select oi.unit_price::int from order_item oi join sales_order o2 on o2.id = oi.order_id
+            (select oi.unit_price::float8 from order_item oi join sales_order o2 on o2.id = oi.order_id
               where o2.customer_id = so.customer_id and oi.medicine_id = i.medicine_id and not oi.free
                 and o2.id < i.order_id and o2.status not in ('draft', 'cancelled')
               order by o2.id desc, oi.id desc limit 1) as "lastPrice"
@@ -2343,8 +2344,14 @@ async function checkedRelief(
 
 /** Places an order. A MedRep's waits for Management; Management's own goes straight on. */
 /** The MedReps a team lead (any of theirs) or Management (anyone) places orders for. */
+/** Whose order an account may raise (the old Getmeds hub's rule, kept 9 Dec 2026): a MedRep for any
+ *  colleague, a MedRep or a team lead (covering one on leave, out on call, sharing a territory); a
+ *  team lead or head for the people under them; Management and the Admin for anyone. Never anonymous:
+ *  the order keeps who raised it (`raised_by`), and both see it and follow it. */
 const forWhom = (me: Me): SQL =>
-  me.role === "team_lead" || me.role === "manager"
+  me.role === "medrep"
+    ? sql`p.id <> ${me.id}`
+    : me.role === "team_lead" || me.role === "manager"
     ? sql`p.id in (with recursive team as (select id from person where id = ${me.id}
         union all select q.id from person q join team t on q.reports_to = t.id) select id from team)`
     : ORDER_ALL_ROLES.includes(me.role)
@@ -2409,9 +2416,9 @@ async function pickedMedrep(db: Database, me: Me, medrepId: number) {
   const [found] = await rows<{ id: number; channelId: number | null }>(
     db,
     sql`select p.id::int as id, p.channel_id::int as "channelId" from person p
-      where p.id = ${medrepId} and p.active and p.role = 'medrep' and ${forWhom(me)}`,
+      where p.id = ${medrepId} and p.active and p.role in ('medrep', 'team_lead') and ${forWhom(me)}`,
   );
-  if (!found) throw new Refusal(400, "invalid", "Pick one of your MedReps.", "medrepId");
+  if (!found) throw new Refusal(400, "invalid", "Pick a MedRep or team lead from the list.", "medrepId");
   return found;
 }
 
@@ -2421,8 +2428,8 @@ export async function orderForList(
   me: Me,
   customerId: number | null,
 ): Promise<OrderForList> {
-  if (me.role === "medrep" || me.role === "online")
-    return { can: false, medreps: [], suggested: null };
+  // The Online desk raises its own orders only (as the hub).
+  if (me.role === "online") return { can: false, medreps: [], suggested: null };
   const today = todayManila();
   const found = await rows<Omit<OrderForList["medreps"][number], "divisions"> & { seatDivisions: string[] | null }>(
     db,
@@ -2432,7 +2439,7 @@ export async function orderForList(
       left join lateral (select s.login, u.name as team from seat_holder h join seat s on s.id = h.seat_id and s.active
         join org_unit u on u.id = s.unit_id where h.person_id = p.id and h.kind = 'holder' and ${inForce("h", today)}
         order by h.starts_on, h.id limit 1) seat on true
-      where p.active and p.role = 'medrep' and ${forWhom(me)} order by seat.team nulls last, p.name`,
+      where p.active and p.role in ('medrep', 'team_lead') and p.id <> ${me.id} and ${forWhom(me)} order by seat.team nulls last, p.name`,
   );
   // Each MedRep's own Divisions: the order picked for them carries one of theirs.
   const medreps = found.map(({ seatDivisions, ...rep }) => ({
@@ -2440,7 +2447,8 @@ export async function orderForList(
     divisions: divisionsOf(seatDivisions, rep.division),
     division: divisionsOf(seatDivisions, rep.division)[0] ?? null,
   }));
-  const [suggested] = customerId
+  // A MedRep's own order stays theirs: the customer's MedRep is never put in for them.
+  const [suggested] = customerId && me.role !== "medrep"
     ? await rows<{ id: number }>(
         db,
         sql`select p.id::int as id from customer c join person p on p.area_id = c.area_id and p.role = 'medrep' and p.active
@@ -2550,7 +2558,7 @@ async function saveVersion(
       select ${orderId}, coalesce((select max(n) from order_version where order_id = ${orderId}), 0) + 1, ${kind}, ${me.id}, ${why},
         coalesce((select jsonb_agg(jsonb_build_object(
             'medicineId', i.medicine_id, 'name', medicine_label(m.name, m.strength), 'qty', i.qty,
-            'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price, 'reason', i.price_reason,
+            'priceKind', i.price_kind, 'listPrice', i.list_price, 'unitPrice', i.unit_price::float8, 'reason', i.price_reason,
             'free', i.free, 'relief', i.relief) order by i.id)
           from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId}), '[]'::jsonb),
         (select total from sales_order where id = ${orderId})`,
@@ -2605,7 +2613,7 @@ export async function placeOrder(
   const quotation = input.quotationId ? await quotationForOrder(db, me, input.quotationId, customer.id) : null;
   const division = divisionPicked(input.division);
   const deliveryFee = Math.max(0, Math.round(options.deliveryFee ?? 0));
-  const total = lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) + deliveryFee;
+  const total = lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0) + deliveryFee;
 
   // Management's own order is approved as it is placed, but a patient's waits for its
   // prescription (Aryan, 17 Nov: Rx whenever a patient buys): Management approves it once on file.
@@ -2644,7 +2652,7 @@ export async function placeOrder(
   const manages = false as boolean;
   // Whose order it is: the MedRep who placed it; for one a team lead or Management places, the
   // MedRep they pick (one of the lead's own people), else the MedRep of the customer's area.
-  const picked = input.medrepId ? await pickedMedrep(db, me, input.medrepId) : null;
+  const picked = input.medrepId && input.medrepId !== me.id ? await pickedMedrep(db, me, input.medrepId) : null;
   const [credited] = options.creditTo
     ? await rows<{ id: number; channelId: number | null }>(
         db,
@@ -3380,7 +3388,7 @@ export async function reviseOrder(
   // their price rather than lose their VAT a second time or a lower quote.
   const kept = await rows<KeptRelief & { medicineId: number }>(
     db,
-    sql`select medicine_id::int as "medicineId", unit_price::int as "unitPrice", price_kind as "priceKind",
+    sql`select medicine_id::int as "medicineId", unit_price::float8 as "unitPrice", price_kind as "priceKind",
         list_price::int as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
@@ -3460,7 +3468,7 @@ export async function reviseOrder(
     }>(
       tx,
       sql`select i.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as name, i.qty::int as qty,
-          i.unit_price::int as "unitPrice", i.price_kind as "priceKind", i.free
+          i.unit_price::float8 as "unitPrice", i.price_kind as "priceKind", i.free
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${id} order by i.id`,
     );
     const names = new Map(before.map((line) => [line.medicineId, line.name]));
@@ -3546,7 +3554,7 @@ export async function reviseOrder(
       sql`update sales_order set relief_kind = ${relief?.kind ?? null}, relief_id_no = ${relief?.idNo ?? null}, relief_name = ${relief?.name ?? null} where id = ${id}`,
     );
     const total =
-      lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) + order.deliveryFee;
+      lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0) + order.deliveryFee;
     await tx.execute(
       sql`update sales_order set total = ${total}, payment_term = ${next.paymentTerm}, payment_terms = ${terms.terms},
           payment_days = ${terms.days}, pay_by = ${("payBy" in terms ? terms.payBy : null) ?? null},

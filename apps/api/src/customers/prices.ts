@@ -48,14 +48,14 @@ const linesOf = (db: Database, customerId: number, before?: number) =>
         select 'crm' as "from", o.id::int as "orderId", o.code,
           to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as at,
           m.id::int as "medicineId", m.sku, medicine_label(m.name, m.strength) as name, m.unit,
-          i.qty::int as qty, i.unit_price::int as "unitPrice", i.free, i.id as line
+          i.qty::int as qty, i.unit_price::float8 as "unitPrice", i.free, i.id as line
         from order_item i join sales_order o on o.id = i.order_id join medicine m on m.id = i.medicine_id
         where o.customer_id = ${customerId} and o.status not in ('draft', 'cancelled')
           ${before ? sql`and o.id < ${before}` : sql``}
         union all
         select 'zoho', null, p.code, to_char(p.ordered_on, 'YYYY-MM-DD'),
           m.id::int, coalesce(m.sku, i.sku), coalesce(medicine_label(m.name, m.strength), i.name), coalesce(m.unit, i.unit),
-          i.qty::int, i.unit_price::int, i.free, i.id
+          i.qty::int, i.unit_price::float8, i.free, i.id
         from past_order_item i join past_order p on p.id = i.past_order_id
           -- The medicine a Zoho line is: by its SKU, or any SKU the medicine went by before.
           left join lateral (select coalesce(

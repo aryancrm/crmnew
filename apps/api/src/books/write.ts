@@ -62,7 +62,7 @@ export async function assertOpen(tx: Runner, kind: string, date: string): Promis
 async function optionOf(tx: Runner, field: string, value: string | null | undefined, key: string): Promise<string> {
   const wanted = clean(value);
   if (!wanted) throw new Refusal(400, "invalid", `Pick the ${field.toLowerCase()}.`, key);
-  const [found] = await rows<{ value: string }>(tx, sql`select value from book_option where field = ${field} and lower(value) = lower(${wanted}) and active`);
+  const [found] = await rows<{ value: string }>(tx, sql`select value from app_option where app = 'books' and list = ${field} and lower(value) = lower(${wanted}) and active`);
   if (!found) throw new Refusal(400, "invalid", `Pick the ${field.toLowerCase()} from the list.`, key);
   return found.value;
 }
@@ -157,7 +157,7 @@ export async function ledgerChoices(db: Database, me: Me): Promise<LedgerChoices
         where a.active order by a.type, lower(a.name)`,
     ),
     rows<LedgerChoices["taxes"][number]>(db, sql`select id::int as id, name, pct::float8 as pct, kind from book_tax where active order by kind, pct, name`),
-    rows<{ field: string; value: string }>(db, sql`select field, value from book_option where active order by field, sort, value`),
+    rows<{ field: string; value: string }>(db, sql`select list as field, value from app_option where app = 'books' and active order by list, sort, value`),
     rows<{ id: number; name: string }>(db, sql`select id::int as id, name from person where active order by lower(name)`),
     rows<LedgerChoices["vendors"][number]>(
       db,

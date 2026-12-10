@@ -1,79 +1,22 @@
 // Two-stage OCR & plug-and-play AI Vision extractor:
-// - Free Local Mode (default, ₱0 cost): unpdf for digital PDFs + sharp preprocessing & tesseract.js for photos.
+// - Free Local Mode (default, ₱0 cost): the one reader, engine.ts (a PDF's own text; scans and photos
+//   by the document reader, TrulyFreeOCR, or tesseract.js here without it).
 // - AI Vision Mode (when GEMINI_API_KEY or OPENAI_API_KEY is set in apps/api/.env): multimodal structured JSON.
 
-import sharp from "sharp";
-import { createWorker, type Worker } from "tesseract.js";
-import { extractText } from "unpdf";
 import type { Database } from "../db/index";
 import type { OcrDocKind, OcrProviderKind, OcrResult } from "../types";
+import { preprocessImage, ReadFailed, readDocument, readerUrl } from "./engine";
 import { type AiExtractedDraft, groundOcrExtraction } from "./ground";
 
-let tesseractWorker: Promise<Worker> | null = null;
-function getWorker(): Promise<Worker> {
-  if (!tesseractWorker) {
-    tesseractWorker = createWorker("eng").catch((err) => {
-      tesseractWorker = null;
-      throw err;
-    });
-  }
-  return tesseractWorker;
-}
-
-export function ocrEngineStatus(): { aiConfigured: boolean; provider: string; freeLocalAvailable: true } {
+export function ocrEngineStatus(): { aiConfigured: boolean; provider: string; freeLocalAvailable: true; reader: boolean } {
+  const reader = Boolean(readerUrl());
   if (process.env.GEMINI_API_KEY?.trim()) {
-    return { aiConfigured: true, provider: "gemini", freeLocalAvailable: true };
+    return { aiConfigured: true, provider: "gemini", freeLocalAvailable: true, reader };
   }
   if (process.env.OPENAI_API_KEY?.trim()) {
-    return { aiConfigured: true, provider: "openai", freeLocalAvailable: true };
+    return { aiConfigured: true, provider: "openai", freeLocalAvailable: true, reader };
   }
-  return { aiConfigured: false, provider: "local", freeLocalAvailable: true };
-}
-
-export async function extractPdfTextLocal(bytes: Uint8Array): Promise<string> {
-  try {
-    const out = await extractText(bytes, { mergePages: true });
-    return (Array.isArray(out.text) ? out.text.join("\n") : String(out.text ?? "")).trim();
-  } catch {
-    return "";
-  }
-}
-
-export async function preprocessImage(bytes: Uint8Array): Promise<{ buffer: Buffer; mime: "image/png" }> {
-  const base = sharp(bytes).rotate().grayscale();
-  const meta = await base.metadata().catch(() => ({ width: 0 }));
-  const targetWidth = Math.max(meta.width ?? 0, 1600);
-  const buffer = await base
-    .resize({ width: targetWidth, withoutEnlargement: false, kernel: "lanczos3" })
-    .sharpen()
-    .png()
-    .toBuffer();
-  return { buffer, mime: "image/png" };
-}
-
-export async function extractImageTextLocal(bytes: Uint8Array): Promise<string> {
-  try {
-    const worker = await getWorker();
-    const { buffer } = await preprocessImage(bytes);
-    const first = await worker.recognize(buffer);
-    const t1 = (first.data.text ?? "").trim();
-    if (t1.replace(/\s+/g, "").length >= 40) return t1;
-
-    // Fallback pass with local adaptive contrast (helps on thermal receipts photographed on dark surfaces).
-    const boosted = await sharp(bytes)
-      .rotate()
-      .grayscale()
-      .resize({ width: 1800, withoutEnlargement: false, kernel: "lanczos3" })
-      .clahe({ width: 32, height: 32 })
-      .sharpen()
-      .png()
-      .toBuffer();
-    const second = await worker.recognize(boosted);
-    const t2 = (second.data.text ?? "").trim();
-    return t2.length > t1.length ? t2 : t1;
-  } catch {
-    return "";
-  }
+  return { aiConfigured: false, provider: "local", freeLocalAvailable: true, reader };
 }
 
 const VISION_PROMPT = (kind: OcrDocKind) => `You are an expert Philippine accounting clerk extracting structured fields from a ${kind}.
@@ -198,9 +141,12 @@ export async function extractDocument(
   let provider: OcrProviderKind = isPdf ? "local_pdf" : "local_tesseract";
   let aiDraft: (AiExtractedDraft & { rawText?: string }) | null = null;
 
+  // The file read once, by the one reader (engine.ts): a typed PDF's own text, else the document
+  // reader on a scan or a photo. A paid AI, when set, may still look at it below.
+  const read = isPdf || isImage ? await readDocument(file).catch((error) => (error instanceof ReadFailed ? null : Promise.reject(error))) : null;
   if (isPdf) {
-    rawText = await extractPdfTextLocal(file.bytes);
-    if (rawText.length >= 60) {
+    rawText = read?.text ?? "";
+    if (read?.hadTextLayer && rawText.length >= 60) {
       const localResult = await groundOcrExtraction(db, {
         kind: input.kind,
         rawText,
@@ -227,9 +173,9 @@ export async function extractDocument(
     if (aiDraft?.rawText && !rawText) rawText = aiDraft.rawText;
   }
 
-  if (!aiDraft && !rawText && isImage) {
-    rawText = await extractImageTextLocal(file.bytes);
-    provider = "local_tesseract";
+  if (!aiDraft && read && !read.hadTextLayer) {
+    rawText = read.text;
+    provider = read.engine === "trulyfreeocr" ? "local_trulyfreeocr" : "local_tesseract";
   }
 
   return groundOcrExtraction(db, {

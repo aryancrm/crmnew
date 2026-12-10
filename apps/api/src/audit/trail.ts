@@ -19,6 +19,9 @@ export const AUDIT_KINDS: Record<string, string> = {
   hr: "HR records",
   complaint: "Complaints",
   security: "Sign-ins and acting through accounts",
+  setup: "Setup (settings, security policy, app access)",
+  access: "Roles and permissions",
+  account: "Accounts (passwords, two-step, profile)",
   zoho: "Zoho's own log",
 };
 
@@ -70,6 +73,19 @@ export const TRAIL = sql`(
   select a.at, coalesce(a.user_name, 'Zoho'), 'zoho', a.transaction_name, null,
       concat_ws(' · ', a.operation, a.transaction_type, a.customer_name, a.description)
     from book_activity a where a.at is not null
+  union all
+  -- The apps' settings (PLAN 45): fields, lists and rules, each change with what it was before.
+  select g.at, p.name, 'setup', initcap(g.app), case when g.app = 'security' then '/admin/security' when g.app = 'apps' then '/admin/apps' else '/settings/apps/' || g.app end, g.what
+    from setup_change g join person p on p.id = g.by_person
+  union all
+  -- Who may do what (the access pages): every change to roles, sets, groups, policies and grants.
+  select l.at, coalesce(p.name, 'The system') || coalesce(' through ' || t.name, ''), 'access', null, '/admin/roles', l.what
+    from authz.change_log l left join person p on p.id = l.by_person left join person t on t.id = l.through
+  union all
+  -- A person's own account: password, two-step, emails and profile, by them or by the Admin.
+  select e.created_at, coalesce(p.name, who.name), 'account', who.name, null,
+      initcap(replace(e.kind, '_', ' ')) || coalesce(': ' || e.detail, '')
+    from account_event e join person who on who.id = e.person_id left join person p on p.id = e.by_person
   union all
   -- The activity log (docs/PLAN.md 34): sign-ins, looking and acting through an account, and every
   -- change made through someone else's account, with both names. One's own changes are in the

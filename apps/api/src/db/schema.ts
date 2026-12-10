@@ -31,6 +31,8 @@ export const person = pgTable("person", {
   id: id(),
   name: text("name").notNull(),
   email: text("email"),
+  /** Where this account's emails go when its sign-in email has no mailbox yet (migration 0206). */
+  mailbox: text("mailbox"),
   phone: text("phone"),
   title: text("title"),
   role: text("role").notNull(),
