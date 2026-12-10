@@ -7,7 +7,7 @@ import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
 import { useIdleSignOut } from "./account/idle";
 import { TwoStepFirst } from "./account/two-step-first";
 import { heroLogo } from "./portal/hero-logos";
-import { workspaceOf } from "./workspaces";
+import { WORKSPACES, workspaceOf } from "./workspaces";
 import type {
   Decisions,
   FixList,
@@ -1707,6 +1707,9 @@ function SystemsMenu({ current }: { current: string }) {
         systems={[
           ...(portal ? [{ key: "portal", label: "Employee portal", logo: "/brand/bishnoi-one-mark.png" }] : []),
           ...apps.map((one) => ({ key: one.key, label: one.label })),
+          // Every other app too (10 Dec 2026): it opens that app's sign-in, which lets in only a
+          // login that may open it.
+          ...WORKSPACES.filter((one) => !apps.some((mine) => mine.key === one.key)).map((one) => ({ key: one.key, label: one.label })),
         ]}
         homeLabel="Add another account"
         onPick={(key) => {
@@ -1714,6 +1717,7 @@ function SystemsMenu({ current }: { current: string }) {
           if (key === "portal") return navigate(PORTAL);
           const app = apps.find((one) => one.key === key);
           if (app) navigate(app.to);
+          else navigate(`/login/${key}?switch=1`);
         }}
       />
     );

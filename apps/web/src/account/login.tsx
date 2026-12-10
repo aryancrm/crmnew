@@ -37,7 +37,10 @@ function Launcher() {
   // Add another account (26 Nov: "like Google"): signed in already, this browser keeps that account
   // beside the one signed in here, to switch between from the avatar menu.
   const adding = params.get("add") === "1";
-  const search = adding ? "?add=1" : "";
+  // Another app picked from the apps menu while signed in (10 Dec 2026): its sign-in shows, and
+  // only a login that may open it gets in; the one signed in stays until then.
+  const switching = params.get("switch") === "1" && !adding;
+  const search = adding ? "?add=1" : switching ? "?switch=1" : "";
   // The tile pressed opens its department's page, the sign-in below it (the login decides what
   // opens inside, as always).
   // Its address is /login/<key>. The older /login?dept=<key> is still read, then rewritten.
@@ -60,7 +63,7 @@ function Launcher() {
 
   // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
   if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
-  if (me.data && !adding) {
+  if (me.data && !adding && !switching) {
     const back = returnTo(me.data.id, from);
     return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
   }
@@ -122,6 +125,15 @@ function Launcher() {
                 <div className="mb-5 lg:hidden">
                   <DepartmentMark workspace={picked} />
                 </div>
+                {switching && me.data && (
+                  <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
+                    You're signed in as <b className="text-[#1f2733]">{me.data.name}</b>. Sign in to open {picked.label}; only a
+                    login with access to it gets in.{" "}
+                    <Link to={startOf(me.data)} className="font-semibold text-[#f36b21] hover:underline">
+                      Cancel
+                    </Link>
+                  </div>
+                )}
                 {adding && me.data && (
                   <div className="mb-5 rounded-2xl border border-[#d5d9e1] bg-white px-4 py-3 text-[13px] text-[#4b5260]">
                     Adding another account. <b className="text-[#1f2733]">{me.data.name}</b> stays signed in: switch between
@@ -136,7 +148,7 @@ function Launcher() {
                     <SignIn
                       workspace={picked}
                       from={from}
-                      loginId={(location.state as { loginId?: string } | null)?.loginId}
+                      loginId={(location.state as { loginId?: string } | null)?.loginId ?? (switching ? (me.data?.email ?? undefined) : undefined)}
                       pickerSlot={pickerSlot}
                       adding={adding}
                     />
