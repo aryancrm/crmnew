@@ -65,8 +65,11 @@ function Launcher() {
   // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
   if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
   if (me.data && !adding && !switching) {
+    // Signed in already and an app picked (10 Dec 2026, the user): that app, opened for this sign-in
+    // if it isn't the one open (the server lets in only a login that may open it).
     const back = returnTo(me.data.id, from);
-    return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
+    if (back === "/" && me.data.workspace !== picked.key) return <Navigate to={`/open/${picked.key}`} replace />;
+    return <Navigate to={landing(me.data.role, picked, back)} replace />;
   }
   // An app's own sign-in again (10 Dec 2026, the user: "remember the apps in here? Bring it back"):
   // picked on /signin, it signs in to that app, and the server lets in only a login that may open it.
@@ -227,15 +230,17 @@ export function SignIn({
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(landing(signedIn.role, workspace, startOf(signedIn)));
+      window.location.assign(workspace ? landing(signedIn.role, workspace, "/") : startOf(signedIn));
       return;
     }
     const back = returnTo(signedIn.id, from);
     markActive();
     queries.setQueryData(ME, signedIn);
     rememberWorkspace(workspaceOf(signedIn).key);
-    // Their portal (4 Dec 2026), unless a page was waiting for them.
-    const to = back === "/" ? startOf(signedIn) : back;
+    // An app picked (10 Dec 2026, the user: "when I picked an app and I have access on it, direct me
+    // to that app"): that app; "Not sure where to go": their portal (4 Dec 2026). A page waiting for
+    // them comes first either way.
+    const to = back === "/" ? (picked ? "/" : startOf(signedIn)) : back;
     navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };
