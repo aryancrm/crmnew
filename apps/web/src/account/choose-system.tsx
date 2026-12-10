@@ -42,7 +42,7 @@ export function ChooseSystem() {
   if (me.data && !adding) return <Navigate to={from !== "/" ? from : startOf(me.data)} replace />;
 
   return (
-    <main className="flex min-h-dvh flex-col bg-white font-[Inter_Variable,Inter,sans-serif] text-[#1f2733] lg:h-dvh lg:flex-row lg:overflow-hidden">
+    <main className="flex min-h-dvh flex-col bg-white font-[Poppins_Text,Poppins,sans-serif] text-[#1f2733] lg:h-dvh lg:flex-row lg:overflow-hidden">
       {/* The photo (public/signinimage.png, Aryan 25 Nov), pinned to the top; the logo above, the
           words small at the bottom (Aryan, 25 Nov). */}
       <aside className="relative order-2 flex min-h-[640px] flex-col justify-between gap-6 overflow-hidden bg-[#ff5a00] bg-[url('/signinimage.png')] bg-cover bg-top p-[clamp(1.5rem,3.5vw,3rem)] text-white lg:order-1 lg:min-h-0 lg:w-[45%]">
@@ -50,7 +50,7 @@ export function ChooseSystem() {
           <img src="/brand/bishnoi-one-mark.png" alt="" className="size-10 brightness-0 invert" />
         </Link>
         <div className="max-w-md">
-          <h2 className="text-[clamp(1.4rem,2vw,1.9rem)] leading-[1.1] font-semibold tracking-[-0.03em] [text-shadow:0_1px_12px_rgba(0,0,0,0.35)]">
+          <h2 className="text-[clamp(1.4rem,2vw,1.9rem)] leading-[1.1] font-medium tracking-[-0.03em] [text-shadow:0_1px_12px_rgba(0,0,0,0.35)]">
             One login,
             <br />
             every system.

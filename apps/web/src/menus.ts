@@ -406,6 +406,8 @@ function inventoryApp(me: Me): Space {
           { to: "/inventory", label: "Stock by warehouse", icon: Boxes },
           // Every batch, as Zoho's batch report and more, downloadable as Excel (Aryan, 19 Nov).
           { to: "/inventory/stock-report", label: "Stock report", icon: FileBarChart },
+          // The app's own reports and Look it up (Aryan, 9 Dec: "every app its reports beside it", PLAN 46).
+          ...(me.role === "regulatory" ? [] : [{ to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3 }]),
           { to: "/adjustments", label: "Adjustments", icon: SlidersHorizontal },
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
           // Where a batch went, for a recall (ERP phase 3).
@@ -461,6 +463,7 @@ const customersApp = (me: Me): Space => ({
         ...(me.role === "admin"
           ? [{ to: "/customers?review=1", label: "Customers to check", icon: UserPlus }]
           : []),
+        { to: "/reports/app/customers", label: "Customer reports", icon: BarChart3 },
       ],
     },
   ],
@@ -483,6 +486,7 @@ const ordersApp = (me: Me): Space => ({
         { to: "/returns?status=checked", label: "Returns to credit", icon: PackageX, badge: "returnsToCredit" },
         { to: "/customers?review=1", label: "Customers to check", icon: UserPlus, badge: "customers" },
         { to: "/desk/team?desk=management", label: "Management team figures", icon: BarChart3 },
+        { to: "/reports/app/orders", label: "Order reports", icon: FileBarChart },
       ],
     },
   ],
@@ -563,6 +567,7 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
       { to: "/books/reports", label: "Financial reports", icon: BarChart3 },
       // Every report Finance opens in one list, the kept ones and the report maker (PLAN 39).
       { to: "/reports", label: "All reports", icon: FilePlus2 },
+      { to: "/reports/find", label: "Look it up", icon: Search },
       { to: "/books/locking", label: "Transaction locking", icon: Lock },
     ],
     "BIR",
@@ -579,6 +584,7 @@ const financeApp: Space = {
       items: [
         ...financeClusters("/finance/overview"),
         { to: "/desk/team?desk=finance", label: "Finance team figures", icon: BarChart3 },
+        { to: "/reports/app/finance", label: "Finance reports", icon: FileBarChart },
       ],
     },
   ],
@@ -596,6 +602,7 @@ const dispatchApp: Space = {
         { to: "/shipments", label: "On the road", icon: Truck },
         { to: "/dispatch/hold", label: "On hold", icon: TriangleAlert, badge: "dispatchHeld" },
         { to: "/returns?status=approved", label: "Returns to check", icon: PackageX, badge: "returnsToCheck" },
+        { to: "/reports/app/dispatch", label: "Dispatch reports", icon: BarChart3 },
       ],
     },
   ],
@@ -617,6 +624,7 @@ const onlineApp: Space = {
         { to: "/points", label: "Points", icon: Gift },
         { to: "/channels", label: "Channels", icon: Radio },
         { to: "/settings", label: "Company details", icon: Building2 },
+        { to: "/reports/app/online", label: "Online reports", icon: BarChart3 },
       ],
     },
   ],
@@ -637,6 +645,7 @@ const papApp: Space = {
         { to: "/pap", label: "PAP cases", icon: HeartHandshake },
         // Their money, months after the delivery: marked by PAP, confirmed by Finance (26 Nov).
         { to: "/finance/gl", label: "Guarantee letters", icon: Banknote },
+        { to: "/reports/app/pap", label: "PAP reports", icon: BarChart3 },
       ],
     },
   ],
@@ -652,6 +661,8 @@ const reportsApp: Space = {
       items: [
         // Every report in one list, with a search and stars; the report maker beside it (7 Dec).
         { to: "/reports", label: "All reports", icon: BarChart3 },
+        // Type a medicine, a person, a customer, a batch: tick what to see (Aryan, 9 Dec, PLAN 46).
+        { to: "/reports/find", label: "Look it up", icon: Search },
         { to: "/reports/new", label: "Create a report", icon: FilePlus2 },
         // One person, any days (it was "Custom report" until the report maker came, 7 Dec).
         { to: "/custom-report", label: "Person report", icon: FileBarChart },
@@ -704,6 +715,7 @@ const hrApp: Space = {
         { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
         { to: "/hr/people", label: "People", icon: Users },
+        { to: "/reports/app/hr", label: "HR reports", icon: FileBarChart },
       ],
     },
   ],
@@ -731,6 +743,7 @@ const fieldApp: Space = {
         { to: "/visits/calendar", label: "Calendar", icon: CalendarDays },
         { to: "/field/live", label: "People today", icon: MapPin },
         { to: "/field/samples", label: "Samples & gifts", icon: Gift, badge: "samplesToDecide" },
+        { to: "/reports/app/field", label: "Field reports", icon: FileBarChart },
       ],
     },
   ],
@@ -1294,6 +1307,7 @@ function ownDesk(me: Me): Space {
               // Every report Management opens in one list: the ones shared with it, the ready-made
               // ones and the report maker (PLAN 39).
               { to: "/reports", label: "All reports", icon: BarChart3, short: "Reports" },
+              { to: "/reports/find", label: "Look it up", icon: Search },
             ],
           },
         ],
@@ -1794,6 +1808,7 @@ function ownDesk(me: Me): Space {
               // are the Home's own tabs; the page stays for the CEO's look at Dispatch.
               stockLink,
               { to: "/customers", label: "Customers", icon: Users },
+              { to: "/reports/app/dispatch", label: "Dispatch reports", icon: BarChart3 },
             ],
           },
         ],
@@ -1867,6 +1882,8 @@ function ownDesk(me: Me): Space {
             items: [
               { to: "/hr/documents", label: "Documents", icon: FileText },
               { to: "/hr/reports", label: "Reports", icon: BarChart3 },
+              // Make one's own and look a person up (PLAN 46).
+              { to: "/reports/app/hr", label: "Make & look up reports", icon: FileBarChart },
               { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
             ],
           },
@@ -1969,6 +1986,7 @@ function ownDesk(me: Me): Space {
             title: "Reports",
             items: [
               { to: "/reports", label: "All reports", icon: BarChart3 },
+              { to: "/reports/find", label: "Look it up", icon: Search },
               { to: "/reports/new", label: "Create a report", icon: FilePlus2 },
               { to: "/key-reports/customers", label: "Top customers", icon: Users },
               { to: "/key-reports/channels", label: "Sales by channel", icon: Network },

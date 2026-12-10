@@ -416,6 +416,8 @@ export function Dialog({
   onClose,
   busy,
   wide,
+  small,
+  narrow,
   children,
 }: {
   /** Kept for old callers: every dialog is this round now (Aryan, 1 Dec: "all the pop-ups"). */
@@ -426,6 +428,10 @@ export function Dialog({
   busy?: boolean;
   /** 48rem instead of 40rem: a form with two columns of long fields. */
   wide?: boolean;
+  /** A short question (Sign out?): 24rem wide, softly rounded (Aryan, 2 Dec). */
+  small?: boolean;
+  /** With small: 20rem, for a one-line question (Sign out?, Aryan, 3 Dec: "too long"). */
+  narrow?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -456,12 +462,12 @@ export function Dialog({
         if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
         pressedOutside.current = false;
       }}
-      className={`m-auto ${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-[28px] border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/40`}
+      className={`m-auto ${small ? `${narrow ? "w-[min(20rem,calc(100vw-2rem))]" : "w-[min(24rem,calc(100vw-2rem))]"} rounded-xl` : `${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} rounded-[28px]`} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/40`}
     >
-      <div className="p-5 text-sm sm:p-6">
-        <header className="mb-5 flex items-start justify-between gap-3">
+      <div className={small ? "p-4 text-sm" : "p-5 text-sm sm:p-6"}>
+        <header className={`${small ? "mb-3" : "mb-5"} flex items-start justify-between gap-3`}>
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold tracking-tight text-slate-900">{title}</h2>
+            <h2 className={`${small ? "text-base" : "text-lg"} font-semibold tracking-tight text-slate-900`}>{title}</h2>
             {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
           </div>
           <button

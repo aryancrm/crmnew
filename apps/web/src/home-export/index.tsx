@@ -21,23 +21,8 @@ import { HeroSplit } from "./hero-split";
 import { Footer, Navbar } from "./site-nav";
 import { ProductShowcase, SystemsRail } from "./systems-section";
 
-const FONTS =
-  "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600&display=swap";
-
-/** The export's fonts, added to the page once, only where these sections show. */
-function useFonts() {
-  useEffect(() => {
-    if (document.querySelector(`link[href="${FONTS}"]`)) return;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = FONTS;
-    document.head.append(link);
-  }, []);
-}
-
 /** The page's first screen: the export's navbar and our two-column hero (hero-split.tsx). The systems section and the rest come under it (HomeExport). */
 export function HomeTop() {
-  useFonts();
   return (
     <div className="hx">
       <Navbar />
@@ -47,7 +32,6 @@ export function HomeTop() {
 }
 
 export default function HomeExport() {
-  useFonts();
   // Opened from another page's Sign in (/login#systems): once these sections are in, go there.
   useEffect(() => {
     if (window.location.hash === "#systems") document.getElementById("systems")?.scrollIntoView();
@@ -79,7 +63,6 @@ export default function HomeExport() {
 /** The About page (/about): the navbar, what is inside Bishnoi One (portal/about.tsx, kept outside
  *  `.hx` so the export's styles leave it alone), then the footer. */
 export function AboutPage({ children }: { children: ReactNode }) {
-  useFonts();
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, []);

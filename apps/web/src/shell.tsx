@@ -401,7 +401,9 @@ export function Shell() {
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
-          {location.pathname !== "/" && !OWN_BACK.some((test) => test.test(location.pathname)) && (
+          {location.pathname !== "/" &&
+            !OWN_BACK.some((test) => test.test(location.pathname)) &&
+            !isMainPage(space, location.pathname) && (
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
           {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
@@ -560,6 +562,20 @@ const OWN_BACK = [
   // The portal's Home is a home: no way back above it (4 Dec 2026).
   /^\/me$/,
 ];
+
+/** The pages My day's cards open (Aryan, 2 Dec): main pages like the menu's own, some not in the
+ *  menu (Holidays, Follow-ups, Day report). */
+const CARD_PAGES = new Set(["/field/holidays", "/field/follow-ups", "/field/day-report"]);
+
+/** A main page: one the menu (or a My day card) opens straight. It needs no ‹ and no trail; the way
+ *  back shows only on a page opened from inside one (Aryan, 2 Dec: "it will only show when the user
+ *  navigates inside that page"). */
+function isMainPage(space: { groups: MenuGroup[] }, pathname: string): boolean {
+  if (CARD_PAGES.has(pathname)) return true;
+  return space.groups.some((group) =>
+    group.items.some((item) => [item, ...(item.children ?? [])].some((one) => one.to.split("?")[0] === pathname)),
+  );
+}
 
 /** "Orders › All orders": where the open page sits in the sidebar (the closest link). */
 function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""): string[] {

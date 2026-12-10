@@ -9758,7 +9758,7 @@ export type OrderQuotation = { id: number; code: string; version: number; same: 
 
 // ---------------------------------------------------------------- the report maker (docs/PLAN.md 39)
 
-export type { FieldKind as ReportFieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter, ReportOp, ReportResult, ReportRow, SavedReport } from "./reports/ask";
+export type { FieldKind as ReportFieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter, ReportFindHit, ReportOp, ReportResult, ReportRow, SavedReport } from "./reports/ask";
 
 // ---- The company's flow, live (overview/flow.ts, 8 Dec 2026) ----
 
