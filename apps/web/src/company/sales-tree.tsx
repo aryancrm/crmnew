@@ -144,7 +144,20 @@ export function SalesTreePage({
   embedded = false,
   inOrg = false,
   range,
+  unitId,
+  startLook,
+  title = "Company tree",
+  actions,
 }: {
+  /** The team to draw, when the page around it has its own team switch (the team page's ?unit=). */
+  unitId?: string | null;
+  /** The look it opens in: the Admin's Organization and the team page open on the Org chart, the
+   *  circles (Aryan, 11 Dec: "this one everywhere the small boxes were"). */
+  startLook?: "tree" | "chart";
+  /** The page's own title ("Company chart" on the Admin's Organization). */
+  title?: string;
+  /** More buttons on the top bar (the Organization's Change teams). */
+  actions?: ReactNode;
   /** Inside HR's Org chart page (1 Dec: its chart is this tree): changed from here with "Edit
    *  positions", every seat shown, no title or close of its own. */
   inOrg?: boolean;
@@ -156,9 +169,10 @@ export function SalesTreePage({
   range?: { from: string; to: string };
 } = {}) {
   const [params, setParams] = useSearchParams();
-  const unit = embedded || inOrg ? null : params.get("unit");
-  const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">("chart");
-  const look = embedded ? embeddedLook : params.get("look") === "chart" ? "chart" : "tree";
+  const unit = unitId !== undefined ? unitId : embedded || inOrg ? null : params.get("unit");
+  const [embeddedLook, setEmbeddedLook] = useState<"tree" | "chart">(startLook ?? "chart");
+  const asked = params.get("look");
+  const look = embedded ? embeddedLook : asked === "chart" || asked === "tree" ? asked : (startLook ?? "tree");
   const { from, to } = range ?? reportRange(params);
   const qs = new URLSearchParams();
   if (unit) qs.set("unit", unit);
@@ -279,8 +293,8 @@ export function SalesTreePage({
       return;
     }
     const nextParams = new URLSearchParams(params);
-    if (next === "chart") nextParams.set("look", "chart");
-    else nextParams.delete("look");
+    if (next === (startLook ?? "tree")) nextParams.delete("look");
+    else nextParams.set("look", next);
     setParams(nextParams, { replace: true });
   };
 
@@ -290,7 +304,7 @@ export function SalesTreePage({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
           {/* On a Home the section above names it. */}
-          {!embedded && !inOrg && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">Company tree</h1>}
+          {!embedded && !inOrg && <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">{title}</h1>}
           <p className="text-[13px] text-slate-500">
             Who is under whom{editing ? ": press a box to change it, every screen follows" : ""} · {month} ·{" "}
             {pace < 1 ? `day ${dayOf} of ${data.days}` : "the whole month"} ·{" "}
@@ -310,6 +324,7 @@ export function SalesTreePage({
               className="h-9 w-60 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-[13px] focus:border-brand focus:outline-none"
             />
           </label>
+          {actions}
           {canChange && (
             <Toggle
               on={editing}

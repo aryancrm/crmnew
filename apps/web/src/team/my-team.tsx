@@ -62,8 +62,7 @@ import { DeskWork } from "./desk-work";
 import { letterWay } from "./glance";
 import { OfficeWork } from "./office-work";
 import { RangePicker, short } from "./range";
-import { TeamChart } from "./tree";
-import { ZoomBox } from "./zoom";
+import { SalesTreePage } from "../company/sales-tree";
 import { Notice } from "../notice";
 import { count, PageState, manilaDay, useOpenOnPress } from "../ui";
 import { TONE, type Tone, toneOf } from "./pace";
@@ -700,15 +699,11 @@ export function MyTeamPage() {
     );
     if (scroll) tableAt.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  // "See all 13 HQs" on the chart (29 Nov): on, with the chart's look before it, to go back to.
-  const [allHqs, setAllHqs] = useState<{ before: boolean | null } | null>(null);
   // The people cards: the box's own people or everyone under it (unset: decided by the box, below).
   const [everyone, setEveryone] = useState<boolean | null>(null);
   // The long lists start short (ShowAll, above).
   const [allLeaders, setAllLeaders] = useState(false);
   const [allCards, setAllCards] = useState(false);
-  // The chart: boxes of teams (a big view), or every person (a team's own view).
-  const [chartAll, setChartAll] = useState<boolean | null>(null);
   const navigate = useNavigate();
   const me = useMe().data;
   const data = query.data;
@@ -783,13 +778,6 @@ export function MyTeamPage() {
   // As the header's "8 empty seats" (the board's vacant): no holder, someone covering or not.
   const emptySeats = cards.filter((seat) => !seat.person);
   const allOnce = oncePerPerson(data.seats);
-  const showAll = chartAll ?? !(deep || data.seats.length > 24);
-  // Every seat on the chart while "See all" is on: the HQs are the seats with one, never a lead's
-  // (the company tree's count, so the button says the same number as the tree's).
-  const chartWhole = allHqs !== null || showAll;
-  // A phone's frame is narrow: "See all" puts each box's HQs one under another there.
-  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
-  const hqCount = data.seats.filter((seat) => seat.area && !seat.lead).length;
   const whole = me?.role === "ceo" || me?.role === "admin";
   const places = placesOrders(me);
   const rootLead = data.seats.find((seat) => data.rootIds.includes(seat.unitId) && seat.lead);
@@ -1127,58 +1115,12 @@ export function MyTeamPage() {
         </div>
       )}
 
-      <Panel
-        title="The team"
-        note={
-          <span className="flex items-center gap-2">
-            <span className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
-              {(
-                [
-                  [false, "Teams"],
-                  [true, "Everyone"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => {
-                    setAllHqs(null);
-                    setChartAll(value);
-                  }}
-                  className={`rounded-md px-2.5 py-1 ${chartWhole === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-            Click a box to open it
-          </span>
-        }
-      >
-        {/* Opens readable; "See all 13 HQs" puts every HQ in view, pressed again back as it was
-            (Aryan, 29 Nov: "all 11 should show, or a See all option comes and then the 11 show"). */}
-        <ZoomBox
-          height={allHqs !== null && narrow ? 700 : chartWhole ? 560 : 420}
-          readable
-          view={chartWhole ? "everyone" : "teams"}
-          seeAll={
-            hqCount > 0
-              ? {
-                  count: hqCount,
-                  on: allHqs !== null,
-                  toggle: () => {
-                    if (allHqs) {
-                      setChartAll(allHqs.before);
-                      setAllHqs(null);
-                    } else setAllHqs({ before: chartAll });
-                  },
-                }
-              : null
-          }
-        >
-          <TeamChart board={data} seatHref={seatHref} unitHref={unitHref} compact={!chartWhole} stacked={allHqs !== null ? (narrow ? 1 : 4) : 0} />
-        </ZoomBox>
-      </Panel>
+      {/* The team as the CEO's Org chart, the circles (Aryan, 11 Dec: "this design everywhere the
+          small boxes were"): its own find, open all, heads only, zoom, and the whole screen. */}
+      <section aria-label="The team" className="space-y-2">
+        <h2 className="text-sm font-semibold text-slate-900">The team</h2>
+        <SalesTreePage embedded unitId={unit} startLook="chart" />
+      </section>
 
       {teams.length > 0 && (
         <section aria-label="Teams" className="space-y-2.5">
