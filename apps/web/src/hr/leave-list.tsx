@@ -119,7 +119,7 @@ export function LeaveListPage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title={all ? "Waiting for you" : forms ? "Forms" : fixes ? "Attendance days to put right" : "Leave"}
+        title={all ? "Waiting for you" : forms ? "Form Requests" : fixes ? "Attendance days to put right" : "Leave Requests"}
         sub={
           all && q?.atHr
             ? `${q.atHr.total} came to HR itself; the rest wait for a lead first (HR may decide them too).`

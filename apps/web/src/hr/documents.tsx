@@ -101,7 +101,7 @@ export function DocumentsPage() {
   return (
     <div className="mx-auto max-w-screen-2xl">
       <PageHead
-        title={who ? `Documents for ${who.name}` : "Documents"}
+        title={who ? `Documents for ${who.name}` : "HR Documents"}
         sub={
           who ? (
             <>

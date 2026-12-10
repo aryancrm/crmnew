@@ -214,7 +214,7 @@ export function HrPeoplePage() {
       className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       <PageHead
-        title="People"
+        title="Employees"
         sub={`${data.counts.active} working · ${ownName}`}
         actions={
           data.can.add && (

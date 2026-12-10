@@ -133,7 +133,7 @@ export function AttendancePage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title="Who's working"
+        title="Attendance Today"
         sub={
           data.holiday
             ? `${weekday(day)} · Holiday: ${data.holiday}`

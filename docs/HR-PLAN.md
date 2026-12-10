@@ -386,6 +386,14 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
    7. *Alerts in the bell:* birthdays, work anniversaries, probation months 3 and 5, the approvers'
       morning list.
    8. *Government numbers hidden*, shown only when asked, each look recorded.
+   9. *HR's menu in the HR Portal's names* (the user, 10 Dec; **done**): HR Dashboard, Employees,
+      Attendance Today (was Who's working), Leave Requests and Form Requests (was one link, Leave &
+      forms: the same page opened on leave, with the attendance days to put right, or on forms, each
+      with its own count), DTR (was Timekeeping), HR Documents; the groups Leave & Attendance (was
+      Time & leave) and Payroll (was Pay). Each page's title matches. The CEO's and the Admin's view
+      of HR says Employees too. Pages the HR Portal has no name for keep theirs (Joining, Sign-ups,
+      Org chart, Seats, Positions…); Date Openings, Attendance Check, Recruitment and Interns take
+      the HR Portal's names when built. The employee portal's names are not changed here.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.

@@ -54,7 +54,7 @@ export function HrDeskPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title={first ? `Good day, ${first}` : "Dashboard"} sub={`${longDay(data.today)} · HR's day at a glance`} />
+      <PageHead title={first ? `Good day, ${first}` : "HR Dashboard"} sub={`${longDay(data.today)} · HR's day at a glance`} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Working" value={count(people.working)} sub={`${count(people.joining)} joining`} icon={Users} to="/hr/people" />

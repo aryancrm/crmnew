@@ -120,6 +120,9 @@ export type Badge =
   | "important"
   | "updates"
   | "leave"
+  // HR's Leave Requests (leave and attendance days to put right) and Form Requests, apart (10 Dec).
+  | "leaveRequests"
+  | "formRequests"
   | "decisions"
   | "refills"
   | "latePayments"
@@ -714,7 +717,7 @@ const hrApp: Space = {
         { to: "/hr/leave?view=approved", label: "Leave", icon: CalendarDays },
         { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
-        { to: "/hr/people", label: "People", icon: Users },
+        { to: "/hr/people", label: "Employees", icon: Users },
         { to: "/reports/app/hr", label: "HR reports", icon: FileBarChart },
       ],
     },
@@ -1822,37 +1825,41 @@ function ownDesk(me: Me): Space {
         label: seatWords(me).desk,
         tone: "bg-brand text-white",
         // A phone's bottom bar: HR's daily pages.
+        // The names are the HR Portal's (hr.getmeds.ph), which HR already knows (10 Dec 2026,
+        // docs/HR-PLAN.md step 7): HR Dashboard, Employees, DTR, Leave Requests, Form Requests.
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
-          { to: "/hr/people", label: "People", icon: Users },
-          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
-          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
+          { to: "/", label: "HR Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/hr/people", label: "Employees", icon: Users },
+          { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock, short: "Today" },
+          { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leave", short: "Requests" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         ],
         groups: [
-          { items: [{ ...home, label: "Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          { items: [{ ...home, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" }] },
           {
             title: "People",
             items: [
-              { to: "/hr/people", label: "People", icon: Users },
+              { to: "/hr/people", label: "Employees", icon: Users },
               { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
               // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
               { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
             ],
           },
           {
-            title: "Time & leave",
+            title: "Leave & Attendance",
             items: [
-              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
-              { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
+              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              // One page, opened on leave (with the attendance days to put right) or on forms.
+              { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+              { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
+              { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
               { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
               { to: "/hr/schedules", label: "Schedules", icon: Timer },
               { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
             ],
           },
           {
-            title: "Pay",
+            title: "Payroll",
             items: [
               { to: "/hr/payroll", label: "Payroll", icon: Wallet },
               // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
@@ -1880,7 +1887,7 @@ function ownDesk(me: Me): Space {
             // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
             title: "Documents & reports",
             items: [
-              { to: "/hr/documents", label: "Documents", icon: FileText },
+              { to: "/hr/documents", label: "HR Documents", icon: FileText },
               { to: "/hr/reports", label: "Reports", icon: BarChart3 },
               // Make one's own and look a person up (PLAN 46).
               { to: "/reports/app/hr", label: "Make & look up reports", icon: FileBarChart },

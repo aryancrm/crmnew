@@ -702,8 +702,11 @@ function MenuList({
     enabled: wantsTeams,
     staleTime: 5 * 60_000,
   });
-  // Leave waiting for this person's decision (a team lead's, HR's) counts beside Leave.
-  const wantsLeave = every.some((item) => item.badge === "leave");
+  // Leave waiting for this person's decision (a team lead's, HR's) counts beside Leave; HR's Leave
+  // Requests and Form Requests count their own part (10 Dec).
+  const wantsLeave = every.some(
+    (item) => item.badge === "leave" || item.badge === "leaveRequests" || item.badge === "formRequests",
+  );
   const leave = useQuery({
     queryKey: ["leave", "list", "waiting", null],
     queryFn: () => api<LeaveList>("/api/hr/leave/list?view=waiting"),
@@ -759,6 +762,8 @@ function MenuList({
             (leave.data?.counts.waiting ?? 0) +
             (forms.data?.counts.waiting ?? 0) +
             (fixes.data?.counts.waiting ?? 0),
+          leaveRequests: (leave.data?.counts.waiting ?? 0) + (fixes.data?.counts.waiting ?? 0),
+          formRequests: forms.data?.counts.waiting ?? 0,
           decisions: decisions.data?.total ?? 0,
         }
       : undefined
