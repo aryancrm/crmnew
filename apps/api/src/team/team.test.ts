@@ -251,7 +251,10 @@ describe("a team lead's team", () => {
     const list = await read<OrderForList>("vanessa", `/api/orders/for?customerId=${pasay}`);
     expect(list.can).toBe(true);
     expect(list.medreps.map((rep) => rep.name)).toContain("Ryan");
-    expect((await read<OrderForList>("ryan", "/api/orders/for")).can).toBe(false);
+    // A MedRep may raise one for a colleague too (9 Dec, change log 388), never for themselves twice.
+    const ryans = await read<OrderForList>("ryan", "/api/orders/for");
+    expect(ryans.can).toBe(true);
+    expect(ryans.medreps.map((rep) => rep.id)).not.toContain(ryan);
     const placed = (await (
       await send("vanessa", "/api/orders", {
         customerId: pasay,

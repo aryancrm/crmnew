@@ -1151,7 +1151,7 @@ export async function endHolding(
   roles: readonly Role[] = ORG_CHANGE_ROLES,
 ): Promise<void> {
   allow(me, roles, "end a cover");
-  await change(db, (tx, today) => endHoldingIn(tx, me, holdingId, reason, today));
+  await change(db, (tx, today) => endHoldingIn(tx, me, holdingId, reason, today, { keepOnlySeat: true }));
 }
 
 /** endHolding's work inside a change already open (a head emptying an HQ, PLAN 264). */
@@ -1161,6 +1161,9 @@ export async function endHoldingIn(
   holdingId: number,
   reason: string | null | undefined,
   today: string,
+  /** HR's seat menu: a person's only seat isn't ended there. A head's HQ change (Joy in Kim's
+   *  place, or the HQ left empty) ends it as before. */
+  options: { keepOnlySeat?: boolean } = {},
 ): Promise<void> {
   const [found] = await rows<{ id: number; personId: number; seatId: number; kind: "holder" | "acting" }>(
     tx,
@@ -1169,7 +1172,7 @@ export async function endHoldingIn(
   );
   if (!found) throw new Refusal(404, "not_found", "That isn't in force any more.");
   // A person's only seat isn't ended here: they leave the company ("Has left") or move to another seat.
-  if (found.kind === "holder") {
+  if (options.keepOnlySeat && found.kind === "holder") {
     const [other] = await rows(
       tx,
       sql`select 1 as one from seat_holder h where h.person_id = ${found.personId} and h.id <> ${found.id} and h.kind = 'holder' and ${inForce("h", today)} limit 1`,

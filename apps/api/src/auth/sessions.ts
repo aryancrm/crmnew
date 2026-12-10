@@ -11,7 +11,7 @@ import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 import { securityPolicy } from "../security/rules";
-import { workspaceByKey } from "./workspaces";
+import { appsFrom, workspaceByKey } from "./workspaces";
 
 export const SESSION_COOKIE = "sid";
 /** Holds the CEO's (or Admin's) own session while they look as someone else. */
@@ -147,6 +147,11 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
             join authz.group_member m on m.group_id = g.group_id
             join authz.group a on a.id = g.group_id and a.retired_at is null
           where m.person_id = ${person.id} and g.ended_at is null) x)`,
+      // The apps given by name to their seat's role, to them or to a group of theirs (App access).
+      granted: sql<string[] | null>`(select array_agg(distinct g.app) from app_grant g
+          where g.ended_at is null and (g.role = ${person.role} or g.person_id = ${person.id}
+            or g.group_id in (select m.group_id from authz.group_member m join authz.group a on a.id = m.group_id
+              where m.person_id = ${person.id} and a.retired_at is null)))`,
       photo: sql<number | null>`(select ph.id::int from person_photo ph where ph.person_id = ${person.id} and ph.archived_at is null)`,
       twoStep: sql<boolean>`exists (select 1 from person_two_step ts where ts.person_id = ${person.id} and ts.on_at is not null)`,
       // Their sign-in email has no mailbox yet and they have added no other email (migration 0206).
@@ -218,6 +223,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     roleLabel: ROLE_LABEL[role],
     // Their seat's own role, when this session works in another given on top.
     seatRole: role !== row.role ? row.role : undefined,
+    // The apps on top of their own, read in this same query (the Employee portal, the apps menu).
+    ...appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? []),
     business: row.businessCode ?? null,
     works: row.works ?? null,
     divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),

@@ -11,7 +11,7 @@ import { allow, Refusal } from "../http";
 import { ROLE_LABEL, ROLES } from "../people/roles";
 import { inBiddingTeam } from "../tenders/service";
 import type { AppAccess, Me, Role } from "../types";
-import { GIVABLE_APPS, ownWorkspace, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
+import { appsFrom, GIVABLE_APPS, ownWorkspace, type WorkspaceKey, workspaceAllows, workspaceByKey } from "./workspaces";
 
 /** The apps given to this person on top of their own seat's: to their role, a group they are in,
  *  or them (App access); and the app of each role given on top of their seat, to them or to a group
@@ -36,17 +36,11 @@ export async function appsGiven(db: Database, personId: number, seatRole: Role):
         join authz.group a on a.id = g.group_id and a.retired_at is null
       where m.person_id = ${personId} and g.ended_at is null`,
   );
-  const own = ownWorkspace(seatRole)?.key;
-  const roleApps = [
-    ...new Set(
-      roles.flatMap((one) => {
-        const key = ownWorkspace(one.role as Role)?.key;
-        return key && key !== own && key !== "admin" ? [key] : [];
-      }),
-    ),
-  ];
-  const named = found.map((one) => one.app as WorkspaceKey).filter((key) => GIVABLE_APPS.includes(key) && key !== own);
-  return { apps: [...new Set([...roleApps, ...named])], roleApps };
+  return appsFrom(
+    seatRole,
+    roles.map((one) => one.role),
+    found.map((one) => one.app),
+  );
 }
 
 export async function givenApps(db: Database, personId: number, seatRole: Role): Promise<WorkspaceKey[]> {

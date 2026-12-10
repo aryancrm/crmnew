@@ -70,3 +70,24 @@ export const workspaceAllows = (key: WorkspaceKey, role: Role): boolean =>
  *  their own. A role's own desk (MedReps, Team leads, Heads, Office staff…) and the CEO's and the
  *  Admin's places are never given: they are the role itself. */
 export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding"];
+
+/** The apps a person has on top of their own (PLAN 45): the app of each role given on top (Head
+ *  brings Heads; never Admin), and the apps given by name that may be given. One reading for the
+ *  sign-in check and for /api/me, which reads both lists in the same query as who is asking. */
+export function appsFrom(
+  seatRole: string,
+  rolesOnTop: string[],
+  granted: string[],
+): { apps: WorkspaceKey[]; roleApps: WorkspaceKey[] } {
+  const own = ownWorkspace(seatRole as Role)?.key;
+  const roleApps = [
+    ...new Set(
+      rolesOnTop.flatMap((one) => {
+        const key = ownWorkspace(one as Role)?.key;
+        return key && key !== own && key !== "admin" ? [key] : [];
+      }),
+    ),
+  ];
+  const named = granted.filter((key): key is WorkspaceKey => GIVABLE_APPS.includes(key as WorkspaceKey) && key !== own);
+  return { apps: [...new Set([...roleApps, ...named])], roleApps };
+}

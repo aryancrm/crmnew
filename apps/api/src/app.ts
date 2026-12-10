@@ -87,7 +87,7 @@ import { ocrRoutes } from "./ocr/routes";
 import { appSettingsRoutes } from "./app-settings/routes";
 import { securityRoutes } from "./security/routes";
 import { appAccessRoutes } from "./auth/app-access-routes";
-import { appsGiven, opensApp } from "./auth/app-access";
+import { opensApp } from "./auth/app-access";
 import { hospitalRoutes } from "./hospitals/routes";
 import { telesalesRoutes } from "./telesales/routes";
 import { tenderFinderDoor, tenderRoutes } from "./tenders/routes";
@@ -660,7 +660,7 @@ export function createApp(db: Database, options: AppOptions) {
   // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
   app.get("/api/me", signedIn, async (c) => {
     const me = c.get("me");
-    return c.json({ me: { ...me, ...(await appsGiven(db, me.id, me.seatRole ?? me.role)) } });
+    return c.json({ me });
   });
 
   // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a
