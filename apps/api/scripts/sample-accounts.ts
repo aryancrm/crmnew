@@ -63,6 +63,18 @@ const SAMPLES: Sample[] = [
   // B2B and RX have MedReps in the office and in the field, each with its own screens (11 Dec 2026).
   { key: "b2b-field", name: "Sample B2B Field", title: "B2B Field Sales", module: "medrep", works: "field", in: ["New Business Development", "B2B Telesales"] },
   { key: "rx-office", name: "Sample Rx Office", title: "Rx Office Sales", module: "medrep", works: "office", in: ["RX Business", "Prescription Business", "Doctors"] },
+  // Every Division in the office and in the field (12 Dec 2026, the developer: "add accounts for each
+  // Division, its field and office people"). BID's work is in the office (its tenders), so it has no
+  // field sample; the ones above already cover RX Business (rx, rx-office) and B2B (b2b-field, nbd, crr).
+  { key: "hosp-office", name: "Sample HOSP Office", title: "HOSP Office Sales", module: "medrep", works: "office", in: ["HOSP", "Hospital Division"] },
+  { key: "md-telesales-field", name: "Sample MD Telesales Field", title: "MD Telesales Field", module: "medrep", works: "field", in: ["MD Telesales"] },
+  { key: "telesales-office", name: "Sample TeleSales Office", title: "TeleSales Office", module: "medrep", works: "office", in: ["TeleSales"] },
+  { key: "telesales-field", name: "Sample TeleSales Field", title: "TeleSales Field", module: "medrep", works: "field", in: ["TeleSales"] },
+  { key: "clidp-office", name: "Sample CLIDP Office", title: "CLIDP Office Sales", module: "medrep", works: "office", in: ["CLIDP"] },
+  { key: "clidp-field", name: "Sample CLIDP Field", title: "CLIDP Field Sales", module: "medrep", works: "field", in: ["CLIDP"] },
+  { key: "mt-office", name: "Sample MT Office", title: "Modern Trade Office", module: "medrep", works: "office", in: ["Modern trade"] },
+  { key: "mt-field", name: "Sample MT Field", title: "Modern Trade Field", module: "medrep", works: "field", in: ["Modern trade"] },
+  { key: "pap-field", name: "Sample PAP Field", title: "PAP Field Officer", module: "medrep", works: "field", in: ["Patient Assistance Program", "Patient assistance"] },
   { key: "crr", name: "Sample CRR Telesales", title: "CRR Telesales", module: "medrep", works: "office", in: ["Client Retention & Reorder", "B2B Telesales"] },
   { key: "clidp", name: "Sample CLIDP Sales Coach", title: "CLIDP Sales Coach", module: "medrep", in: ["CLIDP"] },
   { key: "mt", name: "Sample Modern Trade", title: "MedRep", module: "medrep", in: ["Modern trade"] },
