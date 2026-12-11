@@ -1868,8 +1868,33 @@ export function OrderNew({
           </div>
         )}
         {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
-        {/* The lines as an invoice, as ovio's quotation sets them out (12 Dec, the developer): the
-            columns named once, one ruled row per medicine, and the medicine search under them. */}
+        {/* The medicine search first (12 Dec, the developer), then the lines as an invoice, as ovio's
+            quotation sets them out: the columns named once, one ruled row per medicine. */}
+        <MedicineFinder
+          id="order-medicine"
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
+          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
+          catalogue={{ ...catalogue.data, rows: medicines }}
+          taken={lines.map((line) => line.medicineId)}
+          takenWhy="Already on the order"
+          onPick={addMedicine}
+          missing={(text) => (
+            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
+            <span className="flex items-center justify-between gap-3">
+              <span>"{text}" isn't in our list.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindMedicine(text);
+                  setAskingMedicine(true);
+                }}
+                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
+              >
+                Ask Inventory for it
+              </button>
+            </span>
+          )}
+        />
         <div>
         <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
           <span>Medicine</span>
@@ -1880,7 +1905,7 @@ export function OrderNew({
         </div>
         <ul className="divide-y divide-slate-200 border-b border-slate-200">
         {lines.length === 0 && (
-          <li className="py-4 text-[13px] text-slate-500">No medicines yet. Find one below to add it.</li>
+          <li className="py-4 text-[13px] text-slate-500">No medicines yet. Find one above to add it.</li>
         )}
         {lines.map((line, index) => {
           const row = byId.get(line.medicineId);
@@ -2176,33 +2201,6 @@ export function OrderNew({
           );
         })}
         </ul>
-        <div className="mt-3 flex flex-col gap-1">
-        <MedicineFinder
-          id="order-medicine"
-          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
-          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
-          catalogue={{ ...catalogue.data, rows: medicines }}
-          taken={lines.map((line) => line.medicineId)}
-          takenWhy="Already on the order"
-          onPick={addMedicine}
-          missing={(text) => (
-            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
-            <span className="flex items-center justify-between gap-3">
-              <span>"{text}" isn't in our list.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setFindMedicine(text);
-                  setAskingMedicine(true);
-                }}
-                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
-              >
-                Ask Inventory for it
-              </button>
-            </span>
-          )}
-        />
-        </div>
         </div>
         {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
             the order; keep it manual in the MedRep's order too"): the case's own question, in its
