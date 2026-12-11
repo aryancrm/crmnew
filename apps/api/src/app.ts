@@ -2,7 +2,7 @@
 
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
-import { companyNow, otherCompanies } from "./companies/context";
+import { companyFeatures, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
@@ -664,7 +664,8 @@ export function createApp(db: Database, options: AppOptions) {
   // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
   app.get("/api/me", signedIn, async (c) => {
     const me = c.get("me");
-    return c.json({ me });
+    // With the company's extras (our control panel's switches: PAP), so its screens show what it has.
+    return c.json({ me: { ...me, features: companyFeatures() } });
   });
 
   // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a

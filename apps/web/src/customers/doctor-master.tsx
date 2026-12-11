@@ -8,6 +8,7 @@
 // (customers/doctor.ts: Headquarters' rows for the HQs the one looking reads). Nothing of the old
 // page is lost: what is rarely used sits under More or in a fold.
 
+import { hasPap } from "../menus";
 import type { ClientPage, FieldProfile } from "@2mg/api/mr";
 import { DAY_WORDS, DAYS, MEETING_WORDS, OBJECTIVE_WORDS, PHONE_OUTCOME_WORDS } from "@2mg/api/mr";
 import type { CustomerDoctor, CustomerPage, DoctorHq, DoctorOrderRow, Me } from "@2mg/api/types";
@@ -1450,7 +1451,7 @@ function OrderSheet({ data, me, onClose }: { data: CustomerPage; me: Me | null |
   const { customer } = data;
   const here = `/customers/${customer.id}`;
   const source = (name: string) => `&source=${encodeURIComponent(name)}`;
-  const handsOver = HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP";
+  const handsOver = hasPap(me) && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP";
   const ways: { key: string; dot: ReactNode; title: string; words: string; to: string }[] = [
     {
       key: "clinic",

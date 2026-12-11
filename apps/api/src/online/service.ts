@@ -4,6 +4,7 @@
 // Online channel's MedRep. Where a case stands is read from all of that every time, in the old
 // CRM's road steps, so it can never disagree with its papers or its order.
 
+import { hasFeature } from "../companies/context";
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { refillOf, setRefill } from "../customers/reorders";
@@ -1321,6 +1322,9 @@ export const HAND_OVER_ROLES: readonly Role[] = ["medrep", "team_lead", "manager
 
 /** The PAP person a guarantee-letter case goes to: the PAP MedRep with the fewest open cases. */
 async function papPerson(tx: Runner): Promise<{ id: number; name: string } | null> {
+  // A company without PAP (our control panel's switch, 11 Dec 2026) has nobody on it: its
+  // guarantee-letter cases stay where they are, as with nobody seated on PAP.
+  if (!hasFeature("pap")) return null;
   const [found] = await rows<{ id: number; name: string }>(
     tx,
     sql`select p.id::int as id, p.name from person p
@@ -1416,6 +1420,7 @@ export async function handToPap(
   },
 ): Promise<number> {
   allow(me, HAND_OVER_ROLES, "hand a patient to PAP");
+  if (!hasFeature("pap")) throw new Refusal(403, "no_pap", "This company has no PAP: place the guarantee-letter order yourself.");
   if (isPapRep(me)) throw new Refusal(400, "invalid", "You are PAP: start the PAP case yourself.");
   const name = input.name.trim();
   if (!name) throw new Refusal(400, "invalid", "Type the patient's name.", "name");

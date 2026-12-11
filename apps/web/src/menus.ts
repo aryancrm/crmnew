@@ -763,7 +763,7 @@ export const appsFor = (me: Me): Space[] =>
         me.role === "admin"
           ? onlineApp
           : { ...onlineApp, groups: onlineApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => !ADMIN_ONLY_PAGES.includes(item.to)) })) },
-        papApp,
+        ...(hasPap(me) ? [papApp] : []),
         financeApp,
         dispatchApp,
         inventoryApp(me),
@@ -881,8 +881,32 @@ function deskFor(me: Me): Space {
 /** The seller roles: they all open Sales Hub, in place of the MedReps, Team leads and Heads doors
  *  (PLAN 47, 10 Dec 2026). */
 export const SELLER_ROLES: Role[] = ["medrep", "team_lead", "manager"];
+/** Whether the company has PAP (our control panel's switch, 11 Dec 2026: PAP is ours, not every
+ *  company's). An older answer without the list: it has. */
+export const hasPap = (me: Pick<Me, "features"> | null | undefined): boolean => (me?.features ?? ["pap"]).includes("pap");
 /** The PAP channel's people: the PAP section of Sales Hub is theirs. */
-export const papPerson = (me: Pick<Me, "channel">): boolean => me.channel?.code === "PAP";
+export const papPerson = (me: Pick<Me, "channel" | "features">): boolean => me.channel?.code === "PAP" && hasPap(me);
+
+/** PAP's own pages: off every menu in a company without PAP. */
+const PAP_ONLY = ["/pap", "/reports/app/pap"];
+/** A menu without PAP's own pages (an empty folder goes too). */
+export function withoutPap(space: Space): Space {
+  const keep = (item: MenuItem): MenuItem[] => {
+    if (item.children) {
+      const children = item.children.flatMap(keep);
+      if (!children.length) return [];
+      return [{ ...item, to: children.some((kid) => kid.to === item.to) ? item.to : (children[0]?.to ?? item.to), children }];
+    }
+    return underAny(item.to, PAP_ONLY) ? [] : [item];
+  };
+  const { cta, ...rest } = space;
+  return {
+    ...rest,
+    ...(cta && !underAny(cta.to, PAP_ONLY) ? { cta } : {}),
+    groups: space.groups.map((group) => ({ ...group, items: group.items.flatMap(keep) })).filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(keep) } : {}),
+  };
+}
 
 /** The Customers section: the customers, doctors, hospitals, visits, the map, leads and enquiries,
  *  calls (what was CRM's own app for a day, 10 Dec 2026). */
@@ -922,7 +946,7 @@ const underAny = (to: string, paths: string[]) => {
 export type SellerSection = "sell" | "customers" | "pap";
 /** Where a seller's page sits: Sell, Customers or PAP in Sales Hub, or the portal; Home and the
  *  messages where they always were. */
-export function sellerSectionOf(me: Pick<Me, "channel">, to: string): SellerSection | "portal" | "all" {
+export function sellerSectionOf(me: Pick<Me, "channel" | "features">, to: string): SellerSection | "portal" | "all" {
   const path = pathOf(to);
   if (path === APP_HOME || path === "/messages") return "all";
   if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
@@ -1310,7 +1334,7 @@ function ownDesk(me: Me): Space {
           cta2: { to: "/field", label: "Visit a doctor" },
         };
       // A PAP MedRep's patients come as cases (the guarantee letter's road), not plain orders.
-      const pap = me.channel?.code === "PAP";
+      const pap = papPerson(me);
       return {
         ...desk([
           home,
@@ -2360,7 +2384,8 @@ const aljeanBidding: Space = {
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
   if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
-  return withPortalBack(me, appSpaceFor(me, pathname));
+  const space = withPortalBack(me, appSpaceFor(me, pathname));
+  return hasPap(me) ? space : withoutPap(space);
 }
 
 // ------------------------------------------------------------------ the employee portal

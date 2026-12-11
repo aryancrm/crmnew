@@ -88,6 +88,7 @@ import {
 import { type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { hasPap } from "../menus";
 import { Notice } from "../notice";
 import { AssignmentPicker, assignmentKey } from "./assignment-picker";
 import { AGENCIES } from "../online/parts";
@@ -1626,7 +1627,7 @@ export function OrderNew({
   // A PAP MedRep's patient is paid by a guarantee letter: that starts as a PAP case, where the
   // quotation, the application, the letter and the claim are tracked.
   const papPatient =
-    me?.role === "medrep" && me.channel?.code === "PAP" && picked?.kind === "patient";
+    me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me) && picked?.kind === "patient";
   // PAP is a process one person looks after (Aryan, 22 Nov): a guarantee-letter patient from any
   // channel is handed to PAP, who gets the quotations and the letter; the sale stays the seller's.
   const handsToPap =
@@ -1634,6 +1635,8 @@ export function OrderNew({
     !fixId &&
     !management &&
     !papPatient &&
+    // A company without PAP (our control panel's switch): its sellers place the letter's order themselves.
+    hasPap(me) &&
     Boolean(me && ["medrep", "team_lead", "manager", "online"].includes(me.role) && me.channel?.code !== "PAP");
   function submit(event: FormEvent) {
     event.preventDefault();

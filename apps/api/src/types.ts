@@ -76,6 +76,8 @@ export type PortalDepartment = {
 };
 
 export type Me = {
+  /** The company's extras, switched in our control panel ("pap"); sent with /api/me. Missing: all. */
+  features?: string[];
   id: number;
   name: string;
   email: string | null;

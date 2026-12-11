@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   type LucideIcon,
+  HeartHandshake,
   Pause,
   Pencil,
   Play,
@@ -56,6 +57,8 @@ type Company = {
   people: number | null;
   /** Its login ID (its first System admin's): info@2mginc.com. */
   loginId: string | null;
+  /** The extras it has, switched here ("pap"). */
+  features?: string[];
 };
 type Event = { id: number; at: string; what: string; detail: Record<string, unknown>; by: string | null; company: string | null };
 
@@ -68,6 +71,8 @@ const WHAT: Record<string, string> = {
   changed: "Changed",
   paused: "Paused",
   resumed: "Resumed",
+  feature_on: "Switched an extra on",
+  feature_off: "Switched an extra off",
   admin_password: "New one-time password",
   panel_login_made: "Control panel login made",
   signed_in: "Signed in to the control panel",
@@ -646,6 +651,12 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
                           <div className="text-xs text-slate-500">
                             Code {one.code} · {one.loginDomain ? `@${one.loginDomain}` : "No own email domain"}
                           </div>
+                          {/* Its extras (11 Dec 2026: PAP is ours, not every company's). */}
+                          {one.features?.includes("pap") && (
+                            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                              <HeartHandshake size={12} aria-hidden="true" /> PAP
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -676,6 +687,22 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
                         label={`Actions for ${one.name}`}
                         items={[
                           boss ? { icon: Pencil, label: "Edit details", hint: "Name, code and admin login", onSelect: () => setEditing(one) } : null,
+                          // PAP (the Patient Assistance Program) is an extra: ours, not every company's.
+                          boss
+                            ? {
+                                icon: HeartHandshake,
+                                label: one.features?.includes("pap") ? "Switch PAP off" : "Switch PAP on",
+                                hint: one.features?.includes("pap")
+                                  ? "Its PAP pages and hand-overs go; nothing is deleted"
+                                  : "Guarantee letters worked by a PAP person, its pages and hand-overs",
+                                disabled: resume.busy,
+                                onSelect: () =>
+                                  void resume.run(async () => {
+                                    await api(`/api/control/companies/${one.orgId}/features`, { body: { key: "pap", on: !one.features?.includes("pap") } });
+                                    refresh();
+                                  }),
+                              }
+                            : null,
                           one.loginId
                             ? { icon: KeyRound, label: "Reset admin password", hint: "A new one-time password, shown once", onSelect: () => setResetting(one) }
                             : null,

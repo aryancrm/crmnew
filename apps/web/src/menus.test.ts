@@ -466,6 +466,19 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
     }
   });
 
+  it("has no PAP page in a company without PAP (our control panel's switch, 11 Dec)", () => {
+    for (const me of sellers) {
+      const without = { ...me, features: [] } as Me;
+      expect(pagesOf(spaceFor(without, "/")).some((to) => to.startsWith("/pap")), String(me.title)).toBe(false);
+      expect(spaceFor(without, "/").cta?.to.startsWith("/pap") ?? false).toBe(false);
+    }
+    const pap = Object.values(MEDREPS).map(medrep).find((one) => one.channel?.code === "PAP");
+    if (pap) {
+      expect(pagesOf(spaceFor(pap, "/")).some((to) => to.startsWith("/pap"))).toBe(true);
+      expect(titled(spaceFor({ ...pap, features: [] } as Me, "/"), "PAP")).toBeUndefined();
+    }
+  });
+
   it("is one app on every page, whatever app an old sign-in named", () => {
     for (const me of sellers)
       for (const workspace of [null, "saleshub", "crm", "pap"])

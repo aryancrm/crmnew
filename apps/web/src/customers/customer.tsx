@@ -3,6 +3,7 @@
 // at their buying inside it, then their parts on the left (orders, medicines, money, enquiries,
 // doctors, details, activity) with the open one on the right. Everything comes from one read.
 
+import { hasPap } from "../menus";
 import { RefillCard } from "./refill";
 import { RefillFlow, refillFrom, refillsList } from "./refill-flow";
 import { ActionBar, NextCard, useCustomerWork } from "./customer-work";
@@ -254,7 +255,7 @@ export function Customer() {
     data.cases && (patient || data.cases.length > 0) ? [["cases", <Cases key="cases" data={data} />]] : [];
   const moneyPart: [string, ReactNode][] = [["money", <Money key="money" data={data} />]];
   // A patient's guarantee-letter cases (29 Nov): first on their page, with "Hand to PAP" when none is open.
-  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
+  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && hasPap(me) && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
   // The calls logged with them (29 Nov, the walk: a call logged here showed nowhere on the page).
   const callsPart: [string, ReactNode][] =
     data.calls && (data.calls.count > 0 || work.can.call) ? [["calls", <PhoneCalls key="calls" data={data} onLog={work.can.call ? () => work.run("call") : undefined} />]] : [];

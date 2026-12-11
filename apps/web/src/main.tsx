@@ -1,4 +1,5 @@
 import { MedicineRequestsPage } from "./inventory/requests";
+import { hasPap } from "./menus";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -346,7 +347,7 @@ createRoot(root).render(
             <Route path="admin/apps" element={<AppAccessPage />} />
             <Route path="open/:key" element={<OpenApp />} />
             <Route path="leads" element={<OnlyFor allow={readsOnlineDesk}><LeadsDesk /></OnlyFor>} />
-            <Route path="pap" element={<LeadsDesk key="pap" desk="pap" />} />
+            <Route path="pap" element={<OnlyFor allow={hasPap}><LeadsDesk key="pap" desk="pap" /></OnlyFor>} />
             <Route path="leads/:id" element={<LeadPage key="lead" />} />
             <Route path="website-order" element={<WebsiteOrderPage />} />
             <Route path="orders" element={<Orders />} />

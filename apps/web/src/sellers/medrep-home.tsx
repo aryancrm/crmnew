@@ -11,6 +11,7 @@
 // "New customers", which counts first orders invoiced); his customers (drugstores too); what is
 // to collect in Collections' own boxes.
 
+import { hasPap } from "../menus";
 import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import type {
   Collections,
@@ -719,7 +720,7 @@ export function MedrepHome() {
 /** "Place one" under an empty list; for PAP, whose orders come by a guarantee letter, its case. */
 function PlaceLink() {
   const me = useMe().data;
-  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me);
   return (
     <Link to={pap ? "/pap?new=1" : "/orders/new"} className="font-semibold text-emerald-700 underline-offset-2 hover:underline">
       {pap ? "Start a PAP case" : "Place one"}
@@ -917,7 +918,7 @@ function PlacedDays({ from, to, onChange }: { from: string | null; to: string | 
 
 export function MyOrdersPage() {
   const me = useMe().data;
-  const pap = me?.role === "medrep" && me.channel?.code === "PAP";
+  const pap = me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me);
   const [params, setParams] = useSearchParams();
   const stage = (params.get("stage") ?? "all") as MyOrderStage;
   const page = Number(params.get("page")) || 1;
