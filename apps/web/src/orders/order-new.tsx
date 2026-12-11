@@ -166,64 +166,6 @@ const partOf = (missing: string): number =>
           ? 5
           : 4;
 
-/** The parts as steps across the top (Aryan, 1 Dec, from the picture he gave): a circle on each,
- *  its name under it, long thin lines between. A green tick when filled, the first still to fill
- *  in solid blue, the rest grey; under a part's name how many things it still needs. A press goes to it.
- *  No box and not fixed to the top: it scrolls away with the page (Aryan, 1 Dec). */
-function PartSteps({ missing, show }: { missing: string[]; show: boolean }) {
-  if (!show) return null;
-  const left = (n: number) => missing.filter((item) => partOf(item) === n).length;
-  const isDone = (n: number) => left(n) === 0 && (n < 5 || missing.length === 0);
-  const current = PARTS.find((part) => !isDone(part.number))?.number;
-  return (
-    <nav
-      aria-label="The order's parts"
-      className="flex items-start overflow-x-auto py-2"
-    >
-      {PARTS.map((part, at) => {
-        const done = isDone(part.number);
-        const now = part.number === current;
-        const needs = left(part.number);
-        return (
-          <Fragment key={part.number}>
-            {at > 0 && (
-              <span
-                aria-hidden="true"
-                className={`mt-[17px] h-px min-w-3 flex-1 ${isDone(part.number - 1) ? "bg-emerald-300" : "bg-slate-200"}`}
-              />
-            )}
-            <a
-              href={`#part-${part.number}`}
-              aria-current={now ? "step" : undefined}
-              onClick={(event) => {
-                event.preventDefault();
-                document.getElementById(`part-${part.number}`)?.scrollIntoView({ block: "start" });
-              }}
-              className="group flex w-[3.75rem] shrink-0 flex-col items-center gap-1.5 rounded-xl px-1 text-center sm:w-28"
-            >
-              <span
-                className={`grid size-9 place-items-center rounded-full text-[13px] font-semibold transition-transform group-hover:scale-105 ${
-                  done ? "bg-emerald-500 text-white" : now ? "bg-brand text-white" : "bg-slate-100 text-slate-500"
-                }`}
-              >
-                {part.number}
-              </span>
-              <span
-                className={`text-[11.5px] leading-tight sm:text-[13px] ${now ? "font-semibold text-slate-900" : done ? "text-slate-500" : "text-slate-600"}`}
-              >
-                {part.title}
-              </span>
-              {!done && needs > 0 && (
-                <span className="-mt-1 text-[10.5px] leading-tight text-rose-600 sm:text-[11.5px]">{needs} to fill</span>
-              )}
-            </a>
-          </Fragment>
-        );
-      })}
-    </nav>
-  );
-}
-
 /** A part of the form as the hub draws it (Aryan, 17 Nov: simple like the hub): a white card
  *  headed by its icon and "1. General". */
 function Part({
@@ -1819,7 +1761,6 @@ export function OrderNew({
       )}
 
       {/* 1 · General: whose order, the day, the Division (the hub's first part) */}
-      <PartSteps missing={missing} show={!management && !handsToPap} />
 
 
       {/* Short as the hub's (Aryan, 23 Nov: "he went to take an order, not to sit an exam"): the
