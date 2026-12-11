@@ -8,7 +8,8 @@
 //   Desks         <desk>.<job title>                          finance.finance-coachee
 //   Office staff  office.<team>                               office.it-division
 //   CEO           ceo
-// Two alike get -2, -3. The System admins and the sample accounts (sample.…, scripts/sample-accounts.ts)
+// Two alike get -2, -3. Their name says the same ("MedRep HOSP Pasay", "Finance Coachee 2"), so the
+// account picker and every screen show the job. The System admins and the sample accounts (sample.…, scripts/sample-accounts.ts)
 // keep theirs. The login is changed the way the Admin changes it (hr/people.ts setLogin, logged on the
 // person's record); with --password everyone also gets the practice password from apps/api/.env
 // (SAMPLE_PASSWORD, else SEED_PASSWORD), with no change asked.
@@ -116,6 +117,33 @@ function localOf(person: Person): string {
   }
 }
 
+/** The name they show under, read from their new sign-in (11 Dec 2026, the developer: the account
+ *  picker and every screen say the job, not the person): "MedRep HOSP Pasay", "Team Lead HOSP NCR 1",
+ *  "Finance Coachee 2", "CEO 2MG". First name the first word, last name the rest. */
+const SHORT = new Set(["hosp", "rx", "ts", "b2b", "bid", "pap", "mt", "ncr", "cdo", "hr", "it", "ceo", "tmc", "sl", "ncl", "md", "clidp", "nbd", "crr"]);
+const JOBS: Record<string, string> = { medrep: "MedRep", teamlead: "Team Lead", head: "Head", online: "Online", office: "Office" };
+const SMALL = new Set(["and", "of", "in"]);
+function nameOf(email: string, code: string): { name: string; first: string; last: string } {
+  const [job = "", place = ""] = (email.split("@")[0] ?? "").split(".");
+  const words = place
+    .split("-")
+    .filter(Boolean)
+    .map((word, at) => (SHORT.has(word) ? word.toUpperCase() : at > 0 && SMALL.has(word) ? word : `${word[0]?.toUpperCase()}${word.slice(1)}`));
+  const desk = DESKS[job] ? (job === "hr" ? "HR" : `${job[0]?.toUpperCase()}${job.slice(1)}`) : null;
+  const all =
+    job === "ceo"
+      ? ["CEO", code]
+      : desk
+        ? words[0]?.toLowerCase() === desk.toLowerCase()
+          ? words
+          : [desk, ...words]
+        : [...(JOBS[job] ?? job).split(" "), ...words];
+  const lead = JOBS[job]?.split(" ").length ?? 1;
+  const first = all.slice(0, job === "teamlead" ? lead : 1).join(" ");
+  const last = all.slice(job === "teamlead" ? lead : 1).join(" ") || code;
+  return { name: `${first} ${last}`, first, last };
+}
+
 const adminOf = async (one: Running): Promise<Me> => {
   const [admin] = await rows<{ id: number; name: string }>(one.db, sql`select id::int as id, name from person where role = 'admin' and active order by id limit 1`);
   if (!admin) throw new Error(`${one.ref.name} has no System admin working.`);
@@ -155,7 +183,8 @@ for (const { one, domain } of companies) {
     return { person, next };
   });
   console.log(`\n${one.ref.name} (${one.ref.code}): ${plan.length} people`);
-  for (const { person, next } of plan) console.log(`  ${next.padEnd(52)} ${person.name}  (was ${person.email ?? "no email"})`);
+  for (const { person, next } of plan)
+    console.log(`  ${next.padEnd(52)} ${nameOf(next, one.ref.code).name.padEnd(42)} (was ${person.name}, ${person.email ?? "no email"})`);
   if (!apply) continue;
   const me = await adminOf(one);
   await asCompany(one.ref, async () => {
@@ -165,6 +194,10 @@ for (const { one, domain } of companies) {
     for (const { person, next } of plan) {
       try {
         await setLogin(one.db, me, person.id, { email: next });
+        const shown = nameOf(next, one.ref.code);
+        await one.db.execute(
+          sql`update person set name = ${shown.name}, first_name = ${shown.first}, middle_name = null, last_name = ${shown.last}, name_suffix = null where id = ${person.id}`,
+        );
         if (hash)
           await one.db.execute(
             sql`update person set password_hash = ${hash}, must_change_password = false, password_pending = false, failed_logins = 0, locked_until = null where id = ${person.id}`,
