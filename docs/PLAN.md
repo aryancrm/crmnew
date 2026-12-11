@@ -5758,3 +5758,4 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
 - 12 Dec (420), Create New Order: each part's heading shows its name only (General, Customer details…), no number before it.
 - 12 Dec (421), Create New Order: each part's heading is its name alone; no description under it, no "to fill" count, no date or seller beside General, no price note beside Medicines.
 - 12 Dec (422), Create New Order: one whole form in one card, not sectioned; the five parts have no card or heading of their own, and Place order sits at the card's bottom right.
+- 12 Dec (423), Create New Order: the medicines come first, then whose order and the customer, then the papers. A medicine added before the customer is picked takes that customer's own kind of price once they are, unless a price was typed for it.

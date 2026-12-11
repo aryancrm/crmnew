@@ -275,6 +275,9 @@ type Line = {
   free?: boolean;
   /** A changed order's SC/PWD price as it stands (a case's quote): sent back as it is, kept. */
   kept?: number;
+  /** Added before the customer was picked (the medicines come first, 12 Dec): its price is
+   *  the customer's own kind once they are picked. */
+  beforeBuyer?: boolean;
 };
 
 type Relief = { kind: "senior" | "pwd"; idNo: string; name: string };
@@ -1083,6 +1086,23 @@ export function OrderNew({
       return moved ? now : all;
     });
   }, [patientPrices, buyerKind, catalogue.data, lines.length]);
+  // Medicines added before the customer (the medicines come first, 12 Dec): once the customer is
+  // picked, each takes that customer's own kind of price, unless a price was typed for it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the customer is picked
+  useEffect(() => {
+    if (!catalogue.data || !buyerKind) return;
+    setLines((all) => {
+      if (!all.some((line) => line.beforeBuyer)) return all;
+      return all.map((line) => {
+        if (!line.beforeBuyer) return line;
+        const row = byId.get(line.medicineId);
+        const first = row ? pricesOf(row)[0] : undefined;
+        return line.lower || line.free || !first
+          ? { ...line, beforeBuyer: false }
+          : { ...line, priceKind: first.kind, beforeBuyer: false };
+      });
+    });
+  }, [buyerKind, catalogue.data, lines.length]);
   // Any order whose buyer shows a senior citizen's or PWD's ID takes their price (Aryan, 17 Nov).
   const withRelief = Boolean(relief);
   // An SC/PWD line: the lowest of the law's price (the patient price less VAT and 20%), a promo
@@ -1145,6 +1165,7 @@ export function OrderNew({
         lower: false,
         given: "",
         reason: "",
+        beforeBuyer: !buyerKind,
       },
     ]);
     setFindMedicine("");
@@ -1705,6 +1726,591 @@ export function OrderNew({
       )}
 
       <div className={`${CARD} flex flex-col gap-6 p-4 sm:p-6`}>
+      {/* The medicines first, then the customer, then the papers (12 Dec, the developer). */}
+      {!handsToPap && (
+      <>
+      {/* 3 · Medicines: price from Inventory by the buyer's kind, VAT shown (the hub's third part) */}
+      <Part
+        number={3}
+        title="Medicines"
+      >
+          <datalist id="promo-kinds">
+            {["Buy 1 Take 1", "Buy 2 Take 1", "Buy 10 Take 1", "Sample", "Promo"].map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+
+        <MedicineFinder
+          id="order-medicine"
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : "patient") as BuyerType}
+          catalogue={{ ...catalogue.data, rows: medicines }}
+          taken={lines.map((line) => line.medicineId)}
+          takenWhy="Already on the order"
+          onPick={addMedicine}
+          missing={(text) => (
+            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
+            <span className="flex items-center justify-between gap-3">
+              <span>"{text}" isn't in our list.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindMedicine(text);
+                  setAskingMedicine(true);
+                }}
+                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
+              >
+                Ask Inventory for it
+              </button>
+            </span>
+          )}
+        />
+        {askingMedicine && catalogue.data && (
+          <MedicineRequestDialog
+            catalogue={catalogue.data}
+            start={{ id: 0, name: findMedicine.trim(), strength: null }}
+            onClose={() => {
+              setAskingMedicine(false);
+              setFindMedicine("");
+            }}
+          />
+        )}
+        {picked && (orderType === "senior_pwd" || relief) && (
+          // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
+          // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
+          // PWD order picks which (19 Nov); no other type has it.
+          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[13px] font-semibold text-slate-900">
+                Senior citizen or PWD?
+              </span>
+              <span className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
+                {(
+                  [
+                    { kind: null, label: "No" },
+                    { kind: "senior", label: "Senior citizen" },
+                    { kind: "pwd", label: "PWD" },
+                  ] as const
+                )
+                  .filter((choice) => !(orderType === "senior_pwd" && choice.kind === null))
+                  .map((choice) => {
+                  const on = (relief?.kind ?? null) === choice.kind;
+                  return (
+                    <button
+                      key={choice.label}
+                      type="button"
+                      disabled={management}
+                      aria-pressed={on}
+                      onClick={() => {
+                        setRelief(
+                          choice.kind
+                            ? {
+                                kind: choice.kind,
+                                idNo: relief?.idNo ?? (reliefOnFile?.kind === choice.kind ? reliefOnFile.idNo : ""),
+                                name:
+                                  relief?.name ??
+                                  (reliefOnFile?.kind === choice.kind && reliefOnFile.name
+                                    ? reliefOnFile.name
+                                    : picked.kind === "patient"
+                                      ? picked.name
+                                      : patientName),
+                              }
+                            : null,
+                        );
+                        // The law's price replaces any other price typed on the lines.
+                        if (choice.kind)
+                          setLines((all) =>
+                            all.map((line) =>
+                              line.free ? line : { ...line, lower: false, given: "", reason: "" },
+                            ),
+                          );
+                      }}
+                      className={`rounded-md px-3 py-1.5 disabled:cursor-not-allowed ${on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+            {relief && (
+              <div className="flex flex-wrap gap-3">
+                <label className="flex min-w-40 flex-1 flex-col gap-1">
+                  <span className={FIELD_LABEL}>
+                    {relief.kind === "senior" ? "OSCA ID number" : "PWD ID number"}
+                  </span>
+                  <input
+                    value={relief.idNo}
+                    disabled={management}
+                    onChange={(event) => setRelief({ ...relief, idNo: event.target.value })}
+                    className={FIELD}
+                    placeholder="As on their ID"
+                  />
+                </label>
+                <label className="flex min-w-48 flex-1 flex-col gap-1">
+                  <span className={FIELD_LABEL}>Name on the ID</span>
+                  <input
+                    value={relief.name}
+                    disabled={management}
+                    onChange={(event) => setRelief({ ...relief, name: event.target.value })}
+                    className={FIELD}
+                  />
+                </label>
+              </div>
+            )}
+            {(action.at("relief.idNo") ?? action.at("relief")) && (
+              <div className="text-xs text-rose-700">
+                {action.at("relief.idNo") ?? action.at("relief")}
+              </div>
+            )}
+            {relief && !management && reliefOnFile && relief.kind === reliefOnFile.kind && relief.idNo === reliefOnFile.idNo && (
+              <span className="text-[11px] font-medium text-emerald-700">
+                Their ID number is from their order {reliefOnFile.from}: change it if they show another.
+              </span>
+            )}
+            {relief && (
+              <span className="text-[11px] text-slate-500">
+                {management
+                  ? "As the MedRep placed it. "
+                  : ""}
+                Every paid medicine at its patient price without VAT and 20% off, or its promo
+                without VAT when lower (never both).{" "}
+                {customer.data?.papers.some((paper) => paper.kind === "senior_id")
+                  ? "Their ID's photo is on their file: Management checks it."
+                  : "Attach a photo of their ID under Papers: Management checks it."}
+              </span>
+            )}
+          </div>
+        )}
+        {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
+        {lines.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300">
+            <EmptyState small title="Search a medicine above to add it.">
+              The medicines on this order show here.
+            </EmptyState>
+          </div>
+        )}
+        {lines.map((line, index) => {
+          const row = byId.get(line.medicineId);
+          if (!row) return null;
+          // A medicine with a Buy X Take Y running: its free pieces come by themselves (below).
+          if (line.free && offerTakes(line.medicineId)) return null;
+          if (line.free)
+            return (
+              <div
+                key={line.key}
+                className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="mr-2 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      Free
+                    </span>
+                    <span className="text-sm font-semibold text-slate-900">
+                      {medicineLabel(row.name, row.strength)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-sm font-semibold text-emerald-800 tabular-nums">₱0</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove the free ${row.name}`}
+                      onClick={() =>
+                        setLines((all) => all.filter((other) => other.key !== line.key))
+                      }
+                      className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className={FIELD_LABEL}>Promo</span>
+                    <input
+                      list="promo-kinds"
+                      value={line.reason}
+                      onChange={(event) => change(line.key, { reason: event.target.value })}
+                      className={FIELD}
+                      placeholder="e.g. Buy 1 Take 1"
+                    />
+                  </label>
+                  <label className="flex w-28 flex-col gap-1">
+                    <span className={FIELD_LABEL}>Free pieces</span>
+                    <input
+                      inputMode="numeric"
+                      value={line.qty}
+                      onChange={(event) =>
+                        change(line.key, {
+                          qty: Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
+                        })
+                      }
+                      className={`${FIELD} text-center font-semibold tabular-nums`}
+                    />
+                  </label>
+                </div>
+                {lineError(index, "qty") && (
+                  <div className="text-xs text-rose-700">{lineError(index, "qty")}</div>
+                )}
+              </div>
+            );
+          const held = stockOf(row.id);
+          const short = line.qty > row.free;
+          const list = listOf(line);
+          const each = eachOf(line);
+          const below = line.lower && each < list;
+          const option = pricesOf(row).find((item) => item.kind === line.priceKind);
+          // A patient's order (not SC/PWD's: the law sets that price) offers "Other price" (decision 11).
+          const otherTile = patientPrices && !withRelief;
+          return (
+            <div key={line.key} className={`${BOX} flex flex-col gap-3`}>
+              <div className="flex justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="text-sm font-semibold tracking-tight text-slate-900">
+                    {medicineLabel(row.name, row.strength)}
+                    {row.pack ? (
+                      <span className="font-normal text-slate-500">, {row.pack.toLowerCase()}</span>
+                    ) : null}
+                  </div>
+                  {/* VAT as Inventory keeps it, so nobody looks it up by hand (Aryan, 17 Nov). */}
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                    <span
+                      className={`rounded px-1.5 py-0.5 ${row.vat === "vat12" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}
+                    >
+                      {VAT_WORDS[row.vat] ?? row.vat}
+                    </span>
+                    {row.rx && (
+                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">
+                        Prescription
+                      </span>
+                    )}
+                  </div>
+                  {/* Sellers don't need the shelf's numbers (Aryan, 18 Nov): only when it runs out. */}
+                  {short && (
+                    <div className="text-[11px] font-semibold text-rose-700">
+                      {row.free <= 0 ? "Out of stock" : "Not all of it is in stock"}
+                      {held?.coming ? (
+                        <span className="font-normal text-slate-500">
+                          {" "}
+                          · more arrive {dayLabel(held.coming.on)}
+                        </span>
+                      ) : null}
+                      <span className="font-normal text-slate-500"> · Dispatch sees it</span>
+                    </div>
+                  )}
+                  {/* What Dispatch announced about this medicine (the hub showed it on the items). */}
+                  {(stock.data?.news ?? [])
+                    .filter((one) => one.medicineId === row.id)
+                    .map((one) => (
+                      <div
+                        key={one.id}
+                        className="flex items-start gap-1 text-[11px] font-medium text-amber-800"
+                      >
+                        <Megaphone className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {NEWS_WORDS[one.kind]}
+                          {one.message ? `: ${one.message}` : ""} · {one.by}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                    {peso(lineAmount(line.qty, each))}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${row.name}`}
+                    onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
+                    className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="text-[11px] text-slate-500">
+                  Price for one {row.unit ?? "piece"} · tap the one you are giving
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pricesOf(row).map((item) => {
+                    // A patient's "Other price" is a choice of its own (decision 11): while it is
+                    // picked, the list price under it isn't.
+                    const on = line.priceKind === item.kind && !(otherTile && line.lower);
+                    return (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          change(line.key, { priceKind: item.kind, ...(otherTile ? { lower: false, given: "", reason: "" } : {}) })
+                        }
+                        className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${on ? "border-2 border-brand bg-emerald-50" : "border border-slate-200 bg-white hover:border-slate-300"}`}
+                      >
+                        <span
+                          className={`block text-[10px] ${on ? "font-semibold text-emerald-800" : "text-slate-500"}`}
+                        >
+                          {item.label}
+                        </span>
+                        <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
+                          {peso(item.amount)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {/* A patient's order: the patient's price, or Other price with its reason (Aryan,
+                      29 Nov, decision 11), in place of the other kinds' lists. */}
+                  {otherTile && pricesOf(row).length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={line.lower}
+                      onClick={() =>
+                        change(line.key, {
+                          lower: true,
+                          given: line.given || priceText(listOf(line)),
+                        })
+                      }
+                      className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${line.lower ? "border-2 border-amber-500 bg-amber-50" : "border border-dashed border-slate-300 bg-white hover:border-slate-400"}`}
+                    >
+                      <span className={`block text-[10px] ${line.lower ? "font-semibold text-amber-900" : "text-slate-500"}`}>Other price</span>
+                      <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
+                        {line.lower && line.given.trim() ? peso(typedPrice(line.given)) : "Type it"}
+                      </span>
+                    </button>
+                  )}
+                  {pricesOf(row).length === 0 && (
+                    <span className="text-xs text-rose-700">
+                      No price set for this medicine yet. Ask Management.
+                    </span>
+                  )}
+                </div>
+                {lineError(index, "priceKind") && (
+                  <div className="text-xs text-rose-700">{lineError(index, "priceKind")}</div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-[13px]">
+                  {peso(each)} <span className="text-slate-500">each</span>
+                  {inPacks(line.qty, row.packSize) && (
+                    <span className="ml-2 text-[11px] text-slate-500">
+                      {inPacks(line.qty, row.packSize)}
+                    </span>
+                  )}
+                </div>
+                {/* + and − move by the pack (29 Nov, the walk's flow ideas: a box of 30 went to 31);
+                    below one pack, by a piece. Any number can still be typed. */}
+                <div className="flex items-center rounded-[10px] border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} less of ${row.name}`}
+                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, false) })}
+                    className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
+                  >
+                    <span aria-hidden="true" className="text-lg leading-none">−</span>
+                  </button>
+                  <input
+                    aria-label={`How many ${row.unit ?? "pieces"} of ${row.name}`}
+                    inputMode="numeric"
+                    value={line.qty}
+                    onChange={(event) =>
+                      change(line.key, {
+                        qty: Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
+                      })
+                    }
+                    className="w-16 border-0 bg-transparent text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} more of ${row.name}`}
+                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, true) })}
+                    className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
+                  >
+                    <span aria-hidden="true" className="text-lg leading-none">+</span>
+                  </button>
+                </div>
+              </div>
+              {lineError(index, "qty") && (
+                <div className="text-xs text-rose-700">{lineError(index, "qty")}</div>
+              )}
+
+              {!withRelief && line.lower ? (
+                <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-amber-900">
+                      {otherTile
+                        ? `Other price · the patient's price is ${peso(list)}`
+                        : (
+                          <>
+                            {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
+                            {option ? `the ${option.label.toLowerCase()} price` : "these"}
+                          </>
+                        )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => change(line.key, { lower: false, given: "", reason: "" })}
+                      className="text-[11px] font-medium text-amber-800 hover:underline"
+                    >
+                      {otherTile ? "Use the patient's price" : "Use the price"}
+                    </button>
+                  </div>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] text-amber-900">
+                      {orderType === "po" ? "Their PO price (₱ each)" : otherTile ? "The patient pays (₱ each)" : "You gave it at (₱ each)"}
+                    </span>
+                    <input
+                      inputMode="decimal"
+                      value={line.given}
+                      onChange={(event) => {
+                        // Up to 6 decimals, as the old hub's price box.
+                        if (/^[\d,]*\.?\d{0,6}$/.test(event.target.value.replace(/[₱\s]/g, ""))) change(line.key, { given: event.target.value });
+                      }}
+                      className={FIELD}
+                    />
+                  </label>
+                  {lineError(index, "unitPrice") && (
+                    <div className="text-xs text-rose-700">{lineError(index, "unitPrice")}</div>
+                  )}
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] text-amber-900">{otherTile ? "Why (needed)" : "Why"}</span>
+                    <input
+                      value={line.reason}
+                      onChange={(event) => change(line.key, { reason: event.target.value })}
+                      className={FIELD}
+                      placeholder={otherTile ? "e.g. the price the doctor promised the patient" : "e.g. Hospital asked to match their last order"}
+                    />
+                  </label>
+                  {lineError(index, "reason") && (
+                    <div className="text-xs text-rose-700">{lineError(index, "reason")}</div>
+                  )}
+                  {below && (
+                    <div className="text-xs text-amber-900">
+                      {peso(list - each)} below the {option?.label.toLowerCase()} price (
+                      {((100 * (list - each)) / list).toFixed(1)}%). Management decides.
+                    </div>
+                  )}
+                  {line.lower && each > list && (
+                    <div className="text-xs text-amber-900">
+                      {peso(each - list)} above the {option?.label.toLowerCase()} price. Management
+                      sees it.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-4">
+                  {withRelief ? (
+                    <span className="self-start text-xs font-medium text-sky-800">
+                      {relief?.kind === "pwd" ? "PWD" : "Senior citizen"} price {peso(each)}{" "}
+                      (patient price {peso(reliefBase(line))}, no VAT, 20% off)
+                    </span>
+                  ) : otherTile ? null : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        change(line.key, {
+                          lower: true,
+                          given: String(list / 100),
+                          // A PO's price is mapped against ours (Aryan, 19 Nov); Management decides.
+                          ...(orderType === "po" ? { reason: "As on their PO" } : {}),
+                        })
+                      }
+                      className="self-start text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      {orderType === "po" ? "Their PO has another price" : "Give another price"}
+                    </button>
+                  )}
+                  {!offerTakes(line.medicineId) &&
+                    !lines.some((other) => other.free && other.medicineId === line.medicineId) && (
+                      <button
+                        type="button"
+                        onClick={() => addFree(line)}
+                        className="self-start text-xs font-medium text-emerald-700 hover:underline"
+                      >
+                        + Free (a sample, a deal)
+                      </button>
+                    )}
+                </div>
+              )}
+              {offerTakes(line.medicineId) && (
+                // The hub's "🎁 Buy 1 Take 1 · +N free": added by the system, as the offer gives it.
+                <div className="flex items-center gap-2 rounded-lg bg-good-tint px-3 py-2 text-xs font-semibold text-good">
+                  <Gift className="size-4 shrink-0" aria-hidden="true" />
+                  {offerTakes(line.medicineId)?.name} · +{count(offerFree(line))} free, added by itself
+                  {offerFree(line) === 0
+                    ? ` (from ${count(offerTakes(line.medicineId)?.buy ?? 1)} bought)`
+                    : ""}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
+            the order; keep it manual in the MedRep's order too"): the case's own question, in its
+            words, empty until the seller types it. Optional. */}
+        {refillAsked && shown("nextRefill") && (
+          <div className={`${BOX} flex flex-col gap-2`}>
+            <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
+            <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
+            <div className="flex flex-wrap gap-1.5">
+              {REFILL_DAYS.map((days) => {
+                const day = plusDays(manilaToday(), days);
+                return (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => setRefillOn(day)}
+                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${refillOn === day ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100"}`}
+                  >
+                    {days} days
+                  </button>
+                );
+              })}
+            </div>
+            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
+              Day
+              <input
+                type="date"
+                aria-label="Next refill day"
+                // The case's own fields (customers/refill.tsx), so both questions look alike.
+                className="field h-9 w-auto"
+                min={manilaToday()}
+                value={refillOn}
+                onChange={(event) => setRefillOn(event.target.value)}
+              />
+              {refillOn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefillOn("");
+                    setRefillNote("");
+                  }}
+                  className="text-[12px] font-medium text-slate-500 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </label>
+            {action.at("nextRefill.on") && <div className="text-xs text-rose-700">{action.at("nextRefill.on")}</div>}
+            <input
+              className="field h-9"
+              aria-label="Next refill note"
+              placeholder="Note (optional), e.g. 30 tablets, 1 a day"
+              maxLength={200}
+              value={refillNote}
+              onChange={(event) => setRefillNote(event.target.value)}
+            />
+            <div className="text-[11px] text-slate-500">
+              {refillOn
+                ? `Their next refill: ${dayLabel(refillOn)}. It is kept on ${picked?.name ?? "the customer"} once the order is placed, and shows on your refills.`
+                : "Optional. Set it and it shows on your refills, their page and My doctors."}
+            </div>
+          </div>
+        )}
+      </Part>
+      </>
+      )}
+
       {/* 1 · General: whose order, the day, the Division (the hub's first part) */}
 
 
@@ -2636,585 +3242,6 @@ export function OrderNew({
 
       {!handsToPap && (
       <>
-      {/* 3 · Medicines: price from Inventory by the buyer's kind, VAT shown (the hub's third part) */}
-      <Part
-        number={3}
-        title="Medicines"
-      >
-          <datalist id="promo-kinds">
-            {["Buy 1 Take 1", "Buy 2 Take 1", "Buy 10 Take 1", "Sample", "Promo"].map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-
-        <MedicineFinder
-          id="order-medicine"
-          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : "patient") as BuyerType}
-          catalogue={{ ...catalogue.data, rows: medicines }}
-          taken={lines.map((line) => line.medicineId)}
-          takenWhy="Already on the order"
-          onPick={addMedicine}
-          missing={(text) => (
-            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
-            <span className="flex items-center justify-between gap-3">
-              <span>"{text}" isn't in our list.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setFindMedicine(text);
-                  setAskingMedicine(true);
-                }}
-                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
-              >
-                Ask Inventory for it
-              </button>
-            </span>
-          )}
-        />
-        {askingMedicine && catalogue.data && (
-          <MedicineRequestDialog
-            catalogue={catalogue.data}
-            start={{ id: 0, name: findMedicine.trim(), strength: null }}
-            onClose={() => {
-              setAskingMedicine(false);
-              setFindMedicine("");
-            }}
-          />
-        )}
-        {picked && (orderType === "senior_pwd" || relief) && (
-          // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
-          // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
-          // PWD order picks which (19 Nov); no other type has it.
-          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[13px] font-semibold text-slate-900">
-                Senior citizen or PWD?
-              </span>
-              <span className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
-                {(
-                  [
-                    { kind: null, label: "No" },
-                    { kind: "senior", label: "Senior citizen" },
-                    { kind: "pwd", label: "PWD" },
-                  ] as const
-                )
-                  .filter((choice) => !(orderType === "senior_pwd" && choice.kind === null))
-                  .map((choice) => {
-                  const on = (relief?.kind ?? null) === choice.kind;
-                  return (
-                    <button
-                      key={choice.label}
-                      type="button"
-                      disabled={management}
-                      aria-pressed={on}
-                      onClick={() => {
-                        setRelief(
-                          choice.kind
-                            ? {
-                                kind: choice.kind,
-                                idNo: relief?.idNo ?? (reliefOnFile?.kind === choice.kind ? reliefOnFile.idNo : ""),
-                                name:
-                                  relief?.name ??
-                                  (reliefOnFile?.kind === choice.kind && reliefOnFile.name
-                                    ? reliefOnFile.name
-                                    : picked.kind === "patient"
-                                      ? picked.name
-                                      : patientName),
-                              }
-                            : null,
-                        );
-                        // The law's price replaces any other price typed on the lines.
-                        if (choice.kind)
-                          setLines((all) =>
-                            all.map((line) =>
-                              line.free ? line : { ...line, lower: false, given: "", reason: "" },
-                            ),
-                          );
-                      }}
-                      className={`rounded-md px-3 py-1.5 disabled:cursor-not-allowed ${on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
-                    >
-                      {choice.label}
-                    </button>
-                  );
-                })}
-              </span>
-            </div>
-            {relief && (
-              <div className="flex flex-wrap gap-3">
-                <label className="flex min-w-40 flex-1 flex-col gap-1">
-                  <span className={FIELD_LABEL}>
-                    {relief.kind === "senior" ? "OSCA ID number" : "PWD ID number"}
-                  </span>
-                  <input
-                    value={relief.idNo}
-                    disabled={management}
-                    onChange={(event) => setRelief({ ...relief, idNo: event.target.value })}
-                    className={FIELD}
-                    placeholder="As on their ID"
-                  />
-                </label>
-                <label className="flex min-w-48 flex-1 flex-col gap-1">
-                  <span className={FIELD_LABEL}>Name on the ID</span>
-                  <input
-                    value={relief.name}
-                    disabled={management}
-                    onChange={(event) => setRelief({ ...relief, name: event.target.value })}
-                    className={FIELD}
-                  />
-                </label>
-              </div>
-            )}
-            {(action.at("relief.idNo") ?? action.at("relief")) && (
-              <div className="text-xs text-rose-700">
-                {action.at("relief.idNo") ?? action.at("relief")}
-              </div>
-            )}
-            {relief && !management && reliefOnFile && relief.kind === reliefOnFile.kind && relief.idNo === reliefOnFile.idNo && (
-              <span className="text-[11px] font-medium text-emerald-700">
-                Their ID number is from their order {reliefOnFile.from}: change it if they show another.
-              </span>
-            )}
-            {relief && (
-              <span className="text-[11px] text-slate-500">
-                {management
-                  ? "As the MedRep placed it. "
-                  : ""}
-                Every paid medicine at its patient price without VAT and 20% off, or its promo
-                without VAT when lower (never both).{" "}
-                {customer.data?.papers.some((paper) => paper.kind === "senior_id")
-                  ? "Their ID's photo is on their file: Management checks it."
-                  : "Attach a photo of their ID under Papers: Management checks it."}
-              </span>
-            )}
-          </div>
-        )}
-        {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
-        {lines.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300">
-            <EmptyState small title="Search a medicine above to add it.">
-              The medicines on this order show here.
-            </EmptyState>
-          </div>
-        )}
-        {lines.map((line, index) => {
-          const row = byId.get(line.medicineId);
-          if (!row) return null;
-          // A medicine with a Buy X Take Y running: its free pieces come by themselves (below).
-          if (line.free && offerTakes(line.medicineId)) return null;
-          if (line.free)
-            return (
-              <div
-                key={line.key}
-                className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className="mr-2 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                      Free
-                    </span>
-                    <span className="text-sm font-semibold text-slate-900">
-                      {medicineLabel(row.name, row.strength)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-sm font-semibold text-emerald-800 tabular-nums">₱0</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove the free ${row.name}`}
-                      onClick={() =>
-                        setLines((all) => all.filter((other) => other.key !== line.key))
-                      }
-                      className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700"
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className={FIELD_LABEL}>Promo</span>
-                    <input
-                      list="promo-kinds"
-                      value={line.reason}
-                      onChange={(event) => change(line.key, { reason: event.target.value })}
-                      className={FIELD}
-                      placeholder="e.g. Buy 1 Take 1"
-                    />
-                  </label>
-                  <label className="flex w-28 flex-col gap-1">
-                    <span className={FIELD_LABEL}>Free pieces</span>
-                    <input
-                      inputMode="numeric"
-                      value={line.qty}
-                      onChange={(event) =>
-                        change(line.key, {
-                          qty: Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
-                        })
-                      }
-                      className={`${FIELD} text-center font-semibold tabular-nums`}
-                    />
-                  </label>
-                </div>
-                {lineError(index, "qty") && (
-                  <div className="text-xs text-rose-700">{lineError(index, "qty")}</div>
-                )}
-              </div>
-            );
-          const held = stockOf(row.id);
-          const short = line.qty > row.free;
-          const list = listOf(line);
-          const each = eachOf(line);
-          const below = line.lower && each < list;
-          const option = pricesOf(row).find((item) => item.kind === line.priceKind);
-          // A patient's order (not SC/PWD's: the law sets that price) offers "Other price" (decision 11).
-          const otherTile = patientPrices && !withRelief;
-          return (
-            <div key={line.key} className={`${BOX} flex flex-col gap-3`}>
-              <div className="flex justify-between gap-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="text-sm font-semibold tracking-tight text-slate-900">
-                    {medicineLabel(row.name, row.strength)}
-                    {row.pack ? (
-                      <span className="font-normal text-slate-500">, {row.pack.toLowerCase()}</span>
-                    ) : null}
-                  </div>
-                  {/* VAT as Inventory keeps it, so nobody looks it up by hand (Aryan, 17 Nov). */}
-                  <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                    <span
-                      className={`rounded px-1.5 py-0.5 ${row.vat === "vat12" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}
-                    >
-                      {VAT_WORDS[row.vat] ?? row.vat}
-                    </span>
-                    {row.rx && (
-                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">
-                        Prescription
-                      </span>
-                    )}
-                  </div>
-                  {/* Sellers don't need the shelf's numbers (Aryan, 18 Nov): only when it runs out. */}
-                  {short && (
-                    <div className="text-[11px] font-semibold text-rose-700">
-                      {row.free <= 0 ? "Out of stock" : "Not all of it is in stock"}
-                      {held?.coming ? (
-                        <span className="font-normal text-slate-500">
-                          {" "}
-                          · more arrive {dayLabel(held.coming.on)}
-                        </span>
-                      ) : null}
-                      <span className="font-normal text-slate-500"> · Dispatch sees it</span>
-                    </div>
-                  )}
-                  {/* What Dispatch announced about this medicine (the hub showed it on the items). */}
-                  {(stock.data?.news ?? [])
-                    .filter((one) => one.medicineId === row.id)
-                    .map((one) => (
-                      <div
-                        key={one.id}
-                        className="flex items-start gap-1 text-[11px] font-medium text-amber-800"
-                      >
-                        <Megaphone className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {NEWS_WORDS[one.kind]}
-                          {one.message ? `: ${one.message}` : ""} · {one.by}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className="text-sm font-semibold text-slate-900 tabular-nums">
-                    {peso(lineAmount(line.qty, each))}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${row.name}`}
-                    onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
-                    className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <span aria-hidden="true">×</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <div className="text-[11px] text-slate-500">
-                  Price for one {row.unit ?? "piece"} · tap the one you are giving
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {pricesOf(row).map((item) => {
-                    // A patient's "Other price" is a choice of its own (decision 11): while it is
-                    // picked, the list price under it isn't.
-                    const on = line.priceKind === item.kind && !(otherTile && line.lower);
-                    return (
-                      <button
-                        key={item.kind}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          change(line.key, { priceKind: item.kind, ...(otherTile ? { lower: false, given: "", reason: "" } : {}) })
-                        }
-                        className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${on ? "border-2 border-brand bg-emerald-50" : "border border-slate-200 bg-white hover:border-slate-300"}`}
-                      >
-                        <span
-                          className={`block text-[10px] ${on ? "font-semibold text-emerald-800" : "text-slate-500"}`}
-                        >
-                          {item.label}
-                        </span>
-                        <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
-                          {peso(item.amount)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {/* A patient's order: the patient's price, or Other price with its reason (Aryan,
-                      29 Nov, decision 11), in place of the other kinds' lists. */}
-                  {otherTile && pricesOf(row).length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={line.lower}
-                      onClick={() =>
-                        change(line.key, {
-                          lower: true,
-                          given: line.given || priceText(listOf(line)),
-                        })
-                      }
-                      className={`min-h-12 rounded-[10px] px-3 py-1.5 text-left transition-colors ${line.lower ? "border-2 border-amber-500 bg-amber-50" : "border border-dashed border-slate-300 bg-white hover:border-slate-400"}`}
-                    >
-                      <span className={`block text-[10px] ${line.lower ? "font-semibold text-amber-900" : "text-slate-500"}`}>Other price</span>
-                      <span className="block text-[13px] font-semibold text-slate-900 tabular-nums">
-                        {line.lower && line.given.trim() ? peso(typedPrice(line.given)) : "Type it"}
-                      </span>
-                    </button>
-                  )}
-                  {pricesOf(row).length === 0 && (
-                    <span className="text-xs text-rose-700">
-                      No price set for this medicine yet. Ask Management.
-                    </span>
-                  )}
-                </div>
-                {lineError(index, "priceKind") && (
-                  <div className="text-xs text-rose-700">{lineError(index, "priceKind")}</div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-[13px]">
-                  {peso(each)} <span className="text-slate-500">each</span>
-                  {inPacks(line.qty, row.packSize) && (
-                    <span className="ml-2 text-[11px] text-slate-500">
-                      {inPacks(line.qty, row.packSize)}
-                    </span>
-                  )}
-                </div>
-                {/* + and − move by the pack (29 Nov, the walk's flow ideas: a box of 30 went to 31);
-                    below one pack, by a piece. Any number can still be typed. */}
-                <div className="flex items-center rounded-[10px] border border-slate-200 bg-white">
-                  <button
-                    type="button"
-                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} less of ${row.name}`}
-                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, false) })}
-                    className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
-                  >
-                    <span aria-hidden="true" className="text-lg leading-none">−</span>
-                  </button>
-                  <input
-                    aria-label={`How many ${row.unit ?? "pieces"} of ${row.name}`}
-                    inputMode="numeric"
-                    value={line.qty}
-                    onChange={(event) =>
-                      change(line.key, {
-                        qty: Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
-                      })
-                    }
-                    className="w-16 border-0 bg-transparent text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} more of ${row.name}`}
-                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, true) })}
-                    className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
-                  >
-                    <span aria-hidden="true" className="text-lg leading-none">+</span>
-                  </button>
-                </div>
-              </div>
-              {lineError(index, "qty") && (
-                <div className="text-xs text-rose-700">{lineError(index, "qty")}</div>
-              )}
-
-              {!withRelief && line.lower ? (
-                <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-amber-900">
-                      {otherTile
-                        ? `Other price · the patient's price is ${peso(list)}`
-                        : (
-                          <>
-                            {orderType === "po" ? "Their PO's price against " : "Giving another price than "}
-                            {option ? `the ${option.label.toLowerCase()} price` : "these"}
-                          </>
-                        )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => change(line.key, { lower: false, given: "", reason: "" })}
-                      className="text-[11px] font-medium text-amber-800 hover:underline"
-                    >
-                      {otherTile ? "Use the patient's price" : "Use the price"}
-                    </button>
-                  </div>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-amber-900">
-                      {orderType === "po" ? "Their PO price (₱ each)" : otherTile ? "The patient pays (₱ each)" : "You gave it at (₱ each)"}
-                    </span>
-                    <input
-                      inputMode="decimal"
-                      value={line.given}
-                      onChange={(event) => {
-                        // Up to 6 decimals, as the old hub's price box.
-                        if (/^[\d,]*\.?\d{0,6}$/.test(event.target.value.replace(/[₱\s]/g, ""))) change(line.key, { given: event.target.value });
-                      }}
-                      className={FIELD}
-                    />
-                  </label>
-                  {lineError(index, "unitPrice") && (
-                    <div className="text-xs text-rose-700">{lineError(index, "unitPrice")}</div>
-                  )}
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-amber-900">{otherTile ? "Why (needed)" : "Why"}</span>
-                    <input
-                      value={line.reason}
-                      onChange={(event) => change(line.key, { reason: event.target.value })}
-                      className={FIELD}
-                      placeholder={otherTile ? "e.g. the price the doctor promised the patient" : "e.g. Hospital asked to match their last order"}
-                    />
-                  </label>
-                  {lineError(index, "reason") && (
-                    <div className="text-xs text-rose-700">{lineError(index, "reason")}</div>
-                  )}
-                  {below && (
-                    <div className="text-xs text-amber-900">
-                      {peso(list - each)} below the {option?.label.toLowerCase()} price (
-                      {((100 * (list - each)) / list).toFixed(1)}%). Management decides.
-                    </div>
-                  )}
-                  {line.lower && each > list && (
-                    <div className="text-xs text-amber-900">
-                      {peso(each - list)} above the {option?.label.toLowerCase()} price. Management
-                      sees it.
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-4">
-                  {withRelief ? (
-                    <span className="self-start text-xs font-medium text-sky-800">
-                      {relief?.kind === "pwd" ? "PWD" : "Senior citizen"} price {peso(each)}{" "}
-                      (patient price {peso(reliefBase(line))}, no VAT, 20% off)
-                    </span>
-                  ) : otherTile ? null : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        change(line.key, {
-                          lower: true,
-                          given: String(list / 100),
-                          // A PO's price is mapped against ours (Aryan, 19 Nov); Management decides.
-                          ...(orderType === "po" ? { reason: "As on their PO" } : {}),
-                        })
-                      }
-                      className="self-start text-xs font-medium text-emerald-700 hover:underline"
-                    >
-                      {orderType === "po" ? "Their PO has another price" : "Give another price"}
-                    </button>
-                  )}
-                  {!offerTakes(line.medicineId) &&
-                    !lines.some((other) => other.free && other.medicineId === line.medicineId) && (
-                      <button
-                        type="button"
-                        onClick={() => addFree(line)}
-                        className="self-start text-xs font-medium text-emerald-700 hover:underline"
-                      >
-                        + Free (a sample, a deal)
-                      </button>
-                    )}
-                </div>
-              )}
-              {offerTakes(line.medicineId) && (
-                // The hub's "🎁 Buy 1 Take 1 · +N free": added by the system, as the offer gives it.
-                <div className="flex items-center gap-2 rounded-lg bg-good-tint px-3 py-2 text-xs font-semibold text-good">
-                  <Gift className="size-4 shrink-0" aria-hidden="true" />
-                  {offerTakes(line.medicineId)?.name} · +{count(offerFree(line))} free, added by itself
-                  {offerFree(line) === 0
-                    ? ` (from ${count(offerTakes(line.medicineId)?.buy ?? 1)} bought)`
-                    : ""}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
-            the order; keep it manual in the MedRep's order too"): the case's own question, in its
-            words, empty until the seller types it. Optional. */}
-        {refillAsked && shown("nextRefill") && (
-          <div className={`${BOX} flex flex-col gap-2`}>
-            <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
-            <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
-            <div className="flex flex-wrap gap-1.5">
-              {REFILL_DAYS.map((days) => {
-                const day = plusDays(manilaToday(), days);
-                return (
-                  <button
-                    key={days}
-                    type="button"
-                    onClick={() => setRefillOn(day)}
-                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${refillOn === day ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100"}`}
-                  >
-                    {days} days
-                  </button>
-                );
-              })}
-            </div>
-            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
-              Day
-              <input
-                type="date"
-                aria-label="Next refill day"
-                // The case's own fields (customers/refill.tsx), so both questions look alike.
-                className="field h-9 w-auto"
-                min={manilaToday()}
-                value={refillOn}
-                onChange={(event) => setRefillOn(event.target.value)}
-              />
-              {refillOn && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRefillOn("");
-                    setRefillNote("");
-                  }}
-                  className="text-[12px] font-medium text-slate-500 hover:underline"
-                >
-                  Clear
-                </button>
-              )}
-            </label>
-            {action.at("nextRefill.on") && <div className="text-xs text-rose-700">{action.at("nextRefill.on")}</div>}
-            <input
-              className="field h-9"
-              aria-label="Next refill note"
-              placeholder="Note (optional), e.g. 30 tablets, 1 a day"
-              maxLength={200}
-              value={refillNote}
-              onChange={(event) => setRefillNote(event.target.value)}
-            />
-            <div className="text-[11px] text-slate-500">
-              {refillOn
-                ? `Their next refill: ${dayLabel(refillOn)}. It is kept on ${picked?.name ?? "the customer"} once the order is placed, and shows on your refills.`
-                : "Optional. Set it and it shows on your refills, their page and My doctors."}
-            </div>
-          </div>
-        )}
-      </Part>
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
       <Part number={4} title="Documents">
