@@ -140,76 +140,28 @@ const FIELD_LABEL = "text-xs font-semibold text-slate-600";
 const FIXED =
   "flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-[14px] text-ink";
 
-/** The five parts, what each is for, and which "Missing" items belong to it (for the ticks). */
-const PARTS = [
-  { number: 1, title: "General", sub: "Whose order it is and which Division it counts for." },
-  { number: 2, title: "Customer", sub: "Who buys, where it goes, how and when they pay." },
-  { number: 3, title: "Medicines", sub: "What they want. Each price comes from Inventory by itself." },
-  { number: 4, title: "Documents", sub: "Prescription, their PO, proof of payment: a photo or a PDF." },
-  { number: 5, title: "Review and place", sub: "Check the total and what Management will see, then place it." },
-] as const;
-const partOf = (missing: string): number =>
-  // What an Admin's validation rule refuses is said at Review and place (PLAN 45).
-  missing.startsWith("Rule: ")
-    ? 5
-    : ["Guarantee letter programme", "Letter number", "Amount on the letter (₱)"].includes(missing)
-      ? 1
-      : ["Receiver", "Receiver's phone", "Payment terms", "Doctor"].includes(missing)
-        ? 2
-        : missing === "Division" || missing === "Order type" || missing.startsWith("A patient's order type") || missing.startsWith("Programme")
-    ? 1
-    : ["Customer", "Delivery address", "Source", "The doctor who sent them", "Customer remarks", "Date needed", "Their PO number"].includes(missing)
-      ? 2
-      : ["At least one medicine", "Why the price is different", "SC / PWD ID number"].includes(missing)
-        ? 3
-        : missing === "Your answer to Management"
-          ? 5
-          : 4;
-
 /** A part of the form as the hub draws it (Aryan, 17 Nov: simple like the hub): a white card
- *  headed by its icon and "1. General". */
+ *  headed by its name only. */
 function Part({
   number,
   title,
   icon: Icon,
-  aside,
-  missing,
   children,
 }: {
   number: number;
   title: string;
   icon: typeof Pill;
-  aside?: React.ReactNode;
-  /** What is still missing on the whole form: this part's own get counted on its header. */
-  missing?: string[];
   children: React.ReactNode;
 }) {
-  const left = missing?.filter((item) => partOf(item) === number) ?? [];
-  const done = missing !== undefined && left.length === 0 && (number < 5 || missing.length === 0);
-  const sub = PARTS.find((part) => part.number === number)?.sub;
   return (
     <section
       id={`part-${number}`}
       // The home page's card (ui.tsx CARD): a thin border, no shadow (Aryan, 1 Dec).
       className={`${CARD} scroll-mt-20 overflow-visible`}
     >
-      <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-white px-4 py-2.5 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-tight text-ink">
-            {title}
-            {done && <span className="ml-2 text-[12px] font-normal text-slate-500">done</span>}
-          </h2>
-          {sub && <p className="hidden truncate text-[12px] text-slate-500 lg:block">{sub}</p>}
-        </div>
-        {left.length > 0 && (
-          <span
-            className="hidden shrink-0 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white sm:inline"
-            title={left.join(", ")}
-          >
-            {left.length} to fill
-          </span>
-        )}
-        {aside}
+      <div className="rounded-t-2xl border-b border-slate-100 bg-white px-4 py-2.5 sm:px-5">
+        {/* The part's name only (12 Dec, the developer): no description, no count left to fill, no date or seller. */}
+        <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
       </div>
       <div className="flex flex-col gap-3 p-4 sm:px-5">{children}</div>
     </section>
@@ -1769,21 +1721,6 @@ export function OrderNew({
         number={1}
         title="General"
         icon={UserRound}
-        missing={management ? undefined : missing}
-        aside={
-          <span className="min-w-0 shrink text-right text-[11px] leading-tight text-slate-500">
-            <span className="block">{dayLabel(manilaToday())}</span>
-            <span className="block truncate font-medium text-slate-700">
-              {changing || sentBack
-                ? (changing ?? sentBack)?.medrep
-                : forRep
-                  ? // Whose order it is, when it is one of the lead's people's (28 Nov): "TAFT · Marwin Dy".
-                    [forRep.area ? hqName(forRep.area, forRep.name) : null, forRep.name].filter(Boolean).join(" · ")
-                  : // The HQ first, then the person (28 Nov): "TAFT · Marwin Dy", never the Zoho-era "RX | TAFT".
-                    [me?.area?.name ? hqName(me.area.name, me.name) : null, me?.name].filter(Boolean).join(" · ")}
-            </span>
-          </span>
-        }
       >
         {/* Whose order it is, first (28 Nov, Aryan's "Yes, start"): a lead or head sets the person
             before anything else and the Division and HQ below follow at once; it was asked in
@@ -2061,7 +1998,7 @@ export function OrderNew({
       </Part>
 
       {/* 2 · Customer details: who buys, where it goes, how they pay (the hub's second part) */}
-      <Part number={2} title="Customer details" icon={Users} missing={management ? undefined : missing}>
+      <Part number={2} title="Customer details" icon={Users}>
         {picked ? (
           <div className={`${BOX} flex flex-col gap-2.5`}>
             <div className="flex items-start gap-3">
@@ -2712,16 +2649,6 @@ export function OrderNew({
         number={3}
         title="Medicines"
         icon={Pill}
-        missing={management ? undefined : missing}
-        aside={
-          picked ? (
-            <span className="text-[11px] text-ink-2">
-              {patientPrices
-                ? "The patient's price, or Other price with why"
-                : `${catalogue.data.buyerTypes.find((type) => type.key === USUAL[picked.kind])?.label ?? ""} prices first`}
-            </span>
-          ) : undefined
-        }
       >
           <datalist id="promo-kinds">
             {["Buy 1 Take 1", "Buy 2 Take 1", "Buy 10 Take 1", "Sample", "Promo"].map((name) => (
@@ -3299,7 +3226,7 @@ export function OrderNew({
       </Part>
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
-      <Part number={4} title="Documents" icon={Paperclip} missing={management ? undefined : missing}>
+      <Part number={4} title="Documents" icon={Paperclip}>
         {/* For one patient through a hospital or a doctor: a patient's type for that customer
             (19 Nov), so only the patient's name is asked. */}
         {patientOrder && (
@@ -3489,7 +3416,7 @@ export function OrderNew({
       </Part>
 
       {/* 5 · Review and place: what is missing, then the hub's Confirm window */}
-      <Part number={5} title="Review and place" icon={ClipboardCheck} missing={management ? undefined : missing}>
+      <Part number={5} title="Review and place" icon={ClipboardCheck}>
       {lines.length > 0 && listTotal > total && (
         <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 px-4 py-3 text-[13px]">
           <div className="flex justify-between">

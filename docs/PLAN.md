@@ -5756,3 +5756,4 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
 - 11 Dec (418), the developer: **the Create New Order form without the five steps across its top** (General, Customer, Medicines, Documents, Review and place): each part's own heading still says what is left to fill.
 - 11 Dec (419), the developer: **Create New Order's Place order button alone at the bottom right, a normal size**: the bar with the total and the "8 to fill" count is gone (the total is in the confirm window; each part's heading says what is left).
 - 12 Dec (420), Create New Order: each part's heading shows its name only (General, Customer details…), no number before it.
+- 12 Dec (421), Create New Order: each part's heading is its name alone; no description under it, no "to fill" count, no date or seller beside General, no price note beside Medicines.
