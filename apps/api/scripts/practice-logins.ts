@@ -2,6 +2,7 @@
 // developer: "rename all the personnel, medrep.area@getmeds.ph and so on, even finance, so I know what
 // screens I'm showing"). In 2MG on @2mginc.com, in Getmeds on @getmeds.ph:
 //   MedRep        medrep.<channel>-<territory, else team>     medrep.hosp-pasay-manila
+//                 (B2B, RX, PAP: office or field too)          medrep.rx-field-cebu-north
 //   Online desk   online.<team>
 //   Team lead     teamlead.<channel>-<team>                   teamlead.hosp-ncr-1
 //   Head          head.<channel>-<business>                   head.hosp-hospital-division
@@ -81,13 +82,15 @@ const slug = (...parts: (string | null | undefined)[]) => {
     .trim()
     .split(" ")
     .filter(Boolean);
-  // A word said twice in a row once ("finance finance") is said once; the hospitals' territories' own
-  // "HOS |" is said by the channel already.
-  const kept = words.filter((word, at) => word !== words[at - 1] && !(word === "hos" && words[at - 1] === "hosp"));
+  // A word is said once ("finance finance", "rx field rx cebu"); the hospitals' territories' own "HOS |"
+  // is said by the channel already.
+  const kept = words.filter((word, at) => !words.slice(0, at).includes(word) && !(word === "hos" && words[at - 1] === "hosp"));
   return kept.join("-").slice(0, 40).replace(/-+$/, "") || "staff";
 };
 
-type Person = { id: number; name: string; email: string | null; role: string; channel: string | null; title: string | null; area: string | null; unit: string | null; top: boolean };
+type Person = { id: number; name: string; email: string | null; role: string; channel: string | null; title: string | null; area: string | null; unit: string | null; top: boolean; works: string | null };
+/** The channels with MedReps both in the office and in the field. */
+const MIXED = ["B2B", "RX", "PAP"];
 const DESKS: Record<string, string> = {
   management: "management",
   finance: "finance",
@@ -102,7 +105,9 @@ function localOf(person: Person): string {
     case "ceo":
       return "ceo";
     case "medrep":
-      return `medrep.${slug(channel, person.area ?? person.unit)}`;
+      // B2B, RX and PAP have MedReps in the office and in the field (11 Dec 2026, the developer): their
+      // screens differ, so the sign-in says which (medrep.rx-field-cebu-north, medrep.b2b-office-…).
+      return `medrep.${slug(channel, MIXED.includes(person.channel ?? "") ? person.works : null, person.area ?? person.unit)}`;
     case "online":
       return `online.${slug(person.unit)}`;
     case "team_lead":
@@ -156,11 +161,11 @@ const failed: string[] = [];
 for (const { one, domain } of companies) {
   const people = await rows<Person>(
     one.db,
-    sql`select p.id::int as id, p.name, lower(p.email) as email, p.role, c.code as channel, coalesce(s.title, p.title) as title, case when a.person_named or a.name ~* '(coachee|^b2c )' then null else a.name end as area, u.name as unit, coalesce(u.kind = 'company', false) as top
+    sql`select p.id::int as id, p.name, lower(p.email) as email, p.role, c.code as channel, coalesce(s.title, p.title) as title, case when a.person_named or a.name ~* '(coachee|^b2c )' then null else a.name end as area, u.name as unit, coalesce(u.kind = 'company', false) as top, s.works
       from person p
       left join channel c on c.id = p.channel_id
       left join lateral (
-        select s.title, s.unit_id, s.area_id from seat_holder h join seat s on s.id = h.seat_id and s.active
+        select s.title, s.unit_id, s.area_id, s.works from seat_holder h join seat s on s.id = h.seat_id and s.active
         where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
         order by case s.module when 'manager' then 0 when 'team_lead' then 1 else 2 end, h.starts_on, h.id limit 1
       ) s on true

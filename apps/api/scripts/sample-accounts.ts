@@ -60,6 +60,9 @@ const SAMPLES: Sample[] = [
   { key: "rx", name: "Sample Rx CHC", title: "Rx CHC", module: "medrep", works: "field", in: ["RX Business", "Prescription Business", "Doctors"] },
   { key: "telesales", name: "Sample MD Telesales", title: "MD Telesales", module: "medrep", works: "office", in: ["MD Telesales", "TeleSales", "Telesales"] },
   { key: "nbd", name: "Sample NBD Telesales", title: "NBD Telesales", module: "medrep", works: "office", in: ["New Business Development", "B2B Telesales"] },
+  // B2B and RX have MedReps in the office and in the field, each with its own screens (11 Dec 2026).
+  { key: "b2b-field", name: "Sample B2B Field", title: "B2B Field Sales", module: "medrep", works: "field", in: ["New Business Development", "B2B Telesales"] },
+  { key: "rx-office", name: "Sample Rx Office", title: "Rx Office Sales", module: "medrep", works: "office", in: ["RX Business", "Prescription Business", "Doctors"] },
   { key: "crr", name: "Sample CRR Telesales", title: "CRR Telesales", module: "medrep", works: "office", in: ["Client Retention & Reorder", "B2B Telesales"] },
   { key: "clidp", name: "Sample CLIDP Sales Coach", title: "CLIDP Sales Coach", module: "medrep", in: ["CLIDP"] },
   { key: "mt", name: "Sample Modern Trade", title: "MedRep", module: "medrep", in: ["Modern trade"] },
