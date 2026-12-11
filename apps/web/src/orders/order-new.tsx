@@ -66,7 +66,6 @@ import {
   CalendarClock,
   Stethoscope,
   Info,
-  Loader2,
   MapPin,
   Megaphone,
   Minus,
@@ -75,7 +74,6 @@ import {
   Pill,
   Plus,
   ReceiptText,
-  ScanLine,
   ScrollText,
   Search,
   TriangleAlert,
@@ -109,12 +107,8 @@ import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { LESS } from "./money";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
-import { glFromText, reliefIdFromText, rxFromText } from "@2mg/api/patient-papers";
 import { readRules } from "@2mg/api/app-settings";
-import { poFromText } from "@2mg/api/po";
-import { useReadFile } from "../ocr/read";
 import { choicesOf, useAppConfig } from "../settings/app-config";
-import { PaperFill, PatientPaperFill, type PatientPaperKind } from "./paper-fill";
 
 /** The price a kind of customer usually gets. */
 
@@ -212,7 +206,7 @@ function PartSteps({ missing, show }: { missing: string[]; show: boolean }) {
                   done ? "bg-emerald-500 text-white" : now ? "bg-brand text-white" : "bg-slate-100 text-slate-500"
                 }`}
               >
-                {done ? <Check className="size-[18px]" strokeWidth={2.75} aria-hidden="true" /> : part.number}
+                {part.number}
               </span>
               <span
                 className={`text-[11.5px] leading-tight sm:text-[13px] ${now ? "font-semibold text-slate-900" : done ? "text-slate-500" : "text-slate-600"}`}
@@ -258,18 +252,11 @@ function Part({
       className={`${CARD} scroll-mt-20 overflow-visible`}
     >
       <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-white px-4 py-2.5 sm:px-5">
-        <span
-          className="relative grid size-9 shrink-0 place-items-center rounded-full bg-brand text-white"
-        >
-          <Icon className="size-[18px]" aria-hidden="true" />
-          <span
-            className={`absolute -top-1.5 -right-1.5 grid size-[18px] place-items-center rounded-full text-[10px] font-semibold ring-2 ring-white ${done ? "bg-emerald-600 text-white" : "bg-slate-800 text-white"}`}
-          >
-            {done ? <Check className="size-3" aria-hidden="true" /> : number}
-          </span>
-        </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
+          <h2 className="text-[15px] font-semibold tracking-tight text-ink">
+            {number}. {title}
+            {done && <span className="ml-2 text-[12px] font-normal text-slate-500">done</span>}
+          </h2>
           {sub && <p className="hidden truncate text-[12px] text-slate-500 lg:block">{sub}</p>}
         </div>
         {left.length > 0 && (
@@ -346,9 +333,6 @@ function ChoiceTile({
         on ? "border-brand bg-brand-tint/60 shadow-[0_1px_2px_rgb(29_159_218/0.18)] ring-1 ring-brand" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
       }`}
     >
-      <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${tone}`}>
-        <Icon className="size-[18px]" aria-hidden="true" />
-      </span>
       <span className="min-w-0 flex-1 pt-px">
         <span className="block text-[13.5px] leading-tight font-semibold text-slate-900">{title}</span>
         {hint && <span className="mt-1 block text-[11.5px] leading-snug text-slate-500">{hint}</span>}
@@ -357,7 +341,7 @@ function ChoiceTile({
         aria-hidden="true"
         className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border transition-colors ${stacked ? "lg:absolute lg:top-3 lg:right-3 lg:mt-0" : ""} ${on ? "border-brand bg-brand text-white" : "border-slate-300 bg-white"}`}
       >
-        {on && <Check className="size-3" strokeWidth={3} />}
+        {on && <span className="size-2 rounded-full bg-current" />}
       </span>
     </button>
   );
@@ -367,7 +351,6 @@ function ChoiceTile({
 function SubHead({ icon: Icon, children }: { icon: typeof Pill; children: React.ReactNode }) {
   return (
     <div className="col-span-full flex items-center gap-2 pt-2 first:pt-0">
-      <Icon className="size-4 text-slate-400" aria-hidden="true" />
       <span className="text-[12.5px] font-semibold text-slate-700">{children}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-slate-100" />
     </div>
@@ -652,43 +635,6 @@ export function OrderNew({
   }, [doctor?.id]);
   const [findDoctor, setFindDoctor] = useState("");
   const [papers, setPapers] = useState<Partial<Record<PaperKind, File>>>({});
-  // Their PO read for its number (PLAN 44, 9 Dec): the PO attached under Documents, or taken with
-  // "Read it from their PO" by the number, is read by the document reader and its number put in the
-  // empty field. Never over what the MedRep typed: a different number is offered, not put.
-  const poRead = useReadFile({ purpose: "orders.po" });
-  const poReadOf = useRef<File | null>(null);
-  const orderTypeNow = useRef<OrderTypeKey | null>(null);
-  const divisionNow = useRef("");
-  const typedPo = useRef(customerPo);
-  typedPo.current = customerPo;
-  const [poFound, setPoFound] = useState<{ number: string | null; filled: boolean } | null>(null);
-  const readPo = (file: File) => {
-    poReadOf.current = file;
-    setPoFound(null);
-    void poRead.read(file).then((job) => {
-      if (!job || poReadOf.current !== file) return;
-      const number = poFromText(job.text ?? "").poNumber;
-      const filled = Boolean(number) && !typedPo.current.trim();
-      if (filled) setCustomerPo(number ?? "");
-      setPoFound({ number, filled });
-    });
-  };
-  /** Their PO from the panel at the top: attached under Documents, read, and the order made "With
-   *  their PO" when no type is picked yet and the Division has it. */
-  const paperForPo = (file: File) => {
-    setPapers((all) => ({ ...all, po: file }));
-    if (!orderTypeNow.current && orderTypesFor(divisionNow.current).includes("po")) setOrderType("po");
-    readPo(file);
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new PO file is read
-  useEffect(() => {
-    const po = papers.po;
-    if (!po) {
-      poReadOf.current = null;
-      poRead.clear();
-      setPoFound(null);
-    } else if (po !== poReadOf.current && !customerPo.trim()) readPo(po);
-  }, [papers.po]);
   // The order's type, picked first (Aryan, 19 Nov: "the MedRep knows whose order it is; pick it
   // first, as the Online case's GL, PWD and Regular, and the whole order follows it"): its papers,
   // the SC/PWD price and the PO follow it. A patient's type with a hospital or a doctor as the
@@ -727,63 +673,6 @@ export function OrderNew({
   // The letter's number and approved amount, when it is already in (else written on the order later).
   const [glNumber, setGlNumber] = useState("");
   const [glAmount, setGlAmount] = useState("");
-  // A patient's papers fill the form (PLAN 44, 9 Dec): the prescription the patient's name and the
-  // doctor to look for, the patient's ID their name, the senior citizen's or PWD's ID its number and
-  // name, the guarantee letter its programme, number and amount. Only empty fields are filled; the
-  // form as it is when the read ends, so a field typed meanwhile is kept.
-  const formNow = useRef({ patientName, relief, program, glNumber, glAmount, findDoctor, doctor, patientOrder, picked });
-  formNow.current = { patientName, relief, program, glNumber, glAmount, findDoctor, doctor, patientOrder, picked };
-  const fillFromPaper = (kind: PatientPaperKind, text: string): string[] => {
-    const now = formNow.current;
-    const done: string[] = [];
-    const name = (found: string | null) => {
-      if (!found || !now.patientOrder || now.patientName.trim()) return;
-      setPatientName(found);
-      now.patientName = found;
-      done.push("the patient's name");
-    };
-    if (kind === "prescription") {
-      const rx = rxFromText(text);
-      name(rx.patientName);
-      if (rx.doctorName && !now.doctor && !now.findDoctor.trim()) {
-        setFindDoctor(rx.doctorName);
-        done.push(`the doctor to look for (${rx.doctorName})`);
-      }
-    } else if (kind === "valid_id") {
-      name(reliefIdFromText(text).name);
-    } else if (kind === "senior_id") {
-      const id = reliefIdFromText(text);
-      const held = now.relief;
-      const reliefKind = held?.kind ?? id.kind ?? "senior";
-      const idNo = held?.idNo.trim() ? held.idNo : (id.idNo ?? held?.idNo ?? "");
-      const onId = held?.name.trim() ? held.name : (id.name ?? held?.name ?? (now.picked?.kind === "patient" ? now.picked.name : now.patientName));
-      if (!held || idNo !== held.idNo || onId !== held.name) {
-        if (idNo && idNo !== held?.idNo) done.push(`the ${reliefKind === "senior" ? "OSCA" : "PWD"} ID number`);
-        if (id.name && onId === id.name && onId !== held?.name) done.push("the name on the ID");
-        setRelief({ kind: reliefKind, idNo, name: onId });
-        // The law's price replaces any other price typed on the lines, as picking it by hand does.
-        if (!held) setLines((all) => all.map((line) => (line.free ? line : { ...line, lower: false, given: "", reason: "" })));
-      }
-      name(id.name);
-    } else {
-      const letter = glFromText(text);
-      if (letter.program && !now.program) {
-        setProgram(letter.program);
-        if (sourceChoices.includes(letter.program)) setSource(letter.program);
-        done.push(`the programme (${letter.program})`);
-      }
-      if (letter.number && !now.glNumber.trim()) {
-        setGlNumber(letter.number);
-        done.push("the letter number");
-      }
-      if (letter.amountPesos && !now.glAmount.trim()) {
-        setGlAmount(letter.amountPesos);
-        done.push("the amount");
-      }
-      name(letter.patientName);
-    }
-    return done;
-  };
   const [paymentTerm, setPaymentTerm] = useState("");
   // "Next refill" (Aryan, 29 Nov, decision 17: "keep it manual, no system rhythm"): the day typed by
   // the seller, never suggested, and a note; on placing it is the customer's refill set by hand.
@@ -834,8 +723,6 @@ export function OrderNew({
     pickedAssignment?.division ??
     // An order being fixed keeps the Division it was placed in.
     ((askedDivision && (!lockedDivisions || fixId || ownDivisions.includes(askedDivision)) ? askedDivision : null) ?? ownDivision);
-  orderTypeNow.current = orderType;
-  divisionNow.current = pickedDivision ?? "";
   // The account's own Sub-division (its team, CRR or NBD, or its place), when it has one: fixed like
   // the Division (27 Nov, the backend developer: "he is a CRR already, it should be recorded").
   const accountSub =
@@ -1785,7 +1672,7 @@ export function OrderNew({
 
   return (
     <>
-    <form onSubmit={submit} className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
+    <form onSubmit={submit} className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
           a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
@@ -1934,36 +1821,6 @@ export function OrderNew({
       {/* 1 · General: whose order, the day, the Division (the hub's first part) */}
       <PartSteps missing={missing} show={!management && !handsToPap} />
 
-      {/* Their PO fills the form (PLAN 44, 9 Dec: "where's the OCR?"): first, where it is seen. Not
-          on a patient's order (no PO) nor for Management, who only reads. */}
-      {!management && !handsToPap && !(orderType && isPatientType(orderType)) && (
-        <PaperFill
-          busy={poRead.busy}
-          error={poRead.error}
-          found={poFound}
-          typed={customerPo}
-          fileName={papers.po?.name ?? null}
-          onFile={paperForPo}
-          onUse={(number) => {
-            setCustomerPo(number);
-            setPoFound({ number, filled: true });
-          }}
-        />
-      )}
-      {/* A patient's order reads the patient's papers its type asks for (PLAN 44, 9 Dec). */}
-      {!management && !handsToPap && orderType && isPatientType(orderType) && (
-        <PatientPaperFill
-          papers={(["prescription", "valid_id", "senior_id", "gl"] as const)
-            .filter((kind) => paperNeeded(kind) || Boolean(papers[kind]))
-            .map((kind) => ({
-              kind,
-              label: PAPERS.find((paper) => paper.kind === kind)?.label ?? kind,
-              file: papers[kind] ?? null,
-            }))}
-          onFile={(kind, file) => setPapers((all) => ({ ...all, [kind]: file }))}
-          onText={fillFromPaper}
-        />
-      )}
 
       {/* Short as the hub's (Aryan, 23 Nov: "he went to take an order, not to sit an exam"): the
           day and the MedRep on the part's header, the Division one small list. */}
@@ -2484,11 +2341,8 @@ export function OrderNew({
                 onClick={() => setAdding(true)}
                 className="flex min-h-16 items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-left text-slate-900 transition hover:border-slate-400 hover:bg-slate-50"
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700">
-                  <UserPlus className="size-5" />
-                </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold">New customer</span>
+                  <span className="block text-sm font-semibold">+ New customer</span>
                   <span className="block text-[11px] text-slate-500">
                     A hospital, doctor or patient not in the CRM yet. Their phone number is checked
                     first.
@@ -2769,55 +2623,12 @@ export function OrderNew({
                 text={picked?.kind === "hospital" ? "Hospital PO number" : "Customer's PO number"}
                 needed={orderType === "po"}
               />
-              <div className="flex gap-2">
-                <input
-                  value={customerPo}
-                  onChange={(event) => {
-                    setCustomerPo(event.target.value);
-                    if (poFound?.filled) setPoFound({ ...poFound, filled: false });
-                  }}
-                  className={`${FIELD} min-w-0 flex-1`}
-                />
-                <label
-                  title="Take a photo of their PO or pick its file: the number is read from it and the PO is attached under Documents."
-                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand"
-                >
-                  {poRead.busy ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4" />}
-                  {papers.po ? "Read another PO" : "Read it from their PO"}
-                  <input
-                    type="file"
-                    accept={PAPER_ACCEPT}
-                    className="sr-only"
-                    onChange={(event) => {
-                      const chosen = event.target.files?.[0];
-                      event.target.value = "";
-                      if (!chosen) return;
-                      setPapers((all) => ({ ...all, po: chosen }));
-                      readPo(chosen);
-                    }}
-                  />
-                </label>
-              </div>
-              <span aria-live="polite" className="contents">
-                {poRead.busy ? (
-                  <span className={HELP}>Reading their PO… you can go on filling the form.</span>
-                ) : poRead.error ? (
-                  <span className="text-[12px] text-amber-700">{poRead.error} Type the number from the PO.</span>
-                ) : poFound?.filled ? (
-                  <span className="text-[12px] text-emerald-700">Filled from their PO. Check it against the paper.</span>
-                ) : poFound?.number && poFound.number !== customerPo.trim() ? (
-                  <span className="text-[12px] text-slate-600">
-                    Their PO reads {poFound.number}.{" "}
-                    <button type="button" className="font-semibold text-brand underline" onClick={() => setCustomerPo(poFound.number ?? "")}>
-                      Use it
-                    </button>
-                  </span>
-                ) : poFound && !poFound.number ? (
-                  <span className="text-[12px] text-amber-700">No PO number found on it. Type it from the PO.</span>
-                ) : orderType === "po" ? (
-                  <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>
-                ) : null}
-              </span>
+              <input
+                value={customerPo}
+                onChange={(event) => setCustomerPo(event.target.value)}
+                className={FIELD}
+              />
+              {orderType === "po" && <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>}
             </label>
           )}
           {shown("expectedOn") && (
@@ -2847,7 +2658,7 @@ export function OrderNew({
                   onClick={() => setDoctor(null)}
                   className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
                 >
-                  <X className="size-3.5" />
+                  <span aria-hidden="true">×</span>
                 </button>
               </div>
             ) : (
@@ -3156,7 +2967,7 @@ export function OrderNew({
                       }
                       className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700"
                     >
-                      <X className="size-4" />
+                      <span aria-hidden="true">×</span>
                     </button>
                   </div>
                 </div>
@@ -3260,7 +3071,7 @@ export function OrderNew({
                     onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
                     className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
-                    <X className="size-4" />
+                    <span aria-hidden="true">×</span>
                   </button>
                 </div>
               </div>
@@ -3344,7 +3155,7 @@ export function OrderNew({
                     onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, false) })}
                     className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
                   >
-                    <Minus className="size-4" />
+                    <span aria-hidden="true" className="text-lg leading-none">−</span>
                   </button>
                   <input
                     aria-label={`How many ${row.unit ?? "pieces"} of ${row.name}`}
@@ -3363,7 +3174,7 @@ export function OrderNew({
                     onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, true) })}
                     className="grid size-11 place-items-center text-slate-600 hover:bg-slate-50"
                   >
-                    <Plus className="size-4" />
+                    <span aria-hidden="true" className="text-lg leading-none">+</span>
                   </button>
                 </div>
               </div>
@@ -3711,7 +3522,7 @@ export function OrderNew({
                         onClick={() => setPapers((all) => ({ ...all, [paper.kind]: undefined }))}
                         className="grid size-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                       >
-                        <X className="size-3.5" />
+                        <span aria-hidden="true">×</span>
                       </button>
                     </div>
                   ) : (
@@ -4145,7 +3956,7 @@ function HandToPapDialog({
                   onClick={() => setDoctor(null)}
                   className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
                 >
-                  <X className="size-3.5" />
+                  <span aria-hidden="true">×</span>
                 </button>
               </div>
             ) : (
