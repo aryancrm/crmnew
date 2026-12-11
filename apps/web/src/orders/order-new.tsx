@@ -1043,7 +1043,13 @@ export function OrderNew({
         ? [{ kind: "offer", label: offer.name, amount: offer.price }]
         : []),
       ...(catalogue.data?.buyerTypes ?? [])
-        .filter((type) => row.prices[type.key] !== undefined && (!patientPrices || type.key === "patient"))
+        .filter(
+          (type) =>
+            row.prices[type.key] !== undefined &&
+            (!patientPrices || type.key === "patient") &&
+            // Only the Division's own prices (12 Dec: teams don't share pricing), and the customer's own kind.
+            (!divisionKinds || divisionKinds.includes(type.key) || type.key === usual),
+        )
         .map((type) => ({
           kind: type.key as string,
           label: type.label,
@@ -1744,7 +1750,8 @@ export function OrderNew({
 
         <MedicineFinder
           id="order-medicine"
-          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : "patient") as BuyerType}
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
+          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
           catalogue={{ ...catalogue.data, rows: medicines }}
           taken={lines.map((line) => line.medicineId)}
           takenWhy="Already on the order"

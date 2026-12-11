@@ -55,6 +55,7 @@ export function MedicineFinder({
   missing,
   onPick,
   id = "medicine-finder",
+  division = null,
 }: {
   catalogue?: Catalogue;
   failed?: boolean;
@@ -70,6 +71,9 @@ export function MedicineFinder({
   missing?: (text: string) => ReactNode;
   onPick: (row: CatalogueRow) => void;
   id?: string;
+  /** The order's Division and the kinds of buyer it sells to: only its prices show (12 Dec, the
+   *  developer: "each team doesn't share pricing; I should see the prices of this Division"). */
+  division?: { name: string; kinds: string[] } | null;
 }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -287,7 +291,7 @@ export function MedicineFinder({
                 </li>
               )}
             </ul>
-            {focus && <Details row={focus} buyer={buyer} catalogue={catalogue} />}
+            {focus && <Details row={focus} buyer={buyer} catalogue={catalogue} division={division} />}
           </div>
           <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
             <span>
@@ -331,12 +335,17 @@ function Details({
   row,
   buyer,
   catalogue,
+  division,
 }: {
   row: CatalogueRow;
   buyer: BuyerType;
   catalogue: Catalogue;
+  division: { name: string; kinds: string[] } | null;
 }) {
-  const types = catalogue.buyerTypes.filter((type) => row.prices[type.key] !== undefined);
+  // The Division's own prices only (and the customer's own kind, when they are another kind).
+  const types = catalogue.buyerTypes.filter(
+    (type) => row.prices[type.key] !== undefined && (!division || division.kinds.includes(type.key) || type.key === buyer),
+  );
   const pack = packWord(row);
   return (
     <aside className="hidden max-h-96 overflow-y-auto border-l border-slate-100 bg-slate-50/60 p-3 text-[12px] md:block">
@@ -371,7 +380,7 @@ function Details({
       <table className="mt-2.5 w-full text-[11px]">
         <thead className="text-slate-500">
           <tr>
-            <th className="py-0.5 text-left font-medium">Price for</th>
+            <th className="py-0.5 text-left font-medium">{division ? `${division.name} prices` : "Price for"}</th>
             <th className="py-0.5 pl-3 text-right font-medium whitespace-nowrap">1 {unitWord(row)}</th>
             {row.packSize > 1 && <th className="py-0.5 pl-3 text-right font-medium whitespace-nowrap">1 {pack.split(" ")[0] || "pack"}</th>}
           </tr>
@@ -387,7 +396,7 @@ function Details({
                 <td className="py-0.5">
                   {type.label}
                   {mine && <span className="font-normal text-emerald-700"> · this one</span>}
-                  {divisionsAt(type.key).length > 0 && (
+                  {!division && divisionsAt(type.key).length > 0 && (
                     <span className="block text-[10px] font-normal text-slate-500">{divisionsAt(type.key).join(", ")}</span>
                   )}
                 </td>
