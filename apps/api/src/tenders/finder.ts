@@ -791,8 +791,8 @@ export async function foundDetail(db: Database, me: Me, id: number): Promise<Fou
       sql`select e.what, e.note, p.name as by, to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at from tender_found_event e join person p on p.id = e.by_person where e.found_id = ${id} order by e.at, e.id`,
     ),
     ourMedicines(db),
-    // Our price starts from the price book's Bidding price.
-    rows<{ id: number; amount: number }>(db, sql`select medicine_id::int as id, amount from medicine_price where buyer_type = 'bidding'`),
+    // A starting point only (12 Dec: no Bidding list price; the team sets each bid): the Hospital price.
+    rows<{ id: number; amount: number }>(db, sql`select medicine_id::int as id, amount from medicine_price where buyer_type = 'hospital'`),
   ]);
   const priceOf = new Map(prices.map((one) => [one.id, one.amount]));
   const label = (one: FinderMedicine) => `${one.name}${one.strength ? ` ${one.strength}` : ""}`;

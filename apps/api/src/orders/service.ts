@@ -581,8 +581,8 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
               where b.medicine_id = i.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)
               - case when so.status in ('packing', 'shipped', 'completed', 'cancelled', 'draft') then 0 else coalesce((select sum(oi.qty) from order_item oi join sales_order o on o.id = oi.order_id
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
-            (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = c.kind) as "ownPrice",
-            c.kind as "ownKind",
+            (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",
+            case when c.kind = 'government' then 'hospital' else c.kind end as "ownKind",
             (select oi.unit_price::float8 from order_item oi join sales_order o2 on o2.id = oi.order_id
               where o2.customer_id = so.customer_id and oi.medicine_id = i.medicine_id and not oi.free
                 and o2.id < i.order_id and o2.status not in ('draft', 'cancelled')
@@ -740,7 +740,6 @@ function findingsOf(
       item.priceKind !== "promo" &&
       item.priceKind !== "offer" &&
       item.priceKind !== item.ownKind &&
-      !(item.ownKind === "government" && item.priceKind === "bidding") &&
       item.ownPrice != null &&
       item.unitPrice > item.ownPrice
     )
@@ -758,8 +757,6 @@ function findingsOf(
       item.priceKind !== "promo" &&
       item.priceKind !== "offer" &&
       item.priceKind !== item.ownKind &&
-      // A government buyer's own price is the bidding price.
-      !(item.ownKind === "government" && item.priceKind === "bidding") &&
       item.ownPrice == null
     )
       found.push({

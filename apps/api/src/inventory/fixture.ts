@@ -48,7 +48,7 @@ const DEMO: Demo[] = [
     pack: "1 vial",
     reorder: 40,
     cost: 7150,
-    prices: { patient: 10500, hospital: 9800, doctor: 9600, bidding: 9200 },
+    prices: { patient: 10500, hospital: 9800, doctor: 9600 },
     stock: [
       ["MAIN", "BZ1180", 16, 180],
       ["CEBU", "BZ1180", 16, 60],

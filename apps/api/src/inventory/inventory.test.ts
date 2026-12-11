@@ -223,18 +223,17 @@ describe("prices and promos", () => {
     expect(negative.status).toBe(400);
 
     expect(
-      (await post("sarla", path, { prices: { hospital: 126000, bidding: 119000, doctor: null } }))
+      (await post("sarla", path, { prices: { hospital: 126000, doctor: null } }))
         .status,
     ).toBe(200);
     const page = await detail(medicine.id, "sarla");
-    expect(page.prices).toEqual({ patient: 140000, hospital: 126000, bidding: 119000 });
+    expect(page.prices).toEqual({ patient: 140000, hospital: 126000 });
     expect(
       page.priceChanges
-        .slice(0, 3)
+        .slice(0, 2)
         .map((row) => `${row.what}: ${row.old} -> ${row.new}`)
         .sort(),
     ).toEqual([
-      "Bidding price: null -> 119000",
       "Doctor price: 125000 -> null",
       "Hospital price: 128000 -> 126000",
     ]);

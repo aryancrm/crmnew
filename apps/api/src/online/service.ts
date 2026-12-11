@@ -222,13 +222,13 @@ const quotedFor = (row: LeadRow) =>
   (row.road !== "gl" || row.quoteAgency === row.agency);
 
 /** The kinds of business that may buy through the desk, and the price list each buys from (the
- *  order form's own: a government buyer at the bidding price). */
+ *  order form's own: a government buyer at the Hospital price, as there is no Bidding list price). */
 export const BUYER_BUSINESSES: { key: BuyerBusiness; label: string; price: string }[] = [
   { key: "drugstore", label: "Drugstore / pharmacy", price: "drugstore" },
   { key: "hospital", label: "Hospital", price: "hospital" },
   { key: "doctor", label: "Doctor / clinic", price: "doctor" },
   { key: "distributor", label: "Distributor", price: "distributor" },
-  { key: "government", label: "Government", price: "bidding" },
+  { key: "government", label: "Government", price: "hospital" },
 ];
 /** The price list a case's buyer buys from: the patient price, or the business kind's own. */
 const priceListOf = (buyer: BuyerBusiness | null) =>
@@ -1654,7 +1654,7 @@ export async function saveQuote(
       throw new Refusal(
         400,
         "invalid",
-        `${medicine.name} has no ${list === "bidding" ? "bidding" : buyerWord(buyer).split(" / ")[0]} price yet. Ask Inventory to set one.`,
+        `${medicine.name} has no ${buyerWord(buyer).split(" / ")[0]} price yet. Ask Inventory to set one.`,
         `lines.${index}.medicineId`,
       );
     if (!Number.isInteger(line.qty) || line.qty <= 0)

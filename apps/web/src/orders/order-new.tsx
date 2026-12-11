@@ -125,7 +125,9 @@ const USUAL: Record<CustomerKind, string> = {
   patient: "patient",
   drugstore: "drugstore",
   distributor: "distributor",
-  government: "bidding",
+  // No Bidding list price (12 Dec): a government buyer starts from the Hospital price; an
+  // order for an award takes the tender's bid prices ("Take the bid's medicines and prices").
+  government: "hospital",
 };
 
 /** The lead page's boxes and fields (frontend/components/case-start-dialog.tsx), so the order

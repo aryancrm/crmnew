@@ -210,6 +210,9 @@ export type CatalogueRow = MedicineInput & {
   prices: Partial<Record<BuyerType, number>>;
   /** The price of a whole pack where one was set; otherwise a pack is its pieces added up. */
   packPrices: Partial<Record<BuyerType, number>>;
+  /** The SRP (suggested retail price), one piece and a pack: the same for every Division. */
+  srp: number | null;
+  srpPack: number | null;
   /** The promo running today, if any. */
   promo: { name: string; amount: number; endsOn: string } | null;
   /** The offers running today (Buy X Take Y, a special price), each for a kind of buyer or all. */

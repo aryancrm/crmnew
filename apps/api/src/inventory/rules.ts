@@ -10,8 +10,10 @@ export const BUYER_TYPES: { key: BuyerType; label: string }[] = [
   { key: "doctor", label: "Doctor" },
   { key: "distributor", label: "Distributor" },
   { key: "drugstore", label: "Drugstore" },
-  { key: "bidding", label: "Bidding" },
 ];
+// No Bidding price (12 Dec, the developer): a bid's price is set for each tender by the bidding
+// team, approved, and the lowest wins; it is the tender's (tender_line), never a list price. The
+// rows kept from the old price sheet stay as history and are offered nowhere.
 
 export const buyerLabel = (key: string) =>
   BUYER_TYPES.find((type) => type.key === key)?.label ?? key;

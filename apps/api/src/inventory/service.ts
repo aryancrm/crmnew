@@ -222,7 +222,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
     >(
       db,
       sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
-            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", ${levelSql} as reorder
+            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", m.srp::int as srp, m.srp_pack::int as "srpPack", ${levelSql} as reorder
           from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{ medicine: number; buyer: BuyerType; amount: number; pack: number | null }>(

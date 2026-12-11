@@ -6,6 +6,7 @@
 // read live from Inventory. Sellers don't need the shelf's numbers: a medicine says "Out of stock"
 // only when there is none (Aryan, 18 Nov).
 
+import { DIVISION_BUYERS } from "@2mg/api/divisions";
 import type { BuyerType, Catalogue, CatalogueRow } from "@2mg/api/types";
 import { ChevronDown, Search } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -316,6 +317,12 @@ function Tag({ tone, children }: { tone: "green" | "sky" | "amber" | "rose"; chi
 }
 
 /** The offers a buyer of this kind can get on a medicine: their own kind's and everyone's. */
+/** The Divisions that sell at a kind of buyer's price (12 Dec, the developer: each team's own
+ *  price shown as theirs). BID is left out: a bid's price is its tender's, never the list's. */
+const divisionsAt = (kind: BuyerType) =>
+  Object.entries(DIVISION_BUYERS)
+    .filter(([division, kinds]) => division !== "BID" && kinds.includes(kind))
+    .map(([division]) => division);
 const offersFor = (row: CatalogueRow, buyer: BuyerType) => row.offers.filter((offer) => offer.buyerKind === null || offer.buyerKind === buyer);
 
 /** The medicine in focus: its pack, every kind of buyer's price for one piece and for the pack,
@@ -365,8 +372,8 @@ function Details({
         <thead className="text-slate-500">
           <tr>
             <th className="py-0.5 text-left font-medium">Price for</th>
-            <th className="py-0.5 text-right font-medium">1 {unitWord(row)}</th>
-            {row.packSize > 1 && <th className="py-0.5 text-right font-medium">1 {pack.split(" ")[0] || "pack"}</th>}
+            <th className="py-0.5 pl-3 text-right font-medium whitespace-nowrap">1 {unitWord(row)}</th>
+            {row.packSize > 1 && <th className="py-0.5 pl-3 text-right font-medium whitespace-nowrap">1 {pack.split(" ")[0] || "pack"}</th>}
           </tr>
         </thead>
         <tbody>
@@ -380,18 +387,36 @@ function Details({
                 <td className="py-0.5">
                   {type.label}
                   {mine && <span className="font-normal text-emerald-700"> · this one</span>}
+                  {divisionsAt(type.key).length > 0 && (
+                    <span className="block text-[10px] font-normal text-slate-500">{divisionsAt(type.key).join(", ")}</span>
+                  )}
                 </td>
-                <td className="py-0.5 text-right tabular-nums">
+                <td className="py-0.5 pl-3 text-right tabular-nums whitespace-nowrap">
                   {peso(row.prices[type.key] as number)}
                 </td>
                 {row.packSize > 1 && (
-                  <td className="py-0.5 text-right tabular-nums">
+                  <td className="py-0.5 pl-3 text-right tabular-nums whitespace-nowrap">
                     {peso(packPriceOf(row, type.key) as number)}
                   </td>
                 )}
               </tr>
             );
           })}
+          {/* The SRP: the same for every Division (12 Dec, the developer). */}
+          {row.srp !== null && (
+            <tr className="border-t border-slate-100 text-slate-700">
+              <td className="py-0.5">
+                SRP
+                <span className="block text-[10px] text-slate-500">Every Division</span>
+              </td>
+              <td className="py-0.5 pl-3 text-right tabular-nums whitespace-nowrap">{peso(row.srp)}</td>
+              {row.packSize > 1 && (
+                <td className="py-0.5 pl-3 text-right tabular-nums whitespace-nowrap">
+                  {peso(row.srpPack ?? row.srp * row.packSize)}
+                </td>
+              )}
+            </tr>
+          )}
         </tbody>
       </table>
       {/* A box price Inventory keeps apart from the pieces (orders still charge by the piece). */}
